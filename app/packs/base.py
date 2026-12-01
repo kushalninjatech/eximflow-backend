@@ -445,6 +445,14 @@ class RegistrationType:
         return passed(value)
 
 
+@dataclass(frozen=True, slots=True)
+class AccountingProfile:
+    """What the jurisdiction calls things in the books an accounts system keeps (ADR 0117): the
+    name of the indirect tax a note's tax part is (IN: GST), shown when mapping its ledger."""
+
+    tax_label: str = "Tax"
+
+
 # Accepted in every jurisdiction for registrations the pack doesn't model (free text).
 OTHER_REGISTRATION = RegistrationType("OTHER", "Other registration", hint="as issued", expires=True)
 
@@ -473,6 +481,8 @@ class CountryPack:
     remittance: RemittanceScheme | None = None
     # Effective-dated parameters shown on SET-11 (ADR 0105).
     parameters: tuple[PackParameter, ...] = ()
+    # Accounting labels for voucher sync (ADR 0117); None means the generic "Tax".
+    accounting: AccountingProfile | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:

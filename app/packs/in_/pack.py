@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.core.constants import TradeDirection
 from app.packs.base import (
     TRADE_RECORD_TYPES,
+    AccountingProfile,
     ChecksumStatus,
     CountryPack,
     DeclarationType,
@@ -122,4 +123,6 @@ PACK = CountryPack(
     registrations=REGISTRATIONS,
     remittance=REMITTANCE,
     parameters=PARAMETERS,
+    # Credit and debit notes carry a GST part (ADR 0102); Tally posts it to a GST ledger.
+    accounting=AccountingProfile(tax_label="GST"),
 )
