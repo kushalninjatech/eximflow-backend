@@ -578,7 +578,8 @@ class MeridianSeeder:
         for spec in SHIPMENTS:
             found = existing.get(spec.ref)
             if found is not None:
-                self.shipments[spec.number] = found
+                # The list row is a summary; later steps need the detail (current booking).
+                self.shipments[spec.number] = await self.api.get(f"shipments/{found['id']}")
                 continue
             await self.set_next("shipment", spec.number)
             self.shipments[spec.number] = await self._shipment(spec)

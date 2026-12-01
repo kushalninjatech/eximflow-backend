@@ -14,7 +14,8 @@ cp .env.example .env
 make up          # postgres, redis, qdrant, rustfs (S3)
 make migrate
 uv run python -m app.seed reference   # countries, currencies, ports, HS ... (idempotent)
-uv run python -m app.seed demo        # synthetic demo workspaces (idempotent, dev only)
+uv run python -m app.seed demo        # synthetic demo workspaces (idempotent, resumable, dev only;
+                                      # macOS: prefix DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib for PDFs)
 make run         # http://localhost:8000/api/v1/readyz · /docs
 make worker      # Celery, all queues (another terminal)
 make beat        # RedBeat scheduler (another terminal)
