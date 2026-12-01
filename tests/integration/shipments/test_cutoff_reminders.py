@@ -277,4 +277,5 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "shipment.cutoff_reminder",
         "approval.expire",
         "quotation.expire",
+        "invoice.collection_check",
     }

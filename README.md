@@ -152,6 +152,31 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
+## Payments, collections, realisation and incentives
+
+- Receivables are `invoices` issued from sales orders (`POST /api/v1/invoices`; number series
+  `invoice`, due date from payment terms). Ageing (current, 1-30, 31-60, 61-90, 90+) is computed
+  from `outstanding_amount` in the tenant's time zone: `GET /invoices?bucket=&group_by=bucket|customer`
+  and `GET /payments/summary` (ADR 0043, 0044).
+- Payments come in by hand or bank advice (`POST /payments`) or as statement uploads
+  (`POST /payments/statements`, CSV or MT940; re-imported lines are skipped). Matching
+  (`app/services/payments/matching.py`, pure, Decimal) suggests allocations with confidence and
+  reasons: exact, short by bank charges within the tenant's band, partial, several invoices of one
+  buyer, overpayment, other currency at a recorded FX rate (`POST /fx-rates`). A person confirms
+  with `POST /payments/{id}/allocate`; auto-apply happens only under the tenant's limit
+  (`PUT /payments/settings`, off by default) and only for exact single-invoice matches.
+- Collections: timers at due-3/+1/+15/+45 days (`invoice.collection_check`) flag the shipment overdue
+  through the coordinator and draft reminders with escalating tone into Approvals
+  (`POST /invoices/{id}/reminders` drafts one now). Each buyer's payment pattern ("Usually pays 4
+  days late") comes from settled invoices.
+- Realisation and incentives come from the tenant's country pack (ADR 0045): IN tracks payment →
+  FIRA → e-BRC filed → issued (`GET /realisation`, `POST /realisation/{id}/stages`) and drafts the
+  e-BRC data, and checks RoDTEP / drawback / IGST-refund claims (`/incentives`) for blockers; a
+  blocker the customs broker must fix becomes a correction request in Approvals. Nothing is ever
+  filed automatically; countries without a scheme simply have none.
+- Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
+  Writes need `finance:write`.
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

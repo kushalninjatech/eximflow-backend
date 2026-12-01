@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
+from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
 
@@ -44,6 +45,14 @@ class UnitOfWork:
     def repo[R: BaseRepository[Any]](self, cls: type[R]) -> R:
         """Any repository on this transaction (handlers of other modules assemble their own)."""
         return cls(self._db)
+
+    @cached_property
+    def payments(self) -> PaymentRepositories:
+        return PaymentRepositories.on(self._db)
+
+    @cached_property
+    def payment_lookups(self) -> PaymentLookups:
+        return PaymentLookups.on(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

@@ -32,6 +32,16 @@ from app.models.orders import (
 )
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
+from app.models.payments import (
+    FxRateRecord,
+    IncentiveClaim,
+    Invoice,
+    PaymentAllocation,
+    PaymentReceived,
+    PaymentReminder,
+    PaymentSettings,
+    RealisationRecord,
+)
 from app.models.product import Product, ProductDGInfo
 from app.models.reference import (
     ContainerType,
@@ -94,6 +104,7 @@ __all__ = [
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
+    "FxRateRecord",
     "HsChapter",
     "HsHeading",
     "HsSection",
@@ -101,8 +112,10 @@ __all__ = [
     "ImdgClass",
     "Import",
     "ImportRow",
+    "IncentiveClaim",
     "Incoterm",
     "IntegrationConnection",
+    "Invoice",
     "LCAmendment",
     "LCCondition",
     "LCRequiredDocument",
@@ -120,6 +133,10 @@ __all__ = [
     "PackageType",
     "Party",
     "PartyAddress",
+    "PaymentAllocation",
+    "PaymentReceived",
+    "PaymentReminder",
+    "PaymentSettings",
     "Port",
     "Product",
     "ProductDGInfo",
@@ -127,6 +144,7 @@ __all__ = [
     "PurchaseOrderLine",
     "Quotation",
     "QuotationLine",
+    "RealisationRecord",
     "Requirement",
     "RequirementLine",
     "RulePack",

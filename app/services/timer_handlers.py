@@ -10,11 +10,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
+from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
+from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.repositories.identity import TenantRepository
@@ -31,9 +33,11 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.unit_of_work import UnitOfWork
-from app.services.approval_service import EXPIRY_TIMER, ApprovalService
+from app.services.approval_service import EXPIRY_TIMER, ApprovalService, ApprovalSettings
+from app.services.collections_service import CollectionsService
 from app.services.numbering_service import NumberingService
 from app.services.order_support import QUOTATION_EXPIRE_TIMER, OrderRepositories
+from app.services.payments_support import ShipmentSignals
 from app.services.quotation_service import QuotationService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import CutoffReminderDue
@@ -134,11 +138,30 @@ def order_repositories(uow: UnitOfWork) -> OrderRepositories:
     )
 
 
+async def handle_invoice_collection(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """An invoice reached a collection step (ADR 0044): flag the shipment overdue and draft the
+    next reminder into Approvals. Idempotent: the reminder proposal is deduped per step."""
+    config = get_settings()
+    approvals = ApprovalService(
+        ctx,
+        uow.approvals,
+        settings=ApprovalSettings(
+            undo_window=timedelta(seconds=config.outbox_undo_window_s),
+            raise_after=config.approvals_raise_after,
+            app_link_domains=frozenset(d.lower() for d in config.app_link_domains),
+        ),
+    )
+    signals = ShipmentSignals(ShipmentCoordinator(ctx, uow.shipments), uow.payments.invoices)
+    service = CollectionsService(ctx, uow.payments, uow.payment_lookups, approvals, signals)
+    await service.on_collection_timer(job.subject_id)
+
+
 def default_registry() -> TimerHandlerRegistry:
     registry = TimerHandlerRegistry()
     registry.register(TimerKind.CUTOFF_REMINDER.value, handle_cutoff_reminder)
     registry.register(EXPIRY_TIMER, handle_approval_expiry)
     registry.register(QUOTATION_EXPIRE_TIMER, handle_quotation_expiry)
+    registry.register(PaymentTimerKind.INVOICE_COLLECTION.value, handle_invoice_collection)
     return registry
 
 

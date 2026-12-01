@@ -217,8 +217,14 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
         {ActionType.SELECT_FREIGHT_QUOTE, ActionType.SEND_MESSAGE}
     ),
     AutomationKey.LIVE_TRACKING: frozenset({ActionType.SEND_BUYER_UPDATE}),
+    # Payment reminders, and correction requests to the customs broker when a declaration
+    # blocks an incentive claim (ADR 0045). Government filings stay drafted for a person.
     AutomationKey.COLLECTIONS: frozenset(
-        {ActionType.SEND_PAYMENT_REMINDER, ActionType.GOVERNMENT_FILING}
+        {
+            ActionType.SEND_PAYMENT_REMINDER,
+            ActionType.REQUEST_AMENDMENT,
+            ActionType.GOVERNMENT_FILING,
+        }
     ),
     AutomationKey.PURSER: frozenset(ActionType),
 }

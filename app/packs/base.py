@@ -11,8 +11,10 @@ Packs import only `app.core` and `app.validators`. No database, no vendor SDKs.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 
 from app.core.constants import TradeDirection
@@ -78,11 +80,121 @@ class DeclarationType:
     system: str | None = None
 
 
+# ---------------------------------------------------------------------------------------------
+# Incentive programmes and their blocker rules (ADR 0045)
+
+
+class BlockerAction(StrEnum):
+    """What resolves a blocker. Only `amend_declaration` drafts something (a correction request
+    to the customs broker, through Approvals); nothing is ever filed for the tenant."""
+
+    NONE = "none"
+    AMEND_DECLARATION = "amend_declaration"
+
+
+@dataclass(frozen=True, slots=True)
+class IncentiveFacts:
+    """What a blocker rule may look at: generic facts plus the pack-defined declaration facts."""
+
+    programme: str
+    declaration_ref: str | None
+    declaration_date: date | None
+    # Pack-defined facts from the customs declaration ({"rodtep_claimed": True, ...}).
+    declaration: Mapping[str, object]
+    invoice_ref: str | None
+    invoice_amount: Decimal | None
+    invoice_currency: str | None
+    realised: bool
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class Blocker:
+    code: str  # stable, lower_snake
+    message: str  # shown to the tenant
+    action: BlockerAction = BlockerAction.NONE
+    # The line the correction request to the broker carries (AMEND_DECLARATION only).
+    correction: str | None = None
+
+
+type IncentiveRule = Callable[[IncentiveFacts], Blocker | None]
+
+
 @dataclass(frozen=True, slots=True)
 class IncentiveProgram:
     code: str
     name: str
     direction: TradeDirection = TradeDirection.EXPORT
+    rules: tuple[IncentiveRule, ...] = ()
+    # Declaration facts the rules read, for the API to show and accept.
+    declaration_fields: tuple[str, ...] = ()
+
+    def blockers(self, facts: IncentiveFacts) -> tuple[Blocker, ...]:
+        found = (rule(facts) for rule in self.rules)
+        return tuple(b for b in found if b is not None)
+
+
+# ---------------------------------------------------------------------------------------------
+# Realisation of export proceeds (ADR 0045): payment received -> bank advice -> certificate
+
+
+class StageRecorder(StrEnum):
+    PAYMENT = "payment"  # recorded by the system when the payment is matched to the invoice
+    PERSON = "person"  # a person records it, with the document's reference
+
+
+@dataclass(frozen=True, slots=True)
+class RealisationStage:
+    code: str
+    name: str
+    recorded_by: StageRecorder = StageRecorder.PERSON
+    reference_label: str | None = None
+    # Once this stage is recorded, the filing data is drafted (data only, never filed).
+    drafts_filing: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RealisationFacts:
+    invoice_ref: str
+    invoice_date: date
+    invoice_currency: str
+    invoice_amount: Decimal
+    realised_amount: Decimal
+    realised_on: date
+    payment_reference: str | None
+    bank_advice_ref: str | None
+    declaration_ref: str | None
+    declaration_date: date | None
+    buyer_name: str
+    buyer_country: str | None
+
+
+type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]
+
+
+@dataclass(frozen=True, slots=True)
+class RealisationScheme:
+    name: str
+    stages: tuple[RealisationStage, ...]
+    filing_name: str | None = None
+    filing_draft: FilingDraftBuilder | None = None
+    # Proceeds must be realised within this many months of the invoice date (None: no rule).
+    deadline_months: int | None = None
+    directions: tuple[TradeDirection, ...] = (TradeDirection.EXPORT,)
+    notes: tuple[str, ...] = field(default=())
+
+    def __post_init__(self) -> None:
+        if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
+            raise ValueError("a realisation scheme starts with the payment stage")
+        codes = [s.code for s in self.stages]
+        if len(codes) != len(set(codes)):
+            raise ValueError("realisation stage codes must be unique")
+
+    def stage(self, code: str) -> RealisationStage | None:
+        return next((s for s in self.stages if s.code == code), None)
+
+    def index(self, code: str) -> int:
+        return next(n for n, s in enumerate(self.stages) if s.code == code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +211,8 @@ class CountryPack:
     notes: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
     member_state: str | None = None  # set when an EU member state resolves to the EU pack
+    # Pack-defined realisation tracking; None when the jurisdiction has none (ADR 0045).
+    realisation: RealisationScheme | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
@@ -137,6 +251,14 @@ class CountryPack:
 
     def declarations_for(self, direction: TradeDirection) -> tuple[DeclarationType, ...]:
         return tuple(d for d in self.declarations if d.direction is direction)
+
+    def incentive_program(self, code: str) -> IncentiveProgram | None:
+        key = code.strip().upper()
+        return next((p for p in self.incentive_programs if p.code == key), None)
+
+    def realisation_for(self, direction: TradeDirection) -> RealisationScheme | None:
+        scheme = self.realisation
+        return scheme if scheme is not None and direction in scheme.directions else None
 
 
 # ---------------------------------------------------------------------------------------------

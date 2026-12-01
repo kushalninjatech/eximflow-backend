@@ -1,0 +1,468 @@
+"""Export incentive claims through the tenant's country pack (ADR 0045).
+
+The pack declares its programmes and blocker rules (IN: RoDTEP declaration missing on the shipping
+bill, invoice vs shipping bill value mismatch, export manifest pending). Blockers are re-evaluated on
+every write. A blocker the customs broker can fix becomes a drafted correction request to the
+broker, through Approvals; nothing is ever filed for the tenant (hard rule 9). A jurisdiction
+without programmes (the `_global` pack) refuses claims with a clear message.
+"""
+
+from __future__ import annotations
+
+import builtins
+import hashlib
+import uuid
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Any
+
+from app.core import copy
+from app.core.approval_constants import ActionType, AutomationKey
+from app.core.constants import AuditAction, PartyRole
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.http import ensure_version
+from app.core.logging import get_logger
+from app.core.payment_constants import IncentiveStatus, InvoiceStatus
+from app.core.tenancy import TenantContext
+from app.models.payments import IncentiveClaim, Invoice
+from app.models.shipment import Shipment
+from app.models.tenant import Tenant
+from app.packs.base import Blocker, BlockerAction, IncentiveFacts, IncentiveProgram
+from app.packs.registry import get_pack
+from app.repositories.payments import PaymentLookups, PaymentRepositories
+from app.schemas.approval import ProposalCreate, Reasoning
+from app.schemas.pagination import Page
+from app.schemas.payments import (
+    BlockerRead,
+    IncentiveCreate,
+    IncentiveRead,
+    IncentiveUpdate,
+)
+from app.services.approval_service import ApprovalService
+from app.services.payments.money import fits_minor_unit
+from app.services.payments_support import INCENTIVE, message_contact, pack_for, tenant_today
+
+log = get_logger("incentives")
+
+# Statuses a person sets as the claim moves through the government / bank process.
+MANUAL_STATUSES = frozenset(
+    {
+        IncentiveStatus.CLAIMED,
+        IncentiveStatus.SANCTIONED,
+        IncentiveStatus.RECEIVED,
+        IncentiveStatus.REJECTED,
+        IncentiveStatus.EXPIRED,
+    }
+)
+# Statuses computed from the blockers.
+AUTO_STATUSES = frozenset({IncentiveStatus.ELIGIBLE, IncentiveStatus.BLOCKED})
+
+
+class IncentiveService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: PaymentRepositories,
+        lookups: PaymentLookups,
+        approvals: ApprovalService,
+        *,
+        amounts_visible: bool,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._l = lookups
+        self._approvals = approvals
+        self._visible = amounts_visible
+
+    async def _tenant(self) -> Tenant | None:
+        return await self._l.tenants.get(self._ctx.tenant_id)
+
+    # ================================================================ write
+
+    async def create(self, data: IncentiveCreate) -> IncentiveRead:
+        tenant = await self._tenant()
+        pack = pack_for(tenant)
+        if not pack.incentive_programs:
+            raise UnprocessableError(
+                copy.PAYMENTS["no_programmes"], details={"code": "no_programmes"}
+            )
+        program = pack.incentive_program(data.programme_code)
+        if program is None:
+            raise UnprocessableError(
+                copy.PAYMENTS["programme_unknown"].format(programme=data.programme_code),
+                details={"code": "programme_unknown"},
+            )
+        shipment = await self._l.shipments.get_live(data.shipment_id)
+        if shipment is None:
+            raise NotFoundError(copy.PAYMENTS["shipment_not_found"])
+        invoice = await self._invoice_for(shipment, data.invoice_id)
+        if await self._r.incentives.for_shipment_programme(shipment.id, program.code):
+            raise ConflictError(
+                copy.PAYMENTS["duplicate_claim"].format(programme=program.name),
+                details={"code": "duplicate_claim"},
+            )
+        await self._check_broker(data.broker_party_id)
+        self._check_amounts(
+            data.currency, (data.expected_amount, data.claimed_amount, data.received_amount)
+        )
+        claim = await self._r.incentives.add(
+            IncentiveClaim(
+                tenant_id=self._ctx.tenant_id,
+                pack_code=pack.code,
+                programme_code=program.code,
+                shipment_id=shipment.id,
+                invoice_id=invoice.id if invoice else None,
+                declaration_ref=data.declaration_ref,
+                declaration_date=data.declaration_date,
+                declaration_data=dict(data.declaration_data),
+                currency=data.currency,
+                expected_amount=data.expected_amount,
+                claimed_amount=data.claimed_amount,
+                received_amount=data.received_amount,
+                status=IncentiveStatus.ELIGIBLE.value,
+                blockers=[],
+                claim_deadline=data.claim_deadline,
+                broker_party_id=data.broker_party_id,
+                notes=data.notes,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        blockers = await self._evaluate(claim, program, invoice, tenant)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=INCENTIVE,
+            subject_id=claim.id,
+            summary=f"{program.name} claim for {shipment.ref}",
+        )
+        await self._event(claim, "incentive.recorded")
+        await self._after_blockers(claim, program, shipment, blockers, previous=[])
+        await self._r.incentives.refresh(claim)
+        return (await self._reads([claim]))[0]
+
+    async def update(
+        self, claim_id: uuid.UUID, data: IncentiveUpdate, *, expected_version: int
+    ) -> IncentiveRead:
+        claim = await self._r.incentives.get_one(claim_id, lock=True)
+        if claim is None:
+            raise NotFoundError(copy.PAYMENTS["incentive_not_found"])
+        ensure_version(expected_version, claim.version)
+        program = get_pack(claim.pack_code).incentive_program(claim.programme_code)
+        shipment = await self._l.shipments.get_live(claim.shipment_id)
+        if program is None or shipment is None:
+            raise NotFoundError(copy.PAYMENTS["incentive_not_found"])
+        sent = data.model_fields_set
+        changes: dict[str, Any] = {}
+
+        def put(field: str, value: object) -> None:
+            before = getattr(claim, field)
+            if before != value:
+                changes[field] = {"from": _jsonable(before), "to": _jsonable(value)}
+                setattr(claim, field, value)
+
+        invoice: Invoice | None = None
+        if "invoice_id" in sent:
+            invoice = await self._invoice_for(shipment, data.invoice_id)
+            put("invoice_id", invoice.id if invoice else None)
+        elif claim.invoice_id is not None:
+            invoice = await self._r.invoices.get_one(claim.invoice_id)
+        if "broker_party_id" in sent:
+            await self._check_broker(data.broker_party_id)
+        for field in (
+            "declaration_ref",
+            "declaration_date",
+            "currency",
+            "expected_amount",
+            "claimed_amount",
+            "received_amount",
+            "claim_deadline",
+            "scrip_ref",
+            "broker_party_id",
+            "notes",
+        ):
+            if field in sent:
+                put(field, getattr(data, field))
+        if "declaration_data" in sent and data.declaration_data is not None:
+            put("declaration_data", dict(data.declaration_data))
+        self._check_amounts(
+            claim.currency, (claim.expected_amount, claim.claimed_amount, claim.received_amount)
+        )
+        if claim.currency is None and any(
+            a is not None
+            for a in (claim.expected_amount, claim.claimed_amount, claim.received_amount)
+        ):
+            raise UnprocessableError(
+                copy.PAYMENTS["incentive_amounts_currency"],
+                details={"code": "incentive_amounts_currency"},
+            )
+        previous = [b["code"] for b in claim.blockers]
+        tenant = await self._tenant()
+        blockers = await self._evaluate(claim, program, invoice, tenant)
+        if data.status is not None and IncentiveStatus(data.status) != IncentiveStatus(
+            claim.status
+        ):
+            target = IncentiveStatus(data.status)
+            if target not in MANUAL_STATUSES:
+                raise ConflictError(
+                    copy.PAYMENTS["status_computed"],
+                    details={"code": "status_computed"},
+                )
+            if target is IncentiveStatus.CLAIMED and blockers:
+                raise ConflictError(
+                    copy.PAYMENTS["claim_blocked"], details={"code": "claim_blocked"}
+                )
+            changes["status"] = {"from": claim.status, "to": target.value}
+            claim.status = target.value
+        if [b["code"] for b in claim.blockers] != previous:
+            changes["blockers"] = {"from": previous, "to": [b["code"] for b in claim.blockers]}
+        if changes:
+            claim.version += 1
+            claim.updated_by = self._ctx.actor_id
+            await self._r.incentives.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                summary=f"{program.name} claim for {shipment.ref} updated",
+                changes=changes,
+            )
+            await self._after_blockers(claim, program, shipment, blockers, previous=previous)
+        await self._r.incentives.refresh(claim)
+        return (await self._reads([claim]))[0]
+
+    async def _invoice_for(
+        self, shipment: Shipment, invoice_id: uuid.UUID | None
+    ) -> Invoice | None:
+        if invoice_id is None:
+            return await self._r.invoices.first_for_shipment(shipment.id)
+        invoice = await self._r.invoices.get_one(invoice_id)
+        if invoice is None:
+            raise NotFoundError(copy.PAYMENTS["invoice_not_found"])
+        if invoice.shipment_id is not None and invoice.shipment_id != shipment.id:
+            raise ConflictError(
+                copy.PAYMENTS["invoice_other_shipment"],
+                details={"code": "invoice_other_shipment"},
+            )
+        return invoice
+
+    async def _check_broker(self, broker_id: uuid.UUID | None) -> None:
+        if broker_id is None:
+            return
+        broker = await self._l.parties.get_live(broker_id)
+        if broker is None:
+            raise UnprocessableError(
+                copy.PAYMENTS["broker_not_found"], details={"code": "broker_not_found"}
+            )
+        if PartyRole.CUSTOMS_BROKER.value not in broker.roles:
+            raise UnprocessableError(copy.PAYMENTS["broker_role"], details={"code": "broker_role"})
+
+    def _check_amounts(self, currency: str | None, amounts: Sequence[Decimal | None]) -> None:
+        if currency is None:
+            return
+        for amount in amounts:
+            if amount is not None and not fits_minor_unit(amount, currency):
+                raise UnprocessableError(
+                    copy.PAYMENTS["amount_precision"].format(currency=currency),
+                    details={"code": "amount_precision"},
+                )
+
+    async def _evaluate(
+        self,
+        claim: IncentiveClaim,
+        program: IncentiveProgram,
+        invoice: Invoice | None,
+        tenant: Tenant | None,
+    ) -> tuple[Blocker, ...]:
+        """Re-run the pack's rules; the claim's status follows them until a person moves it on."""
+        blockers = program.blockers(
+            IncentiveFacts(
+                programme=program.code,
+                declaration_ref=claim.declaration_ref,
+                declaration_date=claim.declaration_date,
+                declaration=dict(claim.declaration_data),
+                invoice_ref=invoice.ref if invoice else None,
+                invoice_amount=invoice.total_amount if invoice else None,
+                invoice_currency=invoice.currency if invoice else None,
+                realised=bool(invoice and invoice.status == InvoiceStatus.PAID.value),
+                today=tenant_today(tenant),
+            )
+        )
+        claim.blockers = [
+            {"code": b.code, "message": b.message, "action": b.action.value} for b in blockers
+        ]
+        if IncentiveStatus(claim.status) in AUTO_STATUSES:
+            claim.status = (
+                IncentiveStatus.BLOCKED.value if blockers else IncentiveStatus.ELIGIBLE.value
+            )
+        await self._r.incentives.flush()
+        return blockers
+
+    async def _after_blockers(
+        self,
+        claim: IncentiveClaim,
+        program: IncentiveProgram,
+        shipment: Shipment,
+        blockers: Sequence[Blocker],
+        *,
+        previous: Sequence[str],
+    ) -> None:
+        if blockers and [b.code for b in blockers] != list(previous):
+            await self._event(claim, "incentive.blocked")
+        amend = [b for b in blockers if b.action is BlockerAction.AMEND_DECLARATION]
+        if amend and claim.broker_party_id is not None:
+            await self._request_amendment(claim, program, shipment, amend)
+
+    async def _request_amendment(
+        self,
+        claim: IncentiveClaim,
+        program: IncentiveProgram,
+        shipment: Shipment,
+        blockers: Sequence[Blocker],
+    ) -> None:
+        """Draft a correction request to the customs broker. It is a message, so it goes through
+        Approvals; the declaration itself is only ever amended by the broker."""
+        assert claim.broker_party_id is not None
+        broker = await self._l.parties.get_live(claim.broker_party_id)
+        target = message_contact(await self._l.contacts.for_party(claim.broker_party_id))
+        if broker is None or target is None:
+            log.info("amendment_without_contact", claim_id=str(claim.id))
+            return
+        contact, channel = target
+        tenant = await self._tenant()
+        declaration = claim.declaration_ref or shipment.ref
+        items = "\n".join(f"- {b.correction or b.message}" for b in blockers)
+        fingerprint = hashlib.sha256(
+            f"{declaration}|{'|'.join(sorted(b.code for b in blockers))}|{items}".encode()
+        ).hexdigest()[:16]
+        r = copy.APPROVAL_REASONING
+        outcome = await self._approvals.propose(
+            ProposalCreate(
+                automation=AutomationKey.COLLECTIONS,
+                action_type=ActionType.REQUEST_AMENDMENT,
+                summary=f"Ask {broker.legal_name} to correct {declaration} ({program.code})"[:300],
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                channel=channel,
+                recipient_party_id=broker.id,
+                recipient_contact_ids=[contact.id],
+                payload={
+                    "subject": r["amendment_subject"].format(
+                        declaration=declaration, programme=program.name
+                    )[:300],
+                    "body": r["amendment_body"].format(
+                        greeting=contact.name,
+                        programme=program.name,
+                        declaration=declaration,
+                        shipment=shipment.ref,
+                        items=items,
+                        company=tenant.name if tenant else "",
+                    ),
+                },
+                reasoning=Reasoning(
+                    trigger=r["amendment_trigger"].format(
+                        programme=program.name,
+                        declaration=declaration,
+                        blockers="; ".join(b.message for b in blockers),
+                    )[:2000],
+                    reasoning=r["amendment_reasoning"],
+                    if_approved=r["amendment_if_approved"].format(broker=broker.legal_name),
+                ),
+                dedupe_key=f"payments:incentive:{claim.id}:amend:{fingerprint}",
+            )
+        )
+        if claim.amendment_approval_id != outcome.approval.id:
+            claim.amendment_approval_id = outcome.approval.id
+            await self._r.incentives.flush()
+            await self._event(claim, "incentive.amendment_drafted")
+
+    async def _event(self, claim: IncentiveClaim, type_: str) -> None:
+        await self._l.events.append(
+            self._ctx,
+            type=type_,
+            subject_type=INCENTIVE,
+            subject_id=claim.id,
+            payload={
+                "programme": claim.programme_code,
+                "status": claim.status,
+                "label": copy.PAYMENT_EVENTS[type_],
+            },
+        )
+
+    # ================================================================ read
+
+    async def get(self, claim_id: uuid.UUID) -> IncentiveRead:
+        claim = await self._r.incentives.get_one(claim_id)
+        if claim is None:
+            raise NotFoundError(copy.PAYMENTS["incentive_not_found"])
+        return (await self._reads([claim]))[0]
+
+    async def list(
+        self,
+        *,
+        statuses: Sequence[IncentiveStatus] | None,
+        programme: str | None,
+        shipment_id: uuid.UUID | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[IncentiveRead]:
+        rows, next_cursor = await self._r.incentives.search(
+            statuses=[s.value for s in statuses] if statuses else None,
+            programme=programme.upper() if programme else None,
+            shipment_id=shipment_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        return Page(items=await self._reads(rows), next_cursor=next_cursor)
+
+    async def _reads(self, rows: Sequence[IncentiveClaim]) -> builtins.list[IncentiveRead]:
+        out = []
+        for c in rows:
+            program = get_pack(c.pack_code).incentive_program(c.programme_code)
+            visible = self._visible
+            out.append(
+                IncentiveRead(
+                    id=c.id,
+                    pack_code=c.pack_code,
+                    programme_code=c.programme_code,
+                    programme_name=program.name if program else c.programme_code,
+                    shipment_id=c.shipment_id,
+                    invoice_id=c.invoice_id,
+                    declaration_ref=c.declaration_ref,
+                    declaration_date=c.declaration_date,
+                    declaration_data=c.declaration_data,
+                    declaration_fields=list(program.declaration_fields) if program else [],
+                    currency=c.currency,
+                    amounts_visible=visible,
+                    expected_amount=c.expected_amount if visible else None,
+                    claimed_amount=c.claimed_amount if visible else None,
+                    received_amount=c.received_amount if visible else None,
+                    status=IncentiveStatus(c.status),
+                    status_label=copy.INCENTIVE_STATUS_LABELS[c.status],
+                    blockers=[
+                        BlockerRead(
+                            code=b["code"], message=b["message"], action=BlockerAction(b["action"])
+                        )
+                        for b in c.blockers
+                    ],
+                    claim_deadline=c.claim_deadline,
+                    scrip_ref=c.scrip_ref,
+                    broker_party_id=c.broker_party_id,
+                    amendment_approval_id=c.amendment_approval_id,
+                    notes=c.notes,
+                    created_at=c.created_at,
+                    version=c.version,
+                )
+            )
+        return out
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, Decimal):
+        return f"{value:f}"
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value

@@ -903,6 +903,199 @@ OPERATIONS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- payments (ADR 0043-0045)
+
+INVOICE_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "partially_paid": "Partly paid",
+    "paid": "Paid",
+    "cancelled": "Cancelled",
+}
+
+PAYMENT_STATUS_LABELS: Final[dict[str, str]] = {
+    "unallocated": "Not matched yet",
+    "partially_allocated": "Partly matched",
+    "allocated": "Matched",
+}
+
+BUCKET_LABELS: Final[dict[str, str]] = {
+    "current": "Not due yet",
+    "1_30": "1-30 days late",
+    "31_60": "31-60 days late",
+    "61_90": "61-90 days late",
+    "90_plus": "Over 90 days late",
+}
+
+INCENTIVE_STATUS_LABELS: Final[dict[str, str]] = {
+    "eligible": "Ready to claim",
+    "blocked": "Blocked",
+    "claimed": "Claimed",
+    "sanctioned": "Sanctioned",
+    "received": "Received",
+    "rejected": "Rejected",
+    "expired": "Expired",
+}
+
+MATCH_KIND_LABELS: Final[dict[str, str]] = {
+    "exact": "Exact match",
+    "bank_charges": "Short by bank charges",
+    "partial": "Part payment",
+    "multi_invoice": "Pays several invoices",
+    "overpayment": "Pays more than is due",
+    "currency_mismatch": "Different currency",
+}
+
+# `{name}` placeholders come from the reason's params.
+MATCH_REASONS: Final[dict[str, str]] = {
+    "amount_exact": "Amount matches exactly",
+    "short_bank_charges": "Short {shortfall} · bank charges, confirm",
+    "partial_payment": "Part payment, {remaining} still due",
+    "overpayment": "{excess} more than is due, kept as a credit",
+    "several_invoices": "Covers {count} invoices",
+    "reference_match": "Mentions {reference}",
+    "buyer_match": "Paid by {buyer}",
+    "payer_name_match": "Payer name looks like {buyer}",
+    "fx_converted": "Converted from {from} to {to} at the recorded rate",
+    "no_fx_rate": "Paid in {from}, invoiced in {to}: add an exchange rate first",
+    "duplicate_reference": "Another payment has the same bank reference",
+    "other_buyer": "Paid by someone other than {buyer}",
+}
+
+PATTERN_LABELS: Final[dict[str, str]] = {
+    "not_enough_history": "Not enough payment history yet",
+    "on_time": "Usually pays on time",
+    "late": "Usually pays {days} days late",
+    "early": "Usually pays {days} days early",
+}
+
+REMINDER_TONE_LABELS: Final[dict[str, str]] = {
+    "courtesy": "Friendly heads-up",
+    "friendly": "Friendly reminder",
+    "firm": "Firm reminder",
+    "final": "Final reminder",
+}
+
+# Deterministic reminder drafts. Never include bank details: they come from the invoice itself.
+REMINDER_TEMPLATES: Final[dict[str, dict[str, str]]] = {
+    "courtesy": {
+        "subject": "Invoice {invoice} is due on {due}",
+        "body": (
+            "Dear {greeting},\n\nA quick note that invoice {invoice} for {amount} is due on "
+            "{due}. If payment is already on its way, thank you.\n\nKind regards,\n{company}"
+        ),
+    },
+    "friendly": {
+        "subject": "Reminder: invoice {invoice} ({amount})",
+        "body": (
+            "Dear {greeting},\n\nOur records show invoice {invoice} for {amount}, due on {due}, "
+            "is still open ({days} days past due). Could you let us know when we can expect "
+            "payment? If it has already been sent, please share the bank reference.\n\n"
+            "Kind regards,\n{company}"
+        ),
+    },
+    "firm": {
+        "subject": "Overdue: invoice {invoice} ({amount}), {days} days past due",
+        "body": (
+            "Dear {greeting},\n\nInvoice {invoice} for {amount} was due on {due} and is now "
+            "{days} days overdue. Please arrange payment this week and send us the remittance "
+            "details.\n\nRegards,\n{company}"
+        ),
+    },
+    "final": {
+        "subject": "Final reminder: invoice {invoice} ({amount}) is {days} days overdue",
+        "body": (
+            "Dear {greeting},\n\nDespite our earlier reminders, invoice {invoice} for {amount}, "
+            "due on {due}, remains unpaid after {days} days. Please settle it within 7 days or "
+            "contact us to agree a date; otherwise we will have to hold further shipments."
+            "\n\nRegards,\n{company}"
+        ),
+    },
+}
+
+REALISATION_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "In progress",
+    "complete": "Complete",
+}
+
+PAYMENTS: Final[dict[str, str]] = {
+    "invoice_not_found": "We couldn't find that invoice.",
+    "payment_not_found": "We couldn't find that payment.",
+    "realisation_not_found": "We couldn't find that realisation record.",
+    "incentive_not_found": "We couldn't find that incentive claim.",
+    "sales_order_not_found": "We couldn't find that sales order.",
+    "shipment_not_found": "We couldn't find that shipment.",
+    "order_not_invoiceable": "Invoice an order once it has a proforma or is confirmed.",
+    "order_not_priced": "Price every line of the order before invoicing it.",
+    "over_invoiced": "That would invoice more than the order total ({remaining} left to invoice).",
+    "shipment_other_customer": "That shipment is for a different customer.",
+    "shipment_other_order": "That shipment belongs to a different order.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "fx_incomplete": "Give the converted amount, its currency, the rate and the rate date together.",
+    "fx_inconsistent": "The converted amount doesn't match the amount times the rate.",
+    "duplicate_payment": "This payment is already recorded (same bank reference, amount and date).",
+    "payer_not_found": "We couldn't find that payer.",
+    "nothing_left": "Everything on this payment is already matched.",
+    "allocation_exceeds_payment": "These lines add up to more than is left on the payment.",
+    "allocation_exceeds_invoice": "That settles more than is still due on {invoice}.",
+    "allocation_invoice_closed": "Invoice {invoice} isn't open.",
+    "allocation_duplicate_invoice": "Each invoice can appear once.",
+    "allocation_needs_rate": "{invoice} is in {to}; add a {from_}→{to} exchange rate for {date} first.",
+    "allocation_charges_too_high": "{charges} is more than bank charges usually are on {invoice}. Record a part payment instead.",
+    "allocation_currency": "Give amounts in the payment's currency ({currency}).",
+    "statement_unreadable": "We couldn't read this statement: {detail}",
+    "statement_empty": "This statement has no incoming payments.",
+    "no_reminder_contact": "Add a contact with an email address or WhatsApp number for {customer} first.",
+    "invoice_settled": "This invoice is already settled.",
+    "reminder_not_due": "No reminder is due for this invoice yet.",
+    "fx_same_currency": "Choose two different currencies.",
+    "stage_unknown": "{stage} isn't a step of this realisation.",
+    "stage_out_of_order": "Record {expected} first.",
+    "stage_automatic": "{stage} is recorded when the payment is matched.",
+    "realisation_complete": "This realisation is already complete.",
+    "programme_unknown": "{programme} isn't an incentive programme of your country pack.",
+    "no_programmes": "Your country pack has no incentive programmes.",
+    "broker_not_found": "We couldn't find that customs broker.",
+    "broker_role": "The amendment request must go to a customs broker.",
+    "incentive_amounts_currency": "Give a currency with the amounts.",
+    "settings_threshold_currency": "Give the auto-apply limit and its currency together.",
+    "duplicate_claim": "This shipment already has a {programme} claim.",
+    "status_computed": "Ready to claim and Blocked follow from the blockers.",
+    "claim_blocked": "Resolve the blockers before claiming.",
+    "invoice_other_shipment": "That invoice belongs to another shipment.",
+}
+
+# Activity feed lines (domain events).
+PAYMENT_EVENTS: Final[dict[str, str]] = {
+    "invoice.issued": "Invoice issued",
+    "invoice.paid": "Invoice paid",
+    "invoice.overdue": "Invoice overdue",
+    "payment.recorded": "Payment recorded",
+    "payment.allocated": "Payment matched to invoices",
+    "payment.auto_allocated": "Payment matched for you",
+    "payment.reminder_drafted": "Payment reminder drafted",
+    "realisation.stage_recorded": "Realisation step recorded",
+    "incentive.recorded": "Incentive claim recorded",
+    "incentive.blocked": "Incentive claim blocked",
+    "incentive.amendment_drafted": "Amendment request drafted for the customs broker",
+}
+
+APPROVAL_REASONING: Final[dict[str, str]] = {
+    "reminder_trigger": "Invoice {invoice} for {amount} is {days} days past due.",
+    "reminder_trigger_due": "Invoice {invoice} for {amount} is due on {due}.",
+    "reminder_reasoning": "{tone}: {count} earlier reminder(s). {pattern}.",
+    "reminder_if_approved": "The reminder is sent to {customer}.",
+    "amendment_trigger": "{programme} claim for {declaration} is blocked: {blockers}",
+    "amendment_reasoning": "The customs broker must correct the declaration before the claim can go ahead.",
+    "amendment_if_approved": "The correction request is sent to {broker}. Nothing is filed for you.",
+    "amendment_subject": "Correction needed: {declaration} ({programme})",
+    "amendment_body": (
+        "Dear {greeting},\n\nFor our {programme} claim on {declaration} (shipment {shipment}), "
+        "please correct the following:\n{items}\n\nPlease send us the amended declaration "
+        "once filed.\n\nKind regards,\n{company}"
+    ),
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -953,4 +1146,17 @@ def all_strings() -> list[str]:
         *RISK.values(),
         *INBOX.values(),
         *IMPORTS.values(),
+        *INVOICE_STATUS_LABELS.values(),
+        *PAYMENT_STATUS_LABELS.values(),
+        *BUCKET_LABELS.values(),
+        *INCENTIVE_STATUS_LABELS.values(),
+        *MATCH_KIND_LABELS.values(),
+        *MATCH_REASONS.values(),
+        *PATTERN_LABELS.values(),
+        *REMINDER_TONE_LABELS.values(),
+        *(t for tpl in REMINDER_TEMPLATES.values() for t in tpl.values()),
+        *REALISATION_STATUS_LABELS.values(),
+        *PAYMENTS.values(),
+        *PAYMENT_EVENTS.values(),
+        *APPROVAL_REASONING.values(),
     ]
