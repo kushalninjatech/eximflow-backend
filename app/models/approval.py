@@ -1,0 +1,201 @@
+"""Approvals, autonomy policies and feedback (BUILD_PROMPT §10, ADR 0026).
+
+An approval holds the exact payload a person approves; recipients are party/contact ids from
+master data, never free-text addresses. An automatic ("done for you") action is recorded as an
+approval decided by a policy (`autonomy_policy_id`, no `decided_by`), so every outbox item traces
+back to a person's decision or to the policy that allowed it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.approval_constants import (
+    NEVER_AUTOMATIC,
+    SENSITIVE_RECIPIENT_CLASSES,
+    ActionType,
+    ApprovalRoute,
+    ApprovalStatus,
+    AutomationKey,
+    AutonomyLevel,
+    FeedbackKind,
+    RecipientClass,
+    RouteReason,
+)
+from app.core.constants import Channel
+from app.db.base import (
+    AuditMixin,
+    Base,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    VersionMixin,
+    enum_check,
+)
+
+
+def _quoted(values: frozenset[ActionType] | frozenset[RecipientClass]) -> str:
+    return ", ".join(f"'{v.value}'" for v in sorted(values))
+
+
+class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
+    __tablename__ = "approvals"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "dedupe_key"),
+        enum_check("status", ApprovalStatus),
+        enum_check("action_type", ActionType),
+        enum_check("automation", AutomationKey),
+        enum_check("channel", Channel, nullable=True),
+        enum_check("recipient_class", RecipientClass, nullable=True),
+        enum_check("route", ApprovalRoute),
+        enum_check("route_reason", RouteReason),
+        CheckConstraint(
+            "(money_amount IS NULL) = (money_currency IS NULL)", name="money_has_currency"
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"
+        ),
+        # Defence in depth for CLAUDE.md rule 2: an approval decided by a policy (no person) can
+        # never be a NEVER_AUTOMATIC action, a sensitive recipient or a first contact.
+        CheckConstraint(
+            "autonomy_policy_id IS NULL OR ("
+            f"action_type NOT IN ({_quoted(NEVER_AUTOMATIC)})"
+            f" AND (recipient_class IS NULL OR recipient_class NOT IN"
+            f" ({_quoted(SENSITIVE_RECIPIENT_CLASSES)}))"
+            " AND NOT first_contact)",
+            name="auto_only_when_allowed",
+        ),
+        Index("ix_approvals_queue", "tenant_id", "status", "created_at"),
+        Index("ix_approvals_subject", "tenant_id", "subject_type", "subject_id"),
+        Index("ix_approvals_automation", "tenant_id", "automation", "created_at"),
+    )
+
+    automation: Mapped[str] = mapped_column(String(32))
+    action_type: Mapped[str] = mapped_column(String(48))
+    summary: Mapped[str] = mapped_column(String(300))
+    subject_type: Mapped[str | None] = mapped_column(String(64), default=None)
+    subject_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Target: a channel + master-data recipients (messages), or an internal/external system.
+    channel: Mapped[str | None] = mapped_column(String(16), default=None)
+    recipient_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    recipient_contact_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid()), default=list)
+    recipient_class: Mapped[str | None] = mapped_column(String(32), default=None)
+    first_contact: Mapped[bool] = mapped_column(default=False)
+    target_system: Mapped[str | None] = mapped_column(String(64), default=None)
+    # The exact thing that will happen (message subject/body/attachment ids, document id...).
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # {"trigger": ..., "reasoning": ..., "if_approved": ...} as shown in the UI.
+    reasoning: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), default=None)
+    risk_flags: Mapped[list[str]] = mapped_column(ARRAY(String(48)), default=list)
+    # Outbound content scanner findings (masked excerpts).
+    scan_findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # Untrusted inbound text the draft relates to, kept (truncated) so edits are re-scanned.
+    inbound_excerpts: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    money_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    money_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    route: Mapped[str] = mapped_column(String(24))
+    route_reason: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(24), default=ApprovalStatus.PENDING)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+    autonomy_policy_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("autonomy_policies.id", ondelete="RESTRICT"), default=None
+    )
+    # The payload actually sent (after edits), and the structured diff of the edits.
+    final_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    edit_diff: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    reject_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    outbox_item_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Callers (workflow runs) pass one so a retried run never proposes twice.
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+class AutonomyPolicy(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """How much an automation may do on its own, for one exact action type and recipient class.
+
+    The row also carries the earned-autonomy stats used to SUGGEST level changes.
+    """
+
+    __tablename__ = "autonomy_policies"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "automation", "action_type", "recipient_class"),
+        enum_check("automation", AutomationKey),
+        enum_check("action_type", ActionType),
+        enum_check("recipient_class", RecipientClass),
+        enum_check("level", AutonomyLevel),
+        CheckConstraint(
+            "confidence_threshold IS NULL OR "
+            "(confidence_threshold >= 0 AND confidence_threshold <= 1)",
+            name="threshold_range",
+        ),
+        # No policy can make a NEVER_AUTOMATIC action or a sensitive recipient automatic.
+        CheckConstraint(
+            "level = 'always_ask' OR ("
+            f"action_type NOT IN ({_quoted(NEVER_AUTOMATIC)})"
+            f" AND recipient_class NOT IN ({_quoted(SENSITIVE_RECIPIENT_CLASSES)}))",
+            name="never_automatic",
+        ),
+        CheckConstraint(
+            "consecutive_approved_as_is >= 0 AND approved_as_is_total >= 0"
+            " AND edited_total >= 0 AND rejected_total >= 0",
+            name="stats_non_negative",
+        ),
+    )
+
+    automation: Mapped[str] = mapped_column(String(32))
+    action_type: Mapped[str] = mapped_column(String(48))
+    recipient_class: Mapped[str] = mapped_column(String(32))
+    level: Mapped[str] = mapped_column(String(24), default=AutonomyLevel.ALWAYS_ASK)
+    # {"channels": [...], "party_ids": [...], "max_amount": "...", "currency": "..."}
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    confidence_threshold: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), default=None)
+    consecutive_approved_as_is: Mapped[int] = mapped_column(default=0)
+    approved_as_is_total: Mapped[int] = mapped_column(default=0)
+    edited_total: Mapped[int] = mapped_column(default=0)
+    rejected_total: Mapped[int] = mapped_column(default=0)
+    last_rejection_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_decision_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Feedback(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """A person's judgement on something the AI did: the learning signal (BUILD_PROMPT §11.3)."""
+
+    __tablename__ = "feedback"
+    __table_args__ = (
+        enum_check("kind", FeedbackKind),
+        Index("ix_feedback_subject", "tenant_id", "subject_type", "subject_id"),
+        Index("ix_feedback_automation", "tenant_id", "automation", "action_type"),
+    )
+
+    subject_type: Mapped[str] = mapped_column(String(64))
+    subject_id: Mapped[uuid.UUID]
+    kind: Mapped[str] = mapped_column(String(24))
+    diff: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    automation: Mapped[str | None] = mapped_column(String(32), default=None)
+    action_type: Mapped[str | None] = mapped_column(String(48), default=None)
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)

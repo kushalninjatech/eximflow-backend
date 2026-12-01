@@ -1,6 +1,7 @@
 """Every model is imported here so `Base.metadata` is complete (Alembic, tests)."""
 
 from app.models.ai_run import AIRun, LLMCall
+from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.membership import Membership
 from app.models.numbering import NumberingSeries
@@ -25,13 +26,16 @@ from app.models.user import AuthIdentity, User
 
 __all__ = [
     "AIRun",
+    "Approval",
     "AuditLog",
     "AuthIdentity",
+    "AutonomyPolicy",
     "Contact",
     "ContainerType",
     "Country",
     "Currency",
     "DomainEvent",
+    "Feedback",
     "HsChapter",
     "HsHeading",
     "HsSection",

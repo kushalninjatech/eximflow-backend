@@ -1,15 +1,32 @@
-"""Audit log + domain events: append and read back (tenant-scoped)."""
+"""Audit log + domain events: append and read back (tenant-scoped).
+
+Every appended domain event is also published to the live stream once its transaction commits
+(ADR 0028); a rolled-back event is never published.
+"""
 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from functools import partial
 from typing import Any
 
+from pydantic import JsonValue
+from pydantic_core import to_jsonable_python
 from sqlalchemy import select
 
+from app.clients.stream.base import StreamMessage
+from app.clients.stream.factory import get_stream_bus
+from app.core import clock
+from app.core.ids import new_id, uuid7_time
 from app.core.tenancy import TenantContext
+from app.db.after_commit import after_commit
 from app.models.audit import AuditLog, DomainEvent
 from app.repositories.base import BaseRepository
+
+
+async def _publish(message: StreamMessage) -> None:
+    await get_stream_bus().publish(message)
 
 
 class AuditRepository(BaseRepository[AuditLog]):
@@ -78,8 +95,9 @@ class EventRepository(BaseRepository[DomainEvent]):
         subject_id: uuid.UUID | None,
         payload: dict[str, Any] | None = None,
     ) -> DomainEvent:
-        return await self.add(
+        event = await self.add(
             DomainEvent(
+                id=new_id(),
                 tenant_id=ctx.tenant_id,
                 type=type,
                 subject_type=subject_type,
@@ -89,6 +107,29 @@ class EventRepository(BaseRepository[DomainEvent]):
                 payload=payload or {},
             )
         )
+        message = StreamMessage(
+            id=event.id,
+            tenant_id=ctx.tenant_id,
+            type=type,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            actor_type=ctx.actor_type.value,
+            actor_id=ctx.actor_id,
+            created_at=uuid7_time(event.id) or clock.now(),
+            payload=_json(payload or {}),
+        )
+        after_commit(self.db, partial(_publish, message))
+        return event
+
+    async def since(self, *, created_from: datetime, limit: int) -> list[DomainEvent]:
+        """Events created at or after `created_from`, oldest first (SSE resume)."""
+        stmt = (
+            select(DomainEvent)
+            .where(DomainEvent.created_at >= created_from)
+            .order_by(DomainEvent.created_at, DomainEvent.id)
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
 
     async def feed(
         self,
@@ -110,3 +151,9 @@ class EventRepository(BaseRepository[DomainEvent]):
             limit=limit,
             descending=True,
         )
+
+
+def _json(payload: dict[str, Any]) -> dict[str, JsonValue]:
+    """Event payloads are stored as jsonb, so they are JSON-shaped; coerce stragglers anyway."""
+    value = to_jsonable_python(payload, fallback=str)
+    return value if isinstance(value, dict) else {}

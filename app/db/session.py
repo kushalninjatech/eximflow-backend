@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.core.config import Settings, get_settings
 from app.core.tenancy import TenantContext
+from app.db.after_commit import discard, run_after_commit
 
 _SET_CONTEXT = text(
     "SELECT set_config('app.tenant_id', :tenant_id, true),"
@@ -64,16 +65,25 @@ SessionFactory = async_sessionmaker(engine, expire_on_commit=False, autoflush=Fa
 async def tenant_session(
     ctx: TenantContext, factory: async_sessionmaker[AsyncSession] = SessionFactory
 ) -> AsyncIterator[AsyncSession]:
-    """One transaction for one tenant. Commits on success, rolls back on error."""
-    async with factory() as session, session.begin():
-        await session.execute(
-            _SET_CONTEXT,
-            {
-                "tenant_id": str(ctx.tenant_id),
-                "actor_id": str(ctx.actor_id) if ctx.actor_id else "",
-            },
-        )
-        yield session
+    """One transaction for one tenant. Commits on success, rolls back on error.
+
+    After a successful commit it runs the session's after-commit callbacks (`app.db.after_commit`).
+    """
+    async with factory() as session:
+        try:
+            async with session.begin():
+                await session.execute(
+                    _SET_CONTEXT,
+                    {
+                        "tenant_id": str(ctx.tenant_id),
+                        "actor_id": str(ctx.actor_id) if ctx.actor_id else "",
+                    },
+                )
+                yield session
+        except BaseException:
+            discard(session)
+            raise
+        await run_after_commit(session)
 
 
 @asynccontextmanager

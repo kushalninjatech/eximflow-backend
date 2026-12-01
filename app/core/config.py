@@ -106,6 +106,41 @@ class Settings(BaseSettings):
     otel_service_name: str = "eximflow"
     otel_exporter_otlp_endpoint: str | None = None
 
+    # Approvals and autonomy (ADR 0026). Suggest raising a level after this many approvals in a
+    # row without edits; never raised automatically.
+    approvals_raise_after: int = 20
+    # Domains our own links point at (document shares, deep links); allowed by the content scanner.
+    app_link_domains: list[str] = Field(default_factory=lambda: ["eximflow.online"])
+
+    # Outbox dispatch (ADR 0027). Automatic actions wait `undo_window_s` before they can be sent.
+    outbox_undo_window_s: int = 30
+    outbox_batch_size: int = 50
+    outbox_max_tenants_per_scan: int = 500
+    # A claimed item is re-claimable after this lease if its worker died mid-send.
+    outbox_lease_s: int = 300
+    outbox_max_attempts: int = 8
+    outbox_backoff_base_s: float = 30.0
+    outbox_backoff_cap_s: float = 3600.0
+    # Quiet hours in the recipient's local time (hours, 0-23); automatic messages wait them out.
+    outbox_quiet_hours_start: int = Field(default=20, ge=0, le=23)
+    outbox_quiet_hours_end: int = Field(default=8, ge=0, le=23)
+    # Per-recipient send limit across all channels.
+    outbox_recipient_rate_limit: int = 10
+    outbox_recipient_rate_window_s: int = 3600
+    # Messaging sender: fake (development/test only). Channel adapters arrive with integrations.
+    messaging_provider: str = "fake"
+    # Rate limiter: redis | memory (memory: development/test only).
+    rate_limiter: str = "redis"
+
+    # Live event stream (ADR 0028): redis | memory (memory: development/test, one process only).
+    stream_provider: str = "redis"
+    sse_heartbeat_s: float = 15.0
+    # Connections end after this long; clients reconnect with Last-Event-ID (load balancer safe).
+    sse_max_connection_s: float = 300.0
+    sse_replay_limit: int = 500
+    # Events committed slightly out of id order are replayed too; clients dedupe by event id.
+    sse_replay_skew_s: float = 5.0
+
     # Readiness: how long each dependency check may take.
     readiness_timeout_s: float = 2.0
 

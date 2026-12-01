@@ -4,10 +4,12 @@ that go through SECURITY DEFINER functions (they return tenant ids only)."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.constants import OutboxStatus, TimerStatus
@@ -89,6 +91,109 @@ class OutboxRepository(BaseRepository[OutboxItem]):
         )
         return [r[0] for r in rows]
 
+    # ------------------------------------------------------------ dispatcher (ADR 0027)
+
+    async def claim_for_dispatch(self, *, now: datetime, limit: int) -> list[OutboxItem]:
+        """Lock due items: pending ones past their undo window, and items whose dispatch lease
+        expired (their worker died mid-send). Concurrent dispatchers skip locked rows."""
+        pending_due = and_(
+            OutboxItem.status == OutboxStatus.PENDING.value,
+            OutboxItem.next_attempt_at <= now,
+            (OutboxItem.not_before.is_(None)) | (OutboxItem.not_before <= now),
+        )
+        lease_expired = and_(
+            OutboxItem.status == OutboxStatus.DISPATCHING.value,
+            OutboxItem.next_attempt_at <= now,
+        )
+        stmt = (
+            select(OutboxItem)
+            .where(or_(pending_due, lease_expired))
+            .order_by(OutboxItem.next_attempt_at, OutboxItem.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def begin_attempt(self, item: OutboxItem, *, lease_until: datetime) -> int:
+        """Mark a claimed item as being sent; returns the attempt number that owns it."""
+        item.status = OutboxStatus.DISPATCHING.value
+        item.attempts += 1
+        item.next_attempt_at = lease_until
+        await self.db.flush()
+        return item.attempts
+
+    async def defer(self, item: OutboxItem, *, until: datetime, reason: str) -> None:
+        """Not now (quiet hours, rate limit): back to pending without spending an attempt."""
+        item.status = OutboxStatus.PENDING.value
+        item.next_attempt_at = until
+        item.last_error = reason
+        await self.db.flush()
+
+    async def fail(self, item: OutboxItem, *, error: str) -> None:
+        item.status = OutboxStatus.FAILED.value
+        item.last_error = error
+        await self.db.flush()
+
+    async def _owned(self, item_id: uuid.UUID, attempt: int) -> OutboxItem | None:
+        """The item, locked, only if it is still in the given dispatch attempt."""
+        stmt = (
+            select(OutboxItem)
+            .where(
+                OutboxItem.id == item_id,
+                OutboxItem.status == OutboxStatus.DISPATCHING.value,
+                OutboxItem.attempts == attempt,
+            )
+            .with_for_update()
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def mark_sent(
+        self, item_id: uuid.UUID, *, attempt: int, provider_message_id: str, now: datetime
+    ) -> OutboxItem | None:
+        item = await self._owned(item_id, attempt)
+        if item is not None:
+            item.status = OutboxStatus.SENT.value
+            item.provider_message_id = provider_message_id
+            item.sent_at = now
+            item.last_error = None
+            await self.db.flush()
+        return item
+
+    async def retry_later(
+        self, item_id: uuid.UUID, *, attempt: int, at: datetime, error: str
+    ) -> OutboxItem | None:
+        item = await self._owned(item_id, attempt)
+        if item is not None:
+            item.status = OutboxStatus.PENDING.value
+            item.next_attempt_at = at
+            item.last_error = error
+            await self.db.flush()
+        return item
+
+    async def mark_failed(
+        self, item_id: uuid.UUID, *, attempt: int, error: str
+    ) -> OutboxItem | None:
+        item = await self._owned(item_id, attempt)
+        if item is not None:
+            await self.fail(item, error=error)
+        return item
+
+    async def contacts_already_sent_to(self, contact_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """Which of these contacts have received at least one message (first-contact check)."""
+        if not contact_ids:
+            return set()
+        wanted = {str(c) for c in contact_ids}
+        recipients = OutboxItem.payload["recipient"]["contact_ids"]
+        stmt = select(recipients).where(
+            OutboxItem.status == OutboxStatus.SENT.value,
+            recipients.has_any(postgresql.array(sorted(wanted))),
+        )
+        seen: set[uuid.UUID] = set()
+        for row in (await self.db.execute(stmt)).scalars():
+            if isinstance(row, list):
+                seen.update(uuid.UUID(v) for v in row if isinstance(v, str) and v in wanted)
+        return seen
+
 
 class TimerRepository(BaseRepository[Timer]):
     model = Timer
@@ -140,14 +245,13 @@ class TimerRepository(BaseRepository[Timer]):
         )
         return len((await self.db.execute(stmt)).all())
 
-    async def claim_due(self, *, now: datetime, limit: int) -> list[Timer]:
-        stmt = (
-            select(Timer)
-            .where(Timer.status == TimerStatus.PENDING.value, Timer.due_at <= now)
-            .order_by(Timer.due_at, Timer.id)
-            .limit(limit)
-            .with_for_update(skip_locked=True)
-        )
+    async def claim_due(
+        self, *, now: datetime, limit: int, kinds: Sequence[str] | None = None
+    ) -> list[Timer]:
+        stmt = select(Timer).where(Timer.status == TimerStatus.PENDING.value, Timer.due_at <= now)
+        if kinds is not None:
+            stmt = stmt.where(Timer.kind.in_(list(kinds)))
+        stmt = stmt.order_by(Timer.due_at, Timer.id).limit(limit).with_for_update(skip_locked=True)
         return list((await self.db.execute(stmt)).scalars())
 
     async def mark_fired(self, timer: Timer, *, now: datetime) -> None:

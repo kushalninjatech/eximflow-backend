@@ -1,0 +1,929 @@
+"""Approvals: every automation proposes through here; people decide here (ADR 0026, 0002).
+
+`propose` resolves the recipient from master data, runs the outbound content scanner, and routes
+the action with `decide_route`: either a pending approval, or (a policy allows it) an approval
+decided by that policy plus an outbox item held for the undo window ("done for you").
+
+`approve` / `reject` / `undo` / `expire` are the only ways an approval's status changes. Every
+decision writes an audit entry and a domain event in the same transaction, and every human
+decision also writes a feedback row and updates the earned-autonomy stats. An approval ends a
+workflow run; approving writes the outbox item directly (ADR 0002).
+"""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+from app.core import clock, copy
+from app.core.approval_constants import (
+    LEVEL_LADDER,
+    ActionType,
+    ApprovalRoute,
+    ApprovalStatus,
+    ApprovalTab,
+    AutomationKey,
+    AutonomyLevel,
+    FeedbackKind,
+    RecipientClass,
+    RiskFlag,
+    RouteReason,
+    action_spec,
+)
+from app.core.autonomy import (
+    ActionView,
+    EarnedStats,
+    PolicyView,
+    RecipientView,
+    classify_recipient,
+    decide_route,
+    effective_recipient_class,
+    policy_violation,
+    record_decision,
+)
+from app.core.constants import AuditAction, Channel, OutboxStatus, Role
+from app.core.delivery import recipient_time_zone
+from app.core.edit_diff import edit_diff
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from app.core.outbound_scanner import PriceFact, ScanContext, ScanResult, scan_outbound
+from app.core.tenancy import TenantContext
+from app.models.approval import Approval, AutonomyPolicy, Feedback
+from app.models.party import Contact, Party
+from app.repositories.approval import ApprovalRepositories
+from app.schemas.approval import (
+    ApprovalPage,
+    ApprovalRead,
+    ApproveRequest,
+    ContactRef,
+    FindingRead,
+    MoneyRead,
+    OutboxItemRead,
+    ProposalCreate,
+    ProposalOutcome,
+    RecipientRead,
+    RejectRequest,
+    TabCounts,
+    UndoResult,
+)
+from app.schemas.auth import CurrentUser
+
+SUBJECT = "approval"
+POLICY_SUBJECT = "autonomy_policy"
+EXPIRY_TIMER = "approval.expire"
+MAX_EXCERPT_CHARS = 4000
+
+
+class PriceFactsSource(Protocol):
+    """Prices quoted to parties, for the scanner's "other customers' prices" check."""
+
+    async def price_facts(self, recipient_party_id: uuid.UUID | None) -> Sequence[PriceFact]: ...
+
+
+class NoPriceFacts:
+    """Until quotations/PIs exist (Orders module), there are no price facts to compare against."""
+
+    async def price_facts(self, recipient_party_id: uuid.UUID | None) -> Sequence[PriceFact]:
+        return ()
+
+
+@dataclass(frozen=True)
+class ApprovalSettings:
+    undo_window: timedelta = timedelta(seconds=30)
+    raise_after: int = 20
+    app_link_domains: frozenset[str] = frozenset({"eximflow.online"})
+
+
+@dataclass(frozen=True)
+class ResolvedRecipient:
+    party: Party | None
+    contacts: tuple[Contact, ...]
+    addresses: tuple[str, ...]
+    recipient_class: RecipientClass
+    first_contact: bool
+    time_zone: str
+    allowed_link_domains: frozenset[str]
+
+
+def website_host(website: str | None) -> str | None:
+    if not website:
+        return None
+    url = website if "://" in website else f"https://{website}"
+    host = urlsplit(url).hostname
+    return host.lower().removeprefix("www.") if host else None
+
+
+def link_domains(party: Party | None, app_domains: frozenset[str]) -> frozenset[str]:
+    domains = set(app_domains)
+    if party is not None:
+        domains.update(d.lower() for d in party.email_domains)
+        if host := website_host(party.website):
+            domains.add(host)
+    return frozenset(domains)
+
+
+def contact_address(contact: Contact, channel: str) -> str | None:
+    if channel == Channel.EMAIL:
+        return contact.email
+    if channel == Channel.WHATSAPP:
+        return contact.whatsapp
+    return None
+
+
+def message_text(payload: dict[str, Any]) -> str:
+    subject = payload.get("subject") or ""
+    body = payload.get("body") or ""
+    return f"{subject}\n{body}" if subject else str(body)
+
+
+class ApprovalService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        *,
+        settings: ApprovalSettings | None = None,
+        prices: PriceFactsSource | None = None,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._settings = settings or ApprovalSettings()
+        self._prices: PriceFactsSource = prices or NoPriceFacts()
+
+    # ================================================================ propose
+
+    async def propose(self, data: ProposalCreate) -> ProposalOutcome:
+        if data.dedupe_key is not None:
+            existing = await self._r.approvals.by_dedupe_key(data.dedupe_key)
+            if existing is not None:
+                return await self._outcome(existing)
+        now = clock.now()
+        if data.expires_at is not None and data.expires_at <= now:
+            raise BadRequestError("This proposal has already expired.")
+        spec = action_spec(data.action_type)
+        recipient = await self._resolve(
+            party_id=data.recipient_party_id,
+            contact_ids=data.recipient_contact_ids,
+            channel=data.channel.value if data.channel else None,
+            action_type=data.action_type,
+            sends_message=spec.sends_message,
+            error=BadRequestError,
+        )
+        payload: dict[str, Any] = dict(data.payload)
+        excerpts = self._excerpts(data.inbound_excerpts)
+        scan = (
+            await self._scan(payload, recipient, excerpts) if spec.sends_message else ScanResult()
+        )
+        flags = set(data.risk_flags) | set(scan.codes)
+        if scan.blocked:
+            flags.add(RiskFlag.SCAN_BLOCKED.value)
+        if recipient.first_contact:
+            flags.add(RiskFlag.FIRST_CONTACT.value)
+
+        policy = await self._r.policies.get_exact(
+            data.automation.value, data.action_type.value, recipient.recipient_class.value
+        )
+        decision = decide_route(
+            ActionView(
+                automation=data.automation,
+                action_type=data.action_type,
+                channel=data.channel.value if data.channel else None,
+                party_id=data.recipient_party_id,
+                money_amount=data.money.amount if data.money else None,
+                money_currency=data.money.currency if data.money else None,
+            ),
+            _policy_view(policy),
+            data.confidence,
+            sorted(flags),
+            RecipientView(recipient.recipient_class, recipient.first_contact),
+        )
+        approval = await self._r.approvals.add(
+            Approval(
+                tenant_id=self._ctx.tenant_id,
+                automation=data.automation.value,
+                action_type=data.action_type.value,
+                summary=data.summary,
+                subject_type=data.subject_type,
+                subject_id=data.subject_id,
+                channel=data.channel.value if data.channel else None,
+                recipient_party_id=data.recipient_party_id,
+                recipient_contact_ids=list(data.recipient_contact_ids),
+                recipient_class=recipient.recipient_class.value,
+                first_contact=recipient.first_contact,
+                target_system=data.target_system,
+                payload=payload,
+                reasoning=data.reasoning.model_dump(),
+                confidence=data.confidence,
+                risk_flags=sorted(flags),
+                scan_findings=_findings_json(scan),
+                inbound_excerpts=excerpts,
+                money_amount=data.money.amount if data.money else None,
+                money_currency=data.money.currency if data.money else None,
+                expires_at=data.expires_at,
+                route=decision.route.value,
+                route_reason=decision.reason.value,
+                status=ApprovalStatus.PENDING.value,
+                ai_run_id=data.ai_run_id,
+                dedupe_key=data.dedupe_key,
+            )
+        )
+        if decision.automatic:
+            assert policy is not None  # decide_route never automates without one
+            return await self._run_automatically(approval, policy, recipient, now)
+
+        if approval.expires_at is not None:
+            await self._r.timers.schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=EXPIRY_TIMER,
+                subject_type=SUBJECT,
+                subject_id=approval.id,
+                due_at=approval.expires_at,
+                dedupe_key=f"{EXPIRY_TIMER}:{approval.id}",
+            )
+        await self._record(approval, AuditAction.CREATE, "approval.created", "approval_created")
+        return ProposalOutcome(
+            route=ApprovalRoute.REQUIRE_APPROVAL,
+            route_reason=decision.reason,
+            approval=await self._read(approval),
+        )
+
+    async def _run_automatically(
+        self,
+        approval: Approval,
+        policy: AutonomyPolicy,
+        recipient: ResolvedRecipient,
+        now: datetime,
+    ) -> ProposalOutcome:
+        undo_until = now + self._settings.undo_window
+        item_id = await self._enqueue(
+            approval, approval.payload, recipient, not_before=undo_until, automatic=True
+        )
+        approval.status = ApprovalStatus.APPROVED.value
+        approval.decided_at = now
+        approval.autonomy_policy_id = policy.id
+        approval.final_payload = dict(approval.payload)
+        approval.outbox_item_id = item_id
+        await self._r.approvals.flush()
+        await self._record(approval, AuditAction.APPROVE, "approval.auto_approved", "approval_auto")
+        return ProposalOutcome(
+            route=ApprovalRoute.AUTO_WITH_UNDO,
+            route_reason=RouteReason(approval.route_reason),
+            approval=await self._read(approval),
+            outbox_item_id=item_id,
+            undo_until=undo_until,
+        )
+
+    async def _outcome(self, approval: Approval) -> ProposalOutcome:
+        undo_until = None
+        if approval.outbox_item_id is not None and approval.autonomy_policy_id is not None:
+            item = await self._r.outbox.get(approval.outbox_item_id)
+            undo_until = item.not_before if item is not None else None
+        return ProposalOutcome(
+            route=ApprovalRoute(approval.route),
+            route_reason=RouteReason(approval.route_reason),
+            approval=await self._read(approval),
+            outbox_item_id=approval.outbox_item_id,
+            undo_until=undo_until,
+        )
+
+    # ================================================================ read
+
+    async def get(self, approval_id: uuid.UUID) -> ApprovalRead:
+        approval = await self._r.approvals.get(approval_id)
+        if approval is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["not_found"])
+        return await self._read(approval)
+
+    async def list(
+        self,
+        *,
+        status: ApprovalStatus | None = ApprovalStatus.PENDING,
+        automation: AutomationKey | None = None,
+        tab: ApprovalTab = ApprovalTab.ALL,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> ApprovalPage:
+        now = clock.now()
+        rows, next_cursor = await self._r.approvals.search(
+            status=status.value if status else None,
+            automation=automation.value if automation else None,
+            tab=tab,
+            now=now,
+            cursor=cursor,
+            limit=limit,
+        )
+        counts = await self._r.approvals.tab_counts(
+            status=status.value if status else None,
+            automation=automation.value if automation else None,
+            now=now,
+        )
+        return ApprovalPage(
+            items=await self._read_many(rows),
+            next_cursor=next_cursor,
+            counts=TabCounts(**{tab.value: n for tab, n in counts.items()}),
+        )
+
+    # ================================================================ decide
+
+    async def approve(
+        self, approval_id: uuid.UUID, request: ApproveRequest, actor: CurrentUser
+    ) -> ApprovalRead:
+        approval = await self._pending(approval_id)
+        spec = action_spec(ActionType(approval.action_type))
+        if spec.affects_money:
+            await self._check_limit(approval, actor)
+        if request.allow_similar:
+            self._check_allow_similar(approval, actor)
+
+        final, diff = self._apply_edits(approval, request)
+        recipient = await self._resolve(
+            party_id=approval.recipient_party_id,
+            contact_ids=approval.recipient_contact_ids,
+            channel=approval.channel,
+            action_type=ActionType(approval.action_type),
+            sends_message=spec.sends_message,
+            error=ConflictError,
+        )
+        if spec.sends_message:
+            scan = await self._scan(final, recipient, approval.inbound_excerpts)
+            if scan.blocked:
+                labels = [copy.SCAN_FINDING_LABELS[c].lower() for c in scan.codes]
+                raise ConflictError(
+                    copy.APPROVAL_ERRORS["blocked"].format(reasons="; ".join(labels)),
+                    details={"findings": scan.codes},
+                )
+
+        now = clock.now()
+        approval.outbox_item_id = await self._enqueue(
+            approval, final, recipient, not_before=None, automatic=False
+        )
+        approval.status = (
+            ApprovalStatus.EDITED_AND_APPROVED.value if diff else ApprovalStatus.APPROVED.value
+        )
+        approval.decided_by = actor.user_id
+        approval.decided_at = now
+        approval.final_payload = final
+        approval.edit_diff = diff or None
+        approval.version += 1
+        await self._r.approvals.flush()
+
+        kind = FeedbackKind.EDIT if diff else FeedbackKind.APPROVE_AS_IS
+        await self._feedback(approval, kind, actor, diff=diff or None)
+        policy = await self._learn(approval, kind, now)
+        if request.allow_similar:
+            await self._allow_similar(approval, policy)
+        await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
+        await self._record(
+            approval,
+            AuditAction.APPROVE,
+            "approval.approved",
+            "approval_approved",
+            changes={"status": {"from": "pending", "to": approval.status}},
+        )
+        return await self._read(approval)
+
+    async def reject(
+        self, approval_id: uuid.UUID, request: RejectRequest, actor: CurrentUser
+    ) -> ApprovalRead:
+        approval = await self._pending(approval_id)
+        now = clock.now()
+        approval.status = ApprovalStatus.REJECTED.value
+        approval.decided_by = actor.user_id
+        approval.decided_at = now
+        approval.reject_reason = request.reason
+        approval.version += 1
+        await self._r.approvals.flush()
+        await self._feedback(approval, FeedbackKind.REJECT, actor, reason=request.reason)
+        await self._learn(approval, FeedbackKind.REJECT, now)
+        await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
+        await self._record(
+            approval,
+            AuditAction.REJECT,
+            "approval.rejected",
+            "approval_rejected",
+            changes={"status": {"from": "pending", "to": approval.status}},
+        )
+        return await self._read(approval)
+
+    async def undo(self, outbox_item_id: uuid.UUID, actor: CurrentUser) -> UndoResult:
+        """Cancel an automatic action inside its undo window (BUILD_PROMPT §8.7)."""
+        item = await self._r.outbox.get_for_update(outbox_item_id)
+        if item is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        now = clock.now()
+        if (
+            item.status != OutboxStatus.PENDING.value
+            or item.not_before is None
+            or item.not_before <= now
+            or not await self._r.outbox.cancel(item.id)
+        ):
+            raise ConflictError(copy.APPROVAL_ERRORS["undo_closed"])
+        await self._r.outbox.refresh(item)
+        approval = await self._r.approvals.by_outbox_item(item.id)
+        if approval is not None:
+            approval.status = ApprovalStatus.CANCELLED.value
+            approval.reject_reason = "undone"
+            approval.version += 1
+            await self._r.approvals.flush()
+            await self._feedback(approval, FeedbackKind.REJECT, actor, reason="undone")
+            await self._learn(approval, FeedbackKind.REJECT, now)
+            await self._record(
+                approval,
+                AuditAction.UPDATE,
+                "approval.undone",
+                "approval_undone",
+                changes={"status": {"from": "approved", "to": approval.status}},
+            )
+        return UndoResult(
+            outbox_item=OutboxItemRead.model_validate(item),
+            approval_id=approval.id if approval else None,
+            approval_status=ApprovalStatus(approval.status) if approval else None,
+        )
+
+    # ================================================================ expiry (timers)
+
+    async def expire(self, approval_id: uuid.UUID) -> bool:
+        approval = await self._r.approvals.get_locked(approval_id)
+        now = clock.now()
+        if (
+            approval is None
+            or approval.status != ApprovalStatus.PENDING.value
+            or approval.expires_at is None
+            or approval.expires_at > now
+        ):
+            return False
+        approval.status = ApprovalStatus.EXPIRED.value
+        approval.version += 1
+        await self._r.approvals.flush()
+        await self._record(
+            approval,
+            AuditAction.UPDATE,
+            "approval.expired",
+            "approval_expired",
+            changes={"status": {"from": "pending", "to": approval.status}},
+        )
+        return True
+
+    async def expire_due(self, *, limit: int = 100) -> int:
+        """Fire due expiry timers for this tenant; returns how many approvals expired."""
+        now = clock.now()
+        expired = 0
+        for timer in await self._r.timers.claim_due(now=now, limit=limit, kinds=[EXPIRY_TIMER]):
+            if await self.expire(timer.subject_id):
+                expired += 1
+            await self._r.timers.mark_fired(timer, now=now)
+        return expired
+
+    # ================================================================ helpers: decisions
+
+    async def _pending(self, approval_id: uuid.UUID) -> Approval:
+        approval = await self._r.approvals.get_locked(approval_id)
+        if approval is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["not_found"])
+        if approval.status != ApprovalStatus.PENDING.value:
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["already_decided"], details={"status": approval.status}
+            )
+        if approval.expires_at is not None and approval.expires_at <= clock.now():
+            raise ConflictError(copy.APPROVAL_ERRORS["expired"], details={"status": "expired"})
+        return approval
+
+    async def _check_limit(self, approval: Approval, actor: CurrentUser) -> None:
+        """Money actions above the member's approval limit are refused (403)."""
+        membership = await self._r.memberships.get(actor.membership_id)
+        limit = membership.approval_limit_amount if membership else None
+        currency = membership.approval_limit_currency if membership else None
+        if limit is None:
+            # No limit set: only an owner may approve money actions.
+            if actor.role is Role.OWNER:
+                return
+            raise PermissionDeniedError(copy.APPROVAL_ERRORS["over_limit"])
+        if approval.money_amount is None or approval.money_currency is None:
+            raise PermissionDeniedError(copy.APPROVAL_ERRORS["over_limit"])
+        if currency != approval.money_currency:
+            raise PermissionDeniedError(
+                copy.APPROVAL_ERRORS["limit_currency"].format(currency=approval.money_currency)
+            )
+        if approval.money_amount > limit:
+            raise PermissionDeniedError(
+                copy.APPROVAL_ERRORS["over_limit"],
+                details={"limit": format(limit, "f"), "currency": currency},
+            )
+
+    def _check_allow_similar(self, approval: Approval, actor: CurrentUser) -> None:
+        if actor.role not in (Role.OWNER, Role.ADMIN):
+            raise PermissionDeniedError(copy.APPROVAL_ERRORS["allow_similar_role"])
+        violation = policy_violation(
+            ActionType(approval.action_type),
+            RecipientClass(approval.recipient_class or RecipientClass.OTHER),
+            AutonomyLevel.ASK_IF_UNSURE,
+        )
+        if violation is not None:
+            raise BadRequestError(copy.APPROVAL_ERRORS["allow_similar_never"])
+
+    def _apply_edits(
+        self, approval: Approval, request: ApproveRequest
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        before = dict(approval.payload)
+        if request.edits is None:
+            return before, {}
+        fields = request.edits.model_fields_set
+        allowed = action_spec(ActionType(approval.action_type)).editable_fields
+        not_allowed = sorted(fields - allowed)
+        if not_allowed:
+            raise BadRequestError(
+                copy.APPROVAL_ERRORS["edit_not_allowed"].format(fields=", ".join(not_allowed))
+            )
+        edits = request.edits.model_dump(mode="json", include=fields)
+        if "body" in edits and edits["body"] is None:
+            raise BadRequestError(copy.APPROVAL_ERRORS["edit_not_allowed"].format(fields="body"))
+        after = {**before, **edits}
+        return after, edit_diff(before, after)
+
+    async def _feedback(
+        self,
+        approval: Approval,
+        kind: FeedbackKind,
+        actor: CurrentUser,
+        *,
+        diff: dict[str, Any] | None = None,
+        reason: str | None = None,
+    ) -> None:
+        await self._r.feedback.add(
+            Feedback(
+                tenant_id=self._ctx.tenant_id,
+                subject_type=SUBJECT,
+                subject_id=approval.id,
+                kind=kind.value,
+                diff=diff,
+                reason=reason,
+                user_id=actor.user_id,
+                automation=approval.automation,
+                action_type=approval.action_type,
+                ai_run_id=approval.ai_run_id,
+            )
+        )
+
+    async def _learn(self, approval: Approval, kind: FeedbackKind, at: datetime) -> AutonomyPolicy:
+        """Update the earned-autonomy stats of this exact (automation, action, class)."""
+        policy = await self._r.policies.get_or_create_locked(
+            tenant_id=self._ctx.tenant_id,
+            automation=approval.automation,
+            action_type=approval.action_type,
+            recipient_class=approval.recipient_class or RecipientClass.OTHER.value,
+            actor_id=self._ctx.actor_id,
+        )
+        stats = record_decision(_stats(policy), kind, at)
+        policy.consecutive_approved_as_is = stats.consecutive_approved_as_is
+        policy.approved_as_is_total = stats.approved_as_is_total
+        policy.edited_total = stats.edited_total
+        policy.rejected_total = stats.rejected_total
+        policy.last_rejection_at = stats.last_rejection_at
+        policy.last_decision_at = stats.last_decision_at
+        await self._r.policies.flush()
+        return policy
+
+    async def _allow_similar(self, approval: Approval, policy: AutonomyPolicy) -> None:
+        """ "Allow similar from now on": at least ask_if_unsure, scoped to this party when the
+        policy wasn't automatic yet. A person asked for it; nothing is ever raised on its own."""
+        before = {"level": policy.level, "conditions": dict(policy.conditions)}
+        current = AutonomyLevel(policy.level)
+        conditions = dict(policy.conditions)
+        party = str(approval.recipient_party_id) if approval.recipient_party_id else None
+        if current is AutonomyLevel.ALWAYS_ASK:
+            conditions = {"party_ids": [party]} if party else {}
+        elif party and isinstance(conditions.get("party_ids"), list):
+            conditions["party_ids"] = sorted({*conditions["party_ids"], party})
+        target = max(current, AutonomyLevel.ASK_IF_UNSURE, key=LEVEL_LADDER.index)
+        policy.level = target.value
+        policy.conditions = conditions
+        policy.version += 1
+        policy.updated_by = self._ctx.actor_id
+        await self._r.policies.flush()
+        after = {"level": policy.level, "conditions": conditions}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=POLICY_SUBJECT,
+            subject_id=policy.id,
+            summary=f"Allowed similar: {copy.ACTION_LABELS[policy.action_type]}",
+            changes={
+                k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]
+            },
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="autonomy_policy.updated",
+            subject_type=POLICY_SUBJECT,
+            subject_id=policy.id,
+            payload={
+                "automation": policy.automation,
+                "action_type": policy.action_type,
+                "recipient_class": policy.recipient_class,
+                "level": policy.level,
+                "line": copy.ACTIVITY["policy_updated"].format(
+                    automation=copy.AUTOMATION_NAMES[policy.automation],
+                    level=copy.LEVEL_LABELS[policy.level],
+                    action=copy.ACTION_LABELS[policy.action_type].lower(),
+                ),
+            },
+        )
+
+    async def _record(
+        self,
+        approval: Approval,
+        action: AuditAction,
+        event_type: str,
+        line_key: str,
+        *,
+        changes: dict[str, Any] | None = None,
+    ) -> None:
+        line = copy.ACTIVITY[line_key].format(summary=approval.summary)
+        await self._r.audit.record(
+            self._ctx,
+            action=action,
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            summary=line[:500],
+            changes=changes,
+            ai_run_id=approval.ai_run_id,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type=event_type,
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            payload={
+                "automation": approval.automation,
+                "action_type": approval.action_type,
+                "status": approval.status,
+                "summary": approval.summary,
+                "route_reason": approval.route_reason,
+                "outbox_item_id": str(approval.outbox_item_id) if approval.outbox_item_id else None,
+                "line": line,
+            },
+        )
+
+    # ================================================================ helpers: recipients
+
+    async def _resolve(
+        self,
+        *,
+        party_id: uuid.UUID | None,
+        contact_ids: Sequence[uuid.UUID],
+        channel: str | None,
+        action_type: ActionType,
+        sends_message: bool,
+        error: type[BadRequestError] | type[ConflictError],
+    ) -> ResolvedRecipient:
+        """Recipients come from master data only (CLAUDE.md rule 3)."""
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        tenant_tz = tenant.timezone if tenant is not None else "UTC"
+        party: Party | None = None
+        if party_id is not None:
+            party = await self._r.parties.get_live(party_id)
+            if party is None or not party.is_active:
+                raise error(copy.APPROVAL_ERRORS["recipient_gone"])
+        contacts: builtins.list[Contact] = []
+        addresses: builtins.list[str] = []
+        if sends_message:
+            # ProposalCreate guarantees both for messages.
+            assert party is not None
+            assert channel is not None
+            for contact_id in contact_ids:
+                contact = await self._r.contacts.get_for_party(party.id, contact_id)
+                if contact is None:
+                    raise error(copy.APPROVAL_ERRORS["recipient_gone"])
+                address = contact_address(contact, channel)
+                if not address:
+                    raise error(
+                        copy.APPROVAL_ERRORS["recipient_no_address"].format(
+                            name=contact.name, channel=channel
+                        )
+                    )
+                contacts.append(contact)
+                addresses.append(address)
+        if action_type is ActionType.GOVERNMENT_FILING:
+            recipient_class = RecipientClass.GOVERNMENT
+        elif party is not None:
+            recipient_class = classify_recipient(party.roles)
+        else:
+            recipient_class = RecipientClass.OTHER
+        first_contact = False
+        if sends_message:
+            already = await self._r.outbox.contacts_already_sent_to([c.id for c in contacts])
+            first_contact = any(c.id not in already for c in contacts)
+        return ResolvedRecipient(
+            party=party,
+            contacts=tuple(contacts),
+            addresses=tuple(addresses),
+            recipient_class=recipient_class,
+            first_contact=first_contact,
+            time_zone=recipient_time_zone(party.country if party else None, tenant_tz),
+            allowed_link_domains=link_domains(party, self._settings.app_link_domains),
+        )
+
+    async def _scan(
+        self, payload: dict[str, Any], recipient: ResolvedRecipient, excerpts: Sequence[str]
+    ) -> ScanResult:
+        party_id = recipient.party.id if recipient.party else None
+        return scan_outbound(
+            message_text(payload),
+            ScanContext(
+                recipient_party_id=party_id,
+                recipient_is_bank=recipient.recipient_class is RecipientClass.BANK,
+                allowed_link_domains=recipient.allowed_link_domains,
+                price_facts=await self._prices.price_facts(party_id),
+                inbound_excerpts=excerpts,
+            ),
+        )
+
+    @staticmethod
+    def _excerpts(excerpts: Sequence[str]) -> builtins.list[str]:
+        kept: builtins.list[str] = []
+        budget = MAX_EXCERPT_CHARS
+        for excerpt in excerpts:
+            if budget <= 0:
+                break
+            kept.append(excerpt[:budget])
+            budget -= len(kept[-1])
+        return kept
+
+    async def _enqueue(
+        self,
+        approval: Approval,
+        final: dict[str, Any],
+        recipient: ResolvedRecipient,
+        *,
+        not_before: datetime | None,
+        automatic: bool,
+    ) -> uuid.UUID:
+        spec = action_spec(ActionType(approval.action_type))
+        payload: dict[str, Any] = {
+            "approval_id": str(approval.id),
+            "automation": approval.automation,
+            "action_type": approval.action_type,
+            "summary": approval.summary,
+            "automatic": automatic,
+        }
+        if spec.sends_message:
+            payload.update(
+                {
+                    "channel": approval.channel,
+                    "recipient": {
+                        "party_id": str(approval.recipient_party_id),
+                        "contact_ids": [str(c.id) for c in recipient.contacts],
+                        "addresses": list(recipient.addresses),
+                    },
+                    "message": {
+                        "subject": final.get("subject"),
+                        "body": final["body"],
+                        "attachments": [str(a) for a in final.get("attachments") or []],
+                    },
+                    "time_zone": recipient.time_zone,
+                    # Quiet hours hold automatic sends; a person approving chose "now".
+                    "respect_quiet_hours": automatic,
+                }
+            )
+        else:
+            payload.update(
+                {
+                    "target_system": approval.target_system,
+                    "subject_type": approval.subject_type,
+                    "subject_id": str(approval.subject_id) if approval.subject_id else None,
+                    "payload": final,
+                }
+            )
+        item = await self._r.outbox.enqueue(
+            tenant_id=self._ctx.tenant_id,
+            kind=spec.outbox_kind,
+            payload=payload,
+            idempotency_key=f"approval:{approval.id}",
+            now=clock.now(),
+            not_before=not_before,
+            approval_id=approval.id,
+            subject_type=approval.subject_type,
+            subject_id=approval.subject_id,
+        )
+        return item.id
+
+    # ================================================================ helpers: reads
+
+    async def _read(self, approval: Approval) -> ApprovalRead:
+        return (await self._read_many([approval]))[0]
+
+    async def _read_many(self, approvals: Sequence[Approval]) -> builtins.list[ApprovalRead]:
+        party_ids = {a.recipient_party_id for a in approvals if a.recipient_party_id}
+        contact_ids = {c for a in approvals for c in a.recipient_contact_ids}
+        parties, contacts = await self._r.approvals.recipient_names(party_ids, contact_ids)
+        return [to_read(a, parties, contacts) for a in approvals]
+
+
+def _policy_view(policy: AutonomyPolicy | None) -> PolicyView | None:
+    if policy is None:
+        return None
+    return PolicyView(
+        automation=AutomationKey(policy.automation),
+        action_type=ActionType(policy.action_type),
+        recipient_class=RecipientClass(policy.recipient_class),
+        level=AutonomyLevel(policy.level),
+        confidence_threshold=policy.confidence_threshold,
+        conditions=dict(policy.conditions),
+    )
+
+
+def _stats(policy: AutonomyPolicy) -> EarnedStats:
+    return EarnedStats(
+        consecutive_approved_as_is=policy.consecutive_approved_as_is,
+        approved_as_is_total=policy.approved_as_is_total,
+        edited_total=policy.edited_total,
+        rejected_total=policy.rejected_total,
+        last_rejection_at=policy.last_rejection_at,
+        last_decision_at=policy.last_decision_at,
+    )
+
+
+def _findings_json(scan: ScanResult) -> builtins.list[dict[str, Any]]:
+    return [{"code": f.code.value, "excerpt": f.excerpt} for f in scan.findings]
+
+
+def to_read(
+    approval: Approval, parties: dict[uuid.UUID, str], contacts: dict[uuid.UUID, str]
+) -> ApprovalRead:
+    action = ActionType(approval.action_type)
+    recipient_class = RecipientClass(approval.recipient_class) if approval.recipient_class else None
+    effective = (
+        effective_recipient_class(recipient_class, approval.first_contact)
+        if recipient_class
+        else None
+    )
+    money = (
+        MoneyRead(amount=approval.money_amount, currency=approval.money_currency)
+        if approval.money_amount is not None and approval.money_currency is not None
+        else None
+    )
+    return ApprovalRead(
+        id=approval.id,
+        automation=AutomationKey(approval.automation),
+        automation_name=copy.AUTOMATION_NAMES[approval.automation],
+        action_type=action,
+        action_label=copy.ACTION_LABELS[action.value],
+        summary=approval.summary,
+        subject_type=approval.subject_type,
+        subject_id=approval.subject_id,
+        channel=Channel(approval.channel) if approval.channel else None,
+        recipient=RecipientRead(
+            party_id=approval.recipient_party_id,
+            party_name=parties.get(approval.recipient_party_id)
+            if approval.recipient_party_id
+            else None,
+            contacts=[
+                ContactRef(id=c, name=contacts.get(c)) for c in approval.recipient_contact_ids
+            ],
+            recipient_class=recipient_class,
+            effective_class=effective,
+            class_label=copy.RECIPIENT_CLASS_LABELS[effective.value] if effective else None,
+            first_contact=approval.first_contact,
+        ),
+        target_system=approval.target_system,
+        payload=approval.payload,
+        reasoning=approval.reasoning,
+        confidence=approval.confidence,
+        risk_flags=list(approval.risk_flags),
+        risk_labels=[copy.SCAN_FINDING_LABELS.get(f, f) for f in approval.risk_flags],
+        scan_findings=[
+            FindingRead(
+                code=f["code"],
+                label=copy.SCAN_FINDING_LABELS.get(f["code"], f["code"]),
+                excerpt=f["excerpt"],
+            )
+            for f in approval.scan_findings
+        ],
+        money=money,
+        expires_at=approval.expires_at,
+        route=ApprovalRoute(approval.route),
+        route_reason=RouteReason(approval.route_reason),
+        route_reason_label=copy.ROUTE_REASON_LABELS[approval.route_reason],
+        status=ApprovalStatus(approval.status),
+        status_label=copy.APPROVAL_STATUS_LABELS[approval.status],
+        decided_by=approval.decided_by,
+        decided_at=approval.decided_at,
+        decided_by_policy=approval.autonomy_policy_id is not None,
+        final_payload=approval.final_payload,
+        edit_diff=approval.edit_diff,
+        reject_reason=approval.reject_reason,
+        ai_run_id=approval.ai_run_id,
+        outbox_item_id=approval.outbox_item_id,
+        never_automatic=action_spec(action).never_automatic,
+        created_at=approval.created_at,
+        version=approval.version,
+    )
