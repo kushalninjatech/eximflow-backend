@@ -16,6 +16,7 @@ class ErrorClass(StrEnum):
     """Machine-readable error kind. Becomes the problem+json `type` slug."""
 
     UNKNOWN = "internal"
+    BAD_REQUEST = "bad-request"
     VALIDATION = "validation"
     NOT_FOUND = "not-found"
     UNAUTHORIZED = "unauthenticated"

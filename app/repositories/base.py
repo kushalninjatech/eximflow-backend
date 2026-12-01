@@ -7,12 +7,15 @@ query; repositories never add `tenant_id` filters by hand and never take a tenan
 
 from __future__ import annotations
 
+import builtins
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
+from app.core.pagination import CursorValue, clamp_limit, decode_cursor, encode_cursor
 from app.db.base import Base
 
 
@@ -32,6 +35,32 @@ class BaseRepository[ModelT: Base]:
     async def list(self, *, limit: int = 50, offset: int = 0) -> Sequence[ModelT]:
         result = await self.db.execute(select(self.model).limit(limit).offset(offset))
         return result.scalars().all()
+
+    async def page(
+        self,
+        stmt: Select[tuple[ModelT]],
+        *,
+        sort: Sequence[InstrumentedAttribute[CursorValue]],
+        cursor: str | None,
+        limit: int | None,
+        descending: bool = False,
+    ) -> tuple[builtins.list[ModelT], str | None]:
+        """Keyset pagination over `sort` (end it with a unique column, usually `id`).
+
+        Returns the page and the cursor for the next one (None on the last page).
+        """
+        size = clamp_limit(limit)
+        key = tuple_(*sort)
+        if cursor is not None:
+            after = decode_cursor(cursor, arity=len(sort))
+            stmt = stmt.where(key < tuple_(*after) if descending else key > tuple_(*after))
+        order = [c.desc() for c in sort] if descending else [c.asc() for c in sort]
+        rows = list((await self.db.execute(stmt.order_by(*order).limit(size + 1))).scalars())
+        if len(rows) <= size:
+            return rows, None
+        rows = rows[:size]
+        last = rows[-1]
+        return rows, encode_cursor(tuple(getattr(last, c.key) for c in sort))
 
     async def add(self, obj: ModelT) -> ModelT:
         self.db.add(obj)

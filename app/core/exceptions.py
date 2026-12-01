@@ -23,6 +23,7 @@ PROBLEM_MEDIA_TYPE = "application/problem+json"
 
 _TITLES: dict[ErrorClass, str] = {
     ErrorClass.UNKNOWN: "Something went wrong",
+    ErrorClass.BAD_REQUEST: "The request is not valid",
     ErrorClass.VALIDATION: "Some fields need attention",
     ErrorClass.NOT_FOUND: "Not found",
     ErrorClass.UNAUTHORIZED: "Sign in required",
@@ -56,6 +57,11 @@ class AppError(Exception):
         """The message that may be shown to the client. Override when `message` can carry raw
         upstream text."""
         return self.message
+
+
+class BadRequestError(AppError):
+    http_status = status.HTTP_400_BAD_REQUEST
+    error_class = ErrorClass.BAD_REQUEST
 
 
 class NotFoundError(AppError):
