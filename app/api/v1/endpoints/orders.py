@@ -34,6 +34,8 @@ from app.core.order_constants import (
     SalesOrderStatus,
 )
 from app.core.permissions import Permission
+from app.core.rules_constants import TransportMode
+from app.schemas.buying import PurchaseOrderRequirements
 from app.schemas.orders import (
     AcceptResult,
     Board,
@@ -855,6 +857,23 @@ async def restore_purchase_order(
     result = await service.restore(purchase_order_id)
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+@router.get(
+    "/purchase-orders/{purchase_order_id}/requirements",
+    response_model=PurchaseOrderRequirements,
+    dependencies=READ,
+    summary="Documents, licences and permits an import purchase order needs",
+    openapi_extra=screens("PO-02"),
+)
+async def get_purchase_order_requirements(
+    purchase_order_id: uuid.UUID,
+    mode: TransportMode | None = None,
+    service: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> PurchaseOrderRequirements:
+    """What the destination's rule packs require for this import (ADR 0139), and the
+    destination's import declarations. 409 `not_an_import` for other purchase orders."""
+    return await service.requirements(purchase_order_id, mode=mode)
 
 
 @router.post(

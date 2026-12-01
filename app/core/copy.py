@@ -3555,3 +3555,172 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
     "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
+
+# ---------------------------------------------------------------- buying and stock (ADRs 0139-0141)
+
+SUBJECT_LABELS.update(
+    {"goods_receipt": "Goods receipt", "lot": "Lot", "vendor_bill": "Supplier bill"}
+)
+MATCHED_ON_LABELS.update(
+    {
+        "delivery_reference": "Delivery reference",
+        "batch_number": "Batch number",
+        "supplier_bill_number": "Supplier bill number",
+    }
+)
+TIMER_KIND_LABELS.update({"lot.expiry": "a lot expiry alert"})
+
+BUYING: Final[dict[str, str]] = {
+    # Import purchase orders (ADR 0139 §1)
+    "origin_required": (
+        "An import needs the country the goods come from: set it, or the supplier's country."
+    ),
+    "destination_required": (
+        "An import needs the country the goods go to: set it, or the workspace's country."
+    ),
+    "not_an_import": "An import comes from another country: origin and destination are the same.",
+    "incoterm_required": "Set the Incoterm before issuing an import purchase order.",
+    "only_imports": "Requirements are listed for import purchase orders.",
+    "duty_currency": "Expected duty needs an amount and its currency together.",
+    "po_has_receipts": (
+        "Goods were received against this purchase order; reverse the receipts first."
+    ),
+    "po_has_bills": "This purchase order has supplier bills; cancel them first.",
+    # Goods receipts (ADR 0139 §2-3)
+    "receipt_not_found": "Goods receipt not found.",
+    "po_not_found": "Choose a purchase order from this workspace.",
+    "po_not_receivable": "Goods are received against an issued, open purchase order.",
+    "po_line_not_found": "Line {n}: choose a line of this purchase order.",
+    "quantities_dont_add_up": "Line {n}: received must equal accepted plus rejected.",
+    "rejection_reason": "Line {n}: say why goods were rejected.",
+    "unit_not_convertible": "{from_unit} doesn't convert to {to_unit} for this product.",
+    "quantity_not_exact": (
+        "{quantity} {from_unit} isn't a whole number of 0.0001 {to_unit}; enter it in {to_unit}."
+    ),
+    "over_receipt": (
+        "Line {n}: {received} {unit} would be accepted against {ordered} ordered "
+        "(allowance {pct}%)."
+    ),
+    "future_date": "The date can't be in the future.",
+    "location_required": "Choose the warehouse location the goods went to.",
+    "container_not_found": "Choose a container of a live shipment in this workspace.",
+    "expired_on_receipt": (
+        "Line {n}: these goods expired on {date}; record them as rejected, not accepted."
+    ),
+    "already_reversed": "This goods receipt was reversed already.",
+    "receipt_reversed": "This goods receipt was reversed; it can't change.",
+    "lots_in_use": "Lots from this receipt are allocated or have moved: {refs}.",
+    "receipt_billed": (
+        "An approved supplier bill covers these goods ({refs}); cancel or reopen it first."
+    ),
+    "receipt_posted": "Goods receipt {ref} posted against {po}",
+    "receipt_updated": "Goods receipt {ref} updated",
+    "receipt_reversed_summary": "Goods receipt {ref} reversed: {reason}",
+    # Lots and stock (ADR 0140)
+    "lot_not_found": "Lot not found.",
+    "product_not_found": "Choose a product from this workspace.",
+    "supplier_not_found": "Choose a supplier from this workspace.",
+    "dates_in_order": "The manufacture date can't be after the expiry date.",
+    "lot_reversed": "This lot's receipt was reversed; it can't change.",
+    "lot_on_hold": "Lot {ref} is on hold: {reason}",
+    "lot_expired": "Lot {ref} expired on {date}.",
+    "hold_reason": "Say why the lot is on hold.",
+    "insufficient_stock": "Lot {ref} has {available} {unit} free.",
+    "allocation_not_found": "Allocation not found on this lot.",
+    "allocation_not_active": "This allocation was released or used up already.",
+    "allocation_too_large": "The allocation has {remaining} {unit} left to issue.",
+    "target_required": "Allocate to one sales-order line or one shipment line.",
+    "order_line_not_found": "Choose a line of a sales order in this workspace.",
+    "shipment_line_not_found": "Choose a line of a live shipment in this workspace.",
+    "order_not_open": "Stock is allocated to open orders (not shipped, closed or cancelled).",
+    "shipment_not_open": "Stock is allocated to live shipments (not closed or cancelled).",
+    "product_mismatch": "This lot is {lot_product}; the line is for another product.",
+    "over_allocation": ("The line needs {needed} {unit}; {allocated} {unit} is allocated already."),
+    "target_unit": "The line's unit {unit} doesn't convert to the lot's unit {lot_unit}.",
+    "movement_quantity": "Issues and write-offs are positive; an adjustment can't be zero.",
+    "negative_stock": "Lot {ref} has {available} {unit} free; it can't go below zero.",
+    "allocation_for_issue": "Only an issue is recorded against an allocation.",
+    "lot_created": "Lot {ref} recorded: {quantity} {unit}",
+    "lot_updated": "Lot {ref} updated",
+    "allocated": "Lot {ref}: {quantity} {unit} allocated to {target}",
+    "released": "Lot {ref}: allocation to {target} released",
+    "moved": "Lot {ref}: {kind} {quantity} {unit}",
+    "expiring_task": "Lot {ref} ({product}) expires on {date}",
+    "expired_task": "Lot {ref} ({product}) expired on {date}",
+    "expiry_detail": "Use, sell or write off what is left ({quantity} {unit} on hand).",
+    "fefo_quantity": "Give the quantity to cover.",
+    # Supplier bills (ADR 0141)
+    "bill_not_found": "Supplier bill not found.",
+    "po_not_billable": "Bills are recorded against an issued, non-cancelled purchase order.",
+    "supplier_mismatch": "The bill's supplier must be the purchase order's.",
+    "currency_mismatch": "This purchase order is in {currency}; bill it in {currency}.",
+    "duplicate_bill": "Bill {number} from this supplier is recorded already ({ref}).",
+    "bill_line_not_found": "Line {n}: choose a line of this purchase order.",
+    "too_precise": "Line {n}: {currency} amounts have {digits} decimals at most.",
+    "amount_too_precise": "{field}: {currency} amounts have {digits} decimals at most.",
+    "bill_not_draft": "Only a draft bill can be changed; reopen it first.",
+    "bill_mismatch": "This bill doesn't match its purchase order: give a reason to approve it.",
+    "bill_settled": "Payments are recorded against this bill; it can't change.",
+    "bill_cancelled": "This bill was cancelled.",
+    "bill_transition": "A {status} bill can't move to {to}.",
+    "reason_required": "Give a reason.",
+    "bill_created": "Supplier bill {ref} ({number}) recorded: {status}",
+    "bill_updated": "Supplier bill {ref} updated: {status}",
+    "bill_matched": "Supplier bill {ref} matched: {status}",
+    "bill_moved": "Supplier bill {ref}: {from_} → {to}",
+    "settings_changed": "Purchasing settings changed",
+}
+
+RECEIPT_STATUS_LABELS: Final[dict[str, str]] = {
+    "not_received": "Not received",
+    "partially_received": "Partly received",
+    "received": "Received",
+}
+LOT_STATUS_LABELS: Final[dict[str, str]] = {
+    "available": "Available",
+    "on_hold": "On hold",
+    "reversed": "Reversed",
+}
+EXPIRY_STATE_LABELS: Final[dict[str, str]] = {
+    "no_expiry": "No expiry",
+    "ok": "In date",
+    "expiring": "Expiring soon",
+    "expired": "Expired",
+}
+MOVEMENT_LABELS: Final[dict[str, str]] = {
+    "receipt": "Received",
+    "receipt_reversal": "Receipt reversed",
+    "opening": "Opening stock",
+    "issue": "Issued",
+    "adjustment": "Adjusted",
+    "write_off": "Written off",
+}
+MATCH_STATUS_LABELS: Final[dict[str, str]] = {
+    "matched": "Matched",
+    "within_tolerance": "Within tolerance",
+    "mismatch": "Mismatch",
+}
+MATCH_ISSUE_LABELS: Final[dict[str, str]] = {
+    "price_over": "Billed above the order price",
+    "price_under": "Billed below the order price",
+    "qty_over_ordered": "Billed more than ordered",
+    "qty_over_received": "Billed more than was accepted",
+    "not_received": "Nothing accepted yet",
+    "unit_not_convertible": "Unit doesn't convert to the order's",
+    "no_price_on_order": "The order line has no price",
+    "charges_over": "Charges above the order's",
+    "stated_total_differs": "The supplier's total differs from the lines",
+}
+VENDOR_BILL_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "approved": "Approved",
+    "partially_paid": "Partly paid",
+    "paid": "Paid",
+    "cancelled": "Cancelled",
+}
+FEFO_SKIP_LABELS: Final[dict[str, str]] = {
+    "on_hold": "On hold",
+    "expired": "Expired",
+    "expires_too_soon": "Expires before the date needed",
+    "nothing_free": "Nothing free",
+}

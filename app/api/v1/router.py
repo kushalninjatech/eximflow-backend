@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     approvals,
     automations,
     bank_submissions,
+    buying,
     checks,
     comments,
     company,
@@ -129,6 +130,9 @@ for payments_router in payments.routers:
     api_router.include_router(payments_router)
 for remittances_router in remittances.routers:
     api_router.include_router(remittances_router)
+# Buying and stock: goods receipts, lots, stock, supplier bills (ADRs 0139-0141).
+for buying_router in buying.routers:
+    api_router.include_router(buying_router)
 api_router.include_router(country_packs.router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(

@@ -52,8 +52,9 @@ posted when created (GRN-01 is a dialog); it is never edited in quantity, only r
   422 `quantity_not_exact` (never rounded silently). PO lines keep `received_qty`, `accepted_qty`,
   `rejected_qty` in their own unit; the PO shows `receipt_status` (not received / partially /
   received) and each line's open balance.
-- **Over-receipt** beyond the ordered quantity is refused (409 `over_receipt`) unless within the
-  workspace's `over_receipt_pct` (ADR 0141 settings, default 0).
+- **Over-receipt**: accepting more than the ordered quantity is refused (409 `over_receipt`)
+  unless within the workspace's `over_receipt_pct` (ADR 0141 settings, default 0). Rejected goods
+  go back and are replaced, so they don't count against the order.
 - **Destination**: a warehouse location (`location_id`, a masters-ext `locations.id`, plus an
   optional bin/area label) or straight into a shipment container (`container_id`, factory
   stuffing). Goods past their expiry date can't be accepted (422 `expired_on_receipt`: record

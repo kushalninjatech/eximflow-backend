@@ -70,6 +70,7 @@ from app.repositories.bank_submission import (
     BankSubmissionRepository,
     BankSubmissionShipmentRepository,
 )
+from app.repositories.buying import BuyingRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -230,6 +231,7 @@ from app.services.file_service import FileService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSource
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
+from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import (
@@ -298,6 +300,7 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.signals import TrackSignals
 from app.services.shipping_instructions_service import ShippingInstructionsService
 from app.services.skill_service import SkillService
+from app.services.stock_service import PurchasingSettingsService, StockService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
 from app.services.task_service import TaskService
@@ -306,6 +309,7 @@ from app.services.tracking_service import TrackingService
 from app.services.tracking_sync_service import TrackingSyncService
 from app.services.tracking_wiring import build_tracking_service, tracking_settings
 from app.services.transport_document_service import TransportDocumentService
+from app.services.vendor_bill_service import VendorBillService
 from app.services.vgm_service import VgmService
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
@@ -1029,19 +1033,6 @@ async def get_pipeline_service(
     )
 
 
-async def get_purchase_order_service(
-    db: AsyncSession = DB,
-    ctx: TenantContext = Depends(get_tenant_context),
-    current: CurrentUser = Depends(get_current_user),
-) -> PurchaseOrderService:
-    return PurchaseOrderService(
-        ctx,
-        _order_repositories(db),
-        await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
-    )
-
-
 # ---------------------------------------------------------------- rule packs, checks, LCs
 
 
@@ -1057,6 +1048,72 @@ def get_rule_pack_service(
         RuleSuggestionRepository(db),
         AuditRepository(db),
         EventRepository(db),
+    )
+
+
+async def get_purchase_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    rule_packs: RulePackService = Depends(get_rule_pack_service),
+) -> PurchaseOrderService:
+    """Import purchase orders list what the destination's rule packs require (ADR 0139)."""
+    return PurchaseOrderService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        rule_packs=rule_packs,
+    )
+
+
+# ---------------------------------------------------------------- buying and stock (ADRs 0139-0141)
+
+
+async def get_vendor_bill_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> VendorBillService:
+    """Supplier bills are costs: roles that may not see costs get 403 `costs_hidden`."""
+    return VendorBillService(
+        ctx,
+        BuyingRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_goods_receipt_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> GoodsReceiptService:
+    """Receipts match their purchase order's draft bills again; that matching is internal and
+    shows nothing to the caller, so it runs with costs visible."""
+    repos = BuyingRepositories.on(db)
+    numbering = await get_numbering_service(db, ctx)
+    bills = VendorBillService(ctx, repos, numbering, costs_visible=True)
+    return GoodsReceiptService(ctx, repos, numbering, bills=bills)
+
+
+async def get_stock_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> StockService:
+    return StockService(
+        ctx,
+        BuyingRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_purchasing_settings_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> PurchasingSettingsService:
+    return PurchasingSettingsService(
+        ctx, BuyingRepositories.on(db), await get_numbering_service(db, ctx), costs_visible=True
     )
 
 

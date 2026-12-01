@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from app.core import copy
+from app.core.buying_constants import DutySource, ReceiptStatus
 from app.core.constants import TradeDirection
 from app.core.order_constants import (
     CostSource,
@@ -40,6 +41,7 @@ from app.core.order_constants import (
     RequirementStatus,
     SalesOrderStatus,
 )
+from app.core.rules_constants import TransportMode
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -631,7 +633,27 @@ class PurchaseOrderLineIn(_PricedLineIn):
     product_id: uuid.UUID
 
 
-class PurchaseOrderCreate(_Charges):
+class _ImportFields(StrictModel):
+    """Import purchase orders (ADR 0139): where the goods come from and go to, and a person's
+    estimate of the duty (import-core replaces it from the declaration)."""
+
+    origin_country: CountryCode | None = None
+    destination_country: CountryCode | None = None
+    port_of_loading: Unlocode | None = None
+    port_of_discharge: Unlocode | None = None
+    transport_mode: TransportMode | None = None
+    expected_duty_amount: Amount | None = None
+    expected_duty_currency: Currency | None = None
+    expected_duty_note: Terms | None = None
+
+    @model_validator(mode="after")
+    def _duty_pair(self) -> _ImportFields:
+        if (self.expected_duty_amount is None) != (self.expected_duty_currency is None):
+            raise ValueError(copy.BUYING["duty_currency"])
+        return self
+
+
+class PurchaseOrderCreate(_Charges, _ImportFields):
     supplier_id: uuid.UUID
     sales_order_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
@@ -646,7 +668,7 @@ class PurchaseOrderCreate(_Charges):
     lines: Annotated[list[PurchaseOrderLineIn], Field(min_length=1, max_length=200)]
 
 
-class PurchaseOrderUpdate(_Charges):
+class PurchaseOrderUpdate(_Charges, _ImportFields):
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -670,6 +692,11 @@ class PurchaseOrderUpdate(_Charges):
 class PurchaseOrderLineRead(_PricedLineRead):
     product_id: uuid.UUID
     sales_order_line_id: uuid.UUID | None
+    # Goods receipts (ADR 0139), in the line's unit; balance = ordered - accepted.
+    received_qty: Decimal4 = Decimal(0)
+    accepted_qty: Decimal4 = Decimal(0)
+    rejected_qty: Decimal4 = Decimal(0)
+    balance_qty: Decimal4 = Decimal(0)
 
 
 class PurchaseOrderRead(_PricedRead):
@@ -681,12 +708,24 @@ class PurchaseOrderRead(_PricedRead):
     cargo_ready_date: date | None
     acknowledged_on: date | None = None
     status_reason: str | None
+    origin_country: str | None = None
+    destination_country: str | None = None
+    port_of_loading: str | None = None
+    port_of_discharge: str | None = None
+    transport_mode: TransportMode | None = None
+    # A cost: null for roles that may not see costs (ADR 0025).
+    expected_duty_amount: Decimal4 | None = None
+    expected_duty_currency: str | None = None
+    expected_duty_source: DutySource | None = None
+    expected_duty_note: str | None = None
 
 
 class PurchaseOrderDetail(PurchaseOrderRead):
     lines: list[PurchaseOrderLineRead]
     # The latest generated purchase order document (PO-03).
     document: GeneratedDocumentRef | None = None
+    # How much has arrived (goods receipts, ADR 0139).
+    receipt_status: ReceiptStatus = ReceiptStatus.NOT_RECEIVED
 
 
 class SkippedLine(BaseModel):

@@ -1,20 +1,32 @@
 """Purchase orders to suppliers: create (directly, or from a sales order via SalesOrderService),
 edit drafts, move through the supplier pipeline. Amounts are costs: hidden from roles that may not
-see them (ADR 0025)."""
+see them (ADR 0025). Import purchase orders (ADR 0139) also carry where the goods come from and go
+to, need an Incoterm with its place before they are issued, and list what the destination's rule
+packs require (licences, permits, documents)."""
 
 from __future__ import annotations
 
 import builtins
+import re
 import uuid
+from collections.abc import Sequence
 
 from app.core import copy
-from app.core.constants import AuditAction, PartyRole
+from app.core.buying_constants import LIVE_BILL_STATUSES, DutySource
+from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.order_constants import PurchaseOrderGroupBy, PurchaseOrderStatus
+from app.core.rules_constants import ProductFlag, TransportMode
+from app.core.tenancy import TenantContext
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
+from app.packs.registry import get_pack
+from app.repositories.buying import VendorBillRepository
 from app.repositories.orders import ListFilters
+from app.repositories.sales import ProductFact
+from app.rules.requirements import ShipmentFacts as RuleFacts
+from app.schemas.buying import DeclarationRef, PurchaseOrderRequirements
 from app.schemas.orders import (
     Board,
     PurchaseOrderCreate,
@@ -25,17 +37,41 @@ from app.schemas.orders import (
     PurchaseOrderUpdate,
 )
 from app.schemas.pagination import Page
+from app.schemas.sales import OrderRequirementFacts
+from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     PURCHASE_ORDER_OPEN,
     PURCHASE_ORDER_PRICES_EDITABLE,
     PURCHASE_ORDER_TRANSITIONS,
     ensure_transition,
 )
-from app.services.order_support import BOARD_PER_GROUP, OrderBase, today
+from app.services.order_support import (
+    BOARD_PER_GROUP,
+    DocumentDrafter,
+    OrderBase,
+    OrderRepositories,
+    today,
+)
+from app.services.rule_pack_service import RulePackService
 
 SUBJECT = "purchase_order"
 # Header fields that stay editable after the order is issued (PO-04).
-OPERATIONAL_FIELDS = frozenset({"cargo_ready_date", "notes", "acknowledged_on"})
+OPERATIONAL_FIELDS = frozenset(
+    {
+        "cargo_ready_date",
+        "notes",
+        "acknowledged_on",
+        # Import logistics and the duty estimate change as the shipment takes shape (ADR 0139).
+        "port_of_loading",
+        "port_of_discharge",
+        "transport_mode",
+        "expected_duty_amount",
+        "expected_duty_currency",
+        "expected_duty_note",
+    }
+)
+DUTY_FIELDS = frozenset({"expected_duty_amount", "expected_duty_currency", "expected_duty_note"})
+UNKNOWN_COUNTRY = "ZZ"
 # Statuses in which the supplier's confirmation can be recorded.
 ACKNOWLEDGEABLE = frozenset(
     {
@@ -63,7 +99,46 @@ def build_lines(data: builtins.list[PurchaseOrderLineIn]) -> builtins.list[Purch
     ]
 
 
+def product_rule_facts(
+    products: Sequence[ProductFact],
+) -> tuple[list[str], list[ProductCategory], list[ProductFlag]]:
+    """HS codes, categories and flags of an order's products, as the rule engine reads them."""
+    hs = sorted(
+        {
+            digits
+            for p in products
+            if p.hs_code and re.fullmatch(r"\d{4,12}", digits := re.sub(r"[\s.\-]", "", p.hs_code))
+        }
+    )
+    categories = sorted(
+        {
+            ProductCategory(p.category)
+            for p in products
+            if p.category is not None and p.category in ProductCategory.__members__.values()
+        }
+    )
+    flags: set[ProductFlag] = set()
+    for p in products:
+        if p.is_dg:
+            flags.add(ProductFlag.DANGEROUS_GOODS)
+        flags.update(ProductFlag(f) for f in p.flags if f in ProductFlag.__members__.values())
+    return hs, categories, sorted(flags)
+
+
 class PurchaseOrderService(OrderBase):
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: OrderRepositories,
+        numbering: NumberingService,
+        *,
+        costs_visible: bool,
+        drafter: DocumentDrafter | None = None,
+        rule_packs: RulePackService | None = None,
+    ) -> None:
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
+        self._rule_packs = rule_packs
+
     async def list(
         self,
         *,
@@ -118,7 +193,7 @@ class PurchaseOrderService(OrderBase):
         return await self.purchase_order_detail(await self._require(purchase_order_id))
 
     async def create(self, data: PurchaseOrderCreate) -> PurchaseOrderDetail:
-        await self._party(data.supplier_id, PartyRole.SUPPLIER)
+        supplier = await self._party(data.supplier_id, PartyRole.SUPPLIER)
         if data.sales_order_id is not None:
             so = await self._r.sales_orders.get_one(data.sales_order_id)
             if so is None:
@@ -128,14 +203,16 @@ class PurchaseOrderService(OrderBase):
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines"})
         header["order_date"] = header["order_date"] or today()
-        po, _ = await self._insert_purchase_order(
-            PurchaseOrder(
-                ref=await self._numbering.next("purchase_order"),
-                status=PurchaseOrderStatus.DRAFT.value,
-                **header,
-            ),
-            build_lines(data.lines),
+        header["expected_duty_source"] = (
+            DutySource.MANUAL.value if header["expected_duty_amount"] is not None else None
         )
+        draft = PurchaseOrder(
+            ref=await self._numbering.next("purchase_order"),
+            status=PurchaseOrderStatus.DRAFT.value,
+            **header,
+        )
+        await self._check_import(draft, supplier_country=supplier.country)
+        po, _ = await self._insert_purchase_order(draft, build_lines(data.lines))
         await self._log(
             action=AuditAction.CREATE,
             subject_type=SUBJECT,
@@ -164,6 +241,20 @@ class PurchaseOrderService(OrderBase):
         changes = data.model_dump(exclude_unset=True, exclude={"lines"})
         for field, value in changes.items():
             setattr(po, field, value)
+        if DUTY_FIELDS & set(changes):
+            # A person's estimate; import-core writes `declaration` from the declaration.
+            if (po.expected_duty_amount is None) != (po.expected_duty_currency is None):
+                raise UnprocessableError(
+                    copy.BUYING["duty_currency"], details={"code": "duty_currency"}
+                )
+            po.expected_duty_source = (
+                DutySource.MANUAL.value if po.expected_duty_amount is not None else None
+            )
+            if po.expected_duty_amount is None:
+                po.expected_duty_note = None
+        if {"origin_country", "destination_country"} & set(changes):
+            supplier = await self._party(po.supplier_id, PartyRole.SUPPLIER)
+            await self._check_import(po, supplier_country=supplier.country)
         acknowledged = (
             data.acknowledged_on is not None and po.status == PurchaseOrderStatus.ISSUED.value
         )
@@ -234,6 +325,15 @@ class PurchaseOrderService(OrderBase):
         ensure_transition(
             "purchase order", PURCHASE_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
+        if data.to is PurchaseOrderStatus.ISSUED and po.trade_direction == TradeDirection.IMPORT:
+            # An import is bought on an Incoterm with its named place (ADR 0139 §1).
+            if po.incoterm is None:
+                raise ConflictError(
+                    copy.BUYING["incoterm_required"], details={"code": "incoterm_required"}
+                )
+            self._ensure_named_place(po.incoterm, po.incoterm_place)
+        if data.to is PurchaseOrderStatus.CANCELLED:
+            await self._ensure_cancellable(po)
         po.status = data.to.value
         if data.reason:
             po.status_reason = data.reason
@@ -283,6 +383,99 @@ class PurchaseOrderService(OrderBase):
         await self._r.purchase_orders.flush()
         await self._r.purchase_orders.refresh(po)
         return await self.purchase_order_detail(po)
+
+    # ------------------------------------------------------------ import purchase orders
+
+    async def requirements(
+        self, purchase_order_id: uuid.UUID, *, mode: TransportMode | None = None
+    ) -> PurchaseOrderRequirements:
+        """Documents, licences and permits the destination's rule packs require for this import
+        (the same engine as a sales order's, ADR 0032; never a model), and the destination
+        pack's import declarations."""
+        if self._rule_packs is None:  # pragma: no cover - wiring error
+            raise RuntimeError("rule packs are not wired for this service")
+        po = await self._require(purchase_order_id)
+        if po.trade_direction != TradeDirection.IMPORT:
+            raise ConflictError(copy.BUYING["only_imports"], details={"code": "not_an_import"})
+        lines = await self._r.purchase_order_lines.for_parent(po.id)
+        products = await self._sales.queries.product_facts([ln.product_id for ln in lines])
+        hs, categories, flags = product_rule_facts(products)
+        destination = po.destination_country or await self._home_country()
+        transport = mode or (TransportMode(po.transport_mode) if po.transport_mode else None)
+        facts = RuleFacts(
+            trade_direction=TradeDirection.IMPORT,
+            origin_country=po.origin_country or UNKNOWN_COUNTRY,
+            destination_country=destination,
+            transport_mode=transport or TransportMode.SEA,
+            incoterm=po.incoterm,
+            hs_codes=hs,
+            product_categories=categories,
+            product_flags=flags,
+        )
+        preview = await self._rule_packs.preview(facts)
+        pack = get_pack(destination)
+        return PurchaseOrderRequirements(
+            purchase_order_id=po.id,
+            source=preview.source,
+            packs=preview.packs,
+            facts=OrderRequirementFacts(
+                trade_direction=facts.trade_direction.value,
+                origin_country=facts.origin_country,
+                destination_country=facts.destination_country,
+                transport_mode=facts.transport_mode.value,
+                incoterm=facts.incoterm,
+                payment_method=None,
+                lc_present=None,
+                hs_codes=list(facts.hs_codes),
+                product_categories=[c.value for c in facts.product_categories],
+                product_flags=[f.value for f in facts.product_flags],
+            ),
+            documents=list(preview.documents),
+            declarations=[
+                DeclarationRef(code=d.code, name=d.name, system=d.system)
+                for d in pack.declarations_for(TradeDirection.IMPORT)
+            ],
+        )
+
+    async def _home_country(self) -> str:
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        return (tenant.country if tenant is not None else None) or UNKNOWN_COUNTRY
+
+    async def _check_import(self, po: PurchaseOrder, *, supplier_country: str | None) -> None:
+        """An import comes from a supplier abroad: origin defaults to the supplier's country,
+        destination to the workspace's, and the two must differ (ADR 0139 §1)."""
+        if po.trade_direction != TradeDirection.IMPORT:
+            return
+        po.origin_country = po.origin_country or supplier_country
+        if po.destination_country is None:
+            home = await self._home_country()
+            po.destination_country = None if home == UNKNOWN_COUNTRY else home
+        if po.origin_country is None:
+            raise UnprocessableError(
+                copy.BUYING["origin_required"], details={"code": "origin_required"}
+            )
+        if po.destination_country is None:
+            raise UnprocessableError(
+                copy.BUYING["destination_required"], details={"code": "destination_required"}
+            )
+        if po.origin_country == po.destination_country:
+            raise UnprocessableError(
+                copy.BUYING["not_an_import"], details={"code": "not_an_import"}
+            )
+
+    async def _ensure_cancellable(self, po: PurchaseOrder) -> None:
+        """Goods received or bills recorded: undo those first (ADR 0139 §4)."""
+        lines = await self._r.purchase_order_lines.for_parent(po.id)
+        if any(ln.received_qty > 0 for ln in lines):
+            raise ConflictError(copy.BUYING["po_has_receipts"], details={"code": "po_has_receipts"})
+        bills = await VendorBillRepository(self._r.purchase_orders.db).live_for_purchase_order(
+            po.id, statuses=[s.value for s in LIVE_BILL_STATUSES]
+        )
+        if bills:
+            raise ConflictError(
+                copy.BUYING["po_has_bills"],
+                details={"code": "po_has_bills", "refs": [b.ref for b in bills[:5]]},
+            )
 
     async def _require(self, purchase_order_id: uuid.UUID, *, lock: bool = False) -> PurchaseOrder:
         po = await self._r.purchase_orders.get_one(purchase_order_id, lock=lock)

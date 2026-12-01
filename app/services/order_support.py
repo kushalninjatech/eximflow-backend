@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from app.core import clock, copy
+from app.core.buying_constants import ReceiptStatus
 from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.core.constants import AuditAction, PartyRole, Role
 from app.core.exceptions import BadRequestError, ConflictError, UnprocessableError
@@ -729,15 +730,21 @@ class OrderBase:
                 "cost_total",
                 "margin_amount",
                 "margin_pct",
+                # The duty we expect to pay on an import (ADR 0139).
+                "expected_duty_amount",
+                "expected_duty_note",
             )
         }
         return read.model_copy(update={**hidden, "costs_visible": False})
 
     async def purchase_order_detail(self, po: PurchaseOrder) -> PurchaseOrderDetail:
         names = await self._names([po.supplier_id])
+        rows = await self._r.purchase_order_lines.for_parent(po.id)
         lines = [
-            PurchaseOrderLineRead.model_validate(ln)
-            for ln in await self._r.purchase_order_lines.for_parent(po.id)
+            PurchaseOrderLineRead.model_validate(ln).model_copy(
+                update={"balance_qty": max(ln.quantity - ln.accepted_qty, Decimal(0))}
+            )
+            for ln in rows
         ]
         if not self._costs_visible:
             lines = [
@@ -755,6 +762,7 @@ class OrderBase:
             **self.purchase_order_read(po, names).model_dump(),
             lines=lines,
             document=await self._doc_ref(ComposeDocType.SUPPLIER_PO, purchase_order_id=po.id),
+            receipt_status=receipt_status(rows),
         )
 
     # ------------------------------------------------------------ boards
@@ -1003,6 +1011,15 @@ class OrderBase:
                 for ln in lines
             ],
         )
+
+
+def receipt_status(lines: Sequence[PurchaseOrderLine]) -> ReceiptStatus:
+    """How much of a purchase order has arrived in good condition (ADR 0139)."""
+    if not any(ln.received_qty > 0 for ln in lines):
+        return ReceiptStatus.NOT_RECEIVED
+    if all(ln.accepted_qty >= ln.quantity for ln in lines):
+        return ReceiptStatus.RECEIVED
+    return ReceiptStatus.PARTIALLY_RECEIVED
 
 
 def _party_of(obj: object) -> object:

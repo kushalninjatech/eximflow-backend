@@ -47,6 +47,11 @@ class SubjectType(StrEnum):
     BANK_SUBMISSION = "bank_submission"
     # A price list (PRL-02): its notes, files and review tasks live on it (ADR 0083).
     PRICE_LIST = "price_list"
+    # Buying and stock (ADRs 0139-0141): a goods receipt (delivery note, photos), a lot (its CoA,
+    # expiry tasks) and a supplier bill (the supplier's invoice; finance only).
+    GOODS_RECEIPT = "goods_receipt"
+    LOT = "lot"
+    VENDOR_BILL = "vendor_bill"
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +94,9 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(SubjectType.CUSTOMS_DECLARATION, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.BANK_SUBMISSION, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.PRICE_LIST, Permission.MASTER_READ, Permission.MASTER_WRITE),
+        SubjectSpec(SubjectType.GOODS_RECEIPT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.LOT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.VENDOR_BILL, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
     )
 }
 
