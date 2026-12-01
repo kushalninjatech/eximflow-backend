@@ -32,6 +32,7 @@ from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.models.compose import DocumentDataOverride, GeneratedDocument
 from app.models.document import Document
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.document_records import (
     DocumentDataOverrideRepository,
     DocumentRecordRepository,
@@ -65,6 +66,7 @@ from app.services.compose_service import (
     context_sha256,
     safe_name,
 )
+from app.services.cost_visibility import ensure_document_visible
 from app.services.document_guards import ensure_writable
 from app.services.subject_access import ensure_not_archived
 
@@ -580,6 +582,11 @@ class DocumentEditorService(ComposeService):
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )
+        await ensure_document_visible(
+            CostDocumentRepository(self._r.documents.documents.db),
+            doc.id,
+            costs_visible=self._settings.costs_visible,
+        )
         return doc
 
     async def _generated(self, doc: Document, *, lock: bool = False) -> GeneratedDocument:

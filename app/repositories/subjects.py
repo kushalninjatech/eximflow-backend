@@ -49,6 +49,7 @@ from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
 from app.models.task import Task
 from app.models.tracking import TrackingSubscription
+from app.repositories.cost_documents import CostDocumentRepository
 
 # A column or expression of a mapped model (typed loosely: models mix nullable and not).
 type _Col = ColumnElement[Any] | InstrumentedAttribute[Any]
@@ -95,12 +96,19 @@ def _kinds() -> dict[SubjectType, _Kind]:
         SubjectType.PRODUCT: _Kind(
             Product, Product.id, Product.sku, Product.name, Product.archived_at
         ),
-        SubjectType.REQUIREMENT: _Kind(Requirement, Requirement.id, Requirement.ref, None),
-        SubjectType.QUOTATION: _Kind(Quotation, Quotation.id, Quotation.ref, None),
-        SubjectType.SALES_ORDER: _Kind(
-            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number
+        # Drafts of the commercial documents can be archived (ADR 0089).
+        SubjectType.REQUIREMENT: _Kind(
+            Requirement, Requirement.id, Requirement.ref, None, Requirement.archived_at
         ),
-        SubjectType.PURCHASE_ORDER: _Kind(PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None),
+        SubjectType.QUOTATION: _Kind(
+            Quotation, Quotation.id, Quotation.ref, None, Quotation.archived_at
+        ),
+        SubjectType.SALES_ORDER: _Kind(
+            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number, SalesOrder.archived_at
+        ),
+        SubjectType.PURCHASE_ORDER: _Kind(
+            PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None, PurchaseOrder.archived_at
+        ),
         SubjectType.SHIPMENT: _Kind(
             Shipment, Shipment.id, Shipment.ref, None, Shipment.archived_at
         ),
@@ -157,6 +165,10 @@ def _null_time() -> ColumnElement[datetime]:
 class SubjectRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def cost_bearing_documents(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+        """Documents among `ids` that show supplier costs (ADR 0025)."""
+        return await CostDocumentRepository(self.db).cost_bearing(ids)
 
     # ---------------------------------------------------------------- existence and labels
 

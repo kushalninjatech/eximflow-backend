@@ -50,6 +50,8 @@ class ListFilters:
     q: str | None = None
     requirement_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
+    # Archived drafts stay out of lists and board sums unless asked for (ADR 0089).
+    include_archived: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,8 @@ class _HeaderRepository[M: Header](BaseRepository[M]):
     def _where(self, f: ListFilters) -> list[ColumnElement[bool]]:
         m = self.model
         clauses: list[ColumnElement[bool]] = []
+        if not f.include_archived:
+            clauses.append(m.archived_at.is_(None))
         if f.statuses is not None:
             clauses.append(m.status.in_(f.statuses))
         if f.party_id is not None:
@@ -334,6 +338,7 @@ class SalesOrderRepository(_HeaderRepository[SalesOrder]):
                 SalesOrder.customer_id == customer_id,
                 SalesOrder.currency == currency,
                 SalesOrder.status != SalesOrderStatus.CANCELLED.value,
+                SalesOrder.archived_at.is_(None),
                 SalesOrderLine.product_id.in_(product_ids),
                 SalesOrderLine.unit_price.is_not(None),
             )
@@ -422,6 +427,7 @@ class PurchaseOrderLineRepository(_LineRepository[PurchaseOrderLine]):
             .where(
                 PurchaseOrderLine.sales_order_line_id.in_(sales_order_line_ids),
                 PurchaseOrder.status != PurchaseOrderStatus.CANCELLED.value,
+                PurchaseOrder.archived_at.is_(None),
             )
         )
         return {r for r in (await self.db.execute(stmt)).scalars() if r is not None}
@@ -436,6 +442,7 @@ class PartyRef:
     name: str
     roles: tuple[str, ...]
     default_currency: str | None
+    country: str | None = None
 
 
 class OrderLookupRepository(BaseRepository[Party]):
@@ -448,10 +455,15 @@ class OrderLookupRepository(BaseRepository[Party]):
         if not unique:
             return {}
         stmt = select(
-            Party.id, Party.legal_name, Party.display_name, Party.roles, Party.default_currency
+            Party.id,
+            Party.legal_name,
+            Party.display_name,
+            Party.roles,
+            Party.default_currency,
+            Party.country,
         ).where(Party.id.in_(unique), Party.archived_at.is_(None))
         return {
-            r[0]: PartyRef(r[0], r[2] or r[1], tuple(r[3]), r[4])
+            r[0]: PartyRef(r[0], r[2] or r[1], tuple(r[3]), r[4], r[5])
             for r in (await self.db.execute(stmt)).all()
         }
 

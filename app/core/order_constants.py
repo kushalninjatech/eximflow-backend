@@ -91,6 +91,8 @@ class PriceSource(StrEnum):
     MANUAL = "manual"
     LAST_QUOTATION = "last_quotation"
     LAST_SALES_ORDER = "last_sales_order"
+    # From a price list (`GET /price-lists/lookup`; its `match.source_ref`), migration 0051.
+    PRICE_LIST = "price_list"
     NONE = "none"
 
 

@@ -120,6 +120,9 @@ class GeneratedFile:
     doc_number: str
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
+    # A quotation or a supplier purchase order (ADR 0089).
+    quotation_id: uuid.UUID | None = None
+    purchase_order_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +149,7 @@ class DocumentRead(BaseModel):
     shipment_id: uuid.UUID | None
     sales_order_id: uuid.UUID | None
     purchase_order_id: uuid.UUID | None
+    quotation_id: uuid.UUID | None = None
     doc_number: str | None
     issued_on: date | None
     received_at: datetime | None

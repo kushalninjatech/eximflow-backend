@@ -35,6 +35,7 @@ from app.core.exceptions import (
     ValidationFailedError,
 )
 from app.core.http import ensure_version
+from app.core.permissions import can_see_costs
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.document import Document
@@ -141,6 +142,7 @@ class DocumentRecordService:
             include_archived=include_archived,
             cursor=cursor,
             limit=limit,
+            hide_cost=not can_see_costs(self._access.permissions),
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 

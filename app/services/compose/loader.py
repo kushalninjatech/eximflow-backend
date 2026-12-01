@@ -15,7 +15,14 @@ from decimal import Decimal
 from app.core import copy
 from app.core.compose_constants import ComposeDocType
 from app.core.exceptions import ConflictError, NotFoundError
-from app.models.orders import SalesOrder, SalesOrderLine
+from app.models.orders import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Quotation,
+    QuotationLine,
+    SalesOrder,
+    SalesOrderLine,
+)
 from app.models.party import Party, PartyAddress
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.repositories.compose import ComposeRepositories
@@ -73,6 +80,8 @@ class Loaded:
     sales_order: SalesOrder | None
     buyer: Party
     locale_hint: str | None
+    quotation: Quotation | None = None
+    purchase_order: PurchaseOrder | None = None
 
 
 class SnapshotLoader:
@@ -194,13 +203,19 @@ class SnapshotLoader:
         shipment_id: uuid.UUID | None,
         sales_order_id: uuid.UUID | None,
         letterhead_lines: Sequence[str],
+        quotation_id: uuid.UUID | None = None,
+        purchase_order_id: uuid.UUID | None = None,
     ) -> Loaded:
-        loaded = await self._load(
-            doc_type,
-            shipment_id=shipment_id,
-            sales_order_id=sales_order_id,
-            letterhead_lines=letterhead_lines,
-        )
+        offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+        if offer or quotation_id is not None or purchase_order_id is not None:
+            loaded = await self._offer(doc_type, quotation_id, purchase_order_id, letterhead_lines)
+        else:
+            loaded = await self._load(
+                doc_type,
+                shipment_id=shipment_id,
+                sales_order_id=sales_order_id,
+                letterhead_lines=letterhead_lines,
+            )
         loaded = await self.company_extras(doc_type, loaded)
         return await self.bill_extras(doc_type, loaded)
 
@@ -224,6 +239,139 @@ class SnapshotLoader:
             if doc.document_type_code == ComposeDocType.CI.value and doc.doc_number:
                 return doc.doc_number
         return None
+
+    async def _offer(
+        self,
+        doc_type: ComposeDocType,
+        quotation_id: uuid.UUID | None,
+        purchase_order_id: uuid.UUID | None,
+        letterhead_lines: Sequence[str],
+    ) -> Loaded:
+        """A quotation document from its quotation, a supplier PO from its purchase order."""
+        if doc_type is ComposeDocType.QUOTATION and quotation_id is not None:
+            return await self.quotation(quotation_id, letterhead_lines)
+        if doc_type is ComposeDocType.SUPPLIER_PO and purchase_order_id is not None:
+            return await self.purchase_order(purchase_order_id, letterhead_lines)
+        subject = "quotation" if doc_type is ComposeDocType.QUOTATION else "purchase order"
+        if doc_type not in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO):
+            subject = "shipment or sales order"
+        raise ConflictError(
+            copy.COMPOSE["wrong_subject"].format(
+                name=copy.DOCUMENT_TYPES.get(doc_type.value, doc_type.value).lower(),
+                subject=subject,
+            )
+        )
+
+    # ---------------------------------------------------------------- quotation / supplier PO
+
+    @staticmethod
+    def _priced(kind: str, header: Quotation | PurchaseOrder) -> None:
+        if header.archived_at is not None:
+            raise ConflictError(
+                copy.RECORDS["subject_archived"], details={"code": "subject_archived"}
+            )
+        if header.pricing_status != "complete" or header.total_amount is None:
+            raise ConflictError(
+                copy.COMPOSE["record_not_priced"].format(
+                    kind=kind, missing=", ".join(header.pricing_missing) or "-"
+                )
+            )
+
+    @staticmethod
+    def _totals(header: Quotation | PurchaseOrder) -> OrderTotalsSnap:
+        assert header.total_amount is not None
+        return OrderTotalsSnap(
+            subtotal=header.subtotal_amount,
+            discount_total=header.discount_total or None,
+            goods=header.goods_amount,
+            freight=header.freight_amount,
+            insurance=header.insurance_total,
+            total=header.total_amount,
+        )
+
+    async def _priced_line(self, line: QuotationLine | PurchaseOrderLine) -> LineSnap:
+        product = (
+            await self._r.shipments.products.get_live(line.product_id)
+            if line.product_id is not None
+            else None
+        )
+        return LineSnap(
+            line_no=line.line_no,
+            description=line.description,
+            hs_code=product.hs_code if product else None,
+            quantity=line.quantity,
+            unit=line.unit,
+            unit_price=line.unit_price,
+            discount=line.line_discount or None,
+            amount=line.line_total,
+            origin_country=product.origin_country if product else None,
+            sku=product.sku if product else None,
+        )
+
+    async def quotation(self, quotation_id: uuid.UUID, letterhead_lines: Sequence[str]) -> Loaded:
+        q = await self._r.lookups.quotation(quotation_id)
+        if q is None:
+            raise NotFoundError(copy.COMPOSE["quotation_not_found"])
+        self._priced("quotation", q)
+        buyer_party = await self._r.shipments.parties.get_live(q.customer_id)
+        if buyer_party is None:
+            raise NotFoundError(copy.COMPOSE["quotation_not_found"])
+        buyer = await self.party_snap(buyer_party)
+        lines = [await self._priced_line(ln) for ln in await self._r.lookups.quotation_lines(q.id)]
+        if not lines:
+            raise ConflictError(copy.COMPOSE["record_no_lines"].format(kind="quotation"))
+        master = MasterSnapshot(
+            subject="quotation",
+            trade_direction=q.trade_direction,
+            seller=await self.seller(None),
+            letterhead_lines=list(letterhead_lines),
+            buyer=buyer,
+            consignee_lines=buyer.block(),
+            quotation_ref=q.ref,
+            quotation_revision=q.revision,
+            valid_until=q.valid_until,
+            incoterm=q.incoterm,
+            incoterm_place=q.incoterm_place,
+            payment_terms=q.payment_terms,
+            currency=q.currency,
+            lines=lines,
+            totals=self._totals(q),
+        )
+        return Loaded(master, None, None, buyer_party, buyer_party.language, quotation=q)
+
+    async def purchase_order(
+        self, purchase_order_id: uuid.UUID, letterhead_lines: Sequence[str]
+    ) -> Loaded:
+        po = await self._r.lookups.purchase_order(purchase_order_id)
+        if po is None:
+            raise NotFoundError(copy.COMPOSE["purchase_order_not_found"])
+        self._priced("purchase order", po)
+        supplier = await self._r.shipments.parties.get_live(po.supplier_id)
+        if supplier is None:
+            raise NotFoundError(copy.COMPOSE["purchase_order_not_found"])
+        lines = [
+            await self._priced_line(ln) for ln in await self._r.lookups.purchase_order_lines(po.id)
+        ]
+        if not lines:
+            raise ConflictError(copy.COMPOSE["record_no_lines"].format(kind="purchase order"))
+        master = MasterSnapshot(
+            subject="purchase_order",
+            trade_direction=po.trade_direction,
+            # The issuer (us, buying) prints as `seller`; the supplier as `buyer` (ADR 0089).
+            seller=await self.seller(None),
+            letterhead_lines=list(letterhead_lines),
+            buyer=await self.party_snap(supplier),
+            consignee_lines=[],
+            purchase_order_ref=po.ref,
+            cargo_ready_date=po.cargo_ready_date,
+            incoterm=po.incoterm,
+            incoterm_place=po.incoterm_place,
+            payment_terms=po.payment_terms,
+            currency=po.currency,
+            lines=lines,
+            totals=self._totals(po),
+        )
+        return Loaded(master, None, None, supplier, supplier.language, purchase_order=po)
 
     async def _load(
         self,

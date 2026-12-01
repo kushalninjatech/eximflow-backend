@@ -54,10 +54,11 @@ async def _assign(
         ),
         201,
     )
+    # Only the assignment: issuing a PI also drafts its document, whose approval may notify too.
     [(item_id,)] = await rows(
         ws,
         "SELECT o.id FROM outbox o JOIN notifications n ON n.id = o.subject_id"
-        " WHERE o.kind = :k AND n.recipient_id = :u",
+        " WHERE o.kind = :k AND n.recipient_id = :u AND n.kind = 'task_assigned'",
         k=NOTIFICATION_EMAIL_KIND,
         u=user,
     )
@@ -148,11 +149,13 @@ async def test_a_member_who_lost_access_to_the_record_gets_nothing(
     finance_id = await member_id(ws, finance)
     inv = (await receivable(client, ws)).invoice["id"]
     item = await _assign(client, ws, "invoice", inv, finance_id)
-    # Moved to operations: no finance access any more, so no email about an invoice.
+    # Moved to operations: no finance access any more, so no email about an invoice. (Issuing
+    # the order's PI drafted its document, whose finalize approval may still mail approvers.)
     await _sql(ws, "UPDATE memberships SET role = 'operations' WHERE user_id = :u", u=finance_id)
+    [(notification_id,)] = await rows(ws, "SELECT subject_id FROM outbox WHERE id = :i", i=item)
     report, mailer = await _dispatch(ws)
     assert report.outcomes[item] == "failed"
-    assert mailer.sent == {}
+    assert f"notification:{notification_id}" not in mailer.sent
     await _refused(ws, item, "member_no_access")
 
 

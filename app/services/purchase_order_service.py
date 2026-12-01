@@ -10,7 +10,7 @@ import uuid
 from app.core import copy
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.order_constants import PurchaseOrderGroupBy, PurchaseOrderStatus
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
@@ -34,8 +34,17 @@ from app.services.order_states import (
 from app.services.order_support import BOARD_PER_GROUP, OrderBase, today
 
 SUBJECT = "purchase_order"
-# Header fields that stay editable after the order is issued.
-OPERATIONAL_FIELDS = frozenset({"cargo_ready_date", "notes"})
+# Header fields that stay editable after the order is issued (PO-04).
+OPERATIONAL_FIELDS = frozenset({"cargo_ready_date", "notes", "acknowledged_on"})
+# Statuses in which the supplier's confirmation can be recorded.
+ACKNOWLEDGEABLE = frozenset(
+    {
+        PurchaseOrderStatus.ISSUED.value,
+        PurchaseOrderStatus.ACKNOWLEDGED.value,
+        PurchaseOrderStatus.IN_PRODUCTION.value,
+        PurchaseOrderStatus.READY.value,
+    }
+)
 
 
 def build_lines(data: builtins.list[PurchaseOrderLineIn]) -> builtins.list[PurchaseOrderLine]:
@@ -110,11 +119,11 @@ class PurchaseOrderService(OrderBase):
 
     async def create(self, data: PurchaseOrderCreate) -> PurchaseOrderDetail:
         await self._party(data.supplier_id, PartyRole.SUPPLIER)
-        if (
-            data.sales_order_id is not None
-            and await self._r.sales_orders.get_one(data.sales_order_id) is None
-        ):
-            raise NotFoundError(copy.ORDERS["sales_order_not_found"])
+        if data.sales_order_id is not None:
+            so = await self._r.sales_orders.get_one(data.sales_order_id)
+            if so is None:
+                raise NotFoundError(copy.ORDERS["sales_order_not_found"])
+            self._ensure_live(so)
         await self._products(ln.product_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines"})
@@ -141,15 +150,32 @@ class PurchaseOrderService(OrderBase):
         self, purchase_order_id: uuid.UUID, data: PurchaseOrderUpdate, *, expected_version: int
     ) -> PurchaseOrderDetail:
         po = await self._require(purchase_order_id, lock=True)
+        self._ensure_live(po)
         ensure_version(expected_version, po.version)
         if set(data.model_fields_set) - OPERATIONAL_FIELDS:
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_PRICES_EDITABLE)
         else:
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_OPEN)
+        if data.acknowledged_on is not None and po.status not in ACKNOWLEDGEABLE:
+            raise ConflictError(
+                copy.SALES["ack_status"], details={"code": "ack_status", "status": po.status}
+            )
         before = PurchaseOrderRead.model_validate(po).model_dump(mode="json")
         changes = data.model_dump(exclude_unset=True, exclude={"lines"})
         for field, value in changes.items():
             setattr(po, field, value)
+        acknowledged = (
+            data.acknowledged_on is not None and po.status == PurchaseOrderStatus.ISSUED.value
+        )
+        if acknowledged:
+            # Recording the supplier's confirmation moves an issued order on (PO-04).
+            ensure_transition(
+                "purchase order",
+                PURCHASE_ORDER_TRANSITIONS,
+                PurchaseOrderStatus.ISSUED,
+                PurchaseOrderStatus.ACKNOWLEDGED,
+            )
+            po.status = PurchaseOrderStatus.ACKNOWLEDGED.value
         lines = await self._r.purchase_order_lines.for_parent(po.id)
         if data.lines is not None:
             await self._products(ln.product_id for ln in data.lines)
@@ -176,6 +202,21 @@ class PurchaseOrderService(OrderBase):
             payload={"fields": sorted(diff)},
             changes=diff,
         )
+        if acknowledged:
+            await self._r.events.append(
+                self._ctx,
+                type="purchase_order.acknowledged",
+                subject_type=SUBJECT,
+                subject_id=po.id,
+                payload={
+                    "ref": po.ref,
+                    "from": PurchaseOrderStatus.ISSUED.value,
+                    "to": PurchaseOrderStatus.ACKNOWLEDGED.value,
+                    "acknowledged_on": po.acknowledged_on.isoformat()
+                    if po.acknowledged_on
+                    else None,
+                },
+            )
         return await self.purchase_order_detail(po)
 
     async def transition(
@@ -186,6 +227,7 @@ class PurchaseOrderService(OrderBase):
         expected_version: int | None,
     ) -> PurchaseOrderDetail:
         po = await self._require(purchase_order_id, lock=True)
+        self._ensure_live(po)
         if expected_version is not None:
             ensure_version(expected_version, po.version)
         current = PurchaseOrderStatus(po.status)
@@ -210,6 +252,34 @@ class PurchaseOrderService(OrderBase):
             },
             changes={"status": {"from": current.value, "to": data.to.value}},
         )
+        await self._r.purchase_orders.flush()
+        await self._r.purchase_orders.refresh(po)
+        return await self.purchase_order_detail(po)
+
+    async def archive(self, purchase_order_id: uuid.UUID, *, expected_version: int | None) -> None:
+        """A draft is archived; an issued order is cancelled with a reason instead (ADR 0089)."""
+        po = await self._require(purchase_order_id, lock=True)
+        await self._archive_record(
+            po,
+            subject_type=SUBJECT,
+            kind="purchase order",
+            draft=po.status == PurchaseOrderStatus.DRAFT.value,
+            refused=copy.SALES["not_a_draft"].format(kind="purchase order"),
+            dependents=[],
+            expected_version=expected_version,
+        )
+
+    async def restore(self, purchase_order_id: uuid.UUID) -> PurchaseOrderDetail:
+        """Bring an archived draft back, unless its order lines were ordered again meanwhile."""
+        po = await self._require(purchase_order_id, lock=True)
+        if po.archived_at is not None:
+            lines = await self._r.purchase_order_lines.for_parent(po.id)
+            sales_lines = [ln.sales_order_line_id for ln in lines if ln.sales_order_line_id]
+            if await self._r.purchase_order_lines.ordered_sales_lines(sales_lines):
+                raise ConflictError(
+                    copy.SALES["lines_reordered"], details={"code": "lines_reordered"}
+                )
+        await self._restore_record(po, subject_type=SUBJECT, kind="purchase order")
         await self._r.purchase_orders.flush()
         await self._r.purchase_orders.refresh(po)
         return await self.purchase_order_detail(po)

@@ -402,6 +402,24 @@ then the `If-Match` version (412).
   still uses the record; an archived record stays readable by id and refuses writes (409) until
   `POST …/restore`; lists hide it unless `?include_archived=true` (owners/admins).
 
+## Sales: pipeline, costing, versions, amendments (C1, ADRs 0086–0089)
+
+- `GET /orders/pipeline`: enquiries, quotations and orders by stage, per currency and in the base
+  currency with the recorded FX rate used.
+- Costing: `POST /costing/calculate` (stateless Incoterms 2020 ladder EXW→DDP, reverse from a
+  target price, FX, export incentives from the country pack; `app/services/costing.py` is pure
+  Decimal) and `GET/PUT /orders/quotations/{id}/cost-sheet` (stored per quotation, `If-Match`,
+  optional "apply" onto a draft). Cost data: `trade:write` or `finance:read` only.
+- Quotations: `GET …/versions`, `POST …/revise {reason, response_id}`, `POST …/margin-approval
+  {decision, note}` (a margin below the floor can't be sent or accepted until an approver within
+  their approval limit approves), `POST …/responses` (buyer's answer per line).
+- Sales orders: `POST …/amend {reason, changes}` + `GET …/versions` (field-level diffs),
+  `POST …/lines/{line_id}/cancel {qty?, reason}` (cancel or short-close), `GET …/fulfilment`,
+  `GET …/requirements` (rule packs). `issue-proforma` also drafts the PI document; quotations and
+  supplier POs are documents too (`POST /documents/generate {type: QUOTATION | SUPPLIER_PO}`).
+- `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
+  along is cancelled through its transitions (409 `not_a_draft`).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

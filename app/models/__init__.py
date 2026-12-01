@@ -110,6 +110,13 @@ from app.models.rule_pack import (
     RulePackVersion,
     RuleSuggestion,
 )
+from app.models.sales import (
+    QuotationCostSheet,
+    QuotationResponse,
+    QuotationResponseLine,
+    SalesOrderLineCancellation,
+    SalesOrderVersion,
+)
 from app.models.shipment import (
     Booking,
     Container,
@@ -248,7 +255,10 @@ __all__ = [
     "PurserConversation",
     "PurserMessage",
     "Quotation",
+    "QuotationCostSheet",
     "QuotationLine",
+    "QuotationResponse",
+    "QuotationResponseLine",
     "RealisationRecord",
     "Requirement",
     "RequirementAnalysis",
@@ -258,6 +268,8 @@ __all__ = [
     "RuleSuggestion",
     "SalesOrder",
     "SalesOrderLine",
+    "SalesOrderLineCancellation",
+    "SalesOrderVersion",
     "SavedView",
     "Shipment",
     "ShipmentDocRequirement",

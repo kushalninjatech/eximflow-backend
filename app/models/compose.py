@@ -89,12 +89,16 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         enum_check("document_type_code", ComposeDocType),
         enum_check("status", GeneratedStatus),
         CheckConstraint(
-            "shipment_id IS NOT NULL OR sales_order_id IS NOT NULL", name="has_subject"
+            "shipment_id IS NOT NULL OR sales_order_id IS NOT NULL OR quotation_id IS NOT NULL "
+            "OR purchase_order_id IS NOT NULL",
+            name="has_subject",
         ),
         CheckConstraint("context_sha256 ~ '^[0-9a-f]{64}$'", name="context_sha256_format"),
         CheckConstraint("blocking_count >= 0", name="blocking_count_not_negative"),
         Index("ix_generated_documents_shipment", "tenant_id", "shipment_id", "created_at"),
         Index("ix_generated_documents_sales_order", "tenant_id", "sales_order_id"),
+        Index("ix_generated_documents_quotation", "tenant_id", "quotation_id"),
+        Index("ix_generated_documents_purchase_order", "tenant_id", "purchase_order_id"),
     )
 
     document_id: Mapped[uuid.UUID] = mapped_column(
@@ -107,6 +111,13 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     )
     sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sales_orders.id", ondelete="CASCADE"), default=None
+    )
+    # A quotation or a supplier purchase order (ADR 0089).
+    quotation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotations.id", ondelete="CASCADE"), default=None
+    )
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"), default=None
     )
     doc_number: Mapped[str] = mapped_column(String(100))
     doc_date: Mapped[date]

@@ -112,8 +112,11 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
             return _created(stmt, Shipment, f).order_by(Shipment.created_at.desc(), Shipment.id)
         case ExportResource.QUOTATIONS | ExportResource.SALES_ORDERS:
             model = Quotation if resource is ExportResource.QUOTATIONS else SalesOrder
-            stmt = select(model, _Customer.legal_name).join(
-                _Customer, _Customer.id == model.customer_id
+            # Archived drafts stay out, as on the lists (ADR 0089).
+            stmt = (
+                select(model, _Customer.legal_name)
+                .join(_Customer, _Customer.id == model.customer_id)
+                .where(model.archived_at.is_(None))
             )
             if f.statuses:
                 stmt = stmt.where(model.status.in_(f.statuses))
