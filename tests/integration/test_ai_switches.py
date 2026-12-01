@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from app.api.deps import get_object_storage
 from app.core import tenancy
 from app.core.ai_features import AIFeature
 from app.core.config import get_settings
@@ -214,6 +215,7 @@ async def test_inbound_email_is_stored_and_shown_but_not_analysed_with_smart_inb
 ) -> None:
     await put(client, ws, "smart_inbox", False)
     env = await make_env(ws)
+    app.dependency_overrides[get_object_storage] = lambda: env.storage
     stored = await env.ingest("Please quote 5 t of cumin seeds CIF Hamburg.", sender=ANNA)
     assert stored.message_id is not None
 

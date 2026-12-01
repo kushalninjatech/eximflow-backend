@@ -187,7 +187,8 @@ _RISKY = (
     "quote",
     "credential",
 )
-_REVIEWED_SAFE = frozenset[str]()
+# Reviewed: `quote_id` is a freight quote's id (services/freight/selection.py), not quoted text.
+_REVIEWED_SAFE = frozenset[str]({"quote_id"})
 
 
 def _log_keywords() -> list[tuple[str, int, str]]:
