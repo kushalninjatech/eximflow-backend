@@ -253,6 +253,8 @@ class ComposioSDKClient:
             )
         )
         # The PUT must repeat the Content-Type the URL was signed with (403 otherwise).
+        # TODO(verify): which backend a live project gets (S3 or Azure), and how long a staged
+        # s3key stays usable; we stage again on every attempt, so we never rely on reuse.
         headers = {"Content-Type": mimetype}
         backend = getattr(getattr(meta, "metadata", None), "storage_backend", None)
         if backend == "azure_blob_storage":
