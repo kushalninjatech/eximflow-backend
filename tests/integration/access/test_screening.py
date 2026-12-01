@@ -236,6 +236,35 @@ async def test_rescreen_flags_existing_workspaces_and_never_clears(
     assert (await tenant(api_sessions, other_ws.tenant_id)).screening_status == "clear"
 
 
+async def test_a_person_s_clearance_holds_for_that_jurisdiction_only(
+    ws: Workspace, api_sessions: Sessions, owner_sessions: Sessions
+) -> None:
+    async def set_tenant(sql: str, **params: Any) -> None:
+        async with owner_sessions() as s, s.begin():
+            await s.execute(text(sql), {"t": ws.tenant_id, **params})
+
+    address = (
+        '{"line1": "1 Synthetic St", "city": "Kramatorsk", "region": "Donetsk", "country": "UA"}'
+    )
+    await set_tenant(
+        "UPDATE tenants SET country = 'UA', registered_address = CAST(:a AS jsonb) WHERE id = :t",
+        a=address,
+    )
+    assert ws.tenant_id in (await ScreeningService(api_sessions).rescreen_all()).flagged
+    # The review found Kramatorsk is government-controlled: a person clears it.
+    await set_tenant("UPDATE tenants SET screening_status = 'cleared' WHERE id = :t")
+    assert ws.tenant_id not in (await ScreeningService(api_sessions).rescreen_all()).flagged
+    assert (await tenant(api_sessions, ws.tenant_id)).screening_status == "cleared"
+    # A different listed jurisdiction flags it again.
+    await set_tenant(
+        "UPDATE tenants SET registered_address = CAST(:a AS jsonb) WHERE id = :t",
+        a=address.replace("Kramatorsk", "Sevastopol").replace("Donetsk", "Sevastopol"),
+    )
+    assert ws.tenant_id in (await ScreeningService(api_sessions).rescreen_all()).flagged
+    t = await tenant(api_sessions, ws.tenant_id)
+    assert (t.screening_status, t.screening_jurisdiction) == ("review", "UA-40")
+
+
 async def test_the_app_role_cannot_change_or_delete_the_log(api_sessions: Sessions) -> None:
     from sqlalchemy.exc import ProgrammingError
 

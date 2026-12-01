@@ -77,6 +77,9 @@ class ScreeningStatus(StrEnum):
     # The workspace's jurisdiction is on the list (or matches a listed region) and someone must
     # look at it. The workspace keeps working; nothing is deleted.
     REVIEW = "review"
+    # A person reviewed the match on `screening_jurisdiction` and cleared it: re-screens don't flag
+    # that jurisdiction again (a different one still flags).
+    CLEARED = "cleared"
 
 
 class ScreeningAction(StrEnum):

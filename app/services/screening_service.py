@@ -9,7 +9,8 @@
 - A workspace that matches a **review** entry, or an existing workspace that matches any entry, is
   flagged `review` (with a log row and an audit entry in the workspace). It keeps working; nothing
   is deleted or suspended automatically. A person reviews it (`docs/runbooks/sanctions-review.md`).
-- The **daily re-screen** applies list changes to existing workspaces; it never clears a flag.
+- The **daily re-screen** applies list changes to existing workspaces; it never clears a flag, and
+  never re-flags a jurisdiction a person cleared (`cleared`, set during the review).
 
 Every write here commits in its own short transaction, so a refusal is recorded even though the
 request that caused it fails.
@@ -174,12 +175,15 @@ class ScreeningService:
             tenant = await TenantRepository(s).get_for_update(tenant_id)
             if tenant is None:
                 return False
-            already = (
-                tenant.screening_status == ScreeningStatus.REVIEW
-                and tenant.screening_jurisdiction == entry.code
-            )
+            # Already flagged, or a person cleared this very jurisdiction: nothing new.
+            already = tenant.screening_status in (
+                ScreeningStatus.REVIEW,
+                ScreeningStatus.CLEARED,
+            ) and (tenant.screening_jurisdiction == entry.code)
             if already:
                 return False
+            previous = tenant.screening_status
+            previous_jurisdiction = tenant.screening_jurisdiction
             tenant.screening_status = ScreeningStatus.REVIEW.value
             tenant.screening_jurisdiction = entry.code
             tenant.screened_at = now
@@ -210,8 +214,8 @@ class ScreeningService:
                 subject_id=tenant_id,
                 summary=copy.SETUP["jurisdiction_review"].format(jurisdiction=entry.name),
                 changes={
-                    "screening_status": {"from": "clear", "to": "review"},
-                    "screening_jurisdiction": {"from": None, "to": entry.code},
+                    "screening_status": {"from": previous, "to": "review"},
+                    "screening_jurisdiction": {"from": previous_jurisdiction, "to": entry.code},
                 },
             )
         log.warning(
@@ -239,7 +243,7 @@ class ScreeningService:
             report.screened += 1
             entry = screen_location(country, address)
             if entry is None or status == ScreeningStatus.REVIEW:
-                continue
+                continue  # `flag` also skips a jurisdiction a person cleared
             region = _text(address.get("region")) or _text(address.get("city"))
             if await self.flag(
                 tenant_id, entry, source=ScreeningSource.RESCREEN, country=country, region=region

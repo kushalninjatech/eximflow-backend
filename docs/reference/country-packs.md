@@ -32,6 +32,14 @@ widely used but unpublished, mismatch is a warning; **none** = no public check d
 | `EG` Egypt | EGP | Jan | Egyptian Customs Tariff 8/10 | same | Tax registration number 9 (none; Arabic-Indic digits accepted) |
 | `MA` Morocco | MAD | Jan | Moroccan nomenclature 10 | same | ICE 15 (verified, divisible by 97) |
 
+## Party tax ids (ADR 0119)
+
+Each party's ids are checked by its country's pack and carry a status: `verified` (check digit
+column says verified and it matched), `format_checked` (none, or unofficial — a mismatch is a
+warning), `unverified` (untyped `TAX`/`OTHER`, or `_global`: countries without a deep pack accept
+any id as written — the explicit "unknown" rule), `invalid` (refused on write with a field error;
+stored ones are flagged by `scripts/recheck_tax_ids.py`).
+
 ## Customs declarations, systems and incentives
 
 | Pack | Export | Import | Systems | Incentive programmes |

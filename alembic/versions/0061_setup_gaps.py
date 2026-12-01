@@ -6,8 +6,8 @@ Create Date: 2026-12-02
 
 ADRs 0119, 0120.
 - `tenants`: `require_two_factor` (workspace policy, enforced from session claims), and the
-  sign-up screening state (`screening_status` clear | review, the matched jurisdiction, when and
-  against which dated list it was screened).
+  sign-up screening state (`screening_status` clear | review | cleared by a person, the matched
+  jurisdiction, when and against which dated list it was screened).
 - `signup_screenings`: global, append-only log of every refusal and review flag. A refused
   workspace never gets a tenant, so the record can't be tenant data; the app role may only read
   and insert.
@@ -76,7 +76,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         op.f("ck_tenants_screening_status_valid"),
         "tenants",
-        "screening_status IN ('clear', 'review')",
+        "screening_status IN ('clear', 'review', 'cleared')",
     )
 
     op.create_table(
