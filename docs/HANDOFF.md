@@ -1,0 +1,183 @@
+# EximFlow backend — handoff to a new machine / new Claude Code session
+
+*Written 2026-12-01 (IST afternoon) by the lead Claude Code session on the old Mac. Paste the "Prompt for the new chat" section into a new Claude Code session started in the new Mac's `eximflow-backend` clone. Everything else in this file is reference for that session.*
+
+---
+
+## Prompt for the new chat
+
+> You are the lead engineer continuing EximFlow's backend (repo `git@github.com:kushalninjatech/eximflow-backend.git`). A previous Claude Code session on another Mac built most of it with parallel agents in git worktrees. Read `docs/HANDOFF.md` (this file) completely first, then `CLAUDE.md`, `docs/AGENT_BRIEF.md`, every ADR in `docs/adr/`, `docs/product/SCOPE_OF_WORK.md`, `docs/product/API_PLAN.md` and `docs/BUILD_PROMPT.md` (amendments at the top override the rest; ADRs override the brief).
+>
+> Then:
+> 1. Set up the machine (section 5 of HANDOFF.md) and verify `EXIMFLOW_REQUIRE_DOCKER=1 make check` on `merge/wave-c`.
+> 2. Recover Build 1 (section 4): check which Build 1 branches were pushed complete, which are partial, and finish them — continue partial branches yourself or restart them with fresh agents using the prompts referenced in section 6, each in its own worktree.
+> 3. Merge wave C + Build 1 into `main` with the merge procedure (section 7), full Docker gate, push.
+> 4. Continue with Build 2 and Build 3 (section 3), same process.
+>
+> Work rules that came from the owner: always use a separate git worktree per piece of work (never edit `main` directly); use parallel agents for independent work; production-ready code only, tested properly at every layer (unit + Docker integration, tenant isolation, failure paths); verify third-party APIs against current docs before using them; push to GitHub over SSH; the owner has granted broad permissions but ask before adding paid services or new production infrastructure. Report progress concisely. The goal is the best back-office product in the import/export industry.
+
+---
+
+## 1. What EximFlow is
+
+A multi-tenant SaaS that runs the trade back office of exporters, importers and merchant traders worldwide (India first): one record per trade from enquiry to cash and incentives, documents generated from that record, every deadline tracked, AI that reads email/WhatsApp/documents, checks documents, drafts the next action, chases payments — with a person approving anything that leaves the company. Four repos (ADR 0001): `eximflow-backend` (this), `eximflow-frontend` (Next.js, not started), `eximflow-landing`, `eximflow-app` (Expo, later). The backend publishes OpenAPI (`make openapi`) for the clients.
+
+## 2. What is done
+
+### Branches and where things live (as of this handoff)
+
+| Ref | Commit | Contents | Pushed? |
+|---|---|---|---|
+| `main` | `10bd2c8` | Waves 0, A, B (everything up to M11). Full Docker gate passed (9,829/9,830 then the one fix) | yes |
+| `merge/wave-c` | `c89e059` + this HANDOFF commit | main + wave C (demo tenant & wiring, production hardening) + `docs/product/` + brief standards. **Its full gate was still running at handoff** — re-run it | pushed at handoff |
+| `feat/status-tracks` | snapshot | Build 1 — D5 status tracks. **Agent had not committed yet at handoff** (work only in the old Mac's worktree) | snapshot (likely = base) |
+| `feat/record-framework` | snapshot | Build 1 — generic record framework + archive rename. In progress (1+ commits: models, migration 0041, deleted_at→archived_at) | snapshot |
+| `feat/access-company` | snapshot | Build 1 — access & company setup. In progress (1+ commits) | snapshot |
+| `feat/ai-toggles` | snapshot | Build 1 — AI switches, route renames, API coverage. In progress (3+ commits incl. ADR 0080/0081) | snapshot |
+| `feat/demo-wiring`, `feat/hardening` | | Already merged into `merge/wave-c` | yes |
+
+The old Mac's session may push newer commits on the feat/* branches before shutdown. Always `git fetch --all` first and look at each branch's log.
+
+### Modules built (all with Docker integration tests, RLS, audit/events)
+
+| Area | Highlights | ADRs | Plan |
+|---|---|---|---|
+| M0 foundations | apollo-style layered layout, settings, problem+json, logging/redaction, OTel, health/readiness, CI | 0001–0008 | `docs/plans/M0.md` |
+| Foundation (M1) | tenants/users/identities (global), memberships + RBAC, Clerk/OIDC auth (`o.id`/`org_id`), request txn committed before response, If-Match 428/412, Idempotency-Key, cursor pagination, audit (partitioned), events, outbox, timers, scheduler SECURITY DEFINER lookups (tenant ids only), numbering series (fiscal-year resets), parties/contacts/addresses, products/DG | 0009 | `docs/plans/M1.md` |
+| Reference data | 11 global tables (countries, currencies, ~9.6k ports with coords, Incoterms, UN/ECE units/packages, ISO 6346 types, IMDG classes, HS), `python -m app.seed reference` | 0017–0018 | `docs/reference/DATA_SOURCES.md` |
+| AI core | ModelRouter (decide/fast/frontier, tasks.yaml), Anthropic/OpenAI/Gemini/Jev adapters + fakes, structured output w/ retry/fallback/needs_review, budgets, PII redaction, prompt registry, quarantined readers, calibration, embeddings, Qdrant `VectorRepository` (tenant-forced) | 0013–0016 | README "AI core" |
+| Validators + 19 country packs | ISO 6346, UN/LOCODE, HS, IBAN/BIC, DG, Incoterms rules, dates, Decimal arithmetic, units, phones; packs `_global, IN, AE, EU, US, CA, MX, CN, VN, ID, TH, BD, KR, JP, ZA, KE, NG, EG, MA` | 0010–0012 | `docs/reference/country-packs.md` |
+| Shipments (M4) | stage machine (being replaced by D5 tracks), single-writer `ShipmentCoordinator`, risk, bookings/cut-offs/containers/lines/milestones/tasks, cut-off reminders, list/board/timeline/calendar/map, view prefs, saved views | 0020–0022 | — |
+| Orders (M8) | requirements → quotations → sales orders/PI → POs, exact pricing per ISO 4217 minor units, boards with sums, cost visibility | 0023–0025 | `docs/plans/M8-orders.md` |
+| Approvals/outbox/SSE (M5) | approvals, autonomy policies, NEVER_AUTOMATIC set, outbound scanner, dispatcher with undo window/backoff/idempotency, `/stream` SSE with replay | 0026–0028 | — |
+| Documents (M3 base) | upload, sha256 storage, versions, pypdfium2 rendering (not AGPL PyMuPDF), canonical fields, evidence boxes, review API | 0029–0031 | `docs/plans/M4-documents.md` |
+| Rules/checks/LC (M6) | rule-pack engine (required documents), deterministic check engine (100% blocking recall, 0% FP on golden set), MT700 parser, LC amendments | 0032–0034 | — |
+| Integrations (M2 base) | Composio email/WhatsApp, signed idempotent webhooks, messages/threads (partitioned), security screen (lookalikes, bank-change), Clerk webhooks, Excel/CSV import with AI column mapping (11/12) | 0035–0037 | — |
+| Glue | real cross-module FKs, durable sent-key delivery via Composio, required documents per shipment + docs→customs guard, maintenance jobs (partitions, purges, timer parking), ops summary, M5 demo e2e | 0040–0042 | — |
+| Payments (M10) | invoices, payments received, matching (partials, bank charges, FX), ageing, reminders via approvals, realisation + incentives via packs (e-BRC never filed automatically) | 0043–0045 | `docs/plans/M10-payments.md` |
+| Extraction + check workflow (M3/M6) | OCR port (Tesseract optional), typed checkpointed state machine (not LangGraph: its checkpointer lacks tenant RLS), evidence never invented, second opinions, thresholds, synthetic doc generator + eval suites (`evals/`) | 0046–0048 | `docs/plans/M4-extraction.md` |
+| Intake (M2) + RFQ analysis (M8) | Smart inbox state machine, intent/link/commitments, holds on phishing/injection, RFQ AI analysis, eval suite | 0049–0051 | `docs/plans/M2-intake.md` |
+| Compose + follow-ups (M5) | Jinja2 sandbox → HTML → WeasyPrint PDF, DOCX/XLSX, byte-for-byte master-data agreement, finalize gated by checks, follow-up escalation ladder | 0052–0054 | — |
+| Tracking + freight (M9) | Terminal49 adapter + DCSA skeleton, DCSA event mapping, ETA/roll detection, free days, exception planner, freight quotes/landed cost | 0055–0057 | `docs/plans/M9-tracking-freight.md` |
+| Purser + memory (M7/M11) | tool-use planner (Claude only), taint rule for untrusted content, citations, memory with confirmation gate, learning from edits, skills with eval gating | 0058–0062 | `docs/plans/M7-M11-purser-memory.md` |
+| Demo + wiring (wave C) | `python -m app.seed demo` (Meridian Exports + EU importer Nordhafen Handel), `scripts/demo_walkthrough.py` (11 screens), cross-module e2e tests, OpenAPI conventions; Purser flake root-caused (PII redaction masked ids) | 0063–0065 | `docs/plans/demo-wiring.md` |
+| Hardening (M12, wave C) | Dockerfile (non-root, Pango, optional Tesseract), compose `app` profile, ASVS L2 map + fixes, field-level encryption of bank details, tenant export/delete with retention, Locust load tests (read p95 230 ms at 0.1 scale), OTel metrics, 9 runbooks, restore drill, migration round-trip check | 0066–0068 (+0069/0070 **proposed**) | `docs/plans/M12-hardening.md`, `docs/security/ASVS-L2.md`, `docs/runbooks/` |
+
+Numbers at handoff: ~270 routes on main (more on merge/wave-c), ~10k tests (8.7k hermetic + 1.2k Docker integration), migrations 0001→0031 in one chain on merge/wave-c, ADRs 0001–0070.
+
+## 3. What we still have to build
+
+The product plan lives in `docs/product/`:
+- `SCREEN_INVENTORY.md` — 322 screens (ids like QUO-02, SHP-11).
+- `API_PLAN.md` — every screen mapped to endpoints with status (`main`/`change`/`new`). It was written when main had 169 routes; Build 1's `scripts/api_coverage.py` (feat/ai-toggles) refreshes it from the live OpenAPI — use `make api-coverage` once merged.
+- `SCOPE_OF_WORK.md` — phases C0–C7 (core v1), P1, P2, AI, with an acceptance flow per phase (turn each into an end-to-end test).
+- `CORE_PRODUCT_CHECKLIST.md` — domain requirements and decisions D1–D7.
+
+Owner decisions taken:
+- D5 **approved**: shipment status becomes four parallel tracks (ops / documents / money / regulatory) — Build 1.
+- D6: AI is NOT paused (already built); every AI feature behind env + per-tenant switches (`AI_ENABLED` + per feature), manual paths always work. D7: "every AI action has a manual twin" becomes a hard rule.
+- Route renames to one consistent scheme now (no aliases). `deleted_at` → `archived_at` everywhere; DELETE archives and returns 409 with dependents.
+- Global scope (not India-only), four repos, Clerk auth, Qdrant, apollo-backend layout, country packs, cells.
+
+Build sequence (each "build" = a wave of parallel agents, one worktree each, merged + gated before the next):
+
+**Build 1 — shared foundations (RUNNING at handoff)**
+1. Status tracks (D5) — `feat/status-tracks`, migration `0040` (down `0031`), ADRs 0071–0073.
+2. Record framework (files/tasks/comments/history/notifications/exports/lookup/search/interactions on any record; archive rename) — `feat/record-framework`, migration `0041`, ADRs 0074–0076.
+3. Access & company (PATCH /me, signature, Clerk invitations, roles, approval limits, registrations via packs, company + party bank accounts with second-person verification, party summary, payment terms) — `feat/access-company`, migration `0042`, ADRs 0077–0079.
+4. AI toggles + route consistency + API coverage script + `x-screens` OpenAPI tags — `feat/ai-toggles`, migration `0043` only if needed, ADRs 0080–0081.
+
+**Build 2 — core v1 C1–C6 (6 parallel agents)** — scope per API_PLAN sections:
+- Products & pricing (§4): classifications per pack, units, packings, price history, national tariff search, price lists + lookup. (C1)
+- Sales (§5): pipeline, cost sheets + Incoterm costing calculator, quotation versions/diff, margin approval, buyer counter-offers, SO amend/line cancel/fulfilment, PI as a generated document. (C1)
+- Shipment execution (§7, on the new tracks): booking rollover/cancel, container edits, VGM (+ document), packing list builder (packages table), transport documents (BL draft→issued→released), manual requirements, shipment summary. (C2)
+- Documents/templates/messages (§10, §13): metadata edit/archive, attach to any subject, data/preview/finalize/revise/versions/diff, letterhead templates per doc type, message composer (`POST /messages` via outbox; a person sending counts as approval), message templates, inbox reply/assign/save attachment. (C1/C3)
+- Customs, LC & bank (§8, §9): CHA job + checklist review, customs declarations + events (LEO/EGM/OOC) validated by packs, LC edit/transitions/scrutiny/links/utilisation, bank submissions + discrepancies + acceptance/maturity. (C4)
+- Money & India post-shipment (§11, §12): invoice edit/finalize/cancel, credit/debit notes, undo allocation, ageing route, reminders list, FX edits, IRMs + allocation, e-BRC import, country-pack parameter endpoints. (C5/C6)
+
+**Build 3 — C7 + P1/P2**: reports catalogue + report data + export jobs, import wizard kinds + invalid-row fixing + templates, Tally bridge endpoints (+ Windows bridge per BUILD_PROMPT §13), then P1 waves (imports/landed cost, stock/lots/QC, forward contracts, margin, licences AA/EPCG, claims/insurance, screening, share links, custom roles, playbooks, split/merge, inland trips) and P2 (portals, designer, bank facilities, supplier RFQs). Finish with a final handover document (setup, architecture map, module map, acceptance evidence per milestone, open items).
+
+## 4. What was running at handoff and how the move affects it
+
+On the old Mac, at handoff time:
+- 4 Build 1 agents (above) were mid-work in worktrees under `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-wt/{status-tracks,record-framework,access-company,ai-toggles}`.
+- The full Docker gate on `merge/wave-c` was running (log was in the old session's scratchpad).
+
+Effects of moving:
+- **Uncommitted work in those worktrees is lost** unless it was committed and pushed before the old Mac shut down. Snapshots of each feat/* branch were pushed at handoff; the old session may push newer commits.
+- `feat/status-tracks` had **no commits** at handoff → assume it must be (re)built from scratch on the new Mac.
+- Partial branches (record-framework, access-company, ai-toggles): inspect `git log merge/wave-c..origin/feat/<x>` and the diff; either continue them (new agent with the same prompt + "continue from the existing commits on this branch; read them first") or restart cleanly. Never merge a partial branch without its gate passing.
+- Re-run the `merge/wave-c` gate on the new Mac before merging it to main.
+
+Old-Mac-only items (not in git):
+- `eximflow-claude-code-kit/` (original kit: CLAUDE.md, BUILD_PROMPT.md, schema_v0.sql) — all copied into this repo already (`CLAUDE.md`, `docs/BUILD_PROMPT.md`, `docs/reference/schema_v0.sql`).
+- `/Users/kushaldulani/Documents/projects/nt/eximflow/{brand,keyframes,film}` — brand assets and marketing video work, not used by the backend.
+- `/Users/kushaldulani/Documents/projects/nt/apollo/apollo-backend` — the style reference (ADR 0008). Clone it on the new Mac too and update its path in `docs/AGENT_BRIEF.md` if it differs.
+- `.env` (never committed; recreate from `.env.example`), local Docker volumes, agent transcripts.
+
+## 5. New Mac setup
+
+```bash
+# tools: git, gh, uv (latest), Python 3.12, Docker Desktop, Homebrew pango (WeasyPrint) and optionally tesseract
+brew install pango tesseract
+git clone git@github.com:kushalninjatech/eximflow-backend.git && cd eximflow-backend
+git fetch --all
+git checkout merge/wave-c            # most recent integrated state
+uv sync
+cp .env.example .env
+make up && make migrate && uv run python -m app.seed reference && uv run python -m app.seed demo
+make run                             # http://localhost:8000/api/v1/readyz · /docs
+EXIMFLOW_REQUIRE_DOCKER=1 make check # the gate (~15 min; integration tests use testcontainers)
+```
+
+Machine notes learned the hard way:
+- **GitHub push:** SSH host `github.com` authenticates as `kushalninjatech` (repo owner). The `gh` CLI account `kushaldulani` has NO push rights to this repo; use `git@github.com:` remotes. The repo is **public** — never commit secrets or real customer data.
+- **Docker Desktop on macOS:** testcontainers' Ryuk reaper can't start → `tests/integration/conftest.py` sets `TESTCONTAINERS_RYUK_DISABLED=true`. Killed test runs can orphan containers; remove only ones you started.
+- **Ports:** compose publishes Postgres on **55432** and Redis on **56379** (5432/6379 are often taken by Homebrew services); Qdrant 6333, RustFS 9000/9001.
+- **Local S3 is RustFS** (MinIO stopped publishing images; ADR 0007).
+- **WeasyPrint** needs Pango; on macOS set `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` for the 2 real-PDF tests (they skip otherwise). The Dockerfile includes Pango.
+- **Shell:** zsh doesn't word-split unquoted variables; use `set -o pipefail` when piping tool output (an early commit slipped through because `mypy | tail` hid the exit code).
+- Heavy parallel test runs push load average to ~60 on a laptop; tests are slow but correct. Agents must use private scratch dirs (`<worktree>/.scratch/`, gitignored).
+
+## 6. How the work is organised (process to keep)
+
+- **Agent brief:** `docs/AGENT_BRIEF.md` — every agent reads it first (worktree-only work, layout, foundation building blocks, migration rule, tests, gate, report format, product standards).
+- **Agent prompts:** each agent gets: worktree path + branch, migration revision id + down_revision, reserved ADR numbers, docs/sections to read, a numbered build list, tests required, "finish with `EXIMFLOW_REQUIRE_DOCKER=1 make check` green and report per the brief". The Build 1 prompts are summarised in section 3; write Build 2 prompts the same way from API_PLAN sections (one agent per row group, its own tables).
+- **ADR numbering:** reserve a range per agent (next free after Build 1: **0082**).
+- **Migrations:** agents branch from the same parent and set `down_revision` to the current head; the lead re-chains at merge (edit `down_revision` / `Revises:` so `alembic heads` shows one head). Current chain on merge/wave-c: 0001→0002→0003→0004→0013→0010→0011→0014→0012→0015→0020→0021→0022→0023→0024→0025→0026→0031. Build 1 adds 0040–0043.
+- **Security flags:** twice the harness flagged an agent ("Security Test Removal", "Security Weaken"). Each time the lead audited the branch (no tests deleted/skipped, safety SQL intact; only a downgrade-only in-transaction FORCE RLS toggle in migrations 0023/0025/0026 — acceptable, documented). Keep auditing any flagged branch before merging.
+
+## 7. Merge procedure (lead)
+
+```bash
+git worktree add ../eximflow-wt/merge-<n> -b merge/<n> main   # or from the last merge branch
+git merge --no-edit feat/<x>      # one branch at a time
+```
+Conflict patterns and how they were resolved:
+- Additive conflicts (routers, `models/__init__.py`, `copy.py`, `constants.py`, deps imports, README, `.env.example`, pyproject deps): keep both sides, then `ruff check --fix` (dedupes imports, sorts `__all__`) and `ruff format`. A small union helper was used (keeps HEAD then theirs per conflict block); **check by hand** where a hunk starts after a shared decorator (`@cached_property` — add it for the second method) or ends inside an open call (add the closing `)`), and never blindly for class bodies.
+- `app/ai/router/tasks.yaml`: merge structurally (load both YAMLs, append only new task blocks / model flags as text), never line-union.
+- `uv.lock`: take either side then `uv lock`.
+- Semantic clashes seen before: two timer dispatchers (fixed: the dispatcher claims only kinds it has handlers for), two outbox action mechanisms (external `actions` senders vs internal `ActionHandlerRegistry` → both kept as `actions` / `internal_actions`), duplicate `get_ai_router` (keep one: FastAPI binds `Depends` to the function object), approval CHECK constraints listing action types (keep the migration list equal to `ActionType` + `NEVER_AUTOMATIC`).
+- Shared test files edited by many agents: `tests/integration/shipments/test_cutoff_reminders.py` (registry kinds set = union of all timer kinds).
+- After each merge: `alembic heads` (one), `ruff check`, `ruff format --check`, `mypy` (strict), `lint-imports`, hermetic `pytest --ignore=tests/integration`; after the last merge of a wave: full `EXIMFLOW_REQUIRE_DOCKER=1 make check`, then `git merge --ff-only` into main and `git push origin main`.
+
+## 8. Open items and owner decisions pending
+
+- **Paid services to switch on (owner approval):** Terminal49 (tracking, per container), Composio (email/WhatsApp), LLM provider keys (real-model evals for M3/M2/M7 need two model families), Google embeddings (`gemini-embedding-2`, 768 dims).
+- **Proposed ADRs awaiting approval:** 0069 (AWS deployment per cell, Terraform skeletons in `deploy/`, release workflow disabled until `RELEASE_ENABLED`), 0070 (self-hosted Langfuse).
+- **Licences/legal:** UN/LOCODE and ISO 3166/4217 redistribution via a public API (ADR 0018 fallback: put reference endpoints behind auth); retention periods (IN 8 years, default 7 — ADR 0068) need legal review.
+- **TODO(verify) clusters:** Composio action argument shapes (Gmail/Outlook attachments, WhatsApp media, connection-expiry events), Jev pricing/errors, non-Claude tool use for Purser, Terminal49/DCSA details, AWS KMS adapter, MT707 field list, 9 country-pack format details (`docs/reference/country-packs.md`), RBI realisation period and e-BRC field list (IN pack).
+- **Known gaps:** decision approvals without handlers (`change_buyer_commitment`, `move_money`) still fail with `no_handler` (by design they need manual action — add explicit manual handlers/screens); LiveStream connect p95 490 ms on the loaded laptop (recheck on staging); terraform not validated; full-scale load (500 tenants) needs staging; Tally bridge + Zoho not built (Build 3).
+
+## 9. References
+
+- UI prototype (16 screens, design tokens, wording rules): https://claude.ai/artifact/NheLiyef5LrDcJPEYKKR4V
+- Repo: https://github.com/kushalninjatech/eximflow-backend (SSH `git@github.com:kushalninjatech/eximflow-backend.git`)
+- Rules: `CLAUDE.md` (hard rules), `docs/AGENT_BRIEF.md`, `docs/BUILD_PROMPT.md` (+ amendments), `docs/adr/0001–0081`
+- Product: `docs/product/{SCREEN_INVENTORY,API_PLAN,SCOPE_OF_WORK,CORE_PRODUCT_CHECKLIST}.md`, `docs/product/research/{domain-lifecycle-and-entities,competitor-landscape,audit-backend-2026-12-01,audit-frontend-2026-12-01}.md`
+- Plans/evidence: `docs/plans/*.md`
+- Reference data: `docs/reference/{schema_v0.sql,DATA_SOURCES.md,country-packs.md}`
+- Operations: `docs/runbooks/*.md`, `docs/security/ASVS-L2.md`, `deploy/` (proposed), `loadtests/`, `Dockerfile`, `docker-compose.yml` (profiles: default stack, `app`)
+- Demo: `uv run python -m app.seed demo`, `uv run python scripts/demo_walkthrough.py`
+- Evals: `evals/synth`, `evals/suites/*` (`uv run pytest evals -m eval` needs real keys)
+- Style reference: apollo-backend (`app/` layering, `clients/<x>/{base,<vendor>,fake,factory}.py`)
