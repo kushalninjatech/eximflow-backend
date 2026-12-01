@@ -80,7 +80,7 @@ class PartySummaryRepository:
                 .group_by(SalesOrder.currency)
                 .order_by(SalesOrder.currency)
             )
-        ).tuples()
+        ).all()
         for currency, count, amount in so_rows:
             out.open_sales_orders += int(count)
             out.open_sales_order_value.append(
@@ -126,7 +126,7 @@ class PartySummaryRepository:
                 .group_by(Invoice.currency)
                 .order_by(Invoice.currency)
             )
-        ).tuples()
+        ).all()
         for currency, count, amount, overdue_amount, overdue_count in inv_rows:
             out.open_invoices += int(count)
             out.overdue_invoices += int(overdue_count)
