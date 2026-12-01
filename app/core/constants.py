@@ -153,3 +153,39 @@ class NumberingReset(StrEnum):
     NEVER = "never"
     FISCAL_YEAR = "fiscal_year"
     CALENDAR_YEAR = "calendar_year"
+
+
+class AIRunStatus(StrEnum):
+    """Outcome of one `ModelRouter` run (`ai_runs.status`)."""
+
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    # A person must look: every model failed validation, models disagreed, or output was refused.
+    NEEDS_REVIEW = "needs_review"
+    # Nothing was decided: providers down, rate limit or budget hit. Re-queue and run later.
+    DEFERRED = "deferred"
+    FAILED = "failed"
+
+
+class LLMCallStatus(StrEnum):
+    """Outcome of one provider call (`llm_calls.status`)."""
+
+    OK = "ok"
+    INVALID_OUTPUT = "invalid_output"
+    UNAVAILABLE = "unavailable"
+    REJECTED = "rejected"
+    REFUSED = "refused"
+
+
+class LLMCallPurpose(StrEnum):
+    PRIMARY = "primary"
+    VALIDATION_RETRY = "validation_retry"
+    FALLBACK = "fallback"
+    SECOND_OPINION = "second_opinion"
+    CHAT = "chat"
+
+
+class ModelTier(StrEnum):
+    DECIDE = "decide"
+    FAST = "fast"
+    FRONTIER = "frontier"

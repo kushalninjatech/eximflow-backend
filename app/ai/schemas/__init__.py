@@ -1,0 +1,33 @@
+"""Output schemas the model router can produce, by the name `tasks.yaml` and prompts reference.
+
+A schema name carries its version (`message_intent.v1`). Changing a schema's shape means a new
+name, so stored `ai_runs.output` rows stay interpretable.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+from app.ai.schemas.message_intent import MessageIntent
+
+OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
+    "message_intent.v1": MessageIntent,
+}
+
+
+class UnknownOutputSchemaError(KeyError):
+    pass
+
+
+def resolve_output_schema(name: str) -> type[BaseModel]:
+    try:
+        return OUTPUT_SCHEMAS[name]
+    except KeyError:
+        raise UnknownOutputSchemaError(name) from None
+
+
+def schema_name_of(output_type: type[BaseModel]) -> str | None:
+    for name, model in OUTPUT_SCHEMAS.items():
+        if model is output_type:
+            return name
+    return None

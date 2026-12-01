@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 
 from pydantic import Field, SecretStr
@@ -70,6 +71,36 @@ class Settings(BaseSettings):
     auth_leeway_s: int = 10
     # Clerk webhooks (Svix) signing secret, for user/org provisioning.
     auth_webhook_secret: SecretStr | None = None
+
+    # LLM providers (ADR 0004, 0013). A provider without a key is simply unavailable: the router
+    # skips its models and degrades. `fake` (development/test only) scripts every provider.
+    llm_provider_mode: str = "live"
+    anthropic_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    google_api_key: SecretStr | None = None
+    jev_api_key: SecretStr | None = None
+    jev_base_url: str = "https://api.typesafe.ai/v1"
+    llm_max_sdk_retries: int = 1
+
+    # AI budgets and rate limits, per tenant (ADR 0013). Budget store: redis | memory.
+    ai_budget_store: str = "redis"
+    ai_daily_budget_usd: Decimal = Decimal("25")
+    ai_requests_per_minute: int = 120
+    ai_circuit_failure_threshold: int = 3
+    ai_circuit_open_s: float = 30.0
+
+    # Embeddings (ADR 0014): google | fake
+    embedding_provider: str = "google"
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dimensions: int = 768
+
+    # LLM tracing: none | langfuse. Langfuse reads keys/host from these settings, never from code.
+    llm_tracing: str = "none"
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str | None = None
+    # Prompt/response bodies may hold customer data; they reach the tracer only when enabled.
+    langfuse_capture_content: bool = False
 
     # Tracing: OTLP/HTTP export only when an endpoint is set.
     otel_service_name: str = "eximflow"
