@@ -254,7 +254,9 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
     registry.register("synthetic.boom", boom)
     registry.register("synthetic.ok", ok)
     report = await TimerDispatchService(ws.sessions, registry).fire_due(system_ctx(ws), now=T)
-    assert report == FireReport(fired=1, failed=1, unhandled=1)
+    # The dispatcher only claims kinds its registry handles, so the unknown kind is never taken
+    # (it stays pending for whichever claimer owns it).
+    assert report == FireReport(fired=1, failed=1, unhandled=0)
     assert seen == ["synthetic.ok"]
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         rows = dict(
@@ -271,4 +273,8 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
 
 
 def test_default_registry_handles_cutoff_reminders() -> None:
-    assert default_registry().kinds() == {"shipment.cutoff_reminder"}
+    assert default_registry().kinds() == {
+        "shipment.cutoff_reminder",
+        "tracking.free_time",
+        "exception.follow_up",
+    }
