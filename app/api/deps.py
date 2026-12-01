@@ -25,6 +25,7 @@ from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader
 from app.ai.readers.intake import ReplyDraftReader, RequirementExtractReader
+from app.ai.readers.payment_advice import PaymentAdviceReader
 from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
@@ -96,7 +97,7 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
-from app.repositories.payments import PaymentLookups, PaymentRepositories
+from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
 from app.repositories.reference import (
@@ -153,6 +154,7 @@ from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
+from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payments_support import ShipmentSignals
 from app.services.product_index_service import ProductIndexService
@@ -859,6 +861,39 @@ class _InboxText:
 
     async def message_text(self, message_id: uuid.UUID) -> str:
         return (await self._inbox.message_body(message_id)).text
+
+
+def get_payment_advice_reader(
+    router: ModelRouter = Depends(get_model_router),
+) -> PaymentAdviceReader:
+    return PaymentAdviceReader(router)
+
+
+def get_payment_advice_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    reader: PaymentAdviceReader = Depends(get_payment_advice_reader),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> PaymentAdviceService:
+    """Bank advice emails -> a suggested payment, never applied (ADR 0063)."""
+    inbox = InboxService(
+        ctx,
+        MessageThreadRepository(db),
+        MessageRepository(db),
+        MessageAttachmentRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        storage,
+    )
+    return PaymentAdviceService(
+        ctx,
+        inbox,
+        MessageThreadRepository(db),
+        MessageRepository(db),
+        PartyRepository(db),
+        InvoiceRepository(db),
+        reader,
+    )
 
 
 def get_freight_quote_service(

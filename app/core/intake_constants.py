@@ -95,6 +95,8 @@ class SuggestedActionKind(StrEnum):
     REPLY = "reply"
     REVIEW_ATTACHMENTS = "review_attachments"
     LINK = "link"
+    # A bank advice: read it into a suggested payment (finance records it; ADR 0063).
+    RECORD_PAYMENT = "record_payment"
 
 
 # Timer kinds (ADR 0022 registry) owned by this module.

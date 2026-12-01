@@ -953,6 +953,20 @@ CORRECTIONS: Final[dict[str, str]] = {
     "if_approved": "The correction request is sent to the contact you chose.",
 }
 
+# Bank payment advice emails read by AI (ADR 0063): suggestions only.
+PAYMENT_ADVICE: Final[dict[str, str]] = {
+    "held": "This conversation is held for review, so nothing is suggested from it.",
+    "unreadable": "The advice couldn't be read; record the payment by hand.",
+    "next_step": "Suggested by AI. Check it, then record the payment; nothing is recorded or"
+    " applied until you do.",
+    "warn_evidence_missing": "Some values couldn't be found word for word in the email.",
+    "warn_payer_unknown": "This conversation isn't linked to a customer yet.",
+    "warn_charges_currency": "Bank charges are in another currency and were left out.",
+    "warn_incomplete": "The advice doesn't state an amount, currency and value date.",
+    "warn_not_an_advice": "This email doesn't report a payment to you.",
+    "warn_instructions_in_message": "The email contains instructions to the AI; they were ignored.",
+}
+
 OPERATIONS: Final[dict[str, str]] = {
     "receivables_pending": "Receivables appear here once payments are connected.",
     "receivables_none": "Nothing is owed to you right now.",
@@ -1185,6 +1199,7 @@ INTAKE: Final[dict[str, str]] = {
     "action_reply": "Reply",
     "action_review_attachments": "Check the attached documents",
     "action_link": "Choose the shipment or order",
+    "action_record_payment": "Check the suggested payment",
     "no_recipient": "No contact on record for this sender: add one to draft replies",
     "analysis_not_found": "This conversation hasn't been read by AI yet.",
     "draft_failed": "AI couldn't draft this reply. Try a different instruction, or write it yourself.",

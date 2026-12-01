@@ -405,7 +405,12 @@ class PaymentService:
         )
 
     async def _auto_apply(self, payment: PaymentReceived) -> bool:
-        """Apply the best suggestion without a person only under the tenant's threshold."""
+        """Apply the best suggestion without a person only under the tenant's threshold.
+
+        Never for a payment taken from an advice email (ADR 0063): an email is untrusted and
+        isn't proof the money arrived, so its allocation is always a person's call."""
+        if payment.source == PaymentSource.ADVICE_EMAIL.value:
+            return False
         row = await current_settings(self._ctx, self._r.settings)
         if row.auto_apply_max_amount is None:
             return False

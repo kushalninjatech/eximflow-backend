@@ -962,6 +962,9 @@ class IntakeGraph:
         cls = st.cls
         if status is not AnalysisStatus.COMPLETED or cls is None or thread.held:
             return actions
+        if IntakeIntent.PAYMENT_ADVICE in (cls.intent, *cls.secondary_intents):
+            # Suggestion only: no approval, nothing recorded (ADR 0063).
+            actions.append(_action(SuggestedActionKind.RECORD_PAYMENT))
         if cls.intent not in ACK_INTENTS or thread.party_id is None:
             return actions
         contact = await _recipient(repos, thread, st.msg)

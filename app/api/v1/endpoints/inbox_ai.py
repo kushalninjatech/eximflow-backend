@@ -2,6 +2,8 @@
 
 - `GET  /inbox/threads/{id}/analysis`: the Inbox card(s) of a conversation.
 - `POST /inbox/threads/{id}/reply-draft`: draft a reply from an instruction; it lands in Approvals.
+- `POST /inbox/messages/{id}/payment-advice`: read a bank advice into a suggested payment (never
+  recorded or applied; the person posts it to `/payments`, ADR 0063).
 - `POST /orders/requirements/{id}/analyse`: (re)run the AI analysis of a requirement.
 - `GET  /orders/requirements/{id}/analysis`: the latest analysis.
 """
@@ -14,6 +16,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.deps import (
     get_inbox_ai_service,
+    get_payment_advice_service,
     get_requirement_analysis_service,
     get_tenant_context,
     require,
@@ -22,7 +25,9 @@ from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.schemas.approval import ProposalOutcome
 from app.schemas.intake import ReplyDraftRequest, RequirementAnalysisRead, ThreadAnalysis
+from app.schemas.payment_advice import PaymentAdviceSuggestion
 from app.services.inbox_ai_service import InboxAIService
+from app.services.payment_advice_service import PaymentAdviceService
 from app.services.requirement_analysis_service import RequirementAnalysisService
 
 inbox_router = APIRouter(prefix="/inbox", tags=["inbox"])
@@ -51,6 +56,20 @@ async def reply_draft(
     service: InboxAIService = Depends(get_inbox_ai_service),
 ) -> ProposalOutcome:
     return await service.reply_draft(thread_id, body.instruction)
+
+
+@inbox_router.post(
+    "/messages/{message_id}/payment-advice",
+    response_model=PaymentAdviceSuggestion,
+    dependencies=[Depends(require(Permission.FINANCE_READ))],
+)
+async def payment_advice(
+    message_id: uuid.UUID,
+    service: PaymentAdviceService = Depends(get_payment_advice_service),
+) -> PaymentAdviceSuggestion:
+    """Suggested by AI: the `POST /payments` body (source `advice_email`) and candidate invoices
+    from a payment advice email. Nothing is recorded or applied."""
+    return await service.suggest(message_id)
 
 
 @orders_router.post(
