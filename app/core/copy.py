@@ -821,6 +821,87 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- activity feed lines (ADR 0042)
+
+# One display line per domain event type. Events that carry their own `line` (approvals, outbox,
+# timers, document reviews) use it; the rest render from these templates (payload keys only).
+EVENT_LINES: Final[dict[str, str]] = {
+    "document.uploaded": "Document received",
+    "document.version_added": "New version of a document received",
+    "document.rendered": "Document pages ready to review",
+    "document.render_failed": "Couldn't open a document",
+    "document.fields_extracted": "Read by AI: {written} fields, {auto_accepted} accepted",
+    "document.field_confirmed": "Field confirmed: {field_key}",
+    "document.field_corrected": "Field corrected: {field_key}",
+    "check_run.completed": "Document check: {blocking} blocking, {warnings} warnings",
+    "inbox.message_received": "New message in the inbox",
+    "inbox.thread_held": "Conversation held for a person to look at",
+    "inbox.thread_linked": "Conversation linked",
+    "integration.connected": "App connected",
+    "integration.disconnected": "App disconnected",
+    "import.mapping_proposed": "Import columns matched, waiting for your check",
+    "import.completed": "Import finished",
+    "letter_of_credit.received": "Letter of credit received",
+    "letter_of_credit.amendment_received": "Letter of credit amendment received",
+    "rule_suggestion.proposed": "Suggested by AI: a new document rule",
+    "party.created": "Party added",
+    "party.updated": "Party updated",
+    "party.deleted": "Party removed",
+    "product.created": "Product added",
+    "product.updated": "Product updated",
+}
+
+# Which automation did the work behind an event type (Operations "overnight activity").
+EVENT_AUTOMATIONS: Final[dict[str, str]] = {
+    "document.fields_extracted": "document_reading",
+    "document.rendered": "document_reading",
+    "check_run.completed": "document_check",
+    "inbox.message_received": "smart_inbox",
+    "inbox.thread_held": "smart_inbox",
+    "shipment.cutoff_reminder": "follow_ups",
+    "shipment.risk_changed": "live_tracking",
+    "rule_suggestion.proposed": "document_check",
+}
+
+ACTIVITY_FALLBACK = "Activity recorded"
+
+
+def event_line(event_type: str, payload: dict[str, object]) -> str:
+    """The display line of a domain event (never names an "agent")."""
+    own = payload.get("line")
+    if isinstance(own, str) and own:
+        return own
+    label = SHIPMENT_EVENTS.get(event_type)
+    if label is not None:
+        ref = payload.get("ref")
+        return f"{ref}: {label}" if isinstance(ref, str) and ref else label
+    template = EVENT_LINES.get(event_type)
+    if template is None:
+        return ACTIVITY_FALLBACK
+    try:
+        return template.format_map({k: v for k, v in payload.items() if isinstance(k, str)})
+    except (KeyError, IndexError, ValueError):
+        return template.split(":", 1)[0]
+
+
+# Correction requests drafted from a document mismatch (deterministic, ADR 0041).
+CORRECTIONS: Final[dict[str, str]] = {
+    "document": "document",
+    "summary": "Ask for a corrected {document} for {ref}",
+    "subject": "{ref}: please correct the {document}",
+    "body": (
+        "Hello,\n\nWe checked the {document} for our shipment {ref} and found a mismatch:\n"
+        "{fix}\n\nPlease send a corrected {document}.\n\n{note}\n\nThank you."
+    ),
+    "trigger": "Document check found a mismatch: {rule}",
+    "if_approved": "The correction request is sent to the contact you chose.",
+}
+
+OPERATIONS: Final[dict[str, str]] = {
+    "receivables_pending": "Receivables appear here once payments are connected.",
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -863,6 +944,10 @@ def all_strings() -> list[str]:
         *OUTBOX_ERRORS.values(),
         *OUTBOX_KIND_LABELS.values(),
         *TIMER_KIND_LABELS.values(),
+        *EVENT_LINES.values(),
+        ACTIVITY_FALLBACK,
+        *OPERATIONS.values(),
+        *CORRECTIONS.values(),
         *INTEGRATIONS.values(),
         *RISK.values(),
         *INBOX.values(),

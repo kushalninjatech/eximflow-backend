@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import AwareDatetime, BaseModel, Field
 
+from app.core.constants import Channel
 from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
 from app.core.shipment_constants import (
     PackingMaterial,
@@ -70,3 +71,13 @@ class ShipmentFromOrder(StrictModel):
     owner_user_id: uuid.UUID | None = None
     # Copy the order's lines as cargo lines (quantity, unit, HS code, value).
     copy_lines: bool = True
+
+
+class CorrectionRequestCreate(StrictModel):
+    """Who receives the correction request: a party and its contacts from master data."""
+
+    recipient_party_id: uuid.UUID
+    recipient_contact_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=10)]
+    channel: Channel = Channel.EMAIL
+    # A short note a person adds to the drafted text.
+    note: Annotated[str, Field(max_length=1000)] | None = None

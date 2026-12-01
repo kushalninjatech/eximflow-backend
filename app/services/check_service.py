@@ -324,6 +324,11 @@ class CheckService:
                 "severity": f.severity.value,
                 "reference": f.reference,
                 "subject_source": f.subject_source,
+                # The document the finding is about (ADR 0040: a foreign key to documents).
+                "subject_document_id": next(
+                    (s.document_id for s in f.sources if s.role == "subject" and s.document_id),
+                    None,
+                ),
                 "sources": [s.model_dump(mode="json") for s in f.sources],
                 "explanation": f.explanation,
                 "suggested_fix": f.suggested_fix,

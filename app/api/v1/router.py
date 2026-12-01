@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     inbox,
     integrations,
     letters_of_credit,
+    operations,
     order_shipments,
     orders,
     outbox,
@@ -35,6 +36,7 @@ api_router.include_router(workspace.router)
 api_router.include_router(parties.router)
 api_router.include_router(products.router)
 api_router.include_router(activity.router)
+api_router.include_router(operations.router)
 api_router.include_router(documents.registry_router)
 api_router.include_router(documents.router)
 api_router.include_router(shipments.router)

@@ -6,9 +6,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.constants import ActorType, NumberingReset
+from app.core.copy import event_line
 from app.core.numbering import validate_template
 from app.schemas.common import StrictModel
 
@@ -39,6 +40,14 @@ class EventRead(BaseModel):
     actor_type: ActorType
     actor_id: uuid.UUID | None
     payload: dict[str, Any]
+    # The display line for the activity feed, from `app.core.copy` (never says "agent").
+    line: str = ""
+
+    @model_validator(mode="after")
+    def _line(self) -> EventRead:
+        if not self.line:
+            self.line = event_line(self.type, self.payload)
+        return self
 
 
 class NumberingSeriesRead(BaseModel):

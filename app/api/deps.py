@@ -65,6 +65,7 @@ from app.repositories.message import (
     MessageThreadRepository,
 )
 from app.repositories.numbering import NumberingRepository
+from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
     OrderLookupRepository,
     PurchaseOrderLineRepository,
@@ -115,6 +116,7 @@ from app.services.inbox_service import InboxService
 from app.services.integration_service import IntegrationService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.numbering_service import NumberingService
+from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
@@ -124,6 +126,7 @@ from app.services.reference_service import ReferenceRepositories, ReferenceServi
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.sales_order_service import SalesOrderService
+from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
@@ -648,4 +651,27 @@ def get_shipment_from_order_service(
     repos = ShipmentRepositories.from_session(db)
     return ShipmentFromOrderService(
         ctx, _order_repositories(db), repos, ShipmentCoordinator(ctx, repos, numbering)
+    )
+
+
+def get_operations_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OperationsService:
+    return OperationsService(ctx, OperationsRepository(db), TenantRepository(db))
+
+
+def get_shipment_check_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    checks: CheckService = Depends(get_check_service),
+) -> ShipmentCheckService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentCheckService(
+        ctx,
+        repos,
+        ShipmentCoordinator(ctx, repos),
+        DocumentRepositories.for_session(db),
+        DiscrepancyRepository(db),
+        checks,
+        ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
     )

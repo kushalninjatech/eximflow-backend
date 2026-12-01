@@ -1,0 +1,30 @@
+"""Operations screen (ADR 0042). Thin."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime
+
+from app.api.deps import get_operations_service, require
+from app.core.permissions import Permission
+from app.schemas.operations import OperationsSummary
+from app.services.operations_service import OperationsService
+
+router = APIRouter(prefix="/operations", tags=["operations"])
+
+
+@router.get(
+    "/summary",
+    response_model=OperationsSummary,
+    dependencies=[Depends(require(Permission.TRADE_READ))],
+)
+async def operations_summary(
+    service: Annotated[OperationsService, Depends(get_operations_service)],
+    since: Annotated[AwareDatetime | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> OperationsSummary:
+    """Decisions waiting, overnight activity, at-risk shipments, next cut-offs, documents,
+    receivables (placeholder) and the latest work done by automations."""
+    return await service.summary(since=since, limit=limit)
