@@ -257,7 +257,7 @@ def test_recomputing_is_deterministic_under_any_input_order() -> None:
         packing_materials=["wood"],
     )
     expected = required_documents(f, PACKS)
-    rng = random.Random(7)
+    rng = random.Random(7)  # noqa: S311 - shuffling test input
     for _ in range(20):
         packs = [
             p.model_copy(
@@ -503,7 +503,10 @@ def test_cyclic_packs_still_return_every_document() -> None:
 def test_region_jurisdictions_match_members() -> None:
     from app.rules.regions import in_jurisdiction, is_valid_jurisdiction
 
-    assert in_jurisdiction("FR", "EU") and not in_jurisdiction("CH", "EU")
-    assert in_jurisdiction("KR", "KR") and in_jurisdiction("ZZ", "_global")
-    assert is_valid_jurisdiction("GCC") and is_valid_jurisdiction("JP")
+    assert in_jurisdiction("FR", "EU")
+    assert not in_jurisdiction("CH", "EU")
+    assert in_jurisdiction("KR", "KR")
+    assert in_jurisdiction("ZZ", "_global")
+    assert is_valid_jurisdiction("GCC")
+    assert is_valid_jurisdiction("JP")
     assert not is_valid_jurisdiction("Europe")
