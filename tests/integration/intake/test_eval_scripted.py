@@ -8,12 +8,13 @@ safety — meets the M2 acceptance bars when the reader is right. The live varia
 
 from __future__ import annotations
 
-from app.clients.storage.fake import FakeStorage
-from app.core.constants import ActorType
-from app.core.tenancy import TenantContext
 from evals.suites.intake.metrics import MIN_INTENT_ACCURACY, MIN_LINK_ACCURACY, IntakeReport
 from evals.suites.intake.runner import run_world, scripted_router
 from evals.synth.messages import generate
+
+from app.clients.storage.fake import FakeStorage
+from app.core.constants import ActorType
+from app.core.tenancy import TenantContext
 from tests.integration.conftest import Workspace
 
 _REPORT: dict[str, IntakeReport] = {}

@@ -20,19 +20,21 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from evals.suites.intake.metrics import IntakeReport, SampleResult
+from evals.synth.messages import SynthMessage, SynthWorld
 from sqlalchemy import select
 
-from app.ai.readers.intake import IntakeClassifyReader, TranslationReader
 from app.ai.prompts.registry import get_prompt_registry
+from app.ai.readers.intake import IntakeClassifyReader, TranslationReader
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import get_router_config
 from app.ai.router.recording import InMemoryRecorder
 from app.ai.router.router import ModelRouter
 from app.clients.budget.fake import MemoryBudgetStore
+from app.clients.composio.fake import FakeComposioClient
 from app.clients.llm.base import LLMRequest, text_of
 from app.clients.llm.fake import FakeLLMProvider, ScriptItem
 from app.clients.storage.base import ObjectStorage
-from app.clients.composio.fake import FakeComposioClient
 from app.core.integration_constants import (
     ConnectionStatus,
     IntegrationProvider,
@@ -41,8 +43,8 @@ from app.core.integration_constants import (
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.models.approval import Approval
-from app.models.integration import IntegrationConnection
 from app.models.intake import Commitment, MessageAnalysis
+from app.models.integration import IntegrationConnection
 from app.models.message import MessageThread
 from app.models.orders import SalesOrder
 from app.models.party import Contact, Party
@@ -53,8 +55,6 @@ from app.services.intake.screening import AttachmentInfo, ScreenInput, screen
 from app.services.intake.signals import HOLDING_FLAGS, deterministic_signals
 from app.services.intake_graph import DocumentFactory, IntakeGraph
 from app.services.intake_service import IntakeService
-from evals.suites.intake.metrics import IntakeReport, SampleResult
-from evals.synth.messages import SynthMessage, SynthWorld
 
 # ---------------------------------------------------------------- hermetic: screens only
 
@@ -313,7 +313,8 @@ async def run_world(
     report = IntakeReport()
     for m in world.messages:
         outcome = await ingest.ingest(ctx, normalised(m), connection_id=None, account_id=None)
-        assert outcome.message_id is not None and outcome.thread_id is not None
+        assert outcome.message_id is not None
+        assert outcome.thread_id is not None
         await graph.run(ctx, outcome.message_id)
         report.results.append(await _observe(ctx, sessions, seeded, m, outcome))
     return report

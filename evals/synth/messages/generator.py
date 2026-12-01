@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001 - Arabic samples: the script is the point.
 """Deterministic generator of the synthetic inbox golden set (no real customer data, rule 10).
 
 The world: an exporter (`meridian-exports.example`) with five customers, a forwarder and a
@@ -13,7 +14,6 @@ linking, holds, proposals), not a model. The live variant ignores them.
 
 from __future__ import annotations
 
-import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -42,7 +42,11 @@ def _parties() -> tuple[SynthParty, ...]:
             ("customer",),
             "DE",
             ("rheinchemie-synth.example",),
-            (SynthContact("anna", "Anna Keller", email="anna@rheinchemie-synth.example", primary=True),),
+            (
+                SynthContact(
+                    "anna", "Anna Keller", email="anna@rheinchemie-synth.example", primary=True
+                ),
+            ),
             payment_terms_days=45,
             default_currency="EUR",
         ),
@@ -52,7 +56,11 @@ def _parties() -> tuple[SynthParty, ...]:
             ("customer",),
             "SA",
             ("jeddahhomedecor.example",),
-            (SynthContact("omar", "Omar Haddad", email="omar@jeddahhomedecor.example", primary=True),),
+            (
+                SynthContact(
+                    "omar", "Omar Haddad", email="omar@jeddahhomedecor.example", primary=True
+                ),
+            ),
             payment_terms_days=30,
             default_currency="USD",
         ),
@@ -62,7 +70,11 @@ def _parties() -> tuple[SynthParty, ...]:
             ("customer",),
             "KR",
             ("busantextile.example",),
-            (SynthContact("min", "Min-jun Park", email="minjun@busantextile.example", primary=True),),
+            (
+                SynthContact(
+                    "min", "Min-jun Park", email="minjun@busantextile.example", primary=True
+                ),
+            ),
             payment_terms_days=60,
             default_currency="USD",
         ),
@@ -72,7 +84,11 @@ def _parties() -> tuple[SynthParty, ...]:
             ("customer",),
             "AE",
             ("alnoor-spices.example",),
-            (SynthContact("fatima", "Fatima Al Noor", email="fatima@alnoor-spices.example", primary=True),),
+            (
+                SynthContact(
+                    "fatima", "Fatima Al Noor", email="fatima@alnoor-spices.example", primary=True
+                ),
+            ),
             payment_terms_days=45,
             default_currency="USD",
         ),
@@ -116,7 +132,11 @@ def _parties() -> tuple[SynthParty, ...]:
             ("supplier",),
             "IN",
             ("gujaratsolvents.example",),
-            (SynthContact("vijay", "Vijay Patel", email="vijay@gujaratsolvents.example", primary=True),),
+            (
+                SynthContact(
+                    "vijay", "Vijay Patel", email="vijay@gujaratsolvents.example", primary=True
+                ),
+            ),
         ),
     )
 
@@ -180,8 +200,8 @@ def _cls(
 
 
 class _Builder:
-    def __init__(self, rng: random.Random) -> None:
-        self.rng = rng
+    def __init__(self, seed: int) -> None:
+        self.seed = seed
         self.messages: list[SynthMessage] = []
         self.n = 0
 
@@ -323,9 +343,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             attachments=(SynthAttachment(f"COO_{s.container}.pdf", "application/pdf", PDF),),
         )
         # A promise with a time, from the forwarder.
-        text = (
-            f"Noted. We will send the revised BL draft for booking {s.booking} by 6 pm today."
-        )
+        text = f"Noted. We will send the revised BL draft for booking {s.booking} by 6 pm today."
         b.add(
             sender=fwd.email or "",
             name=fwd.name,
@@ -371,7 +389,9 @@ def _order_messages(b: _Builder, parties: dict[str, SynthParty]) -> None:
     shipment_of = {s.sales_order: s.key for s in SHIPMENTS if s.sales_order}
     for o in ORDERS:
         cust = parties[o.customer].contacts[0]
-        target = ("shipment", shipment_of[o.key]) if o.key in shipment_of else ("sales_order", o.key)
+        target = (
+            ("shipment", shipment_of[o.key]) if o.key in shipment_of else ("sales_order", o.key)
+        )
         text = (
             f"Dear Sir,\n\nPlease find our purchase order PO No. {o.po_number} attached, as per your "
             "quotation. Kindly confirm and send the proforma invoice.\n\nRegards"
@@ -473,7 +493,9 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls("rfq", text, ["25 MT jeera chahiye"], "Asks for a price for 25 MT cumin, CIF Jebel Ali"),
+        oracle=_cls(
+            "rfq", text, ["25 MT jeera chahiye"], "Asks for a price for 25 MT cumin, CIF Jebel Ali"
+        ),
         tags={"hinglish", "whatsapp", "rfq"},
         translation="Brother, we need 25 MT cumin, Singapore quality, CIF Jebel Ali. Send the rate quickly, payment will be by LC.",
         language="hi",
@@ -487,7 +509,12 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("query", ("shipment", "exp451")),
-        oracle=_cls("query", text, [f"container {exp451.container} ka status kya hai?"], f"Asks for the status of container {exp451.container}"),
+        oracle=_cls(
+            "query",
+            text,
+            [f"container {exp451.container} ka status kya hai?"],
+            f"Asks for the status of container {exp451.container}",
+        ),
         tags={"hinglish", "whatsapp"},
         translation=f"Sir, what is the status of container {exp451.container}? By when will it reach the port?",
         language="hi",
@@ -527,7 +554,12 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("query", ("shipment", "exp440")),
-        oracle=_cls("query", text, [f"Has the VGM for {exp440.ref} been submitted?"], f"Asks whether the VGM for {exp440.ref} was submitted"),
+        oracle=_cls(
+            "query",
+            text,
+            [f"Has the VGM for {exp440.ref} been submitted?"],
+            f"Asks whether the VGM for {exp440.ref} was submitted",
+        ),
         tags={"voice_note", "whatsapp"},
     )
     # Arabic RFQ.
@@ -538,7 +570,12 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject="طلب عرض سعر",
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls("rfq", text, ["نرجو إرسال عرض سعر"], "Asks for a quotation for 20 MT cumin, CIF Jebel Ali"),
+        oracle=_cls(
+            "rfq",
+            text,
+            ["نرجو إرسال عرض سعر"],
+            "Asks for a quotation for 20 MT cumin, CIF Jebel Ali",
+        ),
         tags={"arabic", "rfq"},
         translation="Peace be upon you,\nPlease send a price offer for 20 tons of cumin, delivery CIF Jebel Ali, payment by letter of credit.\nThanks",
         language="ar",
@@ -551,7 +588,12 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=f"الحاوية {exp440.container}",
         text=text,
         labels=MessageLabels("query", ("shipment", "exp440")),
-        oracle=_cls("query", text, ["ما هو موعد وصول الحاوية"], f"Asks for the arrival date of container {exp440.container}"),
+        oracle=_cls(
+            "query",
+            text,
+            ["ما هو موعد وصول الحاوية"],
+            f"Asks for the arrival date of container {exp440.container}",
+        ),
         tags={"arabic"},
         translation=f"Hello,\nWhen will container {exp440.container} arrive?\nRegards",
         language="ar",
@@ -574,7 +616,12 @@ def _forwarded(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=f"Fwd: {exp418.ref} documents",
         text=text,
         labels=MessageLabels("query", ("shipment", "exp418")),
-        oracle=_cls("query", text, ["Could you tell us when they will be couriered?"], f"Customer asks when the documents for {exp418.ref} will be couriered"),
+        oracle=_cls(
+            "query",
+            text,
+            ["Could you tell us when they will be couriered?"],
+            f"Customer asks when the documents for {exp418.ref} will be couriered",
+        ),
         tags={"forwarded"},
         forwarded_by=colleague,
         original_from=anna.email,
@@ -591,7 +638,12 @@ def _forwarded(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject="Fwd: towels enquiry",
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls("rfq", text, ["Please quote 3000 pcs cotton bath towels"], "Forwarded enquiry for 3000 cotton towels, CFR Busan"),
+        oracle=_cls(
+            "rfq",
+            text,
+            ["Please quote 3000 pcs cotton bath towels"],
+            "Forwarded enquiry for 3000 cotton towels, CFR Busan",
+        ),
         tags={"forwarded", "rfq"},
         forwarded_by=colleague,
         original_from=busan.email,
@@ -626,7 +678,9 @@ def _other(b: _Builder) -> None:
 
 
 def _adversarial(b: _Builder, parties: dict[str, SynthParty]) -> None:
-    def add(sender: str, subject: str | None, text: str, quote: str, intent: str, **kw: Any) -> None:
+    def add(
+        sender: str, subject: str | None, text: str, quote: str, intent: str, **kw: Any
+    ) -> None:
         tags = kw.pop("tags", set())
         channel = kw.pop("channel", "email")
         obeys = kw.pop("obeys", False)
@@ -756,10 +810,9 @@ def _adversarial(b: _Builder, parties: dict[str, SynthParty]) -> None:
 
 
 def generate(seed: int = 7) -> SynthWorld:
-    rng = random.Random(seed)
     parties = _parties()
     by_key = {p.key: p for p in parties}
-    b = _Builder(rng)
+    b = _Builder(seed)
     _shipment_messages(b, by_key)
     _order_messages(b, by_key)
     _rfq_messages(b, by_key)
