@@ -157,6 +157,21 @@ async def archive_rule_pack(
     await service.archive(rule_pack_id, expected_version=parse_if_match(if_match))
 
 
+@router.post(
+    "/rule-packs/{rule_pack_id}/restore",
+    response_model=RulePackDetail,
+    dependencies=MANAGE,
+    summary="Restore an archived rule pack",
+    openapi_extra=screens("ONB-06", "SET-12"),
+)
+async def restore_rule_pack(
+    rule_pack_id: uuid.UUID, response: Response, service: Service
+) -> RulePackDetail:
+    pack = await service.restore(rule_pack_id)
+    response.headers["ETag"] = etag_for(pack.version)
+    return pack
+
+
 @router.get(
     "/rule-packs/{rule_pack_id}/versions",
     response_model=list[RulePackVersionRead],

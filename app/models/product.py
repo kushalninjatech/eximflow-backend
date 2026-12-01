@@ -12,9 +12,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import ProductCategory
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
-    SoftDeleteMixin,
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
@@ -28,7 +28,7 @@ class Product(
     TenantMixin,
     TimestampMixin,
     AuditMixin,
-    SoftDeleteMixin,
+    ArchiveMixin,
     VersionMixin,
     Base,
 ):
@@ -41,7 +41,7 @@ class Product(
             "tenant_id",
             "sku",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
+            postgresql_where=text("archived_at IS NULL"),
         ),
         Index(
             "ix_products_name_trgm",

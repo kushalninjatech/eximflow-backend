@@ -266,7 +266,7 @@ async def test_recipients_must_be_in_master_data(ws: Workspace, problem: str) ->
         async with tenant_session(ctx, ws.sessions) as s:
             contact = await ApprovalRepositories.on(s).contacts.get(r.contact_id)
             assert contact is not None
-            contact.deleted_at = NOW
+            contact.archived_at = NOW
     elif problem == "no_email":
         async with tenant_session(ctx, ws.sessions) as s:
             contact = await ApprovalRepositories.on(s).contacts.get(r.contact_id)
@@ -418,7 +418,7 @@ async def test_recipient_removed_after_proposal_blocks_approval(
     async with tenant_session(ctx, ws.sessions) as s:
         contact = await ApprovalRepositories.on(s).contacts.get(forwarder.contact_id)
         assert contact is not None
-        contact.deleted_at = NOW
+        contact.archived_at = NOW
     with pytest.raises(ConflictError):
         await decide(ws, await actor(ws), a.id)
 

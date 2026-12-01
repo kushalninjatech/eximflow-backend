@@ -128,6 +128,13 @@ def _priced_checks(table: str) -> tuple[CheckConstraint | Index, ...]:
             "(pricing_status = 'complete') = (total_amount IS NOT NULL)", name="totals_when_priced"
         ),
         Index(f"ix_{table}_board", "tenant_id", "status", "created_at"),
+        # Cross-record search and lookup by number (ADR 0075).
+        Index(
+            f"ix_{table}_ref_trgm",
+            "ref",
+            postgresql_using="gin",
+            postgresql_ops={"ref": "gin_trgm_ops"},
+        ),
     )
 
 

@@ -215,7 +215,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
     # ------------------------------------------------------------ master data
 
     async def party(self, party_id: uuid.UUID) -> Party | None:
-        stmt = select(Party).where(Party.id == party_id, Party.deleted_at.is_(None))
+        stmt = select(Party).where(Party.id == party_id, Party.archived_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def contact_for_address(self, party_id: uuid.UUID, address: str | None) -> Contact | None:
@@ -223,7 +223,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
             return None
         stmt = select(Contact).where(
             Contact.party_id == party_id,
-            Contact.deleted_at.is_(None),
+            Contact.archived_at.is_(None),
             (func.lower(Contact.email) == address.lower())
             | (Contact.whatsapp == address)
             | (Contact.phone == address),
@@ -235,7 +235,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
         column = Contact.email if channel == Channel.EMAIL else Contact.whatsapp
         stmt = (
             select(Contact)
-            .where(Contact.party_id == party_id, Contact.deleted_at.is_(None), column.is_not(None))
+            .where(Contact.party_id == party_id, Contact.archived_at.is_(None), column.is_not(None))
             .order_by(Contact.is_primary.desc(), Contact.created_at, Contact.id)
             .limit(1)
         )
@@ -256,7 +256,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
     async def catalogue(self) -> list[CatalogueItem]:
         stmt = (
             select(Product)
-            .where(Product.deleted_at.is_(None))
+            .where(Product.archived_at.is_(None))
             .order_by(Product.sku)
             .limit(MAX_CATALOGUE)
         )
@@ -268,7 +268,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
             return []
         stmt = (
             select(Product)
-            .where(Product.id.in_(list(ids)), Product.deleted_at.is_(None))
+            .where(Product.id.in_(list(ids)), Product.archived_at.is_(None))
             .order_by(Product.sku)
         )
         return [_item(p) for p in (await self.db.execute(stmt)).scalars()]

@@ -30,7 +30,7 @@ class MessageThreadRepository(BaseRepository[MessageThread]):
             or (
                 await self.db.execute(
                     select(Shipment.id).where(
-                        Shipment.id == shipment_id, Shipment.deleted_at.is_(None)
+                        Shipment.id == shipment_id, Shipment.archived_at.is_(None)
                     )
                 )
             ).scalar_one_or_none()

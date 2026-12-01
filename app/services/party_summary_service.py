@@ -39,7 +39,8 @@ class PartySummaryService:
         self._money_visible = money_visible
 
     async def summary(self, party_id: uuid.UUID) -> PartySummary:
-        if await self._parties.get_live(party_id) is None:
+        # Archived parties stay readable (ADR 0074 §4).
+        if await self._parties.get(party_id) is None:
             raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
         f = await self._figures.figures(party_id, today=clock.now().date())
         accounts = await self._bank_accounts.for_party(party_id)

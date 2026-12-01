@@ -272,11 +272,16 @@ async def test_update_cannot_null_required_fields(client: httpx.AsyncClient, ws:
     assert r.status_code == 422
 
 
-async def test_delete_is_soft_and_hides_the_party(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_delete_archives_and_hides_the_party(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
     p = await create(client, ws)
     r = await client.delete(f"{URL}/{p['id']}", headers={**ws.headers(), "If-Match": 'W/"1"'})
     assert r.status_code == 204
-    assert (await client.get(f"{URL}/{p['id']}", headers=ws.headers())).status_code == 404
+    # Archived, not deleted (ADR 0074): still readable by id, hidden from lists.
+    got = await client.get(f"{URL}/{p['id']}", headers=ws.headers())
+    assert got.status_code == 200
+    assert got.json()["archived_at"] is not None
     ids = {
         x["id"]
         for x in (

@@ -26,6 +26,10 @@ from app.models.outbox import OutboxItem, Timer
 from tests.intake_fixtures import classification, intake_harness, translation
 from tests.integration.conftest import Workspace
 from tests.integration.intake.support import ANNA, PDF, make_env
+from tests.integration.member_notifications import (
+    active_member_emails,
+    split_member_notifications,
+)
 
 QUERY = "Hello, could you share the status of container CSQU3054383? We need the ETA."
 
@@ -139,7 +143,11 @@ async def test_purchase_order_proposes_an_acknowledgement_to_the_contact(ws: Wor
     assert approval.payload["body"].startswith("Dear Anna Keller,")
     assert approval.dedupe_key == f"intake:{outcome.message_id}:ack"
     async with tenant_session(env.ctx, ws.sessions) as s:
-        assert (await s.execute(select(func.count()).select_from(OutboxItem))).scalar_one() == 0
+        items = list((await s.execute(select(OutboxItem))).scalars())
+        members = await active_member_emails(s)
+    # Nothing goes to the buyer until a person approves; only the "approval waiting" email to
+    # the workspace's own members is queued (ADR 0076 §5).
+    assert split_member_notifications(items, members) == []
     row = await env.analysis(outcome.message_id)
     kinds = [a["kind"] for a in row.suggested_actions]
     assert "acknowledge" in kinds

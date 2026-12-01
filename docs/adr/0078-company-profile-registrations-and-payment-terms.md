@@ -39,3 +39,19 @@
    quotation/order without terms takes the customer's default; an order from a quotation copies the
    quotation's snapshot. Archiving a term that parties use as their default is 409.
 7. **Payments received** record our account they landed in (default of the currency unless chosen).
+
+## Amendment A1 (2026-12-01): the record framework (ADRs 0074, 0075)
+
+- **Registrations are a record subject** (`company_registration`; read `tenant:read`, write
+  `settings:manage`). Their renewal tasks live on them (`record_type`/`record_id`), so the generic
+  `/tasks` lists them, and they can carry files (the certificate) and notes. Migration 0042 adds
+  the value to the subject CHECKs of `comments`, `file_links` and `interactions`; its downgrade
+  removes what was recorded about registrations first.
+- **Archive, ADR 0074 style.** Registrations, company and party bank accounts and payment terms
+  use `ArchiveMixin`; `DELETE` archives them; lists hide archived rows and
+  `?include_archived=true` needs `records:archived` (owners and admins). Archiving a payment term
+  that parties use as their default is the shared 409 `has_dependents` (`ensure_no_dependents`,
+  dependents = the parties, first names as refs).
+- **Archived parties** (ADR 0079): their bank accounts and summary stay readable; adding,
+  changing, archiving or verifying one of their accounts answers 409 `subject_archived` until
+  the party is restored, like the party's other sub-records.

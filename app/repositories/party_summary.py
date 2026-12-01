@@ -103,7 +103,7 @@ class PartySummaryRepository:
                     func.count(Shipment.id).filter(Shipment.stage.in_(IN_TRANSIT)),
                 ).where(
                     Shipment.customer_id == party_id,
-                    Shipment.deleted_at.is_(None),
+                    Shipment.archived_at.is_(None),
                     Shipment.stage.not_in(DONE_SHIPMENTS),
                 )
             )

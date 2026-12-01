@@ -1,7 +1,7 @@
 """access and company setup: invitations, registrations, bank accounts, payment terms, roles
 
 Revision ID: 0042
-Revises: 0043
+Revises: 0041
 Create Date: 2026-12-01
 
 ADR 0077-0079.
@@ -14,6 +14,7 @@ ADR 0077-0079.
 - Roles: `ops` becomes `operations`; new `sales` and `purchasing`.
 - `user_workspaces(user_id)`: the workspace switcher's lookup across tenants, owned by the
   scheduler role like the due-work functions; it returns tenant ids and roles, nothing else.
+- Record subjects (0041) gain `company_registration` (comments, file links, interactions).
 """
 
 from __future__ import annotations
@@ -37,6 +38,15 @@ NEW_TABLES = (
 OLD_ROLES = "'owner', 'admin', 'ops', 'finance', 'viewer'"
 NEW_ROLES = "'owner', 'admin', 'sales', 'operations', 'purchasing', 'finance', 'viewer'"
 INCOTERMS = "'EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'"
+# Record-framework subjects (migration 0041), plus company registrations: a registration's
+# renewal tasks live on it, and it can carry files and notes (ADR 0078 amendment A1).
+SUBJECTS_0041 = (
+    "'party', 'product', 'requirement', 'quotation', 'sales_order', 'purchase_order', "
+    "'shipment', 'document', 'letter_of_credit', 'invoice', 'payment', 'message_thread', 'task'"
+)
+REGISTRATION_SUBJECT = "company_registration"
+SUBJECTS = f"{SUBJECTS_0041}, '{REGISTRATION_SUBJECT}'"
+SUBJECT_TABLES = ("comments", "file_links", "interactions")
 
 USER_WORKSPACES = """
 CREATE FUNCTION user_workspaces(p_user_id uuid)
@@ -50,7 +60,7 @@ $$
 USER_WORKSPACES_SIG = "user_workspaces(uuid)"
 
 revision: str = "0042"
-down_revision: str | None = "0043"
+down_revision: str | None = "0041"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -472,6 +482,9 @@ def upgrade() -> None:
         f"default_incoterm IS NULL OR default_incoterm IN ({INCOTERMS})",
     )
 
+    for table in SUBJECT_TABLES:
+        _subject_check(table, SUBJECTS)
+
     op.execute(f"GRANT SELECT ON memberships TO {SCHEDULER_ROLE}")
     op.execute(f"GRANT CREATE ON SCHEMA public TO {SCHEDULER_ROLE}")
     op.execute(USER_WORKSPACES)
@@ -481,7 +494,26 @@ def upgrade() -> None:
     op.execute(f"GRANT EXECUTE ON FUNCTION {USER_WORKSPACES_SIG} TO {APP_ROLE}")
 
 
+def _subject_check(table: str, values: str) -> None:
+    name = f"ck_{table}_subject_type_valid"
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT {name}")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK (subject_type IN ({values}))")
+
+
+def _delete_unforced(table: str, where: str) -> None:
+    """Delete rows of every tenant: FORCE ROW LEVEL SECURITY hides them even from the owner, so
+    lift it for this one statement (same transaction) and put it back."""
+    op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
+    op.execute(f"DELETE FROM {table} WHERE {where}")
+    op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+
+
 def downgrade() -> None:
+    # Records about registrations go with the registrations.
+    for table in SUBJECT_TABLES:
+        _delete_unforced(table, f"subject_type = '{REGISTRATION_SUBJECT}'")
+        _subject_check(table, SUBJECTS_0041)
+    _delete_unforced("tasks", f"record_type = '{REGISTRATION_SUBJECT}'")
     op.execute(f"DROP FUNCTION IF EXISTS {USER_WORKSPACES_SIG}")
     op.execute(f"REVOKE SELECT ON memberships FROM {SCHEDULER_ROLE}")
     op.drop_constraint(op.f("ck_parties_default_incoterm_valid"), "parties", type_="check")

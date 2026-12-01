@@ -322,6 +322,35 @@ changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner`
 prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
 AI steps skipped).
 
+## Record framework: files, tasks, comments, history, notifications, exports, search (ADR 0074–0076)
+
+Every record page gets the same sub-resources, addressed by `subject_type` + `subject_id`
+(`app/core/subjects.py`: party, product, requirement, quotation, sales/purchase order, shipment,
+document, letter of credit, invoice, payment, conversation, task). Access is the role's permission
+for that kind of record, then existence in the workspace (404), then "not archived" for writes (409),
+then the `If-Match` version (412).
+
+- Files `GET/POST /files` (list, upload), `POST /file-links`, `PATCH/DELETE /file-links/{id}`
+  (attach an existing document, relabel, remove).
+- Tasks `GET/POST /tasks`, `GET/PATCH/DELETE /tasks/{id}`, `POST /tasks/{id}/checklist-items`,
+  `PATCH/DELETE /tasks/{id}/checklist-items/{item_id}`, `POST /tasks/{id}/restore`. A shipment's
+  tasks are `GET /tasks?subject_type=shipment&subject_id=…` (the former `/shipments/{id}/tasks`
+  routes are gone, ADR 0081); they are still written through the shipment coordinator.
+- Comments with @mentions and edit history `GET/POST /comments`, `PATCH/DELETE /comments/{id}`,
+  `GET /comments/{id}/revisions`; interactions `GET/POST /interactions`; history
+  `GET /audit?subject_type=&subject_id=` with field-level `diffs`.
+- Notifications are produced from domain events by a rules table in the same transaction, pushed
+  live on `/stream` to the recipient only, emailed through the outbox (`MAILER_PROVIDER`; the
+  dispatcher re-checks at send time that the recipient is still an active member with that
+  address), with a daily digest: `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`,
+  `GET/PUT /me/notification-preferences`.
+- Exports `POST /exports` (CSV/XLSX, background job, `EXPORT_MAX_ROWS`), `GET /exports/{id}` (signed
+  link), `GET /exports`, `GET /exports/resources`.
+- `GET /lookup?ref=` opens a record by its number; `GET /search?q=&types=` ranks matches (pg_trgm).
+- Records are archived, not deleted: `DELETE` archives and returns 409 listing the open work that
+  still uses the record; an archived record stays readable by id and refuses writes (409) until
+  `POST …/restore`; lists hide it unless `?include_archived=true` (owners/admins).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

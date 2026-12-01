@@ -12,6 +12,7 @@ from app.core import copy
 from app.core.constants import ActorType, AuditAction
 from app.core.logging import get_logger
 from app.core.shipment_constants import TaskSource, TaskStatus
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.task import Task
 from app.packs.registry import get_pack
@@ -45,6 +46,9 @@ async def handle_registration_expiry(ctx: TenantContext, uow: UnitOfWork, job: T
     task = await tasks.add(
         Task(
             tenant_id=ctx.tenant_id,
+            # The task lives on the registration (its page and SET-03 show it, ADR 0075).
+            record_type=SubjectType.COMPANY_REGISTRATION.value,
+            record_id=reg.id,
             subject_type=SUBJECT,
             subject_id=reg.id,
             title=title[:300],

@@ -56,10 +56,10 @@ def pick_contact(contacts: list[Contact]) -> tuple[uuid.UUID, Channel] | None:
     """The primary contact first, then the oldest; email preferred, WhatsApp otherwise."""
     ordered = sorted(contacts, key=lambda c: (not c.is_primary, c.created_at, c.id))
     for c in ordered:
-        if c.deleted_at is None and c.email:
+        if c.archived_at is None and c.email:
             return c.id, Channel.EMAIL
     for c in ordered:
-        if c.deleted_at is None and c.whatsapp:
+        if c.archived_at is None and c.whatsapp:
             return c.id, Channel.WHATSAPP
     return None
 

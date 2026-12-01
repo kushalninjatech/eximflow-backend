@@ -56,6 +56,8 @@ from app.schemas.company import (
     PartyBankAccountUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.record_support import ensure_can_see_archived
+from app.services.subject_access import ensure_not_archived
 from app.validators.banking import validate_bic, validate_iban
 
 COMPANY_SUBJECT = "company_bank_account"
@@ -180,6 +182,7 @@ class BankAccountService:
         reveal: bool,
         settler: ApprovalSettler | None = None,
         settings: BankSettings | None = None,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
         self._company = company
@@ -190,6 +193,7 @@ class BankAccountService:
         self._reveal = reveal
         self._settler = settler
         self._settings = settings or BankSettings()
+        self._permissions = permissions
 
     # ================================================================ company accounts
 
@@ -201,6 +205,7 @@ class BankAccountService:
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[CompanyBankAccountRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._company.search(
             currency=currency, include_archived=include_archived, cursor=cursor, limit=limit
         )
@@ -315,7 +320,7 @@ class BankAccountService:
     async def create_party_account(
         self, party_id: uuid.UUID, data: PartyBankAccountCreate
     ) -> PartyBankAccountRead:
-        await self._require_party(party_id)
+        await self._require_party(party_id, write=True)
         actor = self._actor()
         values = normalise_bank_values(data.model_dump(), country=data.country)
         self._require_number(values)
@@ -349,7 +354,7 @@ class BankAccountService:
         *,
         expected_version: int,
     ) -> PartyBankAccountRead:
-        row = await self._require_party_account(party_id, account_id, lock=True)
+        row = await self._require_party_account(party_id, account_id, lock=True, write=True)
         ensure_version(expected_version, row.version)
         actor = self._actor()
         changes = data.model_dump(exclude_unset=True)
@@ -395,7 +400,7 @@ class BankAccountService:
     async def archive_party_account(
         self, party_id: uuid.UUID, account_id: uuid.UUID, *, expected_version: int
     ) -> None:
-        row = await self._require_party_account(party_id, account_id, lock=True)
+        row = await self._require_party_account(party_id, account_id, lock=True, write=True)
         ensure_version(expected_version, row.version)
         row.archived_at = clock.now()
         row.is_default = False
@@ -407,7 +412,7 @@ class BankAccountService:
     async def verify_party_account(
         self, current: CurrentUser, party_id: uuid.UUID, account_id: uuid.UUID, data: BankVerify
     ) -> PartyBankAccountRead:
-        row = await self._require_party_account(party_id, account_id, lock=True)
+        row = await self._require_party_account(party_id, account_id, lock=True, write=True)
         await self.verify(row, current, data.method, data.note)
         if self._settler is not None:
             await self._settler.settle_internal(
@@ -452,14 +457,24 @@ class BankAccountService:
             extra={"method": method.value},
         )
 
-    async def _require_party(self, party_id: uuid.UUID) -> None:
-        if await self._parties.get_live(party_id) is None:
+    async def _require_party(self, party_id: uuid.UUID, *, write: bool = False) -> None:
+        """An archived party's accounts stay readable; writes to them answer 409 until the party
+        is restored (like its other sub-records, ADR 0074 §4)."""
+        party = await self._parties.get(party_id)
+        if party is None:
             raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
+        if write:
+            ensure_not_archived(party.archived_at)
 
     async def _require_party_account(
-        self, party_id: uuid.UUID, account_id: uuid.UUID, *, lock: bool = False
+        self,
+        party_id: uuid.UUID,
+        account_id: uuid.UUID,
+        *,
+        lock: bool = False,
+        write: bool = False,
     ) -> PartyBankAccount:
-        await self._require_party(party_id)
+        await self._require_party(party_id, write=write)
         row = await self._party_accounts.get_for_party(party_id, account_id, lock=lock)
         if row is None:
             raise NotFoundError(copy.BANK["account_not_found"])

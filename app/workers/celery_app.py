@@ -61,6 +61,9 @@ def _init_process(**_: Any) -> None:
     from app.clients.kms.factory import get_key_encryption_keys
 
     get_key_encryption_keys()  # fail fast without field encryption keys (ADR 0067)
+    from app.services.notification_rules import install as install_notifications
+
+    install_notifications()  # notifications from domain events (ADR 0076)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

@@ -14,16 +14,23 @@ class PartyRepository(BaseRepository[Party]):
     model = Party
 
     async def get_live(self, party_id: uuid.UUID, *, lock: bool = False) -> Party | None:
-        stmt = select(Party).where(Party.id == party_id, Party.deleted_at.is_(None))
+        stmt = select(Party).where(Party.id == party_id, Party.archived_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     @staticmethod
     def _where(
-        *, role: str | None, country: str | None, q: str | None, include_inactive: bool
+        *,
+        role: str | None,
+        country: str | None,
+        q: str | None,
+        include_inactive: bool,
+        include_archived: bool = False,
     ) -> list[ColumnElement[bool]]:
-        clauses: list[ColumnElement[bool]] = [Party.deleted_at.is_(None)]
+        clauses: list[ColumnElement[bool]] = []
+        if not include_archived:
+            clauses.append(Party.archived_at.is_(None))
         if role:
             clauses.append(Party.roles.contains([role]))
         if country:
@@ -50,8 +57,15 @@ class PartyRepository(BaseRepository[Party]):
         include_inactive: bool,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[list[Party], str | None]:
-        where = self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+        where = self._where(
+            role=role,
+            country=country,
+            q=q,
+            include_inactive=include_inactive,
+            include_archived=include_archived,
+        )
         stmt = select(Party).where(*where)
         return await self.page(stmt, sort=[Party.legal_name, Party.id], cursor=cursor, limit=limit)
 
@@ -83,9 +97,17 @@ class PartyRepository(BaseRepository[Party]):
         country: str | None,
         q: str | None,
         include_inactive: bool,
+        include_archived: bool = False,
     ) -> list[tuple[str, int]]:
         keyed = self._keyed(
-            group, self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+            group,
+            self._where(
+                role=role,
+                country=country,
+                q=q,
+                include_inactive=include_inactive,
+                include_archived=include_archived,
+            ),
         )
         stmt = select(keyed.c.key, func.count()).group_by(keyed.c.key).order_by(keyed.c.key)
         return [(str(r[0]), int(r[1])) for r in (await self.db.execute(stmt)).all()]
@@ -99,10 +121,18 @@ class PartyRepository(BaseRepository[Party]):
         country: str | None,
         q: str | None,
         include_inactive: bool,
+        include_archived: bool = False,
     ) -> list[tuple[str, Party]]:
         """The first `per_group + 1` parties of every group, by name (one extra says "more")."""
         keyed = self._keyed(
-            group, self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+            group,
+            self._where(
+                role=role,
+                country=country,
+                q=q,
+                include_inactive=include_inactive,
+                include_archived=include_archived,
+            ),
         )
         rn = (
             func.row_number()
@@ -120,7 +150,7 @@ class PartyRepository(BaseRepository[Party]):
 
     async def find_by_email_domain(self, domain: str) -> list[Party]:
         stmt = select(Party).where(
-            Party.deleted_at.is_(None), Party.email_domains.contains([domain.lower()])
+            Party.archived_at.is_(None), Party.email_domains.contains([domain.lower()])
         )
         return list((await self.db.execute(stmt)).scalars())
 
@@ -131,7 +161,7 @@ class PartyAddressRepository(BaseRepository[PartyAddress]):
     async def for_party(self, party_id: uuid.UUID) -> list[PartyAddress]:
         stmt = (
             select(PartyAddress)
-            .where(PartyAddress.party_id == party_id)
+            .where(PartyAddress.party_id == party_id, PartyAddress.archived_at.is_(None))
             .order_by(PartyAddress.is_default.desc(), PartyAddress.kind, PartyAddress.id)
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -140,7 +170,9 @@ class PartyAddressRepository(BaseRepository[PartyAddress]):
         self, party_id: uuid.UUID, address_id: uuid.UUID
     ) -> PartyAddress | None:
         stmt = select(PartyAddress).where(
-            PartyAddress.id == address_id, PartyAddress.party_id == party_id
+            PartyAddress.id == address_id,
+            PartyAddress.party_id == party_id,
+            PartyAddress.archived_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -157,16 +189,22 @@ class ContactRepository(BaseRepository[Contact]):
     async def for_party(self, party_id: uuid.UUID) -> list[Contact]:
         stmt = (
             select(Contact)
-            .where(Contact.party_id == party_id, Contact.deleted_at.is_(None))
+            .where(Contact.party_id == party_id, Contact.archived_at.is_(None))
             .order_by(Contact.is_primary.desc(), Contact.name, Contact.id)
         )
         return list((await self.db.execute(stmt)).scalars())
 
     async def get_for_party(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> Contact | None:
         stmt = select(Contact).where(
-            Contact.id == contact_id, Contact.party_id == party_id, Contact.deleted_at.is_(None)
+            Contact.id == contact_id, Contact.party_id == party_id, Contact.archived_at.is_(None)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_archived(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> Contact | None:
+        stmt = select(Contact).where(
+            Contact.id == contact_id, Contact.party_id == party_id, Contact.archived_at.is_not(None)
+        )
+        return (await self.db.execute(stmt.with_for_update())).scalar_one_or_none()
 
     async def clear_primary(self, party_id: uuid.UUID) -> None:
         for contact in await self.for_party(party_id):

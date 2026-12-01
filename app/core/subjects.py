@@ -1,0 +1,84 @@
+"""The subject registry: every kind of record that carries the shared sub-resources (files, tasks,
+comments, history, interactions, notifications), with the permission needed to read and to write
+its sub-resources (ADR 0075).
+
+Generic endpoints take `subject_type` + `subject_id`. `SubjectAccess` (services) checks the
+permission named here, then that the subject exists in the caller's tenant (RLS makes a record of
+another workspace indistinguishable from a missing one: both are 404).
+
+Values match the `subject_type` the owning module already writes to `audit_log` and
+`domain_events`, so `GET /audit?subject_type=shipment&subject_id=…` and the record's history agree.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.core.permissions import Permission
+
+
+class SubjectType(StrEnum):
+    PARTY = "party"
+    PRODUCT = "product"
+    REQUIREMENT = "requirement"
+    QUOTATION = "quotation"
+    SALES_ORDER = "sales_order"
+    PURCHASE_ORDER = "purchase_order"
+    SHIPMENT = "shipment"
+    DOCUMENT = "document"
+    LETTER_OF_CREDIT = "letter_of_credit"
+    INVOICE = "invoice"
+    PAYMENT = "payment"
+    MESSAGE_THREAD = "message_thread"
+    # A task is itself a record (TSK-02 has comments and files); access follows its own subject.
+    TASK = "task"
+    # A company registration (IEC, LUT, AD code...): its renewal tasks, certificate files and
+    # notes live on it (SET-03, ADR 0078 amendment A1).
+    COMPANY_REGISTRATION = "company_registration"
+
+
+@dataclass(frozen=True, slots=True)
+class SubjectSpec:
+    type: SubjectType
+    read: Permission
+    write: Permission
+    # Access is decided by the record this one belongs to (a task by its subject).
+    inherits_access: bool = False
+
+
+SUBJECTS: dict[SubjectType, SubjectSpec] = {
+    spec.type: spec
+    for spec in (
+        SubjectSpec(SubjectType.PARTY, Permission.MASTER_READ, Permission.MASTER_WRITE),
+        SubjectSpec(SubjectType.PRODUCT, Permission.MASTER_READ, Permission.MASTER_WRITE),
+        SubjectSpec(SubjectType.REQUIREMENT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.QUOTATION, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.SALES_ORDER, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.PURCHASE_ORDER, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.SHIPMENT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.DOCUMENT, Permission.TRADE_READ, Permission.DOCUMENTS_WRITE),
+        SubjectSpec(SubjectType.LETTER_OF_CREDIT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.INVOICE, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
+        SubjectSpec(SubjectType.PAYMENT, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
+        SubjectSpec(SubjectType.MESSAGE_THREAD, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(
+            SubjectType.TASK, Permission.TRADE_READ, Permission.TRADE_WRITE, inherits_access=True
+        ),
+        SubjectSpec(
+            SubjectType.COMPANY_REGISTRATION, Permission.TENANT_READ, Permission.SETTINGS_MANAGE
+        ),
+    )
+}
+
+# Records a task can be about (a task on a task is not a thing).
+TASK_SUBJECTS = frozenset(SubjectType) - {SubjectType.TASK}
+
+
+def spec_for(subject_type: SubjectType) -> SubjectSpec:
+    return SUBJECTS[subject_type]
+
+
+def readable_types(permissions: frozenset[Permission] | set[Permission]) -> list[SubjectType]:
+    """Subject kinds whose records this role may read (search, lookup, notifications)."""
+    return [t for t, s in SUBJECTS.items() if not s.inherits_access and s.read in permissions]

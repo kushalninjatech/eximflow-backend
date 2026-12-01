@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import builtins
 import uuid
+from typing import Any
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.diff import changes_between
 from app.core.exceptions import NotFoundError, PermissionDeniedError, UnauthorizedError
 from app.core.http import ensure_version
 from app.core.shipment_constants import SavedViewScope, ViewLayout, ViewPage
@@ -170,7 +172,7 @@ class ViewService:
         )
         await self._saved.refresh(view)
         if team:
-            await self._audit_team(view, AuditAction.CREATE)
+            await self._audit_team(view, AuditAction.CREATE, changes_between({}, _fields(view)))
         return SavedViewRead.model_validate(view)
 
     async def update_saved(
@@ -178,21 +180,28 @@ class ViewService:
     ) -> SavedViewRead:
         view = await self._writable(view_id)
         ensure_version(expected_version, view.version)
+        before = _fields(view)
         for key, value in data.model_dump(mode="json", exclude_unset=True).items():
             setattr(view, key, value)
         view.version += 1
         await self._saved.flush()
         await self._saved.refresh(view)
         if view.scope == SavedViewScope.TEAM.value:
-            await self._audit_team(view, AuditAction.UPDATE)
+            await self._audit_team(view, AuditAction.UPDATE, changes_between(before, _fields(view)))
         return SavedViewRead.model_validate(view)
 
     async def delete_saved(self, view_id: uuid.UUID, *, expected_version: int) -> None:
         view = await self._writable(view_id)
         ensure_version(expected_version, view.version)
+        view.archived_at = clock.now()
+        view.version += 1
+        await self._saved.flush()
         if view.scope == SavedViewScope.TEAM.value:
-            await self._audit_team(view, AuditAction.DELETE)
-        await self._saved.delete(view)
+            await self._audit_team(
+                view,
+                AuditAction.ARCHIVE,
+                {"archived_at": {"from": None, "to": view.archived_at.isoformat()}},
+            )
 
     async def _visible(self, view_id: uuid.UUID, *, lock: bool = False) -> SavedView:
         view = await self._saved.get_visible(view_id, self._user, lock=lock)
@@ -206,11 +215,25 @@ class ViewService:
             self._require_team_manager()
         return view
 
-    async def _audit_team(self, view: SavedView, action: AuditAction) -> None:
+    async def _audit_team(
+        self, view: SavedView, action: AuditAction, changes: dict[str, dict[str, Any]]
+    ) -> None:
         await self._audit.record(
             self._ctx,
             action=action,
             subject_type="saved_view",
             subject_id=view.id,
             summary=f"Team view “{view.name}”",
+            changes=changes,
         )
+
+
+def _fields(view: SavedView) -> dict[str, Any]:
+    """What a team view's history shows (field-level, ADR 0075)."""
+    return {
+        "name": view.name,
+        "layout": view.layout,
+        "group_by": view.group_by,
+        "filters": view.filters,
+        "show_empty": view.show_empty,
+    }

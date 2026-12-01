@@ -22,6 +22,7 @@ from app.core.ids import new_id, uuid7_time
 from app.core.tenancy import TenantContext
 from app.db.after_commit import after_commit
 from app.models.audit import AuditLog, DomainEvent
+from app.repositories import event_hooks
 from app.repositories.base import BaseRepository
 
 
@@ -124,6 +125,7 @@ class EventRepository(BaseRepository[DomainEvent]):
             payload=_json(payload or {}),
         )
         after_commit(self.db, partial(_publish, message))
+        await event_hooks.run(self.db, ctx, event)
         return event
 
     async def since(self, *, created_from: datetime, limit: int) -> list[DomainEvent]:
@@ -144,7 +146,8 @@ class EventRepository(BaseRepository[DomainEvent]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[list[DomainEvent], str | None]:
-        stmt = select(DomainEvent)
+        # Notifications are personal (they reach their recipient over the stream), not activity.
+        stmt = select(DomainEvent).where(DomainEvent.type.not_like("notification.%"))
         if subject_type:
             stmt = stmt.where(DomainEvent.subject_type == subject_type)
         if subject_id:

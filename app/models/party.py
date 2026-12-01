@@ -14,9 +14,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.constants import AddressKind, Channel, PartyRole
 from app.core.order_constants import IncotermCode
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
-    SoftDeleteMixin,
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
@@ -31,7 +31,7 @@ class Party(
     TenantMixin,
     TimestampMixin,
     AuditMixin,
-    SoftDeleteMixin,
+    ArchiveMixin,
     VersionMixin,
     Base,
 ):
@@ -79,7 +79,7 @@ class Party(
     )
 
 
-class PartyAddress(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+class PartyAddress(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, ArchiveMixin, Base):
     __tablename__ = "party_addresses"
     __table_args__ = (enum_check("kind", AddressKind),)
 
@@ -96,7 +96,7 @@ class PartyAddress(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     is_default: Mapped[bool] = mapped_column(default=False)
 
 
-class Contact(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, SoftDeleteMixin, Base):
+class Contact(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, ArchiveMixin, Base):
     __tablename__ = "contacts"
     __table_args__ = (enum_check("preferred_channel", Channel, nullable=True),)
 

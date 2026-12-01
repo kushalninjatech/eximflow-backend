@@ -18,9 +18,12 @@ from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.payment_terms import TermComponent, advance_percent, credit_days, describe
+from app.core.permissions import Permission
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.company import PaymentTerm
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.archive import Dependents
 from app.repositories.company import PaymentTermRepository
 from app.schemas.company import (
     PaymentTermComponentIn,
@@ -31,6 +34,7 @@ from app.schemas.company import (
     PaymentTermUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.record_support import ensure_can_see_archived, ensure_no_dependents
 
 SUBJECT = "payment_term"
 
@@ -142,11 +146,13 @@ class PaymentTermService:
         terms: PaymentTermRepository,
         audit: AuditRepository,
         events: EventRepository,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
         self._terms = terms
         self._audit = audit
         self._events = events
+        self._permissions = permissions
 
     async def list(
         self,
@@ -156,6 +162,7 @@ class PaymentTermService:
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[PaymentTermRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._terms.search(
             q=q, include_archived=include_archived, cursor=cursor, limit=limit
         )
@@ -214,22 +221,11 @@ class PaymentTermService:
         term = await self._require(term_id, lock=True)
         ensure_version(expected_version, term.version)
         using, names = await self._terms.parties_using(term.id)
-        if using:
-            # The archive-refusal shape of ADR 0074 (W-04 lists the blockers).
-            raise ConflictError(
-                copy.PAYMENT_TERMS["in_use"].format(count=using),
-                details={
-                    "code": "has_dependents",
-                    "dependents": [
-                        {
-                            "subject_type": "party",
-                            "label": copy.PAYMENT_TERMS["dependents_parties"],
-                            "count": using,
-                            "refs": names,
-                        }
-                    ],
-                },
-            )
+        # The archive refusal of ADR 0074 (`has_dependents`; W-04 lists the parties).
+        ensure_no_dependents(
+            [Dependents(SubjectType.PARTY, using, names)] if using else [],
+            message=copy.PAYMENT_TERMS["in_use"].format(count=using),
+        )
         term.archived_at = clock.now()
         term.version += 1
         term.updated_by = self._ctx.actor_id

@@ -1,0 +1,94 @@
+"""Value sets for the shared record framework: tasks, comments, notifications, exports,
+interactions and files on any record (ADRs 0074-0076)."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class TaskPriority(StrEnum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class NotificationKind(StrEnum):
+    """What a notification is about; preferences are kept per kind."""
+
+    TASK_ASSIGNED = "task_assigned"
+    TASK_REMINDER = "task_reminder"
+    MENTION = "mention"
+    APPROVAL_WAITING = "approval_waiting"
+    CUTOFF_NEAR = "cutoff_near"
+    PAYMENT_OVERDUE = "payment_overdue"
+    SHIPMENT_ALERT = "shipment_alert"
+    EXPORT_READY = "export_ready"
+
+
+class NotificationChannel(StrEnum):
+    IN_APP = "in_app"
+    EMAIL = "email"
+
+
+# Immediate email is on by default only where a person is waiting on the reader.
+EMAIL_BY_DEFAULT = frozenset(
+    {NotificationKind.TASK_ASSIGNED, NotificationKind.MENTION, NotificationKind.APPROVAL_WAITING}
+)
+
+
+class ExportResource(StrEnum):
+    PARTIES = "parties"
+    PRODUCTS = "products"
+    SHIPMENTS = "shipments"
+    QUOTATIONS = "quotations"
+    SALES_ORDERS = "sales_orders"
+    INVOICES = "invoices"
+
+
+class ExportFormat(StrEnum):
+    CSV = "csv"
+    XLSX = "xlsx"
+
+
+class ExportStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    READY = "ready"
+    FAILED = "failed"
+    EXPIRED = "expired"
+
+
+class InteractionKind(StrEnum):
+    CALL = "call"
+    MEETING = "meeting"
+    VISIT = "visit"
+    EMAIL = "email"
+    WHATSAPP = "whatsapp"
+    FOLLOW_UP = "follow_up"
+    NOTE = "note"
+
+
+class InteractionDirection(StrEnum):
+    INBOUND = "inbound"
+    OUTBOUND = "outbound"
+    INTERNAL = "internal"
+
+
+class RecordTimer(StrEnum):
+    TASK_REMINDER = "task.reminder"
+    NOTIFICATION_DIGEST = "notification.digest"
+    EXPORT_EXPIRE = "export.expire"
+
+
+# Outbox kind for notification emails to the workspace's own members (ADR 0076).
+NOTIFICATION_EMAIL_KIND = "notification.email"
+# What a `notification.email` outbox item is about: one notification (its `recipient_id` is the
+# member), or a member's daily digest (the member's user id).
+NOTIFICATION_EMAIL_SUBJECT = "notification"
+DIGEST_EMAIL_SUBJECT = "user"
+EXPORT_TASK = "eximflow.exports.run"
+
+COMMENT_MAX_CHARS = 10_000
+MAX_MENTIONS = 20
+MAX_CHECKLIST_ITEMS = 100

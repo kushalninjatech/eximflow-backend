@@ -43,7 +43,7 @@ async def main(only: str | None = None) -> None:
         ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
         async with tenant_session(ctx, SessionFactory) as s:
             ids = list(
-                (await s.execute(select(Product.id).where(Product.deleted_at.is_(None)))).scalars()
+                (await s.execute(select(Product.id).where(Product.archived_at.is_(None)))).scalars()
             )
             items = await IntakeLookupRepository(s).products(ids)
             memories = await s.execute(

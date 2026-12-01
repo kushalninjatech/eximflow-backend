@@ -18,9 +18,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
-    SoftDeleteMixin,
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
@@ -34,7 +34,7 @@ class DocumentTemplate(
     TenantMixin,
     TimestampMixin,
     AuditMixin,
-    SoftDeleteMixin,
+    ArchiveMixin,
     VersionMixin,
     Base,
 ):
@@ -51,7 +51,7 @@ class DocumentTemplate(
             "variant",
             "locale",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
+            postgresql_where=text("archived_at IS NULL"),
         ),
         # At most one default per type and locale.
         Index(
@@ -60,7 +60,7 @@ class DocumentTemplate(
             "document_type_code",
             "locale",
             unique=True,
-            postgresql_where=text("is_default AND deleted_at IS NULL"),
+            postgresql_where=text("is_default AND archived_at IS NULL"),
         ),
     )
 

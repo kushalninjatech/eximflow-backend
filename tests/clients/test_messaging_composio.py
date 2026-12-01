@@ -270,7 +270,10 @@ def _settings(**overrides: object) -> Settings:
 
 def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
     settings = _settings(
-        app_env=AppEnv.TEST, messaging_provider="composio", composio_provider="fake"
+        app_env=AppEnv.TEST,
+        messaging_provider="composio",
+        composio_provider="fake",
+        mailer_provider="none",
     )
     sender = build_messaging_sender(settings, sessions=object())  # type: ignore[arg-type]
     assert isinstance(sender, ComposioOutboundSender)
@@ -280,10 +283,15 @@ def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
     assert isinstance(actions["integration.disconnect"], ComposioMessagingSender)
 
 
+AUTH_KINDS = {"auth.invitation.create", "auth.invitation.revoke", "auth.membership.remove"}
+
+
 def test_factory_with_the_fake_sender_has_only_the_auth_action_senders() -> None:
-    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake")
+    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="none")
     assert isinstance(build_messaging_sender(settings), FakeMessagingSender)
     assert set(build_action_senders(settings)) == AUTH_KINDS
 
 
-AUTH_KINDS = {"auth.invitation.create", "auth.invitation.revoke", "auth.membership.remove"}
+def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> None:
+    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="fake")
+    assert set(build_action_senders(settings)) == {"notification.email", *AUTH_KINDS}

@@ -44,7 +44,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         self, template_id: uuid.UUID, *, lock: bool = False
     ) -> DocumentTemplate | None:
         stmt = select(DocumentTemplate).where(
-            DocumentTemplate.id == template_id, DocumentTemplate.deleted_at.is_(None)
+            DocumentTemplate.id == template_id, DocumentTemplate.archived_at.is_(None)
         )
         if lock:
             stmt = stmt.with_for_update()
@@ -57,7 +57,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
             DocumentTemplate.document_type_code == document_type_code,
             DocumentTemplate.variant == variant,
             DocumentTemplate.locale == locale,
-            DocumentTemplate.deleted_at.is_(None),
+            DocumentTemplate.archived_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -68,7 +68,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[DocumentTemplate], str | None]:
-        stmt = select(DocumentTemplate).where(DocumentTemplate.deleted_at.is_(None))
+        stmt = select(DocumentTemplate).where(DocumentTemplate.archived_at.is_(None))
         if document_type_code:
             stmt = stmt.where(DocumentTemplate.document_type_code == document_type_code)
         return await self.page(
@@ -86,7 +86,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
             select(DocumentTemplate)
             .where(
                 DocumentTemplate.document_type_code == document_type_code,
-                DocumentTemplate.deleted_at.is_(None),
+                DocumentTemplate.archived_at.is_(None),
                 DocumentTemplate.is_active.is_(True),
             )
             .order_by(

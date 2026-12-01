@@ -26,6 +26,7 @@ from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.images import ImageRules
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.company import CompanyRegistration
 from app.models.tenant import Tenant
@@ -46,6 +47,7 @@ from app.schemas.company import (
 )
 from app.schemas.pagination import Page
 from app.services.brand_images import SIGNED_URL_TTL, load_image, store_image
+from app.services.record_support import ensure_can_see_archived
 
 SUBJECT = "company_registration"
 EXPIRING_WITHIN_DAYS = 30
@@ -101,6 +103,7 @@ class CompanyService:
         storage: ObjectStorage,
         scanner: VirusScanner,
         settings: BrandSettings | None = None,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
         self._tenants = tenants
@@ -111,6 +114,7 @@ class CompanyService:
         self._storage = storage
         self._scanner = scanner
         self._settings = settings or BrandSettings()
+        self._permissions = permissions
 
     # ================================================================ brand images
 
@@ -207,6 +211,7 @@ class CompanyService:
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[RegistrationRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         before = (
             clock.now().date() + timedelta(days=expiring_within_days)
             if expiring_within_days is not None

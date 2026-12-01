@@ -7,6 +7,7 @@ import builtins
 
 from app.core import clock
 from app.core.constants import AuditAction, NumberingReset
+from app.core.diff import changes_between
 from app.core.exceptions import NotFoundError
 from app.core.http import ensure_version
 from app.core.numbering import DEFAULT_SERIES, period_label, render
@@ -69,6 +70,11 @@ class NumberingService:
         self, key: str, data: NumberingSeriesWrite, *, expected_version: int | None
     ) -> NumberingSeriesRead:
         series = await self._series.get_by_key(key, lock=True)
+        before = (
+            {"template": series.template, "reset": series.reset, "next_value": series.next_value}
+            if series is not None
+            else {}
+        )
         if series is None:
             series = await self._series.add(
                 NumberingSeries(
@@ -96,6 +102,14 @@ class NumberingService:
             subject_type="numbering_series",
             subject_id=series.id,
             summary=f"Numbering for {key}: {data.template}",
+            changes=changes_between(
+                before,
+                {
+                    "template": series.template,
+                    "reset": series.reset,
+                    "next_value": series.next_value,
+                },
+            ),
         )
         return NumberingSeriesRead.model_validate(series)
 

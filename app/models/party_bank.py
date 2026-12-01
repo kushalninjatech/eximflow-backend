@@ -15,6 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.access_constants import BankVerificationMethod, BankVerificationStatus
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
     TenantMixin,
@@ -27,7 +28,14 @@ from app.models.company import _BankDetails
 
 
 class PartyBankAccount(
-    _BankDetails, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    _BankDetails,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    ArchiveMixin,
+    VersionMixin,
+    Base,
 ):
     __tablename__ = "party_bank_accounts"
     __table_args__ = (

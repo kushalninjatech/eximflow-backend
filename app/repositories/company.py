@@ -195,7 +195,7 @@ class PaymentTermRepository(BaseRepository[PaymentTerm]):
         self, term_id: uuid.UUID, *, sample: int = 5
     ) -> tuple[int, builtins.list[str]]:
         """How many live parties default to the term, and the first few names (A-Z)."""
-        where = (Party.payment_term_id == term_id, Party.deleted_at.is_(None))
+        where = (Party.payment_term_id == term_id, Party.archived_at.is_(None))
         count = int(
             (await self.db.execute(select(func.count(Party.id)).where(*where))).scalar_one()
         )

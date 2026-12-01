@@ -10,11 +10,14 @@ from app.api.v1.endpoints import (
     approvals,
     automations,
     checks,
+    comments,
     company,
     compose,
     document_templates,
     documents,
+    exports,
     extraction,
+    files,
     follow_ups,
     freight_quotes,
     health,
@@ -22,8 +25,10 @@ from app.api.v1.endpoints import (
     inbox,
     inbox_ai,
     integrations,
+    interactions,
     letters_of_credit,
     memory,
+    notifications,
     operations,
     order_shipments,
     orders,
@@ -35,9 +40,11 @@ from app.api.v1.endpoints import (
     purser,
     reference,
     rule_packs,
+    search,
     shipments,
     skills,
     stream,
+    tasks,
     tracking,
     views,
     workspace,
@@ -86,6 +93,15 @@ api_router.include_router(purser.router)
 api_router.include_router(memory.router)
 api_router.include_router(skills.router)
 api_router.include_router(imports.router)
+# The record framework: sub-resources every record page gets (ADR 0075).
+api_router.include_router(tasks.router)
+api_router.include_router(comments.router)
+api_router.include_router(files.router)
+api_router.include_router(files.links_router)
+api_router.include_router(interactions.router)
+api_router.include_router(notifications.router)
+api_router.include_router(exports.router)
+api_router.include_router(search.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).

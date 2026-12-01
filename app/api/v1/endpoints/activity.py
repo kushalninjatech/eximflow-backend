@@ -7,7 +7,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query
 
-from app.api.deps import get_activity_service, get_numbering_service, require
+from app.api.deps import (
+    get_activity_service,
+    get_current_user,
+    get_numbering_service,
+    require,
+)
 from app.api.screens import screens
 from app.core.http import parse_if_match
 from app.core.permissions import Permission
@@ -31,18 +36,19 @@ Limit = Annotated[int | None, Query(ge=1, le=200)]
 @router.get(
     "/audit",
     response_model=Page[AuditEntryRead],
-    dependencies=[Depends(require(Permission.AUDIT_READ))],
+    dependencies=[Depends(get_current_user)],
+    summary="History: field-level changes, of one record or (audit:read) of the workspace",
     openapi_extra=screens("W-06"),
 )
 async def audit_log(
-    subject_type: str | None = None,
+    subject_type: Annotated[str | None, Query(max_length=64)] = None,
     subject_id: uuid.UUID | None = None,
     actor_id: uuid.UUID | None = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: ActivityService = Depends(get_activity_service),
 ) -> Page[AuditEntryRead]:
-    return await service.audit_log(
+    return await service.history(
         subject_type=subject_type,
         subject_id=subject_id,
         actor_id=actor_id,

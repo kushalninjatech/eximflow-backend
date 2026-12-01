@@ -183,6 +183,7 @@ def test_app_limits_cover_every_upload_route() -> None:
     rules = body_limits(settings)
     prefix = settings.api_v1_prefix
     assert limit_for(rules, 1, "POST", f"{prefix}/documents") > settings.document_max_bytes
+    assert limit_for(rules, 1, "POST", f"{prefix}/files") > settings.document_max_bytes
     assert limit_for(rules, 1, "POST", f"{prefix}/imports") > settings.import_max_bytes
     assert limit_for(rules, 1, "POST", f"{prefix}/payments/statements") > (
         settings.statement_max_bytes
@@ -191,6 +192,7 @@ def test_app_limits_cover_every_upload_route() -> None:
     assert limit_for(rules, 7, "POST", f"{prefix}/shipments") == 7
     uploads = upload_paths(settings)
     assert any(p.fullmatch(f"{prefix}/documents") for p in uploads)
+    assert any(p.fullmatch(f"{prefix}/files") for p in uploads)
     assert not any(p.fullmatch(f"{prefix}/shipments") for p in uploads)
 
 

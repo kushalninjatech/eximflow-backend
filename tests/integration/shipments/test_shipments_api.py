@@ -14,6 +14,7 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
     T0,
+    TASKS,
     URL,
     add_booking,
     add_line,
@@ -21,6 +22,7 @@ from tests.integration.shipments.conftest import (
     make_party,
     make_shipment,
     shipment_body,
+    task_body,
     transition,
 )
 
@@ -284,7 +286,7 @@ async def test_viewer_reads_but_cannot_write(client: httpx.AsyncClient, ws: Work
         ("POST", f"{URL}/{sid}/bookings", {"carrier_id": s["customer_id"]}),
         ("POST", f"{URL}/{sid}/containers", {}),
         ("POST", f"{URL}/{sid}/milestones", {"code": "CARGO_READY", "planned_at": iso(T0)}),
-        ("POST", f"{URL}/{sid}/tasks", {"title": "x"}),
+        ("POST", TASKS, task_body(sid, title="x")),
     ]
     for method, url, body in writes:
         r = await client.request(method, url, json=body, headers={**viewer, "If-Match": 'W/"1"'})
@@ -292,11 +294,11 @@ async def test_viewer_reads_but_cannot_write(client: httpx.AsyncClient, ws: Work
     # Finance can read shipments but not change them.
     finance = await ws.add_member(Role.FINANCE)
     assert (await client.get(URL, headers=finance)).status_code == 200
-    r = await client.post(f"{URL}/{sid}/tasks", json={"title": "x"}, headers=finance)
+    r = await client.post(TASKS, json=task_body(sid, title="x"), headers=finance)
     assert r.status_code == 403
     # Ops can.
     ops = await ws.add_member(Role.OPS)
-    r = await client.post(f"{URL}/{sid}/tasks", json={"title": "Call the CHA"}, headers=ops)
+    r = await client.post(TASKS, json=task_body(sid, title="Call the CHA"), headers=ops)
     assert r.status_code == 201
 
 

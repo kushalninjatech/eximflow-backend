@@ -449,7 +449,7 @@ class OrderLookupRepository(BaseRepository[Party]):
             return {}
         stmt = select(
             Party.id, Party.legal_name, Party.display_name, Party.roles, Party.default_currency
-        ).where(Party.id.in_(unique), Party.deleted_at.is_(None))
+        ).where(Party.id.in_(unique), Party.archived_at.is_(None))
         return {
             r[0]: PartyRef(r[0], r[2] or r[1], tuple(r[3]), r[4])
             for r in (await self.db.execute(stmt)).all()
@@ -459,5 +459,5 @@ class OrderLookupRepository(BaseRepository[Party]):
         unique = list(set(ids))
         if not unique:
             return set()
-        stmt = select(Product.id).where(Product.id.in_(unique), Product.deleted_at.is_(None))
+        stmt = select(Product.id).where(Product.id.in_(unique), Product.archived_at.is_(None))
         return set((await self.db.execute(stmt)).scalars())

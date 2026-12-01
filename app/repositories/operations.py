@@ -65,7 +65,7 @@ class OperationsRepository:
     async def at_risk(self, *, limit: int) -> tuple[int, builtins.list[Shipment]]:
         risky = [RiskLevel.BLOCKING.value, RiskLevel.WATCH.value]
         base = select(Shipment).where(
-            Shipment.deleted_at.is_(None), _ACTIVE, Shipment.risk_level.in_(risky)
+            Shipment.archived_at.is_(None), _ACTIVE, Shipment.risk_level.in_(risky)
         )
         count = (
             await self.db.execute(select(func.count()).select_from(base.subquery()))
@@ -75,7 +75,7 @@ class OperationsRepository:
         return int(count), list((await self.db.execute(stmt)).scalars())
 
     async def active_shipment_ids(self) -> builtins.list[uuid.UUID]:
-        stmt = select(Shipment.id).where(Shipment.deleted_at.is_(None), _ACTIVE)
+        stmt = select(Shipment.id).where(Shipment.archived_at.is_(None), _ACTIVE)
         return list((await self.db.execute(stmt)).scalars())
 
     async def upcoming_cutoffs(
@@ -88,7 +88,7 @@ class OperationsRepository:
         stmt = (
             select(Shipment, Booking)
             .join(Booking, Booking.shipment_id == Shipment.id)
-            .where(Shipment.deleted_at.is_(None), _ACTIVE, Booking.is_current.is_(True), window)
+            .where(Shipment.archived_at.is_(None), _ACTIVE, Booking.is_current.is_(True), window)
         )
         return [(s, b) for s, b in (await self.db.execute(stmt)).all()]
 

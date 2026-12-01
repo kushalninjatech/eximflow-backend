@@ -3,13 +3,13 @@ approval-limit settings (phase C0, ADR 0078/0079).
 
 Bank-account fields are encrypted at rest (ADR 0067) by the ORM events in
 `app/db/field_encryption.py`; the encrypted columns are `Text` because ciphertext is long. Records
-are archived, never deleted (`archived_at`).
+are archived, never deleted (`ArchiveMixin`, ADR 0074).
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.access_constants import BankAccountKind
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
     TenantMixin,
@@ -62,11 +63,10 @@ class _BankDetails:
     intermediary_bank: Mapped[str | None] = mapped_column(Text, default=None)
     intermediary_swift: Mapped[str | None] = mapped_column(Text, default=None)
     is_default: Mapped[bool] = mapped_column(default=False)
-    archived_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class CompanyRegistration(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, VersionMixin, Base
 ):
     """A registration the company holds (IEC, GSTIN, AD code, LUT, RCMC, AEO, VAT, EORI...).
     The number is validated by the pack of `country` (ADR 0078)."""
@@ -104,11 +104,17 @@ class CompanyRegistration(
     )
     print_on_documents: Mapped[bool] = mapped_column(default=False)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
-    archived_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class CompanyBankAccount(
-    _BankDetails, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    _BankDetails,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    ArchiveMixin,
+    VersionMixin,
+    Base,
 ):
     """The company's own accounts (current, EEFC...). The default account of a currency prints on
     proforma invoices and invoices in that currency and receives payments recorded in it."""
@@ -130,7 +136,9 @@ class CompanyBankAccount(
     ad_code: Mapped[str | None] = mapped_column(Text, default=None)
 
 
-class PaymentTerm(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+class PaymentTerm(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, VersionMixin, Base
+):
     """A reusable, structured payment term ("30% advance, 70% against BL copy"). Transactions
     keep the id and a snapshot, so editing the catalogue never rewrites a sent quotation."""
 
@@ -150,7 +158,6 @@ class PaymentTerm(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, 
     components: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     # Generated from the components unless the person wrote their own wording.
     description: Mapped[str] = mapped_column(String(500))
-    archived_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class ApprovalLimitSettings(

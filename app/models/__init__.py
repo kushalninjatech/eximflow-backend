@@ -5,6 +5,7 @@ from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
+from app.models.comment import Comment, CommentRevision
 from app.models.company import (
     ApprovalLimitSettings,
     CompanyBankAccount,
@@ -23,17 +24,21 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.export import ExportJob
 from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
+from app.models.file_link import FileLink
 from app.models.follow_up import FollowUp, FollowUpStepRecord
 from app.models.freight import FreightQuote, FreightQuoteLine
 from app.models.imports import Import, ImportRow
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
+from app.models.interaction import Interaction
 from app.models.invitation import Invitation
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
 from app.models.membership import Membership
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
+from app.models.notification import Notification, NotificationPreference
 from app.models.numbering import NumberingSeries
 from app.models.orders import (
     PurchaseOrder,
@@ -90,7 +95,7 @@ from app.models.shipment import (
 )
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.skill import Skill, SkillVersion
-from app.models.task import Task
+from app.models.task import Task, TaskChecklistItem
 from app.models.tenant import Tenant
 from app.models.tracking import (
     ShipmentException,
@@ -113,6 +118,8 @@ __all__ = [
     "CanonicalField",
     "CheckRule",
     "CheckRun",
+    "Comment",
+    "CommentRevision",
     "Commitment",
     "CompanyBankAccount",
     "CompanyRegistration",
@@ -132,11 +139,13 @@ __all__ = [
     "DocumentTemplate",
     "DocumentType",
     "DomainEvent",
+    "ExportJob",
     "ExtractionRun",
     "ExtractionThreshold",
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
+    "FileLink",
     "FollowUp",
     "FollowUpStepRecord",
     "FreightQuote",
@@ -153,6 +162,7 @@ __all__ = [
     "IncentiveClaim",
     "Incoterm",
     "IntegrationConnection",
+    "Interaction",
     "Invitation",
     "Invoice",
     "LCAmendment",
@@ -168,6 +178,8 @@ __all__ = [
     "MessageKey",
     "MessageThread",
     "Milestone",
+    "Notification",
+    "NotificationPreference",
     "NumberingSeries",
     "OutboundSend",
     "OutboxItem",
@@ -206,6 +218,7 @@ __all__ = [
     "Skill",
     "SkillVersion",
     "Task",
+    "TaskChecklistItem",
     "Tenant",
     "TenantDataRequest",
     "Timer",

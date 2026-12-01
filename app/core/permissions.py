@@ -36,6 +36,8 @@ class Permission(StrEnum):
     BANK_REVEAL = "bank:reveal"
     BANK_WRITE = "bank:write"
     BANK_VERIFY = "bank:verify"
+    # See archived records in lists (`?include_archived=true`, ADR 0074): owners and admins.
+    RECORDS_ARCHIVED = "records:archived"
 
 
 _ALL = frozenset(Permission)
