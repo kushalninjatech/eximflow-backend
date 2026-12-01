@@ -414,6 +414,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | AI-07 | Learned facts | Panel | /automations | Facts awaiting confirmation | AI | Exists |
 | AI-08 | Rule suggestions | Panel | /rule-packs | AI-suggested rules to accept, edit or reject | AI | Exists |
 | AI-09 | "Draft with AI" buttons | Panel | (record editors) | On quotation, PI, documents and composer: fills the same form a person would | AI | New |
+| AI-12 | Accuracy dashboard | Page | /automations/accuracy | Per AI job measured in the background: runs, compared with what the team did, match rate with its range, critical errors, examples; each feature's mode | AI | New |
 
 ## U — Print layouts (generated PDFs)
 
