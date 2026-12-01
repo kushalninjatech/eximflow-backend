@@ -35,7 +35,9 @@ from app.services.order_support import BOARD_PER_GROUP, OrderBase, today
 
 SUBJECT = "purchase_order"
 # Header fields that stay editable after the order is issued (PO-04).
-OPERATIONAL_FIELDS = frozenset({"cargo_ready_date", "notes", "acknowledged_on"})
+OPERATIONAL_FIELDS = frozenset(
+    {"cargo_ready_date", "notes", "acknowledged_on", "ship_to_location_id"}
+)
 # Statuses in which the supplier's confirmation can be recorded.
 ACKNOWLEDGEABLE = frozenset(
     {
@@ -119,18 +121,22 @@ class PurchaseOrderService(OrderBase):
 
     async def create(self, data: PurchaseOrderCreate) -> PurchaseOrderDetail:
         await self._party(data.supplier_id, PartyRole.SUPPLIER)
+        entity_id = data.entity_id
         if data.sales_order_id is not None:
             so = await self._r.sales_orders.get_one(data.sales_order_id)
             if so is None:
                 raise NotFoundError(copy.ORDERS["sales_order_not_found"])
             self._ensure_live(so)
+            entity_id = entity_id or so.entity_id
         await self._products(ln.product_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines"})
         header["order_date"] = header["order_date"] or today()
+        header["entity_id"] = await self._entity_for(entity_id)
+        await self._check_locations(header["entity_id"], data.ship_to_location_id)
         po, _ = await self._insert_purchase_order(
             PurchaseOrder(
-                ref=await self._numbering.next("purchase_order"),
+                ref=await self._numbering.next("purchase_order", entity_id=header["entity_id"]),
                 status=PurchaseOrderStatus.DRAFT.value,
                 **header,
             ),
@@ -162,6 +168,7 @@ class PurchaseOrderService(OrderBase):
             )
         before = PurchaseOrderRead.model_validate(po).model_dump(mode="json")
         changes = data.model_dump(exclude_unset=True, exclude={"lines"})
+        await self._check_locations(po.entity_id, changes.get("ship_to_location_id"))
         for field, value in changes.items():
             setattr(po, field, value)
         acknowledged = (

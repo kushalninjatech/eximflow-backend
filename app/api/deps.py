@@ -99,7 +99,12 @@ from app.repositories.document_records import (
     DocumentDataOverrideRepository,
     DocumentRecordRepository,
 )
-from app.repositories.entity import LegalEntityRepository, LocationRepository
+from app.repositories.entity import (
+    IntercompanyRepository,
+    LegalEntityRepository,
+    LocationRepository,
+    MembershipEntityRepository,
+)
 from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
@@ -152,6 +157,7 @@ from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import (
+    FxRateRepository,
     InvoiceRepository,
     PaymentLookups,
     PaymentRepositories,
@@ -229,6 +235,7 @@ from app.services.document_field_service import DocumentFieldService
 from app.services.document_record_service import DocumentRecordService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
+from app.services.entity_service import EntityService
 from app.services.exception_planner_service import ExceptionPlannerService
 from app.services.export_service import ExportService, export_settings
 from app.services.extraction_service import ExtractionService
@@ -252,6 +259,7 @@ from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
 from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
+from app.services.location_service import LocationService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.message_service import MessageService
@@ -755,6 +763,7 @@ def get_tenant_service(
         MembershipRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        entities=LegalEntityRepository(db),
     )
 
 
@@ -1004,6 +1013,8 @@ def _order_repositories(db: AsyncSession) -> OrderRepositories:
         timers=TimerRepository(db),
         payment_terms=PaymentTermRepository(db),
         sales=SalesRepositories.on(db),
+        entities=LegalEntityRepository(db),
+        locations=LocationRepository(db),
     )
 
 
@@ -1062,6 +1073,53 @@ async def get_purchase_order_service(
         _order_repositories(db),
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
+    )
+
+
+# ---------------------------------------------------------------- entities and locations (ADR 0130)
+
+
+def get_location_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> LocationService:
+    return LocationService(
+        ctx,
+        locations=LocationRepository(db),
+        entities=LegalEntityRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+async def get_entity_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> EntityService:
+    numbering = await get_numbering_service(db, ctx)
+    return EntityService(
+        ctx,
+        entities=LegalEntityRepository(db),
+        members=MembershipEntityRepository(db),
+        intercompany=IntercompanyRepository(db),
+        parties=PartyRepository(db),
+        tenants=TenantRepository(db),
+        sales_orders=SalesOrderRepository(db),
+        sales_order_lines=SalesOrderLineRepository(db),
+        fx_rates=FxRateRepository(db),
+        numbering=numbering,
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        purchase_orders=PurchaseOrderService(
+            ctx,
+            _order_repositories(db),
+            numbering,
+            costs_visible=can_see_costs(current.permissions),
+        ),
+        permissions=current.permissions,
     )
 
 

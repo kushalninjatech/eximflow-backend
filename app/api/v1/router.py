@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     document_editor,
     document_templates,
     documents,
+    entities,
     exports,
     extraction,
     files,
@@ -32,6 +33,7 @@ from app.api.v1.endpoints import (
     integrations,
     interactions,
     letters_of_credit,
+    locations,
     memory,
     messages,
     notifications,
@@ -71,6 +73,8 @@ api_router.include_router(reference.router)
 api_router.include_router(workspace.router)
 api_router.include_router(access.router)
 api_router.include_router(company.router)
+api_router.include_router(entities.router)
+api_router.include_router(locations.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)

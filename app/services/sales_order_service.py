@@ -261,8 +261,12 @@ class SalesOrderService(OrderBase):
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
         await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
+        header["entity_id"] = await self._entity_for(data.entity_id)
+        await self._check_locations(
+            header["entity_id"], data.ship_from_location_id, data.bill_from_location_id
+        )
         draft = SalesOrder(
-            ref=await self._numbering.next("sales_order"),
+            ref=await self._numbering.next("sales_order", entity_id=header["entity_id"]),
             status=SalesOrderStatus.DRAFT.value,
             **header,
         )
@@ -297,6 +301,11 @@ class SalesOrderService(OrderBase):
             exclude_unset=True, exclude={"lines", "advance_pct", "advance_amount"}
         )
         await self._payment_term(changes, customer_id=None, default_from_party=False)
+        await self._check_locations(
+            so.entity_id,
+            changes.get("ship_from_location_id"),
+            changes.get("bill_from_location_id"),
+        )
         for field, value in changes.items():
             setattr(so, field, value)
         lines = await self._r.sales_order_lines.for_parent(so.id)
@@ -427,7 +436,8 @@ class SalesOrderService(OrderBase):
             group = by_supplier[supplier_id]
             po, _ = await self._insert_purchase_order(
                 PurchaseOrder(
-                    ref=await self._numbering.next("purchase_order"),
+                    ref=await self._numbering.next("purchase_order", entity_id=so.entity_id),
+                    entity_id=so.entity_id,
                     status=PurchaseOrderStatus.DRAFT.value,
                     supplier_id=supplier_id,
                     sales_order_id=so.id,

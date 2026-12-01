@@ -135,6 +135,34 @@ class LegalEntityRepository(BaseRepository[LegalEntity]):
         )
         return {p for p in (await self.db.execute(stmt)).scalars() if p is not None}
 
+    async def registrations(self, entity_id: uuid.UUID) -> builtins.list[CompanyRegistration]:
+        """The entity's own live registrations (not those of its locations)."""
+        stmt = (
+            select(CompanyRegistration)
+            .where(
+                CompanyRegistration.entity_id == entity_id,
+                CompanyRegistration.location_id.is_(None),
+                CompanyRegistration.archived_at.is_(None),
+            )
+            .order_by(CompanyRegistration.type_code, CompanyRegistration.id)
+            .execution_options(**{ENTITY_SCOPE_OPTION: False})
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def counts(self, entity_id: uuid.UUID) -> tuple[int, int]:
+        """Live locations and company bank accounts of the entity."""
+        locations = select(func.count(Location.id)).where(
+            Location.entity_id == entity_id, Location.archived_at.is_(None)
+        )
+        accounts = select(func.count(CompanyBankAccount.id)).where(
+            CompanyBankAccount.entity_id == entity_id, CompanyBankAccount.archived_at.is_(None)
+        )
+        off = {ENTITY_SCOPE_OPTION: False}
+        return (
+            int((await self.db.execute(locations.execution_options(**off))).scalar_one()),
+            int((await self.db.execute(accounts.execution_options(**off))).scalar_one()),
+        )
+
     async def dependents(self, entity_id: uuid.UUID) -> builtins.list[Dependents]:
         """Open work of the entity (ADR 0074): what blocks archiving it."""
         checks: list[_Check] = [

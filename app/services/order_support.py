@@ -44,6 +44,7 @@ from app.models.orders import (
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.archive import Dependents
 from app.repositories.company import ApprovalLimitSettingsRepository, PaymentTermRepository
+from app.repositories.entity import LegalEntityRepository, LocationRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.orders import (
     GroupStat,
@@ -84,6 +85,7 @@ from app.schemas.sales import (
     QuotationResponseLineRead,
     QuotationResponseRead,
 )
+from app.services.entity_support import resolve_entity
 from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     REQUIREMENT_TRANSITIONS,
@@ -135,6 +137,9 @@ class OrderRepositories:
     # Cost sheets, responses, versions, cancellations and the cross-module reads of C1 (ADRs
     # 0086-0089); None for callers that only run the M8 paths (timers, intake).
     sales: SalesRepositories | None = None
+    # Legal entities and their locations (ADR 0130); None where the caller doesn't choose them.
+    entities: LegalEntityRepository | None = None
+    locations: LocationRepository | None = None
 
 
 @dataclass(frozen=True)
@@ -227,6 +232,29 @@ class OrderBase:
         self._drafter = drafter
 
     # ------------------------------------------------------------ audit + events
+
+    async def _entity_for(self, entity_id: uuid.UUID | None) -> uuid.UUID | None:
+        """The legal entity of a new record when the caller names one (validated) or none was
+        derived from a parent: the caller's chosen entity, else the default (ADR 0130)."""
+        if self._r.entities is None:
+            return entity_id
+        return await resolve_entity(self._r.entities, entity_id)
+
+    async def _check_locations(
+        self, entity_id: uuid.UUID | None, *location_ids: uuid.UUID | None
+    ) -> None:
+        """Locations on an order must be live and belong to the order's entity (422)."""
+        if self._r.locations is None:
+            return
+        for location_id in location_ids:
+            if location_id is None:
+                continue
+            location = await self._r.locations.get_live(location_id)
+            if location is None or (entity_id is not None and location.entity_id != entity_id):
+                raise UnprocessableError(
+                    copy.LOCATIONS["invalid"],
+                    details={"code": "location_invalid", "location_id": str(location_id)},
+                )
 
     async def _log(
         self,
@@ -346,7 +374,7 @@ class OrderBase:
                 details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
             )
         self._ensure_named_place(so.incoterm, so.incoterm_place)
-        so.pi_number = await self._numbering.next("proforma")
+        so.pi_number = await self._numbering.next("proforma", entity_id=so.entity_id)
         so.pi_date = pi_date or today()
         so.status = SalesOrderStatus.PI_ISSUED.value
         self._touch(so)
@@ -963,7 +991,8 @@ class OrderBase:
     ) -> tuple[SalesOrder, list[SalesOrderLine]]:
         return await self._insert_sales_order(
             SalesOrder(
-                ref=await self._numbering.next("sales_order"),
+                ref=await self._numbering.next("sales_order", entity_id=q.entity_id),
+                entity_id=q.entity_id,
                 status=status,
                 quotation_id=q.id,
                 requirement_id=q.requirement_id,

@@ -76,6 +76,18 @@ def registration_status(
     return RegistrationStatus.ACTIVE, days
 
 
+def registration_read(reg: CompanyRegistration, warning: str | None = None) -> RegistrationRead:
+    """A registration as the API shows it: type name from its pack, status on today's date."""
+    status, days = registration_status(reg.valid_from, reg.valid_to, clock.now().date())
+    read = RegistrationRead.model_validate(reg)
+    rtype = get_pack(reg.country).registration_type(reg.type_code)
+    read.type_name = rtype.name if rtype is not None else reg.type_code
+    read.status = status
+    read.days_to_expiry = days
+    read.warning = warning
+    return read
+
+
 def reminder_key(registration_id: uuid.UUID, valid_to: date, offset: int) -> str:
     return f"{REGISTRATION_EXPIRY_TIMER}:{registration_id}:{valid_to.isoformat()}:{offset}"
 
@@ -500,13 +512,7 @@ class CompanyService:
         return tenant
 
     def _read(self, reg: CompanyRegistration, warning: str | None = None) -> RegistrationRead:
-        status, days = registration_status(reg.valid_from, reg.valid_to, clock.now().date())
-        read = RegistrationRead.model_validate(reg)
-        read.type_name = self._type_name(reg.country, reg.type_code)
-        read.status = status
-        read.days_to_expiry = days
-        read.warning = warning
-        return read
+        return registration_read(reg, warning)
 
     async def _log(
         self,
