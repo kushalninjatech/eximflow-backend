@@ -254,8 +254,8 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
     registry.register("synthetic.boom", boom)
     registry.register("synthetic.ok", ok)
     report = await TimerDispatchService(ws.sessions, registry).fire_due(system_ctx(ws), now=T)
-    # Kinds without a handler here aren't even claimed: they belong to another dispatcher
-    # (approval expiry, quotation expiry, ...) and stay pending for it.
+    # Kinds without a handler are never claimed (other claimers may own them), so they stay
+    # pending without counting as unhandled.
     assert report == FireReport(fired=1, failed=1, unhandled=0)
     assert seen == ["synthetic.ok"]
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
@@ -273,4 +273,8 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
 
 
 def test_default_registry_handles_cutoff_reminders() -> None:
-    assert default_registry().kinds() == {"shipment.cutoff_reminder"}
+    assert default_registry().kinds() == {
+        "shipment.cutoff_reminder",
+        "approval.expire",
+        "quotation.expire",
+    }

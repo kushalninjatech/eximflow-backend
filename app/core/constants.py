@@ -141,6 +141,20 @@ class TimerStatus(StrEnum):
     PENDING = "pending"
     FIRED = "fired"
     CANCELLED = "cancelled"
+    # The handler failed `timer_max_attempts` times in a row: a person looks (ADR 0042).
+    PARKED = "parked"
+
+
+class OutboundSendStatus(StrEnum):
+    """Durable sent-key record of one outbound message (ADR 0040)."""
+
+    # The provider call is in flight (or the worker died during it: outcome unknown).
+    SENDING = "sending"
+    SENT = "sent"
+    # The provider refused it before delivering; a retry may send.
+    FAILED = "failed"
+    # We can't tell whether the provider delivered it; never re-sent automatically.
+    UNCONFIRMED = "unconfirmed"
 
 
 class AuditAction(StrEnum):

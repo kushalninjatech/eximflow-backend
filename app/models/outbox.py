@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -49,6 +49,7 @@ class Timer(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         enum_check("status", TimerStatus),
         Index("ix_timers_due", "status", "due_at"),
         Index("ix_timers_subject", "tenant_id", "subject_type", "subject_id"),
+        CheckConstraint("attempts >= 0", name="attempts_not_negative"),
     )
 
     kind: Mapped[str] = mapped_column(String(64))
@@ -60,6 +61,9 @@ class Timer(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     fired_at: Mapped[datetime | None] = mapped_column(default=None)
     # Scheduling the same reminder twice is a no-op when callers pass a dedupe key.
     dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
+    # Failed handler runs in a row; the timer is parked after `timer_max_attempts` (ADR 0042).
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(500), default=None)
 
 
 class IdempotencyRecord(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

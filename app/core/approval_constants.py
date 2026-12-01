@@ -92,6 +92,10 @@ class FeedbackKind(StrEnum):
     REJECT = "reject"
     THUMBS_UP = "thumbs_up"
     THUMBS_DOWN = "thumbs_down"
+    # A reviewer confirmed / corrected an AI-read document field (ADR 0042: field_corrections are
+    # mirrored here so learning reads one table).
+    FIELD_CONFIRMED = "field_confirmed"
+    FIELD_CORRECTED = "field_corrected"
 
 
 class AutomationKey(StrEnum):

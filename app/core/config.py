@@ -156,7 +156,8 @@ class Settings(BaseSettings):
     # Per-recipient send limit across all channels.
     outbox_recipient_rate_limit: int = 10
     outbox_recipient_rate_window_s: int = 3600
-    # Messaging sender: fake (development/test only). Channel adapters arrive with integrations.
+    # Messaging sender: composio (connected Gmail/Outlook/WhatsApp, durable sent keys, ADR 0040)
+    # or fake (development/test only).
     messaging_provider: str = "fake"
     # Rate limiter: redis | memory (memory: development/test only).
     rate_limiter: str = "redis"

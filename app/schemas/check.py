@@ -46,6 +46,7 @@ class DiscrepancyRead(BaseModel):
     severity: Severity
     reference: str | None
     subject_source: str | None
+    subject_document_id: uuid.UUID | None = None
     sources: list[EvidenceSource]
     explanation: str
     suggested_fix: str | None

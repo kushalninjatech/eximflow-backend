@@ -14,6 +14,7 @@ from app.core.integration_constants import IntegrationProvider
 from app.services.intake.normalize import normalize
 from tests.integration.conftest import Workspace
 from tests.integration.inbox_support import ctx_of, gmail_data, intake, make_connection, make_party
+from tests.integration.links_support import new_sales_order, new_shipment
 
 URL = "/api/v1/inbox/threads"
 
@@ -145,7 +146,13 @@ async def test_thread_detail_and_body(client: httpx.AsyncClient, ws: Workspace) 
 
 async def test_link_to_shipment_order_or_ignore(client: httpx.AsyncClient, ws: Workspace) -> None:
     ids = await seed(ws)
-    shipment, order = uuid.uuid4(), uuid.uuid4()
+    shipment, order = await new_shipment(client, ws), await new_sales_order(client, ws)
+    # Links must point at real records of this workspace (ADR 0040).
+    r = await client.post(
+        f"{URL}/{ids['clean']}/link", json={"shipment_id": str(uuid.uuid4())}, headers=ws.headers()
+    )
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "link_target_missing"
     r = await client.post(
         f"{URL}/{ids['clean']}/link", json={"shipment_id": str(shipment)}, headers=ws.headers()
     )

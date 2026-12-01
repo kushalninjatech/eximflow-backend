@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 
 from app.models.check import CheckRule, CheckRun, Discrepancy
+from app.models.document import Document
 from app.repositories.base import BaseRepository
 
 
@@ -44,6 +45,13 @@ class DiscrepancyRepository(BaseRepository[Discrepancy]):
         if lock:
             stmt = stmt.with_for_update()
         return list((await self.db.execute(stmt.order_by(Discrepancy.id))).scalars())
+
+    async def existing_documents(self, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+        """Which of these document ids exist in this workspace (findings link only to those)."""
+        if not ids:
+            return set()
+        stmt = select(Document.id).where(Document.id.in_(list(ids)))
+        return set((await self.db.execute(stmt)).scalars())
 
     async def for_run(self, run_id: uuid.UUID) -> list[Discrepancy]:
         stmt = select(Discrepancy).where(Discrepancy.last_check_run_id == run_id)

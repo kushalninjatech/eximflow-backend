@@ -22,7 +22,12 @@ from typing import Any
 from app.core import clock, copy
 from app.core.constants import AuditAction, MembershipStatus, TimerStatus, TradeDirection
 from app.core.diff import changes_between
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
@@ -30,6 +35,7 @@ from app.core.shipment_constants import (
     BookingStatus,
     CutoffKind,
     MilestoneCode,
+    RequiredDocStatus,
     ShipmentStage,
     TaskAssigneeType,
     TaskSource,
@@ -39,6 +45,7 @@ from app.core.shipment_constants import (
 from app.core.tenancy import TenantContext
 from app.models.shipment import Booking, Container, ContainerContent, Milestone, Shipment
 from app.models.shipment import ShipmentLine as LineRow
+from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.task import Task
 from app.repositories.shipment import ShipmentRepositories
 from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
@@ -58,6 +65,9 @@ from app.services.shipments.proposals import (
     LineRemoved,
     LineUpdated,
     MilestoneRecorded,
+    RequirementsRefreshRequested,
+    RequirementUnwaived,
+    RequirementWaived,
     RiskRefreshRequested,
     RiskSignalsUpdated,
     ShipmentProposal,
@@ -65,6 +75,7 @@ from app.services.shipments.proposals import (
     TaskUpdated,
     TransitionRequested,
 )
+from app.services.shipments.requirements import FACT_FIELDS, RequirementSync, SyncResult
 
 SUBJECT = "shipment"
 # Milestones reported as "actual" can't be further in the future than this (clock skew).
@@ -112,6 +123,7 @@ class ShipmentCoordinator:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
+        self.requirements = RequirementSync(ctx, repos)
 
     # ---------------------------------------------------------------- create
 
@@ -123,6 +135,8 @@ class ShipmentCoordinator:
         )
         if data.owner_user_id is not None:
             await self._require_member(data.owner_user_id)
+        await self._check_ports(data.pol, data.pod)
+        await self._check_links(data.sales_order_id, data.lc_id)
         series = "shipment" if data.trade_direction is TradeDirection.EXPORT else "import_shipment"
         ref = await self._numbering.next(series)
         now = clock.now()
@@ -139,6 +153,7 @@ class ShipmentCoordinator:
         )
         await self._recompute_risk(shipment, now=now)
         await self._r.shipments.flush()
+        await self.requirements.recompute(shipment, now=now)
         await self._r.shipments.refresh(shipment)
         await self._r.audit.record(
             self._ctx,
@@ -178,12 +193,15 @@ class ShipmentCoordinator:
         now = clock.now()
         if isinstance(proposal, RiskRefreshRequested):
             outcome = await self._risk_only(shipment, now=now)
+        elif isinstance(proposal, RequirementsRefreshRequested):
+            outcome = await self._requirements_only(shipment, now=now)
         else:
             outcome = await self._dispatch(shipment, proposal, now=now)
         if not outcome.changed:
             return ApplyResult(ShipmentRead.model_validate(shipment), False, outcome.subject_id)
 
         await self._r.shipments.flush()
+        await self._sync_requirements(shipment, proposal, outcome, now=now)
         if not isinstance(proposal, RiskRefreshRequested):
             await self._recompute_risk(shipment, now=now)
         await self._sync_timers(shipment, now=now)
@@ -246,6 +264,10 @@ class ShipmentCoordinator:
                 return self._risk_signals(s, p)
             case CutoffReminderDue():
                 return await self._cutoff_reminder(s, p)
+            case RequirementWaived():
+                return await self._waive(s, p, now=now)
+            case RequirementUnwaived():
+                return await self._unwaive(s, p)
             case _:  # pragma: no cover - the union is exhaustive
                 raise BadRequestError("Unknown proposal.")
 
@@ -263,9 +285,12 @@ class ShipmentCoordinator:
             milestones_done=frozenset(
                 MilestoneCode(m.code) for m in milestones if m.actual_at is not None
             ),
+            documents_outstanding=await self.requirements.outstanding(s.id),
         )
 
     async def _transition(self, s: Shipment, p: TransitionRequested, *, now: datetime) -> _Outcome:
+        # Shipments created before requirements were materialised get them now (a write path).
+        await self.requirements.ensure(s, now=now)
         try:
             plan = state.decide(await self.facts(s), p.to, p.reason)
         except state.TransitionError as exc:
@@ -307,6 +332,8 @@ class ShipmentCoordinator:
         )
         if values.get("owner_user_id") is not None:
             await self._require_member(values["owner_user_id"])
+        await self._check_ports(values.get("pol"), values.get("pod"))
+        await self._check_links(values.get("sales_order_id"), values.get("lc_id"))
         before = {k: _jsonable(getattr(s, k)) for k in values}
         problem = check_incoterm(
             values.get("incoterm", s.incoterm),
@@ -811,6 +838,87 @@ class ShipmentCoordinator:
             changes={"risk_level": {"from": before[0], "to": after[0]}},
         )
 
+    # ---------------------------------------------------------------- required documents
+
+    async def _sync_requirements(
+        self, s: Shipment, p: ShipmentProposal, outcome: _Outcome, *, now: datetime
+    ) -> None:
+        """Recompute when the facts the rules read may have changed; otherwise refresh the
+        stored statuses from the documents. Changes ride on the proposal's one event."""
+        if isinstance(p, RequirementsRefreshRequested):
+            return  # already done by `_requirements_only`
+        facts_changed = isinstance(p, LineAdded | LineUpdated | LineRemoved) or (
+            isinstance(p, DetailsUpdated) and bool(FACT_FIELDS & set(outcome.changes))
+        )
+        if not facts_changed:
+            await self.requirements.refresh_statuses(s)
+            return
+        result = await self.requirements.recompute(s, now=now)
+        self._note_requirements(outcome, result)
+
+    @staticmethod
+    def _note_requirements(outcome: _Outcome, result: SyncResult) -> None:
+        if result.changed:
+            outcome.payload["required_documents"] = result.as_payload()
+            outcome.changes["required_documents"] = {
+                "added": list(result.added),
+                "removed": list(result.removed),
+            }
+
+    async def _requirements_only(self, s: Shipment, *, now: datetime) -> _Outcome:
+        result = await self.requirements.recompute(s, now=now)
+        statuses = await self.requirements.refresh_statuses(s)
+        if not result.changed and not statuses:
+            return _UNCHANGED
+        outcome = _Outcome(event="shipment.requirements_changed")
+        self._note_requirements(outcome, result)
+        return outcome
+
+    async def _requirement(self, s: Shipment, code: str) -> ShipmentDocRequirement:
+        await self.requirements.ensure(s, now=clock.now())
+        for row in await self._r.requirements.for_shipment(s.id, only_required=True):
+            if row.document_type_code == code:
+                return row
+        raise NotFoundError(
+            copy.SHIPMENT["requirement_not_found"], details={"document_type_code": code}
+        )
+
+    async def _waive(self, s: Shipment, p: RequirementWaived, *, now: datetime) -> _Outcome:
+        row = await self._requirement(s, p.document_type_code)
+        reason = p.reason.strip()
+        if not reason:
+            raise BadRequestError(copy.SHIPMENT["waive_reason"])
+        if row.waived_reason == reason:
+            return _UNCHANGED
+        before = row.status
+        row.waived_reason = reason
+        row.waived_by = self._ctx.actor_id
+        row.waived_at = now
+        row.status = RequiredDocStatus.WAIVED.value
+        return _Outcome(
+            event="shipment.requirement_waived",
+            payload={"document_type_code": row.document_type_code, "reason": reason},
+            changes={
+                f"required_documents.{row.document_type_code}": {"from": before, "to": "waived"}
+            },
+            subject_id=row.id,
+        )
+
+    async def _unwaive(self, s: Shipment, p: RequirementUnwaived) -> _Outcome:
+        row = await self._requirement(s, p.document_type_code)
+        if row.waived_reason is None:
+            return _UNCHANGED
+        row.waived_reason = None
+        row.waived_by = None
+        row.waived_at = None
+        row.status = RequiredDocStatus.MISSING.value  # refreshed from the documents below
+        return _Outcome(
+            event="shipment.requirement_unwaived",
+            payload={"document_type_code": row.document_type_code},
+            changes={f"required_documents.{row.document_type_code}": {"from": "waived"}},
+            subject_id=row.id,
+        )
+
     # ---------------------------------------------------------------- derived state
 
     @staticmethod
@@ -911,6 +1019,33 @@ class ShipmentCoordinator:
                 raise BadRequestError(
                     copy.SHIPMENT["party_not_found"], details={"party_id": str(party_id)}
                 )
+
+    async def _check_ports(self, *codes: str | None) -> None:
+        """POL/POD must be known UN/LOCODEs (reference `ports`), so the map can place them."""
+        wanted = [c for c in codes if c]
+        if not wanted:
+            return
+        known = await self._r.shipments.ports(wanted)
+        for code in wanted:
+            if code not in known:
+                raise UnprocessableError(
+                    copy.SHIPMENT["port_unknown"].format(code=code),
+                    details={"code": "port_unknown", "unlocode": code},
+                )
+
+    async def _check_links(self, sales_order_id: uuid.UUID | None, lc_id: uuid.UUID | None) -> None:
+        if sales_order_id is not None and not await self._r.shipments.sales_order_exists(
+            sales_order_id
+        ):
+            raise UnprocessableError(
+                copy.SHIPMENT["sales_order_not_found"],
+                details={"code": "sales_order_not_found", "sales_order_id": str(sales_order_id)},
+            )
+        if lc_id is not None and not await self._r.shipments.lc_exists(lc_id):
+            raise UnprocessableError(
+                copy.SHIPMENT["lc_not_found"],
+                details={"code": "lc_not_found", "lc_id": str(lc_id)},
+            )
 
     async def _require_member(self, user_id: uuid.UUID) -> None:
         member = await self._r.memberships.get_by_user(user_id)

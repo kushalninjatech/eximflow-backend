@@ -6,7 +6,7 @@ Beat runs the two scans; each fans out one task per tenant with due work.
 
 from __future__ import annotations
 
-from app.clients.messaging.factory import get_messaging_sender
+from app.clients.messaging.factory import get_action_senders, get_messaging_sender
 from app.clients.queue.factory import get_task_queue
 from app.clients.ratelimit.factory import get_rate_limiter
 from app.core import tenancy
@@ -24,7 +24,8 @@ celery_app.conf.beat_schedule.update(
     {
         # Sub-minute: automatic actions leave 30 s after they are proposed (undo window).
         "outbox-scan": {"task": OUTBOX_SCAN_TASK, "schedule": 5.0},
-        "approval-expiry-scan": {"task": EXPIRY_SCAN_TASK, "schedule": 60.0},
+        # Approval expiry timers fire through the timer dispatcher (`approval.expire` handler,
+        # attempts + parking, ADR 0042); the expiry scan task stays for manual runs.
     }
 )
 
@@ -49,6 +50,7 @@ def dispatch_tenant() -> int:
             sender=get_messaging_sender(),
             limiter=get_rate_limiter(),
             settings=get_settings(),
+            actions=get_action_senders(),
         )
     )
     return report.sent

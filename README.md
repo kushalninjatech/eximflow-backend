@@ -115,6 +115,25 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   killed worker never sends twice (ADR 0027).
 - `GET /api/v1/stream` is the SSE feed of domain events (published after commit through
   `app/clients/stream`), with heartbeats and `Last-Event-ID` resume (ADR 0028).
+## How the modules fit together (ADR 0040–0042)
+
+- **Links are foreign keys** (migration 0020): documents, LCs, checks, conversations and typed
+  approval subjects point at real shipments/orders/documents; deletes are RESTRICT or SET NULL,
+  never CASCADE. A link to a missing record is a 422.
+- **Sending**: `MESSAGING_PROVIDER=composio` sends approved messages through the tenant's connected
+  Gmail/Outlook/WhatsApp account (`app/clients/messaging/composio.py` → `app/clients/channels/`),
+  with a durable sent-key record (`outbound_sends`) so a retried send never goes out twice.
+- **Required documents**: `GET /api/v1/shipments/{id}/requirements` (rule packs → materialised per
+  shipment, status from the documents, waivers); a shipment can't move from docs to customs until
+  its mandatory documents are approved (`POST /documents/{id}/review`) or waived.
+- **Order → shipment**: `POST /api/v1/sales-orders/{id}/shipments`. **Checks**:
+  `POST /api/v1/shipments/{id}/checks` builds the field matrix from the documents;
+  `POST /api/v1/discrepancies/{id}/correction-request` drafts the correction into Approvals.
+- **Operations**: `GET /api/v1/operations/summary`; activity items carry a display `line`.
+- **Housekeeping beat** (`app/workers/maintenance.py`): monthly partitions, purges of expired
+  idempotency keys and old webhook rows, a 15-minute tenant sweep (risk refresh, stuck renders).
+  Timers back off and are parked after repeated failures.
+
 ## Integrations, inbox and imports
 
 - `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,

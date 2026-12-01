@@ -25,6 +25,7 @@ from app.models.document import (
     FieldEvidence,
 )
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.approval import FeedbackRepository
 from app.repositories.base import BaseRepository
 
 # ---------------------------------------------------------------- global registry
@@ -287,6 +288,8 @@ class DocumentRepositories:
     corrections: FieldCorrectionRepository
     audit: AuditRepository
     events: EventRepository
+    # The general learning table: every field correction is mirrored there (ADR 0042).
+    feedback: FeedbackRepository
 
     @classmethod
     def for_session(cls, db: AsyncSession) -> DocumentRepositories:
@@ -300,6 +303,7 @@ class DocumentRepositories:
             corrections=FieldCorrectionRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            feedback=FeedbackRepository(db),
         )
 
 

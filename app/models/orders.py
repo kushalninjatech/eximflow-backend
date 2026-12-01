@@ -205,8 +205,10 @@ class Requirement(_Header, Base):
         ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
     )
     source_channel: Mapped[str] = mapped_column(String(16), default=RequirementSource.MANUAL)
-    # messages.id once the inbox module exists; a plain UUID until then.
-    source_message_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
+    # The message it came from, through its key row (`messages` is partitioned, ADR 0040).
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("message_keys.message_id", ondelete="SET NULL"), default=None, index=True
+    )
     received_at: Mapped[datetime] = mapped_column()
     delivery_from: Mapped[date | None] = mapped_column(Date, default=None)
     delivery_to: Mapped[date | None] = mapped_column(Date, default=None)

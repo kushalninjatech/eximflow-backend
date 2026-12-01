@@ -1,0 +1,129 @@
+"""`MessagingSender` for `MESSAGING_PROVIDER=composio` (ADR 0040).
+
+Adapts the outbox dispatcher's `OutboundMessage` (channel + addresses resolved from master data)
+to the integrations module's channel adapters (`app.clients.channels`): it picks the tenant's
+connected account for the channel and builds the `email.send` / `whatsapp.send` payload.
+
+Composio's send tools take no idempotency key, so the idempotency contract of
+`app.clients.messaging.base` is kept with a durable sent-key record (`SentKeyStore`):
+
+1. claim the key in its own committed transaction *before* calling the provider;
+2. call the provider;
+3. record the receipt (or the refusal) in another committed transaction.
+
+A repeated send with the same key returns the first receipt. If a previous call started but its
+outcome was never recorded (the worker died mid-call, or the provider timed out after the request
+left), the message may have been delivered: it is never re-sent automatically, the item fails as
+`delivery_unconfirmed` and a person checks the sent folder.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from pydantic import JsonValue
+
+from app.clients.channels.base import EMAIL_SEND, WHATSAPP_SEND, SendError
+from app.clients.channels.base import MessagingSender as ChannelSender
+from app.clients.messaging.base import (
+    ClaimState,
+    ConnectionPicker,
+    MessagingError,
+    OutboundMessage,
+    SendReceipt,
+    SentKeyStore,
+)
+from app.core import clock
+from app.core.constants import ActorType, Channel
+from app.core.logging import get_logger
+from app.core.tenancy import TenantContext
+
+log = get_logger("messaging")
+
+_KINDS: dict[Channel, str] = {Channel.EMAIL: EMAIL_SEND, Channel.WHATSAPP: WHATSAPP_SEND}
+
+
+class ComposioOutboundSender:
+    def __init__(
+        self, channels: ChannelSender, connections: ConnectionPicker, keys: SentKeyStore
+    ) -> None:
+        self._channels = channels
+        self._connections = connections
+        self._keys = keys
+
+    async def send(self, message: OutboundMessage, *, idempotency_key: str) -> SendReceipt:
+        kind = _KINDS.get(message.channel)
+        if kind is None:
+            raise MessagingError("channel_unsupported", retryable=False)
+        if message.attachments:
+            # TODO(verify): Composio's GMAIL_SEND_EMAIL attachment argument shape (and Outlook's)
+            # before sending files; refusing beats sending a message without its attachment.
+            raise MessagingError("attachments_unsupported", retryable=False)
+        if message.channel is Channel.WHATSAPP and len(message.to) != 1:
+            raise MessagingError("one_recipient_only", retryable=False)
+
+        connection_id = await self._connections.for_channel(message.tenant_id, message.channel)
+        if connection_id is None:
+            raise MessagingError("no_connection", retryable=False)
+        payload = _payload(message, connection_id)
+
+        claim = await self._keys.claim(
+            message.tenant_id, idempotency_key, channel=message.channel, now=clock.now()
+        )
+        match claim.state:
+            case ClaimState.SENT:
+                assert claim.provider_message_id is not None
+                return SendReceipt(provider_message_id=claim.provider_message_id, duplicate=True)
+            case ClaimState.IN_FLIGHT:
+                raise MessagingError("send_in_progress", retryable=True)
+            case ClaimState.UNCONFIRMED:
+                raise MessagingError("delivery_unconfirmed", retryable=False)
+            case ClaimState.NEW:
+                pass
+
+        ctx = TenantContext(tenant_id=message.tenant_id, actor_type=ActorType.SYSTEM)
+        try:
+            result = await self._channels.send(ctx, kind, payload, idempotency_key=idempotency_key)
+        except SendError as exc:
+            if exc.delivered_unknown:
+                await self._unconfirmed(message, idempotency_key, str(exc))
+                raise MessagingError("delivery_unconfirmed", retryable=False) from exc
+            await self._keys.record_failed(
+                message.tenant_id, idempotency_key, error=str(exc)[:500], unconfirmed=False
+            )
+            code = "provider_unavailable" if exc.retryable else "provider_rejected"
+            raise MessagingError(code, retryable=exc.retryable) from exc
+        except Exception as exc:
+            # An unexpected failure after the claim: we can't tell whether anything left.
+            await self._unconfirmed(message, idempotency_key, type(exc).__name__)
+            raise MessagingError("delivery_unconfirmed", retryable=False) from exc
+
+        message_id = await self._keys.record_sent(
+            message.tenant_id,
+            idempotency_key,
+            provider=result.provider.value if result.provider else None,
+            provider_message_id=result.provider_message_id,
+            connection_id=connection_id,
+            now=clock.now(),
+        )
+        return SendReceipt(provider_message_id=message_id)
+
+    async def _unconfirmed(self, message: OutboundMessage, key: str, error: str) -> None:
+        log.warning("outbound_delivery_unconfirmed", tenant_id=str(message.tenant_id), error=error)
+        await self._keys.record_failed(message.tenant_id, key, error=error[:500], unconfirmed=True)
+
+
+def _payload(message: OutboundMessage, connection_id: object) -> Mapping[str, JsonValue]:
+    """The channel adapter's payload. Its models validate it again (malformed = permanent)."""
+    if message.channel is Channel.WHATSAPP:
+        return {
+            "connection_id": str(connection_id),
+            "to_number": message.to[0],
+            "text": message.body,
+        }
+    return {
+        "connection_id": str(connection_id),
+        "to": list(message.to),
+        "subject": message.subject or "",
+        "body_text": message.body,
+    }

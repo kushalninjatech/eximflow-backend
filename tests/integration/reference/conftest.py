@@ -7,26 +7,11 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import get_reference_db
 from app.db.session import system_session
 from app.repositories.reference import UpsertResult
-from app.seed.reference import load_reference
-
-
-@pytest.fixture(scope="session")
-def owner_sessions(owner_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(owner_engine, expire_on_commit=False, autoflush=False)
-
-
-@pytest.fixture(scope="session")
-async def first_load(
-    owner_sessions: async_sessionmaker[AsyncSession],
-) -> dict[str, UpsertResult]:
-    """The report of the very first load into the empty tables."""
-    async with owner_sessions() as s, s.begin():
-        return await load_reference(s)
 
 
 @pytest.fixture

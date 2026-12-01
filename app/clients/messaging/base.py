@@ -9,6 +9,8 @@ is what makes a worker killed between "sent" and "marked sent" safe to retry.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -50,3 +52,56 @@ class MessagingError(Exception):
 
 class MessagingSender(Protocol):
     async def send(self, message: OutboundMessage, *, idempotency_key: str) -> SendReceipt: ...
+
+
+# ---------------------------------------------------------------- durable sent keys (ADR 0040)
+
+
+class ClaimState(StrEnum):
+    NEW = "new"  # nobody sent this yet (or the last try was refused before delivery): send now
+    SENT = "sent"  # already delivered: return the first receipt
+    IN_FLIGHT = "in_flight"  # another worker is calling the provider right now: retry later
+    UNCONFIRMED = "unconfirmed"  # a call started and its outcome is unknown: never re-send
+
+
+class SendClaim(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    state: ClaimState
+    provider_message_id: str | None = None
+
+
+class SentKeyStore(Protocol):
+    """Durable record of every outbound message by idempotency key, for channels whose provider
+    has no idempotency support. Each call commits on its own, before or after the provider call."""
+
+    async def claim(
+        self, tenant_id: uuid.UUID, idempotency_key: str, *, channel: Channel, now: datetime
+    ) -> SendClaim: ...
+
+    async def record_sent(
+        self,
+        tenant_id: uuid.UUID,
+        idempotency_key: str,
+        *,
+        provider: str | None,
+        provider_message_id: str | None,
+        connection_id: uuid.UUID | None,
+        now: datetime,
+    ) -> str:
+        """Store the receipt; returns the message id to report (synthetic when the provider gave
+        none)."""
+        ...
+
+    async def record_failed(
+        self, tenant_id: uuid.UUID, idempotency_key: str, *, error: str, unconfirmed: bool
+    ) -> None:
+        """`unconfirmed=False`: the provider refused it, a later try may send. True: the outcome
+        is unknown and the key stays blocked."""
+        ...
+
+
+class ConnectionPicker(Protocol):
+    """The tenant's connected account that sends on a channel (master data, never message text)."""
+
+    async def for_channel(self, tenant_id: uuid.UUID, channel: Channel) -> uuid.UUID | None: ...

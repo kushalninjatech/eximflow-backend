@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
 
@@ -148,7 +148,7 @@ class OutboxRepository(BaseRepository[OutboxItem]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def mark_sent(
-        self, item_id: uuid.UUID, *, attempt: int, provider_message_id: str, now: datetime
+        self, item_id: uuid.UUID, *, attempt: int, provider_message_id: str | None, now: datetime
     ) -> OutboxItem | None:
         item = await self._owned(item_id, attempt)
         if item is not None:
@@ -253,6 +253,51 @@ class TimerRepository(BaseRepository[Timer]):
             stmt = stmt.where(Timer.kind.in_(list(kinds)))
         stmt = stmt.order_by(Timer.due_at, Timer.id).limit(limit).with_for_update(skip_locked=True)
         return list((await self.db.execute(stmt)).scalars())
+
+    async def record_failure(
+        self, timer_id: uuid.UUID, *, error: str, retry_at: datetime, max_attempts: int
+    ) -> tuple[int, str]:
+        """Count a failed handler run: retry at `retry_at`, or park the timer after
+        `max_attempts` failures in a row (ADR 0042). Returns (attempts, status). A plain UPDATE:
+        the handler's savepoint was rolled back, so the ORM row may be stale."""
+        attempts = Timer.attempts + 1
+        stmt = (
+            update(Timer)
+            .where(Timer.id == timer_id, Timer.status == TimerStatus.PENDING.value)
+            .values(
+                attempts=attempts,
+                last_error=error[:500],
+                due_at=retry_at,
+                status=case(
+                    (attempts >= max_attempts, TimerStatus.PARKED.value),
+                    else_=TimerStatus.PENDING.value,
+                ),
+            )
+            .returning(Timer.attempts, Timer.status)
+            .execution_options(synchronize_session=False)
+        )
+        row = (await self.db.execute(stmt)).one_or_none()
+        return (int(row[0]), str(row[1])) if row is not None else (0, TimerStatus.PENDING.value)
+
+    async def parked(self, *, limit: int = 100) -> list[Timer]:
+        stmt = (
+            select(Timer)
+            .where(Timer.status == TimerStatus.PARKED.value)
+            .order_by(Timer.updated_at.desc(), Timer.id)
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def release(self, timer_id: uuid.UUID, *, now: datetime) -> bool:
+        """A person un-parks a timer: it runs again on the next scan with fresh attempts."""
+        stmt = (
+            update(Timer)
+            .where(Timer.id == timer_id, Timer.status == TimerStatus.PARKED.value)
+            .values(status=TimerStatus.PENDING.value, attempts=0, due_at=now)
+            .returning(Timer.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
 
     async def mark_fired(self, timer: Timer, *, now: datetime) -> None:
         timer.status = TimerStatus.FIRED.value

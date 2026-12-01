@@ -37,6 +37,7 @@ from app.schemas.document import (
     DocumentDetail,
     DocumentFieldsRead,
     DocumentRead,
+    DocumentReview,
     DocumentTypeRead,
     DocumentUploadMeta,
     FieldCorrectionIn,
@@ -194,6 +195,16 @@ async def render_document(
     document_id: uuid.UUID, service: DocumentService = Depends(get_document_service)
 ) -> DocumentRead:
     return await service.request_render(document_id)
+
+
+@router.post("/{document_id}/review", response_model=DocumentRead, dependencies=WRITE)
+async def review_document(
+    document_id: uuid.UUID,
+    body: DocumentReview,
+    service: DocumentService = Depends(get_document_service),
+) -> DocumentRead:
+    """Approve the document or send it back; a shipment's required documents follow."""
+    return await service.review(document_id, body)
 
 
 # ---------------------------------------------------------------- fields (Document review)

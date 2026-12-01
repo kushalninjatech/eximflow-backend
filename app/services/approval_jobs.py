@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import time as _time
 from datetime import timedelta
 
+from app.clients.channels.base import MessagingSender as ActionSender
 from app.clients.messaging.base import MessagingSender
 from app.clients.queue.base import TaskQueue
 from app.clients.ratelimit.base import RateLimiter
@@ -74,9 +76,10 @@ async def dispatch_outbox(
     sender: MessagingSender,
     limiter: RateLimiter,
     settings: Settings,
+    actions: Mapping[str, ActionSender] | None = None,
 ) -> DispatchReport:
     dispatcher = OutboxDispatcher.on_sessions(
-        sessions, sender, limiter, settings=dispatch_settings(settings)
+        sessions, sender, limiter, settings=dispatch_settings(settings), actions=actions
     )
     return await dispatcher.dispatch_tenant(tenant_id)
 

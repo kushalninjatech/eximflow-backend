@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.core.integration_constants import LinkStatus
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
+from app.models.orders import SalesOrder
+from app.models.shipment import Shipment
 from app.repositories.base import BaseRepository
 
 
@@ -18,6 +20,30 @@ class MessageThreadRepository(BaseRepository[MessageThread]):
 
     async def get_locked(self, thread_id: uuid.UUID) -> MessageThread | None:
         return await self.get_for_update(thread_id)
+
+    async def link_targets_exist(
+        self, shipment_id: uuid.UUID | None, order_id: uuid.UUID | None
+    ) -> tuple[bool, bool]:
+        """Whether the shipment / sales order a conversation is linked to exist (ADR 0040)."""
+        shipment_ok = (
+            shipment_id is None
+            or (
+                await self.db.execute(
+                    select(Shipment.id).where(
+                        Shipment.id == shipment_id, Shipment.deleted_at.is_(None)
+                    )
+                )
+            ).scalar_one_or_none()
+            is not None
+        )
+        order_ok = (
+            order_id is None
+            or (
+                await self.db.execute(select(SalesOrder.id).where(SalesOrder.id == order_id))
+            ).scalar_one_or_none()
+            is not None
+        )
+        return shipment_ok, order_ok
 
     async def find_external(
         self, provider: str, external_thread_id: str, *, lock: bool = False

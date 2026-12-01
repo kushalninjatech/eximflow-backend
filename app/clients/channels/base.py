@@ -89,9 +89,14 @@ class SendResult(BaseModel):
 
 
 class SendError(Exception):
-    def __init__(self, message: str, *, retryable: bool) -> None:
+    """`retryable`: trying again later may work. `delivered_unknown`: the provider may have
+    delivered it anyway (a timeout or dropped connection after the request left), so a retry
+    could send it twice (ADR 0040)."""
+
+    def __init__(self, message: str, *, retryable: bool, delivered_unknown: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.delivered_unknown = delivered_unknown
 
 
 @dataclass(frozen=True, slots=True)

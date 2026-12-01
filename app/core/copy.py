@@ -202,6 +202,9 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.risk_changed": "Risk changed",
     "shipment.risk_signals_updated": "Checks and payments updated",
     "shipment.cutoff_reminder": "Cut-off reminder",
+    "shipment.requirements_changed": "Required documents updated",
+    "shipment.requirement_waived": "Required document waived",
+    "shipment.requirement_unwaived": "Waiver withdrawn",
 }
 
 SHIPMENT: Final[dict[str, str]] = {
@@ -224,6 +227,14 @@ SHIPMENT: Final[dict[str, str]] = {
     "view_not_found": "Saved view not found.",
     "team_view_permission": "Only workspace admins can change team views.",
     "group_customer_unknown": "Unknown customer",
+    "requirement_not_found": "This shipment doesn't need that document.",
+    "waive_reason": "Give a reason for waiving this document.",
+    "port_unknown": "We don't know the port {code}. Check the UN/LOCODE (for example INNSA).",
+    "sales_order_not_found": "We couldn't find that sales order in your workspace.",
+    "lc_not_found": "We couldn't find that letter of credit in your workspace.",
+    "from_order_status": "Only a confirmed or partly shipped sales order can be shipped.",
+    "from_order_payment": "Set the sales order's payment method before creating its shipment.",
+    "from_order_incoterm": "Set the sales order's Incoterm before creating its shipment.",
 }
 
 RISK_REASONS: Final[dict[str, str]] = {
@@ -235,6 +246,14 @@ RISK_REASONS: Final[dict[str, str]] = {
     "no_booking_near_etd": "No confirmed booking and ETD is in {days} day(s)",
     "no_booking_etd_passed": "No confirmed booking and the planned ETD has passed",
     "overdue_tasks": "{count} overdue task(s)",
+}
+
+REQUIRED_DOC_STATUS_LABELS: Final[dict[str, str]] = {
+    "missing": "Missing",
+    "received": "Received",
+    "in_review": "In review",
+    "approved": "Approved",
+    "waived": "Waived",
 }
 
 REMINDERS: Final[dict[str, str]] = {
@@ -258,6 +277,9 @@ _REQUIREMENT_LABELS: Final[dict[str, str]] = {
 
 
 def requirement_label(code: str) -> str:
+    if code.startswith("document:"):
+        doc = code.split(":", 1)[1]
+        return f"the {DOCUMENT_TYPES.get(doc, doc)} approved or waived"
     if code.startswith("milestone:"):
         milestone = code.split(":", 1)[1]
         return f'the milestone "{MILESTONE_LABELS.get(milestone, milestone)}"'
@@ -509,6 +531,7 @@ INBOX: Final[dict[str, str]] = {
     "thread_not_found": "We couldn't find that conversation.",
     "message_not_found": "We couldn't find that message.",
     "body_missing": "The text of this message isn't available.",
+    "link_target_missing": "We couldn't find that shipment or order in your workspace.",
 }
 
 IMPORTS: Final[dict[str, str]] = {
@@ -636,6 +659,10 @@ FIELD_GROUPS: Final[dict[str, str]] = {
 
 DOCUMENTS: Final[dict[str, str]] = {
     "not_found": "Document not found.",
+    "approved": "Approved {name}",
+    "review_rejected": "Sent back {name}: {reason}",
+    "review_not_current": "Only the latest version of a document can be reviewed.",
+    "review_reason": "Say why the document is sent back.",
     "empty_file": "The file is empty.",
     "too_large": "The file is larger than {limit_mb} MB. Split it or compress it and try again.",
     "unsupported_type": "Upload a PDF, PNG, JPEG or TIFF file.",
@@ -741,6 +768,19 @@ ACTIVITY: Final[dict[str, str]] = {
     "policy_updated": '{automation} now set to "{level}" for {action}',
     "message_sent": "Sent: {summary}",
     "message_failed": "Couldn't send: {summary}",
+    "action_done": "Done: {summary}",
+    "timer_parked": "Stopped retrying {what} after {attempts} failed attempts. Check it.",
+}
+
+TIMER_KIND_LABELS: Final[dict[str, str]] = {
+    "shipment.cutoff_reminder": "a cut-off reminder",
+    "approval.expire": "an approval expiry",
+    "quotation.expire": "a quotation expiry",
+}
+
+# What a non-message outbox item does, when it carries no summary of its own.
+OUTBOX_KIND_LABELS: Final[dict[str, str]] = {
+    "integration.disconnect": "Revoke a disconnected app's access",
 }
 
 APPROVAL_ERRORS: Final[dict[str, str]] = {
@@ -769,6 +809,97 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "blocked": "Not sent: the outbound check found a problem.",
     "no_handler": "Not sent: nothing can carry out this kind of action yet.",
     "rate_limiter_down": "Waiting: send limits can't be checked right now.",
+    "no_connection": "Not sent: connect an email or WhatsApp account in Integrations first.",
+    "channel_unsupported": "Not sent: this channel can't send messages yet.",
+    "attachments_unsupported": "Not sent: sending attachments isn't available yet.",
+    "one_recipient_only": "Not sent: a WhatsApp message goes to one number at a time.",
+    "provider_rejected": "Not sent: the email or WhatsApp service refused it.",
+    "provider_unavailable": "Waiting: the email or WhatsApp service isn't answering.",
+    "send_in_progress": "Waiting: this message is being sent right now.",
+    "delivery_unconfirmed": (
+        "We couldn't confirm this was delivered. Check your sent folder before sending it again."
+    ),
+}
+
+
+# ---------------------------------------------------------------- activity feed lines (ADR 0042)
+
+# One display line per domain event type. Events that carry their own `line` (approvals, outbox,
+# timers, document reviews) use it; the rest render from these templates (payload keys only).
+EVENT_LINES: Final[dict[str, str]] = {
+    "document.uploaded": "Document received",
+    "document.version_added": "New version of a document received",
+    "document.rendered": "Document pages ready to review",
+    "document.render_failed": "Couldn't open a document",
+    "document.fields_extracted": "Read by AI: {written} fields, {auto_accepted} accepted",
+    "document.field_confirmed": "Field confirmed: {field_key}",
+    "document.field_corrected": "Field corrected: {field_key}",
+    "check_run.completed": "Document check: {blocking} blocking, {warnings} warnings",
+    "inbox.message_received": "New message in the inbox",
+    "inbox.thread_held": "Conversation held for a person to look at",
+    "inbox.thread_linked": "Conversation linked",
+    "integration.connected": "App connected",
+    "integration.disconnected": "App disconnected",
+    "import.mapping_proposed": "Import columns matched, waiting for your check",
+    "import.completed": "Import finished",
+    "letter_of_credit.received": "Letter of credit received",
+    "letter_of_credit.amendment_received": "Letter of credit amendment received",
+    "rule_suggestion.proposed": "Suggested by AI: a new document rule",
+    "party.created": "Party added",
+    "party.updated": "Party updated",
+    "party.deleted": "Party removed",
+    "product.created": "Product added",
+    "product.updated": "Product updated",
+}
+
+# Which automation did the work behind an event type (Operations "overnight activity").
+EVENT_AUTOMATIONS: Final[dict[str, str]] = {
+    "document.fields_extracted": "document_reading",
+    "document.rendered": "document_reading",
+    "check_run.completed": "document_check",
+    "inbox.message_received": "smart_inbox",
+    "inbox.thread_held": "smart_inbox",
+    "shipment.cutoff_reminder": "follow_ups",
+    "shipment.risk_changed": "live_tracking",
+    "rule_suggestion.proposed": "document_check",
+}
+
+ACTIVITY_FALLBACK = "Activity recorded"
+
+
+def event_line(event_type: str, payload: dict[str, object]) -> str:
+    """The display line of a domain event (never names an "agent")."""
+    own = payload.get("line")
+    if isinstance(own, str) and own:
+        return own
+    label = SHIPMENT_EVENTS.get(event_type)
+    if label is not None:
+        ref = payload.get("ref")
+        return f"{ref}: {label}" if isinstance(ref, str) and ref else label
+    template = EVENT_LINES.get(event_type)
+    if template is None:
+        return ACTIVITY_FALLBACK
+    try:
+        return template.format_map({k: v for k, v in payload.items() if isinstance(k, str)})
+    except (KeyError, IndexError, ValueError):
+        return template.split(":", 1)[0]
+
+
+# Correction requests drafted from a document mismatch (deterministic, ADR 0041).
+CORRECTIONS: Final[dict[str, str]] = {
+    "document": "document",
+    "summary": "Ask for a corrected {document} for {ref}",
+    "subject": "{ref}: please correct the {document}",
+    "body": (
+        "Hello,\n\nWe checked the {document} for our shipment {ref} and found a mismatch:\n"
+        "{fix}\n\nPlease send a corrected {document}.{note}\n\nThank you."
+    ),
+    "trigger": "Document check found a mismatch: {rule}",
+    "if_approved": "The correction request is sent to the contact you chose.",
+}
+
+OPERATIONS: Final[dict[str, str]] = {
+    "receivables_pending": "Receivables appear here once payments are connected.",
 }
 
 
@@ -787,6 +918,7 @@ def all_strings() -> list[str]:
         *SHIPMENT.values(),
         *RISK_REASONS.values(),
         *REMINDERS.values(),
+        *REQUIRED_DOC_STATUS_LABELS.values(),
         *_REQUIREMENT_LABELS.values(),
         *PRICING.values(),
         *ORDER_STATUS_LABELS.values(),
@@ -811,6 +943,12 @@ def all_strings() -> list[str]:
         *ACTIVITY.values(),
         *APPROVAL_ERRORS.values(),
         *OUTBOX_ERRORS.values(),
+        *OUTBOX_KIND_LABELS.values(),
+        *TIMER_KIND_LABELS.values(),
+        *EVENT_LINES.values(),
+        ACTIVITY_FALLBACK,
+        *OPERATIONS.values(),
+        *CORRECTIONS.values(),
         *INTEGRATIONS.values(),
         *RISK.values(),
         *INBOX.values(),

@@ -6,9 +6,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import cached_property
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.approval import ApprovalRepositories
+from app.repositories.base import BaseRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
 
@@ -24,6 +28,22 @@ class UnitOfWork:
     @cached_property
     def shipments(self) -> ShipmentRepositories:
         return ShipmentRepositories.from_session(self._db)
+
+    @cached_property
+    def approvals(self) -> ApprovalRepositories:
+        return ApprovalRepositories.on(self._db)
+
+    @cached_property
+    def audit(self) -> AuditRepository:
+        return AuditRepository(self._db)
+
+    @cached_property
+    def events(self) -> EventRepository:
+        return EventRepository(self._db)
+
+    def repo[R: BaseRepository[Any]](self, cls: type[R]) -> R:
+        """Any repository on this transaction (handlers of other modules assemble their own)."""
+        return cls(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

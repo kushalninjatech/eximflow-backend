@@ -32,7 +32,10 @@ def _map_error(exc: Exception) -> ComposioError:
     )
 
     name = type(exc).__name__
-    if isinstance(exc, APIConnectionError | RateLimitError | InternalServerError | TimeoutError):
+    if isinstance(exc, RateLimitError):
+        # 429: refused before processing, so a send certainly didn't happen (ADR 0040).
+        return ComposioUnavailableError(name, not_sent=True)
+    if isinstance(exc, APIConnectionError | InternalServerError | TimeoutError):
         return ComposioUnavailableError(name)
     if isinstance(exc, cx.ComposioSDKTimeoutError):
         return ComposioUnavailableError(name)

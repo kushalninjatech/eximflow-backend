@@ -61,8 +61,7 @@ class CheckRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
         Index("ix_check_runs_shipment", "shipment_id", "created_at"),
     )
 
-    # Plain UUID: shipments live in another module; the coordinator owns that table.
-    shipment_id: Mapped[uuid.UUID]
+    shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id", ondelete="RESTRICT"))
     lc_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("letters_of_credit.id", ondelete="SET NULL"), default=None
     )
@@ -98,7 +97,7 @@ class Discrepancy(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         Index("ix_discrepancies_shipment_status", "shipment_id", "status"),
     )
 
-    shipment_id: Mapped[uuid.UUID]
+    shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id", ondelete="RESTRICT"))
     check_run_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("check_runs.id", ondelete="CASCADE"), index=True
     )
@@ -115,6 +114,10 @@ class Discrepancy(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     severity: Mapped[str] = mapped_column(String(16))
     reference: Mapped[str | None] = mapped_column(String(200), default=None)
     subject_source: Mapped[str | None] = mapped_column(String(80), default=None)
+    # The document the finding is about (the subject source's document), when known.
+    subject_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), default=None, index=True
+    )
     # [{source, document_id, value, evidence_ref, role}]
     sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     explanation: Mapped[str] = mapped_column(Text)

@@ -39,6 +39,11 @@ class Requirement:
     def milestone(code: MilestoneCode) -> str:
         return f"milestone:{code.value}"
 
+    @staticmethod
+    def document(document_type_code: str) -> str:
+        """A required document that isn't approved or waived yet (ADR 0041)."""
+        return f"document:{document_type_code}"
+
 
 @dataclass(frozen=True)
 class ShipmentFacts:
@@ -51,6 +56,8 @@ class ShipmentFacts:
     has_confirmed_booking: bool = False
     # Milestones with an actual time.
     milestones_done: frozenset[MilestoneCode] = field(default_factory=frozenset)
+    # Mandatory documents needed by the docs stage that aren't approved or waived (ADR 0041).
+    documents_outstanding: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,9 +122,14 @@ def _guard(facts: ShipmentFacts, to: ShipmentStage) -> tuple[str, ...]:
         case (S.PLANNING, S.BOOKING):
             if facts.line_count < 1:
                 missing.append(Requirement.CARGO_LINES)
-        case (S.BOOKING, S.DOCS) | (S.DOCS, S.CUSTOMS):
+        case (S.BOOKING, S.DOCS):
             if not facts.has_confirmed_booking:
                 missing.append(Requirement.CONFIRMED_BOOKING)
+        case (S.DOCS, S.CUSTOMS):
+            if not facts.has_confirmed_booking:
+                missing.append(Requirement.CONFIRMED_BOOKING)
+            # All mandatory documents approved or waived (ADR 0041).
+            missing.extend(Requirement.document(code) for code in facts.documents_outstanding)
         case (S.CUSTOMS, S.AT_SEA):
             for code in (MilestoneCode.CUSTOMS_CLEARED, MilestoneCode.SAILED):
                 if code not in facts.milestones_done:

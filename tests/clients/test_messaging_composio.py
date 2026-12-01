@@ -1,0 +1,285 @@
+"""`MESSAGING_PROVIDER=composio`: the outbox's `OutboundMessage` through the channel adapters, with
+the durable sent-key contract (ADR 0040). Hermetic: fake Composio, in-memory key store."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+
+import pytest
+
+from app.clients.channels.base import ConnectionTarget
+from app.clients.channels.composio import ComposioMessagingSender
+from app.clients.composio.base import (
+    ComposioRejectedError,
+    ComposioUnavailableError,
+    ToolResult,
+    Tools,
+)
+from app.clients.composio.fake import FakeComposioClient
+from app.clients.messaging.base import (
+    ClaimState,
+    MessagingError,
+    OutboundMessage,
+    SendClaim,
+)
+from app.clients.messaging.composio import ComposioOutboundSender
+from app.clients.messaging.factory import build_action_senders, build_messaging_sender
+from app.clients.messaging.fake import FakeMessagingSender
+from app.core.config import Settings
+from app.core.constants import AppEnv, Channel
+from app.core.integration_constants import IntegrationProvider
+from app.core.tenancy import TenantContext
+
+TENANT = uuid.uuid4()
+CONN = uuid.uuid4()
+
+
+@dataclass
+class Record:
+    status: str
+    provider_message_id: str | None = None
+    error: str | None = None
+
+
+@dataclass
+class MemoryKeys:
+    """Same states as `SentKeyService` (ADR 0040), in memory."""
+
+    records: dict[str, Record] = field(default_factory=dict)
+
+    async def claim(
+        self, tenant_id: uuid.UUID, idempotency_key: str, *, channel: Channel, now: datetime
+    ) -> SendClaim:
+        rec = self.records.get(idempotency_key)
+        if rec is None or rec.status == "failed":
+            self.records[idempotency_key] = Record("sending")
+            return SendClaim(state=ClaimState.NEW)
+        if rec.status == "sent":
+            return SendClaim(state=ClaimState.SENT, provider_message_id=rec.provider_message_id)
+        if rec.status == "sending":
+            return SendClaim(state=ClaimState.IN_FLIGHT)
+        return SendClaim(state=ClaimState.UNCONFIRMED)
+
+    async def record_sent(
+        self,
+        tenant_id: uuid.UUID,
+        idempotency_key: str,
+        *,
+        provider: str | None,
+        provider_message_id: str | None,
+        connection_id: uuid.UUID | None,
+        now: datetime,
+    ) -> str:
+        message_id = provider_message_id or f"{provider}:synthetic"
+        self.records[idempotency_key] = Record("sent", message_id)
+        return message_id
+
+    async def record_failed(
+        self, tenant_id: uuid.UUID, idempotency_key: str, *, error: str, unconfirmed: bool
+    ) -> None:
+        self.records[idempotency_key] = Record(
+            "unconfirmed" if unconfirmed else "failed", None, error
+        )
+
+
+@dataclass
+class Picker:
+    connection: uuid.UUID | None = CONN
+    asked: list[Channel] = field(default_factory=list)
+
+    async def for_channel(self, tenant_id: uuid.UUID, channel: Channel) -> uuid.UUID | None:
+        self.asked.append(channel)
+        return self.connection
+
+
+def rig(
+    provider: IntegrationProvider = IntegrationProvider.GMAIL,
+    *,
+    connection: uuid.UUID | None = CONN,
+    ref: str | None = None,
+) -> tuple[ComposioOutboundSender, FakeComposioClient, MemoryKeys]:
+    fake = FakeComposioClient()
+
+    async def resolve(ctx: TenantContext, connection_id: uuid.UUID) -> ConnectionTarget:
+        return ConnectionTarget(provider, "ca_1", True, ref)
+
+    keys = MemoryKeys()
+    return (
+        ComposioOutboundSender(ComposioMessagingSender(fake, resolve), Picker(connection), keys),
+        fake,
+        keys,
+    )
+
+
+def message(channel: Channel = Channel.EMAIL, **kw: object) -> OutboundMessage:
+    data: dict[str, object] = {
+        "tenant_id": TENANT,
+        "channel": channel,
+        "to": ("anna@rhein-chemie.example",) if channel is Channel.EMAIL else ("+4915100000001",),
+        "subject": "EXP-0418: please correct the BL draft",
+        "body": "Please correct the HS code.",
+    }
+    data.update(kw)
+    return OutboundMessage.model_validate(data)
+
+
+async def test_email_goes_out_through_gmail_and_the_receipt_is_recorded() -> None:
+    sender, fake, keys = rig()
+    receipt = await sender.send(message(), idempotency_key="approval:1")
+    assert receipt.provider_message_id == "msg_1"
+    assert receipt.duplicate is False
+    [call] = fake.executed
+    assert call.slug == Tools.GMAIL_SEND_EMAIL
+    assert call.arguments["recipient_email"] == "anna@rhein-chemie.example"
+    assert call.arguments["subject"] == "EXP-0418: please correct the BL draft"
+    assert keys.records["approval:1"] == Record("sent", "msg_1")
+
+
+async def test_a_repeated_key_returns_the_first_receipt_and_sends_nothing() -> None:
+    sender, fake, _ = rig()
+    first = await sender.send(message(), idempotency_key="approval:1")
+    again = await sender.send(message(), idempotency_key="approval:1")
+    assert again.provider_message_id == first.provider_message_id
+    assert again.duplicate is True
+    assert len(fake.executed) == 1
+
+
+async def test_whatsapp_text_goes_to_the_one_number() -> None:
+    sender, fake, _ = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    fake.push(
+        Tools.WHATSAPP_SEND_MESSAGE,
+        ToolResult(successful=True, data={"messages": [{"id": "wamid.1"}]}),
+    )
+    receipt = await sender.send(message(Channel.WHATSAPP), idempotency_key="k")
+    assert receipt.provider_message_id == "wamid.1"
+    assert fake.executed[0].arguments["to_number"] == "4915100000001"
+
+
+async def test_outlook_without_a_message_id_gets_a_stable_reference() -> None:
+    sender, fake, _ = rig(IntegrationProvider.OUTLOOK)
+    fake.push(Tools.OUTLOOK_SEND_EMAIL, ToolResult(successful=True, data={}))
+    receipt = await sender.send(message(), idempotency_key="k")
+    assert receipt.provider_message_id == "outlook:synthetic"
+
+
+@pytest.mark.parametrize(
+    ("msg", "code"),
+    [
+        (message(Channel.PHONE), "channel_unsupported"),
+        (message(attachments=(uuid.uuid4(),)), "attachments_unsupported"),
+        (message(Channel.WHATSAPP, to=("+4915100000001", "+4915100000002")), "one_recipient_only"),
+    ],
+)
+async def test_messages_it_cannot_carry_fail_permanently_before_anything_is_claimed(
+    msg: OutboundMessage, code: str
+) -> None:
+    sender, fake, keys = rig()
+    with pytest.raises(MessagingError) as err:
+        await sender.send(msg, idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == (code, False)
+    assert fake.executed == []
+    assert keys.records == {}
+
+
+async def test_no_connected_account_fails_permanently() -> None:
+    sender, fake, keys = rig(connection=None)
+    assert fake.executed == []
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("no_connection", False)
+    assert keys.records == {}
+
+
+async def test_in_flight_key_is_retried_later_without_sending() -> None:
+    sender, fake, keys = rig()
+    keys.records["k"] = Record("sending")
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("send_in_progress", True)
+    assert fake.executed == []
+
+
+async def test_unconfirmed_key_is_never_sent_again() -> None:
+    sender, fake, keys = rig()
+    keys.records["k"] = Record("unconfirmed")
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("delivery_unconfirmed", False)
+    assert fake.executed == []
+
+
+async def test_a_provider_refusal_releases_the_key_and_fails_permanently() -> None:
+    sender, fake, keys = rig()
+    fake.push(Tools.GMAIL_SEND_EMAIL, ComposioRejectedError("400"))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("provider_rejected", False)
+    assert keys.records["k"].status == "failed"
+
+
+async def test_rate_limited_is_retryable_and_the_retry_sends() -> None:
+    sender, fake, keys = rig()
+    fake.push(Tools.GMAIL_SEND_EMAIL, ComposioUnavailableError("429", not_sent=True))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("provider_unavailable", True)
+    assert keys.records["k"].status == "failed"
+    receipt = await sender.send(message(), idempotency_key="k")
+    assert receipt.duplicate is False
+    assert keys.records["k"].status == "sent"
+
+
+async def test_a_timeout_may_have_delivered_so_the_key_is_blocked() -> None:
+    sender, fake, keys = rig()
+    fake.push(Tools.GMAIL_SEND_EMAIL, ComposioUnavailableError("timeout"))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("delivery_unconfirmed", False)
+    assert keys.records["k"].status == "unconfirmed"
+    with pytest.raises(MessagingError):
+        await sender.send(message(), idempotency_key="k")
+    assert len(fake.executed) == 1
+
+
+async def test_an_unexpected_adapter_failure_blocks_the_key() -> None:
+    sender, fake, keys = rig()
+    fake.push(Tools.GMAIL_SEND_EMAIL, RuntimeError("bug"))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert err.value.code == "delivery_unconfirmed"
+    assert keys.records["k"] == Record("unconfirmed", None, "RuntimeError")
+
+
+async def test_an_unsuccessful_tool_result_is_a_refusal() -> None:
+    sender, fake, keys = rig()
+    fake.push(Tools.GMAIL_SEND_EMAIL, ToolResult(successful=False, data={}, error="bad"))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(), idempotency_key="k")
+    assert err.value.code == "provider_rejected"
+    assert keys.records["k"].status == "failed"
+
+
+# ---------------------------------------------------------------- factory
+
+
+def _settings(**overrides: object) -> Settings:
+    return Settings(_env_file=None, **overrides)  # type: ignore[arg-type,call-arg]
+
+
+def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
+    settings = _settings(
+        app_env=AppEnv.TEST, messaging_provider="composio", composio_provider="fake"
+    )
+    sender = build_messaging_sender(settings, sessions=object())  # type: ignore[arg-type]
+    assert isinstance(sender, ComposioOutboundSender)
+    actions = build_action_senders(settings, sessions=object())  # type: ignore[arg-type]
+    assert set(actions) == {"integration.disconnect"}
+    assert isinstance(actions["integration.disconnect"], ComposioMessagingSender)
+
+
+def test_factory_with_the_fake_sender_has_no_action_senders() -> None:
+    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake")
+    assert isinstance(build_messaging_sender(settings), FakeMessagingSender)
+    assert build_action_senders(settings) == {}

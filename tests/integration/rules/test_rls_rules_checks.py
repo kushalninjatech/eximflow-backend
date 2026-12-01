@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
+from tests.integration.links_support import new_shipment
 from tests.integration.rules.helpers import (
     TABLES,
     create_lc,
@@ -53,7 +54,9 @@ async def _fill(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert r.status_code == 201, r.text
     assert (await client.post("/api/v1/check-rules/install-starter", headers=h)).status_code == 200
     r = await client.post(
-        "/api/v1/checks/run", json=run_body(uuid.uuid4(), lc_id=lc["id"]), headers=h
+        "/api/v1/checks/run",
+        json=run_body(await new_shipment(client, ws), lc_id=lc["id"]),
+        headers=h,
     )
     assert r.status_code == 200, r.text
     assert r.json()["discrepancies"]

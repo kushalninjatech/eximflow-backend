@@ -1,21 +1,57 @@
-"""Messaging sender factory — `MESSAGING_PROVIDER=fake` (development/test only).
+"""Messaging sender factory — `MESSAGING_PROVIDER=composio|fake` (fake: development/test only).
 
-TODO(verify): real channel adapters (Composio Gmail/Outlook/WhatsApp) arrive with the integrations
-module; each must honour the idempotency-key contract in `base.py` (verify how Composio exposes
-provider idempotency, else keep a durable sent-key record in Redis/Postgres).
+`composio` (ADR 0040) sends through the integrations module's channel adapters
+(`app.clients.channels`) on the tenant's connected Gmail/Outlook/WhatsApp account, with a durable
+sent-key record (`outbound_sends`) because Composio's send tools take no idempotency key.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import timedelta
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
+from app.clients.channels.base import INTEGRATION_DISCONNECT
+from app.clients.channels.base import MessagingSender as ChannelSender
 from app.clients.messaging.base import MessagingSender
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
 
+if TYPE_CHECKING:
+    from app.db.session import SessionMaker
 
-def build_messaging_sender(settings: Settings) -> MessagingSender:
+
+def _sessions(sessions: SessionMaker | None) -> SessionMaker:
+    if sessions is not None:
+        return sessions
+    from app.db.session import SessionFactory
+
+    return SessionFactory
+
+
+def _channel_sender(sessions: SessionMaker) -> ChannelSender:
+    from app.clients.channels.composio import ComposioMessagingSender
+    from app.clients.composio.factory import get_composio
+    from app.services.integration_service import connection_resolver
+
+    return ComposioMessagingSender(get_composio(), connection_resolver(sessions))
+
+
+def build_messaging_sender(
+    settings: Settings, sessions: SessionMaker | None = None
+) -> MessagingSender:
     match settings.messaging_provider:
+        case "composio":
+            sessions = _sessions(sessions)
+            from app.clients.messaging.composio import ComposioOutboundSender
+            from app.services.delivery_service import SendingConnections, SentKeyService
+
+            return ComposioOutboundSender(
+                _channel_sender(sessions),
+                SendingConnections(sessions),
+                SentKeyService(sessions, stale_after=timedelta(seconds=settings.outbox_lease_s)),
+            )
         case "fake" if settings.allows_fakes:
             from app.clients.messaging.fake import FakeMessagingSender
 
@@ -23,6 +59,21 @@ def build_messaging_sender(settings: Settings) -> MessagingSender:
     raise ConfigError(f"Unsupported messaging provider: {settings.messaging_provider!r}")
 
 
+def build_action_senders(
+    settings: Settings, sessions: SessionMaker | None = None
+) -> dict[str, ChannelSender]:
+    """Outbox kinds other than messages that a channel adapter carries out (connection
+    revocation). Empty with the fake messaging provider: those items wait for a real one."""
+    if settings.messaging_provider != "composio":
+        return {}
+    return {INTEGRATION_DISCONNECT: _channel_sender(_sessions(sessions))}
+
+
 @lru_cache
 def get_messaging_sender() -> MessagingSender:
     return build_messaging_sender(get_settings())
+
+
+@lru_cache
+def get_action_senders() -> Mapping[str, ChannelSender]:
+    return build_action_senders(get_settings())

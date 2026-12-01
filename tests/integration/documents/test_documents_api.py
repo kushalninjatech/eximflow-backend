@@ -18,6 +18,7 @@ from app.services.document_render_service import RenderOutcome
 from app.services.document_service import RENDER_TASK, object_key
 from tests.integration.conftest import Workspace
 from tests.integration.documents.conftest import URL, render, upload, uploaded
+from tests.integration.links_support import new_purchase_order, new_sales_order, new_shipment
 from tests.synthetic_documents import BL_LINES, image, pdf
 
 
@@ -31,7 +32,7 @@ def stored_documents(storage: FakeStorage) -> list[str]:
 async def test_upload_stores_the_file_and_queues_rendering(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, queue: FakeTaskQueue
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     body = await uploaded(
         client, ws, document_type_code="BL_DRAFT", shipment_id=shipment, doc_number="MEDU1234567"
     )
@@ -74,7 +75,7 @@ async def test_images_are_accepted(client: httpx.AsyncClient, ws: Workspace) -> 
 async def test_same_file_same_subject_returns_the_existing_document(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, queue: FakeTaskQueue
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     first = await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=shipment)
     again = await upload(client, ws, document_type_code="BL_DRAFT", shipment_id=shipment)
     assert again.status_code == 200
@@ -86,8 +87,12 @@ async def test_same_file_same_subject_returns_the_existing_document(
 async def test_same_file_on_another_subject_is_a_new_document_on_the_same_object(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
 ) -> None:
-    a = await uploaded(client, ws, document_type_code="COA", shipment_id=uuid.uuid4())
-    b = await uploaded(client, ws, document_type_code="COA", shipment_id=uuid.uuid4())
+    a = await uploaded(
+        client, ws, document_type_code="COA", shipment_id=await new_shipment(client, ws)
+    )
+    b = await uploaded(
+        client, ws, document_type_code="COA", shipment_id=await new_shipment(client, ws)
+    )
     assert a["id"] != b["id"]
     assert a["sha256"] == b["sha256"]
     assert b["version"] == 1
@@ -106,7 +111,7 @@ async def test_same_unattached_file_is_deduplicated(
 async def test_new_file_for_the_same_subject_and_type_is_the_next_version(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     v1 = await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=shipment)
     v2 = await uploaded(
         client,
@@ -127,7 +132,7 @@ async def test_new_file_for_the_same_subject_and_type_is_the_next_version(
 async def test_re_uploading_an_older_file_becomes_a_new_version(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     await uploaded(client, ws, document_type_code="CI", shipment_id=shipment)
     await uploaded(client, ws, pdf([["v2"]]), document_type_code="CI", shipment_id=shipment)
     v3 = await uploaded(client, ws, document_type_code="CI", shipment_id=shipment)
@@ -135,19 +140,19 @@ async def test_re_uploading_an_older_file_becomes_a_new_version(
 
 
 async def test_orders_are_subjects_too(client: httpx.AsyncClient, ws: Workspace) -> None:
-    order = uuid.uuid4()
+    order = await new_sales_order(client, ws)
     await uploaded(client, ws, document_type_code="PO", sales_order_id=order)
     v2 = await uploaded(
         client, ws, pdf([["PO rev"]]), document_type_code="PO", sales_order_id=order
     )
     assert v2["version"] == 2
-    po = uuid.uuid4()
+    po = await new_purchase_order(client, ws)
     other = await uploaded(client, ws, document_type_code="PO", purchase_order_id=po)
     assert other["version"] == 1
 
 
 async def test_other_type_never_supersedes(client: httpx.AsyncClient, ws: Workspace) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     a = await uploaded(client, ws, shipment_id=shipment)
     b = await uploaded(client, ws, pdf([["another"]]), shipment_id=shipment)
     assert (a["version"], b["version"]) == (1, 1)
@@ -157,7 +162,7 @@ async def test_other_type_never_supersedes(client: httpx.AsyncClient, ws: Worksp
 async def test_replaces_document_id_makes_a_new_version_on_the_same_subject(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     v1 = await uploaded(client, ws, document_type_code="INS", shipment_id=shipment)
     v2 = await uploaded(client, ws, pdf([["Endorsed"]]), replaces_document_id=v1["id"])
     assert v2["version"] == 2
@@ -183,7 +188,9 @@ async def test_replacing_a_superseded_version_is_a_conflict(
 async def test_a_new_version_keeps_type_and_subject(
     client: httpx.AsyncClient, ws: Workspace, form: dict[str, str]
 ) -> None:
-    v1 = await uploaded(client, ws, document_type_code="CI", shipment_id=uuid.uuid4())
+    v1 = await uploaded(
+        client, ws, document_type_code="CI", shipment_id=await new_shipment(client, ws)
+    )
     r = await upload(client, ws, pdf([["v2"]]), replaces_document_id=v1["id"], **form)
     assert r.status_code == 422
 
@@ -238,7 +245,7 @@ async def test_filename_is_sanitised(client: httpx.AsyncClient, ws: Workspace) -
 
 
 async def test_upload_is_audited_and_announced(client: httpx.AsyncClient, ws: Workspace) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     v1 = await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=shipment)
     v2 = await uploaded(
         client, ws, pdf([["v2"]]), document_type_code="BL_DRAFT", shipment_id=shipment
@@ -266,14 +273,18 @@ async def test_upload_is_audited_and_announced(client: httpx.AsyncClient, ws: Wo
 async def test_list_filters_by_subject_and_type_and_hides_superseded(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     await uploaded(client, ws, document_type_code="BL_DRAFT", shipment_id=shipment)
     v2 = await uploaded(
         client, ws, pdf([["v2"]]), document_type_code="BL_DRAFT", shipment_id=shipment
     )
     ci = await uploaded(client, ws, pdf([["ci"]]), document_type_code="CI", shipment_id=shipment)
     await uploaded(
-        client, ws, pdf([["elsewhere"]]), document_type_code="CI", shipment_id=uuid.uuid4()
+        client,
+        ws,
+        pdf([["elsewhere"]]),
+        document_type_code="CI",
+        shipment_id=await new_shipment(client, ws),
     )
 
     def ids(r: httpx.Response) -> set[str]:

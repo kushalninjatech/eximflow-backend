@@ -20,7 +20,8 @@ def test_beat_schedules_both_scans() -> None:
     schedule = celery_app.conf.beat_schedule
     assert schedule["outbox-scan"]["task"] == "eximflow.outbox.scan"
     assert schedule["outbox-scan"]["schedule"] <= 10
-    assert schedule["approval-expiry-scan"]["task"] == "eximflow.approvals.expiry_scan"
+    # Approval expiry runs through the timer dispatcher (ADR 0042), not a second claimer.
+    assert "approval-expiry-scan" not in schedule
     for name in (
         "eximflow.outbox.scan",
         "eximflow.outbox.dispatch_tenant",
