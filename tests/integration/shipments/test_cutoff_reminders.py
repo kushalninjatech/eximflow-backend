@@ -1,0 +1,274 @@
+"""Cut-off reminders with a frozen clock: they fire at exactly T-48/24/6 h, never twice, move
+with the cut-off and stop when the shipment is cancelled (ADR 0022)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import text
+
+from app.clients.queue.fake import FakeTaskQueue
+from app.core import clock
+from app.core.constants import TimerStatus
+from app.core.shipment_constants import CutoffKind, MilestoneCode, ShipmentStage
+from app.core.tenancy import TenantContext
+from app.db.session import tenant_session
+from app.repositories.reliability import TimerRepository
+from app.repositories.unit_of_work import UnitOfWork
+from app.schemas.shipment import BookingCreate, MilestoneRecord, ShipmentLineCreate
+from app.services.shipments.proposals import (
+    BookingRecorded,
+    CutoffChanged,
+    CutoffReminderDue,
+    LineAdded,
+    MilestoneRecorded,
+    TransitionRequested,
+)
+from app.services.timer_dispatch_service import FIRE_TASK, FireReport, TimerDispatchService
+from app.services.timer_handlers import TimerHandlerRegistry, TimerJob, default_registry
+from tests.integration.conftest import Workspace
+from tests.integration.shipments.helpers import apply, create_shipment, system_ctx
+
+T = datetime(2031, 3, 3, 8, 0, tzinfo=UTC)
+SI_AT = T + timedelta(days=5)
+
+
+async def _setup(ws: Workspace, *, si_at: datetime = SI_AT) -> uuid.UUID:
+    """A shipment in booking with one SI cut-off, created at T."""
+    with clock.frozen_at(T):
+        s = await create_shipment(ws, etd=(T + timedelta(days=9)).isoformat())
+        line = ShipmentLineCreate.model_validate(
+            {"description": "Synthetic", "quantity": "1", "quantity_unit": "KGM"}
+        )
+        await apply(ws, s.id, LineAdded(line=line))
+        await apply(ws, s.id, TransitionRequested(to=ShipmentStage.BOOKING))
+        carrier = s.customer_id  # any party will do as the carrier in a test
+        await apply(
+            ws,
+            s.id,
+            BookingRecorded(
+                booking=BookingCreate.model_validate(
+                    {"carrier_id": carrier, "status": "confirmed", "si_cutoff": si_at.isoformat()}
+                )
+            ),
+        )
+    return s.id
+
+
+async def _fire(ws: Workspace, at: datetime) -> FireReport:
+    with clock.frozen_at(at):
+        return await TimerDispatchService(ws.sessions).fire_due(system_ctx(ws), now=at)
+
+
+async def _reminder_tasks(ws: Workspace, sid: uuid.UUID) -> list[tuple[str, str]]:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        rows = await s.execute(
+            text(
+                "SELECT title, dedupe_key FROM tasks WHERE shipment_id = :id AND source = 'timer'"
+                " ORDER BY created_at, title"
+            ),
+            {"id": sid},
+        )
+        return [(r[0], r[1]) for r in rows]
+
+
+async def _timers(ws: Workspace, sid: uuid.UUID) -> list[tuple[datetime, str]]:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        rows = await s.execute(
+            text("SELECT due_at, status FROM timers WHERE subject_id = :id ORDER BY due_at"),
+            {"id": sid},
+        )
+        return [(r[0], r[1]) for r in rows]
+
+
+async def test_reminders_fire_at_exactly_t48_t24_t6_and_never_twice(ws: Workspace) -> None:
+    sid = await _setup(ws)
+    assert [d for d, st in await _timers(ws, sid) if st == "pending"] == [
+        SI_AT - timedelta(hours=48),
+        SI_AT - timedelta(hours=24),
+        SI_AT - timedelta(hours=6),
+    ]
+    one_second = timedelta(seconds=1)
+    for hours in (48, 24, 6):
+        due = SI_AT - timedelta(hours=hours)
+        assert (await _fire(ws, due - one_second)).fired == 0
+        assert (await _fire(ws, due)).fired == 1
+        assert (await _fire(ws, due)).fired == 0  # never twice
+        assert (await _fire(ws, due + timedelta(minutes=5))).fired == 0
+    assert (await _fire(ws, SI_AT + timedelta(days=1))).fired == 0
+
+    tasks = await _reminder_tasks(ws, sid)
+    titles = sorted(t for t, _ in tasks)
+    assert len(tasks) == 3
+    assert all(t.startswith("SI cut-off for EXP-") for t in titles)
+    assert {t.rsplit(" in ", 1)[1] for t in titles} == {"48 h", "24 h", "6 h"}
+    assert [st for _, st in await _timers(ws, sid)] == ["fired", "fired", "fired"]
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        events = (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM domain_events WHERE subject_id = :id"
+                    " AND type = 'shipment.cutoff_reminder'"
+                ),
+                {"id": sid},
+            )
+        ).scalar_one()
+    assert events == 3
+
+
+async def test_a_moved_cutoff_reschedules_its_reminders(ws: Workspace) -> None:
+    sid = await _setup(ws)
+    # Fire the 48 h reminder, then the cut-off moves 12 hours later.
+    assert (await _fire(ws, SI_AT - timedelta(hours=48))).fired == 1
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        booking_id = (
+            await s.execute(
+                text("SELECT id FROM bookings WHERE shipment_id = :id AND is_current"), {"id": sid}
+            )
+        ).scalar_one()
+    moved = SI_AT + timedelta(hours=12)
+    with clock.frozen_at(SI_AT - timedelta(hours=47)):
+        await apply(ws, sid, CutoffChanged(booking_id=booking_id, cutoff=CutoffKind.SI, at=moved))
+    pending = [d for d, st in await _timers(ws, sid) if st == "pending"]
+    assert pending == [moved - timedelta(hours=h) for h in (48, 24, 6)]
+    # New times fire; the old 24 h and 6 h times (now cancelled) pass quietly.
+    assert (await _fire(ws, moved - timedelta(hours=48))).fired == 1
+    assert (await _fire(ws, SI_AT - timedelta(hours=24))).fired == 0
+    assert (await _fire(ws, moved - timedelta(hours=24))).fired == 1
+    assert (await _fire(ws, SI_AT - timedelta(hours=6))).fired == 0
+    assert (await _fire(ws, moved - timedelta(hours=6))).fired == 1
+    assert len(await _reminder_tasks(ws, sid)) == 4
+
+    # Moving it back re-arms the cancelled timers of that time without duplicates.
+    with clock.frozen_at(moved - timedelta(hours=1)):
+        await apply(
+            ws,
+            sid,
+            CutoffChanged(
+                booking_id=booking_id, cutoff=CutoffKind.SI, at=moved + timedelta(days=3)
+            ),
+        )
+        await apply(
+            ws,
+            sid,
+            CutoffChanged(
+                booking_id=booking_id, cutoff=CutoffKind.SI, at=moved + timedelta(days=4)
+            ),
+        )
+        await apply(
+            ws,
+            sid,
+            CutoffChanged(
+                booking_id=booking_id, cutoff=CutoffKind.SI, at=moved + timedelta(days=3)
+            ),
+        )
+    statuses = [st for d, st in await _timers(ws, sid) if d > moved]
+    assert statuses.count("pending") == 3
+
+
+async def test_cancelling_the_shipment_cancels_its_reminders(ws: Workspace) -> None:
+    sid = await _setup(ws)
+    with clock.frozen_at(T + timedelta(hours=1)):
+        await apply(ws, sid, TransitionRequested(to=ShipmentStage.CANCELLED, reason="Synthetic"))
+    assert {st for _, st in await _timers(ws, sid)} == {TimerStatus.CANCELLED.value}
+    for hours in (48, 24, 6):
+        assert (await _fire(ws, SI_AT - timedelta(hours=hours))).fired == 0
+    assert await _reminder_tasks(ws, sid) == []
+
+
+async def test_a_done_cutoff_gets_no_more_reminders(ws: Workspace) -> None:
+    sid = await _setup(ws)
+    with clock.frozen_at(T + timedelta(hours=2)):
+        await apply(
+            ws,
+            sid,
+            MilestoneRecorded(
+                milestone=MilestoneRecord(code=MilestoneCode.SI_SUBMITTED, actual_at=T)
+            ),
+        )
+    assert {st for _, st in await _timers(ws, sid)} == {TimerStatus.CANCELLED.value}
+
+
+async def test_stale_reminders_are_ignored(ws: Workspace) -> None:
+    sid = await _setup(ws)
+    with clock.frozen_at(T + timedelta(hours=1)):
+        result = await apply(
+            ws,
+            sid,
+            CutoffReminderDue(
+                booking_id=uuid.uuid4(),
+                cutoff=CutoffKind.SI,
+                cutoff_at=SI_AT,
+                hours_before=48,
+                dedupe_key="stale-1",
+            ),
+        )
+    assert not result.changed
+    assert await _reminder_tasks(ws, sid) == []
+
+
+async def test_scan_enqueues_one_task_per_tenant_with_due_timers(
+    ws: Workspace, other_ws: Workspace
+) -> None:
+    await _setup(ws)
+    queue = FakeTaskQueue()
+    count = await TimerDispatchService(ws.sessions).scan(queue, now=SI_AT)
+    tenants = {t.ctx.tenant_id for t in queue.enqueued}
+    assert ws.tenant_id in tenants
+    assert other_ws.tenant_id not in tenants
+    assert count == len(queue.enqueued)
+    assert {t.task for t in queue.enqueued} == {FIRE_TASK}
+    assert all(t.ctx.actor_type.value == "system" for t in queue.enqueued)
+
+
+async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
+    subject = uuid.uuid4()
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        repo = TimerRepository(s)
+        for kind in ("synthetic.unknown", "synthetic.boom", "synthetic.ok"):
+            await repo.schedule(
+                tenant_id=ws.tenant_id,
+                kind=kind,
+                subject_type="synthetic",
+                subject_id=subject,
+                due_at=T,
+            )
+    seen: list[str] = []
+
+    async def boom(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+        # Writes inside the savepoint are rolled back with it.
+        await uow.timers.schedule(
+            tenant_id=ctx.tenant_id,
+            kind="synthetic.side_effect",
+            subject_type="synthetic",
+            subject_id=job.subject_id,
+            due_at=T,
+        )
+        raise RuntimeError("synthetic failure")
+
+    async def ok(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+        seen.append(job.kind)
+
+    registry = TimerHandlerRegistry()
+    registry.register("synthetic.boom", boom)
+    registry.register("synthetic.ok", ok)
+    report = await TimerDispatchService(ws.sessions, registry).fire_due(system_ctx(ws), now=T)
+    assert report == FireReport(fired=1, failed=1, unhandled=1)
+    assert seen == ["synthetic.ok"]
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        rows = dict(
+            (r[0], r[1])
+            for r in await s.execute(
+                text("SELECT kind, status FROM timers WHERE subject_id = :id"), {"id": subject}
+            )
+        )
+    assert rows == {
+        "synthetic.unknown": "pending",
+        "synthetic.boom": "pending",
+        "synthetic.ok": "fired",
+    }
+
+
+def test_default_registry_handles_cutoff_reminders() -> None:
+    assert default_registry().kinds() == {"shipment.cutoff_reminder"}

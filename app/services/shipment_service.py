@@ -1,0 +1,770 @@
+"""Shipments for the API: reads (list/board, detail, Gantt, calendar, map, timeline) and writes,
+which are always proposals handed to `ShipmentCoordinator` (ADR 0002)."""
+
+from __future__ import annotations
+
+import builtins
+import re
+import uuid
+from collections import defaultdict
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app.core import clock, copy
+from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.shipment_constants import (
+    RISK_ORDER,
+    STAGE_ORDER,
+    TERMINAL_STAGES,
+    CalendarItemKind,
+    CutoffKind,
+    RiskLevel,
+    ShipmentGroupBy,
+    ShipmentStage,
+    TimelineItemKind,
+)
+from app.core.tenancy import TenantContext
+from app.models.shipment import Booking, Container, Shipment
+from app.repositories.identity import TenantRepository
+from app.repositories.shipment import GroupAggregate, ShipmentRepositories
+from app.schemas.shipment import (
+    BookingConfirm,
+    BookingCreate,
+    BookingRead,
+    BookingUpdate,
+    CalendarDay,
+    CalendarItem,
+    ContainerContentCreate,
+    ContainerContentRead,
+    ContainerCreate,
+    ContainerRead,
+    ContainerUpdate,
+    CutoffRead,
+    GanttBar,
+    MapLane,
+    MapPort,
+    MapShipment,
+    MilestoneRead,
+    MilestoneRecord,
+    MoneyTotal,
+    ShipmentCalendar,
+    ShipmentCreate,
+    ShipmentDetail,
+    ShipmentFilters,
+    ShipmentGantt,
+    ShipmentGroup,
+    ShipmentLineCreate,
+    ShipmentLineRead,
+    ShipmentLineUpdate,
+    ShipmentList,
+    ShipmentMap,
+    ShipmentRead,
+    ShipmentRow,
+    ShipmentTimeline,
+    ShipmentUpdate,
+    TaskCreate,
+    TaskRead,
+    TaskUpdate,
+    TimelineItem,
+    TransitionRequest,
+)
+from app.services.shipments import state
+from app.services.shipments.coordinator import ApplyResult, ShipmentCoordinator
+from app.services.shipments.proposals import (
+    BookingConfirmed,
+    BookingRecorded,
+    BookingUpdated,
+    ContainerAdded,
+    ContainerContentAdded,
+    ContainerUpdated,
+    CutoffChanged,
+    DetailsUpdated,
+    LineAdded,
+    LineRemoved,
+    LineUpdated,
+    MilestoneRecorded,
+    ShipmentProposal,
+    TaskAdded,
+    TaskUpdated,
+    TransitionRequested,
+)
+
+MAX_WINDOW = timedelta(days=180)
+TIMELINE_EVENT_LIMIT = 200
+_WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
+
+type Versioned[T] = tuple[T, int]
+
+
+class ShipmentService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: ShipmentRepositories,
+        coordinator: ShipmentCoordinator,
+        tenants: TenantRepository,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._coordinator = coordinator
+        self._tenants = tenants
+
+    # ---------------------------------------------------------------- list and board
+
+    async def list(
+        self,
+        filters: ShipmentFilters,
+        *,
+        group_by: ShipmentGroupBy = ShipmentGroupBy.NONE,
+        show_empty: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> ShipmentList:
+        shipments, next_cursor = await self._r.shipments.search(filters, cursor=cursor, limit=limit)
+        rows = await self._rows(shipments)
+        if group_by is ShipmentGroupBy.NONE:
+            return ShipmentList(items=rows, next_cursor=next_cursor)
+        aggregates = await self._r.shipments.group_aggregates(filters, group_by)
+        groups = await self._groups(group_by, aggregates, rows, show_empty=show_empty)
+        return ShipmentList(items=rows, next_cursor=next_cursor, group_by=group_by, groups=groups)
+
+    async def _groups(
+        self,
+        group_by: ShipmentGroupBy,
+        aggregates: builtins.list[GroupAggregate],
+        rows: builtins.list[ShipmentRow],
+        *,
+        show_empty: bool,
+    ) -> builtins.list[ShipmentGroup]:
+        counts: dict[str | None, int] = defaultdict(int)
+        totals: dict[str | None, dict[str, object]] = defaultdict(dict)
+        for agg in aggregates:
+            counts[agg.key] += agg.count
+            if agg.currency is not None and agg.amount is not None:
+                totals[agg.key][agg.currency] = agg.amount
+
+        def row_key(row: ShipmentRow) -> str:
+            match group_by:
+                case ShipmentGroupBy.STAGE:
+                    return row.stage.value
+                case ShipmentGroupBy.RISK:
+                    return row.risk_level.value
+                case _:
+                    return str(row.customer_id)
+
+        if group_by is ShipmentGroupBy.STAGE:
+            keys = [(s.value, copy.STAGE_LABELS[s.value]) for s in STAGE_ORDER]
+        elif group_by is ShipmentGroupBy.RISK:
+            keys = [(r.value, copy.RISK_LABELS[r.value]) for r in RISK_ORDER]
+        else:
+            ids = [uuid.UUID(k) for k in counts if k is not None]
+            names = await self._r.shipments.party_names(ids)
+            keys = sorted(
+                ((str(i), names.get(i, copy.SHIPMENT["group_customer_unknown"])) for i in ids),
+                key=lambda kv: (kv[1].casefold(), kv[0]),
+            )
+        groups: builtins.list[ShipmentGroup] = []
+        for key, label in keys:
+            count = counts.get(key, 0)
+            if count == 0 and not show_empty:
+                continue
+            groups.append(
+                ShipmentGroup(
+                    key=key,
+                    label=label,
+                    count=count,
+                    totals=[
+                        MoneyTotal.model_validate({"currency": c, "amount": a})
+                        for c, a in sorted(totals.get(key, {}).items())
+                    ],
+                    items=[r for r in rows if row_key(r) == key],
+                )
+            )
+        return groups
+
+    async def _rows(self, shipments: builtins.list[Shipment]) -> builtins.list[ShipmentRow]:
+        names = await self._r.shipments.party_names([s.customer_id for s in shipments])
+        bookings = await self._r.bookings.current_for_shipments([s.id for s in shipments])
+        rows: builtins.list[ShipmentRow] = []
+        for s in shipments:
+            booking = bookings.get(s.id)
+            rows.append(
+                ShipmentRow.model_validate(
+                    {
+                        **ShipmentRead.model_validate(s).model_dump(),
+                        "customer_name": names.get(s.customer_id),
+                        "vessel_name": booking.vessel_name if booking else None,
+                        "voyage_no": booking.voyage_no if booking else None,
+                        "booking_number": booking.booking_number if booking else None,
+                    }
+                )
+            )
+        return rows
+
+    # ---------------------------------------------------------------- one shipment
+
+    async def get(self, shipment_id: uuid.UUID) -> ShipmentDetail:
+        s = await self._require(shipment_id)
+        lines = await self._r.lines.for_shipment(s.id)
+        bookings = await self._r.bookings.for_shipment(s.id)
+        current = next((b for b in bookings if b.is_current), None)
+        milestones = await self._r.milestones.for_shipment(s.id)
+        facts = await self._coordinator.facts(s)
+        names = await self._r.shipments.party_names([s.customer_id])
+        targets = state.structural_targets(facts.stage, facts.previous_stage)
+        return ShipmentDetail.model_validate(
+            {
+                **ShipmentRead.model_validate(s).model_dump(),
+                "customer_name": names.get(s.customer_id),
+                "stage_label": copy.STAGE_LABELS[s.stage],
+                "allowed_transitions": [st for st in STAGE_ORDER if st in targets],
+                "lines": [ShipmentLineRead.model_validate(x) for x in lines],
+                "bookings": [BookingRead.model_validate(b) for b in bookings],
+                "current_booking": BookingRead.model_validate(current) if current else None,
+                "cutoffs": self._cutoffs(current, facts),
+                "containers": await self._containers(s.id),
+                "milestones": [MilestoneRead.model_validate(m) for m in milestones],
+                "open_tasks": [
+                    TaskRead.model_validate(t)
+                    for t in await self._r.tasks.for_shipment(s.id, open_only=True)
+                ],
+            }
+        )
+
+    async def create(self, data: ShipmentCreate) -> ShipmentRead:
+        return await self._coordinator.create(data)
+
+    async def update(
+        self, shipment_id: uuid.UUID, data: ShipmentUpdate, *, expected_version: int
+    ) -> ShipmentRead:
+        result = await self._apply(
+            shipment_id, DetailsUpdated(changes=data), expected_version=expected_version
+        )
+        return result.shipment
+
+    async def transition(
+        self, shipment_id: uuid.UUID, body: TransitionRequest, *, expected_version: int | None
+    ) -> ShipmentRead:
+        result = await self._apply(
+            shipment_id,
+            TransitionRequested(to=body.to, reason=body.reason),
+            expected_version=expected_version,
+        )
+        return result.shipment
+
+    async def timeline(self, shipment_id: uuid.UUID) -> ShipmentTimeline:
+        s = await self._require(shipment_id)
+        events, _ = await self._r.events.feed(
+            subject_type="shipment", subject_id=s.id, cursor=None, limit=TIMELINE_EVENT_LIMIT
+        )
+        items = [
+            TimelineItem(
+                kind=TimelineItemKind.EVENT,
+                at=e.created_at,
+                type=e.type,
+                label=copy.SHIPMENT_EVENTS.get(e.type, e.type),
+                actor_type=e.actor_type,
+                payload=e.payload,
+            )
+            for e in events
+        ]
+        for m in await self._r.milestones.for_shipment(s.id):
+            at = m.actual_at or m.planned_at
+            if at is None:  # pragma: no cover - the table forbids it
+                continue
+            items.append(
+                TimelineItem(
+                    kind=TimelineItemKind.MILESTONE,
+                    at=at,
+                    type=m.code,
+                    label=copy.MILESTONE_LABELS.get(m.code, m.code),
+                    payload={
+                        "status": "done" if m.actual_at else "planned",
+                        "planned_at": m.planned_at.isoformat() if m.planned_at else None,
+                        "actual_at": m.actual_at.isoformat() if m.actual_at else None,
+                        "location": m.location,
+                    },
+                )
+            )
+        items.sort(key=lambda i: i.at, reverse=True)
+        return ShipmentTimeline(shipment_id=s.id, items=items)
+
+    # ---------------------------------------------------------------- lines
+
+    async def list_lines(self, shipment_id: uuid.UUID) -> builtins.list[ShipmentLineRead]:
+        await self._require(shipment_id)
+        return [
+            ShipmentLineRead.model_validate(x)
+            for x in await self._r.lines.for_shipment(shipment_id)
+        ]
+
+    async def add_line(
+        self, shipment_id: uuid.UUID, data: ShipmentLineCreate, *, expected_version: int | None
+    ) -> Versioned[ShipmentLineRead]:
+        result = await self._apply(
+            shipment_id, LineAdded(line=data), expected_version=expected_version
+        )
+        return await self._line(result), result.shipment.version
+
+    async def update_line(
+        self,
+        shipment_id: uuid.UUID,
+        line_id: uuid.UUID,
+        data: ShipmentLineUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ShipmentLineRead]:
+        result = await self._apply(
+            shipment_id,
+            LineUpdated(line_id=line_id, changes=data),
+            expected_version=expected_version,
+        )
+        return await self._line(result), result.shipment.version
+
+    async def remove_line(
+        self, shipment_id: uuid.UUID, line_id: uuid.UUID, *, expected_version: int | None
+    ) -> int:
+        result = await self._apply(
+            shipment_id, LineRemoved(line_id=line_id), expected_version=expected_version
+        )
+        return result.shipment.version
+
+    async def _line(self, result: ApplyResult) -> ShipmentLineRead:
+        assert result.subject_id is not None
+        row = await self._r.lines.get_for_shipment(result.shipment.id, result.subject_id)
+        assert row is not None
+        return ShipmentLineRead.model_validate(row)
+
+    # ---------------------------------------------------------------- bookings
+
+    async def list_bookings(self, shipment_id: uuid.UUID) -> builtins.list[BookingRead]:
+        await self._require(shipment_id)
+        return [
+            BookingRead.model_validate(b) for b in await self._r.bookings.for_shipment(shipment_id)
+        ]
+
+    async def add_booking(
+        self, shipment_id: uuid.UUID, data: BookingCreate, *, expected_version: int | None
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id, BookingRecorded(booking=data), expected_version=expected_version
+        )
+        return await self._booking(result), result.shipment.version
+
+    async def update_booking(
+        self,
+        shipment_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        data: BookingUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id,
+            BookingUpdated(booking_id=booking_id, changes=data),
+            expected_version=expected_version,
+        )
+        return await self._booking(result), result.shipment.version
+
+    async def confirm_booking(
+        self,
+        shipment_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        data: BookingConfirm,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id,
+            BookingConfirmed(booking_id=booking_id, confirmation=data),
+            expected_version=expected_version,
+        )
+        return await self._booking(result), result.shipment.version
+
+    async def set_cutoff(
+        self,
+        shipment_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        kind: CutoffKind,
+        at: datetime | None,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id,
+            CutoffChanged(booking_id=booking_id, cutoff=kind, at=at),
+            expected_version=expected_version,
+        )
+        return await self._booking(result), result.shipment.version
+
+    async def _booking(self, result: ApplyResult) -> BookingRead:
+        assert result.subject_id is not None
+        row = await self._r.bookings.get_for_shipment(result.shipment.id, result.subject_id)
+        assert row is not None
+        return BookingRead.model_validate(row)
+
+    # ---------------------------------------------------------------- containers
+
+    async def list_containers(self, shipment_id: uuid.UUID) -> builtins.list[ContainerRead]:
+        await self._require(shipment_id)
+        return await self._containers(shipment_id)
+
+    async def add_container(
+        self, shipment_id: uuid.UUID, data: ContainerCreate, *, expected_version: int | None
+    ) -> Versioned[ContainerRead]:
+        result = await self._apply(
+            shipment_id, ContainerAdded(container=data), expected_version=expected_version
+        )
+        return await self._container(result.shipment.id, result.subject_id), result.shipment.version
+
+    async def update_container(
+        self,
+        shipment_id: uuid.UUID,
+        container_id: uuid.UUID,
+        data: ContainerUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ContainerRead]:
+        result = await self._apply(
+            shipment_id,
+            ContainerUpdated(container_id=container_id, changes=data),
+            expected_version=expected_version,
+        )
+        return await self._container(result.shipment.id, result.subject_id), result.shipment.version
+
+    async def add_container_content(
+        self,
+        shipment_id: uuid.UUID,
+        container_id: uuid.UUID,
+        data: ContainerContentCreate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ContainerRead]:
+        result = await self._apply(
+            shipment_id,
+            ContainerContentAdded(container_id=container_id, content=data),
+            expected_version=expected_version,
+        )
+        return await self._container(result.shipment.id, container_id), result.shipment.version
+
+    async def _containers(self, shipment_id: uuid.UUID) -> builtins.list[ContainerRead]:
+        containers = await self._r.containers.for_shipment(shipment_id)
+        return await self._with_contents(containers)
+
+    async def _container(
+        self, shipment_id: uuid.UUID, container_id: uuid.UUID | None
+    ) -> ContainerRead:
+        assert container_id is not None
+        row = await self._r.containers.get_for_shipment(shipment_id, container_id)
+        assert row is not None
+        return (await self._with_contents([row]))[0]
+
+    async def _with_contents(
+        self, containers: builtins.list[Container]
+    ) -> builtins.list[ContainerRead]:
+        contents = await self._r.contents.for_containers([c.id for c in containers])
+        by_container: dict[uuid.UUID, builtins.list[ContainerContentRead]] = defaultdict(list)
+        for item in contents:
+            by_container[item.container_id].append(ContainerContentRead.model_validate(item))
+        return [
+            ContainerRead.model_validate(c).model_copy(update={"contents": by_container[c.id]})
+            for c in containers
+        ]
+
+    # ---------------------------------------------------------------- milestones
+
+    async def list_milestones(self, shipment_id: uuid.UUID) -> builtins.list[MilestoneRead]:
+        await self._require(shipment_id)
+        return [
+            MilestoneRead.model_validate(m)
+            for m in await self._r.milestones.for_shipment(shipment_id)
+        ]
+
+    async def record_milestone(
+        self, shipment_id: uuid.UUID, data: MilestoneRecord, *, expected_version: int | None
+    ) -> Versioned[MilestoneRead]:
+        result = await self._apply(
+            shipment_id, MilestoneRecorded(milestone=data), expected_version=expected_version
+        )
+        row = await self._r.milestones.get_by_code(shipment_id, data.code.value)
+        assert row is not None
+        return MilestoneRead.model_validate(row), result.shipment.version
+
+    # ---------------------------------------------------------------- tasks
+
+    async def list_tasks(
+        self, shipment_id: uuid.UUID, *, open_only: bool = False
+    ) -> builtins.list[TaskRead]:
+        await self._require(shipment_id)
+        return [
+            TaskRead.model_validate(t)
+            for t in await self._r.tasks.for_shipment(shipment_id, open_only=open_only)
+        ]
+
+    async def add_task(
+        self, shipment_id: uuid.UUID, data: TaskCreate, *, expected_version: int | None
+    ) -> Versioned[TaskRead]:
+        result = await self._apply(
+            shipment_id, TaskAdded(task=data), expected_version=expected_version
+        )
+        return await self._task(result), result.shipment.version
+
+    async def update_task(
+        self,
+        shipment_id: uuid.UUID,
+        task_id: uuid.UUID,
+        data: TaskUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[TaskRead]:
+        result = await self._apply(
+            shipment_id,
+            TaskUpdated(task_id=task_id, changes=data),
+            expected_version=expected_version,
+        )
+        return await self._task(result), result.shipment.version
+
+    async def _task(self, result: ApplyResult) -> TaskRead:
+        assert result.subject_id is not None
+        row = await self._r.tasks.get_for_shipment(result.shipment.id, result.subject_id)
+        assert row is not None
+        return TaskRead.model_validate(row)
+
+    # ---------------------------------------------------------------- Gantt
+
+    async def gantt(self, start: datetime, end: datetime) -> ShipmentGantt:
+        if end <= start:
+            raise BadRequestError(copy.SHIPMENT["window_order"])
+        if end - start > MAX_WINDOW:
+            raise BadRequestError(copy.SHIPMENT["window_too_long"])
+        shipments = [
+            s
+            for s in await self._r.shipments.active_with_dates(start=start, end=end)
+            if s.stage != ShipmentStage.CANCELLED.value
+        ]
+        bookings = await self._r.bookings.current_for_shipments([s.id for s in shipments])
+        names = await self._r.shipments.party_names([s.customer_id for s in shipments])
+        bars: builtins.list[GanttBar] = []
+        for s in shipments:
+            booking = bookings.get(s.id)
+            cutoffs = self._cutoffs(booking, None)
+            points = [p for p in (s.etd, s.eta, *(c.at for c in cutoffs)) if p is not None]
+            if not points:  # pragma: no cover - the query only returns dated shipments
+                continue
+            bars.append(
+                GanttBar(
+                    shipment_id=s.id,
+                    ref=s.ref,
+                    stage=ShipmentStage(s.stage),
+                    risk_level=RiskLevel(s.risk_level),
+                    customer_name=names.get(s.customer_id),
+                    start=min(points),
+                    end=max(points),
+                    etd=s.etd,
+                    eta=s.eta,
+                    cutoffs=cutoffs,
+                )
+            )
+        bars.sort(key=lambda b: (b.start, b.ref))
+        return ShipmentGantt(window_start=start, window_end=end, bars=bars)
+
+    # ---------------------------------------------------------------- calendar
+
+    async def calendar(self, week: str | None) -> ShipmentCalendar:
+        tz_name, tz = await self._timezone()
+        monday = self._monday(week, tz)
+        start = datetime.combine(monday, time(0), tzinfo=tz)
+        end = datetime.combine(monday + timedelta(days=7), time(0), tzinfo=tz)
+        start_utc, end_utc = start.astimezone(UTC), end.astimezone(UTC)
+
+        shipments = {
+            s.id: s
+            for s in await self._r.shipments.active_with_dates(start=start_utc, end=end_utc)
+            if s.stage != ShipmentStage.CANCELLED.value
+        }
+        bookings = await self._r.bookings.current_for_shipments(list(shipments))
+        items: builtins.list[CalendarItem] = []
+
+        def inside(at: datetime | None) -> bool:
+            return at is not None and start_utc <= at < end_utc
+
+        for s in shipments.values():
+            if inside(s.etd):
+                assert s.etd is not None
+                items.append(
+                    CalendarItem(
+                        kind=CalendarItemKind.SAILING,
+                        at=s.etd,
+                        shipment_id=s.id,
+                        ref=s.ref,
+                        label=copy.CALENDAR_LABELS["sailing"],
+                    )
+                )
+            if inside(s.eta):
+                assert s.eta is not None
+                items.append(
+                    CalendarItem(
+                        kind=CalendarItemKind.ARRIVAL,
+                        at=s.eta,
+                        shipment_id=s.id,
+                        ref=s.ref,
+                        label=copy.CALENDAR_LABELS["arrival"],
+                    )
+                )
+            for cutoff in self._cutoffs(bookings.get(s.id), None):
+                if inside(cutoff.at):
+                    items.append(
+                        CalendarItem(
+                            kind=CalendarItemKind.CUTOFF,
+                            at=cutoff.at,
+                            shipment_id=s.id,
+                            ref=s.ref,
+                            label=cutoff.label,
+                            cutoff_kind=cutoff.kind,
+                        )
+                    )
+        tasks = await self._r.tasks.open_due_between(start=start_utc, end=end_utc)
+        task_shipments = await self._r.shipments.by_ids(
+            [t.shipment_id for t in tasks if t.shipment_id is not None]
+        )
+        for t in tasks:
+            owner = task_shipments.get(t.shipment_id) if t.shipment_id else None
+            if owner is None or t.due_at is None:  # pragma: no cover - query filters these
+                continue
+            items.append(
+                CalendarItem(
+                    kind=CalendarItemKind.TASK_DUE,
+                    at=t.due_at,
+                    shipment_id=owner.id,
+                    ref=owner.ref,
+                    label=t.title,
+                    task_id=t.id,
+                )
+            )
+        by_day: dict[date, builtins.list[CalendarItem]] = defaultdict(list)
+        for item in items:
+            by_day[item.at.astimezone(tz).date()].append(item)
+        days = [
+            CalendarDay(
+                date=monday + timedelta(days=i),
+                items=sorted(
+                    by_day.get(monday + timedelta(days=i), []), key=lambda x: (x.at, x.ref)
+                ),
+            )
+            for i in range(7)
+        ]
+        iso = monday.isocalendar()
+        return ShipmentCalendar(
+            week=f"{iso.year}-W{iso.week:02d}",
+            timezone=tz_name,
+            start=start,
+            end=end,
+            days=days,
+        )
+
+    async def _timezone(self) -> tuple[str, ZoneInfo]:
+        tenant = await self._tenants.get(self._ctx.tenant_id)
+        name = tenant.timezone if tenant is not None else "UTC"
+        try:
+            return name, ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            return "UTC", ZoneInfo("UTC")
+
+    @staticmethod
+    def _monday(week: str | None, tz: ZoneInfo) -> date:
+        if week is None:
+            today = clock.now().astimezone(tz).date()
+            return today - timedelta(days=today.weekday())
+        match = _WEEK.match(week.strip())
+        if match is None:
+            raise BadRequestError(copy.SHIPMENT["bad_week"])
+        try:
+            return date.fromisocalendar(int(match.group(1)), int(match.group(2)), 1)
+        except ValueError as exc:
+            raise BadRequestError(copy.SHIPMENT["bad_week"]) from exc
+
+    # ---------------------------------------------------------------- map
+
+    async def map(self) -> ShipmentMap:
+        active = [s.value for s in ShipmentStage if s not in TERMINAL_STAGES]
+        shipments = await self._r.shipments.active(stages=active)
+        lanes: dict[tuple[str, str], builtins.list[Shipment]] = defaultdict(list)
+        unplaced = 0
+        for s in shipments:
+            if s.pol and s.pod:
+                lanes[(s.pol, s.pod)].append(s)
+            else:
+                unplaced += 1
+        ports = await self._r.shipments.ports([code for pair in lanes for code in pair])
+
+        def port(code: str) -> MapPort:
+            p = ports.get(code)
+            return MapPort(
+                unlocode=code,
+                name=p.name if p else None,
+                latitude=float(p.latitude) if p and p.latitude is not None else None,
+                longitude=float(p.longitude) if p and p.longitude is not None else None,
+            )
+
+        result = [
+            MapLane(
+                pol=port(pol),
+                pod=port(pod),
+                shipment_count=len(items),
+                shipments=[
+                    MapShipment.model_validate(
+                        {
+                            "id": s.id,
+                            "ref": s.ref,
+                            "stage": s.stage,
+                            "risk_level": s.risk_level,
+                            "etd": s.etd,
+                            "eta": s.eta,
+                        }
+                    )
+                    for s in items
+                ],
+            )
+            for (pol, pod), items in lanes.items()
+        ]
+        result.sort(key=lambda lane: (-lane.shipment_count, lane.pol.unlocode, lane.pod.unlocode))
+        return ShipmentMap(lanes=result, unplaced_count=unplaced)
+
+    # ---------------------------------------------------------------- helpers
+
+    async def _apply(
+        self,
+        shipment_id: uuid.UUID,
+        proposal: ShipmentProposal,
+        *,
+        expected_version: int | None,
+    ) -> ApplyResult:
+        return await self._coordinator.apply(
+            shipment_id, proposal, expected_version=expected_version
+        )
+
+    async def _require(self, shipment_id: uuid.UUID) -> Shipment:
+        s = await self._r.shipments.get_live(shipment_id)
+        if s is None:
+            raise NotFoundError(
+                copy.SHIPMENT["not_found"], context={"shipment_id": str(shipment_id)}
+            )
+        return s
+
+    @staticmethod
+    def _cutoffs(
+        booking: Booking | None, facts: state.ShipmentFacts | None
+    ) -> builtins.list[CutoffRead]:
+        done = facts.milestones_done if facts is not None else frozenset()
+        return sorted(
+            (
+                CutoffRead(
+                    kind=c.kind,
+                    label=copy.CUTOFF_LABELS[c.kind.value],
+                    at=c.at,
+                    done=c.done,
+                )
+                for c in ShipmentCoordinator.cutoffs_of(booking, done)
+            ),
+            key=lambda c: c.at,
+        )

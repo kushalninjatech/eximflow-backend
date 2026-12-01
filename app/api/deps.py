@@ -53,6 +53,8 @@ from app.repositories.reference import (
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository
+from app.repositories.shipment import ShipmentRepositories
+from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
 from app.services.auth_service import AuthService
@@ -64,7 +66,10 @@ from app.services.numbering_service import NumberingService
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.shipment_service import ShipmentService
+from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.tenant_service import TenantService
+from app.services.view_service import ViewService
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -241,6 +246,31 @@ def get_idempotency_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> IdempotencyService:
     return IdempotencyService(ctx, IdempotencyRepository(db))
+
+
+def get_shipment_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentService(
+        ctx, repos, ShipmentCoordinator(ctx, repos, numbering), TenantRepository(db)
+    )
+
+
+def get_view_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ViewService:
+    return ViewService(
+        ctx,
+        ViewPreferenceRepository(db),
+        SavedViewRepository(db),
+        AuditRepository(db),
+        can_manage_team=Permission.SETTINGS_MANAGE in current.permissions,
+    )
 
 
 # ---------------------------------------------------------------- reference data (global, public)

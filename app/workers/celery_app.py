@@ -17,6 +17,9 @@ from app.core.constants import TaskQueueName
 from app.core.logging import configure_logging
 from app.core.tracing import configure_tracing
 
+# Beat must not import services (and through them the DB engine) just to read the interval.
+TIMER_SCAN_INTERVAL_S = 30.0
+
 settings = get_settings()
 
 celery_app = Celery("eximflow")
@@ -37,7 +40,10 @@ celery_app.conf.update(
     enable_utc=True,
     redbeat_redis_url=settings.redis_url.get_secret_value(),
     redbeat_key_prefix=f"redbeat:{settings.cell_id}:",
-    beat_schedule={},
+    beat_schedule={
+        # Cut-off reminders and every other timer (ADR 0022).
+        "timers-scan": {"task": "eximflow.timers.scan", "schedule": TIMER_SCAN_INTERVAL_S},
+    },
 )
 celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
 

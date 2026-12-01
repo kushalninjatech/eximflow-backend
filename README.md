@@ -54,6 +54,20 @@ tests/            mirrors app/; tests/integration/ needs Docker
 scripts/          export_openapi.py, gen_reference_tables.py, …
 ```
 
+## Shipments
+
+- `app/services/shipments/`: the stage machine (`state.py`, ADR 0020), risk (`risk.py`), cut-off
+  reminder planning (`reminders.py`) and `ShipmentCoordinator`, the only writer of shipment state.
+  Everything else sends it typed proposals (`proposals.py`, ADR 0002, 0021).
+- `/api/v1/shipments`: list/board with `group_by` (stage, risk, customer) and per-currency totals,
+  Gantt (`/timeline`), calendar in the tenant's time zone (`/calendar?week=`), map lanes (`/map`),
+  the shipment file and its lines, bookings, cut-offs, containers, milestones and tasks.
+  `/api/v1/me/view-preferences/{page}`, `/api/v1/view-preferences/{page}/team`,
+  `/api/v1/saved-views`.
+- Timers: beat runs `eximflow.timers.scan` every 30 s; per-tenant `eximflow.timers.fire_due`
+  claims due timers and runs the handler for their kind (`app/services/timer_handlers.py`,
+  ADR 0022). Cut-off reminders fire at T-48/24/6 h.
+
 ## AI core
 
 - `app/ai/router/`: `ModelRouter`. `tasks.yaml` holds the model prices, the tier defaults and the
