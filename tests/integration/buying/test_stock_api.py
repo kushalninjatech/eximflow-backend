@@ -687,7 +687,8 @@ async def test_expiry_alerts_raise_a_task_once_and_follow_date_changes(
     assert timers[1].due_at == datetime.combine(days(10), datetime.min.time(), tzinfo=UTC)
 
     service = TimerDispatchService(ws.sessions)
-    assert (await service.fire_due(ctx(ws), now=NOW)).fired == 1
+    # (Creating products also schedules their search-index timers.)
+    assert (await service.fire_due(ctx(ws), now=NOW)).fired >= 1
     assert (await service.fire_due(ctx(ws), now=NOW)).fired == 0
     async with tenant_session(ctx(ws), ws.sessions) as s:
         tasks = list((await s.execute(select(Task).where(Task.record_id == lot_id))).scalars())
@@ -725,8 +726,20 @@ async def test_expiry_alerts_raise_a_task_once_and_follow_date_changes(
     assert moved["expiry_state"] == "ok"
     later = NOW + timedelta(days=11)
     with clock.frozen_at(later):
-        assert (await service.fire_due(ctx(ws), now=later)).fired == 0
+        await service.fire_due(ctx(ws), now=later)
     async with tenant_session(ctx(ws), ws.sessions) as s:
+        assert (
+            len(list((await s.execute(select(Task).where(Task.record_id == lot_id))).scalars()))
+            == 1
+        )
+        expired = (
+            await s.execute(
+                select(DomainEvent).where(
+                    DomainEvent.subject_id == lot_id, DomainEvent.type == "lot.expired"
+                )
+            )
+        ).first()
+        assert expired is None
         pending = list(
             (
                 await s.execute(
@@ -812,3 +825,21 @@ async def test_opening_stock_is_idempotent(
     assert a["id"] == b["id"]
     listed = ok(await client.get(LOTS, params={"product_id": m.sorbitol}, headers=ws.headers()))
     assert len(listed["items"]) == 1
+
+
+async def test_a_product_with_stock_on_hand_isnt_archived(
+    client: httpx.AsyncClient, ws: Workspace, m: Masters
+) -> None:
+    lot = await opening_lot(client, ws, m.citric, "10")
+    product = ok(await client.get(f"/api/v1/products/{m.citric}", headers=ws.headers()))
+    r = await client.delete(
+        f"/api/v1/products/{m.citric}", headers=if_match(ws.headers(), product["version"])
+    )
+    body = problem(r, 409, "has_dependents")
+    [lots] = [d for d in body["details"]["dependents"] if d["subject_type"] == "lot"]
+    assert (lots["count"], lots["refs"]) == (1, [lot["ref"]])
+    ok(await move(client, ws, lot["id"], {"kind": "write_off", "quantity": "10"}), 201)
+    r = await client.delete(
+        f"/api/v1/products/{m.citric}", headers=if_match(ws.headers(), product["version"])
+    )
+    assert r.status_code == 204, r.text

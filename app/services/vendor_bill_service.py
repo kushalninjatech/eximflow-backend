@@ -189,6 +189,8 @@ class VendorBillService(BuyingBase):
                 "match_status": {"from": None, "to": bill.match_status},
             },
         )
+        await self._r.bills.flush()
+        await self._r.bills.refresh(bill)
         return await self._detail(bill)
 
     async def update(

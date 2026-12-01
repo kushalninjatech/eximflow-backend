@@ -417,6 +417,9 @@ async def test_archive_a_draft(client: httpx.AsyncClient, ws: Workspace, m: Mast
     assert ok(await client.get(BILLS, headers=ws.headers()))["items"] == []
     shown = ok(await client.get(BILLS, params={"include_archived": True}, headers=ws.headers()))
     assert [b["id"] for b in shown["items"]] == [made["id"]]
+    finance = await ws.add_member(Role.FINANCE)
+    r = await client.get(BILLS, params={"include_archived": True}, headers=finance)
+    assert r.status_code == 403
     got = ok(await client.get(url, headers=ws.headers()))
     assert got["archived_at"] is not None
     problem(

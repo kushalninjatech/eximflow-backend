@@ -17,6 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import (
+    get_current_user,
     get_goods_receipt_service,
     get_idempotency_service,
     get_purchasing_settings_service,
@@ -34,6 +35,7 @@ from app.core.buying_constants import (
 )
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
+from app.schemas.auth import CurrentUser
 from app.schemas.buying import (
     FefoSuggestion,
     GoodsReceiptCreate,
@@ -60,6 +62,7 @@ from app.schemas.common import DecimalIn, UnitCode
 from app.schemas.pagination import Page
 from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.idempotency_service import IdempotencyService
+from app.services.record_support import ensure_can_see_archived
 from app.services.stock_service import PurchasingSettingsService, StockService
 from app.services.vendor_bill_service import VendorBillService
 
@@ -449,10 +452,12 @@ async def list_vendor_bills(
     q: Q = None,
     cursor: str | None = None,
     limit: Limit = None,
+    current: CurrentUser = Depends(get_current_user),
     service: VendorBillService = Depends(get_vendor_bill_service),
 ) -> Page[VendorBillRead]:
     """Supplier bills (payables), newest first. 403 `costs_hidden` for roles that may not see
-    what we pay suppliers."""
+    what we pay suppliers; archived drafts for owners and admins (`include_archived`)."""
+    ensure_can_see_archived(current.permissions, include_archived)
     return await service.list(
         purchase_order_id=purchase_order_id,
         supplier_id=supplier_id,

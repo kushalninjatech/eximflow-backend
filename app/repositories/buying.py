@@ -719,30 +719,27 @@ class BuyingLookupRepository:
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def container(self, id: uuid.UUID) -> ContainerRef | None:
+        return (await self.containers([id])).get(id)
+
+    async def containers(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, ContainerRef]:
+        """Containers with their shipment's reference and state (one query)."""
+        if not ids:
+            return {}
         stmt = (
             select(Container, Shipment.ref, Shipment.status, Shipment.archived_at)
             .join(Shipment, Shipment.id == Container.shipment_id)
-            .where(Container.id == id)
+            .where(Container.id.in_(set(ids)))
         )
-        row = (await self.db.execute(stmt)).first()
-        if row is None:
-            return None
-        c = row[0]
-        return ContainerRef(
-            id=c.id,
-            number=c.container_number,
-            shipment_id=c.shipment_id,
-            shipment_ref=row[1],
-            shipment_status=row[2],
-            live=c.archived_at is None and row[3] is None,
-        )
-
-    async def containers(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, ContainerRef]:
         out: dict[uuid.UUID, ContainerRef] = {}
-        for cid in set(ids):
-            ref = await self.container(cid)
-            if ref is not None:
-                out[cid] = ref
+        for c, ref, status, archived_at in (await self.db.execute(stmt)).tuples():
+            out[c.id] = ContainerRef(
+                id=c.id,
+                number=c.container_number,
+                shipment_id=c.shipment_id,
+                shipment_ref=ref,
+                shipment_status=status,
+                live=c.archived_at is None and archived_at is None,
+            )
         return out
 
     async def sales_order_line(self, id: uuid.UUID) -> OrderLineRef | None:
