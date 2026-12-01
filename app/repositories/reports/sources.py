@@ -565,22 +565,12 @@ def export_register(ctx: ReportSqlContext) -> Source:
     bls = _bl_numbers(s)
     line, prod = aliased(ShipmentLine, name="hl"), aliased(Product, name="hp")
     hs = func.coalesce(line.hs_code, prod.hs_code)
-    codes = (
-        select(hs.label("code"))
-        .distinct()
+    hs_codes = (
+        select(func.string_agg(distinct(hs), aggregate_order_by(literal_column("', '"), hs)))
         .select_from(line)
         .outerjoin(prod, prod.id == line.product_id)
         .where(line.shipment_id == i.shipment_id, hs.is_not(None))
-        .subquery("hs_rows")
-    )
-    hs_codes = (
-        select(
-            func.string_agg(
-                codes.c.code, aggregate_order_by(literal_column("', '"), codes.c.code)
-            ).label("codes")
-        )
-        .select_from(codes)
-        .lateral("hs")
+        .scalar_subquery()
     )
     return (
         select(
@@ -602,7 +592,7 @@ def export_register(ctx: ReportSqlContext) -> Source:
             s.pol.label("pol"),
             s.pod.label("pod"),
             s.destination_country.label("destination_country"),
-            hs_codes.c.codes.label("hs_codes"),
+            hs_codes.label("hs_codes"),
             i.currency.label("currency"),
             (i.total_amount + i.debited_amount - i.credited_amount).label("invoice_value"),
             decl.c.currency.label("fob_currency"),
@@ -623,7 +613,6 @@ def export_register(ctx: ReportSqlContext) -> Source:
         .outerjoin(decl, true())
         .outerjoin(bls, true())
         .join(rlz, true())
-        .join(hs_codes, true())
         .where(*_export_invoices(i))
     )
 

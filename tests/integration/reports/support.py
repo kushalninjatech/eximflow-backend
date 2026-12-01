@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.conftest import Workspace
 
@@ -18,6 +22,21 @@ REPORTS = f"{API}/reports"
 SO = f"{API}/orders/sales-orders"
 SHIP = f"{API}/shipments"
 NOW = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+
+
+@contextmanager
+def counting(engine: AsyncEngine) -> Iterator[list[str]]:
+    """Every SQL statement the engine runs inside the block."""
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)
 
 
 async def ok(r: httpx.Response, status: int = 200) -> dict[str, Any]:

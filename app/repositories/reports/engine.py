@@ -311,7 +311,7 @@ class ReportRepository:
             for c in cols:
                 sel.append(func.sum(r.c[c.key]).label(f"s_{c.key}"))
                 sel.append((func.count() - func.count(r.c[c.key])).label(f"m_{c.key}"))
-            stmt = select(*sel).where(*where)
+            stmt = select(*sel).select_from(r).where(*where)
             if group is not None:
                 g = r.c[group.column]
                 inner = (g, dim_col) if dim_col is not None else (g,)
