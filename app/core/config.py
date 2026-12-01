@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -17,6 +18,9 @@ from app.core.integration_constants import (
 
 if TYPE_CHECKING:
     from app.core.ai_features import DeploymentSwitches
+
+# A data-processing region: `eu`, `in`, `us`, `global`, `eu-central-1`...
+REGION_PATTERN = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 
 
 class Settings(BaseSettings):
@@ -157,6 +161,14 @@ class Settings(BaseSettings):
     jev_api_key: SecretStr | None = None
     jev_base_url: str = "https://api.typesafe.ai/v1"
     llm_max_sdk_retries: int = 1
+    # Speech to text (ADR 0013 amendment): live | fake (development/test). No vendor is wired
+    # until the owner chooses one (ADR 0210 §14 decision 3), so `live` has no provider yet.
+    speech_provider_mode: str = "live"
+    # Data residency (ADR 0069): where this cell lets AI providers process data, JSON list such as
+    # ["eu"] or ["in", "global"]. A model is a candidate only when one of its `allowed_regions`
+    # (tasks.yaml) is listed here; "global" admits providers that route anywhere. Empty = no
+    # restriction (local development; every production cell sets it in Terraform).
+    ai_allowed_regions: list[str] = Field(default_factory=list)
 
     # AI budgets and rate limits, per tenant (ADR 0013). Budget store: redis | memory.
     ai_budget_store: str = "redis"
@@ -314,6 +326,14 @@ class Settings(BaseSettings):
                 if blank and field.annotation == SecretStr | None:
                     data[name] = None
         return data
+
+    @field_validator("ai_allowed_regions", mode="after")
+    @classmethod
+    def _regions(cls, value: list[str]) -> list[str]:
+        for region in value:
+            if not REGION_PATTERN.match(region):
+                raise ValueError(f"AI_ALLOWED_REGIONS: {region!r} is not a region like 'eu'")
+        return list(dict.fromkeys(value))
 
     @field_validator("composio_toolkit_versions", mode="after")
     @classmethod
