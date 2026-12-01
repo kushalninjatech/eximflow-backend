@@ -133,6 +133,29 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
+## Live tracking, freight quotes and exception plans
+
+- `app/clients/tracking/`: the `TrackingProvider` port, normalising everything to DCSA Track &
+  Trace codes. Terminal49 (`TERMINAL49_API_KEY`, `TERMINAL49_WEBHOOK_SECRET`; webhooks to
+  `/api/v1/webhooks/tracking/terminal49`), a DCSA Track & Trace skeleton for carriers that publish
+  it (`DCSA_TNT_BASE_URL`), and a fake (ADR 0055).
+- `POST /api/v1/shipments/{id}/tracking/subscriptions` records what to track; the worker
+  (`eximflow.tracking.poll_scan` on beat, then one `poll_tenant` per tenant) registers it with
+  the provider, polls when webhooks go quiet, and stops it after `DELETE`. Webhooks are signed and
+  replay-protected; events are unique per provider event id.
+- `GET /api/v1/shipments/{id}/tracking`: subscriptions, events, vessel positions, free time at
+  destination. Events become milestones, ETA/vessel updates, stage moves (through the
+  coordinator's guards), alert tasks and buyer-update drafts in Approvals; free-time alerts are
+  timers at T-48 h / T-24 h / expiry (ADR 0056). The shipments map shows the latest position and
+  event.
+- `POST /api/v1/shipments/{id}/exceptions/plan` proposes 2-3 recovery options with cost, delay
+  and buyer impact; `.../exceptions/{id}/choose` turns the chosen one into drafts, tasks and
+  follow-up timers (ADR 0057). Tracking opens a plan by itself for rolled containers.
+- `/api/v1/freight-quotes`: quotes with landed cost (Decimal, per line rounding), rate requests
+  and booking requests as Approvals drafts, AI reading of replies (`freight_quote_extraction`,
+  evidence-checked, always reviewed), and `POST /freight-quotes/compare` with the recommendation
+  and its reasons. Quotes are costs: viewers can't read them (ADR 0025).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
