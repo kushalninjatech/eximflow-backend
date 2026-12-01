@@ -49,3 +49,18 @@ refuses while live work depends on the record.
   and `alembic check`), not silently.
 - The dependents check counts per kind and samples five references, so it stays cheap on large
   workspaces; the archive itself is a single-row update under the record's row lock.
+
+## Amendment 1 (2026-12-01): archived means read-only, everywhere
+
+- §4 is applied to the record itself, not only its sub-resources: an archived party, product or
+  task is returned by `GET /{resource}/{id}` (with `archived_at`), and every write to it (PATCH,
+  DELETE, contacts, addresses, dangerous-goods details, a task's checklist) returns 409
+  `{code: "subject_archived"}` until it is restored. Before this amendment a PATCH on an archived
+  party was a 404 while its GET was a 200, and its contacts could still be edited.
+- Archiving a primary contact or a default address clears that flag (recorded in the change set),
+  so restoring it can't leave a party with two primaries; it comes back as a plain contact.
+- Every restore, contacts included, needs `records:archived` (owners and admins), like
+  `?include_archived=true`.
+- Order of answers on a write: role permission for the record's kind (403), the record in this
+  workspace (404), archived (409), then the `If-Match` version (412/428). The version check comes
+  last so a caller who can't see the record learns nothing from it.

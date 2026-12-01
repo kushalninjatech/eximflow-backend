@@ -63,3 +63,18 @@ tasks existed only under a shipment and files only through a document's shipment
   migration for the CHECK constraints on `comments`, `file_links` and `interactions`.
 - Shipments, bookings and containers have no trigram index yet (their tables are being reworked
   in parallel); lookups on them use the tenant index and an `upper()` comparison.
+
+## Amendment 1 (2026-12-01): one task API, ADR 0081 paths
+
+- §3: `/shipments/{id}/tasks` is no longer "unchanged". ADR 0081 deferred its rename to this work:
+  `GET/POST /shipments/{shipment_id}/tasks` and `PATCH /shipments/{shipment_id}/tasks/{task_id}`
+  are removed without aliases (404). A shipment's tasks are `GET /tasks?subject_type=shipment&
+  subject_id=…`, created with `POST /tasks {subject_type: shipment, …}` and changed with
+  `PATCH /tasks/{task_id}` + `If-Match` (the task's ETag, not the shipment's). Writes still go
+  through `ShipmentCoordinator` (`TaskAdded`/`TaskUpdated`), so the shipment's version, events,
+  risk and closed-shipment rule (409 `shipment_closed`) are unchanged; the shipment detail keeps
+  `open_tasks`. Tasks that automations add through the coordinator (timers, tracking, the
+  exception planner) appear in the same list.
+- Paths follow ADR 0081: `/tasks/{task_id}/checklist-items/{checklist_item_id}` (was
+  `/checklist/{item_id}`), `/file-links/{file_link_id}` (was `/files/links/{link_id}`), and the
+  new restore routes use `{rule_pack_id}` and `{document_template_id}`.

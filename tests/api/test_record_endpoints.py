@@ -169,3 +169,68 @@ async def test_export_create_is_accepted(client: httpx.AsyncClient, stubs: dict[
     assert r.status_code == 202
     assert r.json()["status"] == "queued"
     assert (await client.post("/api/v1/exports", json={"resource": "nope"})).status_code == 422
+
+
+RECORD_PATHS = {
+    "/api/v1/tasks": {"get", "post"},
+    "/api/v1/tasks/{task_id}": {"get", "patch", "delete"},
+    "/api/v1/tasks/{task_id}/restore": {"post"},
+    "/api/v1/tasks/{task_id}/checklist-items": {"post"},
+    "/api/v1/tasks/{task_id}/checklist-items/{checklist_item_id}": {"patch", "delete"},
+    "/api/v1/files": {"get", "post"},
+    "/api/v1/file-links": {"post"},
+    "/api/v1/file-links/{file_link_id}": {"patch", "delete"},
+    "/api/v1/comments": {"get", "post"},
+    "/api/v1/comments/{comment_id}": {"patch", "delete"},
+    "/api/v1/comments/{comment_id}/revisions": {"get"},
+    "/api/v1/interactions": {"get", "post"},
+    "/api/v1/notifications": {"get"},
+    "/api/v1/notifications/read-all": {"post"},
+    "/api/v1/notifications/{notification_id}/read": {"post"},
+    "/api/v1/me/notification-preferences": {"get", "put"},
+    "/api/v1/exports": {"get", "post"},
+    "/api/v1/exports/resources": {"get"},
+    "/api/v1/exports/{export_id}": {"get"},
+    "/api/v1/lookup": {"get"},
+    "/api/v1/search": {"get"},
+    "/api/v1/parties/{party_id}/restore": {"post"},
+    "/api/v1/parties/{party_id}/contacts/{contact_id}/restore": {"post"},
+    "/api/v1/products/{product_id}/restore": {"post"},
+    "/api/v1/rule-packs/{rule_pack_id}/restore": {"post"},
+    "/api/v1/document-templates/{document_template_id}/restore": {"post"},
+}
+
+
+def test_record_routes_follow_the_path_scheme(app: FastAPI) -> None:
+    """ADR 0081: kebab-case plural collections, `{<singular>_id}` parameters, verbs as actions;
+    the shipment-only task routes and `/files/links` are gone (no aliases)."""
+    paths = app.openapi()["paths"]
+    for path, methods in RECORD_PATHS.items():
+        assert path in paths, path
+        assert methods <= set(paths[path]), (path, set(paths[path]))
+    for gone in (
+        "/api/v1/shipments/{shipment_id}/tasks",
+        "/api/v1/shipments/{shipment_id}/tasks/{task_id}",
+        "/api/v1/files/links",
+        "/api/v1/files/links/{link_id}",
+        "/api/v1/tasks/{task_id}/checklist",
+        "/api/v1/tasks/{task_id}/checklist/{item_id}",
+    ):
+        assert gone not in paths, gone
+
+
+async def test_the_former_shipment_task_paths_are_not_found(
+    client: httpx.AsyncClient, stubs: dict[str, Any]
+) -> None:
+    sid, tid = uuid.uuid4(), uuid.uuid4()
+    assert (await client.get(f"/api/v1/shipments/{sid}/tasks")).status_code == 404
+    assert (await client.post(f"/api/v1/shipments/{sid}/tasks", json={})).status_code == 404
+    r = await client.patch(f"/api/v1/shipments/{sid}/tasks/{tid}", json={})
+    assert r.status_code == 404
+    # The generic list takes the shipment as its subject.
+    r = await client.get(
+        "/api/v1/tasks", params={"subject_type": "shipment", "subject_id": str(sid), "open": "true"}
+    )
+    assert r.status_code == 200
+    query = stubs["tasks"].queries[-1]
+    assert (query.subject_type, query.subject_id, query.open_only) == ("shipment", sid, True)

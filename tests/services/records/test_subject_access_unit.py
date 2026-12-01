@@ -16,7 +16,7 @@ from app.core.subjects import SubjectType
 from app.repositories.archive import Dependents
 from app.repositories.subjects import SubjectRow
 from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
-from app.services.subject_access import SubjectAccess
+from app.services.subject_access import SubjectAccess, ensure_not_archived
 
 LIVE = uuid.uuid4()
 ARCHIVED = uuid.uuid4()
@@ -124,3 +124,11 @@ def test_jsonable() -> None:
     assert jsonable(SubjectType.TASK) == "task"
     assert jsonable([uid]) == [str(uid)]
     assert jsonable(3) == 3
+
+
+def test_ensure_not_archived() -> None:
+    ensure_not_archived(None)
+    with pytest.raises(ConflictError) as err:
+        ensure_not_archived(datetime(2026, 1, 1, tzinfo=UTC))
+    assert err.value.details == {"code": "subject_archived"}
+    assert err.value.http_status == 409
