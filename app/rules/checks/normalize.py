@@ -66,32 +66,34 @@ _SINGLE_FORMS: dict[str, str] = {
     "BHD": "BHD",
     "SDN": "SDN",
 }
+_CANONICAL_FORMS = frozenset(_SINGLE_FORMS.values())
 # Dotted abbreviations collapse before punctuation is stripped: "S.A." -> "SA", "L.L.C." -> "LLC".
-_DOTTED = re.compile(r"\b((?:[A-Z]\.){2,})")
+_DOTTED = re.compile(r"\b[A-Z](?:\.\s?[A-Z])+\b\.?")
 _NON_ALNUM = re.compile(r"[^A-Z0-9]+")
 
 
 def _collapse_dotted(text: str) -> str:
-    return _DOTTED.sub(lambda m: m.group(1).replace(".", "") + " ", text)
+    return _DOTTED.sub(lambda m: re.sub(r"[.\s]", "", m.group(0)) + " ", text)
 
 
 def normalize_text(value: str, *, drop_legal_form: bool = False) -> str:
-    """Upper-case ASCII words, punctuation removed, '&' as AND, legal forms canonicalised."""
-    text = ascii_fold(value).upper().replace("&", " AND ")
-    text = _collapse_dotted(text)
-    text = _NON_ALNUM.sub(" ", text).strip()
-    padded = f" {text} "
-    for long, short in _LEGAL_FORMS:
-        padded = padded.replace(f" {long} ", f" {short} ")
-    words = padded.split()
-    # Canonicalise legal-form words only in the trailing run, so "COMPANY" inside a name stays.
-    tail = len(words)
-    while tail > 0 and words[tail - 1] in _SINGLE_FORMS:
-        tail -= 1
-    head, forms = words[:tail], [_SINGLE_FORMS[w] for w in words[tail:]]
-    if drop_legal_form:
-        forms = []
-    return " ".join([*head, *forms])
+    """Upper-case ASCII words, punctuation removed, '&' as AND, legal forms canonicalised.
+
+    Long legal forms are canonicalised wherever they appear (the same mapping on both sides keeps
+    comparisons symmetric). `drop_legal_form` removes the legal form ending each line.
+    """
+    lines = []
+    for line in ascii_fold(value).upper().replace("&", " AND ").split("\n"):
+        text = _NON_ALNUM.sub(" ", _collapse_dotted(line)).strip()
+        padded = f" {text} "
+        for long, short in _LEGAL_FORMS:
+            padded = padded.replace(f" {long} ", f" {short} ")
+        words = [_SINGLE_FORMS.get(w, w) for w in padded.split()]
+        if drop_legal_form:
+            while words and words[-1] in _CANONICAL_FORMS:
+                words.pop()
+        lines.extend(words)
+    return " ".join(lines)
 
 
 def tokens(value: str) -> list[str]:

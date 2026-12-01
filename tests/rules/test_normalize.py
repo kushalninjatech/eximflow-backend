@@ -41,8 +41,12 @@ def test_different_entities_stay_different(a: str, b: str) -> None:
     assert n.normalize_text(a) != n.normalize_text(b)
 
 
-def test_company_inside_a_name_is_not_a_legal_form() -> None:
-    assert n.normalize_text("East India Company Traders Ltd") == "EAST INDIA COMPANY TRADERS LTD"
+def test_legal_forms_are_canonical_anywhere_and_dropped_only_at_line_end() -> None:
+    assert n.normalize_text("East India Company Traders Ltd") == "EAST INDIA CO TRADERS LTD"
+    assert (
+        n.normalize_text("East India Company Traders Ltd\n5 Road", drop_legal_form=True)
+        == "EAST INDIA CO TRADERS 5 ROAD"
+    )
 
 
 def test_drop_legal_form() -> None:

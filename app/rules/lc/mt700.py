@@ -243,7 +243,7 @@ _NUMBER_WORDS = {
 }
 _PLICATE = {"DUPLICATE": 2, "TRIPLICATE": 3, "QUADRUPLICATE": 4, "QUINTUPLICATE": 5}
 _COUNT = re.compile(
-    r"\b(\d{1,2}|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
+    r"(?<!/)\b(\d{1,2}|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
     r"(?:\s*\(\s*\w+\s*\))?\s+(?:SIGNED\s+|FULL\s+)?(ORIGINALS?|COP(?:Y|IES))\b"
 )
 _DOC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -341,8 +341,9 @@ def parse_document_clause(position: int, clause: str) -> LCDocumentClause:
         originals, copies = 1, total - 1
     full_set = "FULL SET" in text
     fraction = re.search(r"\b(\d)/(\d)\b", text)
-    if fraction and int(fraction.group(1)) == int(fraction.group(2)):
-        full_set = True
+    if fraction and int(fraction.group(1)) <= int(fraction.group(2)):
+        # "2/3 original B/L": two of the three originals issued.
+        full_set = full_set or fraction.group(1) == fraction.group(2)
         originals = originals or int(fraction.group(1))
     fields: dict[str, str | bool | int] = {}
     if m := _TO_ORDER.search(text):

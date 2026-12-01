@@ -88,6 +88,10 @@ def display(value: object) -> str:
     return str(value).strip()
 
 
+def _money(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.01")), "f")
+
+
 def _json(value: object) -> JsonValue:
     if isinstance(value, Decimal):
         return format(value, "f")
@@ -612,10 +616,10 @@ def _lc_term(rule: CheckRuleSpec, inp: CheckInput, emit: _Emit, lc: LCTerms, as_
                     explanation="lc_amount_over",
                     fix="fix_lc_amount",
                     currency=lc.currency,
-                    subject_value=display(amount),
-                    lc_amount=display(lc.amount),
+                    subject_value=_money(amount),
+                    lc_amount=_money(lc.amount),
                     tolerance=display(lc.tolerance_plus_pct),
-                    maximum=display(lc.maximum_amount.quantize(Decimal("0.01"))),
+                    maximum=_money(lc.maximum_amount),
                     tag=tag,
                 )
         elif term == "currency":
