@@ -23,6 +23,7 @@ from app.core.ai_features import disabled_error
 from app.core.constants import AuditAction
 from app.core.desk_constants import (
     DESK_CASE_SUBJECT,
+    MAX_TURNS_PER_DAY,
     CandidateKind,
     CandidateOutcome,
     DeskCaseStatus,
@@ -143,7 +144,7 @@ def _reason_label(reason: str | None) -> str | None:
     if reason is None:
         return None
     label = copy.DESK_REASONS.get(reason)
-    return label.replace("{limit}", "the day's") if label else None
+    return label.format(limit=MAX_TURNS_PER_DAY) if label else None
 
 
 class DeskCaseService:

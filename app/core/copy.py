@@ -3623,6 +3623,14 @@ DESK_REASONS: Final[dict[str, str]] = {
     "over_budget": "This record's AI budget for the month is used up; working in the default order.",
     "snapshot_too_large": "Too much to weigh at once; working in the default order.",
     "no_selector": "Working in the default order.",
+    "stale_record": "The record changed while AI was planning; it planned again.",
+    "unknown_candidate": "AI picked a step that wasn't offered; nothing was done.",
+    "duplicate_choice": "AI picked the same step twice; nothing was done.",
+    "two_for_one_item": "AI picked two steps for one item; nothing was done.",
+    "deferred_past_deadline": "AI tried to put a step off past its deadline; nothing was done.",
+    "no_valid_output": "AI's answer couldn't be used; nothing was done.",
+    "providers_unavailable": "AI couldn't be reached; it tries again shortly.",
+    "plan_failed": "Something went wrong while planning; it tries again on the next change.",
 }
 
 DESK_ERRORS: Final[dict[str, str]] = {
