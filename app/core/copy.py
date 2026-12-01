@@ -3582,3 +3582,9 @@ SCREENING: Final[dict[str, str]] = {
     ),
 }
 TIMER_KIND_LABELS.update({"screening.rescreen": "a sanctions re-screen after a list update"})
+EVENT_LINES.update(
+    {
+        "party.screened": "Sanctions screening: {match_count} possible match(es)",
+        "screening_match.decided": "Sanctions match {decision}",
+    }
+)

@@ -64,6 +64,7 @@ async def test_every_adapter_fixture_loads_once_and_is_idempotent(
     first = await ingestion.ingest(snapshot, fetched_at=FETCHED)
     assert first.outcome == "created"
     assert first.entry_count == len({e.source_ref for e in snapshot.entries})
+    [loaded] = [v for v in await _versions(api_sessions, code) if v.status == "current"]
 
     again = await ingestion.ingest(
         source(code).parse(fetched(fixture_bytes(code))), fetched_at=FETCHED
@@ -77,7 +78,8 @@ async def test_every_adapter_fixture_loads_once_and_is_idempotent(
     assert current.version_label == snapshot.version_label
     assert current.entry_count == await _count(api_sessions, ScreeningListEntry, current.id)
     assert current.name_count == await _count(api_sessions, ScreeningListName, current.id)
-    assert current.last_checked_at >= current.fetched_at
+    assert current.fetched_at == FETCHED  # the second read only moved last_checked_at
+    assert current.last_checked_at >= loaded.last_checked_at  # both from the app clock
 
     # The synthetic target is found by name through the index.
     async with system_session(api_sessions) as s:
