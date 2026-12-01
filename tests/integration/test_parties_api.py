@@ -464,6 +464,47 @@ async def test_address_default_is_unique_per_kind(client: httpx.AsyncClient, ws:
     assert (await client.delete(f"{base}/{first['id']}", headers=h)).status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("child", "body"),
+    [
+        (
+            "addresses",
+            {"kind": "billing", "line1": "1 Synthetic Rd", "city": "Mumbai", "country": "IN"},
+        ),
+        ("contacts", {"name": "Ravi", "email": "ravi@example.test"}),
+    ],
+)
+async def test_one_address_or_contact_is_read_within_its_party(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    child: str,
+    body: dict[str, Any],
+) -> None:
+    p, other_party = (
+        await create(client, ws),
+        await create(client, ws, legal_name="Other Party Synthetic Ltd"),
+    )
+    h = ws.headers()
+    created = await client.post(f"{URL}/{p['id']}/{child}", json=body, headers=h)
+    assert created.status_code == 201, created.text
+    row = created.json()
+    one = f"{URL}/{p['id']}/{child}/{row['id']}"
+
+    r = await client.get(one, headers=await ws.add_member(Role.VIEWER))
+    assert r.status_code == 200
+    assert r.json() == row
+    # Not under another party, not from another workspace, not for an unknown id.
+    wrong_party = f"{URL}/{other_party['id']}/{child}/{row['id']}"
+    assert (await client.get(wrong_party, headers=h)).status_code == 404
+    assert (await client.get(one, headers=other_ws.headers())).status_code == 404
+    unknown = f"{URL}/{p['id']}/{child}/{uuid.uuid4()}"
+    assert (await client.get(unknown, headers=h)).status_code == 404
+    # Archived rows leave the record's reads like they leave its list.
+    assert (await client.delete(one, headers=h)).status_code == 204
+    assert (await client.get(one, headers=h)).status_code == 404
+
+
 # ---------------------------------------------------------------- audit and activity
 
 

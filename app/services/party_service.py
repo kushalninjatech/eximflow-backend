@@ -321,6 +321,13 @@ class PartyService:
         await self._require(party_id)
         return [AddressRead.model_validate(a) for a in await self._addresses.for_party(party_id)]
 
+    async def get_address(self, party_id: uuid.UUID, address_id: uuid.UUID) -> AddressRead:
+        await self._require(party_id)
+        address = await self._addresses.get_for_party(party_id, address_id)
+        if address is None:
+            raise NotFoundError("Address not found.", context={"address_id": str(address_id)})
+        return AddressRead.model_validate(address)
+
     async def add_address(self, party_id: uuid.UUID, data: AddressCreate) -> AddressRead:
         await self._require(party_id, write=True)
         if data.is_default:
@@ -377,6 +384,13 @@ class PartyService:
     async def list_contacts(self, party_id: uuid.UUID) -> builtins.list[ContactRead]:
         await self._require(party_id)
         return [ContactRead.model_validate(c) for c in await self._contacts.for_party(party_id)]
+
+    async def get_contact(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> ContactRead:
+        await self._require(party_id)
+        contact = await self._contacts.get_for_party(party_id, contact_id)
+        if contact is None:
+            raise NotFoundError("Contact not found.", context={"contact_id": str(contact_id)})
+        return ContactRead.model_validate(contact)
 
     async def add_contact(self, party_id: uuid.UUID, data: ContactCreate) -> ContactRead:
         await self._require(party_id, write=True)

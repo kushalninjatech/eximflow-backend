@@ -204,6 +204,19 @@ async def add_address(
     return await service.add_address(party_id, body)
 
 
+@router.get(
+    "/{party_id}/addresses/{address_id}",
+    response_model=AddressRead,
+    dependencies=READ,
+    summary="Get one address of a party",
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
+async def get_address(
+    party_id: uuid.UUID, address_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> AddressRead:
+    return await service.get_address(party_id, address_id)
+
+
 @router.patch(
     "/{party_id}/addresses/{address_id}",
     response_model=AddressRead,
@@ -257,6 +270,19 @@ async def add_contact(
     party_id: uuid.UUID, body: ContactCreate, service: PartyService = Depends(get_party_service)
 ) -> ContactRead:
     return await service.add_contact(party_id, body)
+
+
+@router.get(
+    "/{party_id}/contacts/{contact_id}",
+    response_model=ContactRead,
+    dependencies=READ,
+    summary="Get one contact of a party",
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
+async def get_contact(
+    party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> ContactRead:
+    return await service.get_contact(party_id, contact_id)
 
 
 @router.patch(
