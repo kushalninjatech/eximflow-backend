@@ -69,10 +69,9 @@ from app.services.approval_service import ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.purser.toolbox import (
+    ModuleDataSource,
     PurserToolbox,
-    ReceivablesSource,
     ToolContext,
-    TrackingSource,
 )
 
 log = get_logger("purser")
@@ -120,8 +119,7 @@ class PurserService:
         settings: PurserSettings | None = None,
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
-        receivables: ReceivablesSource | None = None,
-        tracking: TrackingSource | None = None,
+        sources: ModuleDataSource | None = None,
     ) -> None:
         self._scope = scope
         self._sessions = sessions
@@ -130,8 +128,7 @@ class PurserService:
         self._settings = settings or PurserSettings()
         self._approval_settings = approval_settings or ApprovalSettings()
         self._memory_index = memory_index
-        self._receivables = receivables
-        self._tracking = tracking
+        self._sources = sources
 
     @classmethod
     def on_sessions(
@@ -143,8 +140,7 @@ class PurserService:
         settings: PurserSettings | None = None,
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
-        receivables: ReceivablesSource | None = None,
-        tracking: TrackingSource | None = None,
+        sources: ModuleDataSource | None = None,
     ) -> PurserService:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[PurserStoreRepositories]:
             return purser_store_repositories(ctx, sessions)
@@ -157,8 +153,7 @@ class PurserService:
             settings=settings,
             approval_settings=approval_settings,
             memory_index=memory_index,
-            receivables=receivables,
-            tracking=tracking,
+            sources=sources,
         )
 
     # ================================================================ conversations
@@ -247,8 +242,7 @@ class PurserService:
             self._sessions,
             approval_settings=self._approval_settings,
             memory_index=self._memory_index,
-            receivables=self._receivables,
-            tracking=self._tracking,
+            sources=self._sources,
         )
         planner = PurserPlanner(self._router, toolbox, tools, settings=self._settings.planner)
         result = PlannerResult()

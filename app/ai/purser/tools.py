@@ -94,7 +94,7 @@ class Metric(StrEnum):
     QUOTATIONS_BY_STATUS = "quotations_by_status"
     SHIPMENT_VALUE_BY_CUSTOMER = "shipment_value_by_customer"
     PENDING_APPROVALS_BY_AUTOMATION = "pending_approvals_by_automation"
-    # Modules not in this build yet: answered with a typed "not available".
+    # From the payments and freight modules (ADR 0063); "not available" without them.
     INCENTIVE_CLAIMS_PENDING = "incentive_claims_pending"
     RECEIVABLES_AGEING = "receivables_ageing"
     FREIGHT_QUOTE_COMPARISON = "freight_quote_comparison"

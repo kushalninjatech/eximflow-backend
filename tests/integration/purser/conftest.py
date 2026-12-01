@@ -44,6 +44,7 @@ from app.schemas.shipment import ShipmentCreate
 from app.services.auth_service import AuthService
 from app.services.memory_index import MemoryIndex
 from app.services.numbering_service import NumberingService
+from app.services.purser.sources import ModuleSources
 from app.services.purser_service import PurserService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from tests.integration.conftest import Workspace
@@ -99,6 +100,7 @@ def app(
         bus.publish,
         approval_settings=approval_settings(),
         memory_index=memory_index,
+        sources=ModuleSources(api_sessions),
     )
     return app
 

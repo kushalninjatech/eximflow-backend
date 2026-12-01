@@ -22,6 +22,7 @@ from app.db.session import tenant_session
 from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
 from tests.integration.conftest import Workspace
 from tests.integration.extraction.conftest import upload
+from tests.integration.links_support import new_shipment
 from tests.synthetic_documents import pdf
 
 TABLES = ("extraction_runs", "extraction_thresholds", "discrepancy_ai_reviews")
@@ -33,7 +34,7 @@ def ctx(ws: Workspace) -> TenantContext:
 
 async def seed(client: httpx.AsyncClient, ws: Workspace) -> dict[str, uuid.UUID]:
     doc = await upload(client, ws, pdf(), type_code="BL_DRAFT", filename=f"{uuid.uuid4()}.pdf")
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)  # check runs link a real shipment (ADR 0040)
     r = await client.post(
         "/api/v1/checks/run",
         json={

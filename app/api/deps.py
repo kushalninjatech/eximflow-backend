@@ -158,6 +158,7 @@ from app.services.payments_support import ShipmentSignals
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.purchase_order_service import PurchaseOrderService
+from app.services.purser.sources import ModuleSources
 from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
@@ -662,6 +663,7 @@ def get_purser_service(
         ),
         approval_settings=approval_settings(),
         memory_index=index,
+        sources=ModuleSources(sessions),
     )
 
 

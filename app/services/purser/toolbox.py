@@ -55,7 +55,7 @@ from app.core import clock, copy
 from app.core.approval_constants import ActionType, AutomationKey, RiskFlag
 from app.core.constants import Channel
 from app.core.exceptions import AppError, NotFoundError
-from app.core.permissions import Permission
+from app.core.permissions import Permission, can_see_costs
 from app.core.purser_constants import MemorySource, ToolStatus
 from app.core.rules_constants import RequirementStage, RuleProvider, RuleSuggestionSource
 from app.core.shipment_constants import MilestoneCode
@@ -72,6 +72,7 @@ from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.numbering_service import NumberingService
+from app.services.purser.sources import SourceResult
 from app.services.rule_pack_service import RulePackService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
@@ -81,20 +82,22 @@ REF_LIKE = 40
 QUANT = Decimal("0.0001")
 
 
-class ReceivablesSource(Protocol):
-    """Payments module (M10). Until it exists, Purser says receivables aren't available."""
+class ModuleDataSource(Protocol):
+    """Payments, tracking and freight data (ADR 0063; `app.services.purser.sources`)."""
 
     async def receivables(
         self, ctx: TenantContext, *, party_id: uuid.UUID | None, overdue_only: bool
-    ) -> dict[str, JsonValue]: ...
+    ) -> SourceResult: ...
 
+    async def incentives_pending(
+        self, ctx: TenantContext, *, period_from: date | None, period_to: date | None
+    ) -> SourceResult: ...
 
-class TrackingSource(Protocol):
-    """Tracking module (M9). Until it exists, Purser says tracking isn't available."""
+    async def tracking(self, ctx: TenantContext, shipment_id: uuid.UUID) -> SourceResult: ...
 
-    async def tracking(
-        self, ctx: TenantContext, shipment_id: uuid.UUID
-    ) -> dict[str, JsonValue]: ...
+    async def freight_comparison(
+        self, ctx: TenantContext, *, shipment_id: uuid.UUID | None = None
+    ) -> SourceResult: ...
 
 
 type RepoScope = Callable[[TenantContext], AbstractAsyncContextManager[PurserToolRepositories]]
@@ -116,8 +119,8 @@ class PurserToolbox:
     scope: RepoScope
     approval_settings: ApprovalSettings = field(default_factory=ApprovalSettings)
     memory_index: MemoryIndex | None = None
-    receivables: ReceivablesSource | None = None
-    tracking: TrackingSource | None = None
+    # None: a workspace without these modules; the tools answer "not available".
+    sources: ModuleDataSource | None = None
 
     @classmethod
     def on_sessions(
@@ -127,8 +130,7 @@ class PurserToolbox:
         *,
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
-        receivables: ReceivablesSource | None = None,
-        tracking: TrackingSource | None = None,
+        sources: ModuleDataSource | None = None,
     ) -> PurserToolbox:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[PurserToolRepositories]:
             return purser_tool_repositories(ctx, sessions)
@@ -138,8 +140,7 @@ class PurserToolbox:
             scope,
             approval_settings=approval_settings or ApprovalSettings(),
             memory_index=memory_index,
-            receivables=receivables,
-            tracking=tracking,
+            sources=sources,
         )
 
     @property
@@ -395,23 +396,12 @@ class PurserToolbox:
         }
         if metric in finance and Permission.FINANCE_READ not in self._perms:
             return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
-        if metric is Metric.FREIGHT_QUOTE_COMPARISON:
-            return ToolOutcome.fail(
-                ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["freight_quotes"]
-            )
-        if metric is Metric.INCENTIVE_CLAIMS_PENDING:
-            return ToolOutcome.fail(
-                ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["incentives"]
-            )
-        if metric is Metric.RECEIVABLES_AGEING:
-            if self.receivables is None:
-                return ToolOutcome.fail(
-                    ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["receivables"]
-                )
-            data = await self.receivables.receivables(
-                self.tc.ctx, party_id=a.customer_id, overdue_only=False
-            )
-            return ToolOutcome.ok({"metric": metric.value, **data})
+        if metric in {
+            Metric.FREIGHT_QUOTE_COMPARISON,
+            Metric.INCENTIVE_CLAIMS_PENDING,
+            Metric.RECEIVABLES_AGEING,
+        }:
+            return await self._module_metric(a)
         rows: list[JsonValue]
         async with self._repos() as r:
             q = r.lookups
@@ -462,22 +452,47 @@ class PurserToolbox:
             }
         )
 
+    async def _module_metric(self, a: QueryMetricsInput) -> ToolOutcome:
+        metric = a.metric
+        if self.sources is None:
+            key = {
+                Metric.FREIGHT_QUOTE_COMPARISON: "freight_quotes",
+                Metric.INCENTIVE_CLAIMS_PENDING: "incentives",
+            }.get(metric, "receivables")
+            return ToolOutcome.fail(ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE[key])
+        if metric is Metric.FREIGHT_QUOTE_COMPARISON:
+            # Quotes are what we pay: cost access (ADR 0025).
+            if not can_see_costs(self._perms):
+                return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
+            result = await self.sources.freight_comparison(self.tc.ctx)
+        elif metric is Metric.INCENTIVE_CLAIMS_PENDING:
+            result = await self.sources.incentives_pending(
+                self.tc.ctx, period_from=a.period_from, period_to=a.period_to
+            )
+        else:
+            result = await self.sources.receivables(
+                self.tc.ctx, party_id=a.customer_id, overdue_only=False
+            )
+            result.data["metric"] = metric.value
+        return ToolOutcome.ok(result.data, result.records)
+
     async def _get_receivables(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, GetReceivablesInput)
-        if self.receivables is None:
+        if self.sources is None:
             return ToolOutcome.fail(
                 ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["receivables"]
             )
-        data = await self.receivables.receivables(
+        result = await self.sources.receivables(
             self.tc.ctx, party_id=a.party_id, overdue_only=a.overdue_only
         )
-        return ToolOutcome.ok(data)
+        return ToolOutcome.ok(result.data, result.records)
 
     async def _get_tracking(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, GetTrackingInput)
-        if self.tracking is None:
+        if self.sources is None:
             return ToolOutcome.fail(ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["tracking"])
-        return ToolOutcome.ok(await self.tracking.tracking(self.tc.ctx, a.shipment_id))
+        result = await self.sources.tracking(self.tc.ctx, a.shipment_id)
+        return ToolOutcome.ok(result.data, result.records)
 
     async def _search_documents(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, SearchDocumentsInput)

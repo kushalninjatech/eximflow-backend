@@ -102,16 +102,14 @@ async def test_draft_january_price_list(
     assert await outbox_count(ws) == 0  # a draft never leaves
 
 
-async def test_incentives_pending_for_q3_is_not_available_yet(
+async def test_incentives_pending_for_q3_answers_from_payments(
     client: httpx.AsyncClient, ws: Workspace, demo: Demo, pr: PurserRouter
 ) -> None:
     seen: list[dict[str, Any]] = []
 
     def answer(req: LLMRequest) -> FakeReply:
         seen.extend(last_results(req))
-        return say(
-            "Incentive claims aren't available in this workspace yet; they arrive with Payments."
-        )
+        return say("No incentive claims are pending for Q3.")
 
     pr.script(
         call(
@@ -127,14 +125,12 @@ async def test_incentives_pending_for_q3_is_not_available_yet(
         answer,
     )
     _, msg = await ask(client, ws, "Incentives pending for Q3")
-    assert seen == [
-        {
-            "status": "not_available",
-            "message": "Incentive claims aren't available yet: they arrive with Payments.",
-        }
-    ]
-    assert msg["tool_calls"][0]["status"] == "not_available"
-    assert "aren't available" in msg["content"]
+    [result] = seen
+    assert result["status"] == "ok"
+    assert result["data"]["count"] == 0
+    assert result["data"]["period_to"] == "2026-09-30"
+    assert msg["tool_calls"][0]["status"] == "ok"
+    assert "No incentive claims" in msg["content"]
 
 
 async def test_compare_forwarder_quotes(
@@ -143,7 +139,7 @@ async def test_compare_forwarder_quotes(
     def answer(req: LLMRequest) -> FakeReply:
         thread = records(req, "message_thread")[0]["id"]
         return say(
-            "Freight quote comparison isn't available yet. One quote came by email: "
+            "No freight quotes are on record yet. One quote came by email: "
             f"BlueWave, USD 1,450 per 40HC {cite('message_thread', thread)}."
         )
 
@@ -156,7 +152,7 @@ async def test_compare_forwarder_quotes(
     )
     _, msg = await ask(client, ws, "Compare forwarder quotes")
     statuses = {t["name"]: t["status"] for t in msg["tool_calls"]}
-    assert statuses == {"query_metrics": "not_available", "search_messages": "ok"}
+    assert statuses == {"query_metrics": "ok", "search_messages": "ok"}
     assert citation_ids(msg, "message_thread") == {str(demo.quote_thread)}
     assert msg["read_untrusted"] is True
 

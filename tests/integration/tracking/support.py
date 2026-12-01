@@ -41,6 +41,7 @@ from app.services.shipments.proposals import (
     ContainerAdded,
     LineAdded,
     MilestoneRecorded,
+    RequirementWaived,
     TransitionRequested,
 )
 from app.services.tracking_service import IngestReport
@@ -149,6 +150,19 @@ async def seed_shipment(
                 break
             if step is ShipmentStage.AT_SEA:
                 break
+            if step is ShipmentStage.CUSTOMS:
+                # Required documents gate customs (ADR 0041); these tests are about tracking.
+                for (code,) in await rows(
+                    ws,
+                    "SELECT document_type_code FROM shipment_doc_requirements "
+                    "WHERE shipment_id = :id",
+                    id=s.id,
+                ):
+                    await apply(
+                        ws,
+                        s.id,
+                        RequirementWaived(document_type_code=code, reason="Synthetic test"),
+                    )
             await apply(ws, s.id, TransitionRequested(to=step))
         if cleared:
             await apply(
