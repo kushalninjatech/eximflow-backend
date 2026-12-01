@@ -19,6 +19,7 @@ from app.core.tracing import configure_tracing
 
 # Beat must not import services (and through them the DB engine) just to read the interval.
 TIMER_SCAN_INTERVAL_S = 30.0
+OPS_METRICS_INTERVAL_S = 30.0
 
 settings = get_settings()
 
@@ -43,6 +44,8 @@ celery_app.conf.update(
     beat_schedule={
         # Cut-off reminders and every other timer (ADR 0022).
         "timers-scan": {"task": "eximflow.timers.scan", "schedule": TIMER_SCAN_INTERVAL_S},
+        # Queue depth, outbox and timer-lag gauges (ADR 0066, docs/runbooks).
+        "ops-metrics": {"task": "eximflow.ops.collect_metrics", "schedule": OPS_METRICS_INTERVAL_S},
     },
 )
 celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
@@ -52,6 +55,12 @@ celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
 def _init_process(**_: Any) -> None:
     configure_logging()
     configure_tracing("worker")
+    from app.core.metrics import configure_metrics
+
+    configure_metrics("worker")
+    from app.clients.kms.factory import get_key_encryption_keys
+
+    get_key_encryption_keys()  # fail fast without field encryption keys (ADR 0067)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

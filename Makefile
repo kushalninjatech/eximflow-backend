@@ -14,12 +14,12 @@ beat:
 	uv run celery -A app.workers.celery_app beat -S redbeat.RedBeatScheduler
 
 lint:
-	uv run ruff check app tests scripts alembic evals
-	uv run ruff format --check app tests scripts alembic evals
+	uv run ruff check app tests scripts alembic evals loadtests
+	uv run ruff format --check app tests scripts alembic evals loadtests
 
 fmt:
-	uv run ruff format app tests scripts alembic evals
-	uv run ruff check --fix app tests scripts alembic evals
+	uv run ruff format app tests scripts alembic evals loadtests
+	uv run ruff check --fix app tests scripts alembic evals loadtests
 
 typecheck:  ## strict, part of the gate
 	uv run mypy
@@ -33,6 +33,29 @@ test:  ## integration tests (tests/integration) skip without Docker; CI requires
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
+migrate-check:  ## upgrade 0001->head->base->head on an empty DB + `alembic check` (testcontainers)
+	EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest -q tests/integration/test_migrations.py
+
+restore-drill:  ## PITR backup/restore drill in throwaway Postgres containers (docs/runbooks)
+	scripts/restore_drill.sh
+
+loadtest:  ## scaled-down load test against a running API (API_URL, default the compose `app` profile)
+	uv run python -m loadtests.generate --scale $${SCALE:-0.02}
+	uv run locust -f loadtests/locustfile.py --host $${API_URL:-http://localhost:8000} --headless -u 40 -r 10 -t 3m --csv loadtests/results/run --only-summary
+
+audit:  ## known vulnerabilities in the locked dependencies (pip-audit), part of CI
+	@tmp=$$(mktemp) && uv export --frozen --no-emit-project --format requirements-txt -o $$tmp >/dev/null && \
+	  uv run pip-audit -r $$tmp --disable-pip --progress-spinner off; status=$$?; rm -f $$tmp; exit $$status
+
+secrets:  ## secret scan of the working tree (gitleaks in Docker; CI scans the history)
+	docker run --rm -v "$$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.0 dir /repo --no-banner --redact --config /repo/.gitleaks.toml
+
+image:  ## build the production image (docker/entrypoint.sh api|worker|beat|migrate)
+	docker build -t eximflow-backend:local .
+
+up-app:  ## local stack + migrate + api/worker/beat from the image (compose profile `app`)
+	docker compose --profile app up -d --build
+
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check image up-app audit secrets migrate-check restore-drill loadtest

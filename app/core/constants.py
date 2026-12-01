@@ -28,6 +28,7 @@ class ErrorClass(StrEnum):
     UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type"
     FILE_REJECTED = "file-rejected"
     UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate-limited"
     HTTP = "http"
 
 
@@ -65,6 +66,28 @@ class Role(StrEnum):
 class TenantStatus(StrEnum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
+    # Workspace deleted (ADR 0068): no members, no data except statutory documents until their
+    # retention date. The row stays as a tombstone.
+    DELETED = "deleted"
+
+
+class DataRequestKind(StrEnum):
+    """Tenant data rights (ADR 0068)."""
+
+    EXPORT = "export"
+    DELETE = "delete"
+
+
+class DataRequestStatus(StrEnum):
+    QUEUED = "queued"  # export waiting for a worker
+    SCHEDULED = "scheduled"  # deletion waiting for its grace period to end
+    RUNNING = "running"
+    READY = "ready"  # export archive available
+    RETAINING = "retaining"  # deleted; statutory documents kept until their retention date
+    COMPLETED = "completed"  # deletion finished, nothing left
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+    EXPIRED = "expired"  # export archive removed
 
 
 class MembershipStatus(StrEnum):

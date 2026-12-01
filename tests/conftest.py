@@ -32,6 +32,8 @@ os.environ.update(
         "EMBEDDING_PROVIDER": "fake",
         "STREAM_PROVIDER": "memory",
         "RATE_LIMITER": "memory",
+        # Request limits (ADR 0066) have their own tests; the suite sends far more from one client.
+        "HTTP_RATE_LIMITS": "false",
         "MESSAGING_PROVIDER": "fake",
         "PDF_RENDERER": "html",
     }

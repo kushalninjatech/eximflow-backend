@@ -119,6 +119,13 @@ class FakeVectorStore:
             if pid in visible:
                 del coll.points[pid]
 
+    async def delete_tenant(self, name: str, tenant_id: uuid.UUID) -> None:
+        coll = self.collections.get(name)
+        if coll is None:
+            return
+        for pid in list(self._visible(coll, tenant_id, ())):
+            del coll.points[pid]
+
     async def count(
         self, name: str, tenant_id: uuid.UUID, conditions: Sequence[MatchAny] = ()
     ) -> int:

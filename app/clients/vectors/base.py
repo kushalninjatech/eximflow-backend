@@ -79,6 +79,11 @@ class VectorStore(Protocol):
 
     async def delete(self, name: str, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID]) -> None: ...
 
+    async def delete_tenant(self, name: str, tenant_id: uuid.UUID) -> None:
+        """Every point of one tenant in `name` (workspace deletion, ADR 0068). A missing collection
+        is not an error."""
+        ...
+
     async def count(
         self, name: str, tenant_id: uuid.UUID, conditions: Sequence[MatchAny] = ()
     ) -> int: ...

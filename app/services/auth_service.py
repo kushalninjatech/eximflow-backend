@@ -9,6 +9,7 @@ from __future__ import annotations
 import structlog
 
 from app.clients.auth.base import Principal
+from app.core import copy
 from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.permissions import permissions_for
@@ -42,6 +43,8 @@ class AuthService:
                     "This workspace isn't set up yet.",
                     context={"org": principal.org_external_id},
                 )
+            if tenant.status == TenantStatus.DELETED:
+                raise PermissionDeniedError(copy.DATA_RIGHTS["workspace_deleted"])
             if tenant.status != TenantStatus.ACTIVE:
                 raise PermissionDeniedError("This workspace is suspended.")
             user_id, email, tenant_id = user.id, user.email, tenant.id

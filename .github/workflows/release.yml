@@ -1,0 +1,116 @@
+# Release: build the backend image once per tag, scan it, push it to ECR (ADR 0069).
+#
+# DISABLED until the AWS side exists. The job only runs when the repository variable
+# RELEASE_ENABLED is set to 'true' (Settings > Secrets and variables > Actions > Variables), and it
+# needs the secret AWS_RELEASE_ROLE_ARN: an IAM role trusted for this repository through GitHub
+# OIDC, allowed to push to the eximflow-backend ECR repository and nothing else. No long-lived AWS
+# keys are stored in GitHub.
+#
+# Deploying (run the migrate task, then roll api/workers/beat to the new tag) is a separate,
+# manual step for now: see deploy/README.md "Release and deploy".
+#
+# Action pins: majors as agreed for this repo. TODO(verify): newer majors exist (checkout v7,
+# setup-buildx v4, build-push v7, configure-aws-credentials v6); bump together with ci.yml.
+# trivy-action is pinned to a commit SHA, not a tag: its tags were force-pushed to malware in the
+# March 2026 supply-chain incident (GHSA-69fq-xp46-6x23); v0.36.0 was released after it.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC token for aws-actions/configure-aws-credentials
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  IMAGE_NAME: eximflow-backend
+
+jobs:
+  image:
+    if: ${{ vars.RELEASE_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Build once and load it into the local daemon so it can be scanned before anything is pushed.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:scan
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:scan
+          version: v0.70.0
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          vuln-type: os,library
+          exit-code: "1"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Same Dockerfile, same cache: every layer is a cache hit, so this pushes the image that was
+      # just scanned. Tags are immutable in ECR: a re-run of the same tag fails instead of
+      # overwriting.
+      - name: Push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+
+      # Values go through env, never interpolated into the script (tag names are user input).
+      - name: Summary
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.IMAGE_NAME }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "### Image pushed"
+            echo ""
+            echo "- \`${IMAGE}:${TAG}\`"
+            echo "- \`${IMAGE}:${SHA}\`"
+            echo ""
+            echo "Next: run the migrate task, then roll the services (deploy/README.md)."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -179,3 +179,34 @@ def test_claim_at(claims: dict[str, Any], path: str, expected: str | None) -> No
 def test_secret_settings_are_not_leaked_in_repr() -> None:
     s = settings(auth_webhook_secret=SecretStr("whsec_synthetic"))
     assert "whsec_synthetic" not in repr(s)
+
+
+# ---------------------------------------------------------------- token edge cases (ADR 0066)
+
+
+def _without(claim: str) -> str:
+    now = int(time.time())
+    payload = {"iss": ISSUER, "sub": "user_synthetic", "iat": now, "exp": now + 60}
+    payload.pop(claim)
+    return jwt.encode(payload, KEY, algorithm="RS256")
+
+
+@pytest.mark.parametrize("claim", ["exp", "iat"])
+async def test_tokens_missing_required_time_claims_are_rejected(claim: str) -> None:
+    with pytest.raises(UnauthorizedError):
+        await provider().verify(_without(claim))
+
+
+async def test_not_yet_valid_tokens_are_rejected() -> None:
+    with pytest.raises(UnauthorizedError):
+        await provider().verify(token(nbf=int(time.time()) + 3600))
+
+
+async def test_expiry_beyond_the_leeway_is_rejected() -> None:
+    with pytest.raises(UnauthorizedError):
+        await provider().verify(token(exp=int(time.time()) - 60))
+
+
+async def test_a_token_signed_with_an_allowed_alg_but_unknown_key_is_rejected() -> None:
+    with pytest.raises(UnauthorizedError):
+        await provider().verify(token(key=OTHER_KEY))

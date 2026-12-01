@@ -1,0 +1,15 @@
+# Secret scan configuration (ADR 0066): gitleaks' default rules plus reviewed false positives.
+# CI: docker run ghcr.io/gitleaks/gitleaks:v8.30.0 git /repo --config /repo/.gitleaks.toml
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed false positives and generated caches"
+paths = [
+  '''(^|/)\.pytest_cache/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)\.scratch/''',
+]
+# Rule-pack keys look like `global.ispm15`, not credentials.
+regexTarget = "match"
+regexes = ['''rule_key: [a-z0-9_.]+''']

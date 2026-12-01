@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from app.core.constants import TradeDirection
-from app.packs.base import CountryPack, DeclarationType, TariffSchedule
+from app.packs.base import (
+    TRADE_RECORD_TYPES,
+    CountryPack,
+    DeclarationType,
+    RecordRetention,
+    TariffSchedule,
+)
 
 PACK = CountryPack(
     code="_global",
@@ -22,4 +28,11 @@ PACK = CountryPack(
         "Tenants set their own base currency and fiscal year; USD/January are only defaults.",
     ),
     sources=("https://www.wcoomd.org/en/topics/nomenclature/overview.aspx",),
+    # Conservative default where no deep pack says otherwise. TODO(verify): legal review per
+    # jurisdiction before relying on it; packs override.
+    record_retention=RecordRetention(
+        years=7,
+        document_types=TRADE_RECORD_TYPES,
+        basis="Commercial invoices, customs, transport and payment records: 7 years (default).",
+    ),
 )

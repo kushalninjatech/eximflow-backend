@@ -20,11 +20,25 @@ make worker      # Celery, all queues (another terminal)
 make beat        # RedBeat scheduler (another terminal)
 ```
 
+### In containers
+
+```bash
+make image                                   # docker build: one image, roles api|worker|beat|migrate
+docker compose --profile app up -d --build   # stack + migrate + api (:8000) + workers + beat
+curl -s localhost:8000/api/v1/readyz
+```
+`docker/entrypoint.sh` documents the roles; `CELERY_QUEUES` picks a worker's queues. Ports can be
+moved with `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`, ... when several stacks run at once.
+
 ## Check
 
 ```bash
 make check       # ruff + mypy --strict + import boundaries + pytest
 ```
+
+Also: `make migrate-check` (upgrade/downgrade on an empty DB + `alembic check`), `make audit`
+(pip-audit), `make secrets` (gitleaks), `make restore-drill` (PITR drill), `make loadtest`
+(Locust, see `docs/plans/M12-hardening.md`).
 
 Tests in `tests/integration/` start real containers (testcontainers) and are skipped when Docker isn't reachable; CI sets `EXIMFLOW_REQUIRE_DOCKER=1` so they can't be skipped there.
 
@@ -308,3 +322,12 @@ Conventions (ADR 0065, `app/api/openapi.py`): `operationId` is the endpoint func
 is `application/problem+json` with the `Problem` schema (statuses derived from each endpoint's
 dependencies, plus `default`), non-JSON bodies (HTML previews, Word/Excel exports, the SSE stream)
 have string schemas, and the export is byte-stable (sorted keys; `tests/api/test_openapi.py`).
+## Production hardening (M12)
+
+- Security baseline (headers, body limits, JSON-only bodies, CORS per environment, rate limits,
+  log redaction): ADR 0066; OWASP ASVS L2 checklist: `docs/security/ASVS-L2.md`.
+- Bank details are encrypted at rest (envelope encryption, `FIELD_ENCRYPTION_*`): ADR 0067.
+- Workspace export and deletion (owner only, statutory retention per country pack):
+  `POST /api/v1/workspace/export`, `POST /api/v1/workspace/delete`, ADR 0068.
+- Metrics (OTel) and runbooks: `app/core/metrics.py`, `docs/runbooks/`.
+- Deployment (proposed): ADR 0069, `deploy/`; Langfuse self-hosting (proposed): ADR 0070.

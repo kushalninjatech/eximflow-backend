@@ -133,6 +133,11 @@ class VectorRepository:
     ) -> None:
         await self._store.delete(collection.value, ctx.tenant_id, ids)
 
+    async def delete_tenant(self, ctx: TenantContext) -> None:
+        """Remove every point of the context's tenant from every collection (ADR 0068)."""
+        for collection in COLLECTIONS:
+            await self._store.delete_tenant(collection.value, ctx.tenant_id)
+
     async def count(
         self,
         ctx: TenantContext,

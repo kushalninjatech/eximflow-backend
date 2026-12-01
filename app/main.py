@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
@@ -10,11 +11,23 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.openapi import install_openapi, operation_id
 from app.api.v1.router import api_router
+from app.clients.kms.factory import get_key_encryption_keys
 from app.clients.storage.factory import get_storage
 from app.clients.vectors.factory import close_vector_store, get_vector_store
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.exceptions import install_error_handlers
+from app.core.http_security import (
+    CORS_EXPOSE,
+    CORS_HEADERS,
+    CORS_METHODS,
+    BodyLimit,
+    BodySizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+    StrictContentTypeMiddleware,
+    cors_origins,
+)
 from app.core.logging import configure_logging, get_logger
+from app.core.metrics import configure_metrics
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis
 from app.core.tracing import configure_tracing
@@ -48,10 +61,30 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await engine.dispose()
 
 
+def body_limits(settings: Settings) -> list[BodyLimit]:
+    """Upload routes allow their file limit plus multipart overhead; webhooks a larger JSON body.
+    Endpoints still cap the file itself (`app.api.uploads.read_capped`)."""
+    p, extra = re.escape(settings.api_v1_prefix), settings.multipart_overhead_bytes
+    return [
+        BodyLimit.of(rf"{p}/documents", settings.document_max_bytes + extra),
+        BodyLimit.of(rf"{p}/imports", settings.import_max_bytes + extra),
+        BodyLimit.of(rf"{p}/payments/statements", settings.statement_max_bytes + extra),
+        BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
+    ]
+
+
+def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
+    p = re.escape(settings.api_v1_prefix)
+    return [re.compile(rf"{p}/{path}") for path in ("documents", "imports", "payments/statements")]
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging()
     configure_tracing("api")
+    configure_metrics("api")
+    # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
+    get_key_encryption_keys()
 
     app = FastAPI(
         title="EximFlow API",
@@ -62,14 +95,27 @@ def create_app() -> FastAPI:
         generate_unique_id_function=operation_id,
     )
     install_error_handlers(app)
+    # Added innermost first: request id -> security headers -> CORS -> body size -> content type.
+    app.add_middleware(
+        StrictContentTypeMiddleware,
+        multipart_paths=upload_paths(settings),
+        exempt_paths=[re.compile(rf"{re.escape(settings.api_v1_prefix)}/webhooks/.+")],
+    )
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        default_max_bytes=settings.request_max_bytes,
+        rules=body_limits(settings),
+    )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=cors_origins(settings.cors_origins, strict=not settings.allows_fakes),
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["x-request-id", "etag"],
+        allow_methods=list(CORS_METHODS),
+        allow_headers=list(CORS_HEADERS),
+        expose_headers=list(CORS_EXPOSE),
+        max_age=600,
     )
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     install_openapi(app)

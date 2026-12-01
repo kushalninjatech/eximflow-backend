@@ -157,6 +157,15 @@ class QdrantStore:
             collection_name=name, points_selector=models.FilterSelector(filter=flt), wait=True
         )
 
+    async def delete_tenant(self, name: str, tenant_id: uuid.UUID) -> None:
+        if not await self._client.collection_exists(collection_name=name):
+            return
+        await self._client.delete(
+            collection_name=name,
+            points_selector=models.FilterSelector(filter=_filter(tenant_id)),
+            wait=True,
+        )
+
     async def count(
         self, name: str, tenant_id: uuid.UUID, conditions: Sequence[MatchAny] = ()
     ) -> int:

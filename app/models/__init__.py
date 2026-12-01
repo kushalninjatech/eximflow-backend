@@ -5,6 +5,7 @@ from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.compose import DocumentTemplate, GeneratedDocument
+from app.models.data_rights import TenantDataRequest
 from app.models.delivery import OutboundSend
 from app.models.document import (
     CanonicalField,
@@ -190,6 +191,7 @@ __all__ = [
     "SkillVersion",
     "Task",
     "Tenant",
+    "TenantDataRequest",
     "Timer",
     "TrackingEvent",
     "TrackingSubscription",
@@ -199,3 +201,8 @@ __all__ = [
     "ViewPreference",
     "WebhookEvent",
 ]
+
+# Bank details on document fields are encrypted at rest (ADR 0067): ORM events on these models.
+from app.db.field_encryption import install as _install_field_encryption
+
+_install_field_encryption()

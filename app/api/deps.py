@@ -29,6 +29,7 @@ from app.ai.readers.payment_advice import PaymentAdviceReader
 from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
+from app.api.ratelimits import get_request_rate_limiter, record_auth_failure
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
@@ -38,6 +39,7 @@ from app.clients.pdf.base import PdfRenderer
 from app.clients.pdf.factory import get_pdf_renderer
 from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
+from app.clients.ratelimit.base import RateLimiter
 from app.clients.scanning.base import VirusScanner
 from app.clients.scanning.factory import get_virus_scanner
 from app.clients.storage.base import ObjectStorage
@@ -60,6 +62,7 @@ from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.compose import ComposeRepositories
+from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
@@ -132,6 +135,7 @@ from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
@@ -232,12 +236,18 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     sessions: SessionMaker = Depends(get_session_factory),
     auth: AuthProvider = Depends(get_auth),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
 ) -> CurrentUser:
-    """Verify the bearer token and resolve it to our tenant, user and role."""
+    """Verify the bearer token and resolve it to our tenant, user and role. Refused tokens count
+    towards a per-IP limit (ADR 0066)."""
     if credentials is None:
         raise UnauthorizedError("Sign in to continue.")
-    principal = await auth.verify(credentials.credentials)
-    current = await AuthService(sessions).resolve(principal)
+    try:
+        principal = await auth.verify(credentials.credentials)
+        current = await AuthService(sessions).resolve(principal)
+    except UnauthorizedError:
+        await record_auth_failure(request, limiter)
+        raise
     request.state.current_user = current
     return current
 
@@ -390,6 +400,21 @@ def get_check_workflow_service(
     router = build_model_router(AIRunService(scope))
     return CheckWorkflowService(
         workflow_scope(sessions), NameEquivalenceReader(router), approvals=approval_settings()
+    )
+
+
+def get_data_rights_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    queue: TaskQueue = Depends(get_queue),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> DataRightsService:
+    return DataRightsService(
+        ctx,
+        DataRightsRepositories.on(db),
+        queue,
+        storage,
+        data_rights_settings(get_settings()),
     )
 
 

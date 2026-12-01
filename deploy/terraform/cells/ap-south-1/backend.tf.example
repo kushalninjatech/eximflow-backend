@@ -1,0 +1,18 @@
+# Copy to backend.tf once the state bucket exists (see deploy/README.md "State").
+# The state holds generated database and Redis passwords: the bucket must be private, versioned,
+# encrypted with KMS, and readable only by the deploy role and break-glass admins.
+# No credentials here: the S3 backend uses the same AWS credentials as the provider (SSO / OIDC).
+
+terraform {
+  backend "s3" {
+    bucket  = "eximflow-tfstate-111111111111-ap-south-1"
+    key     = "cells/in-1/terraform.tfstate"
+    region  = "ap-south-1"
+    encrypt = true
+
+    # Terraform >= 1.10 can lock with S3 itself: use_lockfile = true. On 1.6-1.9 use a DynamoDB
+    # table instead. TODO(verify) which Terraform version CI pins, then keep exactly one of these.
+    dynamodb_table = "eximflow-tfstate-locks"
+    # use_lockfile = true
+  }
+}

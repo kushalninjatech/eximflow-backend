@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_integration_service, require
+from app.api.ratelimits import sensitive_action_limit
 from app.core.integration_constants import IntegrationProvider
 from app.core.permissions import Permission
 from app.schemas.integration import ConnectStart, IntegrationsRead
@@ -14,6 +15,8 @@ router = APIRouter(prefix="/integrations", tags=["integrations"])
 
 READ = [Depends(require(Permission.TENANT_READ))]
 MANAGE = [Depends(require(Permission.INTEGRATIONS_MANAGE))]
+# Connecting and disconnecting accounts is auth-sensitive (ADR 0066).
+MANAGE_LIMITED = [*MANAGE, Depends(sensitive_action_limit("integrations"))]
 
 
 @router.get("", response_model=IntegrationsRead, dependencies=READ)
@@ -27,7 +30,7 @@ async def list_integrations(
     "/{provider}/connect",
     response_model=ConnectStart,
     status_code=status.HTTP_201_CREATED,
-    dependencies=MANAGE,
+    dependencies=MANAGE_LIMITED,
 )
 async def connect(
     provider: IntegrationProvider, service: IntegrationService = Depends(get_integration_service)
@@ -43,7 +46,7 @@ async def sync(
     return await service.sync(provider)
 
 
-@router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MANAGE)
+@router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MANAGE_LIMITED)
 async def disconnect(
     provider: IntegrationProvider, service: IntegrationService = Depends(get_integration_service)
 ) -> None:

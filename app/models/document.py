@@ -147,6 +147,12 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
         Index("ix_documents_sales_order", "tenant_id", "sales_order_id"),
         Index("ix_documents_purchase_order", "tenant_id", "purchase_order_id"),
         Index("ix_documents_sha256", "tenant_id", "sha256"),
+        # Lookups and FK checks by received_via_message_id (M12 load test, migration 0031).
+        Index(
+            "ix_documents_received_via_message_id",
+            "received_via_message_id",
+            postgresql_where=text("received_via_message_id IS NOT NULL"),
+        ),
     )
 
     lineage_id: Mapped[uuid.UUID]
@@ -189,6 +195,9 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     render_status: Mapped[str] = mapped_column(String(16), default=RenderStatus.PENDING)
     render_error: Mapped[str | None] = mapped_column(String(500), default=None)
     rendered_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Set when the workspace is deleted and this is a statutory record (ADR 0068): the document is
+    # kept, unlinked, until this date, then removed.
+    retain_until: Mapped[date | None] = mapped_column(default=None)
 
 
 class DocumentPage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

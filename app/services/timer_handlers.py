@@ -223,6 +223,21 @@ async def handle_exception_follow_up(ctx: TenantContext, uow: UnitOfWork, job: T
     )
 
 
+async def handle_data_rights(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """Workspace deletion, retention purge and export expiry run as tasks (ADR 0068): they touch
+    storage and every table, so they don't belong in the timer's transaction."""
+    from app.clients.queue.factory import get_task_queue
+    from app.core.constants import TaskQueueName
+    from app.core.data_rights_constants import DATA_RIGHTS_TASK, TIMER_PHASES
+
+    await get_task_queue().enqueue(
+        DATA_RIGHTS_TASK,
+        ctx,
+        {"request_id": str(job.subject_id), "phase": TIMER_PHASES[job.kind].value},
+        queue=TaskQueueName.DEFAULT,
+    )
+
+
 def default_registry() -> TimerHandlerRegistry:
     # Imported here: the Smart inbox handlers import `TimerJob` from this module.
     from app.core.intake_constants import COMMITMENT_CHECK_TIMER, PRODUCT_INDEX_TIMER
@@ -240,6 +255,10 @@ def default_registry() -> TimerHandlerRegistry:
     registry.register(FollowUpTimer.MISSING_DOCUMENTS.value, handle_missing_documents)
     registry.register(TrackingTimerKind.FREE_TIME.value, handle_free_time)
     registry.register(TrackingTimerKind.EXCEPTION_FOLLOW_UP.value, handle_exception_follow_up)
+    from app.core.data_rights_constants import DataRightsTimer
+
+    for kind in DataRightsTimer:
+        registry.register(kind.value, handle_data_rights)
     return registry
 
 

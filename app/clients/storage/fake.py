@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
 from urllib.parse import quote
 
-from app.clients.storage.base import content_disposition, tenant_key
+from app.clients.storage.base import content_disposition, tenant_key, tenant_root
 from app.core.exceptions import NotFoundError
 from app.core.tenancy import TenantContext
 
@@ -28,6 +29,14 @@ class FakeStorage:
             return self.objects[tenant_key(ctx, key)][0]
         except KeyError:
             raise NotFoundError("object not found") from None
+
+    async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
+        root = tenant_root(ctx)
+        return sorted(k[len(root) :] for k in self.objects if k.startswith(root + prefix))
+
+    async def delete(self, ctx: TenantContext, keys: Sequence[str]) -> None:
+        for key in keys:
+            self.objects.pop(tenant_key(ctx, key), None)
 
     async def signed_url(
         self,

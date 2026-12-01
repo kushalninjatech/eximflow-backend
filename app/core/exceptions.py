@@ -36,6 +36,7 @@ _TITLES: dict[ErrorClass, str] = {
     ErrorClass.UNSUPPORTED_MEDIA_TYPE: "This kind of file isn't supported",
     ErrorClass.FILE_REJECTED: "The file was rejected",
     ErrorClass.UNAVAILABLE: "A connected service isn't responding",
+    ErrorClass.RATE_LIMITED: "Too many requests",
     ErrorClass.HTTP: "Request failed",
 }
 
@@ -145,6 +146,17 @@ class UpstreamUnavailableError(AppError):
     error_class = ErrorClass.UNAVAILABLE
 
 
+class TooManyRequestsError(AppError):
+    """A request limit was reached (ADR 0066). `retry_after_s` becomes the Retry-After header."""
+
+    http_status = status.HTTP_429_TOO_MANY_REQUESTS
+    error_class = ErrorClass.RATE_LIMITED
+
+    def __init__(self, message: str = "", *, retry_after_s: int, **kwargs: Any) -> None:
+        super().__init__(message, **kwargs)
+        self.retry_after_s = max(1, retry_after_s)
+
+
 class ConfigError(AppError):
     """Misconfiguration found at boot (unknown provider, fake adapter in production)."""
 
@@ -187,7 +199,10 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
         **exc.context,
     )
     extra = {"details": exc.details} if exc.details else None
-    return problem(exc.error_class, exc.http_status, exc.safe_message, request, extra)
+    response = problem(exc.error_class, exc.http_status, exc.safe_message, request, extra)
+    if isinstance(exc, TooManyRequestsError):
+        response.headers["retry-after"] = str(exc.retry_after_s)
+    return response
 
 
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:

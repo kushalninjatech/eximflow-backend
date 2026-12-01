@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.clients.queue.base import TaskQueue
-from app.core import copy
+from app.core import copy, metrics
 from app.core.constants import ActorType, AuditAction, TimerStatus
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
@@ -105,6 +105,7 @@ class TimerDispatchService:
                     dedupe_key=timer.dedupe_key,
                     attempts=timer.attempts,
                 )
+                metrics.record_timer_dispatch_lag((now - job.due_at).total_seconds(), kind=job.kind)
                 try:
                     async with uow.savepoint():
                         await handler(ctx, uow, job)

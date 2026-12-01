@@ -300,4 +300,8 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "follow_up.missing_documents",
         "tracking.free_time",
         "exception.follow_up",
+        # Workspace deletion, retention purge and export expiry (ADR 0068).
+        "workspace.purge",
+        "workspace.retention_purge",
+        "workspace.export_expire",
     }
