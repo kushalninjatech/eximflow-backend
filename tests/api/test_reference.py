@@ -45,7 +45,7 @@ async def test_unknown_port_is_problem_json_and_not_cached(client: httpx.AsyncCl
     assert r.status_code == 404
     assert r.headers["content-type"] == "application/problem+json"
     assert r.json()["detail"] == "We couldn't find a port with that UN/LOCODE."
-    assert "cache-control" not in r.headers
+    assert r.headers.get("cache-control", "no-store") == "no-store"  # errors are never cached
 
 
 async def test_ports_page_shape(client: httpx.AsyncClient) -> None:
@@ -76,7 +76,7 @@ async def test_invalid_input_is_422(
 ) -> None:
     r = await client.get(f"{PREFIX}/{path}", params=params)
     assert r.status_code == 422, r.text
-    assert "cache-control" not in r.headers
+    assert r.headers.get("cache-control", "no-store") == "no-store"  # errors are never cached
 
 
 async def test_units_kind_filter(client: httpx.AsyncClient) -> None:

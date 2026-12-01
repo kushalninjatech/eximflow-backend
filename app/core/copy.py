@@ -1841,3 +1841,23 @@ def all_strings() -> list[str]:
         *MEMORY.values(),
         *SKILLS.values(),
     ]
+
+
+# HTTP hardening (ADR 0066).
+SECURITY: Final[dict[str, str]] = {
+    "too_many_requests": "Too many requests. Try again in {seconds} seconds.",
+    "too_many_sign_in_failures": "Too many failed sign-in attempts. Try again in {seconds} seconds.",
+}
+
+# Workspace export and deletion (ADR 0068).
+DATA_RIGHTS: Final[dict[str, str]] = {
+    "owner_only": "Only the workspace owner can export or delete the workspace.",
+    "confirmation_mismatch": "Type the workspace name exactly as shown to confirm.",
+    "delete_already_scheduled": "Deletion of this workspace is already scheduled.",
+    "nothing_to_cancel": "There is no scheduled deletion to cancel.",
+    "export_running": "An export is already being prepared.",
+    "request_not_found": "We couldn't find that request.",
+    "export_not_ready": "The export isn't ready yet.",
+    "export_expired": "This export has expired. Start a new one.",
+    "workspace_deleted": "This workspace has been deleted.",
+}

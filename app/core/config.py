@@ -223,9 +223,37 @@ class Settings(BaseSettings):
     # Readiness: how long each dependency check may take.
     readiness_timeout_s: float = 2.0
 
+    # HTTP hardening (ADR 0066). Body limits: JSON requests, webhooks; upload routes get their file
+    # limit plus `multipart_overhead_bytes`.
+    request_max_bytes: int = 1024 * 1024
+    webhook_max_bytes: int = 5 * 1024 * 1024
+    multipart_overhead_bytes: int = 1024 * 1024
+    # Per-client-IP and per-user request limits on auth-sensitive and webhook endpoints.
+    http_rate_limits: bool = True
+    auth_failures_per_minute: int = 30
+    webhook_requests_per_minute: int = 600
+    sensitive_actions_per_hour: int = 30
+    # Strict-Transport-Security on every response (production; TLS ends at the load balancer).
+    hsts: bool | None = None
+
+    # Field-level encryption of bank details at rest (ADR 0067). `local` keeps the key-encryption
+    # keys in FIELD_ENCRYPTION_KEYS (`kid:base64 32 bytes`, comma separated, first one encrypts);
+    # `fake` is a fixed development/test key. A KMS adapter replaces `local` in cells (ADR 0069).
+    field_encryption_provider: str = "fake"
+    field_encryption_keys: SecretStr | None = None
+
+    # Tenant data rights (ADR 0068): export archives and scheduled deletion.
+    data_export_url_ttl_s: int = 900
+    data_export_retention_days: int = 7
+    workspace_delete_grace_days: int = Field(default=14, ge=0, le=90)
+
     @property
     def is_prod(self) -> bool:
         return self.app_env is AppEnv.PRODUCTION
+
+    @property
+    def hsts_enabled(self) -> bool:
+        return self.is_prod if self.hsts is None else self.hsts
 
     @property
     def allows_fakes(self) -> bool:

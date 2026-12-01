@@ -7,6 +7,7 @@ import uuid
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_current_user, get_tenant_service, require
+from app.api.ratelimits import sensitive_action_limit
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
 from app.services.tenant_service import TenantService
@@ -51,7 +52,11 @@ async def list_members(service: TenantService = Depends(get_tenant_service)) -> 
     return await service.members()
 
 
-@router.patch("/workspace/members/{membership_id}", response_model=MemberRead)
+@router.patch(
+    "/workspace/members/{membership_id}",
+    response_model=MemberRead,
+    dependencies=[Depends(sensitive_action_limit("members"))],
+)
 async def update_member(
     membership_id: uuid.UUID,
     body: MemberUpdate,

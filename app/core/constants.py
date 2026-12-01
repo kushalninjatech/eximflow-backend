@@ -28,6 +28,7 @@ class ErrorClass(StrEnum):
     UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type"
     FILE_REJECTED = "file-rejected"
     UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate-limited"
     HTTP = "http"
 
 

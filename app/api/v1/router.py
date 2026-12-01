@@ -1,7 +1,8 @@
 """Aggregates all v1 endpoint routers."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.ratelimits import webhook_limit
 from app.api.v1.endpoints import (
     activity,
     approvals,
@@ -79,6 +80,11 @@ api_router.include_router(skills.router)
 api_router.include_router(imports.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)
-api_router.include_router(composio_webhooks.router)
-api_router.include_router(clerk_webhooks.router)
-api_router.include_router(tracking_webhooks.router)
+# Webhooks: per-provider, per-IP request limits (ADR 0066).
+api_router.include_router(
+    composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]
+)
+api_router.include_router(clerk_webhooks.router, dependencies=[Depends(webhook_limit("clerk"))])
+api_router.include_router(
+    tracking_webhooks.router, dependencies=[Depends(webhook_limit("tracking"))]
+)
