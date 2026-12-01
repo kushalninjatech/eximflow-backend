@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from alembic import context
 from pydantic import SecretStr
@@ -15,12 +16,30 @@ from app.db.session import create_engine
 
 target_metadata = Base.metadata
 
+# Monthly/default partitions are created at runtime by maintenance functions (ADR 0006), never by
+# models: autogenerate must not see them as tables to drop.
+_PARTITION = re.compile(r"^[a-z_]+_(p\d{6}|default)$")
+
+
+def include_object(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    if not reflected or compare_to is not None:
+        return True
+    if type_ == "table":
+        return not (name and _PARTITION.fullmatch(name))
+    if type_ == "index":
+        table = getattr(obj, "table", None)
+        return not (table is not None and _PARTITION.fullmatch(table.name))
+    return True
+
 
 def _run(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        include_object=include_object,
         transaction_per_migration=True,
     )
     with context.begin_transaction():

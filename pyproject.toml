@@ -59,6 +59,7 @@ dev = [
     "hypothesis==6.170.27",
     "import-linter>=2.17",
     "mypy>=2.4.1",
+    "pip-audit==2.10.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "python-stdnum==2.2",

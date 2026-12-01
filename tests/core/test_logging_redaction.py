@@ -22,7 +22,7 @@ from app.core.logging import (
 )
 
 APP = Path(__file__).resolve().parents[2] / "app"
-JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEyMyJ9.c2lnbmF0dXJlLXZhbHVl"
+JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEyMyJ9.c2lnbmF0dXJlLXZhbHVl"  # gitleaks:allow (synthetic, not a real token)
 
 
 @pytest.mark.parametrize(

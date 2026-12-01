@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +22,13 @@ class OutboxItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         UniqueConstraint("tenant_id", "idempotency_key"),
         enum_check("status", OutboxStatus),
         Index("ix_outbox_due", "status", "next_attempt_at"),
+        # Contacts already written to (first-contact rule, ADR 0026); created in migration 0012.
+        Index(
+            "ix_outbox_recipient_contacts",
+            text("((payload -> 'recipient'::text) -> 'contact_ids'::text)"),
+            postgresql_using="gin",
+            postgresql_where=text("status = 'sent'"),
+        ),
     )
 
     kind: Mapped[str] = mapped_column(String(64))

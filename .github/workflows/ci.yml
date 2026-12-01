@@ -37,3 +37,32 @@ jobs:
         with:
           name: openapi
           path: openapi.json
+
+  # Known vulnerabilities in the locked dependency set (ADR 0066). Bandit-equivalent checks run in
+  # the Lint step: ruff's `S` (flake8-bandit) rules are selected for app/.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: pip-audit (uv.lock)
+        run: make audit
+
+  # Secrets committed anywhere in the history (gitleaks; config and reviewed allowlist in
+  # .gitleaks.toml). Runs as the checkout's user so git accepts the repository.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: >
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.0
+          git /repo --no-banner --redact --config /repo/.gitleaks.toml
