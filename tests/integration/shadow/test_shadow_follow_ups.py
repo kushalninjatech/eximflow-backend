@@ -133,3 +133,39 @@ async def test_follow_ups_off_records_nothing(client: httpx.AsyncClient, ws: Wor
     await fire(ws, FIRST)
     assert await runs(ws) == []
     assert (await effects(ws))["follow_ups"] == 0
+
+
+async def test_a_missed_promise_in_shadow_is_marked_overdue_and_its_chase_measured(
+    ws: Workspace,
+) -> None:
+    """Smart inbox on, Follow-ups in shadow: the overdue promise is shown as with Follow-ups off,
+    and the chase it would have started is one shadow run keyed on the commitment."""
+    from sqlalchemy import select
+
+    from app.core.ai_features import AIFeature, AIMode
+    from app.core.intake_constants import CommitmentStatus
+    from app.models.follow_up import FollowUp
+    from tests.ai_switches import set_mode as store_mode
+    from tests.integration.intake.support import make_env
+    from tests.integration.intake.test_intake_timers import promised, registry
+
+    env = await make_env(ws)
+    check_at = await promised(env)
+    await store_mode(ws.sessions, ws.tenant_id, AIMode.SHADOW, AIFeature.FOLLOW_UPS)
+    before = await effects(ws)
+    with clock.frozen_at(check_at):
+        report = await TimerDispatchService(ws.sessions, registry(env)).fire_due(
+            env.ctx, now=clock.now()
+        )
+    assert report.fired == 1
+    (commitment,) = await env.commitments()
+    assert commitment.status == CommitmentStatus.OVERDUE.value
+    assert await env.approvals() == []
+    async with tenant_session(env.ctx, ws.sessions) as s:
+        assert (await s.execute(select(FollowUp))).scalars().all() == []
+    assert {k: v for k, v in (await effects(ws)).items()} == before
+    [run] = await runs(ws, ShadowJob.FOLLOW_UPS)
+    assert run.context["kind"] == "commitment"
+    assert run.context["arrival"] == "commitment"
+    assert run.context["commitment_id"] == str(commitment.id)
+    assert run.action_type == "send_reminder"
