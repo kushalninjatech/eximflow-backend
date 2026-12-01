@@ -1,0 +1,85 @@
+"""Async database engine + session factory + the tenant-scoped transaction.
+
+Every unit of work runs inside `tenant_session(ctx)`: it begins a transaction and sets
+`app.tenant_id` / `app.actor_id` with `set_config(..., is_local => true)`, so the settings vanish at
+commit and pooled connections never leak a tenant (safe behind PgBouncer transaction pooling). RLS
+policies read these settings (ADR 0006).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.core.config import Settings, get_settings
+from app.core.tenancy import TenantContext
+
+_SET_CONTEXT = text(
+    "SELECT set_config('app.tenant_id', :tenant_id, true),"
+    " set_config('app.actor_id', :actor_id, true)"
+)
+
+
+def create_engine(settings: Settings, *, migrate: bool = False) -> AsyncEngine:
+    dsn = (settings.postgres_migrate_dsn if migrate else settings.postgres_dsn).get_secret_value()
+    connect_args: dict[str, Any] = {
+        "server_settings": {
+            "timezone": "UTC",
+            "statement_timeout": str(settings.db_statement_timeout_ms),
+            "application_name": f"eximflow-{settings.cell_id}",
+        }
+    }
+    if settings.db_transaction_pooler:
+        connect_args["statement_cache_size"] = 0
+        connect_args["prepared_statement_cache_size"] = 0
+    return create_async_engine(
+        dsn,
+        pool_pre_ping=True,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout_s,
+        pool_recycle=1800,
+        connect_args=connect_args,
+    )
+
+
+# Connections open lazily, so importing this module touches no database.
+engine = create_engine(get_settings())
+SessionFactory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+
+@asynccontextmanager
+async def tenant_session(
+    ctx: TenantContext, factory: async_sessionmaker[AsyncSession] = SessionFactory
+) -> AsyncIterator[AsyncSession]:
+    """One transaction for one tenant. Commits on success, rolls back on error."""
+    async with factory() as session, session.begin():
+        await session.execute(
+            _SET_CONTEXT,
+            {
+                "tenant_id": str(ctx.tenant_id),
+                "actor_id": str(ctx.actor_id) if ctx.actor_id else "",
+            },
+        )
+        yield session
+
+
+@asynccontextmanager
+async def system_session(
+    factory: async_sessionmaker[AsyncSession] = SessionFactory,
+) -> AsyncIterator[AsyncSession]:
+    """A transaction with no tenant: tenant tables return zero rows.
+
+    For global reference data (countries, ports, currencies) only.
+    """
+    async with factory() as session, session.begin():
+        yield session

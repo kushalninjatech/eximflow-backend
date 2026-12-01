@@ -1,0 +1,47 @@
+# Local stack. `docker compose up -d` starts the core; observability (Langfuse v4,
+# OTel collector) is added with the first LLM milestone after checking its docs.
+name: eximflow
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: eximflow
+    ports: ["55432:5432"]  # 5432 is often taken by a local Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d eximflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4.12-alpine
+    ports: ["56379:6379"]  # 6379 is often taken by a local Redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    ports: ["6333:6333", "6334:6334"]
+    volumes:
+      - qdrant:/qdrant/storage
+
+  # S3-compatible object storage (MinIO no longer publishes images; ADR 0007).
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    ports: ["9000:9000", "9001:9001"]
+    volumes:
+      - rustfs:/data
+
+volumes:
+  pgdata:
+  qdrant:
+  rustfs:

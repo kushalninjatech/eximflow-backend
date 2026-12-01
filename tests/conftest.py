@@ -1,0 +1,63 @@
+"""Shared test fixtures — the default suite is hermetic: no Docker, database, Redis or network.
+
+Strategy:
+- Env is pinned BEFORE any app import (app.main builds the app at import): fake storage/vectors/
+  auth, and Postgres/Redis DSNs that point at a closed port, so a developer's .env can never make a
+  unit test reach a real service.
+- App: the real `create_app()`; requests go through httpx.ASGITransport, which does NOT run the
+  lifespan. Services are swapped with `app.dependency_overrides`.
+- Docker-backed tests live in tests/integration/ (testcontainers) and are skipped without Docker
+  unless EXIMFLOW_REQUIRE_DOCKER=1 (CI).
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import AsyncIterator
+
+os.environ.update(
+    {
+        "APP_ENV": "test",
+        "CELL_ID": "test-1",
+        "STORAGE_PROVIDER": "fake",
+        "VECTOR_PROVIDER": "fake",
+        "AUTH_PROVIDER": "fake",
+        "POSTGRES_DSN": "postgresql+asyncpg://eximflow_app:x@127.0.0.1:1/eximflow",
+        "POSTGRES_MIGRATE_DSN": "postgresql+asyncpg://eximflow_owner:x@127.0.0.1:1/eximflow",
+        "REDIS_URL": "redis://127.0.0.1:1/0",
+        "CELERY_BROKER_URL": "redis://127.0.0.1:1/1",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "",
+        "READINESS_TIMEOUT_S": "1",
+    }
+)
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from app.core.constants import ActorType
+from app.core.tenancy import TenantContext
+from app.main import create_app
+
+
+@pytest.fixture
+def tenant_a() -> TenantContext:
+    return TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=uuid.uuid4())
+
+
+@pytest.fixture
+def tenant_b() -> TenantContext:
+    return TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=uuid.uuid4())
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    return create_app()
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c

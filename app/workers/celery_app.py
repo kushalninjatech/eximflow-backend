@@ -1,0 +1,51 @@
+"""Celery app.
+
+celery -A app.workers.celery_app worker -Q default,ingest,ai_fast,ai_heavy,integrations
+celery -A app.workers.celery_app beat -S redbeat.RedBeatScheduler
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from celery import Celery
+from celery.signals import worker_process_init
+from kombu.entity import Queue
+
+from app.core.config import get_settings
+from app.core.constants import TaskQueueName
+from app.core.logging import configure_logging
+from app.core.tracing import configure_tracing
+
+settings = get_settings()
+
+celery_app = Celery("eximflow")
+celery_app.conf.update(
+    broker_url=settings.celery_broker_url.get_secret_value(),
+    task_queues=[Queue(q.value) for q in TaskQueueName],
+    task_default_queue=TaskQueueName.DEFAULT.value,
+    task_serializer="json",
+    accept_content=["json"],
+    result_backend=None,
+    task_ignore_result=True,
+    # At-least-once: ack after the task finishes; tasks must be idempotent (outbox).
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    broker_transport_options={"visibility_timeout": 3600},
+    timezone="UTC",
+    enable_utc=True,
+    redbeat_redis_url=settings.redis_url.get_secret_value(),
+    redbeat_key_prefix=f"redbeat:{settings.cell_id}:",
+    beat_schedule={},
+)
+celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
+
+
+@worker_process_init.connect
+def _init_process(**_: Any) -> None:
+    configure_logging()
+    configure_tracing("worker")
+    from opentelemetry.instrumentation.celery import CeleryInstrumentor
+
+    CeleryInstrumentor().instrument()

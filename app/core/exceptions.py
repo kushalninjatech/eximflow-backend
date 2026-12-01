@@ -1,0 +1,173 @@
+"""Domain exceptions + client-safe error rendering as RFC 9457 problem+json.
+
+Turn any failure into a structured, client-safe payload carrying a trace id — never leak internals.
+`context` goes to the logs only; `details` goes to the client and must be safe to show.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.constants import ErrorClass
+from app.core.logging import get_logger
+
+log = get_logger("errors")
+
+PROBLEM_BASE = "https://eximflow.online/problems/"
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+
+_TITLES: dict[ErrorClass, str] = {
+    ErrorClass.UNKNOWN: "Something went wrong",
+    ErrorClass.VALIDATION: "Some fields need attention",
+    ErrorClass.NOT_FOUND: "Not found",
+    ErrorClass.UNAUTHORIZED: "Sign in required",
+    ErrorClass.PERMISSION: "You don't have permission to do that",
+    ErrorClass.CONFLICT: "Conflict",
+    ErrorClass.PRECONDITION_FAILED: "The record changed since you loaded it",
+    ErrorClass.HTTP: "Request failed",
+}
+
+
+class AppError(Exception):
+    """Base application error. Carries a client-safe message + a machine class."""
+
+    http_status: int = status.HTTP_500_INTERNAL_SERVER_ERROR
+    error_class: ErrorClass = ErrorClass.UNKNOWN
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        context: dict[str, Any] | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message or self.__class__.__name__)
+        self.message = message or "Something went wrong."
+        self.context = context or {}
+        self.details = details
+
+    @property
+    def safe_message(self) -> str:
+        """The message that may be shown to the client. Override when `message` can carry raw
+        upstream text."""
+        return self.message
+
+
+class NotFoundError(AppError):
+    http_status = status.HTTP_404_NOT_FOUND
+    error_class = ErrorClass.NOT_FOUND
+
+
+class UnauthorizedError(AppError):
+    """Not authenticated (missing/invalid/expired token)."""
+
+    http_status = status.HTTP_401_UNAUTHORIZED
+    error_class = ErrorClass.UNAUTHORIZED
+
+
+class PermissionDeniedError(AppError):
+    http_status = status.HTTP_403_FORBIDDEN
+    error_class = ErrorClass.PERMISSION
+
+
+class ConflictError(AppError):
+    http_status = status.HTTP_409_CONFLICT
+    error_class = ErrorClass.CONFLICT
+
+
+class PreconditionFailedError(AppError):
+    """`If-Match` did not match the current version (optimistic concurrency)."""
+
+    http_status = status.HTTP_412_PRECONDITION_FAILED
+    error_class = ErrorClass.PRECONDITION_FAILED
+
+
+class ConfigError(AppError):
+    """Misconfiguration found at boot (unknown provider, fake adapter in production)."""
+
+
+def _trace_id(request: Request) -> str | None:
+    rid = getattr(request.state, "request_id", None)
+    return rid if isinstance(rid, str) else None
+
+
+def problem(
+    error_class: ErrorClass,
+    http_status: int,
+    detail: str | None,
+    request: Request,
+    extra: dict[str, Any] | None = None,
+) -> JSONResponse:
+    body: dict[str, Any] = {
+        "type": PROBLEM_BASE + error_class.value,
+        "title": _TITLES[error_class],
+        "status": http_status,
+        "instance": request.url.path,
+    }
+    if detail:
+        body["detail"] = detail
+    trace_id = _trace_id(request)
+    if trace_id:
+        body["traceId"] = trace_id
+    if extra:
+        body.update(extra)
+    return JSONResponse(body, status_code=http_status, media_type=PROBLEM_MEDIA_TYPE)
+
+
+async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    log.warning(
+        "app_error",
+        trace_id=_trace_id(request),
+        error_class=exc.error_class.value,
+        error_message=exc.message,
+        **exc.context,
+    )
+    extra = {"details": exc.details} if exc.details else None
+    return problem(exc.error_class, exc.http_status, exc.safe_message, request, extra)
+
+
+async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    errors = [
+        {"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")}
+        for e in exc.errors()
+    ]
+    return problem(
+        ErrorClass.VALIDATION,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        None,
+        request,
+        {"errors": errors},
+    )
+
+
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    error_class = ErrorClass.NOT_FOUND if exc.status_code == 404 else ErrorClass.HTTP
+    return problem(error_class, exc.status_code, str(exc.detail), request)
+
+
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    trace_id = _trace_id(request)
+    log.error("unhandled_error", trace_id=trace_id, exc_info=exc)
+    # Never leak internals to the client.
+    response = problem(
+        ErrorClass.UNKNOWN, status.HTTP_500_INTERNAL_SERVER_ERROR, "Internal server error.", request
+    )
+    # Starlette sends this from its outermost middleware, outside RequestContextMiddleware.
+    if trace_id:
+        response.headers["x-request-id"] = trace_id
+    return response
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)
