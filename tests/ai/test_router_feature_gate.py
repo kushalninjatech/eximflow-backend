@@ -100,8 +100,9 @@ def test_every_production_task_names_its_ai_feature() -> None:
     cfg = get_router_config()
     assert cfg.tasks
     for name, spec in cfg.tasks.items():
-        assert isinstance(spec.feature, AIFeature), name
-    by_feature = {t.feature for t in cfg.tasks.values()}
+        # A shared task (a judge) takes the switch of the feature that calls it, on every call.
+        assert isinstance(spec.feature, AIFeature) or spec.feature_from_caller, name
+    by_feature = {t.feature for t in cfg.tasks.values() if t.feature is not None}
     # Every model-calling feature is governed by at least one task.
     assert {
         AIFeature.SMART_INBOX,

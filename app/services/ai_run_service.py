@@ -48,6 +48,12 @@ class AIRunService:
             if not await repos.runs.finish(ref, finish):
                 raise NotFoundError("AI run not found", context={"run_id": str(ref.id)})
 
+    async def finish_run_if_running(
+        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+    ) -> bool:
+        async with self._scope(ctx) as repos:
+            return await repos.runs.finish(ref, finish, only_running=True)
+
     async def feature_decision(self, ctx: TenantContext, feature: AIFeature) -> FeatureDecision:
         """The router's backstop (ADR 0080): is this AI feature on for the workspace? No query
         when the deployment has it off."""

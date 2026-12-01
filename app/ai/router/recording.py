@@ -17,6 +17,13 @@ class AIRunRecorder(Protocol):
 
     async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None: ...
 
+    async def finish_run_if_running(
+        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+    ) -> bool:
+        """Finish the run only if it is still `running` (atomic). False when another worker
+        already finished it: collecting a batch twice records its results once."""
+        ...
+
 
 @runtime_checkable
 class FeatureGate(Protocol):
@@ -43,3 +50,13 @@ class InMemoryRecorder:
         if ref not in self.runs:
             raise KeyError(ref)
         self.finished[ref] = finish
+
+    async def finish_run_if_running(
+        self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish
+    ) -> bool:
+        if ref not in self.runs:
+            raise KeyError(ref)
+        if ref in self.finished:
+            return False
+        self.finished[ref] = finish
+        return True
