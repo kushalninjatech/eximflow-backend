@@ -50,6 +50,24 @@ tests/            mirrors app/; tests/integration/ needs Docker
 scripts/          export_openapi.py, …
 ```
 
+## AI core
+
+- `app/ai/router/`: `ModelRouter`. `tasks.yaml` holds the model prices, the tier defaults and the
+  per-task routing. Output is always structured and validated. A failed validation gets one retry,
+  then the router falls back to the next model; if nothing works the run ends as `needs_review` or
+  `deferred`. Per-tenant budget and rate limits apply. Every call is recorded in `ai_runs` and
+  `llm_calls` (ADR 0013, 0015).
+- `app/ai/prompts/<task>/<version>.md`: versioned prompts with front matter. Each one's content hash
+  is recorded on every run.
+- `app/ai/readers/`: quarantined readers for untrusted text and images. They have no tools, wrap
+  input in nonce-delimited data blocks and return typed output only (ADR 0016).
+- `app/ai/confidence.py`: combines signals into a confidence score, with Platt and isotonic
+  calibration and auto-accept thresholds.
+- `app/clients/llm|embeddings|budget|llmtrace`: provider adapters with fakes. Without API keys every
+  provider is unavailable and runs are deferred. Tests script `FakeLLMProvider` instead.
+- `app/db/vectors.py`: `VectorRepository` for tenant-forced hybrid search on Qdrant (ADR 0005,
+  0014).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
