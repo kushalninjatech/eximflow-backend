@@ -14,10 +14,16 @@ from datetime import date, datetime
 from typing import Any, Final
 
 from sqlalchemy import delete, func, insert, or_, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.constants import TenantStatus
-from app.core.screening_constants import ListVersionStatus, MatchStatus
+from app.core.screening_constants import (
+    DECIDED_STATUSES,
+    HOLDING_STATUSES,
+    ListVersionStatus,
+    MatchStatus,
+)
+from app.db.rls import SCREENING_LISTS_ROLE
 from app.models.document import Document
 from app.models.orders import PurchaseOrder, SalesOrder, SalesOrderLine
 from app.models.party import Party
@@ -75,6 +81,11 @@ class ScreeningListRepository(BaseRepository[ScreeningListVersion]):
             ScreeningListVersion.status == ListVersionStatus.CURRENT.value,
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def assume_writer(self) -> None:
+        """For this transaction only, act as the role that may write the list tables (ADR 0234
+        §2). The app role itself only reads them."""
+        await self.db.execute(text(f"SET LOCAL ROLE {SCREENING_LISTS_ROLE}"))
 
     async def lock_list(self, list_code: str) -> None:
         """One ingestion per list at a time (transaction-scoped advisory lock)."""
@@ -228,7 +239,10 @@ class ScreeningRepository(BaseRepository[Screening]):
         if statuses:
             stmt = stmt.where(Screening.status.in_(list(statuses)))
         if unresolved:
-            stmt = stmt.where(Screening.is_latest, Screening.pending_count > 0)
+            stmt = stmt.where(
+                Screening.is_latest,
+                or_(Screening.pending_count > 0, Screening.confirmed_count > 0),
+            )
         elif latest_only:
             stmt = stmt.where(Screening.is_latest)
         return await self.page(
@@ -253,12 +267,6 @@ class ScreeningRepository(BaseRepository[Screening]):
             .limit(limit)
         )
         return list((await self.db.execute(stmt)).scalars())
-
-    async def count_parties_with_holds(self) -> int:
-        stmt = select(func.count(func.distinct(ScreeningMatch.party_id))).where(
-            ScreeningMatch.status == MatchStatus.PENDING.value
-        )
-        return int((await self.db.execute(stmt)).scalar_one())
 
 
 class ScreeningMatchRepository(BaseRepository[ScreeningMatch]):
@@ -289,24 +297,28 @@ class ScreeningMatchRepository(BaseRepository[ScreeningMatch]):
             .join(Screening, Screening.id == ScreeningMatch.screening_id)
             .where(
                 ScreeningMatch.party_id == party_id,
-                ScreeningMatch.status.in_([MatchStatus.CLEARED.value, MatchStatus.CONFIRMED.value]),
+                ScreeningMatch.status.in_([m.value for m in DECIDED_STATUSES]),
                 Screening.name_key == name_key,
             )
             .order_by(ScreeningMatch.decided_at.desc(), ScreeningMatch.id.desc())
         )
         return [(m, k) for m, k in (await self.db.execute(stmt)).all()]
 
-    async def pending_by_party(
+    async def holding_by_party(
         self, party_ids: Iterable[uuid.UUID]
     ) -> builtins.dict[uuid.UUID, builtins.list[ScreeningMatch]]:
+        """Matches of each party's latest screening that hold its records: undecided, or
+        confirmed without an authorisation."""
         ids = list(party_ids)
         if not ids:
             return {}
         stmt = (
             select(ScreeningMatch)
+            .join(Screening, Screening.id == ScreeningMatch.screening_id)
             .where(
                 ScreeningMatch.party_id.in_(ids),
-                ScreeningMatch.status == MatchStatus.PENDING.value,
+                Screening.is_latest,
+                ScreeningMatch.status.in_([m.value for m in HOLDING_STATUSES]),
             )
             .order_by(ScreeningMatch.score.desc(), ScreeningMatch.id)
         )
@@ -394,3 +406,13 @@ def _unique(ids: Iterable[uuid.UUID | None]) -> list[uuid.UUID]:
         if i is not None:
             seen[i] = None
     return list(seen)
+
+
+def sibling_sessions(db: AsyncSession) -> async_sessionmaker[AsyncSession] | None:
+    """Sessions on the same engine as `db`, for a short transaction of its own (a screening a
+    hold records must survive the request's rollback). None when `db` is bound to a connection
+    rather than an engine."""
+    bind = db.bind
+    if not isinstance(bind, AsyncEngine):
+        return None
+    return async_sessionmaker(bind, expire_on_commit=False, autoflush=False)

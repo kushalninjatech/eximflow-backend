@@ -43,6 +43,9 @@ class Permission(StrEnum):
     DOCUMENTS_FINALIZE = "documents:finalize"
     # Clear or confirm a possible sanctions/denied-party match (ADR 0235): owners and finance.
     SCREENING_DECIDE = "screening:decide"
+    # Authorise a trade with a confirmed listed party (a licence or other legal basis, ADR 0234
+    # §6): owners only.
+    SCREENING_AUTHORISE = "screening:authorise"
 
 
 _ALL = frozenset(Permission)
@@ -92,6 +95,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.BANK_REVEAL,
         Permission.BANK_VERIFY,
         Permission.SCREENING_DECIDE,
+        Permission.SCREENING_AUTHORISE,
     },
     # Sales and operations share the coarse trade permissions in C0; per-entity permissions
     # (quotations vs shipments) arrive with custom roles (P1).

@@ -9,6 +9,10 @@ OWNER_ROLE = "eximflow_owner"
 # NOLOGIN, BYPASSRLS. Owns only the SECURITY DEFINER functions that tell the scheduler which
 # tenants have due work; they return tenant ids, never row contents.
 SCHEDULER_ROLE = "eximflow_scheduler"
+# NOLOGIN. Writes the global sanctions-list tables (ADR 0234 §2). The app role is a member WITH
+# INHERIT FALSE, SET TRUE: it gets these privileges only after `SET LOCAL ROLE`, which only the
+# list ingestion transaction does.
+SCREENING_LISTS_ROLE = "eximflow_screening_lists"
 
 # NULLIF: after a SET LOCAL ends, current_setting returns '' rather than NULL,
 # and ''::uuid would raise instead of matching nothing.

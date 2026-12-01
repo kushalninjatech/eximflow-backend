@@ -16,7 +16,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ForeignKey, Index, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -164,7 +173,9 @@ class Screening(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     versions_key: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16))
     match_count: Mapped[int] = mapped_column(default=0)
+    # Undecided and confirmed matches: both hold the party's records.
     pending_count: Mapped[int] = mapped_column(default=0)
+    confirmed_count: Mapped[int] = mapped_column(default=0)
     is_latest: Mapped[bool] = mapped_column(default=True)
     screened_at: Mapped[datetime]
     # The member who asked (by hand, or whose action caused it); None for the system.
@@ -179,6 +190,11 @@ class ScreeningMatch(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMi
         enum_check("matched_name_kind", ListNameKind),
         enum_check("match_type", MatchType),
         enum_check("status", MatchStatus),
+        # An authorised trade names its licence or legal basis.
+        CheckConstraint(
+            "status <> 'authorised' OR authorisation_reference IS NOT NULL",
+            name="authorised_has_reference",
+        ),
         Index("ix_screening_matches_party_status", "tenant_id", "party_id", "status"),
     )
 
@@ -207,6 +223,8 @@ class ScreeningMatch(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMi
     decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     decided_at: Mapped[datetime | None] = mapped_column(default=None)
     decision_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # The licence, general licence or legal basis an owner authorised the trade under.
+    authorisation_reference: Mapped[str | None] = mapped_column(String(200), default=None)
     # A decision carried from an earlier screening of the same party, entry and names.
     carried_from_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("screening_matches.id", ondelete="SET NULL"), default=None

@@ -30,10 +30,12 @@ from app.core.constants import AuditAction
 from app.core.exceptions import (
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     ScreeningUnresolvedError,
     UnprocessableError,
 )
 from app.core.http import ensure_version
+from app.core.permissions import Permission
 from app.core.screening_constants import (
     DECISION_REASON_MIN,
     LISTS,
@@ -44,7 +46,7 @@ from app.core.screening_constants import (
     ScreeningTrigger,
 )
 from app.core.tenancy import TenantContext
-from app.db.session import DbSession
+from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.party import Party
 from app.models.screening import Screening, ScreeningListVersion, ScreeningMatch
 from app.repositories.activity import AuditRepository, EventRepository
@@ -54,6 +56,7 @@ from app.repositories.screening import (
     ScreeningListRepository,
     ScreeningMatchRepository,
     ScreeningRepository,
+    sibling_sessions,
 )
 from app.schemas.pagination import Page
 from app.schemas.screening import (
@@ -125,6 +128,26 @@ def _match_read(match: ScreeningMatch) -> ScreeningMatchRead:
     return read.model_copy(update={"list_name": _list_name(match.list_code)})
 
 
+def _count(screening: Screening, matches: Sequence[ScreeningMatch]) -> None:
+    screening.pending_count = sum(m.status == MatchStatus.PENDING.value for m in matches)
+    screening.confirmed_count = sum(m.status == MatchStatus.CONFIRMED.value for m in matches)
+
+
+def _held(party: Party, matches: Sequence[ScreeningMatch]) -> HeldParty:
+    pending = [m.id for m in matches if m.status == MatchStatus.PENDING.value]
+    confirmed = [m.id for m in matches if m.status == MatchStatus.CONFIRMED.value]
+    return HeldParty(
+        party_id=party.id,
+        name=party.legal_name,
+        screening_id=matches[0].screening_id,
+        pending_matches=len(pending),
+        confirmed_matches=len(confirmed),
+        match_ids=[m.id for m in matches],
+        pending_match_ids=pending,
+        confirmed_match_ids=confirmed,
+    )
+
+
 def _screening_read(screening: Screening) -> ScreeningRead:
     data = {
         **{c: getattr(screening, c) for c in ScreeningRead.model_fields if c != "lists"},
@@ -139,12 +162,17 @@ class ScreeningService:
         ctx: TenantContext,
         repos: ScreeningRepositories,
         *,
+        permissions: frozenset[Permission] = frozenset(),
+        sessions: SessionMaker | None = None,
         candidate_limit: int | None = None,
         enabled_lists: Iterable[str] | None = None,
     ) -> None:
         settings = get_settings()
         self._ctx = ctx
         self._r = repos
+        self._permissions = permissions
+        # For a screening a hold records in a transaction of its own (survives the 409).
+        self._sessions = sessions
         self._screener = NameScreener(
             repos.lists,
             candidate_limit=candidate_limit or settings.screening_candidate_limit,
@@ -154,8 +182,20 @@ class ScreeningService:
         )
 
     @classmethod
-    def on(cls, ctx: TenantContext, db: DbSession) -> ScreeningService:
-        return cls(ctx, ScreeningRepositories.on(db))
+    def on(
+        cls,
+        ctx: TenantContext,
+        db: DbSession,
+        *,
+        permissions: frozenset[Permission] = frozenset(),
+    ) -> ScreeningService:
+        """On a caller's session; holds record their screenings on the same engine apart."""
+        return cls(
+            ctx,
+            ScreeningRepositories.on(db),
+            permissions=permissions,
+            sessions=sibling_sessions(db),
+        )
 
     # ================================================================ reads
 
@@ -292,7 +332,7 @@ class ScreeningService:
         await self._r.screenings.add(screening)
         matches = [self._match(screening, party, hit, carried) for hit in result.hits]
         await self._r.matches.add_all(matches)
-        screening.pending_count = sum(m.status == MatchStatus.PENDING.value for m in matches)
+        _count(screening, matches)
         await self._r.screenings.flush()
         lists_text = ", ".join(x.list_name for x in result.lists)
         summary = (
@@ -373,6 +413,7 @@ class ScreeningService:
             decided_by=prior.decided_by if prior else None,
             decided_at=prior.decided_at if prior else None,
             decision_reason=prior.decision_reason if prior else None,
+            authorisation_reference=prior.authorisation_reference if prior else None,
             carried_from_id=prior.id if prior else None,
             version=1,
         )
@@ -400,34 +441,57 @@ class ScreeningService:
             return
         key = versions_key(versions)
         latest = await self._r.screenings.latest_for(p.id for p in parties)
-        for party in parties:
-            current = latest.get(party.id)
-            if (
-                current is None
-                or current.versions_key != key
-                or current.name_key != name_key(party)
-            ):
+        stale = [
+            p
+            for p in parties
+            if (current := latest.get(p.id)) is None
+            or current.versions_key != key
+            or current.name_key != name_key(p)
+        ]
+        if stale:
+            await self._screen_apart(
+                [p.id for p in stale], trigger, context_type=context_type, context_id=context_id
+            )
+        holding = await self._r.matches.holding_by_party(p.id for p in parties)
+        if not holding:
+            return
+        held = [_held(p, holding[p.id]) for p in parties if p.id in holding]
+        pending = ", ".join(h.name for h in held if h.pending_matches)
+        confirmed = ", ".join(h.name for h in held if h.confirmed_matches)
+        messages = []
+        if pending:
+            messages.append(copy.SCREENING["unresolved"].format(names=pending, action=action))
+        if confirmed:
+            messages.append(copy.SCREENING["confirmed_hold"].format(names=confirmed, action=action))
+        raise ScreeningUnresolvedError(
+            " ".join(messages), parties=[h.model_dump(mode="json") for h in held]
+        )
+
+    async def _screen_apart(
+        self,
+        party_ids: Sequence[uuid.UUID],
+        trigger: ScreeningTrigger,
+        *,
+        context_type: str | None,
+        context_id: uuid.UUID | None,
+    ) -> None:
+        """Screen these parties in a short transaction of their own, committed before the
+        hold answers, so the screening and its matches outlive a 409 (ADR 0235 §3). Without a
+        session factory (a session bound to a connection) they are screened in place."""
+        if self._sessions is None:
+            parties = await self._r.context.parties(party_ids)
+            versions = await self._r.lists.current_versions()
+            for party in parties:
                 await self._screen(
                     party, versions, trigger, context_type=context_type, context_id=context_id
                 )
-        pending = await self._r.matches.pending_by_party(p.id for p in parties)
-        if not pending:
             return
-        held = [
-            HeldParty(
-                party_id=p.id,
-                name=p.legal_name,
-                pending_matches=len(pending[p.id]),
-                match_ids=[m.id for m in pending[p.id]],
-            )
-            for p in parties
-            if p.id in pending
-        ]
-        names = ", ".join(h.name for h in held)
-        raise ScreeningUnresolvedError(
-            copy.SCREENING["unresolved"].format(names=names, action=action),
-            parties=[h.model_dump(mode="json") for h in held],
-        )
+        async with tenant_session(self._ctx, self._sessions) as session:
+            apart = ScreeningService(self._ctx, ScreeningRepositories.on(session))
+            for party_id in party_ids:
+                await apart.screen_party(
+                    party_id, trigger=trigger, context_type=context_type, context_id=context_id
+                )
 
     async def ensure_sales_order_clear(self, sales_order_id: uuid.UUID) -> None:
         versions = await self._r.lists.current_versions()
@@ -500,10 +564,18 @@ class ScreeningService:
     async def decide(
         self, match_id: uuid.UUID, data: MatchDecisionRequest, *, expected_version: int
     ) -> ScreeningMatchRead:
+        """Clear, confirm or (owners) authorise a match of the party's latest screening.
+        Answers in order: 404, 403 (authorise), 409 superseded, 412/428, 422."""
         match = await self._r.matches.get_for_update(match_id)
         if match is None:
             raise NotFoundError(
                 copy.SCREENING["match_not_found"], context={"match_id": str(match_id)}
+            )
+        authorise = data.decision is MatchDecision.AUTHORISED
+        if authorise and Permission.SCREENING_AUTHORISE not in self._permissions:
+            raise PermissionDeniedError(
+                copy.SCREENING["authorise_owner_only"],
+                details={"code": "authorise_owner_only"},
             )
         screening = await self._r.screenings.get(match.screening_id)
         if (
@@ -521,32 +593,45 @@ class ScreeningService:
                 copy.SCREENING["reason_short"].format(min=DECISION_REASON_MIN),
                 details={"code": "reason_short"},
             )
-        before = {"status": match.status, "decision_reason": match.decision_reason}
+        reference = (data.authorisation_reference or "").strip() or None
+        if authorise and reference is None:
+            raise UnprocessableError(
+                copy.SCREENING["authorisation_reference_required"],
+                details={"code": "authorisation_reference_required"},
+            )
+        before = {
+            "status": match.status,
+            "decision_reason": match.decision_reason,
+            "authorisation_reference": match.authorisation_reference,
+        }
         match.status = data.decision.value
         match.decided_by = self._ctx.actor_id
         match.decided_at = clock.now()
         match.decision_reason = reason
+        match.authorisation_reference = reference if authorise else None
         match.carried_from_id = None
         match.version += 1
         await self._r.matches.flush()
-        pending = await self._r.matches.for_screenings([screening.id])
-        screening.pending_count = sum(m.status == MatchStatus.PENDING.value for m in pending)
+        _count(screening, await self._r.matches.for_screenings([screening.id]))
         await self._r.screenings.flush()
         party = await self._r.parties.get(match.party_id)
-        key = "decided_cleared" if data.decision is MatchDecision.CLEARED else "decided_confirmed"
-        summary = copy.SCREENING[key].format(
+        summary = copy.SCREENING[f"decided_{data.decision.value}"].format(
             list=_list_name(match.list_code),
             ref=match.entry_ref,
             listed=match.listed_name,
             name=party.legal_name if party else match.screened_name,
             reason=reason,
+            reference=reference or "",
         )
+        after = {
+            "status": match.status,
+            "decision_reason": match.decision_reason,
+            "authorisation_reference": match.authorisation_reference,
+        }
         changes: dict[str, Any] = {
-            f"screening_match.{match.id}.status": {"from": before["status"], "to": match.status},
-            f"screening_match.{match.id}.decision_reason": {
-                "from": before["decision_reason"],
-                "to": reason,
-            },
+            f"screening_match.{match.id}.{field}": {"from": before[field], "to": after[field]}
+            for field in after
+            if before[field] != after[field]
         }
         await self._r.audit.record(
             self._ctx,
@@ -568,6 +653,7 @@ class ScreeningService:
                 "list_code": match.list_code,
                 "entry_ref": match.entry_ref,
                 "pending_count": screening.pending_count,
+                "confirmed_count": screening.confirmed_count,
             },
         )
         return _match_read(match)

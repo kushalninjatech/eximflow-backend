@@ -457,8 +457,12 @@ then the `If-Match` version (412).
 - **Screening** on party create/rename/restore (event hook), after a list update, by hand
   (`POST /parties/{id}/screenings`); every result names its list and version (`GET /screenings`).
 - **Holds**: confirming a sales order, finalising a document or an invoice answers 409
-  `screening_unresolved` until an owner or finance person clears or confirms each match with a
-  reason (`POST /screening-matches/{id}/decide`). Nothing is rejected or reported automatically.
+  `screening_unresolved` while a match is undecided or confirmed. An owner or finance person
+  clears a false positive with a reason; a confirmed match holds until an owner authorises the
+  trade with its licence or legal basis (`POST /screening-matches/{id}/decide`, ADR 0234 §5). A
+  screening a hold makes on the spot is kept although the request is refused. Nothing is rejected
+  or reported automatically. The list tables are written only by the ingestion job, as the
+  `eximflow_screening_lists` role (provisioned in `infra/postgres/init.sql`).
 - Sign-up screening reuses `NameScreener.on(session).screen_names([...])` (no tenant, nothing
   stored).
 

@@ -49,9 +49,19 @@ content hash, entry and name counts, `current`/`superseded`), `screening_list_en
 `screening_list_names` (each name normalised, its index keys, GIN on the keys and a trigram index).
 No `tenant_id`: they hold only the publishers' lists. Unlike other reference tables they are not
 loaded by migrations or the seed but by the beat job (`eximflow.screening.refresh_lists`, every six
-hours), which runs as the app role: migration 0143 grants it SELECT, INSERT, UPDATE and DELETE on
-these three tables only. No request path writes them. This keeps the owner credentials out of the
-workers; the tables carry nothing a tenant could leak.
+hours). Privileges (lead review, 2026-12-02):
+
+- The app role only reads them (`reference_table_sql`, as every global table).
+- A NOLOGIN role, `eximflow_screening_lists`, holds SELECT, INSERT, UPDATE and DELETE on these
+  three tables and nothing else (no tenant table, no BYPASSRLS). It is cluster-wide and
+  provisioned with the other roles (`infra/postgres/init.sql`, `deploy/README.md`), like
+  `eximflow_scheduler`; migration 0143 only grants it table privileges and fails with a clear
+  message when the role is missing. The downgrade drops the tables and leaves the role, so other
+  databases on the cluster are unaffected.
+- The app role is a member `WITH INHERIT FALSE, SET TRUE` (PostgreSQL 16): it has none of these
+  privileges until it runs `SET LOCAL ROLE eximflow_screening_lists`, which only the ingestion
+  transaction does (`ScreeningListRepository.assume_writer`). The role ends with the transaction.
+- Neither the owner credentials nor a writable global table reach request handlers.
 
 Ingestion is idempotent and versioned: the content hash covers the parsed entries only, so a file
 regenerated with the same entries and a new timestamp is the same version (only `last_checked_at`
@@ -90,7 +100,28 @@ most `SCREENING_CANDIDATE_LIMIT` per name; the matcher scores each. Tests cover 
 word order, punctuation, company suffixes and false-positive guards (shared generic words, same
 surname with another given name, different businesses sharing a first word).
 
-### 5. Public interface for sign-up screening
+### 5. Decisions on a match: the safe default
+
+GLOBAL_PLAN §5.5 said a hit holds the record "until an owner or finance person clears or confirms
+the hit with a reason". "Confirms" was ambiguous: read literally, confirming that a party *is* a
+listed party would release the hold. The lead resolved it on the safe side (2026-12-02), in line
+with owner decisions 5 (whom we refuse) and 6 (screening data): screening never decides a trade
+by itself, and a confirmed match never releases one by itself. There are three decisions:
+
+| Decision | Meaning | Who | Needs | Hold |
+|---|---|---|---|---|
+| `cleared` | A false positive: not the listed party | owner or finance (`screening:decide`) | a reason (10+ characters) | released |
+| `confirmed` | A true match | owner or finance (`screening:decide`) | a reason | **stays**: order confirmation and document and invoice finalisation keep answering 409 `screening_unresolved`, and the problem says the match is confirmed |
+| `authorised` | A true match, but this trade is permitted: a licence, a general licence, goods outside the measures' scope | owners only (`screening:authorise`; finance and admins 403 `authorise_owner_only`) | a reason and a non-empty `authorisation_reference` (else 422 `authorisation_reference_required`) | released for that party |
+
+Nothing is cancelled, rejected or reported to an authority automatically; a confirmed match
+simply keeps the records held until an owner authorises or a person changes the decision. Every
+decision is audited on the party with its field changes and emits `screening_match.decided`.
+Decisions are carried to the next screening while the party's names and the listed entry are
+unchanged (ADR 0235 §4), the authorisation reference included. A CHECK keeps an authorised match
+from having no reference.
+
+### 6. Public interface for sign-up screening
 
 `NameScreener.on(session).screen_names(names)` (`app/services/screening/engine.py`) needs no
 tenant and stores nothing; it returns the list versions checked and every hit. `result.screened`

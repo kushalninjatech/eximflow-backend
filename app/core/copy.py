@@ -2800,6 +2800,7 @@ PERMISSION_LABELS: Final[dict[str, str]] = {
     "records:archived": "See and restore archived records",
     "documents:finalize": "Finalise documents",
     "screening:decide": "Clear or confirm sanctions screening matches",
+    "screening:authorise": "Authorise a trade with a confirmed sanctions match",
 }
 
 ACCESS: Final[dict[str, str]] = {
@@ -3563,6 +3564,10 @@ SCREENING: Final[dict[str, str]] = {
         "{names} may match a sanctions or denied-party list. An owner or finance person must "
         "review the match and clear or confirm it with a reason before you {action}."
     ),
+    "confirmed_hold": (
+        "{names} is confirmed as a match on a sanctions or denied-party list. You can't "
+        "{action} unless an owner authorises the trade with its licence or legal basis."
+    ),
     "action_confirm_order": "confirm this order",
     "action_finalize_document": "finalise this document",
     "action_finalize_invoice": "finalise this invoice",
@@ -3577,6 +3582,14 @@ SCREENING: Final[dict[str, str]] = {
     "screened_hits": "Screened {name} against {lists}: {count} possible match(es) to review",
     "decided_cleared": "Cleared {list} entry {ref} ({listed}) for {name}: {reason}",
     "decided_confirmed": "Confirmed {list} entry {ref} ({listed}) as {name}: {reason}",
+    "decided_authorised": (
+        "Authorised trade with {name}, confirmed as {list} entry {ref} ({listed}), under "
+        "{reference}: {reason}"
+    ),
+    "authorise_owner_only": "Only an owner can authorise a trade with a confirmed listed party.",
+    "authorisation_reference_required": (
+        "Name the licence, general licence or legal basis that permits this trade."
+    ),
     "check_official": (
         "Lists are copies of the publishers' files. Check the official publication before "
         "acting on a match."

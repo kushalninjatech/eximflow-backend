@@ -27,9 +27,11 @@ re-screening). Migration 0143 (down 0057).*
    tenant, re-screens every live party not yet screened against the current versions, in
    batches), by hand (`POST /parties/{id}/screenings`), and the holds below.
 6. **Holds**: confirming a sales order, finalising a document (by hand or through Approvals) or
-   finalising an invoice answer 409 `screening_unresolved` while a party of the record has an undecided match. An owner
-   or finance person clears or confirms each match with a reason (`screening:decide`), audited.
-   Nothing is auto-rejected or reported.
+   finalising an invoice answer 409 `screening_unresolved` while a party of the record has an
+   undecided or confirmed match. Owner or finance clears (false positive) or confirms (the hold
+   stays) with a reason (`screening:decide`); only an owner authorises a confirmed match with a
+   licence or legal basis (`screening:authorise`). Audited; nothing is auto-rejected or reported.
+   A screening the hold makes on the spot is committed apart and named in the 409.
 7. **API** (ADR 0081, screens PTY-10 and SCR-01): `GET /screening-lists`, `GET /screenings`,
    `GET /screenings/{id}`, `GET/POST /parties/{id}/screenings`,
    `POST /screening-matches/{id}/decide`.
@@ -59,6 +61,9 @@ OpenSanctions (owner decision 6), notifications for new hits (rules table belong
 
 | Acceptance item | Test |
 |---|---|
+| A confirmed match keeps holding; finance can't authorise (403); no reference (422); an owner's authorisation releases | `…::test_a_confirmed_match_keeps_the_hold_until_an_owner_authorises_the_trade` |
+| An on-the-spot screening survives the 409 and is named in it | `…::test_the_hold_screens_a_party_that_was_never_screened` |
+| The app role can't write list tables; ingestion writes as `eximflow_screening_lists` | `tests/integration/screening/test_list_privileges.py` |
 | Near match blocks confirmation with 409 `screening_unresolved`; only owner/finance decide, with `If-Match` and a reason; then it confirms; audited | `tests/integration/screening/test_screening_api.py::test_near_match_holds_confirmation_until_an_owner_clears_it` |
 | A list update re-screens every live party (archived skipped); decisions carry over only while the entry is unchanged; results name list and version | `…::test_a_list_update_rescreens_every_live_party`, `…::test_rescreening_runs_in_batches` |
 | Document finalisation held by hand and through Approvals; invoice finalisation held | `tests/integration/screening/test_holds_and_isolation.py` |

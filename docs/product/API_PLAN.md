@@ -326,7 +326,7 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | new |
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |
-| `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason (ADR 0235) | PTY-10, SCR-01 | P1 | main |
+| `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |
 | `/insurance-policies` CRUD · `/insurance-declarations` CRUD | Policies and per-shipment declarations | INS-01 | P1 | new |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | new |

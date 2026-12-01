@@ -10,6 +10,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.screening_constants import (
+    AUTHORISATION_REFERENCE_MAX,
     DECISION_REASON_MIN,
     ListEntityType,
     ListNameKind,
@@ -94,6 +95,7 @@ class ScreeningMatchRead(BaseModel):
     decided_by: uuid.UUID | None
     decided_at: datetime | None
     decision_reason: str | None
+    authorisation_reference: str | None
     carried_from_id: uuid.UUID | None
     version: int
 
@@ -112,6 +114,7 @@ class ScreeningRead(BaseModel):
     status: ScreeningStatus
     match_count: int
     pending_count: int
+    confirmed_count: int
     is_latest: bool
     screened_at: datetime
     screened_by: uuid.UUID | None
@@ -122,20 +125,30 @@ class ScreeningDetail(ScreeningRead):
 
 
 class MatchDecisionRequest(StrictModel):
-    """`cleared`: not the listed party. `confirmed`: it is the listed party (the trade's fate is
-    the person's call; nothing is rejected or reported automatically)."""
+    """`cleared`: not the listed party (releases the hold). `confirmed`: it is the listed party
+    (the hold stays). `authorised`: it is, but this trade is permitted — owners only, with the
+    licence or legal basis in `authorisation_reference` (releases the hold). Nothing is cancelled
+    or reported automatically (ADR 0234 §6)."""
 
     decision: MatchDecision
     reason: Annotated[str, Field(min_length=DECISION_REASON_MIN, max_length=2000)]
+    authorisation_reference: Annotated[
+        str | None, Field(max_length=AUTHORISATION_REFERENCE_MAX)
+    ] = None
 
 
 class HeldParty(BaseModel):
-    """A party holding a record, in a 409 `screening_unresolved` problem's details."""
+    """A party holding a record, in a 409 `screening_unresolved` problem's details: its latest
+    screening and the matches that hold (undecided, and confirmed without an authorisation)."""
 
     party_id: uuid.UUID
     name: str
+    screening_id: uuid.UUID
     pending_matches: int
+    confirmed_matches: int
     match_ids: list[uuid.UUID]
+    pending_match_ids: list[uuid.UUID]
+    confirmed_match_ids: list[uuid.UUID]
 
 
 class NameHit(BaseModel):

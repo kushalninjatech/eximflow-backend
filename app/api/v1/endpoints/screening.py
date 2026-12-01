@@ -58,7 +58,11 @@ async def list_screenings(
     party_id: uuid.UUID | None = None,
     status: ScreeningStatus | None = None,
     unresolved: Annotated[
-        bool, Query(description="Only parties whose latest screening has undecided matches.")
+        bool,
+        Query(
+            description="Only parties whose latest screening holds their records "
+            "(undecided or confirmed matches)."
+        ),
     ] = False,
     latest_only: Annotated[bool, Query(description="Only each party's latest screening.")] = False,
     cursor: str | None = None,
@@ -133,8 +137,9 @@ async def decide_screening_match(
     if_match: Annotated[str | None, Header()] = None,
     service: ScreeningService = Depends(get_screening_service),
 ) -> ScreeningMatchRead:
-    """Clear (not the listed party) or confirm (it is) a match, with a reason. Audited; releases
-    the hold on the party's records once no match is left undecided."""
+    """Clear (not the listed party: releases the hold), confirm (it is: the hold stays) or, for
+    owners, authorise (it is, but the trade is permitted under `authorisation_reference`:
+    releases the hold) a match, with a reason. Audited."""
     match = await service.decide(
         screening_match_id, body, expected_version=parse_if_match(if_match)
     )

@@ -161,21 +161,88 @@ async def test_near_match_holds_confirmation_until_an_owner_clears_it(
     assert unresolved["items"] == []
 
 
-async def test_finance_may_confirm_a_match_and_that_releases_the_hold(
+async def test_a_confirmed_match_keeps_the_hold_until_an_owner_authorises_the_trade(
     client: httpx.AsyncClient, ws: Workspace, ingestion: ScreeningListIngestion
 ) -> None:
+    """ADR 0234 §6: confirmed holds; only an owner authorises, with a reference."""
     await load(ingestion)
     party = await new_party(client, ws, "Иванор Петраск Сергеев")
     detail = await latest_detail(client, ws, party["id"])
     [match] = detail["matches"]
     assert match["entry_ref"] == "SYN-P-1"
+    so = await sales_order(client, ws, party["id"], status="pi_issued")
+
     finance = await ws.add_member(Role.FINANCE)
     r = await decide(
-        client, finance, match, "confirmed", "Same person; trade stopped pending legal advice."
+        client, finance, match, "confirmed", "Same person: passport and birth date agree."
     )
-    assert ok(r)["status"] == "confirmed"
-    so = await sales_order(client, ws, party["id"], status="pi_issued")
-    assert (await confirm(client, ws, so["id"])).status_code == 200
+    confirmed = ok(r)
+    assert confirmed["status"] == "confirmed"
+    assert confirmed["authorisation_reference"] is None
+
+    # Confirmed is not a release: the order stays held, and the problem says why.
+    held = await confirm(client, ws, so["id"])
+    assert held.status_code == 409
+    problem = held.json()
+    assert problem["details"]["code"] == "screening_unresolved"
+    assert "confirmed" in problem["detail"]
+    [blocked] = problem["details"]["parties"]
+    assert blocked["confirmed_match_ids"] == [match["id"]]
+    assert blocked["pending_match_ids"] == []
+    assert blocked["screening_id"] == match["screening_id"]
+    unresolved = ok(
+        await client.get(f"{API}/screenings", params={"unresolved": True}, headers=ws.headers())
+    )
+    assert [s["confirmed_count"] for s in unresolved["items"]] == [1]
+
+    # Finance (and admins) can't authorise; an owner can't without the licence or legal basis.
+    authorise = {
+        "decision": "authorised",
+        "reason": "Goods outside the measures' scope; legal opinion on file.",
+        "authorisation_reference": "GL-SYN-0042",
+    }
+    for headers in (finance, await ws.add_member(Role.ADMIN)):
+        r = await client.post(
+            f"{API}/screening-matches/{match['id']}/decide",
+            json=authorise,
+            headers=if_match(headers, confirmed["version"]),
+        )
+        assert r.status_code == 403, r.text
+    r = await client.post(
+        f"{API}/screening-matches/{match['id']}/decide",
+        json={**authorise, "authorisation_reference": None},
+        headers=if_match(ws.headers(), confirmed["version"]),
+    )
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "authorisation_reference_required"
+    r = await client.post(
+        f"{API}/screening-matches/{match['id']}/decide",
+        json={**authorise, "authorisation_reference": "   "},
+        headers=if_match(ws.headers(), confirmed["version"]),
+    )
+    assert r.status_code == 422
+    assert (await confirm(client, ws, so["id"])).status_code == 409
+
+    r = await client.post(
+        f"{API}/screening-matches/{match['id']}/decide",
+        json=authorise,
+        headers=if_match(ws.headers(), confirmed["version"]),
+    )
+    authorised = ok(r)
+    assert authorised["status"] == "authorised"
+    assert authorised["authorisation_reference"] == "GL-SYN-0042"
+    assert ok(await confirm(client, ws, so["id"]))["status"] == "confirmed"
+
+    history = ok(
+        await client.get(
+            f"{API}/audit",
+            params={"subject_type": "party", "subject_id": party["id"]},
+            headers=ws.headers(),
+        )
+    )
+    summaries = [e["summary"] for e in history["items"]]
+    assert any(s.startswith("Confirmed Synthetic test list entry SYN-P-1") for s in summaries)
+    assert any(s.startswith("Authorised trade with") and "GL-SYN-0042" in s for s in summaries)
 
 
 async def test_a_clear_party_confirms_and_a_workspace_without_lists_is_never_held(
@@ -197,13 +264,33 @@ async def test_a_clear_party_confirms_and_a_workspace_without_lists_is_never_hel
 async def test_the_hold_screens_a_party_that_was_never_screened(
     client: httpx.AsyncClient, ws: Workspace, ingestion: ScreeningListIngestion
 ) -> None:
-    """Created before any list was loaded, and no re-screen ran yet: confirming screens first."""
+    """Created before any list was loaded, and no re-screen ran yet: confirming screens first,
+    and that screening is kept although the confirmation is refused (ADR 0235 §3)."""
     party = await new_party(client, ws, "Zorvan Petro Trading Co")
     so = await sales_order(client, ws, party["id"], status="pi_issued")
     await load(ingestion)
     held = await confirm(client, ws, so["id"])
     assert held.status_code == 409
-    assert held.json()["details"]["code"] == "screening_unresolved"
+    details = held.json()["details"]
+    assert details["code"] == "screening_unresolved"
+    [blocked] = details["parties"]
+    assert blocked["party_id"] == party["id"]
+    assert len(blocked["pending_match_ids"]) == 1
+
+    detail = ok(
+        await client.get(f"{API}/screenings/{blocked['screening_id']}", headers=ws.headers())
+    )
+    assert detail["trigger"] == "order_confirmation"
+    assert detail["context_type"] == "sales_order"
+    assert detail["context_id"] == so["id"]
+    [match] = detail["matches"]
+    assert match["id"] == blocked["pending_match_ids"][0]
+    assert match["status"] == "pending"
+
+    ok(await decide(client, ws.headers(), match))
+    assert ok(await confirm(client, ws, so["id"]))["status"] == "confirmed"
+    # The kept screening is the party's only one: the refused request didn't roll it back.
+    assert len(await screenings(client, ws, party["id"])) == 1
 
 
 async def test_renaming_a_party_screens_it_again(

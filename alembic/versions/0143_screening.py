@@ -6,8 +6,10 @@ Create Date: 2026-12-02
 
 ADRs 0234, 0235.
 - Global list data, no tenant: `screening_list_versions`, `screening_list_entries`,
-  `screening_list_names`. Reference data the list ingestion job maintains: the app role reads and
-  writes them (no tenant data, no request path writes them).
+  `screening_list_names`. The app role only reads them; the list writer role
+  (`eximflow_screening_lists`, NOLOGIN, provisioned with the other roles) writes them, and the app
+  role uses it only after `SET LOCAL ROLE` (member WITH INHERIT FALSE, SET TRUE). The downgrade
+  drops the tables and leaves the cluster-wide role alone.
 - Tenant results with RLS: `screenings` (one run of one party) and `screening_matches`.
 No shared CHECK list changes.
 """
@@ -20,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from app.db.rls import APP_ROLE, tenant_rls_sql
+from app.db.rls import SCREENING_LISTS_ROLE, reference_table_sql, tenant_rls_sql
 
 revision: str = "0143"
 down_revision: str | None = "0057"
@@ -164,9 +166,23 @@ def upgrade() -> None:
         postgresql_ops={"normalized": "gin_trgm_ops"},
     )
     op.create_index("ix_screening_list_names_joined", "screening_list_names", ["joined"])
+    # Reference data (ADR 0234 §2): no tenant rows, no RLS. The app role reads them; only the
+    # list writer role (cluster-wide, provisioned like the scheduler role) writes them, and the
+    # app role uses it only after `SET LOCAL ROLE` in the ingestion transaction.
+    op.execute(
+        f"""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{SCREENING_LISTS_ROLE}') THEN
+                RAISE EXCEPTION 'role {SCREENING_LISTS_ROLE} is missing (see infra/postgres/init.sql)';
+            END IF;
+        END $$
+        """
+    )
     for table in GLOBAL_TABLES:
-        # Reference data the ingestion job maintains (ADR 0234 §2): no tenant rows, no RLS.
-        op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {APP_ROLE}")
+        for stmt in reference_table_sql(table):
+            op.execute(stmt)
+        op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {SCREENING_LISTS_ROLE}")
 
     # ------------------------------------------------------------------ tenant results
     op.create_table(
@@ -183,6 +199,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("match_count", sa.Integer(), nullable=False),
         sa.Column("pending_count", sa.Integer(), nullable=False),
+        sa.Column("confirmed_count", sa.Integer(), nullable=False),
         sa.Column("is_latest", sa.Boolean(), nullable=False),
         sa.Column("screened_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("screened_by", sa.Uuid(), nullable=True),
@@ -241,6 +258,7 @@ def upgrade() -> None:
         sa.Column("decided_by", sa.Uuid(), nullable=True),
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("decision_reason", sa.Text(), nullable=True),
+        sa.Column("authorisation_reference", sa.String(length=200), nullable=True),
         sa.Column("carried_from_id", sa.Uuid(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
@@ -250,7 +268,15 @@ def upgrade() -> None:
         _check("screening_matches", "entity_type", ENTITY_TYPES),
         _check("screening_matches", "matched_name_kind", NAME_KINDS),
         _check("screening_matches", "match_type", "'exact', 'strong', 'possible'"),
-        _check("screening_matches", "status", "'pending', 'cleared', 'confirmed', 'superseded'"),
+        _check(
+            "screening_matches",
+            "status",
+            "'pending', 'cleared', 'confirmed', 'authorised', 'superseded'",
+        ),
+        sa.CheckConstraint(
+            "status <> 'authorised' OR authorisation_reference IS NOT NULL",
+            name=op.f("ck_screening_matches_authorised_has_reference"),
+        ),
         sa.ForeignKeyConstraint(
             ["screening_id"],
             ["screenings.id"],

@@ -75,17 +75,29 @@ class MatchType(StrEnum):
 
 class MatchStatus(StrEnum):
     PENDING = "pending"  # nobody has decided yet: holds the party's records
-    CLEARED = "cleared"  # not the listed party (a false positive)
-    CONFIRMED = "confirmed"  # the listed party; the person decides what to do with the trade
+    CLEARED = "cleared"  # not the listed party (a false positive): releases the hold
+    CONFIRMED = "confirmed"  # the listed party: the hold stays
+    # The listed party, but this trade is permitted (a licence, a general licence, goods out of
+    # the measures' scope), with a reference: releases the hold. Owners only (ADR 0234 §6).
+    AUTHORISED = "authorised"
     # Undecided when a newer screening of the party replaced it: the newer one holds instead.
     SUPERSEDED = "superseded"
 
 
 class MatchDecision(StrEnum):
-    """What an owner or finance person records on a match (ADR 0235 §4)."""
+    """What a person records on a match (ADR 0234 §6, ADR 0235 §4)."""
 
     CLEARED = "cleared"
     CONFIRMED = "confirmed"
+    AUTHORISED = "authorised"
+
+
+# Matches that hold the party's orders, documents and invoices.
+HOLDING_STATUSES: Final = frozenset({MatchStatus.PENDING, MatchStatus.CONFIRMED})
+# Decisions that carry over to the next screening of the same names and entry.
+DECIDED_STATUSES: Final = frozenset(
+    {MatchStatus.CLEARED, MatchStatus.CONFIRMED, MatchStatus.AUTHORISED}
+)
 
 
 @dataclass(frozen=True)
@@ -163,3 +175,5 @@ SCREENING_SUBJECT: Final = "screening"
 MATCH_SUBJECT: Final = "screening_match"
 # A decision needs a reason a reviewer can read later.
 DECISION_REASON_MIN: Final = 10
+# An authorisation names the licence or legal basis that permits the trade.
+AUTHORISATION_REFERENCE_MAX: Final = 200

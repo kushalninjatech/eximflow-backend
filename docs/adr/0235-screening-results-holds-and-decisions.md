@@ -18,7 +18,8 @@
 - `screening_matches` (tenant, RLS, versioned for `If-Match`): one listed entry hit, with a copy
   of what matched (list, version label, entry id and fingerprint, listed and matched names, type,
   programmes, countries, listing date, score, match type), its status (`pending`, `cleared`,
-  `confirmed`, `superseded`) and the decision (who, when, reason).
+  `confirmed`, `authorised`, `superseded`) and the decision (who, when, reason, authorisation
+  reference). Screenings count their `pending` and `confirmed` matches.
 - Every result names its list and version; the publisher's file stays authoritative (shown with
   the lists).
 
@@ -38,9 +39,9 @@ With no list loaded the module is inert: nothing is screened, nothing is held.
 
 ### 3. Holds
 
-While any party of the record has a `pending` match, these answer **409 problem+json with
-`details.code = "screening_unresolved"`** and `details.parties = [{party_id, name,
-pending_matches, match_ids}]`:
+While any party of the record has a match that holds — `pending` (undecided) or `confirmed`
+without an authorisation (ADR 0234 §5) — these answer **409 problem+json with
+`details.code = "screening_unresolved"`**:
 
 - confirming a sales order (`POST …/transitions {to: confirmed}`; parties: the customer and the
   lines' suppliers);
@@ -50,21 +51,26 @@ pending_matches, match_ids}]`:
 - finalising an invoice (`POST /invoices/{id}/finalize`); parties: the customer and those of its
   shipment and sales order.
 
+`details.parties = [{party_id, name, screening_id, pending_matches, confirmed_matches, match_ids,
+pending_match_ids, confirmed_match_ids}]`, so a client can open the decision at once; the detail
+text says which parties are undecided and which are confirmed.
+
 Permission, existence, state and version checks answer first; the hold is the last check before
-the change. When a hold screens a stale party in the request and finds a new match, the 409 rolls
-that screening back with the request; the party's next screening (the list-update timer, by hand,
-or the next attempt) records it. Holds never cancel, reject or report anything.
+the change. A party with no screening against the current versions (or renamed since) is
+screened by the hold **in a short transaction of its own** with the same tenant context
+(`ScreeningService._screen_apart`, sessions on the same engine), committed before the hold
+answers: a 409 rolls back the request but keeps that screening and its matches, which the
+problem names. Holds never cancel, reject or report anything.
 
 ### 4. Decisions
 
-`POST /screening-matches/{id}/decide {decision: cleared|confirmed, reason}` with `If-Match`, new
-permission `screening:decide` (owners and finance; not admins, as with payees). `cleared`: not the
-listed party. `confirmed`: it is — the decision about the trade stays with the person (the plan:
-"until an owner or finance person clears or confirms the hit"; nothing is auto-rejected or
-reported to an authority). Both release the hold once no match is left pending. A reason of at
-least 10 characters is required. Only matches of the party's latest screening can be decided (409
-`match_superseded` otherwise). The decision is audited on the party (status and reason as field
-changes) with a `screening_match.decided` event.
+`POST /screening-matches/{id}/decide {decision, reason, authorisation_reference?}` with
+`If-Match`: `cleared` and `confirmed` need `screening:decide` (owners and finance; not admins, as
+with payees), `authorised` needs `screening:authorise` (owners) and a reference (ADR 0234 §5).
+Order of answers: 404, 403, 409 `match_superseded` (only matches of the party's latest screening
+can be decided), 412/428, 422. A reason of at least 10 characters is required. The decision is
+audited on the party (status, reason and reference as field changes) with a
+`screening_match.decided` event.
 
 A later screening carries a decision over when the party's names and country are the same
 (`name_key`) and the listed entry is the same (list, entry id, fingerprint of its names, type,
@@ -83,7 +89,8 @@ screening records the list and version it used.
 
 `GET /screening-lists`, `GET /screenings` (`party_id`, `status`, `unresolved`, `latest_only`,
 cursor), `GET /screenings/{id}` (with matches), `GET/POST /parties/{id}/screenings`,
-`POST /screening-matches/{id}/decide`. Reads need `master:read`.
+`POST /screening-matches/{id}/decide`. Reads need `master:read`. `GET /screenings?unresolved=true`
+lists parties whose latest screening holds (undecided or confirmed matches).
 
 ## Consequences
 

@@ -477,10 +477,16 @@ def get_party_service(
 
 
 def get_screening_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    sessions: SessionMaker = Depends(get_session_factory),
 ) -> ScreeningService:
-    """Sanctions and denied-party screening, holds and decisions (ADRs 0234, 0235)."""
-    return ScreeningService(ctx, ScreeningRepositories.on(db))
+    """Sanctions and denied-party screening, holds and decisions (ADRs 0234, 0235). A hold
+    records an on-the-spot screening in a transaction of its own (`sessions`)."""
+    return ScreeningService(
+        ctx, ScreeningRepositories.on(db), permissions=current.permissions, sessions=sessions
+    )
 
 
 def get_product_service(

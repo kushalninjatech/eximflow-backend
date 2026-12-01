@@ -129,6 +129,8 @@ class ScreeningListIngestion:
         now = clock.now()
         async with system_session(self._sessions) as session:
             lists = ScreeningListRepository(session)
+            # The only transaction that writes the list tables, as their writer role.
+            await lists.assume_writer()
             await lists.lock_list(code.value)
             current = await lists.current(code.value)
             if current is not None and current.content_sha256 == content_hash:

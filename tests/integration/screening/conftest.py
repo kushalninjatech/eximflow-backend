@@ -35,6 +35,7 @@ from app.core.screening_constants import (
     ScreeningListCode,
 )
 from app.core.tenancy import TenantContext
+from app.db.rls import SCREENING_LISTS_ROLE
 from app.services.screening.ingestion import IngestReport, ScreeningListIngestion
 from app.services.timer_dispatch_service import TimerDispatchService
 from tests.integration.conftest import Workspace
@@ -70,6 +71,7 @@ LISTED = (LISTED_COMPANY, LISTED_PERSON)
 
 async def _clear_lists(sessions: async_sessionmaker[AsyncSession]) -> None:
     async with sessions() as s, s.begin():
+        await s.execute(text(f"SET LOCAL ROLE {SCREENING_LISTS_ROLE}"))
         await s.execute(
             text(
                 "UPDATE screening_list_versions SET status = 'superseded',"
