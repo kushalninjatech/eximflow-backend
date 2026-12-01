@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     automations,
     checks,
     documents,
+    extraction,
     health,
     imports,
     inbox,
@@ -40,6 +41,7 @@ api_router.include_router(activity.router)
 api_router.include_router(operations.router)
 api_router.include_router(documents.registry_router)
 api_router.include_router(documents.router)
+api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)

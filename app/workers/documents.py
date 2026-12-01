@@ -41,7 +41,22 @@ async def render(ctx: TenantContext, document_id: uuid.UUID) -> RenderOutcome:
     return await service.render(ctx, document_id)
 
 
+async def queue_reading(ctx: TenantContext, document_id: uuid.UUID) -> None:
+    from app.workers.extraction import queue_after_render
+
+    await queue_after_render(ctx, document_id, SessionFactory)
+
+
+async def render_and_queue_reading(ctx: TenantContext, document_id: uuid.UUID) -> RenderOutcome:
+    """Render, then queue the first AI reading of the pages (ADR 0046)."""
+    outcome = await render(ctx, document_id)
+    if outcome in (RenderOutcome.RENDERED, RenderOutcome.COPIED):
+        await queue_reading(ctx, document_id)
+    return outcome
+
+
 @celery_app.task(base=TenantTask, name=RENDER_TASK)
 def render_document(document_id: str) -> str:
-    """Rasterise a document's pages and read its text layer. Safe to run more than once."""
-    return run_async(render(tenancy.current(), uuid.UUID(document_id))).value
+    """Rasterise a document's pages and read its text layer, then queue its AI reading. Safe to
+    run more than once."""
+    return run_async(render_and_queue_reading(tenancy.current(), uuid.UUID(document_id))).value
