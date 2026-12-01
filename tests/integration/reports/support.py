@@ -246,10 +246,14 @@ async def sail(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> No
                 headers=h,
             )
         )
-    r = await client.post(
-        f"{SHIP}/{shipment_id}/transitions", json={"track": "regulatory", "to": "filed"}, headers=h
-    )
-    assert r.status_code == 200, r.text
+    before = await ok(await client.get(f"{SHIP}/{shipment_id}", headers=h))
+    if before["tracks"]["regulatory"]["state"] == "not_started":
+        r = await client.post(
+            f"{SHIP}/{shipment_id}/transitions",
+            json={"track": "regulatory", "to": "filed"},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
     await milestone(client, ws, shipment_id, "CUSTOMS_CLEARED", 12)
     await milestone(client, ws, shipment_id, "SAILED", 10)
     state = await ok(await client.get(f"{SHIP}/{shipment_id}", headers=h))
