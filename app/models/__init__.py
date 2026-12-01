@@ -84,7 +84,9 @@ from app.models.payments import (
     PaymentSettings,
     RealisationRecord,
 )
+from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, PriceListLine
 from app.models.product import Product, ProductDGInfo
+from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.models.purser import PurserConversation, PurserMessage
 from app.models.reference import (
     ContainerType,
@@ -97,6 +99,7 @@ from app.models.reference import (
     Incoterm,
     PackageType,
     Port,
+    TariffLine,
     Unit,
 )
 from app.models.rule_pack import (
@@ -227,8 +230,15 @@ __all__ = [
     "PaymentSettings",
     "PaymentTerm",
     "Port",
+    "PriceList",
+    "PriceListBreak",
+    "PriceListBuyer",
+    "PriceListLine",
     "Product",
+    "ProductClassification",
     "ProductDGInfo",
+    "ProductPacking",
+    "ProductUnit",
     "PurchaseOrder",
     "PurchaseOrderLine",
     "PurserConversation",
@@ -252,6 +262,7 @@ __all__ = [
     "ShipmentTrackChange",
     "Skill",
     "SkillVersion",
+    "TariffLine",
     "Task",
     "TaskChecklistItem",
     "Tenant",

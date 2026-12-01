@@ -231,8 +231,12 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
   `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
 - `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
-  Onboarding import screens. Imports map columns deterministically first and use the
-  `import_column_mapping` reader for the rest (ADR 0037).
+  the import wizard. Imports (parties, products, contacts) map columns deterministically first and
+  use the `import_column_mapping` reader for the rest while it is switched on (ADR 0037, 0080).
+  Confirming the mapping checks every row; invalid rows are fixed in place
+  (`PATCH /imports/{import_id}/rows/{row_number}`), then `POST /imports/{import_id}/confirm`
+  creates the valid ones, idempotently. Templates come from the same field specs the checks use
+  (`GET /imports/templates/{kind}`; ADR 0106, 0107).
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
@@ -344,6 +348,22 @@ changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner`
 `uv run python scripts/demo_walkthrough.py` walks the prototype's screens through the API and
 prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
 AI steps skipped).
+
+## Products and pricing (ADR 0082–0084)
+
+- Product master: customs description, technical name, CAS no. (check digit), grade, images as
+  files on the product, `group_by` board, `POST /products/{id}/duplicate` (variant lineage).
+- `GET/PUT /products/{id}/classifications/{country}`: export/import tariff codes validated by that
+  country's pack, with the pack's export policy and incentive rates as of `?date=`
+  (`app/packs/tariff.py`, India data in `app/packs/in_/tariff.py`).
+- `GET/PUT /products/{id}/units` (UN/ECE Rec 20, SI factors fixed) and `/products/{id}/packings`
+  (weights, CBM, pallet and container fill). The packing-list builder calls
+  `ProductCatalogService.plan_packing` / `app/services/packing_math.plan_packing`.
+- `GET /products/{id}/price-history`; `GET /reference/tariff/{country}?q=` (a verified ITC-HS sample;
+  see `docs/reference/DATA_SOURCES.md`).
+- Price lists (`/price-lists`): grid save with quantity breaks, bulk change with preview, clone into
+  another currency, and `GET /price-lists/lookup` (buyer list > country list > general; validity,
+  MOQ, breaks, units; explains every candidate).
 
 ## Record framework: files, tasks, comments, history, notifications, exports, search (ADR 0074–0076)
 

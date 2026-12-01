@@ -39,17 +39,21 @@ async def _run(dsn: str, sql: str, **params: Any) -> list[Any]:
         await engine.dispose()
 
 
-def _subjects(url: str, table: str) -> set[str]:
+def _values(url: str, table: str, constraint: str) -> set[str]:
     [(definition,)] = asyncio.run(
         _run(
             url,
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
             " WHERE conname = :n AND conrelid = CAST(:t AS regclass)",
-            n=f"ck_{table}_subject_type_valid",
+            n=constraint,
             t=table,
         )
     )
     return set(re.findall(r"'([a-z_]+)'", str(definition)))
+
+
+def _subjects(url: str, table: str) -> set[str]:
+    return _values(url, table, f"ck_{table}_subject_type_valid")
 
 
 def _lc(url: str, lc_id: uuid.UUID, *, status: str, raw: str | None) -> None:
@@ -76,6 +80,10 @@ def test_subjects_extend_the_live_check_and_lcs_round_trip(empty_db: Config) -> 
     url = dsn.get_secret_value()
     command.upgrade(empty_db, PARENT)
     before = {t: _subjects(url, t) for t in ("comments", "file_links", "interactions")}
+    exports_before = _values(url, "exports", "ck_exports_resource_valid")
+    # Kinds added earlier in the chain (products and pricing: price lists) are kept throughout.
+    assert all("price_list" in values for values in before.values())
+    assert "price_lists" in exports_before
     # Another branch added a subject from the same parent: 0054 must keep it.
     allowed = ", ".join(f"'{v}'" for v in sorted(before["comments"]))
     asyncio.run(_run(url, "ALTER TABLE comments DROP CONSTRAINT ck_comments_subject_type_valid"))
@@ -102,6 +110,9 @@ def test_subjects_extend_the_live_check_and_lcs_round_trip(empty_db: Config) -> 
     )
     assert rows[manual] == ("received", "")
     assert rows[cancelled] == ("closed", ":20:SYN")
-    assert "customs_declaration" not in _subjects(url, "comments")
-    assert "synthetic_kind" in _subjects(url, "comments")
+    # The parent's values come back exactly (other branches' kinds included), nothing of ours.
+    for table, old in before.items():
+        expected = old | ({"synthetic_kind"} if table == "comments" else set())
+        assert _subjects(url, table) == expected, table
+    assert _values(url, "exports", "ck_exports_resource_valid") == exports_before
     command.upgrade(empty_db, "head")

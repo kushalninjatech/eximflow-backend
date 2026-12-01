@@ -1,7 +1,7 @@
 """customs, letters of credit and bank: broker jobs, declarations, LC links/scrutiny, bank bills
 
 Revision ID: 0054
-Revises: 0040
+Revises: 0050
 Create Date: 2026-12-01
 
 ADRs 0098-0101 (phase C4).
@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0054"
-down_revision: str | None = "0040"
+down_revision: str | None = "0050"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

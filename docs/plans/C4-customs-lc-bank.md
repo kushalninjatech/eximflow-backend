@@ -1,6 +1,6 @@
 # C4 — Customs, letters of credit and bank (plan)
 
-*Build 2, branch `feat/customs-lc-bank`, migration `0054` (down `0040`), ADRs 0098–0101.*
+*Build 2, branch `feat/customs-lc-bank`, migration `0054` (down `0050` after the Build 2 re-chain; was `0040`), ADRs 0098–0101.*
 Scope: API_PLAN §8 (customs) and §9 (letters of credit and bank, C4 rows; bank facilities are P2),
 CORE_PRODUCT_CHECKLIST §4.8 and §4.9, screens CUS-01…05, LC-01…06, BNK-01…04.
 

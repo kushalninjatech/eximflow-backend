@@ -106,3 +106,18 @@ class HsEntryRead(_Read):
     code: str = Field(examples=["0910"])
     parent_code: str | None = Field(description="Section of a chapter, chapter of a heading.")
     description: str
+
+
+class TariffLineRead(BaseModel):
+    """A national tariff line (ADR 0084): published code, our own short description."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    country: str
+    code: str
+    formatted: str
+    schedule: str
+    hs6: str
+    description: str
+    unit: str | None
+    edition: str

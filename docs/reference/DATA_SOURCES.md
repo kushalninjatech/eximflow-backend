@@ -20,6 +20,7 @@ from the downloads listed; files marked **authored** are written and maintained 
 | `hs_sections.csv` | 21 | authored | HS 2022 structure (WCO); descriptions are our own |
 | `hs_chapters.csv` | 96 | authored | HS 2022 structure via UN Comtrade; descriptions are our own |
 | `hs_headings.csv` | 1,228 | authored | HS 2022 structure via UN Comtrade; descriptions are our own |
+| `tariff_lines.csv` | 35 | authored | India ITC-HS 8-digit tariff items confirmed in DGFT Appendix 4R (10.10.2024); descriptions are our own |
 
 Total size ≈ 0.75 MB.
 
@@ -131,6 +132,31 @@ Total size ≈ 0.75 MB.
   heading description here is a short paraphrase written for EximFlow (≤ 70 characters), checked not to
   reproduce the source wording; they are search and display labels only. Use the WCO / national tariff
   text for classification decisions. National tariff lines (8–10 digits) belong to country packs.
+
+## National tariff lines — India ITC-HS (authored sample, ADR 0084)
+
+- **What:** 35 Indian 8-digit tariff items (ITC-HS, the national schedule notified under the First
+  Schedule to the Customs Tariff Act, 1975, per FTP 2023 para 2.02) that exporters commonly ship:
+  spices, rice, tea, cashew, shrimp, solvents, polymers, tiles, footwear, parts. A sample, not the
+  schedule.
+- **Source of the codes:** DGFT, Appendix 4R "RoDTEP Schedule for DTA Exports w.e.f. 10.10.2024"
+  (Notification No. 32 dated 30.09.2024),
+  <https://content.dgft.gov.in/Website/Appendix+4R+wef+10th+October+2024.pdf>, retrieved
+  2026-12-01. Each code was read from that PDF; the same file gives the RoDTEP rates kept as pack
+  data in `app/packs/in_/tariff.py` (not in this table). The `unit` column is the Appendix's
+  unit of quantity mapped to UN/ECE Rec 20 (Kg → KGM, m2 → MTK, u → C62, pa → PR).
+- **Licence:** tariff item numbers are published legal identifiers (Gazette of India notifications;
+  Indian Copyright Act s.52(1)(q) allows reproducing matter published in the Official Gazette).
+  The schedule's descriptions follow the WCO HS text (© WCO), so **every description here is our own
+  short paraphrase** (ADR 0018), for search and display only.
+- **Why not the full schedule:** DGFT and CBIC publish ITC-HS as PDFs without an open-data licence
+  for redistribution; data.gov.in's "ITC (HS) Code and Import Policy" dataset is under the NDSAP and
+  dated 2016. TODO(verify): written permission or an openly licensed current source before shipping
+  the full ~12,000 lines. A cell entitled to a full file loads it with the same loader (each row is
+  validated by the IN pack: 8 digits, real chapter).
+- **Edition:** `edition` names where each line was confirmed. TODO(verify): DGFT re-aligned
+  Appendix 4R with the Customs Tariff from 01.05.2025 and 01.05.2026; re-check these items against
+  the current schedule.
 
 ## Refreshing
 

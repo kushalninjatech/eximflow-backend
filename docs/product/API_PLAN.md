@@ -119,22 +119,22 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | Product CRUD; `DELETE` archives (409 lists open work), admins restore | PRD-01–03a | C1 | change (customs description, CAS no., grade, images; group_by) |
+| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | Product CRUD; `DELETE` archives (409 lists open work), admins restore | PRD-01–03a | C1 | main (customs description, technical name, CAS no. with check digit, grade, images as files on the product, variant lineage; `group_by` board by category, HS chapter, DG, origin) |
 | `GET/PUT /products/{id}/dangerous-goods` | DG data | PRD-03d | C1 | main |
-| `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | new |
-| `GET/PUT /products/{id}/classifications/{country}` | National tariff codes, export policy and incentive rates per pack | PRD-03b | C1 | new |
-| `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | new |
-| `GET/POST /products/{id}/packings` · `PATCH/DELETE …/{packing_id}` | Packing configurations | PRD-03c, PRD-04 | C1 | new |
-| `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | new |
+| `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | main |
+| `GET /products/{id}/classifications` · `GET/PUT …/{country}` | National tariff codes (export and import), export policy and incentive rates per pack, effective-dated (`?date=`) | PRD-03b | C1 | main |
+| `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | main |
+| `GET/POST /products/{id}/packings` · `GET/PATCH/DELETE …/{packing_id}` | Packing configurations (package type, inner packs, net/tare/gross, dimensions and CBM, per pallet, per container type); `DELETE` archives (409 while live price lists use it) | PRD-03c, PRD-04 | C1 | main |
+| `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | main |
 | `GET /reference/hs` | WCO HS search | PRD-05 | C1 | main |
-| `GET /reference/tariff/{country}?q=` | National tariff lines (ITC-HS 8, HTS 10, CN 8…) | PRD-05 | C1 | new |
+| `GET /reference/tariff/{country}?q=` | National tariff lines (ITC-HS 8, HTS 10, CN 8…) | PRD-05 | C1 | main |
 | `GET/POST /products/{id}/specs` · `PATCH/DELETE …` | Specifications for CoA | PRD-03e, PRD-06 | P1 | new |
 | `GET/POST /products/{id}/suppliers` · `PATCH/DELETE …` | Approved suppliers | PRD-03g | P1 | new |
 | Certificates and SDS | Product certificates with expiry | PRD-03f | P1 | via `/files` (§1) + expiry field |
-| `GET/POST /price-lists` · `GET/PATCH/DELETE /price-lists/{id}` | Price lists | PRL-01/02 | C1 | new |
-| `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | new |
-| `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | new |
-| `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | new |
+| `GET/POST /price-lists` · `GET/PATCH/DELETE /price-lists/{id}` · `POST /price-lists/{id}/restore` | Price lists: currency, Incoterm basis, validity, buyers and countries, status; `DELETE` archives, admins restore | PRL-01/02 | C1 | main |
+| `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | main |
+| `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | main |
+| `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | main |
 
 ## 5. Sales (F)
 
@@ -311,9 +311,9 @@ Rules added by this plan:
 | `POST /exports {report: key}` | Report to XLSX/PDF | RPT-02 | C7 | change (list exports exist, §1; the `report` key comes with the reports) |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
-| `GET/POST /imports` · `GET /imports/{id}` · `POST …/confirm-mapping` | Import wizard | IMX-02 | C0 | change (add kinds: contacts, price lists, open orders, shipments, invoices, realisation entries, LCs) |
-| `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI | IMX-02 | C0 | new |
-| `GET /imports/templates/{kind}` | Download an import template | IMX-02 | C0 | new |
+| `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | change (kinds: parties, products, contacts; add price lists, open orders, shipments, invoices, realisation entries, LCs) |
+| `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
+| `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `POST …/sync-log/{id}/retry` | Tally status, voucher mapping, errors | TLY-01 | C7 | new |
@@ -349,28 +349,28 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **372 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **399 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 282 |
-| `change` (exists in part, or needs work) | 67 |
-| `new` | 267 |
-| **Total the screens need** | **616** |
+| `main` (exists, serves the screen) | 314 |
+| `change` (exists in part, or needs work) | 62 |
+| `new` | 244 |
+| **Total the screens need** | **620** |
 
 New endpoints by phase:
 
 | Phase | New endpoints |
 |---|---|
-| C0 | 5 |
-| C1 | 35 |
+| C0 | 2 |
+| C1 | 15 |
 | C2 | 26 |
 | C3 | 16 |
 | C4 | 0 |
 | C5 | 11 |
 | C6 | 7 |
 | C7 | 10 |
-| **Core v1 (C0–C7)** | **110** |
+| **Core v1 (C0–C7)** | **87** |
 | P1 | 131 |
 | P2 | 23 |
 | AI | 3 |

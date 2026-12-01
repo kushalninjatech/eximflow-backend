@@ -134,7 +134,15 @@ from app.repositories.party import ContactRepository, PartyAddressRepository, Pa
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
+from app.repositories.price_history import PriceHistoryRepository
+from app.repositories.price_list import PriceListRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
+from app.repositories.product_catalog import (
+    CatalogReferenceRepository,
+    ProductClassificationRepository,
+    ProductPackingRepository,
+    ProductUnitRepository,
+)
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
 from app.repositories.records import (
     CommentRepository,
@@ -152,6 +160,7 @@ from app.repositories.reference import (
     IncotermRepository,
     PackageTypeRepository,
     PortRepository,
+    TariffRepository,
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository, OutboxRepository, TimerRepository
@@ -222,6 +231,9 @@ from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payment_term_service import PaymentTermService
 from app.services.payments_support import ShipmentSignals
+from app.services.price_history_service import PriceHistoryService
+from app.services.price_list_service import PriceListService
+from app.services.product_catalog_service import CatalogRepositories, ProductCatalogService
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.profile_service import ProfileService, ProfileSettings
@@ -438,7 +450,39 @@ def get_product_service(
         TimerRepository(db),
         dependents=DependentsRepository(db),
         permissions=current.permissions,
+        catalog=_catalog_repositories(db),
     )
+
+
+# ---------------------------------------------------------------- products and pricing (C1)
+
+
+def _catalog_repositories(db: AsyncSession) -> CatalogRepositories:
+    return CatalogRepositories(
+        classifications=ProductClassificationRepository(db),
+        units=ProductUnitRepository(db),
+        packings=ProductPackingRepository(db),
+        reference=CatalogReferenceRepository(db),
+    )
+
+
+def get_product_catalog_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductCatalogService:
+    return ProductCatalogService(
+        ctx,
+        ProductRepository(db),
+        _catalog_repositories(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_price_history_service(db: AsyncSession = DB) -> PriceHistoryService:
+    return PriceHistoryService(ProductRepository(db), PriceHistoryRepository(db))
 
 
 # ---------------------------------------------------------------- record framework (ADR 0075)
@@ -773,6 +817,24 @@ async def get_numbering_service(
     fy_start = tenant.fiscal_year_start_month if tenant is not None else 1
     return NumberingService(
         ctx, NumberingRepository(db), AuditRepository(db), fiscal_year_start_month=fy_start
+    )
+
+
+def get_price_list_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> PriceListService:
+    return PriceListService(
+        ctx,
+        PriceListRepository(db),
+        ProductUnitRepository(db),
+        CatalogReferenceRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        numbering,
+        permissions=current.permissions,
     )
 
 
@@ -1567,6 +1629,7 @@ def get_reference_service(db: AsyncSession = Depends(get_reference_db)) -> Refer
             container_types=ContainerTypeRepository(db),
             imdg_classes=ImdgClassRepository(db),
             hs=HsRepository(db),
+            tariff=TariffRepository(db),
         )
     )
 

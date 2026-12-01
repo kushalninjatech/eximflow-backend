@@ -24,6 +24,7 @@ from app.schemas.reference import (
     IncotermRead,
     PackageTypeRead,
     PortRead,
+    TariffLineRead,
     UnitRead,
 )
 from app.services.reference_service import ReferenceService
@@ -115,3 +116,21 @@ async def search_hs(
     limit: Limit = DEFAULT_LIMIT,
 ) -> Page[HsEntryRead]:
     return await service.hs(q=q, level=level, cursor=cursor, limit=limit)
+
+
+@router.get(
+    "/tariff/{country}",
+    response_model=Page[TariffLineRead],
+    summary="National tariff lines of a country, by code or words",
+    openapi_extra=screens("PRD-05"),
+)
+async def search_tariff(
+    service: Service,
+    country: Annotated[str, Path(pattern=r"^[A-Za-z]{2}$", description="ISO 3166-1 alpha-2")],
+    q: Search = None,
+    cursor: Cursor = None,
+    limit: Limit = DEFAULT_LIMIT,
+) -> Page[TariffLineRead]:
+    """ITC-HS 8 for India first; other countries' lines are added as reference data (ADR 0084).
+    `q` is a code prefix (dots and spaces are fine) or words of the description."""
+    return await service.tariff(country, q=q, cursor=cursor, limit=limit)

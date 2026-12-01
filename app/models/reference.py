@@ -262,6 +262,37 @@ class HsHeading(Base):
     )
 
 
+class TariffLine(Base):
+    """National tariff lines (ITC-HS 8, HTS 10, CN 8...) per country (ADR 0084). Codes are the
+    published identifiers; descriptions are our own short paraphrases (ADR 0018). Each country's
+    pack validates its codes when the seed loads them."""
+
+    __tablename__ = "tariff_lines"
+
+    country: Mapped[str] = mapped_column(CHAR(2), ForeignKey("countries.iso2"), primary_key=True)
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    # The schedule's name in that country (ITC-HS, HTSUS, CN...).
+    schedule: Mapped[str] = mapped_column(Text)
+    hs6: Mapped[str] = mapped_column(CHAR(6))
+    description: Mapped[str] = mapped_column(Text)
+    # The statistical unit of quantity, as a UN/ECE Rec 20 code.
+    unit: Mapped[str | None] = mapped_column(String(3), ForeignKey("units.code"))
+    # Where the line was confirmed (edition or notification) and as of when.
+    edition: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("code ~ '^[0-9]{6,12}$'", name="code_format"),
+        CheckConstraint("hs6 = left(code, 6)", name="hs6_prefix"),
+        Index("ix_tariff_lines_country_hs6", "country", "hs6"),
+        Index(
+            "ix_tariff_lines_description_trgm",
+            "description",
+            postgresql_using="gin",
+            postgresql_ops={"description": "gin_trgm_ops"},
+        ),
+    )
+
+
 REFERENCE_TABLES: tuple[str, ...] = (
     "currencies",
     "countries",
@@ -274,4 +305,5 @@ REFERENCE_TABLES: tuple[str, ...] = (
     "hs_sections",
     "hs_chapters",
     "hs_headings",
+    "tariff_lines",
 )

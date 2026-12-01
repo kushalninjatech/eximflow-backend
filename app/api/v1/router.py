@@ -38,6 +38,8 @@ from app.api.v1.endpoints import (
     parties,
     party_banking,
     payments,
+    price_lists,
+    product_catalog,
     products,
     purser,
     reference,
@@ -64,6 +66,8 @@ api_router.include_router(company.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(products.router)
+api_router.include_router(product_catalog.router)
+api_router.include_router(price_lists.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)
 api_router.include_router(documents.registry_router)
