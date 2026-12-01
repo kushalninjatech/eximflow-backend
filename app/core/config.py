@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import AppEnv
@@ -247,6 +247,19 @@ class Settings(BaseSettings):
     data_export_url_ttl_s: int = 900
     data_export_retention_days: int = 7
     workspace_delete_grace_days: int = Field(default=14, ge=0, le=90)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_secrets_are_unset(cls, data: object) -> object:
+        """`KEY=` (how `.env.example` ships every optional secret) means "not configured", not an
+        empty secret: factories then pick the local fake or the default credential chain."""
+        if isinstance(data, dict):
+            for name, field in cls.model_fields.items():
+                value = data.get(name)
+                blank = isinstance(value, str) and not value.strip()
+                if blank and field.annotation == SecretStr | None:
+                    data[name] = None
+        return data
 
     @property
     def is_prod(self) -> bool:
