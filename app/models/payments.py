@@ -1,0 +1,395 @@
+"""Receivables, incoming payments and their allocations, FX rates, collections reminders,
+realisation records and incentive claims (BUILD_PROMPT §8.10; schema_v0 §17 generalised per
+ADR 0003; ADR 0043-0045).
+
+Money is NUMERIC(18,4) in the row's currency; FX rates are NUMERIC(18,8). Ageing is computed from
+`invoices.outstanding_amount` and `due_date` (no separate receivables table, ADR 0043).
+Realisation stage codes and incentive programme codes are country-pack data, so they have a format
+check rather than a value list.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.constants import TradeDirection
+from app.core.payment_constants import (
+    AllocationMethod,
+    FxRateSource,
+    IncentiveStatus,
+    InvoiceKind,
+    InvoiceStatus,
+    PaymentSource,
+    PaymentStatus,
+    RealisationStatus,
+    ReminderTone,
+)
+from app.db.base import (
+    AuditMixin,
+    Base,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    VersionMixin,
+    enum_check,
+)
+
+Rate = Numeric(18, 8)
+Confidence = Numeric(5, 4)
+
+
+def _currency(column: str, *, nullable: bool = False) -> CheckConstraint:
+    expr = f"{column} ~ '^[A-Z]{{3}}$'"
+    if nullable:
+        expr = f"{column} IS NULL OR {expr}"
+    return CheckConstraint(expr, name=f"{column}_format")
+
+
+def _positive(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} > 0", name=f"{column}_positive")
+
+
+def _non_negative(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} IS NULL OR {column} >= 0", name=f"{column}_non_negative")
+
+
+class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+    """A commercial or proforma invoice issued to a customer: the receivable."""
+
+    __tablename__ = "invoices"
+    __table_args__ = (
+        Index("uq_invoices_tenant_ref", "tenant_id", "ref", unique=True),
+        enum_check("kind", InvoiceKind),
+        enum_check("status", InvoiceStatus),
+        enum_check("trade_direction", TradeDirection),
+        _currency("currency"),
+        _positive("total_amount"),
+        CheckConstraint(
+            "settled_amount >= 0 AND settled_amount <= total_amount", name="settled_range"
+        ),
+        CheckConstraint(
+            "outstanding_amount = total_amount - settled_amount", name="outstanding_is_balance"
+        ),
+        CheckConstraint("due_date >= issue_date", name="due_after_issue"),
+        CheckConstraint(
+            "payment_terms_days IS NULL OR payment_terms_days >= 0", name="terms_non_negative"
+        ),
+        CheckConstraint("status <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
+        CheckConstraint(
+            "(status = 'paid') = (outstanding_amount = 0 AND status <> 'cancelled')",
+            name="paid_when_settled",
+        ),
+        Index("ix_invoices_ageing", "tenant_id", "status", "due_date"),
+        Index("ix_invoices_customer", "tenant_id", "customer_id", "status"),
+    )
+
+    ref: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16), default=InvoiceKind.COMMERCIAL)
+    status: Mapped[str] = mapped_column(String(16), default=InvoiceStatus.OPEN)
+    trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("parties.id", ondelete="RESTRICT"))
+    # References a payer may quote: the PI number and the buyer's PO number.
+    pi_number: Mapped[str | None] = mapped_column(String(64), default=None)
+    buyer_reference: Mapped[str | None] = mapped_column(String(100), default=None)
+    currency: Mapped[str] = mapped_column(String(3))
+    issue_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+    payment_terms_days: Mapped[int | None] = mapped_column(default=None)
+    total_amount: Mapped[Decimal] = mapped_column()
+    # Paid amounts plus shortfalls accepted as bank charges, in the invoice currency.
+    settled_amount: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    outstanding_amount: Mapped[Decimal] = mapped_column()
+    # Value date of the payment that settled it (for the buyer's payment pattern).
+    settled_on: Mapped[date | None] = mapped_column(Date, default=None)
+    cancel_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class PaymentReceived(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """Money in, as the bank advice or statement shows it."""
+
+    __tablename__ = "payments_received"
+    __table_args__ = (
+        enum_check("source", PaymentSource),
+        enum_check("status", PaymentStatus),
+        _currency("currency"),
+        _currency("converted_currency", nullable=True),
+        _positive("amount"),
+        _non_negative("bank_charges"),
+        CheckConstraint(
+            "allocated_amount >= 0 AND allocated_amount <= amount", name="allocated_range"
+        ),
+        CheckConstraint(
+            "(converted_amount IS NULL) = (converted_currency IS NULL)"
+            " AND (converted_amount IS NULL) = (fx_rate IS NULL)"
+            " AND (converted_amount IS NULL) = (fx_rate_date IS NULL)",
+            name="conversion_complete",
+        ),
+        CheckConstraint("fx_rate IS NULL OR fx_rate > 0", name="fx_rate_positive"),
+        Index(
+            "uq_payments_received_dedupe",
+            "tenant_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+        ),
+        Index("ix_payments_received_status", "tenant_id", "status", "value_date"),
+        Index("ix_payments_received_bank_reference", "tenant_id", "bank_reference"),
+    )
+
+    amount: Mapped[Decimal] = mapped_column()
+    currency: Mapped[str] = mapped_column(String(3))
+    value_date: Mapped[date] = mapped_column(Date)
+    payer_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    # As the bank shows it; untrusted text, used only for matching suggestions.
+    payer_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    remitter_text: Mapped[str | None] = mapped_column(Text, default=None)
+    bank_reference: Mapped[str | None] = mapped_column(String(120), default=None)
+    bank_charges: Mapped[Decimal | None] = mapped_column(default=None)
+    # When the bank converted the credit: what was credited, at which rate (quote per 1 unit).
+    converted_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    converted_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    fx_rate: Mapped[Decimal | None] = mapped_column(Rate, default=None)
+    fx_rate_date: Mapped[date | None] = mapped_column(Date, default=None)
+    source: Mapped[str] = mapped_column(String(16), default=PaymentSource.MANUAL)
+    # documents.id of the advice or statement, when there is one.
+    source_document_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    allocated_amount: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    status: Mapped[str] = mapped_column(String(24), default=PaymentStatus.UNALLOCATED)
+    # Same bank line twice (re-imported statement) is refused by this key.
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+class FxRateRecord(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """An exchange rate the tenant recorded: 1 `base` = `rate` `quote` on `rate_date`."""
+
+    __tablename__ = "fx_rates"
+    __table_args__ = (
+        Index(
+            "uq_fx_rates_tenant_pair_date_source",
+            "tenant_id",
+            "base",
+            "quote",
+            "rate_date",
+            "source",
+            unique=True,
+        ),
+        enum_check("source", FxRateSource),
+        _currency("base"),
+        _currency("quote"),
+        CheckConstraint("base <> quote", name="distinct_currencies"),
+        CheckConstraint("rate > 0", name="rate_positive"),
+    )
+
+    base: Mapped[str] = mapped_column(String(3))
+    quote: Mapped[str] = mapped_column(String(3))
+    rate_date: Mapped[date] = mapped_column(Date)
+    rate: Mapped[Decimal] = mapped_column(Rate)
+    source: Mapped[str] = mapped_column(String(16), default=FxRateSource.MANUAL)
+
+
+class PaymentAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """Part of a payment applied to an invoice (partial and multi-invoice allocations)."""
+
+    __tablename__ = "payment_allocations"
+    __table_args__ = (
+        enum_check("method", AllocationMethod),
+        _positive("amount"),
+        _positive("invoice_amount"),
+        CheckConstraint("bank_charges >= 0", name="bank_charges_non_negative"),
+        CheckConstraint("(fx_rate IS NULL) = (fx_rate_date IS NULL)", name="fx_rate_has_date"),
+        CheckConstraint("fx_rate IS NULL OR fx_rate > 0", name="fx_rate_positive"),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"
+        ),
+    )
+
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("payments_received.id", ondelete="RESTRICT"), index=True
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"), index=True
+    )
+    amount: Mapped[Decimal] = mapped_column()  # payment currency
+    invoice_amount: Mapped[Decimal] = mapped_column()  # invoice currency
+    bank_charges: Mapped[Decimal] = mapped_column(default=Decimal(0))  # invoice currency
+    fx_rate: Mapped[Decimal | None] = mapped_column(Rate, default=None)
+    fx_rate_date: Mapped[date | None] = mapped_column(Date, default=None)
+    fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("fx_rates.id", ondelete="SET NULL"), default=None
+    )
+    method: Mapped[str] = mapped_column(String(16), default=AllocationMethod.CONFIRMED)
+    confidence: Mapped[Decimal | None] = mapped_column(Confidence, default=None)
+    reasons: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
+class PaymentSettings(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """Per-tenant matching and collections settings (one row per tenant, created on first use)."""
+
+    __tablename__ = "payment_settings"
+    __table_args__ = (
+        Index("uq_payment_settings_tenant", "tenant_id", unique=True),
+        _currency("auto_apply_currency", nullable=True),
+        CheckConstraint(
+            "(auto_apply_max_amount IS NULL) = (auto_apply_currency IS NULL)",
+            name="auto_apply_has_currency",
+        ),
+        _non_negative("auto_apply_max_amount"),
+        CheckConstraint(
+            "auto_apply_min_confidence >= 0.5 AND auto_apply_min_confidence <= 1",
+            name="auto_apply_confidence_range",
+        ),
+        CheckConstraint(
+            "charges_tolerance_pct >= 0 AND charges_tolerance_pct <= 20", name="charges_pct_range"
+        ),
+        CheckConstraint(
+            "reminder_min_gap_days >= 1 AND reminder_min_gap_days <= 60", name="gap_range"
+        ),
+    )
+
+    # NULL: never auto-apply (the default). Same-currency payments only, no FX guesses.
+    auto_apply_max_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    auto_apply_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    auto_apply_min_confidence: Mapped[Decimal] = mapped_column(Confidence, default=Decimal("0.95"))
+    charges_tolerance_pct: Mapped[Decimal] = mapped_column(default=Decimal(5))
+    # {currency: "amount"} caps of the bank-charges band; NULL = the built-in caps.
+    charges_caps: Mapped[dict[str, str] | None] = mapped_column(JSONB, default=None)
+    reminders_enabled: Mapped[bool] = mapped_column(default=True)
+    reminder_min_gap_days: Mapped[int] = mapped_column(default=7)
+
+
+class PaymentReminder(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """A reminder drafted for an invoice; the message itself is an approval (ADR 0044)."""
+
+    __tablename__ = "payment_reminders"
+    __table_args__ = (enum_check("tone", ReminderTone),)
+
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("invoices.id", ondelete="CASCADE"), index=True
+    )
+    tone: Mapped[str] = mapped_column(String(16))
+    days_overdue: Mapped[int] = mapped_column()
+    drafted_on: Mapped[date] = mapped_column(Date)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("approvals.id", ondelete="SET NULL"), default=None
+    )
+
+
+class RealisationRecord(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """Proceeds of one invoice from one payment through the pack's realisation stages."""
+
+    __tablename__ = "realisation_records"
+    __table_args__ = (
+        Index("uq_realisation_records_allocation", "allocation_id", unique=True),
+        enum_check("status", RealisationStatus),
+        _currency("currency"),
+        _positive("amount"),
+        CheckConstraint("current_stage ~ '^[a-z][a-z0-9_]{1,47}$'", name="stage_format"),
+        Index("ix_realisation_records_status", "tenant_id", "status", "current_stage"),
+    )
+
+    pack_code: Mapped[str] = mapped_column(String(8))
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"), index=True
+    )
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("payments_received.id", ondelete="RESTRICT")
+    )
+    allocation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("payment_allocations.id", ondelete="RESTRICT")
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None
+    )
+    currency: Mapped[str] = mapped_column(String(3))
+    amount: Mapped[Decimal] = mapped_column()
+    realised_on: Mapped[date] = mapped_column(Date)
+    current_stage: Mapped[str] = mapped_column(String(48))
+    status: Mapped[str] = mapped_column(String(16), default=RealisationStatus.OPEN)
+    # [{"stage", "recorded_at", "occurred_on", "reference", "by"}], oldest first.
+    timeline: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    deadline: Mapped[date | None] = mapped_column(Date, default=None)
+    declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
+    # Drafted filing data (e.g. e-BRC); a person files it. Never filed by EximFlow.
+    filing_draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    completed_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class IncentiveClaim(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """A claim under a pack-defined export incentive programme, with its blockers."""
+
+    __tablename__ = "incentive_claims"
+    __table_args__ = (
+        Index(
+            "uq_incentive_claims_shipment_programme",
+            "tenant_id",
+            "shipment_id",
+            "programme_code",
+            unique=True,
+        ),
+        enum_check("status", IncentiveStatus),
+        _currency("currency", nullable=True),
+        CheckConstraint("programme_code ~ '^[A-Z][A-Z0-9_]{1,47}$'", name="programme_format"),
+        _non_negative("expected_amount"),
+        _non_negative("claimed_amount"),
+        _non_negative("received_amount"),
+        CheckConstraint(
+            "currency IS NOT NULL OR (expected_amount IS NULL AND claimed_amount IS NULL"
+            " AND received_amount IS NULL)",
+            name="amounts_have_currency",
+        ),
+        Index("ix_incentive_claims_status", "tenant_id", "status"),
+    )
+
+    pack_code: Mapped[str] = mapped_column(String(8))
+    programme_code: Mapped[str] = mapped_column(String(48))
+    shipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), index=True
+    )
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"), default=None
+    )
+    declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
+    # Pack-defined facts from the declaration ({"rodtep_claimed": true, ...}).
+    declaration_data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    expected_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    claimed_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    received_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    status: Mapped[str] = mapped_column(String(16), default=IncentiveStatus.ELIGIBLE)
+    # [{"code", "message", "action"}] from the pack's rules, re-evaluated on every write.
+    blockers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    claim_deadline: Mapped[date | None] = mapped_column(Date, default=None)
+    scrip_ref: Mapped[str | None] = mapped_column(String(100), default=None)
+    broker_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    amendment_approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("approvals.id", ondelete="SET NULL"), default=None
+    )
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
