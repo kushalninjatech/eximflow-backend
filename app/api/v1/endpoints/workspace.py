@@ -15,7 +15,16 @@ from app.api.deps import (
 from app.api.ratelimits import sensitive_action_limit
 from app.api.screens import screens
 from app.core.permissions import Permission
-from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
+from app.schemas.auth import (
+    CurrentUser,
+    MemberRead,
+    MemberUpdate,
+    MeRead,
+    SecurityPolicyRead,
+    SecurityPolicyUpdate,
+    TenantRead,
+    TenantUpdate,
+)
 from app.schemas.data_rights import DataRequestRead, WorkspaceDeleteRequest
 from app.services.data_rights_service import DataRightsService
 from app.services.tenant_service import TenantService
@@ -23,6 +32,8 @@ from app.services.tenant_service import TenantService
 router = APIRouter(tags=["workspace"])
 
 members_manager = require(Permission.MEMBERS_MANAGE)
+workspace_reader = require(Permission.TENANT_READ)
+settings_manager = require(Permission.SETTINGS_MANAGE)
 
 
 @router.get("/me", response_model=MeRead, openapi_extra=screens("ONB-01", "SET-02"))
@@ -53,6 +64,39 @@ async def update_workspace(
     body: TenantUpdate, service: TenantService = Depends(get_tenant_service)
 ) -> TenantRead:
     return await service.update(body)
+
+
+@router.get(
+    "/workspace/security",
+    response_model=SecurityPolicyRead,
+    openapi_extra=screens("SET-15"),
+    summary="Get the sign-in security policy",
+)
+async def get_workspace_security(
+    current: CurrentUser = Depends(workspace_reader),
+    service: TenantService = Depends(get_tenant_service),
+) -> SecurityPolicyRead:
+    """Whether every member must sign in with a second factor, and whether your own session has
+    one. Two-factor enrolment itself happens in the sign-in provider's account screens."""
+    return await service.security(current)
+
+
+@router.put(
+    "/workspace/security",
+    response_model=SecurityPolicyRead,
+    dependencies=[Depends(sensitive_action_limit("security"))],
+    openapi_extra=screens("SET-15"),
+    summary="Set the sign-in security policy",
+)
+async def update_workspace_security(
+    body: SecurityPolicyUpdate,
+    current: CurrentUser = Depends(settings_manager),
+    service: TenantService = Depends(get_tenant_service),
+) -> SecurityPolicyRead:
+    """Owners and admins require two-factor sign-in for everyone (enforced on every request from
+    the session's claims: 403 `two_factor_required` without it). Turning it on needs a second
+    factor in your own session (409 `two_factor_enable_first`)."""
+    return await service.update_security(current, body)
 
 
 @router.get(

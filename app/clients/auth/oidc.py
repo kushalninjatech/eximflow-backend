@@ -4,6 +4,14 @@ Clerk session tokens (v2) carry the active organization at `o.id`; v1 tokens use
 `AUTH_ORG_CLAIMS` lists dotted claim paths tried in order, so either works and other providers
 (Auth0 `org_id`, WorkOS `org_id`) are a config change.
 Source: https://clerk.com/docs/guides/sessions/session-tokens
+
+Second factor (ADR 0119 §3, checked against that page on 2026-12-02): Clerk session tokens v2
+carry `fva`, "factor verification age": two integers, the minutes since the first and the second
+factor were last verified in this session; the second is -1 when no second factor was verified
+(the user has none, or never used it). Other OIDC providers report multi-factor sign-in in the
+standard `amr` claim (RFC 8176 value `mfa`); no age is known then.
+TODO(verify): how `fva` reports a sign-in through an enterprise SSO connection (the identity
+provider's own MFA is not visible to Clerk); workspaces on SSO enforce MFA at their provider.
 """
 
 from __future__ import annotations
@@ -19,6 +27,22 @@ from app.core.config import Settings
 from app.core.exceptions import ConfigError, UnauthorizedError
 
 ALLOWED_ALGORITHMS = ["RS256", "ES256"]
+
+
+def second_factor(claims: dict[str, Any]) -> tuple[bool, int | None]:
+    """(verified, age in minutes) from Clerk's `fva` or the standard `amr` claim."""
+    fva = claims.get("fva")
+    if (
+        isinstance(fva, list)
+        and len(fva) == 2
+        and all(isinstance(v, int) and not isinstance(v, bool) for v in fva)
+    ):
+        age = fva[1]
+        return (age >= 0, age if age >= 0 else None)
+    amr = claims.get("amr")
+    if isinstance(amr, list) and "mfa" in amr:
+        return (True, None)
+    return (False, None)
 
 
 def claim_at(claims: dict[str, Any], path: str) -> str | None:
@@ -69,9 +93,12 @@ class OIDCAuthProvider:
 
         org = next((v for p in self._org_claims if (v := claim_at(claims, p))), None)
         email = claims.get("email")
+        verified, age = second_factor(claims)
         return Principal(
             provider=self._provider,
             subject=str(claims["sub"]),
             org_external_id=org,
             email=email if isinstance(email, str) else None,
+            second_factor_verified=verified,
+            second_factor_age_minutes=age,
         )

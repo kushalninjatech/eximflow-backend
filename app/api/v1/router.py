@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     compose,
     country_packs,
     customs,
+    dev,
     document_editor,
     document_templates,
     documents,
@@ -35,6 +36,7 @@ from app.api.v1.endpoints import (
     memory,
     messages,
     notifications,
+    onboarding,
     operations,
     order_shipments,
     orders,
@@ -71,6 +73,7 @@ api_router.include_router(reference.router)
 api_router.include_router(workspace.router)
 api_router.include_router(access.router)
 api_router.include_router(company.router)
+api_router.include_router(onboarding.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
@@ -130,6 +133,8 @@ for payments_router in payments.routers:
 for remittances_router in remittances.routers:
     api_router.include_router(remittances_router)
 api_router.include_router(country_packs.router)
+# Development and test only: 404 elsewhere (ADR 0120 §5).
+api_router.include_router(dev.router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
     composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]

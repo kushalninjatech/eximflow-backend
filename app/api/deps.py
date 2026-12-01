@@ -50,9 +50,14 @@ from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.constants import ActorType, DependencyName
-from app.core.exceptions import ConfigError, PermissionDeniedError, UnauthorizedError
+from app.core.exceptions import (
+    ConfigError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnauthorizedError,
+)
 from app.core.permissions import Permission, can_reveal_bank_details, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
@@ -129,6 +134,7 @@ from app.repositories.messaging import (
 )
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.onboarding import OnboardingRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -218,6 +224,7 @@ from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
 from app.services.data_rights_service import DataRightsService, data_rights_settings
+from app.services.dev_workspace_service import DevWorkspaceService, dev_workspaces_enabled
 from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_record_service import DocumentRecordService
@@ -252,6 +259,7 @@ from app.services.message_service import MessageService
 from app.services.message_template_service import MessageTemplateService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
+from app.services.onboarding_service import OnboardingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
 from app.services.packing_list_service import PackingListService
@@ -289,6 +297,7 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
@@ -726,13 +735,43 @@ def get_data_rights_service(
 
 
 def get_tenant_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    sessions: SessionMaker = Depends(get_session_factory),
 ) -> TenantService:
     return TenantService(
         ctx,
         TenantRepository(db),
         UserRepository(db),
         MembershipRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        screening=ScreeningService(sessions),
+    )
+
+
+def get_app_settings() -> Settings:
+    """The deployment's settings, as a dependency (tests override it)."""
+    return get_settings()
+
+
+def get_dev_workspace_service(
+    settings: Settings = Depends(get_app_settings),
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> DevWorkspaceService:
+    """404 (not 403) outside development and test: the route must look absent (ADR 0120 §5)."""
+    if not dev_workspaces_enabled(settings):
+        raise NotFoundError("Not found.")
+    return DevWorkspaceService(sessions, settings)
+
+
+def get_onboarding_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OnboardingService:
+    return OnboardingService(
+        ctx,
+        OnboardingRepository(db),
+        TenantRepository(db),
         AuditRepository(db),
         EventRepository(db),
     )

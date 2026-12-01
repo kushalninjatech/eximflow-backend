@@ -109,6 +109,24 @@ class PermissionDeniedError(AppError):
     error_class = ErrorClass.PERMISSION
 
 
+class JurisdictionRestrictedError(PermissionDeniedError):
+    """The workspace's jurisdiction is one EximFlow can't serve (ADR 0120): sign-up screening
+    refused it. `details.code` is `jurisdiction_restricted` with the matched jurisdiction and the
+    dated list it was checked against."""
+
+    def __init__(self, message: str, *, jurisdiction: str, list_version: str) -> None:
+        super().__init__(
+            message,
+            context={"jurisdiction": jurisdiction},
+            details={
+                "code": "jurisdiction_restricted",
+                "jurisdiction": jurisdiction,
+                "list_version": list_version,
+            },
+        )
+        self.jurisdiction = jurisdiction
+
+
 class ConflictError(AppError):
     http_status = status.HTTP_409_CONFLICT
     error_class = ErrorClass.CONFLICT

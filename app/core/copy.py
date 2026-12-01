@@ -3579,6 +3579,10 @@ SETUP: Final[dict[str, str]] = {
         "requiring it for everyone."
     ),
     "security_updated": "Sign-in security changed",
+    "sso_note": (
+        "Single sign-on (SAML or OIDC) is set up for your company's email domain by EximFlow "
+        "support in the sign-in provider; contact support to connect your identity provider."
+    ),
     "jurisdiction_restricted": (
         "EximFlow can't be offered to companies in {jurisdiction} because of international "
         "sanctions. If this is wrong, contact support."
@@ -3620,6 +3624,5 @@ EVENT_LINES.update(
         "onboarding.step_completed": "Onboarding: {label} done",
         "onboarding.step_skipped": "Onboarding: {label} skipped",
         "workspace.security_updated": "Sign-in security changed",
-        "workspace.screening_flagged": "Workspace flagged for a sanctions review",
     }
 )

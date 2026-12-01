@@ -22,7 +22,17 @@ from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
-from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
+from app.schemas.auth import (
+    CurrentUser,
+    MemberRead,
+    MemberUpdate,
+    MeRead,
+    SecurityPolicyRead,
+    SecurityPolicyUpdate,
+    TenantRead,
+    TenantUpdate,
+)
+from app.services.screening_service import ScreeningService
 
 
 class TenantService:
@@ -34,6 +44,8 @@ class TenantService:
         memberships: MembershipRepository,
         audit: AuditRepository,
         events: EventRepository | None = None,
+        *,
+        screening: ScreeningService | None = None,
     ) -> None:
         self._ctx = ctx
         self._tenants = tenants
@@ -41,6 +53,7 @@ class TenantService:
         self._memberships = memberships
         self._audit = audit
         self._events = events
+        self._screening = screening
 
     async def me(self, current: CurrentUser) -> MeRead:
         user = await self._users.get(current.user_id)
@@ -67,6 +80,15 @@ class TenantService:
         tenant = await self._tenant()
         before = (await self._read(tenant)).model_dump(mode="json")
         changes = data.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+        if self._screening is not None and {"country", "registered_address"} & changes.keys():
+            # ADR 0120: a refused jurisdiction is 403 (and flags the workspace); a review match
+            # flags it and the change goes through.
+            await self._screening.check_profile_change(
+                tenant.id,
+                country=changes.get("country", tenant.country),
+                address=changes.get("registered_address", tenant.registered_address),
+                actor_id=self._ctx.actor_id,
+            )
         if "signatories" in changes:
             changes["signatories"] = await self._signatories(changes["signatories"])
         for field, value in changes.items():
@@ -93,6 +115,47 @@ class TenantService:
                     payload={"fields": sorted(diff)},
                 )
         return read
+
+    # ------------------------------------------------------------ sign-in security (ADR 0119 §3)
+
+    async def security(self, current: CurrentUser) -> SecurityPolicyRead:
+        tenant = await self._tenant()
+        return _security(tenant, current)
+
+    async def update_security(
+        self, current: CurrentUser, data: SecurityPolicyUpdate
+    ) -> SecurityPolicyRead:
+        """Turn the two-factor requirement on or off. Turning it on needs a second factor in the
+        caller's own session, so an owner can't lock the workspace out by mistake."""
+        tenant = await self._tenants.get_for_update(self._ctx.tenant_id)
+        if tenant is None:
+            raise NotFoundError("Workspace not found.")
+        if data.require_two_factor and not current.two_factor:
+            raise ConflictError(
+                copy.SETUP["two_factor_enable_first"],
+                details={"code": "two_factor_enable_first"},
+            )
+        before = tenant.require_two_factor
+        if before != data.require_two_factor:
+            tenant.require_two_factor = data.require_two_factor
+            await self._tenants.flush()
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type="tenant",
+                subject_id=tenant.id,
+                summary=copy.SETUP["security_updated"],
+                changes={"require_two_factor": {"from": before, "to": data.require_two_factor}},
+            )
+            if self._events is not None:
+                await self._events.append(
+                    self._ctx,
+                    type="workspace.security_updated",
+                    subject_type="tenant",
+                    subject_id=tenant.id,
+                    payload={"require_two_factor": data.require_two_factor},
+                )
+        return _security(tenant, current)
 
     async def _signatories(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Give new signatories an id and check that linked members belong here."""
@@ -175,6 +238,14 @@ class TenantService:
         if tenant is None:
             raise NotFoundError("Workspace not found.")
         return tenant
+
+
+def _security(tenant: Tenant, current: CurrentUser) -> SecurityPolicyRead:
+    return SecurityPolicyRead(
+        require_two_factor=tenant.require_two_factor,
+        session_two_factor=current.two_factor,
+        sso=copy.SETUP["sso_note"],
+    )
 
 
 def _plain(value: object) -> object:
