@@ -26,6 +26,7 @@ from app.core.http_security import (
     cors_origins,
 )
 from app.core.logging import configure_logging, get_logger
+from app.core.metrics import configure_metrics
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis
 from app.core.tracing import configure_tracing
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging()
     configure_tracing("api")
+    configure_metrics("api")
     # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
     get_key_encryption_keys()
 

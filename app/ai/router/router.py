@@ -59,7 +59,7 @@ from app.clients.llm.base import (
     TurnEnd,
 )
 from app.clients.llmtrace.base import GenerationEvent, LLMTracer, NoopTracer
-from app.core import clock
+from app.core import clock, metrics
 from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus
 from app.core.ids import new_id
 from app.core.logging import get_logger
@@ -829,6 +829,7 @@ class ModelRouter:
         state.usage = state.usage + usage
         state.cost += cost
         state.attempts.append(Attempt(model_id, spec.provider, purpose, status, error))
+        metrics.record_ai_cost(state.ctx.tenant_id, cost, task=state.task_name)
         try:
             await self._budget.record_spend(state.ctx.tenant_id, cost)
         except BudgetStoreUnavailableError:

@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from app.core import clock, copy
+from app.core import clock, copy, metrics
 from app.core.approval_constants import (
     LEVEL_LADDER,
     ActionType,
@@ -753,6 +753,14 @@ class ApprovalService:
         changes: dict[str, Any] | None = None,
     ) -> None:
         line = copy.ACTIVITY[line_key].format(summary=approval.summary)
+        if action in (AuditAction.APPROVE, AuditAction.REJECT) and approval.decided_at:
+            # created_at is a server default: never lazy-load it here (async session).
+            proposed = approval.__dict__.get("created_at") or approval.decided_at
+            metrics.record_approval_latency(
+                (approval.decided_at - proposed).total_seconds(),
+                action_type=approval.action_type,
+                outcome=approval.status,
+            )
         await self._r.audit.record(
             self._ctx,
             action=action,
