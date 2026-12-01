@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import text
 
 from app.clients.queue.fake import FakeTaskQueue
@@ -18,6 +19,7 @@ from app.db.session import tenant_session
 from app.repositories.reliability import TimerRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.shipment import BookingCreate, MilestoneRecord, ShipmentLineCreate
+from app.services import timer_dispatch_service
 from app.services.shipments.proposals import (
     BookingRecorded,
     CutoffChanged,
@@ -249,9 +251,12 @@ async def test_stale_reminders_are_ignored(ws: Workspace) -> None:
 
 
 async def test_scan_enqueues_one_task_per_tenant_with_due_timers(
-    ws: Workspace, other_ws: Workspace
+    ws: Workspace, other_ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _setup(ws)
+    # The session database holds every test's tenants; a scan takes at most
+    # MAX_TENANTS_PER_SCAN of them, so lift the cap to see this one whatever ran before.
+    monkeypatch.setattr(timer_dispatch_service, "MAX_TENANTS_PER_SCAN", 1_000_000)
     queue = FakeTaskQueue()
     count = await TimerDispatchService(ws.sessions).scan(queue, now=SI_AT)
     tenants = {t.ctx.tenant_id for t in queue.enqueued}
