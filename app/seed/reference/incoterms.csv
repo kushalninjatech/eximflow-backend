@@ -1,0 +1,12 @@
+code,name,version,transport_scope,place_type,risk_transfer,cost_transfer,sort_order
+EXW,Ex Works,2020,any,place_of_delivery,"Buyer takes the risk once the goods are made available, not loaded, at the named place","Buyer pays loading, export clearance and all carriage",1
+FCA,Free Carrier,2020,any,place_of_delivery,Risk passes when the seller hands export-cleared goods to the buyer's carrier at the named place,Seller pays costs up to handover; buyer pays the main carriage,2
+CPT,Carriage Paid To,2020,any,place_of_destination,Risk passes when the goods are handed to the first carrier,Seller pays carriage to the named destination; buyer bears risk in transit,3
+CIP,Carriage and Insurance Paid To,2020,any,place_of_destination,Risk passes when the goods are handed to the first carrier,"Seller pays carriage and broad-cover (ICC A) insurance to the named destination",4
+DAP,Delivered at Place,2020,any,place_of_destination,"Risk passes when the goods arrive at the named destination, ready for unloading","Seller pays carriage to destination; buyer pays unloading, import clearance and duties",5
+DPU,Delivered at Place Unloaded,2020,any,place_of_destination,Risk passes once the goods are unloaded at the named destination,Seller pays carriage and unloading; buyer pays import clearance and duties,6
+DDP,Delivered Duty Paid,2020,any,place_of_destination,"Risk passes at the named destination, ready for unloading, import-cleared","Seller pays carriage, import clearance, duties and taxes",7
+FAS,Free Alongside Ship,2020,sea_only,port_of_shipment,Risk passes when the goods are placed alongside the vessel at the port of shipment,Seller clears export; buyer pays loading and sea freight,8
+FOB,Free On Board,2020,sea_only,port_of_shipment,Risk passes when the goods are on board the vessel at the port of shipment,Seller pays up to loading and clears export; buyer pays sea freight and insurance,9
+CFR,Cost and Freight,2020,sea_only,port_of_destination,Risk passes when the goods are on board the vessel at the port of shipment,Seller pays sea freight to the named destination port,10
+CIF,"Cost, Insurance and Freight",2020,sea_only,port_of_destination,Risk passes when the goods are on board the vessel at the port of shipment,"Seller pays sea freight and minimum-cover (ICC C) insurance to the named destination port",11

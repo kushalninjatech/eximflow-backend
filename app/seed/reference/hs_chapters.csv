@@ -1,0 +1,97 @@
+code,section_code,description
+01,I,Live animals
+02,I,Meat and edible offal
+03,I,"Fish, crustaceans, molluscs and other aquatic invertebrates"
+04,I,"Dairy products, eggs, honey and other edible animal products"
+05,I,Other animal products not elsewhere specified
+06,II,"Live plants, bulbs, cut flowers and ornamental foliage"
+07,II,Edible vegetables and certain roots and tubers
+08,II,Edible fruit and nuts; citrus and melon peel
+09,II,"Coffee, tea, mate and spice products"
+10,II,Cereal grains
+11,II,"Milling products, malt, starches, inulin and wheat gluten"
+12,II,"Oil seeds, miscellaneous grains, medicinal plants, straw and fodder"
+13,II,"Lac, gums, resins and other plant saps and extracts"
+14,II,Plaiting materials and other plant products n.e.s.
+15,III,"Animal, vegetable and microbial fats, oils and waxes"
+16,IV,"Preparations of meat, fish, shellfish and insects"
+17,IV,Sugars and sweets (sugar confectionery)
+18,IV,Cocoa and its preparations
+19,IV,"Cereal, flour, starch and milk preparations; bakery goods"
+20,IV,"Preparations of vegetables, fruit, nuts and other plant parts"
+21,IV,Various edible preparations
+22,IV,"Beverages, alcoholic spirits and vinegar"
+23,IV,Food industry residues and waste; prepared animal feed
+24,IV,"Tobacco, tobacco substitutes and nicotine products"
+25,V,"Salt, sulphur, earths, stone, plaster, lime and cement"
+26,V,"Ores, slags and ashes"
+27,V,"Mineral fuels, oils, bituminous substances and mineral waxes"
+28,VI,"Inorganic chemicals; precious-metal, rare-earth and isotope compounds"
+29,VI,Organic chemical compounds
+30,VI,Pharmaceuticals and medicines
+31,VI,Fertilisers
+32,VI,"Tanning and dyeing extracts, paints, inks and putty"
+33,VI,"Essential oils, perfumery, cosmetics and toiletries"
+34,VI,"Soap, cleaning and polishing preparations, waxes, candles"
+35,VI,"Protein substances, modified starch, glues, enzymes"
+36,VI,"Explosives, pyrotechnics, matches, pyrophoric alloys"
+37,VI,Photographic and cinematographic goods
+38,VI,Miscellaneous chemical products
+39,VII,Plastics and plastic goods
+40,VII,Rubber and rubber goods
+41,VIII,"Raw hides, skins and leather"
+42,VIII,"Leather articles, saddlery, travel goods, handbags, gut articles"
+43,VIII,"Furskins, artificial fur and articles thereof"
+44,IX,Wood and wood articles; wood charcoal
+45,IX,Cork and cork articles
+46,IX,"Straw, esparto and plaiting material goods; basketware"
+47,X,"Wood pulp, fibrous pulp, recovered paper"
+48,X,"Paper, paperboard and articles of paper or pulp"
+49,X,"Printed books, newspapers, pictures and other printed matter"
+50,XI,Silk and silk products
+51,XI,"Wool, animal hair and horsehair yarn and fabric"
+52,XI,Cotton and cotton products
+53,XI,Other vegetable textile fibres; paper yarn and fabric
+54,XI,Man-made filaments and strip-type textile materials
+55,XI,"Staple fibres, man-made"
+56,XI,"Wadding, felt, nonwovens, special yarns, twine, rope and articles"
+57,XI,Carpets and textile floor coverings
+58,XI,"Special woven fabrics, tufted fabrics, lace, trimmings, embroidery"
+59,XI,"Coated, laminated and technical textile fabrics and articles"
+60,XI,Knitted or crocheted fabrics
+61,XI,Knitted or crocheted clothing and accessories
+62,XI,"Clothing and accessories, not knitted or crocheted"
+63,XI,"Other made-up textile articles, sets, worn clothing and rags"
+64,XII,"Footwear, gaiters and parts"
+65,XII,Headgear and parts
+66,XII,"Umbrellas, walking sticks, whips and parts"
+67,XII,"Prepared feathers and down, artificial flowers, human hair articles"
+68,XIII,"Articles of stone, plaster, cement, asbestos, mica and similar"
+69,XIII,Ceramic goods
+70,XIII,Glass and glass articles
+71,XIV,"Pearls, gems, precious metals, imitation jewellery and coins"
+72,XV,Iron and steel (primary and semi-finished)
+73,XV,Articles of iron or steel
+74,XV,Copper and copper articles
+75,XV,Nickel and nickel articles
+76,XV,Aluminium and aluminium articles
+78,XV,Lead and lead articles
+79,XV,Zinc and zinc articles
+80,XV,Tin and tin articles
+81,XV,"Other base metals, cermets and their articles"
+82,XV,"Base metal tools, cutlery, spoons and forks, and parts"
+83,XV,Miscellaneous articles of base metal
+84,XVI,"Machinery, mechanical appliances, boilers and nuclear reactors"
+85,XVI,"Electrical machinery and equipment, sound and TV apparatus, parts"
+86,XVII,"Railway and tramway rolling stock, track fittings, signalling"
+87,XVII,"Vehicles other than railway stock, and their parts"
+88,XVII,"Aircraft, spacecraft and parts"
+89,XVII,"Ships, boats and other floating structures"
+90,XVIII,"Optical, photographic, measuring, medical and surgical instruments"
+91,XVIII,"Clocks, watches and parts"
+92,XVIII,"Musical instruments, parts and accessories"
+93,XIX,"Arms, ammunition, parts and accessories"
+94,XX,"Furniture, bedding, lamps, signs and prefabricated buildings"
+95,XX,"Toys, games and sports equipment, with parts"
+96,XX,Various other manufactured articles
+97,XXI,"Works of art, collectors' pieces and antiques"

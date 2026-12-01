@@ -1,0 +1,68 @@
+code,name,symbol,kind,factor_to_base,is_base
+KGM,kilogram,kg,weight,1,true
+GRM,gram,g,weight,0.001,false
+MGM,milligram,mg,weight,0.000001,false
+HGM,hectogram,hg,weight,0.1,false
+DTN,decitonne,dt,weight,100,false
+TNE,tonne (metric ton),t,weight,1000,false
+KTN,kilotonne,kt,weight,1000000,false
+LBR,pound,lb,weight,0.45359237,false
+ONZ,ounce,oz,weight,0.028349523125,false
+APZ,troy ounce,tr oz,weight,0.0311034768,false
+STN,short ton (US),ton (US),weight,907.18474,false
+LTN,long ton (UK),ton (UK),weight,1016.0469088,false
+CTM,metric carat,ct,weight,0.0002,false
+MTQ,cubic metre,m³,volume,1,true
+DMQ,cubic decimetre,dm³,volume,0.001,false
+CMQ,cubic centimetre,cm³,volume,0.000001,false
+LTR,litre,l,volume,0.001,false
+MLT,millilitre,ml,volume,0.000001,false
+HLT,hectolitre,hl,volume,0.1,false
+GLL,gallon (US),gal (US),volume,0.003785411784,false
+GLI,gallon (UK),gal (UK),volume,0.00454609,false
+BLL,barrel (US),barrel (US),volume,0.158987294928,false
+FTQ,cubic foot,ft³,volume,0.028316846592,false
+INQ,cubic inch,in³,volume,0.000016387064,false
+YDQ,cubic yard,yd³,volume,0.764554857984,false
+MTR,metre,m,length,1,true
+DMT,decimetre,dm,length,0.1,false
+CMT,centimetre,cm,length,0.01,false
+MMT,millimetre,mm,length,0.001,false
+KMT,kilometre,km,length,1000,false
+INH,inch,in,length,0.0254,false
+FOT,foot,ft,length,0.3048,false
+YRD,yard,yd,length,0.9144,false
+SMI,mile (statute mile),mile,length,1609.344,false
+NMI,nautical mile,n mile,length,1852,false
+MTK,square metre,m²,area,1,true
+CMK,square centimetre,cm²,area,0.0001,false
+MMK,square millimetre,mm²,area,0.000001,false
+KMK,square kilometre,km²,area,1000000,false
+HAR,hectare,ha,area,10000,false
+FTK,square foot,ft²,area,0.09290304,false
+INK,square inch,in²,area,0.00064516,false
+YDK,square yard,yd²,area,0.83612736,false
+ACR,acre,acre,area,4046.8564224,false
+C62,one,,count,1,true
+H87,piece,pce,count,1,false
+NAR,number of articles,,count,1,false
+PR,pair,,count,2,false
+DZN,dozen,doz,count,12,false
+CEN,hundred,,count,100,false
+GRO,gross,gr,count,144,false
+MIL,thousand,,count,1000,false
+SET,set,,count,,false
+XBX,box,,packaging,,false
+XCT,carton,,packaging,,false
+XCS,case,,packaging,,false
+XCR,crate,,packaging,,false
+XPK,package,,packaging,,false
+XPX,pallet,,packaging,,false
+XBG,bag,,packaging,,false
+XSA,sack,,packaging,,false
+XBA,barrel,,packaging,,false
+XDR,drum,,packaging,,false
+XBE,bundle,,packaging,,false
+XRO,roll,,packaging,,false
+XBL,"bale, compressed",,packaging,,false
+XCN,container,,packaging,,false

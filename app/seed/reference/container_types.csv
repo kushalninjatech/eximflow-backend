@@ -1,0 +1,25 @@
+code,description,length_ft,height_ft,teu,type_group,is_reefer,is_open_top,is_tank
+22G1,"20 ft dry (general purpose) container, standard height",20,8.5,1,general,false,false,false
+25G1,"20 ft dry container, high cube",20,9.5,1,general,false,false,false
+42G1,"40 ft dry (general purpose) container, standard height",40,8.5,2,general,false,false,false
+45G1,"40 ft dry container, high cube",40,9.5,2,general,false,false,false
+L5G1,"45 ft dry container, high cube",45,9.5,2.25,general,false,false,false
+22R1,"20 ft refrigerated container, built-in cooling unit",20,8.5,1,reefer,true,false,false
+42R1,"40 ft refrigerated container, standard height",40,8.5,2,reefer,true,false,false
+45R1,"40 ft refrigerated container, high cube",40,9.5,2,reefer,true,false,false
+L5R1,"45 ft refrigerated container, high cube",45,9.5,2.25,reefer,true,false,false
+22U1,"20 ft open-top container, removable roof",20,8.5,1,open_top,false,true,false
+42U1,"40 ft open-top container, removable roof",40,8.5,2,open_top,false,true,false
+45U1,"40 ft open-top container, high cube",40,9.5,2,open_top,false,true,false
+22P1,"20 ft flat rack, fixed end walls",20,8.5,1,flat_rack,false,false,false
+22P3,"20 ft flat rack, folding end walls",20,8.5,1,flat_rack,false,false,false
+42P1,"40 ft flat rack, fixed end walls",40,8.5,2,flat_rack,false,false,false
+42P3,"40 ft flat rack, folding end walls",40,8.5,2,flat_rack,false,false,false
+45P3,"40 ft flat rack, folding end walls, high cube",40,9.5,2,flat_rack,false,false,false
+22V0,"20 ft ventilated container, passive vents",20,8.5,1,ventilated,false,false,false
+22B0,"20 ft dry bulk container, closed",20,8.5,1,bulk,false,false,false
+22T0,"20 ft tank, non-hazardous liquids, lowest test pressure",20,8.5,1,tank,false,false,true
+22T3,"20 ft tank, hazardous liquids, 1.5 bar test pressure",20,8.5,1,tank,false,false,true
+22T5,"20 ft tank, hazardous liquids, 4 bar test pressure",20,8.5,1,tank,false,false,true
+22T6,"20 ft tank, hazardous liquids, 6 bar test pressure",20,8.5,1,tank,false,false,true
+22T7,"20 ft tank, gases",20,8.5,1,tank,false,false,true

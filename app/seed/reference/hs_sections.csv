@@ -1,0 +1,22 @@
+code,number,description
+I,1,Live animals and animal products
+II,2,Vegetable products
+III,3,"Animal, vegetable and microbial fats, oils and waxes"
+IV,4,"Prepared foods, drinks, spirits, vinegar and tobacco products"
+V,5,Mineral products
+VI,6,Chemical and allied industry products
+VII,7,"Plastics, rubber and articles made from them"
+VIII,8,"Hides, skins, leather, furskins, travel goods and handbags"
+IX,9,"Wood, cork, charcoal, straw goods and basketware"
+X,10,"Wood pulp, recovered paper, paper and paperboard products"
+XI,11,Textiles and textile articles
+XII,12,"Footwear, headgear, umbrellas, walking sticks, feathers and artificial flowers"
+XIII,13,"Stone, plaster, cement, ceramic and glass products"
+XIV,14,"Pearls, precious stones and metals, jewellery and coins"
+XV,15,Base metals and base-metal articles
+XVI,16,"Machinery, mechanical appliances and electrical equipment"
+XVII,17,"Vehicles, aircraft, vessels and other transport equipment"
+XVIII,18,"Optical, measuring, medical and musical instruments, clocks and watches"
+XIX,19,"Arms, ammunition and their parts"
+XX,20,Miscellaneous manufactured articles
+XXI,21,"Works of art, collectors' pieces and antiques"

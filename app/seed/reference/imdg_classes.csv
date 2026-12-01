@@ -1,0 +1,26 @@
+code,class_number,parent_code,name,description
+1,1,,Explosives,Substances and articles that can explode or burn violently
+1.1,1,1,Mass explosion hazard,Explosives where the whole load can explode almost at once
+1.2,1,1,Projection hazard,Explosives that throw fragments but do not explode en masse
+1.3,1,1,Fire hazard,"Explosives that mainly burn, with minor blast or projection effects"
+1.4,1,1,No significant hazard,Explosives whose effects stay largely inside the package
+1.5,1,1,Very insensitive substances,Mass-explosion substances that are very hard to set off
+1.6,1,1,Extremely insensitive articles,Articles with negligible chance of accidental explosion
+2,2,,Gases,"Compressed, liquefied, dissolved or refrigerated gases"
+2.1,2,2,Flammable gases,Gases that ignite in air
+2.2,2,2,Non-flammable non-toxic gases,Gases that do not burn and are not poisonous but may asphyxiate or oxidise
+2.3,2,2,Toxic gases,Gases that are poisonous or corrosive to people
+3,3,,Flammable liquids,Liquids that give off flammable vapour at low temperatures
+4,4,,Flammable solids,"Solids that ignite easily, self-heat or react with water"
+4.1,4,4,"Flammable solids, self-reactive substances",Readily combustible solids and self-reacting or desensitised substances
+4.2,4,4,Spontaneously combustible,Substances that can heat up and ignite on their own in air
+4.3,4,4,Dangerous when wet,Substances that release flammable gas on contact with water
+5,5,,Oxidizers and organic peroxides,Substances that feed or start fires by giving off oxygen
+5.1,5,5,Oxidizing substances,Substances that can cause or intensify combustion of other material
+5.2,5,5,Organic peroxides,Unstable organic compounds that may decompose violently
+6,6,,Toxic and infectious substances,Substances that harm health by poisoning or infection
+6.1,6,6,Toxic substances,"Substances that can kill or injure if swallowed, inhaled or touched"
+6.2,6,6,Infectious substances,Material known or expected to carry pathogens
+7,7,,Radioactive material,Material that emits ionising radiation above set limits
+8,8,,Corrosive substances,Substances that damage skin or metals on contact
+9,9,,Miscellaneous dangerous goods,"Other hazards, including environmentally hazardous substances and lithium batteries"
