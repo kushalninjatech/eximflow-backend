@@ -76,7 +76,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
     model = Shipment
 
     async def get_live(self, shipment_id: uuid.UUID, *, lock: bool = False) -> Shipment | None:
-        stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.deleted_at.is_(None))
+        stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))
         if lock:
             # Reload the row as locked: an earlier read in this session must not leave stale
             # attributes (version!) in the identity map.
@@ -84,7 +84,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     def _filtered(self, filters: ShipmentFilters) -> Select[Shipment]:
-        stmt = select(Shipment).where(Shipment.deleted_at.is_(None))
+        stmt = select(Shipment).where(Shipment.archived_at.is_(None))
         for cond in self._conditions(filters):
             stmt = stmt.where(cond)
         return stmt
@@ -168,7 +168,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
                 Shipment.value_currency,
                 func.sum(Shipment.value_amount),
             )
-            .where(Shipment.deleted_at.is_(None), *self._conditions(filters))
+            .where(Shipment.archived_at.is_(None), *self._conditions(filters))
             .group_by(column, Shipment.value_currency)
         )
         rows = (await self.db.execute(stmt)).all()
@@ -195,7 +195,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
         )
         stmt = (
             select(Shipment)
-            .where(Shipment.deleted_at.is_(None), in_window)
+            .where(Shipment.archived_at.is_(None), in_window)
             .order_by(Shipment.etd.asc().nulls_last(), Shipment.id)
             .limit(2000)
         )
@@ -204,7 +204,7 @@ class ShipmentRepository(BaseRepository[Shipment]):
     async def active(self, *, stages: Sequence[str]) -> builtins.list[Shipment]:
         stmt = (
             select(Shipment)
-            .where(Shipment.deleted_at.is_(None), Shipment.stage.in_(list(stages)))
+            .where(Shipment.archived_at.is_(None), Shipment.stage.in_(list(stages)))
             .order_by(Shipment.id)
             .limit(5000)
         )
@@ -424,7 +424,7 @@ class TaskRepository(BaseRepository[Task]):
             select(Task)
             .join(Shipment, Shipment.id == Task.shipment_id)
             .where(
-                Shipment.deleted_at.is_(None),
+                Shipment.archived_at.is_(None),
                 Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
                 Task.due_at >= start,
                 Task.due_at < end,

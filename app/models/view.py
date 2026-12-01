@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.shipment_constants import SavedViewScope, ViewLayout, ViewPage
 from app.db.base import (
+    ArchiveMixin,
     Base,
     TenantMixin,
     TimestampMixin,
@@ -55,7 +56,7 @@ class ViewPreference(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
-class SavedView(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
+class SavedView(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, ArchiveMixin, VersionMixin, Base):
     """A named view. User views belong to their owner; team views are shared in the workspace."""
 
     __tablename__ = "saved_views"

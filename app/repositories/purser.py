@@ -152,7 +152,7 @@ class PurserLookupRepository:
 
     async def shipment_by_ref(self, ref: str) -> Shipment | None:
         stmt = select(Shipment).where(
-            func.upper(Shipment.ref) == ref.strip().upper(), Shipment.deleted_at.is_(None)
+            func.upper(Shipment.ref) == ref.strip().upper(), Shipment.archived_at.is_(None)
         )
         return (await self.db.execute(stmt)).scalars().first()
 
@@ -165,7 +165,7 @@ class PurserLookupRepository:
             select(Shipment, Booking)
             .join(Booking, and_(Booking.shipment_id == Shipment.id, Booking.is_current.is_(True)))
             .where(
-                Shipment.deleted_at.is_(None),
+                Shipment.archived_at.is_(None),
                 Shipment.stage.not_in([s.value for s in TERMINAL_STAGES]),
                 in_window,
             )
@@ -181,7 +181,7 @@ class PurserLookupRepository:
         stmt = (
             select(Party)
             .where(
-                Party.deleted_at.is_(None),
+                Party.archived_at.is_(None),
                 or_(Party.legal_name.ilike(pattern), Party.display_name.ilike(pattern)),
             )
             .order_by(func.length(Party.legal_name), Party.id)
@@ -192,7 +192,7 @@ class PurserLookupRepository:
     async def contacts(self, party_id: uuid.UUID) -> builtins.list[Contact]:
         stmt = (
             select(Contact)
-            .where(Contact.party_id == party_id, Contact.deleted_at.is_(None))
+            .where(Contact.party_id == party_id, Contact.archived_at.is_(None))
             .order_by(Contact.is_primary.desc(), Contact.name, Contact.id)
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -276,7 +276,7 @@ class PurserLookupRepository:
             return []
         stmt = (
             select(Product)
-            .where(Product.id.in_(ids), Product.deleted_at.is_(None))
+            .where(Product.id.in_(ids), Product.archived_at.is_(None))
             .order_by(Product.name, Product.id)
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -284,7 +284,7 @@ class PurserLookupRepository:
     async def active_products(self, *, limit: int) -> builtins.list[Product]:
         stmt = (
             select(Product)
-            .where(Product.deleted_at.is_(None))
+            .where(Product.archived_at.is_(None))
             .order_by(Product.name, Product.id)
             .limit(limit)
         )
@@ -357,7 +357,7 @@ class PurserLookupRepository:
             "risk": Shipment.risk_level,
             "destination": Shipment.destination_country,
         }[dimension]
-        conditions = [Shipment.deleted_at.is_(None), *self._period(Shipment.created_at, start, end)]
+        conditions = [Shipment.archived_at.is_(None), *self._period(Shipment.created_at, start, end)]
         if customer_id is not None:
             conditions.append(Shipment.customer_id == customer_id)
         stmt = (
@@ -397,7 +397,7 @@ class PurserLookupRepository:
         self, *, start: datetime | None, end: datetime | None, customer_id: uuid.UUID | None
     ) -> builtins.list[AmountRow]:
         conditions = [
-            Shipment.deleted_at.is_(None),
+            Shipment.archived_at.is_(None),
             Shipment.value_amount.is_not(None),
             Shipment.value_currency.is_not(None),
             *self._period(Shipment.created_at, start, end),

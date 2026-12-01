@@ -21,17 +21,17 @@ class RulePackRepository(BaseRepository[RulePack]):
     model = RulePack
 
     async def get_live(self, pack_id: uuid.UUID, *, lock: bool = False) -> RulePack | None:
-        stmt = select(RulePack).where(RulePack.id == pack_id, RulePack.deleted_at.is_(None))
+        stmt = select(RulePack).where(RulePack.id == pack_id, RulePack.archived_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_by_code(self, code: str) -> RulePack | None:
-        stmt = select(RulePack).where(RulePack.code == code, RulePack.deleted_at.is_(None))
+        stmt = select(RulePack).where(RulePack.code == code, RulePack.archived_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def count_live(self) -> int:
-        stmt = select(func.count()).select_from(RulePack).where(RulePack.deleted_at.is_(None))
+        stmt = select(func.count()).select_from(RulePack).where(RulePack.archived_at.is_(None))
         return int((await self.db.execute(stmt)).scalar_one())
 
     async def search(
@@ -42,7 +42,7 @@ class RulePackRepository(BaseRepository[RulePack]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[list[RulePack], str | None]:
-        stmt = select(RulePack).where(RulePack.deleted_at.is_(None))
+        stmt = select(RulePack).where(RulePack.archived_at.is_(None))
         if status:
             stmt = stmt.where(RulePack.status == status)
         if jurisdiction:
@@ -53,7 +53,7 @@ class RulePackRepository(BaseRepository[RulePack]):
         stmt = (
             select(RulePack)
             .where(
-                RulePack.deleted_at.is_(None),
+                RulePack.archived_at.is_(None),
                 RulePack.status == "active",
                 RulePack.published_version_no.is_not(None),
             )

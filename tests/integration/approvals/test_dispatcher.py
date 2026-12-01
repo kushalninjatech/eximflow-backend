@@ -357,7 +357,7 @@ async def test_deleted_party_is_not_sent(
     async with tenant_session(sys_ctx(ws), ws.sessions) as s:
         party = await ApprovalRepositories.on(s).parties.get(forwarder.party_id)
         assert party is not None
-        party.deleted_at = NOW
+        party.archived_at = NOW
     await rig.dispatcher().dispatch_tenant(ws.tenant_id)
     assert (await item(ws, item_id)).last_error == "recipient_changed"
 

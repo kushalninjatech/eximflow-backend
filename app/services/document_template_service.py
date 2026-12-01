@@ -191,7 +191,7 @@ class DocumentTemplateService:
     async def delete(self, template_id: uuid.UUID, *, expected_version: int) -> None:
         row = await self._require(template_id, lock=True)
         ensure_version(expected_version, row.version)
-        row.deleted_at = clock.now()
+        row.archived_at = clock.now()
         row.is_default = False
         row.version += 1
         row.updated_by = self._ctx.actor_id

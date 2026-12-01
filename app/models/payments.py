@@ -88,6 +88,13 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
         ),
         Index("ix_invoices_ageing", "tenant_id", "status", "due_date"),
         Index("ix_invoices_customer", "tenant_id", "customer_id", "status"),
+        # Cross-record search and lookup by number (ADR 0075).
+        Index(
+            "ix_invoices_ref_trgm",
+            "ref",
+            postgresql_using="gin",
+            postgresql_ops={"ref": "gin_trgm_ops"},
+        ),
     )
 
     ref: Mapped[str] = mapped_column(String(64))

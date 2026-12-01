@@ -53,8 +53,11 @@ class TenantMixin:
     tenant_id: Mapped[uuid.UUID] = mapped_column(index=True)
 
 
-class SoftDeleteMixin:
-    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+class ArchiveMixin:
+    """Records are archived, never deleted (ADR 0074): `DELETE` sets `archived_at`, lists hide
+    archived rows by default and `POST …/restore` clears it."""
+
+    archived_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class VersionMixin:

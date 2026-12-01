@@ -150,7 +150,7 @@ def test_pick_contact_prefers_primary_with_email_then_whatsapp() -> None:
     b = Contact(id=uuid.uuid4(), is_primary=True, email="b@x.test", whatsapp=None, created_at=now)
     w = Contact(id=uuid.uuid4(), is_primary=True, email=None, whatsapp="+100", created_at=now)
     gone = Contact(
-        id=uuid.uuid4(), is_primary=True, email="g@x.test", created_at=now, deleted_at=now
+        id=uuid.uuid4(), is_primary=True, email="g@x.test", created_at=now, archived_at=now
     )
     assert pick_contact([a, b])[0] == b.id  # type: ignore[index]
     assert pick_contact([w, gone]) == (w.id, pick_contact([w])[1])  # type: ignore[index]

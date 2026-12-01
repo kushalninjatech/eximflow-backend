@@ -147,7 +147,7 @@ class ProductService:
     async def delete(self, product_id: uuid.UUID, *, expected_version: int) -> None:
         product = await self._require(product_id, lock=True)
         ensure_version(expected_version, product.version)
-        product.deleted_at = clock.now()
+        product.archived_at = clock.now()
         product.version += 1
         await self._products.flush()
         await self._audit.record(

@@ -14,7 +14,7 @@ class PartyRepository(BaseRepository[Party]):
     model = Party
 
     async def get_live(self, party_id: uuid.UUID, *, lock: bool = False) -> Party | None:
-        stmt = select(Party).where(Party.id == party_id, Party.deleted_at.is_(None))
+        stmt = select(Party).where(Party.id == party_id, Party.archived_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -29,7 +29,7 @@ class PartyRepository(BaseRepository[Party]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[list[Party], str | None]:
-        stmt = select(Party).where(Party.deleted_at.is_(None))
+        stmt = select(Party).where(Party.archived_at.is_(None))
         if role:
             stmt = stmt.where(Party.roles.contains([role]))
         if country:
@@ -49,7 +49,7 @@ class PartyRepository(BaseRepository[Party]):
 
     async def find_by_email_domain(self, domain: str) -> list[Party]:
         stmt = select(Party).where(
-            Party.deleted_at.is_(None), Party.email_domains.contains([domain.lower()])
+            Party.archived_at.is_(None), Party.email_domains.contains([domain.lower()])
         )
         return list((await self.db.execute(stmt)).scalars())
 
@@ -86,14 +86,14 @@ class ContactRepository(BaseRepository[Contact]):
     async def for_party(self, party_id: uuid.UUID) -> list[Contact]:
         stmt = (
             select(Contact)
-            .where(Contact.party_id == party_id, Contact.deleted_at.is_(None))
+            .where(Contact.party_id == party_id, Contact.archived_at.is_(None))
             .order_by(Contact.is_primary.desc(), Contact.name, Contact.id)
         )
         return list((await self.db.execute(stmt)).scalars())
 
     async def get_for_party(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> Contact | None:
         stmt = select(Contact).where(
-            Contact.id == contact_id, Contact.party_id == party_id, Contact.deleted_at.is_(None)
+            Contact.id == contact_id, Contact.party_id == party_id, Contact.archived_at.is_(None)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 

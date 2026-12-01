@@ -150,7 +150,7 @@ class PartyService:
     async def delete(self, party_id: uuid.UUID, *, expected_version: int) -> None:
         party = await self._require(party_id, lock=True)
         ensure_version(expected_version, party.version)
-        party.deleted_at = clock.now()
+        party.archived_at = clock.now()
         party.version += 1
         party.updated_by = self._ctx.actor_id
         await self._parties.flush()
@@ -242,7 +242,7 @@ class PartyService:
         contact = await self._contacts.get_for_party(party_id, contact_id)
         if contact is None:
             raise NotFoundError("Contact not found.", context={"contact_id": str(contact_id)})
-        contact.deleted_at = clock.now()
+        contact.archived_at = clock.now()
         await self._contacts.flush()
         await self._record_child(party_id, f"contact {contact.name} removed")
 

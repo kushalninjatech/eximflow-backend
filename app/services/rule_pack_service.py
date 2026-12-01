@@ -238,7 +238,7 @@ class RulePackService:
         pack = await self._require(pack_id, lock=True)
         ensure_version(expected_version, pack.version)
         pack.status = RulePackStatus.ARCHIVED
-        pack.deleted_at = clock.now()
+        pack.archived_at = clock.now()
         await self._bump(pack)
         await self._record(pack, AuditAction.DELETE, f"Archived rule pack {pack.code}", "archived")
 

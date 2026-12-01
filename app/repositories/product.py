@@ -14,13 +14,13 @@ class ProductRepository(BaseRepository[Product]):
     model = Product
 
     async def get_live(self, product_id: uuid.UUID, *, lock: bool = False) -> Product | None:
-        stmt = select(Product).where(Product.id == product_id, Product.deleted_at.is_(None))
+        stmt = select(Product).where(Product.id == product_id, Product.archived_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_by_sku(self, sku: str) -> Product | None:
-        stmt = select(Product).where(Product.sku == sku, Product.deleted_at.is_(None))
+        stmt = select(Product).where(Product.sku == sku, Product.archived_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def search(
@@ -32,7 +32,7 @@ class ProductRepository(BaseRepository[Product]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[list[Product], str | None]:
-        stmt = select(Product).where(Product.deleted_at.is_(None))
+        stmt = select(Product).where(Product.archived_at.is_(None))
         if category:
             stmt = stmt.where(Product.category == category)
         if is_dg is not None:
