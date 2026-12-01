@@ -21,7 +21,7 @@ from app.services.party_merge_service import PartyMergeService
 router = APIRouter(prefix="/parties", tags=["parties"])
 
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
-SCREENS = screens("PTY-03", "PTY-09")
+SCREENS = screens("PTY-09")
 
 
 @router.get(
