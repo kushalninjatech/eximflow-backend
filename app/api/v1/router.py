@@ -29,6 +29,7 @@ from app.api.v1.endpoints import (
     inbox,
     inbox_actions,
     inbox_ai,
+    inspections,
     integrations,
     interactions,
     letters_of_credit,
@@ -45,6 +46,7 @@ from app.api.v1.endpoints import (
     payments,
     price_lists,
     product_catalog,
+    product_quality,
     products,
     purser,
     reference,
@@ -76,6 +78,8 @@ api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
 api_router.include_router(products.router)
 api_router.include_router(product_catalog.router)
+api_router.include_router(product_quality.router)
+api_router.include_router(inspections.router)
 api_router.include_router(price_lists.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)

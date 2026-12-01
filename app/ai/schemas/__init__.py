@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
@@ -36,6 +37,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "freight_quote_extraction.v1": FreightQuoteExtraction,
     "recovery_wording.v1": RecoveryWording,
     "payment_advice_extraction.v1": PaymentAdviceExtraction,
+    "coa_reading.v1": CoaReading,
 }
 
 

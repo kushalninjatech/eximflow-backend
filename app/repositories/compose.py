@@ -41,6 +41,7 @@ from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository
 from app.repositories.product import ProductDGRepository
+from app.repositories.quality import QualityRepositories
 from app.repositories.shipment import ShipmentRepositories
 
 
@@ -147,8 +148,11 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
         exclude_types: Sequence[str] = (),
+        inspection_id: uuid.UUID | None = None,
     ) -> tuple[builtins.list[GeneratedDocument], str | None]:
         stmt = select(GeneratedDocument)
+        if inspection_id is not None:
+            stmt = stmt.where(GeneratedDocument.inspection_id == inspection_id)
         if quotation_id is not None:
             stmt = stmt.where(GeneratedDocument.quotation_id == quotation_id)
         if purchase_order_id is not None:
@@ -304,6 +308,8 @@ class ComposeRepositories:
     registrations: CompanyRegistrationRepository
     bank_accounts: CompanyBankAccountRepository
     memberships: MembershipRepository
+    # Certificates of analysis (ADR 0135): the inspection, its spec version and results.
+    quality: QualityRepositories
 
     @classmethod
     def on(cls, db: AsyncSession) -> ComposeRepositories:
@@ -331,4 +337,5 @@ class ComposeRepositories:
             registrations=CompanyRegistrationRepository(db),
             bank_accounts=CompanyBankAccountRepository(db),
             memberships=MembershipRepository(db),
+            quality=QualityRepositories.on(db),
         )

@@ -30,7 +30,7 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import ProductCategory, TradeDirection
 from app.core.document_constants import DocumentStatus
 from app.core.rules_constants import (
@@ -59,6 +59,7 @@ from app.rules.requirements import (
     required_documents,
 )
 from app.rules.requirements import ShipmentFacts as RuleFacts
+from app.services.quality.certificates import CertificateFact, coverage
 from app.services.rule_pack_service import RulePackService
 
 # Facts the rules read; a change to any of these recomputes the requirements.
@@ -321,11 +322,39 @@ class RequirementSync:
         )
 
     async def documents(self, shipment_id: uuid.UUID) -> list[StatusFact]:
-        """The facts requirement statuses come from: current documents, transport documents, and
-        the per-container VGM coverage."""
+        """The facts requirement statuses come from: current documents, transport documents,
+        product certificates every product on the shipment holds (ADR 0134), and the
+        per-container VGM coverage."""
         documents = await self._r.requirements.current_documents(shipment_id)
         transport = await self._r.requirements.transport_facts(shipment_id)
-        return with_vgm_coverage([*documents, *transport], await self._r.vgm.coverage(shipment_id))
+        certified = await self.certified(shipment_id)
+        return with_vgm_coverage(
+            [*documents, *transport, *certified], await self._r.vgm.coverage(shipment_id)
+        )
+
+    async def certified(self, shipment_id: uuid.UUID) -> list[RequirementFact]:
+        """Certificate documents (Halal, GMP, REACH, SDS...) the shipment's products hold, valid
+        today and accepted at the destination: they count as approved documents of their type."""
+        destination, lines, rows = await self._r.requirements.certificate_inputs(shipment_id)
+        facts = [
+            CertificateFact(
+                id=c.id,
+                product_id=c.product_id,
+                certificate_type=c.certificate_type,
+                valid_from=c.valid_from,
+                valid_to=c.valid_to,
+                markets=tuple(c.markets),
+                document_id=c.document_id,
+                created_at=c.created_at,
+            )
+            for c in rows
+        ]
+        return [
+            RequirementFact(
+                c.document_id, c.document_type_code, DocumentStatus.APPROVED.value, c.created_at
+            )
+            for c in coverage(lines, facts, on=clock.now().date(), destination=destination)
+        ]
 
     async def recompute(self, s: Shipment, *, now: datetime) -> SyncResult:
         """Materialise what the rules require now; keep rows that dropped out (not required) and

@@ -32,6 +32,7 @@ AI_ONLY: list[tuple[AIFeature, str, str, dict[str, Any] | None]] = [
     (AIFeature.PURSER, "POST", "/purser/conversations", {}),
     (AIFeature.PURSER, "POST", f"/purser/conversations/{ID}/messages", {"content": "Hi"}),
     (AIFeature.SKILLS, "POST", f"/skills/{ID}/versions/1/evaluate", None),
+    (AIFeature.DOCUMENT_READING, "POST", f"/inspections/{ID}/read-coa", None),
 ]
 
 

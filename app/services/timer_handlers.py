@@ -296,6 +296,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.bank_timers import register_bank_timers
 
     register_bank_timers(registry)
+    # Product certificates about to lapse (ADR 0134).
+    from app.core.quality_constants import CERTIFICATE_EXPIRY_TIMER
+    from app.services.certificate_timers import handle_certificate_expiry
+
+    registry.register(CERTIFICATE_EXPIRY_TIMER, handle_certificate_expiry)
     return registry
 
 

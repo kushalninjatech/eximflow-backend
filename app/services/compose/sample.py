@@ -9,6 +9,8 @@ from decimal import Decimal
 from app.core.compose_constants import ComposeDocType
 from app.services.compose.context import (
     AddressSnap,
+    AnalysisRowSnap,
+    AnalysisSnap,
     BillSnap,
     BookingSnap,
     ComposeContext,
@@ -214,6 +216,10 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 ],
             }
         )
+    elif doc_type is ComposeDocType.COA:
+        master = master.model_copy(
+            update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}
+        )
     goods = master.lc.goods_description if master.lc else None
     return ComposeContext(
         doc_type=doc_type,
@@ -221,4 +227,48 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
         doc_date=date(2026, 12, 1),
         master=master,
         goods_description=goods,
+    )
+
+
+def sample_analysis() -> AnalysisSnap:
+    """A synthetic certificate of analysis (ADR 0135)."""
+    return AnalysisSnap(
+        inspection_ref="QC/SAMPLE/0001",
+        product_name="Acetone 99.5% (synthetic)",
+        sku="ACE-SAMPLE",
+        grade="Technical",
+        spec_revision=2,
+        cas_number="67-64-1",
+        batch_number="B-SAMPLE-01",
+        manufactured_on=date(2026, 11, 20),
+        expires_on=date(2028, 11, 19),
+        inspected_on=date(2026, 11, 25),
+        quantity=Decimal("16000"),
+        quantity_unit="KGM",
+        tested_by="Synthetic Labs",
+        rows=[
+            AnalysisRowSnap(
+                parameter="Assay (GC)",
+                method="ASTM D2804",
+                unit="%",
+                specification="99.5 to 100 %",
+                result="99.82",
+                outcome="pass",
+            ),
+            AnalysisRowSnap(
+                parameter="Water",
+                method="ASTM E203",
+                unit="%",
+                specification="<= 0.5 %",
+                result="< 0.05",
+                outcome="pass",
+            ),
+            AnalysisRowSnap(
+                parameter="Appearance",
+                specification="Clear colourless liquid",
+                result="Clear colourless liquid",
+                outcome="pass",
+            ),
+        ],
+        outcome="pass",
     )

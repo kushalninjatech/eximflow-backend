@@ -262,12 +262,53 @@ class EnclosureSnap(_Frozen):
     copies: int = Field(default=2, ge=0, le=20)
 
 
+class AnalysisRowSnap(_Frozen):
+    """One parameter of a certificate of analysis: the spec line and the batch's result."""
+
+    parameter: str
+    method: str | None = None
+    unit: str | None = None
+    # The limits as printed ("99.5 to 100.5 %", "Complies").
+    specification: str
+    # As reported ("99.82", "< 0.05"); None when the parameter wasn't tested.
+    result: str | None = None
+    result_unit: str | None = None
+    # pass / fail / reported / not_evaluated; None when not tested.
+    outcome: str | None = None
+
+
+class AnalysisSnap(_Frozen):
+    """What a certificate of analysis prints (ADR 0135): the batch, the spec version and the
+    results of one completed quality check."""
+
+    inspection_ref: str
+    product_name: str
+    sku: str
+    grade: str
+    spec_revision: int
+    spec_title: str | None = None
+    cas_number: str | None = None
+    batch_number: str | None = None
+    manufactured_on: date | None = None
+    expires_on: date | None = None
+    inspected_on: date
+    quantity: Decimal | None = None
+    quantity_unit: str | None = None
+    tested_by: str | None = None
+    rows: list[AnalysisRowSnap] = Field(default_factory=list)
+    # pass / fail / incomplete, and a concession when failed goods were accepted.
+    outcome: str
+    concession: str | None = None
+    remarks: str | None = None
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
     # A quotation or purchase order prints our company as `seller` (the issuer, on the
-    # letterhead) and the counterparty as `buyer`; the templates label them (ADR 0089).
-    subject: Literal["shipment", "sales_order", "quotation", "purchase_order"]
+    # letterhead) and the counterparty as `buyer`; the templates label them (ADR 0089). A
+    # certificate of analysis is issued by us (`seller`) about one inspection (ADR 0135).
+    subject: Literal["shipment", "sales_order", "quotation", "purchase_order", "inspection"]
     trade_direction: str = "export"
     seller: PartySnap
     letterhead_lines: list[str] = Field(default_factory=list)
@@ -320,6 +361,8 @@ class MasterSnapshot(_Frozen):
     # Bill of exchange and bank covering letter (ADR 0095).
     bill: BillSnap | None = None
     enclosures: list[EnclosureSnap] = Field(default_factory=list)
+    # Certificate of analysis (ADR 0135).
+    analysis: AnalysisSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -567,6 +610,7 @@ def build_view(
             {"shipping_marks": m.packing.shipping_marks or ""} if m.packing is not None else None
         ),
         "vgm": _vgm_view(m.vgm),
+        "analysis": _analysis_view(m.analysis),
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -611,6 +655,57 @@ def build_view(
             if lc
             else None
         ),
+    }
+
+
+_OUTCOME_WORDS = {
+    "pass": "Complies",
+    "fail": "Does not comply",
+    "reported": "Reported",
+    "not_evaluated": "See remarks",
+}
+_ANALYSIS_CONCLUSION = {
+    "pass": "The batch complies with the specification.",
+    "fail": "The batch does not comply with the specification.",
+    "incomplete": "Not every parameter of the specification was tested.",
+}
+
+
+def _analysis_view(a: AnalysisSnap | None) -> dict[str, Any] | None:
+    if a is None:
+        return None
+    return {
+        "inspection_ref": a.inspection_ref,
+        "product": a.product_name,
+        "sku": a.sku,
+        "grade": a.grade,
+        "spec": f"{a.grade} v{a.spec_revision}",
+        "spec_title": a.spec_title or "",
+        "cas_number": a.cas_number or "",
+        "batch_number": a.batch_number or "",
+        "manufactured_on": fmt.iso_date(a.manufactured_on),
+        "expires_on": fmt.iso_date(a.expires_on),
+        "inspected_on": fmt.iso_date(a.inspected_on),
+        "quantity": _measure(a.quantity),
+        "quantity_unit": a.quantity_unit or "",
+        "tested_by": a.tested_by or "",
+        "rows": [
+            {
+                "parameter": r.parameter,
+                "method": r.method or "",
+                "unit": r.unit or "",
+                "specification": r.specification,
+                "result": (
+                    f"{r.result} {r.result_unit}" if r.result and r.result_unit else r.result or ""
+                ),
+                "outcome": _OUTCOME_WORDS.get(r.outcome or "", "Not tested"),
+            }
+            for r in a.rows
+        ],
+        "outcome": a.outcome,
+        "conclusion": _ANALYSIS_CONCLUSION.get(a.outcome, ""),
+        "concession": a.concession or "",
+        "remarks": a.remarks or "",
     }
 
 
@@ -722,6 +817,15 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
         for key in ("subtotal", "discount", "freight", "insurance"):
             if view["totals"][key]:
                 out[f"totals.{key}"] = view["totals"][key]
+    elif doc is ComposeDocType.COA and view["analysis"]:
+        # The batch and every result exactly as the inspection recorded them (ADR 0135).
+        a = view["analysis"]
+        out["seller.name"] = view["seller"]["name"]
+        out["analysis.product"] = a["product"]
+        out["analysis.batch_number"] = a["batch_number"]
+        for i, row in enumerate(a["rows"]):
+            for key in ("parameter", "specification", "result"):
+                out[f"analysis.rows.{i}.{key}"] = row[key]
     elif doc in (ComposeDocType.PI, ComposeDocType.CI):
         out |= _parties(view)
         out |= _terms(view)

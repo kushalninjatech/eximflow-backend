@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.purser.planner import PlannerSettings
+from app.ai.readers.coa import CoaReader
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -161,6 +162,7 @@ from app.repositories.product_catalog import (
     ProductUnitRepository,
 )
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
+from app.repositories.quality import QualityRepositories
 from app.repositories.records import (
     CommentRepository,
     FileLinkRepository,
@@ -242,6 +244,7 @@ from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
+from app.services.inspection_service import InspectionService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
@@ -268,8 +271,12 @@ from app.services.pipeline_service import PipelineService
 from app.services.price_history_service import PriceHistoryService
 from app.services.price_list_service import PriceListService
 from app.services.product_catalog_service import CatalogRepositories, ProductCatalogService
+from app.services.product_certificate_service import ProductCertificateService
 from app.services.product_index_service import ProductIndexService
+from app.services.product_records import ProductRecords
 from app.services.product_service import ProductService
+from app.services.product_spec_service import ProductSpecService
+from app.services.product_supplier_service import ProductSupplierService
 from app.services.profile_service import ProfileService, ProfileSettings
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.purser.sources import ModuleSources
@@ -300,6 +307,7 @@ from app.services.shipping_instructions_service import ShippingInstructionsServi
 from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
+from app.services.supplier_coa_service import SupplierCoaService
 from app.services.task_service import TaskService
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
@@ -2154,4 +2162,81 @@ def get_inbox_actions_service(
         EventRepository(db),
         sender=sender,
         documents=documents,
+    )
+
+
+# ---------------------------------------------------------------- product quality (ADRs 0133-0135)
+
+
+def _product_records(db: AsyncSession, ctx: TenantContext) -> ProductRecords:
+    return ProductRecords(ctx, ProductRepository(db), AuditRepository(db), EventRepository(db))
+
+
+def get_product_spec_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductSpecService:
+    return ProductSpecService(
+        _product_records(db, ctx), QualityRepositories.on(db), permissions=current.permissions
+    )
+
+
+def get_product_certificate_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductCertificateService:
+    return ProductCertificateService(
+        _product_records(db, ctx),
+        QualityRepositories.on(db),
+        TimerRepository(db),
+        TenantRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_product_supplier_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductSupplierService:
+    return ProductSupplierService(
+        _product_records(db, ctx),
+        QualityRepositories.on(db),
+        ProductUnitRepository(db),
+        CatalogReferenceRepository(db),
+        costs_visible=can_see_costs(current.permissions),
+        permissions=current.permissions,
+    )
+
+
+async def get_inspection_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> InspectionService:
+    return InspectionService(
+        ctx,
+        QualityRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_coa_reader(router: ModelRouter = Depends(get_model_router)) -> CoaReader:
+    return CoaReader(router)
+
+
+def get_supplier_coa_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    inspections: InspectionService = Depends(get_inspection_service),
+    reader: CoaReader = Depends(get_coa_reader),
+) -> SupplierCoaService:
+    return SupplierCoaService(
+        ctx,
+        inspections,
+        QualityRepositories.on(db),
+        DocumentRepositories.for_session(db),
+        reader,
     )

@@ -46,6 +46,11 @@ DENIED_PREFIXES: tuple[str, ...] = (
     "master.currency",
     "master.totals",
     "master.pi_number",
+    # A certificate of analysis prints the quality check's results and verdict: fix the check.
+    "master.analysis.rows",
+    "master.analysis.outcome",
+    "master.analysis.concession",
+    "master.analysis.inspection_ref",
 )
 # Last segments that are never changed, wherever they appear.
 DENIED_LEAVES = frozenset({"id", "unit_price", "amount", "discount", "membership_id"})

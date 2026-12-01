@@ -1,0 +1,29 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{# Certificate of analysis (PRN-17, ADR 0135): one batch's results against the specification
+   version it was tested to. Every row prints what the quality check recorded; the agreement
+   check refuses a template that drops or changes a parameter, a limit or a result. #}
+{% block heading %}CERTIFICATE OF ANALYSIS{% endblock %}
+{% block body %}
+{% set a = analysis %}
+<table class="meta">
+  <tr><th>Certificate no.</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>Product</th><td>{{ m.f("analysis.product", a.product) }}</td><th>Code</th><td>{{ a.sku }}</td></tr>
+  <tr><th>Grade / specification</th><td>{{ a.spec }}{% if a.spec_title %} ({{ a.spec_title }}){% endif %}</td><th>CAS no.</th><td>{{ a.cas_number }}</td></tr>
+  <tr><th>Batch / lot no.</th><td>{% if a.batch_number %}{{ m.f("analysis.batch_number", a.batch_number) }}{% endif %}</td><th>Quantity</th><td>{% if a.quantity %}{{ a.quantity }} {{ a.quantity_unit }}{% endif %}</td></tr>
+  <tr><th>Manufactured</th><td>{{ a.manufactured_on }}</td><th>Best before / retest</th><td>{{ a.expires_on }}</td></tr>
+  <tr><th>Tested on</th><td>{{ a.inspected_on }}</td><th>Tested by</th><td>{{ a.tested_by }}</td></tr>
+  <tr><th>Issued by</th><td colspan="3">{{ m.f("seller.name", seller.name) }}</td></tr>
+</table>
+{% if buyer and buyer.name != seller.name %}<p>Issued to: <strong>{{ buyer.name }}</strong></p>{% endif %}
+<table class="grid">
+  <tr><th>#</th><th>Parameter</th><th>Method</th><th>Specification</th><th>Result</th><th>Conformity</th></tr>
+  {% for r in a.rows %}
+  <tr><td>{{ loop.index }}</td><td>{{ m.f("analysis.rows." ~ loop.index0 ~ ".parameter", r.parameter) }}</td><td>{{ r.method }}</td><td>{{ m.f("analysis.rows." ~ loop.index0 ~ ".specification", r.specification) }}</td><td>{% if r.result %}{{ m.f("analysis.rows." ~ loop.index0 ~ ".result", r.result) }}{% endif %}</td><td>{{ r.outcome }}</td></tr>
+  {% endfor %}
+</table>
+<p class="declaration"><strong>{{ a.conclusion }}</strong>{% if a.concession %} Released under concession: {{ a.concession }}{% endif %}</p>
+{% if a.remarks %}<p>{{ a.remarks }}</p>{% endif %}
+<p>Reference: quality check {{ a.inspection_ref }}.</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}
