@@ -24,8 +24,9 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from enum import StrEnum
 
 from app.core import copy
-from app.core.currency import UnknownCurrencyError, minor_units
 from app.core.order_constants import IncotermCode
+from app.validators.incoterms import INCOTERMS_2020
+from app.validators.iso import minor_units
 
 ZERO = Decimal(0)
 HUNDRED = Decimal(100)
@@ -45,19 +46,15 @@ class ChargeRule(StrEnum):
     FORBIDDEN = "forbidden"
 
 
+# From the shared Incoterms 2020 table (app/validators/incoterms.py).
 FREIGHT_INCLUDED = frozenset(
-    {
-        IncotermCode.CFR,
-        IncotermCode.CIF,
-        IncotermCode.CPT,
-        IncotermCode.CIP,
-        IncotermCode.DAP,
-        IncotermCode.DPU,
-        IncotermCode.DDP,
-    }
+    i for i in IncotermCode if INCOTERMS_2020[i.value].seller_pays_main_carriage
 )
-INSURANCE_REQUIRED = frozenset({IncotermCode.CIF, IncotermCode.CIP})
-INSURANCE_OPTIONAL = frozenset({IncotermCode.DAP, IncotermCode.DPU, IncotermCode.DDP})
+INSURANCE_REQUIRED = frozenset(i for i in IncotermCode if INCOTERMS_2020[i.value].seller_insures)
+# D terms: the seller carries the risk to destination, so it may show insurance it buys for itself.
+INSURANCE_OPTIONAL = frozenset(
+    i for i in FREIGHT_INCLUDED - INSURANCE_REQUIRED if i.value.startswith("D")
+)
 
 
 def charge_rules(incoterm: IncotermCode | None) -> tuple[ChargeRule, ChargeRule]:
@@ -185,11 +182,16 @@ class QuoteResult:
 # ---------------------------------------------------------------- helpers
 
 
+def _digits(currency: str) -> int:
+    """ISO 4217 minor unit (app/validators/iso.py); unknown or non-money codes are refused."""
+    digits = minor_units(currency) if currency == currency.strip().upper() else None
+    if digits is None:
+        raise PricingError("unknown_currency", currency=currency)
+    return digits
+
+
 def _quantum(currency: str) -> Decimal:
-    try:
-        return Decimal(1).scaleb(-minor_units(currency))
-    except UnknownCurrencyError:
-        raise PricingError("unknown_currency", currency=currency) from None
+    return Decimal(1).scaleb(-_digits(currency))
 
 
 def round_money(amount: Decimal, currency: str) -> Decimal:
@@ -403,7 +405,7 @@ def price(q: QuoteInput) -> QuoteResult:
 
     return QuoteResult(
         currency=q.currency,
-        minor_units=minor_units(q.currency),
+        minor_units=_digits(q.currency),
         lines=tuple(line_results),
         subtotal=subtotal,
         discount=discount,

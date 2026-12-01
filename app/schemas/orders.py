@@ -25,7 +25,6 @@ from pydantic import (
 
 from app.core import copy
 from app.core.constants import TradeDirection
-from app.core.currency import UnknownCurrencyError, minor_units
 from app.core.order_constants import (
     CostSource,
     EvidenceSource,
@@ -50,6 +49,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.validators.iso import validate_currency
 
 # ---------------------------------------------------------------- field types
 
@@ -59,10 +59,9 @@ def _upper(value: object) -> object:
 
 
 def _tradeable(code: str) -> str:
-    try:
-        minor_units(code)
-    except UnknownCurrencyError:
-        raise ValueError(copy.ORDERS["currency_unknown"].format(currency=code)) from None
+    result = validate_currency(code, tradable=True)
+    if not result.ok:
+        raise ValueError(result.issues[0].message)
     return code
 
 

@@ -275,6 +275,7 @@ class QuotationService(OrderBase):
                 ),
                 details={"missing": quotation.pricing_missing},
             )
+        self._ensure_named_place(quotation.incoterm, quotation.incoterm_place)
         if quotation.valid_until is None:
             raise ConflictError(copy.ORDERS["expiry_needs_date"])
         if quotation.valid_until < today():
@@ -402,6 +403,7 @@ class QuotationService(OrderBase):
             payload={"ref": so.ref, "quotation_id": str(quotation.id)},
         )
         if data.issue_pi:
+            self._ensure_named_place(so.incoterm, so.incoterm_place)
             ensure_transition(
                 "sales order",
                 SALES_ORDER_TRANSITIONS,

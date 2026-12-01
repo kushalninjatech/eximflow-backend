@@ -497,7 +497,7 @@ def _rand_decimal(rng: random.Random, max_int: int, places: int) -> Decimal:
 
 @pytest.mark.parametrize("seed", range(300))
 def test_totals_always_equal_the_sum_of_parts(seed: int) -> None:
-    rng = random.Random(seed)  # noqa: S311 - seeded, reproducible test data
+    rng = random.Random(seed)
     currency = rng.choice(CURRENCIES)
     incoterm = rng.choice(list(IncotermCode))
     lines = tuple(
@@ -533,7 +533,7 @@ def test_totals_always_equal_the_sum_of_parts(seed: int) -> None:
 
 @pytest.mark.parametrize("seed", range(100))
 def test_insurance_premium_is_self_consistent(seed: int) -> None:
-    rng = random.Random(10_000 + seed)  # noqa: S311 - seeded, reproducible test data
+    rng = random.Random(10_000 + seed)
     rate = _rand_decimal(rng, 3, 3) + D("0.001")
     cover = rng.choice([D(100), D(110), D(125)])
     r = price(

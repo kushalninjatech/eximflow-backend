@@ -25,11 +25,13 @@ conflict if lines are displayed rounded but totals are rounded from unrounded su
    goods = subtotal − header discount; total = goods + freight + insurance. `exact_total` and
    `rounding_difference` expose the drift from unrounded arithmetic (bounded by half a minor unit per
    printed part; property-tested).
-4. **Minor units** come from ISO 4217 via `app/seed/reference/currencies.csv` (`app/core/currency.py`),
-   the same file the reference seed loads, so pricing works before a cell is seeded and never needs a
-   DB call. JPY 0, USD 2, KWD 3, CLF 4. Codes without a minor unit (XAU, XDR, XXX) are refused.
+4. **Minor units** come from the shared ISO 4217 table in `app/validators/iso.py` (identical to the
+   reference seed's `currencies.csv`), so pricing works before a cell is seeded and never needs a DB
+   call. JPY 0, USD 2, KWD 3, CLF 4. Codes without a minor unit (XAU, XDR, XXX) are refused; request
+   schemas use `validate_currency(tradable=True)`.
    Given amounts (freight, insurance, fixed discounts, fixed advances) must already fit the minor unit.
-5. **Incoterm charges** (freight, insurance):
+5. **Incoterm charges** (freight, insurance), derived from the shared Incoterms 2020 table
+   (`app/validators/incoterms.py`: `seller_pays_main_carriage`, `seller_insures`):
    - EXW, FCA, FAS, FOB: neither (a non-zero value is a 422).
    - CFR, CPT: freight required (> 0), insurance forbidden (the buyer insures).
    - CIF, CIP: freight and insurance required.

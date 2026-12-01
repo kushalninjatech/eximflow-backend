@@ -27,7 +27,6 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TradeDirection
-from app.core.currency import minor_units
 from app.core.order_constants import (
     CostSource,
     IncotermCode,
@@ -49,6 +48,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.validators.iso import minor_units
 
 
 def _positive(column: str) -> CheckConstraint:
@@ -99,8 +99,9 @@ class _PricedHeader(_Header):
 
     @property
     def minor_units(self) -> int:
-        """ISO 4217 digits for display (JPY 0, USD 2, KWD 3)."""
-        return minor_units(self.currency)
+        """ISO 4217 digits for display (JPY 0, USD 2, KWD 3). Currencies are validated on write."""
+        digits = minor_units(self.currency)
+        return 2 if digits is None else digits
 
 
 def _priced_checks(table: str) -> tuple[CheckConstraint | Index, ...]:

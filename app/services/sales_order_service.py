@@ -282,6 +282,7 @@ class SalesOrderService(OrderBase):
                 copy.ORDERS["pi_needs_lines"],
                 details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
             )
+        self._ensure_named_place(so.incoterm, so.incoterm_place)
         so.pi_number = await self._numbering.next("proforma")
         so.pi_date = data.pi_date or today()
         so.status = SalesOrderStatus.PI_ISSUED.value

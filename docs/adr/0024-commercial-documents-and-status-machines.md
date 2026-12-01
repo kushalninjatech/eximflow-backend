@@ -42,15 +42,17 @@
    `price_source` + a human `price_source_ref`, and the latest supplier cost from issued (non-draft,
    non-cancelled) purchase orders in that currency. Lines without a quantity are refused (409): the
    gap is surfaced, never invented.
-6. **"Sent" records a fact; it sends nothing.** Delivering a quotation to a buyer is a draft +
+6. **Named place.** Sending a quotation and issuing a PI require the Incoterm's named place
+   (`app/validators/incoterms.validate_incoterm`, 409 with its code). Drafts may lack it.
+7. **"Sent" records a fact; it sends nothing.** Delivering a quotation to a buyer is a draft +
    approval + outbox flow (hard rules 2 and 4) owned by the messaging modules. Sending schedules a
    `quotation.expire` timer at the end of the validity date (dedupe key per quotation), cancelled on
    accept/reject/revise/expire. `QuotationService.expire()` is the handler. **Open item:** register it
    with the timer dispatcher when that lands.
-7. **Concurrency**: PATCH requires `If-Match` (ADR 0009). Actions (transitions, accept, reject,
+8. **Concurrency**: PATCH requires `If-Match` (ADR 0009). Actions (transitions, accept, reject,
    revise, proforma) check `If-Match` when sent and always take a row lock, so two people can't both
    accept. Creating actions accept `Idempotency-Key`.
-8. **Boards** (`group_by=stage|customer`, `supplier` for POs) return every group's count and value
+9. **Boards** (`group_by=stage|customer`, `supplier` for POs) return every group's count and value
    sums per currency (never summed across currencies) from one aggregate query, plus the newest
    `limit` rows per group from one window query and a per-group cursor that continues on the plain
    list with the group's filter. `show_empty=true` adds empty stage columns.

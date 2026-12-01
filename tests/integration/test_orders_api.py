@@ -657,6 +657,16 @@ async def test_send_needs_complete_pricing_and_validity(
     assert r.status_code == 409
 
 
+async def test_send_needs_a_named_place(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    q = await create_quotation(client, ws, m.customer, [line(m.acetone)], incoterm_place=None)
+    r = await transition(client, ws, f"{QT}/{q['id']}", "sent")
+    assert r.status_code == 409
+    assert r.json()["details"] == {"code": "incoterm.place_required"}
+    assert "named place" in r.json()["detail"]
+
+
 async def test_accept_after_validity_is_refused(
     client: httpx.AsyncClient, ws: Workspace, m: Master
 ) -> None:

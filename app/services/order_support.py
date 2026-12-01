@@ -80,6 +80,7 @@ from app.services.pricing import (
     price_line,
     round_money,
 )
+from app.validators.incoterms import validate_incoterm
 
 DEFAULT_VALIDITY_DAYS = 30
 BOARD_PER_GROUP = 20
@@ -503,6 +504,16 @@ class OrderBase:
 
     async def _cancel_timers(self, subject_type: str, subject_id: uuid.UUID) -> None:
         await self._r.timers.cancel_for_subject(subject_type, subject_id)
+
+    @staticmethod
+    def _ensure_named_place(incoterm: str | None, place: str | None) -> None:
+        """Before a price leaves the company (quotation sent, PI issued) its Incoterm needs a
+        named place (Incoterms 2020; shared rule in app/validators/incoterms.py)."""
+        if incoterm is None:
+            return
+        errors = validate_incoterm(incoterm, place).errors
+        if errors:
+            raise ConflictError(errors[0].message, details={"code": errors[0].code.value})
 
     def _ensure_not_terminal(self, kind: str, status: str, allowed: frozenset[str]) -> None:
         if status not in allowed:
