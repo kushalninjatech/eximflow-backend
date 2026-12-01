@@ -47,6 +47,8 @@ dependencies = [
     "weasyprint==70.0",
     "python-docx==1.2.0",
     "cryptography==50.0.2",
+    "anyascii==0.3.3",
+    "defusedxml==0.7.1",
 ]
 
 [build-system]
@@ -67,6 +69,7 @@ dev = [
     "reportlab>=5.1.2",
     "ruff>=0.17.6",
     "testcontainers[postgres,redis]>=4.15.0",
+    "types-defusedxml==0.7.0.20260504",
     "types-openpyxl>=3.1.5.20261122",
     "types-pyyaml>=6.0.12.20261122",
 ]
@@ -105,6 +108,10 @@ extend-immutable-calls = [
 # Homoglyph tables and multilingual phrase lists: the look-alike characters are the point.
 "app/services/intake/screening.py" = ["RUF001"]
 "tests/services/intake/test_screening.py" = ["RUF001", "RUF003"]
+# Sanctions screening: apostrophe variants and names in other scripts are the point (ADR 0234).
+"app/services/screening/names.py" = ["RUF001"]
+"tests/services/screening/**" = ["RUF001", "RUF003"]
+"tests/clients/screening_lists/**" = ["RUF001", "RUF003"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "datetime.datetime.now".msg = "Use eximflow.core.clock (injectable, UTC)."
