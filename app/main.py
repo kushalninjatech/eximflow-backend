@@ -68,6 +68,7 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
     p, extra = re.escape(settings.api_v1_prefix), settings.multipart_overhead_bytes
     return [
         BodyLimit.of(rf"{p}/documents", settings.document_max_bytes + extra),
+        BodyLimit.of(rf"{p}/files", settings.document_max_bytes + extra),
         BodyLimit.of(rf"{p}/imports", settings.import_max_bytes + extra),
         BodyLimit.of(rf"{p}/payments/statements", settings.statement_max_bytes + extra),
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
@@ -76,7 +77,10 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
 
 def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
     p = re.escape(settings.api_v1_prefix)
-    return [re.compile(rf"{p}/{path}") for path in ("documents", "imports", "payments/statements")]
+    return [
+        re.compile(rf"{p}/{path}")
+        for path in ("documents", "files", "imports", "payments/statements")
+    ]
 
 
 def create_app() -> FastAPI:
