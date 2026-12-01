@@ -286,4 +286,4 @@ class RowReader:
 
 def same_value(a: str | None, b: str | None) -> bool:
     """Two cells say the same thing (case, spacing and punctuation ignored)."""
-    return parse_words(a or "") == parse_words(b or "")
+    return parse_words(a or "").replace(" ", "") == parse_words(b or "").replace(" ", "")
