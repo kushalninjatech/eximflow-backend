@@ -50,6 +50,7 @@ from app.schemas.common import (
     UnitCode,
 )
 from app.schemas.company import PaymentTermSnapshot
+from app.schemas.credit import CreditHoldRead
 from app.schemas.sales import GeneratedDocumentRef, MarginApprovalRead, QuotationResponseRead
 from app.validators.iso import validate_currency
 
@@ -589,6 +590,8 @@ class SalesOrderDetail(SalesOrderRead):
     purchase_orders: list[PurchaseOrderRef]
     # The latest generated proforma invoice (PI-01/02).
     proforma_document: GeneratedDocumentRef | None = None
+    # The latest credit check that held the order for a credit approval (SO-08, ADR 0132).
+    credit_hold: CreditHoldRead | None = None
 
 
 class SalesOrderAmendLine(_CostedLineIn):

@@ -15,6 +15,7 @@ from app.api.v1.endpoints import (
     company,
     compose,
     country_packs,
+    credit,
     customs,
     document_editor,
     document_templates,
@@ -75,6 +76,7 @@ api_router.include_router(access.router)
 api_router.include_router(company.router)
 api_router.include_router(entities.router)
 api_router.include_router(locations.router)
+api_router.include_router(credit.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)

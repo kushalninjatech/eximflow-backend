@@ -3721,3 +3721,7 @@ SUBJECT_LABELS.update(
     }
 )
 TIMER_KIND_LABELS.update({"party_kyc.expiry": "a KYC file reaching its expiry date"})
+EXPIRY_WHEN: Final[dict[str, str]] = {
+    "expiring": "expires in {days} days ({date})",
+    "expired": "expired on {date}",
+}

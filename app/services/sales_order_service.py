@@ -14,6 +14,7 @@ from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDir
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
+from app.core.masters_constants import CreditHoldStatus
 from app.core.order_constants import (
     CostSource,
     OrderGroupBy,
@@ -31,6 +32,7 @@ from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
 from app.repositories.sales import DocumentFact, ShipmentLineFact
 from app.rules.requirements import ShipmentFacts as RuleFacts
+from app.schemas.credit import CreditApprovalRequest
 from app.schemas.orders import (
     Board,
     ProformaIssue,
@@ -60,6 +62,7 @@ from app.schemas.sales import (
     SalesOrderVersionRead,
     SalesOrderVersions,
 )
+from app.services.credit_service import CreditService
 from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     SALES_ORDER_OPEN,
@@ -199,9 +202,12 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
+        credit: CreditService | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
+        # The credit check at confirmation (ADR 0132); None where no person confirms orders.
+        self._credit = credit
 
     # ------------------------------------------------------------ reads
 
@@ -359,29 +365,76 @@ class SalesOrderService(OrderBase):
         ensure_transition(
             "sales order", SALES_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
-        so.status = data.to.value
-        if data.to is SalesOrderStatus.CONFIRMED:
+        if data.to is SalesOrderStatus.CONFIRMED and self._credit is not None:
+            # Over the customer's credit limit: the order waits for a credit approval instead
+            # of confirming (ADR 0132 §3); the endpoint answers 202 with the hold.
+            hold = await self._credit.check_confirmation(so)
+            if hold is not None:
+                return await self.sales_order_detail(so)
+        await self._move(so, current, data.to, reason=data.reason)
+        return await self.sales_order_detail(so)
+
+    async def _move(
+        self,
+        so: SalesOrder,
+        current: SalesOrderStatus,
+        target: SalesOrderStatus,
+        *,
+        reason: str | None,
+    ) -> None:
+        so.status = target.value
+        if target is SalesOrderStatus.CONFIRMED:
             so.confirmed_at = clock.now()
-        if data.reason:
-            so.status_reason = data.reason
+        if reason:
+            so.status_reason = reason
         self._touch(so)
         await self._log(
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=so.id,
-            summary=f"Sales order {so.ref}: {current.value} → {data.to.value}",
-            event=f"sales_order.{data.to.value}",
+            summary=f"Sales order {so.ref}: {current.value} → {target.value}",
+            event=f"sales_order.{target.value}",
             payload={
                 "ref": so.ref,
                 "from": current.value,
-                "to": data.to.value,
-                "reason": data.reason,
+                "to": target.value,
+                "reason": reason,
             },
-            changes={"status": {"from": current.value, "to": data.to.value}},
+            changes={"status": {"from": current.value, "to": target.value}},
         )
         await self._r.sales_orders.flush()
         await self._r.sales_orders.refresh(so)
+
+    async def decide_credit(
+        self,
+        sales_order_id: uuid.UUID,
+        data: CreditApprovalRequest,
+        *,
+        expected_version: int | None,
+    ) -> SalesOrderDetail:
+        """Approve (and so confirm) or refuse the credit of an order held over the customer's
+        limit (SO-08, ADR 0132 §4)."""
+        assert self._credit is not None, "credit decisions need the credit service"
+        so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
+        if expected_version is not None:
+            ensure_version(expected_version, so.version)
+        hold = await self._credit.decide(so, data)
+        if hold.status == CreditHoldStatus.APPROVED.value:
+            current = SalesOrderStatus(so.status)
+            ensure_transition(
+                "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.CONFIRMED
+            )
+            await self._move(so, current, SalesOrderStatus.CONFIRMED, reason=None)
         return await self.sales_order_detail(so)
+
+    async def sales_order_detail(self, so: SalesOrder) -> SalesOrderDetail:
+        detail = await super().sales_order_detail(so)
+        if self._credit is not None:
+            hold = await self._credit.latest_hold(so.id)
+            if hold is not None:
+                detail.credit_hold = self._credit.hold_read(hold)
+        return detail
 
     async def issue_pi(
         self, sales_order_id: uuid.UUID, data: ProformaIssue, *, expected_version: int | None

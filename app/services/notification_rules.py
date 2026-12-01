@@ -213,6 +213,64 @@ async def margin_approval_requested(rc: RuleContext, event: DomainEvent) -> list
     ]
 
 
+async def credit_hold_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A sales order over the customer's credit limit waits for a credit approval (SO-08,
+    ADR 0132). Who may finally decide (limit, four eyes) is checked on the order."""
+    if event.subject_id is None:
+        return []
+    deciders = await rc.roles_with(Permission.APPROVALS_DECIDE)
+    return [
+        Draft(
+            NotificationKind.APPROVAL_WAITING,
+            [m.user_id for m in deciders],
+            SubjectType.SALES_ORDER.value,
+            event.subject_id,
+            key=f"credit_hold:{event.subject_id}:{event.id}",
+            params={
+                "summary": str(event.payload.get("summary") or "")[:200],
+                "record": await rc.label(SubjectType.SALES_ORDER.value, event.subject_id),
+            },
+            requires=Permission.APPROVALS_DECIDE,
+        )
+    ]
+
+
+async def expiry_reminder(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A KYC file or a registration is about to expire, or has (ADRs 0078, 0131): members who
+    keep that record up to date (master data for KYC files, settings for registrations)."""
+    payload = event.payload
+    kyc = event.type.startswith("party_kyc.")
+    permission = Permission.MASTER_WRITE if kyc else Permission.SETTINGS_MANAGE
+    members = await rc.roles_with(permission)
+    record_type = SubjectType.PARTY.value if kyc else SubjectType.COMPANY_REGISTRATION.value
+    record_id = _uuid(payload.get("party_id")) if kyc else event.subject_id
+    if record_id is None:
+        return []
+    days = payload.get("days_left")
+    expired = event.type.endswith(".expired")
+    when = (
+        copy.EXPIRY_WHEN["expired"].format(date=payload.get("valid_to") or "")
+        if expired
+        else copy.EXPIRY_WHEN["expiring"].format(days=days, date=payload.get("valid_to") or "")
+    )
+    return [
+        Draft(
+            NotificationKind.EXPIRY_REMINDER,
+            [m.user_id for m in members],
+            record_type,
+            record_id,
+            key=f"expiry:{event.subject_id}:{event.id}",
+            params={
+                "record": await rc.label(record_type, record_id),
+                "what": str(payload.get("label") or payload.get("type_code") or ""),
+                "when": when,
+                "detail": str(payload.get("detail") or ""),
+            },
+            requires=permission,
+        )
+    ]
+
+
 async def cutoff_near(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     task_id = _uuid(event.payload.get("task_id"))
     task = await rc.tasks.get_live(task_id) if task_id else None
@@ -334,6 +392,11 @@ RULES: dict[str, Rule] = {
     "comment.updated": mention,
     "approval.created": approval_waiting,
     "quotation.margin_approval_requested": margin_approval_requested,
+    "sales_order.credit_hold_requested": credit_hold_requested,
+    "party_kyc.expiring": expiry_reminder,
+    "party_kyc.expired": expiry_reminder,
+    "registration.expiring": expiry_reminder,
+    "registration.expired": expiry_reminder,
     "shipment.cutoff_reminder": cutoff_near,
     "invoice.overdue": payment_overdue,
     "tracking.alert": shipment_alert,

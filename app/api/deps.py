@@ -84,6 +84,11 @@ from app.repositories.company import (
 )
 from app.repositories.compose import ComposeRepositories
 from app.repositories.country_packs import WorkspaceCountryPackRepository
+from app.repositories.credit import (
+    CreditHoldRepository,
+    ExposureRepository,
+    PartyCreditLimitRepository,
+)
 from app.repositories.customs import (
     CustomsChecklistRepository,
     CustomsDeclarationEventRepository,
@@ -226,6 +231,7 @@ from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
+from app.services.credit_service import CreditService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
@@ -1420,7 +1426,8 @@ async def get_sales_order_service(
     compose: ComposeService = Depends(get_compose_service),
     rule_packs: RulePackService = Depends(get_rule_pack_service),
 ) -> SalesOrderService:
-    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089)."""
+    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089);
+    confirming checks the customer's credit (ADR 0132)."""
     return SalesOrderService(
         ctx,
         _order_repositories(db),
@@ -1428,7 +1435,34 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
+        credit=credit_service(db, ctx, current),
     )
+
+
+def credit_service(db: AsyncSession, ctx: TenantContext, current: CurrentUser) -> CreditService:
+    return CreditService(
+        ctx,
+        limits=PartyCreditLimitRepository(db),
+        holds=CreditHoldRepository(db),
+        exposure=ExposureRepository(db),
+        parties=PartyRepository(db),
+        entities=LegalEntityRepository(db),
+        tenants=TenantRepository(db),
+        fx_rates=FxRateRepository(db),
+        memberships=MembershipRepository(db),
+        approval_limits=ApprovalLimitSettingsRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        actor=_actor(current),
+    )
+
+
+def get_credit_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CreditService:
+    return credit_service(db, ctx, current)
 
 
 def get_document_template_service(
