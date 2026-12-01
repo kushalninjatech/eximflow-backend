@@ -6,7 +6,7 @@ import builtins
 import uuid
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.models.document import Document
 from app.models.party import Party
@@ -49,8 +49,10 @@ class PartyKycRepository(BaseRepository[PartyKycDocument]):
         party_id: uuid.UUID | None,
         cursor: str | None,
         limit: int | None,
+        valid_after: date | None = None,
     ) -> tuple[builtins.list[PartyKycDocument], str | None]:
-        """Live files of live parties, soonest expiry first; `before`: expiring on or before."""
+        """Live files of live parties, soonest expiry first; `before`: expiring on or before;
+        `valid_after`: no expiry or expiring after that day."""
         stmt = (
             select(PartyKycDocument)
             .join(Party, Party.id == PartyKycDocument.party_id)
@@ -58,6 +60,13 @@ class PartyKycRepository(BaseRepository[PartyKycDocument]):
         )
         if before is not None:
             stmt = stmt.where(PartyKycDocument.expires_on <= before)
+        if valid_after is not None:
+            stmt = stmt.where(
+                or_(
+                    PartyKycDocument.expires_on.is_(None),
+                    PartyKycDocument.expires_on > valid_after,
+                )
+            )
         if party_id is not None:
             stmt = stmt.where(PartyKycDocument.party_id == party_id)
         return await self.page(

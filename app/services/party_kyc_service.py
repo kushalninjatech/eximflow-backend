@@ -137,18 +137,19 @@ class PartyKycService:
         """Files across parties, soonest expiry first: `expiring` (within 30 days, expired
         included) or `expired` for the compliance view."""
         today = clock.now().date()
-        before = None
+        horizon = today + timedelta(days=KYC_EXPIRING_WITHIN_DAYS)
+        before = valid_after = None
         if status is KycStatus.EXPIRING:
-            before = today + timedelta(days=KYC_EXPIRING_WITHIN_DAYS)
+            before = horizon
         elif status is KycStatus.EXPIRED:
             before = today - timedelta(days=1)
+        elif status is KycStatus.VALID:
+            valid_after = horizon
         rows, next_cursor = await self._documents.expiring(
-            before=before, party_id=party_id, cursor=cursor, limit=limit
+            before=before, party_id=party_id, cursor=cursor, limit=limit, valid_after=valid_after
         )
         names = await self._documents.party_names(list({r.party_id for r in rows}))
         items = [self._read(r, today, names.get(r.party_id)) for r in rows]
-        if status is KycStatus.VALID:
-            items = [i for i in items if i.status is KycStatus.VALID]
         return Page(items=items, next_cursor=next_cursor)
 
     async def get(self, party_id: uuid.UUID, document_id: uuid.UUID) -> KycDocumentRead:

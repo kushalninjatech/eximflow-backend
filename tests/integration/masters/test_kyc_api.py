@@ -119,6 +119,14 @@ async def test_kyc_files_status_and_the_partys_kyc_status(
         )
         assert lapsed["id"] in {x["id"] for x in expired["items"]}
         assert soon["id"] not in {x["id"] for x in expired["items"]}
+        valid = await ok(
+            await client.get(
+                f"{API}/kyc-documents",
+                params={"status": "valid", "party_id": buyer},
+                headers=ws.headers(),
+            )
+        )
+        assert {x["id"] for x in valid["items"]} == {first["id"], open_ended["id"]}
 
 
 async def test_kyc_validation_if_match_and_archive(
