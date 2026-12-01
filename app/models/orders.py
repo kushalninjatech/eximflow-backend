@@ -1,0 +1,406 @@
+"""Commercial module: requirement (RFQ) -> quotation -> sales order / proforma invoice -> purchase
+order (BUILD_PROMPT §1.2, §4; schema_v0 §5, generalised per ADR 0003).
+
+Money columns are NUMERIC(18,4) in the header currency (one currency per document, ADR 0023).
+Totals are stored as computed by `app/services/pricing.py` on every write, so lists and boards can
+sum them in SQL. Lines have no currency of their own.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.constants import TradeDirection
+from app.core.order_constants import (
+    CostSource,
+    IncotermCode,
+    PaymentMethod,
+    PriceSource,
+    PricingStatus,
+    PurchaseOrderStatus,
+    QuotationStatus,
+    RequirementSource,
+    RequirementStatus,
+    SalesOrderStatus,
+)
+from app.db.base import (
+    AuditMixin,
+    Base,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    VersionMixin,
+    enum_check,
+)
+from app.validators.iso import minor_units
+
+
+def _positive(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} > 0", name=f"{column}_positive")
+
+
+def _non_negative(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} IS NULL OR {column} >= 0", name=f"{column}_non_negative")
+
+
+def _percent(column: str) -> CheckConstraint:
+    return CheckConstraint(
+        f"{column} IS NULL OR ({column} >= 0 AND {column} <= 100)", name=f"{column}_range"
+    )
+
+
+class _Header(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin):
+    """Columns every commercial document shares."""
+
+    ref: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24))
+    trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
+    incoterm: Mapped[str | None] = mapped_column(String(3), default=None)
+    incoterm_place: Mapped[str | None] = mapped_column(String(200), default=None)
+    payment_terms: Mapped[str | None] = mapped_column(String(500), default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class _PricedHeader(_Header):
+    currency: Mapped[str] = mapped_column(String(3))
+    freight_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    insurance_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    insurance_rate_pct: Mapped[Decimal | None] = mapped_column(default=None)
+    insurance_cover_pct: Mapped[Decimal] = mapped_column(default=Decimal(110))
+    discount_pct: Mapped[Decimal | None] = mapped_column(default=None)
+    discount_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    # Computed by pricing; NULL while pricing_status is incomplete.
+    pricing_status: Mapped[str] = mapped_column(String(16), default=PricingStatus.INCOMPLETE)
+    pricing_missing: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=list)
+    subtotal_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    discount_total: Mapped[Decimal | None] = mapped_column(default=None)
+    goods_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    insurance_total: Mapped[Decimal | None] = mapped_column(default=None)
+    total_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    cost_total: Mapped[Decimal | None] = mapped_column(default=None)
+    margin_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    margin_pct: Mapped[Decimal | None] = mapped_column(default=None)
+
+    @property
+    def minor_units(self) -> int:
+        """ISO 4217 digits for display (JPY 0, USD 2, KWD 3). Currencies are validated on write."""
+        digits = minor_units(self.currency)
+        return 2 if digits is None else digits
+
+
+def _priced_checks(table: str) -> tuple[CheckConstraint | Index, ...]:
+    return (
+        enum_check("trade_direction", TradeDirection),
+        enum_check("incoterm", IncotermCode, nullable=True),
+        enum_check("pricing_status", PricingStatus),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
+        _non_negative("freight_amount"),
+        _non_negative("insurance_amount"),
+        _percent("insurance_rate_pct"),
+        CheckConstraint(
+            "insurance_cover_pct >= 100 AND insurance_cover_pct <= 200", name="cover_range"
+        ),
+        _percent("discount_pct"),
+        _non_negative("discount_amount"),
+        CheckConstraint(
+            "discount_pct IS NULL OR discount_amount IS NULL", name="one_discount_kind"
+        ),
+        CheckConstraint(
+            "insurance_amount IS NULL OR insurance_rate_pct IS NULL", name="one_insurance_kind"
+        ),
+        CheckConstraint(
+            "(pricing_status = 'complete') = (total_amount IS NOT NULL)", name="totals_when_priced"
+        ),
+        Index(f"ix_{table}_board", "tenant_id", "status", "created_at"),
+    )
+
+
+class _Line(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
+    line_no: Mapped[int] = mapped_column()
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    description: Mapped[str] = mapped_column(String(1000))
+    quantity: Mapped[Decimal] = mapped_column()
+    # UN/ECE Rec 20 unit code (KGM, MTK, C62...).
+    unit: Mapped[str] = mapped_column(String(8))
+    packing: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+def _line_checks() -> tuple[CheckConstraint, ...]:
+    return (
+        CheckConstraint("line_no >= 1", name="line_no_positive"),
+        _positive("quantity"),
+    )
+
+
+class _PricedLine(_Line):
+    unit_price: Mapped[Decimal | None] = mapped_column(default=None)
+    discount_pct: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    # Rounded to the currency's minor unit by pricing; NULL until the line has a price.
+    line_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    line_discount: Mapped[Decimal | None] = mapped_column(default=None)
+    line_total: Mapped[Decimal | None] = mapped_column(default=None)
+    # Supplier side, shown only to roles that may see costs (ADR 0025).
+    unit_cost: Mapped[Decimal | None] = mapped_column(default=None)
+    cost_source: Mapped[str | None] = mapped_column(String(24), default=None)
+    cost_source_ref: Mapped[str | None] = mapped_column(String(120), default=None)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+
+
+def _priced_line_checks() -> tuple[CheckConstraint, ...]:
+    return (
+        *_line_checks(),
+        _non_negative("unit_price"),
+        _non_negative("unit_cost"),
+        CheckConstraint("discount_pct >= 0 AND discount_pct <= 100", name="discount_pct_range"),
+        enum_check("cost_source", CostSource, nullable=True),
+    )
+
+
+# ---------------------------------------------------------------- requirements
+
+
+class Requirement(_Header, Base):
+    """A buyer's request for a price (RFQ), typed in or analysed from a message."""
+
+    __tablename__ = "requirements"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "ref", name="uq_requirements_tenant_ref"),
+        enum_check("status", RequirementStatus),
+        enum_check("source_channel", RequirementSource),
+        enum_check("trade_direction", TradeDirection),
+        enum_check("incoterm", IncotermCode, nullable=True),
+        CheckConstraint(
+            "delivery_from IS NULL OR delivery_to IS NULL OR delivery_from <= delivery_to",
+            name="delivery_window_order",
+        ),
+        CheckConstraint(
+            "destination_port IS NULL OR destination_port ~ '^[A-Z]{2}[A-Z0-9]{3}$'",
+            name="destination_port_format",
+        ),
+        Index("ix_requirements_board", "tenant_id", "status", "created_at"),
+    )
+
+    # Nullable: a message can carry an RFQ before intake links its sender to a party.
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    source_channel: Mapped[str] = mapped_column(String(16), default=RequirementSource.MANUAL)
+    # messages.id once the inbox module exists; a plain UUID until then.
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
+    received_at: Mapped[datetime] = mapped_column()
+    delivery_from: Mapped[date | None] = mapped_column(Date, default=None)
+    delivery_to: Mapped[date | None] = mapped_column(Date, default=None)
+    documents_requested: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)
+    destination_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    destination_port: Mapped[str | None] = mapped_column(String(5), default=None)
+    currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # {field: {status, confidence, evidence[]}}: placeholders the AI analysis fills (M8 graph).
+    analysis: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class RequirementLine(_Line, Base):
+    __tablename__ = "requirement_lines"
+    __table_args__ = (
+        UniqueConstraint("requirement_id", "line_no", name="uq_requirement_lines_line_no"),
+        CheckConstraint("line_no >= 1", name="line_no_positive"),
+        CheckConstraint("quantity IS NULL OR quantity > 0", name="quantity_positive"),
+        CheckConstraint("(quantity IS NULL) = (unit IS NULL)", name="quantity_has_unit"),
+        _non_negative("target_price"),
+    )
+
+    requirement_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("requirements.id", ondelete="CASCADE"), index=True
+    )
+    # The buyer's wording ("Acetone 99.5% min, ISO tank").
+    description: Mapped[str] = mapped_column(String(1000))
+    grade: Mapped[str | None] = mapped_column(String(200), default=None)
+    specs: Mapped[str | None] = mapped_column(Text, default=None)
+    # "Not stated" is allowed: quantity and unit stay NULL together.
+    quantity: Mapped[Decimal | None] = mapped_column(default=None)  # type: ignore[assignment]
+    unit: Mapped[str | None] = mapped_column(String(8), default=None)  # type: ignore[assignment]
+    target_price: Mapped[Decimal | None] = mapped_column(default=None)
+    analysis: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+# ---------------------------------------------------------------- quotations
+
+
+class Quotation(_PricedHeader, Base):
+    """A priced offer. Revisions share `ref` and count up `revision`; the old one is superseded."""
+
+    __tablename__ = "quotations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "ref", "revision", name="uq_quotations_tenant_ref_revision"),
+        enum_check("status", QuotationStatus),
+        CheckConstraint("revision >= 1", name="revision_positive"),
+        *_priced_checks("quotations"),
+    )
+
+    revision: Mapped[int] = mapped_column(default=1)
+    requirement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requirements.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), index=True
+    )
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotations.id", ondelete="RESTRICT"), default=None
+    )
+    valid_until: Mapped[date | None] = mapped_column(Date, default=None)
+    sent_at: Mapped[datetime | None] = mapped_column(default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+    decision_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+
+
+class QuotationLine(_PricedLine, Base):
+    __tablename__ = "quotation_lines"
+    __table_args__ = (
+        UniqueConstraint("quotation_id", "line_no", name="uq_quotation_lines_line_no"),
+        enum_check("price_source", PriceSource),
+        *_priced_line_checks(),
+    )
+
+    quotation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("quotations.id", ondelete="CASCADE"), index=True
+    )
+    requirement_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requirement_lines.id", ondelete="SET NULL"), default=None
+    )
+    price_source: Mapped[str] = mapped_column(String(24), default=PriceSource.MANUAL)
+    # Human reference of where the suggested price came from ("QT-26-004 r2, CIF, 2026-11-02").
+    price_source_ref: Mapped[str | None] = mapped_column(String(120), default=None)
+
+
+# ---------------------------------------------------------------- sales orders / proforma
+
+
+class SalesOrder(_PricedHeader, Base):
+    """A confirmed (or about to be confirmed) order; carries the proforma invoice number."""
+
+    __tablename__ = "sales_orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "ref", name="uq_sales_orders_tenant_ref"),
+        Index(
+            "uq_sales_orders_tenant_pi_number",
+            "tenant_id",
+            "pi_number",
+            unique=True,
+            postgresql_where=text("pi_number IS NOT NULL"),
+        ),
+        enum_check("status", SalesOrderStatus),
+        enum_check("payment_method", PaymentMethod, nullable=True),
+        _percent("advance_pct"),
+        _non_negative("advance_amount"),
+        *_priced_checks("sales_orders"),
+    )
+
+    quotation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotations.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    requirement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requirements.id", ondelete="RESTRICT"), default=None
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), index=True
+    )
+    customer_po_number: Mapped[str | None] = mapped_column(String(100), default=None)
+    customer_po_date: Mapped[date | None] = mapped_column(Date, default=None)
+    pi_number: Mapped[str | None] = mapped_column(String(64), default=None)
+    pi_date: Mapped[date | None] = mapped_column(Date, default=None)
+    payment_method: Mapped[str | None] = mapped_column(String(16), default=None)
+    advance_pct: Mapped[Decimal | None] = mapped_column(default=None)
+    advance_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    latest_ship_date: Mapped[date | None] = mapped_column(Date, default=None)
+    partial_shipment_allowed: Mapped[bool | None] = mapped_column(default=None)
+    transhipment_allowed: Mapped[bool | None] = mapped_column(default=None)
+    confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
+    status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+
+
+class SalesOrderLine(_PricedLine, Base):
+    __tablename__ = "sales_order_lines"
+    __table_args__ = (
+        UniqueConstraint("sales_order_id", "line_no", name="uq_sales_order_lines_line_no"),
+        *_priced_line_checks(),
+    )
+
+    sales_order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True
+    )
+    quotation_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotation_lines.id", ondelete="SET NULL"), default=None
+    )
+    # Documents (PI, CI, PL) are generated from catalogued products.
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), index=True
+    )
+
+
+# ---------------------------------------------------------------- purchase orders
+
+
+class PurchaseOrder(_PricedHeader, Base):
+    """An order to a supplier, usually back-to-back with a sales order."""
+
+    __tablename__ = "purchase_orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "ref", name="uq_purchase_orders_tenant_ref"),
+        enum_check("status", PurchaseOrderStatus),
+        *_priced_checks("purchase_orders"),
+    )
+
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), index=True
+    )
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    order_date: Mapped[date] = mapped_column(Date)
+    cargo_ready_date: Mapped[date | None] = mapped_column(Date, default=None)
+    status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+
+
+class PurchaseOrderLine(_Line, Base):
+    __tablename__ = "purchase_order_lines"
+    __table_args__ = (
+        UniqueConstraint("purchase_order_id", "line_no", name="uq_purchase_order_lines_line_no"),
+        *_line_checks(),
+        _non_negative("unit_price"),
+        CheckConstraint("discount_pct >= 0 AND discount_pct <= 100", name="discount_pct_range"),
+    )
+
+    purchase_order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"), index=True
+    )
+    sales_order_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_order_lines.id", ondelete="SET NULL"), default=None, index=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), index=True
+    )
+    # The supplier's price: a cost to us.
+    unit_price: Mapped[Decimal | None] = mapped_column(default=None)
+    discount_pct: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    line_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    line_discount: Mapped[Decimal | None] = mapped_column(default=None)
+    line_total: Mapped[Decimal | None] = mapped_column(default=None)

@@ -30,7 +30,7 @@ from app.core import tenancy
 from app.core.config import get_settings
 from app.core.constants import ActorType, DependencyName
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
-from app.core.permissions import Permission
+from app.core.permissions import Permission, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
@@ -39,6 +39,17 @@ from app.repositories.document import DocumentRepositories
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.orders import (
+    OrderLookupRepository,
+    PurchaseOrderLineRepository,
+    PurchaseOrderRepository,
+    QuotationLineRepository,
+    QuotationRepository,
+    RequirementLineRepository,
+    RequirementRepository,
+    SalesOrderLineRepository,
+    SalesOrderRepository,
+)
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.reference import (
@@ -52,7 +63,7 @@ from app.repositories.reference import (
     PortRepository,
     UnitRepository,
 )
-from app.repositories.reliability import IdempotencyRepository
+from app.repositories.reliability import IdempotencyRepository, TimerRepository
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
@@ -63,9 +74,14 @@ from app.services.document_service import DocumentService, DocumentSettings
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.numbering_service import NumberingService
+from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
+from app.services.purchase_order_service import PurchaseOrderService
+from app.services.quotation_service import QuotationService
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.requirement_service import RequirementService
+from app.services.sales_order_service import SalesOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.tenant_service import TenantService
@@ -270,6 +286,79 @@ def get_view_service(
         SavedViewRepository(db),
         AuditRepository(db),
         can_manage_team=Permission.SETTINGS_MANAGE in current.permissions,
+    )
+
+
+# ---------------------------------------------------------------- orders (requirements -> POs)
+
+
+def _order_repositories(db: AsyncSession) -> OrderRepositories:
+    return OrderRepositories(
+        requirements=RequirementRepository(db),
+        requirement_lines=RequirementLineRepository(db),
+        quotations=QuotationRepository(db),
+        quotation_lines=QuotationLineRepository(db),
+        sales_orders=SalesOrderRepository(db),
+        sales_order_lines=SalesOrderLineRepository(db),
+        purchase_orders=PurchaseOrderRepository(db),
+        purchase_order_lines=PurchaseOrderLineRepository(db),
+        lookups=OrderLookupRepository(db),
+        tenants=TenantRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        timers=TimerRepository(db),
+    )
+
+
+async def get_requirement_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> RequirementService:
+    return RequirementService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_quotation_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> QuotationService:
+    return QuotationService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_sales_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> SalesOrderService:
+    return SalesOrderService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_purchase_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PurchaseOrderService:
+    return PurchaseOrderService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
     )
 
 

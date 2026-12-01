@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     activity,
     documents,
     health,
+    orders,
     parties,
     products,
     reference,
@@ -25,3 +26,4 @@ api_router.include_router(documents.registry_router)
 api_router.include_router(documents.router)
 api_router.include_router(shipments.router)
 api_router.include_router(views.router)
+api_router.include_router(orders.router)
