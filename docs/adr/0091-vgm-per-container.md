@@ -59,5 +59,5 @@ version of the first one's document.
 
 - `GeneratedFile` gained `own_lineage`/`lineage_document_id` (default off: every other drafted
   document behaves as before).
-- TODO(verify) none: national accuracy tolerances are deliberately not encoded (§7.1); a
-  jurisdiction that wants a tolerance warning adds it to its country pack.
+- National accuracy tolerances are deliberately not encoded (§7.1): the guidelines leave them to
+  each State. A jurisdiction that wants a tolerance warning adds it to its country pack.

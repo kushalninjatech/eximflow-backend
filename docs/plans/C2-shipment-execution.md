@@ -62,4 +62,14 @@ the checklist.
 
 ## Status
 
-Built: all of the above (see the final report in the hand-off for test counts and the gate line).
+Built: all of the above. Tests: 141 hermetic (pure modules, schemas, endpoints without a
+database, compose rendering) and 67 Docker integration tests in `tests/integration/execution/`
+(every endpoint over HTTP with roles, If-Match, idempotency, archive/409s, RLS isolation of every
+0052 table, the 0052 downgrade with data) plus the acceptance e2e. The e2e found that a
+container-scoped VGM document must keep every container in the snapshot and print its own under
+`vgm.*` fields, or the document check reads it as the shipment's whole container list (fixed,
+ADR 0091 §2).
+
+Open: shipping instructions (SHP-13) are drafted through compose already and sent through
+`POST /messages` (documents-messages); the customs module (C4) will record the declaration and
+clearance facts the regulatory block of the summary reads.

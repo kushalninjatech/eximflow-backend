@@ -44,3 +44,6 @@ document printed only cargo lines.
 - `POST /documents/generate {type: PL}` prints the packing list's packages too when one exists.
 - Lines and contents stay the source of truth for shipped quantities: the packing list must agree
   with them to be final, it never rewrites them.
+- Declared totals that differ from the cargo lines also show in the document check (the PL's
+  weights against master data) for a person to accept before the PL can be finalized in
+  Approvals.
