@@ -21,6 +21,7 @@ dependencies = [
     "opentelemetry-instrumentation-redis>=0.66b2",
     "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
     "opentelemetry-sdk>=1.45.2",
+    "phonenumbers==9.0.44",
     "pydantic>=2",
     "pydantic-settings>=2.16.3",
     "qdrant-client>=1.20.0",
@@ -42,6 +43,7 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "python-stdnum==2.2",
     "ruff>=0.17.6",
     "testcontainers[postgres,redis]>=4.15.0",
 ]
@@ -70,9 +72,11 @@ extend-immutable-calls = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S608"]
+"tests/**" = ["S105", "S106", "S608", "S311"]  # S311: seeded RNGs generate synthetic test data
 "alembic/**" = ["S608"]
 "scripts/**" = ["T20"]
+# Generated ISO/SWIFT tables keep the official names verbatim (e.g. "Pa’anga").
+"app/validators/data/**" = ["RUF001"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "datetime.datetime.now".msg = "Use eximflow.core.clock (injectable, UTC)."
@@ -137,3 +141,19 @@ name = "Client interfaces stay vendor-free"
 type = "forbidden"
 source_modules = ["app.clients.base", "app.clients.storage.base", "app.clients.vectors.base", "app.clients.auth.base", "app.clients.queue.base"]
 forbidden_modules = ["boto3", "qdrant_client", "celery", "redis", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Validators and packs are pure: no app layers, DB, web framework or vendor SDKs"
+type = "forbidden"
+source_modules = ["app.validators", "app.packs"]
+forbidden_modules = [
+  "app.api", "app.services", "app.repositories", "app.models", "app.db", "app.clients",
+  "app.workers", "app.ai", "sqlalchemy", "fastapi", "starlette", "httpx", "boto3",
+  "qdrant_client", "celery", "redis", "anthropic", "openai", "google", "composio", "langfuse",
+]
+
+[[tool.importlinter.contracts]]
+name = "Validators are jurisdiction-free: they never import country packs"
+type = "forbidden"
+source_modules = ["app.validators"]
+forbidden_modules = ["app.packs"]

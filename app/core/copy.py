@@ -34,5 +34,98 @@ HEALTH: Final[dict[str, str]] = {
 }
 
 
+# Deterministic validator messages, keyed by `app.validators.codes.ValidationCode` values.
+# `{placeholders}` are filled by the validator; every code must have an entry (tested).
+VALIDATION_MESSAGES: Final[dict[str, str]] = {
+    "required": "{field} is required.",
+    "container.format": "A container number is 4 letters followed by 7 digits.",
+    "container.category": "The 4th letter of a container number must be U, J or Z.",
+    "container.check_digit": "The container number's check digit should be {expected}, not {actual}.",
+    "container.check_digit_ten": "This container serial gives check digit 10, which ISO 6346 advises against; please confirm the number.",
+    "container.type_format": "A container size/type code has 4 characters, like 22G1 or 45R1.",
+    "container.type_unknown": "Container size/type code {code} is not recognised.",
+    "locode.format": "A UN/LOCODE is a 2-letter country code and 3 letters or digits 2-9.",
+    "locode.country": "{country} is not a country code, so {locode} can't be a UN/LOCODE.",
+    "locode.unknown": "{locode} is not in the UN/LOCODE list.",
+    "country.format": "Use a 2-letter or 3-letter ISO country code.",
+    "country.unknown": "{code} is not an ISO country code.",
+    "currency.format": "Use a 3-letter ISO currency code, like USD.",
+    "currency.unknown": "{code} is not an ISO currency code.",
+    "currency.not_tradable": "{code} is not a currency that amounts can be invoiced in.",
+    "currency.precision": "{currency} amounts have at most {digits} decimal places.",
+    "currency.mismatch": "Documents use different currencies: {currencies}.",
+    "hs.format": "A tariff code contains digits only (dots and spaces are fine).",
+    "hs.length": "{schedule} codes have {expected} digits; this one has {actual}.",
+    "hs.chapter": "Chapter {chapter} does not exist in the Harmonized System.",
+    "hs.implausible": "Chapter {chapter} does not usually cover {category}; please check the code.",
+    "iban.format": "An IBAN starts with a 2-letter country code and 2 check digits.",
+    "iban.country": "{country} does not use IBANs.",
+    "iban.length": "IBANs from {country} have {expected} characters; this one has {actual}.",
+    "iban.bban_format": "The account part of this {country} IBAN is not in the expected format.",
+    "iban.checksum": "The IBAN check digits don't match; please re-check the number.",
+    "bic.format": "A SWIFT/BIC code has 8 or 11 letters and digits.",
+    "bic.country": "{country} in this SWIFT/BIC code is not a country code.",
+    "bic.country_mismatch": "This SWIFT/BIC code is for {actual}, but the account is in {expected}.",
+    "bic.test": "This SWIFT/BIC code is a test code and can't receive payments.",
+    "dg.un_number_format": "A UN number is 4 digits, like UN 1263.",
+    "dg.class_format": "Hazard class {value} is not a valid class (1.1 to 9).",
+    "dg.packing_group_format": "Packing group must be I, II or III.",
+    "dg.unknown_un_number": "{un_number} is not in the dangerous goods list.",
+    "dg.class_mismatch": "{un_number} is class {expected}, not {actual}.",
+    "dg.packing_group_mismatch": "{un_number} is packing group {expected}, not {actual}.",
+    "dg.packing_group_not_applicable": "{un_number} (class {dg_class}) has no packing group.",
+    "dg.packing_group_required": "{un_number} needs a packing group ({expected}).",
+    "incoterm.unknown": "{term} is not an Incoterms 2020 rule.",
+    "incoterm.legacy": "{term} is not in Incoterms 2020; use {replacement}.",
+    "incoterm.place_required": "{term} needs a named place.",
+    "incoterm.port_required": "{term} needs a named port, not an inland place.",
+    "incoterm.sea_only": "{term} is for sea and inland waterway transport only; use {replacement} for {mode}.",
+    "incoterm.container_hint": "For containers, {replacement} usually fits better than {term}.",
+    "date.etd_after_eta": "Departure ({etd}) is after arrival ({eta}).",
+    "date.issue_after_shipment": "The document date ({issued}) is after the shipment date ({shipped}).",
+    "date.lc_shipment_after_expiry": "The LC's latest shipment date ({latest}) is after its expiry ({expiry}).",
+    "date.lc_issue_after_shipment": "The LC was issued ({issued}) after its latest shipment date ({latest}).",
+    "date.shipment_after_lc_latest": "Shipment ({shipped}) is after the LC's latest shipment date ({latest}).",
+    "date.presentation_late": "Documents presented on {presented} are later than {deadline} ({days} days after shipment).",
+    "date.presentation_after_expiry": "Documents presented on {presented} are after the LC expiry ({expiry}).",
+    "date.presentation_before_shipment": "Documents presented on {presented} are before the shipment date ({shipped}).",
+    "number.not_decimal": "{field} must be an exact number.",
+    "number.negative": "{field} can't be negative.",
+    "amount.line_total_mismatch": "Line total {stated} should be {expected} ({quantity} x {price}).",
+    "amount.invoice_total_mismatch": "Invoice total {stated} should be {expected}.",
+    "amount.freight_not_expected": "Freight is charged on a {term} invoice, but {term} excludes main carriage.",
+    "amount.insurance_not_expected": "Insurance is charged on a {term} invoice, but {term} excludes insurance.",
+    "weight.gross_below_net": "Gross weight ({gross}) is less than net weight ({net}).",
+    "weight.net_mismatch": "Net weight {stated} doesn't match {packages} packages x {unit_weight} = {expected}.",
+    "weight.vgm_too_low": "VGM {vgm} is less than cargo plus tare ({expected}).",
+    "unit.unknown": "{unit} is not a recognised unit.",
+    "unit.ambiguous": "{unit} is ambiguous; use {options}.",
+    "unit.incompatible": "Can't convert {from_unit} to {to_unit}.",
+    "contact.phone_invalid": "This is not a valid phone number.",
+    "contact.phone_region_required": "Add the country code (like +91) to this phone number.",
+    "contact.email_invalid": "This is not a valid email address.",
+    "tax_id.format": "This {name} is not in the expected format ({hint}).",
+    "tax_id.checksum": "This {name} has a wrong check character; please re-check the number.",
+    "tax_id.prefix": "This {name} starts with {prefix}, which is not issued.",
+    "tax_id.type_unknown": "{tax_id_type} is not a tax id used in {country}.",
+}
+
+
+class _Blank(dict[str, str]):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+def validation_message(code: str, params: dict[str, str] | None = None) -> str:
+    """Render a validator message; unknown placeholders stay visible instead of raising."""
+    template = VALIDATION_MESSAGES.get(code, code)
+    return template.format_map(_Blank(params or {}))
+
+
 def all_strings() -> list[str]:
-    return [*AUTOMATION_NAMES.values(), *LABELS.values(), *HEALTH.values()]
+    return [
+        *AUTOMATION_NAMES.values(),
+        *LABELS.values(),
+        *HEALTH.values(),
+        *VALIDATION_MESSAGES.values(),
+    ]
