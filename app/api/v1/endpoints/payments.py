@@ -9,6 +9,7 @@ settings need `finance:read`; every write needs `finance:write`.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import (
@@ -712,12 +713,20 @@ async def list_incentives(
     status_: Annotated[list[IncentiveStatus] | None, Query(alias="status")] = None,
     programme: Annotated[str | None, Query(max_length=48)] = None,
     shipment_id: uuid.UUID | None = None,
+    due_before: Annotated[
+        date | None, Query(description="Claims whose deadline is on or before this date.")
+    ] = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> Page[IncentiveRead]:
     return await service.list(
-        statuses=status_, programme=programme, shipment_id=shipment_id, cursor=cursor, limit=limit
+        statuses=status_,
+        programme=programme,
+        shipment_id=shipment_id,
+        due_before=due_before,
+        cursor=cursor,
+        limit=limit,
     )
 
 
