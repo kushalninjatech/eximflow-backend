@@ -4,6 +4,16 @@ from app.models.ai_run import AIRun, LLMCall
 from app.models.audit import AuditLog, DomainEvent
 from app.models.membership import Membership
 from app.models.numbering import NumberingSeries
+from app.models.orders import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Quotation,
+    QuotationLine,
+    Requirement,
+    RequirementLine,
+    SalesOrder,
+    SalesOrderLine,
+)
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.product import Product, ProductDGInfo
@@ -47,6 +57,14 @@ __all__ = [
     "PartyAddress",
     "Port",
     "Product",
+    "PurchaseOrder",
+    "PurchaseOrderLine",
+    "Quotation",
+    "QuotationLine",
+    "Requirement",
+    "RequirementLine",
+    "SalesOrder",
+    "SalesOrderLine",
     "ProductDGInfo",
     "Tenant",
     "Timer",
