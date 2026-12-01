@@ -436,16 +436,14 @@ class DocumentFieldService:
                 has_boxed_evidence=any(m is not None and m.aligned for m in matches),
                 validators_passed=validators,
             )
+            is_new = field is None
             if field is None:
-                field = await self._r.fields.add(
-                    DocumentField(
-                        tenant_id=self._ctx.tenant_id,
-                        document_id=doc.id,
-                        field_key=item.field_key,
-                        row_index=item.row_index,
-                        status=status.value,
-                        created_by=self._ctx.actor_id,
-                    )
+                field = DocumentField(
+                    tenant_id=self._ctx.tenant_id,
+                    document_id=doc.id,
+                    field_key=item.field_key,
+                    row_index=item.row_index,
+                    created_by=self._ctx.actor_id,
                 )
             else:
                 await self._r.evidence.delete_for_field(field.id)
@@ -458,7 +456,11 @@ class DocumentFieldService:
             field.prompt_version = item.prompt_version
             field.ai_run_id = item.ai_run_id
             field.updated_by = self._ctx.actor_id
-            await self._r.fields.flush()
+            # All provenance is set before the first write (auto_accept_has_provenance).
+            if is_new:
+                await self._r.fields.add(field)
+            else:
+                await self._r.fields.flush()
             for evidence, match in zip(item.evidence, matches, strict=True):
                 await self._r.evidence.add(self._evidence_row(field, evidence, match))
             written += 1
