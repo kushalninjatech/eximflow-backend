@@ -19,9 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import copy
 from app.core.access_policy import AccessPolicy, member_policy
 from app.core.constants import MembershipStatus, Role
-from app.core.permissions import Permission
 from app.core.exceptions import BadRequestError
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
+from app.core.permissions import Permission
 from app.core.shipment_constants import OPEN_TASK_STATUSES
 from app.core.subjects import SubjectType
 from app.models.comment import Comment, CommentRevision

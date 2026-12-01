@@ -86,6 +86,7 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.customs import (
     CustomsChecklistRepository,
@@ -718,6 +719,7 @@ def get_export_service(
         queue,
         storage,
         export_settings(get_settings()),
+        policy=current.policy,
     )
 
 
@@ -1690,6 +1692,7 @@ def get_inbox_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     storage: ObjectStorage = Depends(get_object_storage),
+    current: CurrentUser = Depends(get_current_user),
 ) -> InboxService:
     return InboxService(
         ctx,
@@ -1699,6 +1702,9 @@ def get_inbox_service(
         AuditRepository(db),
         EventRepository(db),
         storage,
+        cost_documents=(
+            None if cost_documents_visible(current.policy) else CostDocumentRepository(db)
+        ),
     )
 
 

@@ -19,15 +19,12 @@ from app.core.access_constants import (
     AuthOutboxKind,
     InvitationStatus,
 )
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource
 from app.core.constants import AuditAction, MembershipStatus, OutboxStatus, Role
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from app.core.http import ensure_version
-from app.core.permissions import (
-    ROLE_ORDER,
-    can_reveal_bank_details,
-    permissions_for,
-)
+from app.core.permissions import ROLE_ORDER, permissions_for
 from app.core.tenancy import TenantContext
 from app.models.company import ApprovalLimitSettings
 from app.models.invitation import Invitation
@@ -339,7 +336,9 @@ class AccessService:
                     PermissionRead(key=p, label=copy.PERMISSION_LABELS[p.value])
                     for p in sorted(permissions_for(role), key=lambda p: p.value)
                 ],
-                sees_full_bank_details=can_reveal_bank_details(permissions_for(role)),
+                sees_full_bank_details=AccessPolicy.for_role(role).sees(
+                    FieldClass.BANK, SensitiveResource.BANK_ACCOUNT
+                ),
                 member_count=counts.get(role.value, 0),
             )
             for role in ROLE_ORDER

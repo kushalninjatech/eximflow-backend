@@ -8,9 +8,10 @@ write-only mode), uploads it under the tenant's storage prefix, and marks the jo
 signed link once ready.
 
 Resources are pluggable: `register(ExportSpec(...))` adds one; each names its permission, its
-columns (key, label, how to read the cell) and which filters it accepts. Cost and margin fields
-are never exportable (ADR 0025). Text cells that a spreadsheet would run as a formula are
-neutralised.
+columns (key, label, how to read the cell) and which filters it accepts. A column that shows a
+cost, a margin or a supplier names its field class and resource: the caller's field policy decides
+whether it is offered and exportable (`field_visible`, ADR 0145); asking for a hidden one is 403
+`costs_hidden`. Text cells that a spreadsheet would run as a formula are neutralised.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from openpyxl import Workbook
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.config import Settings
 from app.core.constants import AuditAction, TaskQueueName
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
@@ -81,6 +83,14 @@ class Column:
     key: str
     read: Callable[[ExportRecord], object]
     default: bool = True
+    # A sensitive column: offered only to callers whose field policy shows this class here.
+    field_class: FieldClass | None = None
+    resource: SensitiveResource | None = None
+
+    def visible_to(self, policy: AccessPolicy) -> bool:
+        if self.field_class is None or self.resource is None:
+            return True
+        return field_visible(policy, self.field_class, self.resource)
 
     @property
     def label(self) -> str:
@@ -109,6 +119,12 @@ def register(spec: ExportSpec) -> None:
     REGISTRY[spec.resource] = spec
 
 
+def _column(spec: ExportSpec, key: str) -> Column:
+    column = spec.column(key)
+    assert column is not None
+    return column
+
+
 def _attr(name: str) -> Callable[[ExportRecord], object]:
     return lambda r: getattr(r.row, name)
 
@@ -116,6 +132,16 @@ def _attr(name: str) -> Callable[[ExportRecord], object]:
 def _cols(*keys: str, optional: Sequence[str] = ()) -> tuple[Column, ...]:
     return tuple(Column(k, _attr(k)) for k in keys) + tuple(
         Column(k, _attr(k), default=False) for k in optional
+    )
+
+
+def _sensitive(resource: SensitiveResource) -> tuple[Column, ...]:
+    """Cost total and margin of a sales-side record: optional, and only for callers who see
+    them (ADR 0145)."""
+    return (
+        Column("cost_total", _attr("cost_total"), False, FieldClass.COST, resource),
+        Column("margin_amount", _attr("margin_amount"), False, FieldClass.MARGIN, resource),
+        Column("margin_pct", _attr("margin_pct"), False, FieldClass.MARGIN, resource),
     )
 
 
@@ -219,6 +245,7 @@ register(
                 "valid_until",
                 optional=("id", "incoterm_place", "created_at"),
             ),
+            *_sensitive(SensitiveResource.QUOTATION),
         ),
         frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
     )
@@ -239,6 +266,7 @@ register(
                 "incoterm",
                 optional=("id", "incoterm_place", "created_at"),
             ),
+            *_sensitive(SensitiveResource.SALES_ORDER),
         ),
         frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
     )
@@ -409,9 +437,11 @@ class ExportService:
         queue: TaskQueue,
         storage: ObjectStorage,
         settings: ExportSettings,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self._ctx = ctx
         self._permissions = permissions
+        self._policy = policy if policy is not None else AccessPolicy.build(permissions)
         self._exports = exports
         self._audit = audit
         self._events = events
@@ -427,6 +457,7 @@ class ExportService:
                 columns=[
                     ExportColumnRead(key=c.key, label=c.label, default=c.default)
                     for c in spec.columns
+                    if c.visible_to(self._policy)
                 ],
                 filters=sorted(spec.filters),
             )
@@ -446,6 +477,12 @@ class ExportService:
             raise ValidationFailedError(
                 copy.EXPORTS["unknown_column"].format(columns=", ".join(unknown)),
                 details={"field": "columns", "unknown": unknown},
+            )
+        hidden = [c for c in columns if not _column(spec, c).visible_to(self._policy)]
+        if hidden:
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"],
+                details={"code": "costs_hidden", "field": "columns", "hidden": hidden},
             )
         filters = data.filters.model_dump(mode="json", exclude_defaults=True)
         stray = sorted(set(filters) - spec.filters)

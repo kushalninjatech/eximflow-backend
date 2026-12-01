@@ -16,7 +16,7 @@ import asyncio
 import ipaddress
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -38,16 +38,21 @@ async def _resolve(host: str, port: int) -> list[str]:
     return list(dict.fromkeys(str(info[4][0]) for info in infos))
 
 
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+
 class HttpxWebhookTransport(WebhookTransport):
     def __init__(
         self,
         *,
         allow_private: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
+        resolver: Resolver | None = None,
     ) -> None:
         self._allow_private = allow_private
-        # Tests pass httpx.MockTransport; production uses httpx's own.
+        # Tests pass httpx.MockTransport and a resolver; production uses httpx's own and DNS.
         self._transport = transport
+        self._resolve = resolver or _resolve
 
     async def post(
         self, url: str, *, body: bytes, headers: Mapping[str, str], timeout_s: float
@@ -57,7 +62,7 @@ class HttpxWebhookTransport(WebhookTransport):
         port = parts.port or (443 if parts.scheme == "https" else 80)
         started = time.monotonic()
         try:
-            addresses = await _resolve(host, port)
+            addresses = await self._resolve(host, port)
         except OSError as exc:
             raise WebhookTransportError(f"dns: {type(exc).__name__}") from exc
         if not addresses:

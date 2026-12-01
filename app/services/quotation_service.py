@@ -733,6 +733,11 @@ class QuotationService(OrderBase):
         person who prepared it or asked for the approval (ADR 0077, 0087)."""
         if actor.role is Role.OWNER:
             return
+        if not self._sees(FieldClass.MARGIN, SensitiveResource.QUOTATION):
+            # Nobody signs off a margin they can't see (ADR 0145).
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"], details={"code": "costs_hidden"}
+            )
         me = self._ctx.actor_id
         requester = (
             quotation.margin_approval_by

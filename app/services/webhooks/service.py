@@ -220,6 +220,7 @@ class WebhookService:
                 "webhook_subscription.archived",
                 {},
             )
+            await self._subs.refresh(sub)
         return await self._read(sub)
 
     async def rotate_secret(

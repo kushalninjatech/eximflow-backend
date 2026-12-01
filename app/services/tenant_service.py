@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from app.core import copy
-from app.core.access_policy import base_hidden
+from app.core.access_policy import HiddenField
 from app.core.constants import AuditAction, MembershipStatus, Role
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -76,11 +76,7 @@ class TenantService:
                 if current.custom_role_id is not None
                 else None
             ),
-            hidden_fields=[
-                HiddenFieldRead.of(r)
-                for r in sorted(current.policy.hidden)
-                if r not in base_hidden(current.permissions)
-            ],
+            hidden_fields=[HiddenFieldRead.of(r) for r in _merged(current.policy.hidden)],
             tenant=await self._read(await self._tenant()),
             phone=user.phone,
             timezone=user.timezone,
@@ -237,6 +233,12 @@ class TenantService:
         if tenant is None:
             raise NotFoundError("Workspace not found.")
         return tenant
+
+
+def _merged(hidden: frozenset[HiddenField]) -> list[HiddenField]:
+    """Every hidden field, with per-resource rules dropped where the class is hidden everywhere."""
+    everywhere = {r.field_class for r in hidden if r.resource is None}
+    return sorted(r for r in hidden if r.resource is None or r.field_class not in everywhere)
 
 
 def _plain(value: object) -> object:

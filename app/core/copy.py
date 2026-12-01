@@ -3674,3 +3674,6 @@ WEBHOOK_DISABLED_DETAIL = (
     "Deliveries to {url} failed {failures} times in a row, so the subscription was turned off. "
     "Fix the endpoint, then enable it and redeliver what it missed."
 )
+EXPORT_COLUMNS.update(
+    {"cost_total": "Cost total", "margin_amount": "Margin", "margin_pct": "Margin %"}
+)

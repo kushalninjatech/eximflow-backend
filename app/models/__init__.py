@@ -77,14 +77,6 @@ from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.party_bank import PartyBankAccount
 from app.models.party_document_requirement import PartyDocumentRequirement
-from app.models.platform_access import (
-    ApiKey,
-    ApiKeyRequest,
-    CustomRole,
-    WebhookDelivery,
-    WebhookDeliveryAttempt,
-    WebhookSubscription,
-)
 from app.models.payments import (
     FxRateRecord,
     IncentiveClaim,
@@ -98,6 +90,14 @@ from app.models.payments import (
     RealisationCertificate,
     RealisationRecord,
     RemittanceAllocation,
+)
+from app.models.platform_access import (
+    ApiKey,
+    ApiKeyRequest,
+    CustomRole,
+    WebhookDelivery,
+    WebhookDeliveryAttempt,
+    WebhookSubscription,
 )
 from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, PriceListLine
 from app.models.product import Product, ProductDGInfo
@@ -162,11 +162,10 @@ from app.models.user import AuthIdentity, User
 from app.models.view import SavedView, ViewPreference
 
 __all__ = [
-    "ApiKey",
-    "ApiKeyRequest",
-    "CustomRole",
     "AIFeatureSetting",
     "AIRun",
+    "ApiKey",
+    "ApiKeyRequest",
     "Approval",
     "ApprovalLimitSettings",
     "AuditLog",
@@ -192,6 +191,7 @@ __all__ = [
     "ContainerType",
     "Country",
     "Currency",
+    "CustomRole",
     "CustomsChecklist",
     "CustomsDeclaration",
     "CustomsDeclarationEvent",
