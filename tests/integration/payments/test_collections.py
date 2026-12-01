@@ -13,9 +13,11 @@ from sqlalchemy import text
 
 from app.core import clock
 from app.core.constants import ActorType
+from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.services.timer_dispatch_service import FireReport, TimerDispatchService
+from app.services.timer_handlers import TimerHandlerRegistry, handle_invoice_collection
 from tests.integration.conftest import Workspace
 from tests.integration.payments.support import (
     API,
@@ -46,8 +48,12 @@ def _ctx(ws: Workspace) -> TenantContext:
 
 
 async def fire(ws: Workspace, at: datetime) -> FireReport:
+    """Fire only collection timers: other modules (product indexing, follow-ups) schedule their
+    own timers on the same records, and their handlers are tested in their own suites."""
+    registry = TimerHandlerRegistry()
+    registry.register(PaymentTimerKind.INVOICE_COLLECTION.value, handle_invoice_collection)
     with clock.frozen_at(at):
-        return await TimerDispatchService(ws.sessions).fire_due(_ctx(ws), now=at)
+        return await TimerDispatchService(ws.sessions, registry).fire_due(_ctx(ws), now=at)
 
 
 async def remind(
