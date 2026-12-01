@@ -111,7 +111,10 @@ class LiveStream(HttpUser):
         length = 0
         try:
             with self.client.get(
-                f"{P}/stream", stream=True, name="stream: first event", catch_response=True,
+                f"{P}/stream",
+                stream=True,
+                name="stream: first event",
+                catch_response=True,
                 timeout=30,
             ) as r:
                 for chunk in r.iter_content(chunk_size=None):

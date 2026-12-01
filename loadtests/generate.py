@@ -45,9 +45,17 @@ from app.services.provisioning_service import ProvisioningService
 
 FULL = {"tenants": 500, "shipments": 50_000, "messages": 2_000_000}
 PER_TENANT = {"customers": 20, "products": 50, "shipments": 100, "threads": 400, "messages": 10}
-LANES = [("INNSA", "DEHAM", "DE"), ("INMUN", "BEANR", "BE"), ("INNSA", "AEJEA", "AE"),
-         ("INMAA", "KRPUS", "KR"), ("INNSA", "USSAV", "US"), ("INMUN", "NLRTM", "NL")]
-STAGES = [s.value for s in ShipmentStage if s not in (ShipmentStage.ON_HOLD, ShipmentStage.CANCELLED)]
+LANES = [
+    ("INNSA", "DEHAM", "DE"),
+    ("INMUN", "BEANR", "BE"),
+    ("INNSA", "AEJEA", "AE"),
+    ("INMAA", "KRPUS", "KR"),
+    ("INNSA", "USSAV", "US"),
+    ("INMUN", "NLRTM", "NL"),
+]
+STAGES = [
+    s.value for s in ShipmentStage if s not in (ShipmentStage.ON_HOLD, ShipmentStage.CANCELLED)
+]
 OUT = Path(__file__).with_name(".tenants.json")
 
 
@@ -77,52 +85,92 @@ async def seed_tenant(n: int, rng: random.Random, run: str) -> dict[str, str]:
     now = clock.now()
     async with tenant_session(ctx, SessionFactory) as s:
         customers = [uuid.uuid4() for _ in range(PER_TENANT["customers"])]
-        await _chunks(s, Party, [
-            {"id": c, "tenant_id": tenant_id, "legal_name": f"Synthetic Buyer {tag}-{i}",
-             "roles": ["customer"], "country": rng.choice(LANES)[2], "tax_ids": [],
-             "email_domains": [f"buyer{i}.example.test"]}
-            for i, c in enumerate(customers)
-        ])
-        await _chunks(s, Product, [
-            {"tenant_id": tenant_id, "sku": f"SKU-{i:04d}", "name": f"Synthetic goods {i}",
-             "unit": "KGM"}
-            for i in range(PER_TENANT["products"])
-        ])
+        await _chunks(
+            s,
+            Party,
+            [
+                {
+                    "id": c,
+                    "tenant_id": tenant_id,
+                    "legal_name": f"Synthetic Buyer {tag}-{i}",
+                    "roles": ["customer"],
+                    "country": rng.choice(LANES)[2],
+                    "tax_ids": [],
+                    "email_domains": [f"buyer{i}.example.test"],
+                }
+                for i, c in enumerate(customers)
+            ],
+        )
+        await _chunks(
+            s,
+            Product,
+            [
+                {
+                    "tenant_id": tenant_id,
+                    "sku": f"SKU-{i:04d}",
+                    "name": f"Synthetic goods {i}",
+                    "unit": "KGM",
+                }
+                for i in range(PER_TENANT["products"])
+            ],
+        )
         shipments = []
         for i in range(PER_TENANT["shipments"]):
             pol, pod, country = rng.choice(LANES)
             etd = now + timedelta(days=rng.randint(-120, 60))
-            shipments.append({
-                "id": uuid.uuid4(), "tenant_id": tenant_id, "ref": f"EXP-{i:04d}",
-                "customer_id": rng.choice(customers), "destination_country": country,
-                "origin_country": "IN", "pol": pol, "pod": pod,
-                "incoterm": rng.choice(list(IncotermCode)).value,
-                "payment_method": rng.choice(list(PaymentMethod)).value,
-                "stage": rng.choice(STAGES), "etd": etd, "eta": etd + timedelta(days=25),
-            })
+            shipments.append(
+                {
+                    "id": uuid.uuid4(),
+                    "tenant_id": tenant_id,
+                    "ref": f"EXP-{i:04d}",
+                    "customer_id": rng.choice(customers),
+                    "destination_country": country,
+                    "origin_country": "IN",
+                    "pol": pol,
+                    "pod": pod,
+                    "incoterm": rng.choice(list(IncotermCode)).value,
+                    "payment_method": rng.choice(list(PaymentMethod)).value,
+                    "stage": rng.choice(STAGES),
+                    "etd": etd,
+                    "eta": etd + timedelta(days=25),
+                }
+            )
         await _chunks(s, Shipment, shipments)
         threads, messages = [], []
         for _ in range(PER_TENANT["threads"]):
             thread_id = uuid.uuid4()
             last = now - timedelta(minutes=rng.randint(0, 180 * 24 * 60))
             linked = rng.random() < 0.8
-            threads.append({
-                "id": thread_id, "tenant_id": tenant_id, "channel": ThreadChannel.EMAIL.value,
-                "provider": IntegrationProvider.GMAIL.value, "subject": "Synthetic shipment thread",
-                "shipment_id": rng.choice(shipments)["id"] if linked else None,
-                "link_status": (LinkStatus.LINKED if linked else LinkStatus.NEEDS_LINKING).value,
-                "last_message_at": last,
-            })
-            for m in range(PER_TENANT["messages"]):
-                sent = last - timedelta(hours=m * 6)
-                messages.append({
-                    "tenant_id": tenant_id, "thread_id": thread_id, "created_at": sent,
+            threads.append(
+                {
+                    "id": thread_id,
+                    "tenant_id": tenant_id,
                     "channel": ThreadChannel.EMAIL.value,
                     "provider": IntegrationProvider.GMAIL.value,
-                    "direction": rng.choice(list(MessageDirection)).value,
-                    "provider_message_id": f"load-{uuid.uuid4().hex}", "sent_at": sent,
-                    "subject": "Synthetic shipment thread", "preview": "Synthetic message body",
-                })
+                    "subject": "Synthetic shipment thread",
+                    "shipment_id": rng.choice(shipments)["id"] if linked else None,
+                    "link_status": (
+                        LinkStatus.LINKED if linked else LinkStatus.NEEDS_LINKING
+                    ).value,
+                    "last_message_at": last,
+                }
+            )
+            for m in range(PER_TENANT["messages"]):
+                sent = last - timedelta(hours=m * 6)
+                messages.append(
+                    {
+                        "tenant_id": tenant_id,
+                        "thread_id": thread_id,
+                        "created_at": sent,
+                        "channel": ThreadChannel.EMAIL.value,
+                        "provider": IntegrationProvider.GMAIL.value,
+                        "direction": rng.choice(list(MessageDirection)).value,
+                        "provider_message_id": f"load-{uuid.uuid4().hex}",
+                        "sent_at": sent,
+                        "subject": "Synthetic shipment thread",
+                        "preview": "Synthetic message body",
+                    }
+                )
         await _chunks(s, MessageThread, threads)
         await _chunks(s, Message, messages, size=2000)
     return {"tenant_id": str(tenant_id), "token": f"fake:{org}:{subject}"}
