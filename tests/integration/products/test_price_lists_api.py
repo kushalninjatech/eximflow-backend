@@ -322,6 +322,9 @@ async def test_clone_into_another_currency(client: httpx.AsyncClient, ws: Worksp
     assert (r.status_code, code(r)) == (422, "rate_required")
     r = await client.post(url, json={"name": "same", "exchange_rate": "1.1"}, headers=h)
     assert (r.status_code, code(r)) == (422, "rate_not_needed")
+    # A new start after the source's end is refused before anything is written.
+    r = await client.post(url, json={"name": "late", "valid_from": "2027-01-01"}, headers=h)
+    assert (r.status_code, code(r)) == (422, "validity_order")
     key = {**h, "Idempotency-Key": f"clone-{uuid.uuid4().hex}"}
     body = {
         "name": "EUR copy",

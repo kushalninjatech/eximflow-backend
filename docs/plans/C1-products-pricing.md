@@ -49,6 +49,36 @@ units and two packings → general and buyer-specific price lists with quantity 
 returns the right price for buyer/date/qty (the general list for another buyer) → clone +
 bulk-update → a quotation for the product shows in price history.
 
+## Built
+
+- `products`: new fields, `group_by` board (+ `hs_chapter`, `origin_country` filters), detail with
+  image files, `POST /products/{product_id}/duplicate` (idempotent).
+- `GET /products/{product_id}/classifications`, `GET/PUT …/{country}` (201 create / 200 replace
+  with `If-Match`; `?date=` for pack data).
+- `GET/PUT /products/{product_id}/units`; `GET/POST /products/{product_id}/packings`,
+  `GET/PATCH/DELETE …/{packing_id}`; `ProductCatalogService.plan_packing` (no route).
+- `GET /products/{product_id}/price-history`; `GET /reference/tariff/{country}`.
+- `GET/POST /price-lists`, `GET /price-lists/lookup`, `GET/PATCH/DELETE /price-lists/{price_list_id}`,
+  `POST …/restore`, `PUT …/lines`, `POST …/bulk-update`, `POST …/clone`.
+- Record framework: subject `price_list` (comments, files, tasks, history, lookup, search) and
+  export resource `price_lists`; products export gains the customs fields.
+
+## Acceptance (evidence)
+
+- `tests/integration/e2e/test_products_pricing_acceptance.py`: the flow above over HTTP with the
+  workspace AI switch off; asserts no `ai_runs` row for the workspace and that another workspace
+  sees nothing.
+- `tests/integration/products/` (classifications, units/packings + packing plan, price lists,
+  lookup, price history, exports, RLS on all seven tables, roles, `If-Match` 428/412,
+  idempotent replays, archive/restore and 409s), `tests/integration/reference/test_tariff_api.py`,
+  migration round trip and `alembic check` (`tests/integration/test_migrations.py`).
+- Unit: `tests/services/test_{product_units,packing_math,price_list_math,price_lookup}.py`,
+  `tests/packs/test_tariff_data.py`, `tests/validators/test_cas.py` (python-stdnum oracle),
+  `tests/api/test_products_pricing_endpoints.py`, `tests/schemas/test_products_pricing_schemas.py`,
+  `tests/seed/test_reference_files.py`.
+- Coverage of the new services, repositories and endpoints: 96 % (measured with greenlet
+  concurrency; SQLAlchemy's async layer switches greenlets).
+
 ## Not in C1
 
 Specifications and approved suppliers (P1), certificates with expiry (P1, via files), the full

@@ -539,6 +539,12 @@ class PriceListService:
                 return value
             return convert_price(value, rate, step=data.rounding.step, mode=data.rounding.mode)
 
+        valid_from = data.valid_from if "valid_from" in data.model_fields_set else source.valid_from
+        valid_to = data.valid_to if "valid_to" in data.model_fields_set else source.valid_to
+        if valid_from is not None and valid_to is not None and valid_from > valid_to:
+            raise UnprocessableError(
+                "The list can't end before it starts.", details={"code": "validity_order"}
+            )
         buyers = (await self._lists.buyers_of([source.id]))[source.id]
         pl = await self._lists.add(
             PriceList(
@@ -551,19 +557,13 @@ class PriceListService:
                 currency=target,
                 incoterm=source.incoterm,
                 incoterm_place=source.incoterm_place,
-                valid_from=data.valid_from
-                if "valid_from" in data.model_fields_set
-                else source.valid_from,
-                valid_to=data.valid_to if "valid_to" in data.model_fields_set else source.valid_to,
+                valid_from=valid_from,
+                valid_to=valid_to,
                 countries=list(source.countries),
                 notes=source.notes,
                 cloned_from_id=source.id,
             )
         )
-        if pl.valid_from is not None and pl.valid_to is not None and pl.valid_from > pl.valid_to:
-            raise UnprocessableError(
-                "The list can't end before it starts.", details={"code": "validity_order"}
-            )
         if data.copy_buyers:
             live = [b.id for b in buyers if b.archived_at is None]
             await self._lists.set_buyers(self._ctx.tenant_id, pl.id, live)
