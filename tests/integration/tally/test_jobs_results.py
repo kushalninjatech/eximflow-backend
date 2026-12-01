@@ -339,3 +339,33 @@ async def test_a_bridge_not_seen_for_a_while_is_offline(
     status = (await client.get(TALLY, headers=ws.headers())).json()
     assert status["connection"] == "offline"
     assert status["last_seen_at"] < clock.now().isoformat()
+
+
+async def test_names_are_read_from_tally_before_sync_is_turned_on(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token = str((await new_key(client, ws))["token"])
+    await register(client, token)  # no mapping saved yet
+    [job] = (await lease(client, token))["jobs"]
+    assert job["company"] is None
+    [export] = job["items"]
+    assert export["op"] == "masters.export"
+    masters = {
+        "ledger": [{"name": "Export Sales", "parent": "Sales Accounts"}],
+        "group": [],
+        "voucher_type": [{"name": "Sales", "parent": "Sales"}],
+        "stock_item": [],
+    }
+    await report(
+        client, token, job["id"], [{"id": export["id"], "outcome": "exported", "masters": masters}]
+    )
+    current, etag = await mappings(client, ws)
+    assert etag == 'W/"0"'
+    assert current["enabled"] is False
+    assert [m["name"] for m in current["tally"]["ledgers"]] == ["Export Sales"]
+    # The first save still starts from version 0; vouchers wait until sync is on.
+    saved = await set_mapping(client, ws, enabled=False)
+    assert saved["version"] == 1
+    await customer(client, ws)
+    await reconcile(ws)
+    assert (await lease(client, token))["jobs"] == []

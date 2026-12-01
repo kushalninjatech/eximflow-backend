@@ -199,7 +199,9 @@ class TallyBridgeService:
         settings = await self._r.settings.current()
         enabled = bool(settings and settings.enabled and settings.company_name)
         synced = settings.masters_synced_at if settings else None
-        if settings is not None and (synced is None or now - synced > MASTERS_STALE):
+        # Tally's names are read as soon as a bridge is there, so ledgers can be mapped before
+        # sync is turned on; then once a day.
+        if synced is None or now - synced > MASTERS_STALE:
             await self._engine.ensure_export()
         return BridgeRegistered(
             bridge_id=bridge.id,
@@ -243,14 +245,19 @@ class TallyBridgeService:
         return count
 
     async def lease(self, limit: int | None = None) -> LeaseResponse:
+        """Work for the bridge. While sync is off only name exports are handed out, so the
+        mapping screen can offer Tally's ledgers before anything is posted."""
         bridge = await self._bridge()
         mapping = await self._engine.mapping()
-        if mapping is None:
-            return LeaseResponse(jobs=[], poll_after_s=self._settings.poll_s * 2)
+        settings = await self._r.settings.current()
+        company = settings.company_name if settings and settings.company_name else None
         await self.expire_leases()
         now = clock.now()
         size = min(limit or self._settings.max_items, self._settings.max_items)
-        candidates = await self._r.items.claim_candidates(now, limit=size * CANDIDATE_FACTOR)
+        kinds = None if mapping is not None else [SyncKind.EXPORT_MASTERS.value]
+        candidates = await self._r.items.claim_candidates(
+            now, limit=size * CANDIDATE_FACTOR, kinds=kinds
+        )
         batch: dict[uuid.UUID, TallySyncItem] = {}
         built: list[BridgeItem] = []
         for item in candidates:
@@ -277,8 +284,9 @@ class TallyBridgeService:
             built.append(bridge_item)
         if not built:
             await self._r.items.flush()
-            waiting = await self._r.items.has_pending(now)
-            return LeaseResponse(jobs=[], poll_after_s=self._settings.poll_s if not waiting else 10)
+            idle = self._settings.poll_s if mapping is not None else self._settings.poll_s * 2
+            waiting = mapping is not None and await self._r.items.has_pending(now)
+            return LeaseResponse(jobs=[], poll_after_s=10 if waiting else idle)
         expires = now + timedelta(seconds=self._settings.lease_s)
         job = await self._r.jobs.add(
             TallyJob(
@@ -286,7 +294,7 @@ class TallyBridgeService:
                 bridge_id=bridge.id,
                 key_id=self._id.key_row_id,
                 status=JobStatus.LEASED.value,
-                company_name=mapping.settings.company_name or "",
+                company_name=company or "",
                 leased_at=now,
                 lease_expires_at=expires,
                 item_count=len(built),
@@ -300,12 +308,12 @@ class TallyBridgeService:
             item.error_code = None
             item.error_message = None
         await self._r.items.flush()
-        more = await self._r.items.has_pending(now)
+        more = mapping is not None and await self._r.items.has_pending(now)
         return LeaseResponse(
             jobs=[
                 LeasedJob(
                     id=job.id,
-                    company=job.company_name,
+                    company=company,
                     lease_expires_at=expires,
                     items=built,
                 )

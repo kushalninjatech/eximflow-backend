@@ -128,7 +128,9 @@ BridgeItem = Annotated[
 
 class LeasedJob(BaseModel):
     id: uuid.UUID
-    company: str
+    # The Tally company to post into; null before one is set (names export only): Tally's own
+    # current company then.
+    company: str | None
     lease_expires_at: datetime
     items: list[BridgeItem]
 

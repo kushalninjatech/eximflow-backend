@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, delete, func, select, text, update
+from sqlalchemy import case, delete, func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -286,13 +286,16 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
         assert item is not None
         return item, True
 
-    async def claim_candidates(self, now: datetime, *, limit: int) -> builtins.list[TallySyncItem]:
+    async def claim_candidates(
+        self, now: datetime, *, limit: int, kinds: Sequence[str] | None = None
+    ) -> builtins.list[TallySyncItem]:
         """Due pending items, locked for this lease; other bridges skip them."""
         stmt = (
             select(TallySyncItem)
             .where(
                 TallySyncItem.status == SyncStatus.PENDING.value,
                 TallySyncItem.next_attempt_at <= now,
+                TallySyncItem.kind.in_(list(kinds)) if kinds is not None else true(),
             )
             .order_by(_PRIORITY, TallySyncItem.created_at, TallySyncItem.id)
             .limit(limit)

@@ -186,7 +186,9 @@ async def test_keys_belong_to_their_workspace(
     assert status["bridges"] == []
     status_other = (await client.get(TALLY, headers=other_ws.headers())).json()
     assert [b["id"] for b in status_other["bridges"]] == [registered["bridge_id"]]
-    assert (await lease(client, theirs["token"]))["jobs"] == []
+    # Their bridge only gets their own work (a names export, since their sync is off).
+    leased = await lease(client, theirs["token"])
+    assert [i["op"] for job in leased["jobs"] for i in job["items"]] == ["masters.export"]
 
 
 @pytest.mark.parametrize(

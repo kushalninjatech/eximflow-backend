@@ -375,29 +375,38 @@ class TallySyncEngine:
     # ============================================================ building
 
     async def build(
-        self, item: TallySyncItem, batch: dict[uuid.UUID, TallySyncItem], mapping: Mapping
+        self, item: TallySyncItem, batch: dict[uuid.UUID, TallySyncItem], mapping: Mapping | None
     ) -> BridgeItem:
-        """The bridge item for `item` (stored on it as what was sent)."""
+        """The bridge item for `item` (stored on it as what was sent). Only a names export can
+        be built without a mapping (sync off)."""
         kind = SyncKind(item.kind)
+        if mapping is None and kind is not SyncKind.EXPORT_MASTERS:
+            raise BuildProblemError(
+                "mapping_missing", field=copy.TALLY_MAPPING_LABELS["company_name"]
+            )
         built: BridgeItem
         basis: dict[str, Any] = {}
         match kind:
-            case SyncKind.LEDGER:
-                built = await self._build_ledger(item, mapping)
-            case SyncKind.SALES_VOUCHER:
-                built, basis = await self._build_sales(item, batch, mapping)
-            case SyncKind.CREDIT_NOTE_VOUCHER | SyncKind.DEBIT_NOTE_VOUCHER:
-                built, basis = await self._build_note(item, batch, mapping)
-            case SyncKind.RECEIPT_VOUCHER:
-                built, basis = await self._build_receipt(item, batch, mapping)
-            case SyncKind.CANCEL_VOUCHER:
-                built = await self._build_cancel(item)
             case SyncKind.EXPORT_MASTERS:
                 built = ExportItem(
                     id=item.id,
                     generation=item.generation,
                     export=ExportBody(kinds=list(MasterKind)),
                 )
+            case SyncKind.LEDGER:
+                assert mapping is not None
+                built = await self._build_ledger(item, mapping)
+            case SyncKind.SALES_VOUCHER:
+                assert mapping is not None
+                built, basis = await self._build_sales(item, batch, mapping)
+            case SyncKind.CREDIT_NOTE_VOUCHER | SyncKind.DEBIT_NOTE_VOUCHER:
+                assert mapping is not None
+                built, basis = await self._build_note(item, batch, mapping)
+            case SyncKind.RECEIPT_VOUCHER:
+                assert mapping is not None
+                built, basis = await self._build_receipt(item, batch, mapping)
+            case SyncKind.CANCEL_VOUCHER:
+                built = await self._build_cancel(item)
         item.payload = {"item": built.model_dump(mode="json"), "basis": basis}
         return built
 
@@ -861,5 +870,11 @@ class TallySyncEngine:
                 now=now,
             )
         settings = await self._r.settings.current(lock=True)
-        if settings is not None:
+        if settings is None:
+            # Names arrive before anyone saved a mapping: a default (sync off) row holds the time;
+            # version 0, so the first save still sends `If-Match: W/"0"`.
+            settings = await self._r.settings.add(
+                TallySettings(tenant_id=self._ctx.tenant_id, version=0, masters_synced_at=now)
+            )
+        else:
             settings.masters_synced_at = now
