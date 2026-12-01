@@ -1,0 +1,61 @@
+"""Records router runs and provider calls (`ai_runs`, `llm_calls`); reads them back as schemas.
+
+Each write is its own short tenant transaction, so the record of a call survives whatever happens
+to the caller's transaction (a failed workflow still shows what it spent). Implements the router's
+`AIRunRecorder` protocol.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
+from datetime import date
+
+from app.core.exceptions import NotFoundError
+from app.core.tenancy import TenantContext
+from app.repositories.ai_run import AIRunRepositories
+from app.schemas.ai_run import (
+    AIRunCreate,
+    AIRunFinish,
+    AIRunRead,
+    AIRunRef,
+    LLMCallCreate,
+    LLMCallRead,
+)
+
+type RepositoryScope = Callable[[TenantContext], AbstractAsyncContextManager[AIRunRepositories]]
+
+
+class AIRunService:
+    def __init__(self, scope: RepositoryScope) -> None:
+        self._scope = scope
+
+    async def start_run(self, ctx: TenantContext, run: AIRunCreate) -> AIRunRef:
+        async with self._scope(ctx) as repos:
+            await repos.runs.create(run, ctx.tenant_id)
+        return run.ref
+
+    async def record_call(self, ctx: TenantContext, call: LLMCallCreate) -> None:
+        async with self._scope(ctx) as repos:
+            await repos.calls.create(call, ctx.tenant_id)
+
+    async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None:
+        async with self._scope(ctx) as repos:
+            if not await repos.runs.finish(ref, finish):
+                raise NotFoundError("AI run not found", context={"run_id": str(ref.id)})
+
+    async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
+        async with self._scope(ctx) as repos:
+            run = await repos.runs.get_by_id(run_id)
+            if run is None:
+                raise NotFoundError("AI run not found", context={"run_id": str(run_id)})
+            return AIRunRead.model_validate(run)
+
+    async def list_calls(self, ctx: TenantContext, run_id: uuid.UUID) -> Sequence[LLMCallRead]:
+        async with self._scope(ctx) as repos:
+            return [LLMCallRead.model_validate(c) for c in await repos.calls.list_for_run(run_id)]
+
+    async def ensure_partitions(self, ctx: TenantContext, start: date, months: int = 3) -> int:
+        async with self._scope(ctx) as repos:
+            return await repos.runs.ensure_partitions(start, months)
