@@ -3644,6 +3644,7 @@ TALLY_SYNC_ERRORS: Final[dict[str, str]] = {
     "superseded": "Replaced by a newer change to the same record.",
     "nothing_to_cancel": "The original never reached Tally, so there was nothing to cancel.",
     "matched_existing_ledger": "Linked to the existing Tally ledger “{name}”.",
+    "ledger_unchanged": "Nothing Tally shows for this customer changed, so nothing was sent.",
     "unsupported_by_bridge": "The bridge on the Tally computer is too old for this; update it.",
 }
 

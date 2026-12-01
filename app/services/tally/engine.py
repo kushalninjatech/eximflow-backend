@@ -44,6 +44,7 @@ from app.schemas.tally import (
     ExportBody,
     ExportItem,
     ItemResult,
+    LedgerBody,
     LedgerItem,
     MastersExport,
     VoucherBody,
@@ -473,7 +474,28 @@ class TallySyncEngine:
             action=action,
             group=settings.customer_group,
         )
+        if action is LedgerAction.ALTER and await self._ledger_unchanged(party.id, body):
+            raise ResolvedError(
+                SyncStatus.SUCCEEDED,
+                "ledger_unchanged",
+                copy.TALLY_SYNC_ERRORS["ledger_unchanged"],
+            )
         return LedgerItem(id=item.id, generation=item.generation, ledger=body)
+
+    async def _ledger_unchanged(self, party_id: uuid.UUID, body: LedgerBody) -> bool:
+        """A change to the customer that Tally's ledger doesn't show (terms, notes...) sends
+        nothing: the last ledger Tally accepted already says the same."""
+        for previous in reversed(await self._r.items.for_source(PARTY, party_id)):
+            if previous.status != SyncStatus.SUCCEEDED.value:
+                continue
+            sent = (_sent_item(previous) or {}).get("ledger")
+            if not isinstance(sent, dict):
+                continue
+            new = body.model_dump(mode="json")
+            return {k: v for k, v in sent.items() if k != "action"} == {
+                k: v for k, v in new.items() if k != "action"
+            }
+        return False
 
     async def party_ledger(self, party_id: uuid.UUID, batch: dict[uuid.UUID, TallySyncItem]) -> str:
         """The ledger a party's vouchers post to; waits for its ledger item when there is none."""

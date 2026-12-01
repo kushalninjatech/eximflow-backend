@@ -241,10 +241,11 @@ async def test_a_changed_customer_alters_its_ledger_and_supersedes_unsent_versio
         ws, "SELECT source_id FROM tally_sync_items WHERE id = :id", id=item["id"]
     )
     party = (await client.get(f"/api/v1/parties/{party_id}", headers=ws.headers())).json()
-    for website in ("https://one.example", "https://two.example"):
+    for n in (1, 2):
+        # The mailing name on the ledger follows the legal name; the ledger keeps its name.
         r = await client.patch(
             f"/api/v1/parties/{party_id}",
-            json={"website": website},
+            json={"legal_name": f"Rhein Chemie Synthetic GmbH & Co KG {n}"},
             headers={**ws.headers(), "If-Match": f'W/"{party["version"]}"'},
         )
         assert r.status_code == 200, r.text
@@ -257,6 +258,7 @@ async def test_a_changed_customer_alters_its_ledger_and_supersedes_unsent_versio
     [alter] = job["items"]
     assert alter["ledger"]["action"] == "alter"
     assert alter["ledger"]["name"] == item["ledger"]["name"]
+    assert alter["ledger"]["mailing_name"] == "Rhein Chemie Synthetic GmbH & Co KG 2"
 
 
 async def test_a_key_never_leases_or_reports_another_workspaces_work(
@@ -369,3 +371,28 @@ async def test_names_are_read_from_tally_before_sync_is_turned_on(
     await customer(client, ws)
     await reconcile(ws)
     assert (await lease(client, token))["jobs"] == []
+
+
+async def test_a_change_tally_does_not_show_sends_nothing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token, job = await _ledger_job(client, ws)
+    [item] = job["items"]
+    await report(client, token, job["id"], [created(item["id"])])
+    party_id = await scalar(
+        ws, "SELECT source_id FROM tally_sync_items WHERE id = :id", id=item["id"]
+    )
+    party = (await client.get(f"/api/v1/parties/{party_id}", headers=ws.headers())).json()
+    r = await client.patch(
+        f"/api/v1/parties/{party_id}",
+        json={"notes": "Prefers calls before noon"},
+        headers={**ws.headers(), "If-Match": f'W/"{party["version"]}"'},
+    )
+    assert r.status_code == 200, r.text
+    await reconcile(ws)
+    assert (await lease(client, token))["jobs"] == []
+    ledgers = await sync_log(client, ws, kind="ledger")
+    assert {(i["status"], i["error_code"]) for i in ledgers} == {
+        ("succeeded", None),
+        ("succeeded", "ledger_unchanged"),
+    }
