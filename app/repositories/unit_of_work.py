@@ -9,6 +9,9 @@ from functools import cached_property
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.approval import ApprovalRepositories
+from app.repositories.compose import ComposeRepositories
+from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
 
@@ -24,6 +27,18 @@ class UnitOfWork:
     @cached_property
     def shipments(self) -> ShipmentRepositories:
         return ShipmentRepositories.from_session(self._db)
+
+    @cached_property
+    def approvals(self) -> ApprovalRepositories:
+        return ApprovalRepositories.on(self._db)
+
+    @cached_property
+    def compose(self) -> ComposeRepositories:
+        return ComposeRepositories.on(self._db)
+
+    @cached_property
+    def follow_ups(self) -> FollowUpRepositories:
+        return FollowUpRepositories.on(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

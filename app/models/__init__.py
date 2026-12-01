@@ -4,6 +4,7 @@ from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
+from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import (
     CanonicalField,
     Document,
@@ -13,6 +14,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.follow_up import FollowUp, FollowUpStepRecord
 from app.models.imports import Import, ImportRow
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
@@ -87,11 +89,15 @@ __all__ = [
     "DocumentDependency",
     "DocumentField",
     "DocumentPage",
+    "DocumentTemplate",
     "DocumentType",
     "DomainEvent",
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
+    "FollowUp",
+    "FollowUpStepRecord",
+    "GeneratedDocument",
     "HsChapter",
     "HsHeading",
     "HsSection",

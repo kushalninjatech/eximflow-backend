@@ -1,0 +1,24 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}PRESENTATION UNDER DOCUMENTARY CREDIT{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>Our reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if lc %}
+  <tr><th>Credit number</th><td>{{ m.f("lc.number", lc.number) }}</td><th>Issued</th><td>{{ lc.issue_date }}</td></tr>
+  <tr><th>Issuing bank</th><td colspan="3">{{ lc.issuing_bank }}</td></tr>
+  <tr><th>Applicant</th><td colspan="3">{{ lc.applicant }}</td></tr>
+  <tr><th>Beneficiary</th><td colspan="3">{{ seller.name }}</td></tr>
+  <tr><th>Credit amount</th><td>{{ lc.currency }} {{ lc.amount }}</td><th>Expiry</th><td>{{ lc.expiry_date }} {{ lc.expiry_place }}</td></tr>
+  {% endif %}
+  <tr><th>Drawing</th><td>{{ m.f("invoice.currency", terms.currency) }} {% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td><th>Shipment</th><td>{{ transport.vessel }} {{ transport.etd }}</td></tr>
+</table>
+<p>Dear Sirs,</p>
+<p>We present the following documents under the above credit and ask you to examine them and to pay / accept / negotiate in accordance with its terms and UCP 600.</p>
+<table class="grid">
+  <tr><th>#</th><th>Document</th><th class="num">Originals</th><th class="num">Copies</th></tr>
+  {% if lc %}{% for d in lc.required_documents %}<tr><td>{{ loop.index }}</td><td>{{ d }}</td><td class="num"></td><td class="num"></td></tr>{% endfor %}{% endif %}
+</table>
+<p>Please credit the proceeds to our account as instructed separately.</p>
+<div class="signature">Yours faithfully,<br>For {{ seller.name }}<br><br>Authorised signatory</div>
+{% endblock %}

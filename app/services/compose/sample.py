@@ -1,0 +1,180 @@
+"""A synthetic data context: tenant templates are test-rendered against it before they are saved,
+so a template that misses or alters a shared field is refused up front. No real data."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from app.core.compose_constants import ComposeDocType
+from app.services.compose.context import (
+    AddressSnap,
+    BookingSnap,
+    ComposeContext,
+    ContainerSnap,
+    DGSnap,
+    LCSnap,
+    LineSnap,
+    MasterSnapshot,
+    OrderTotalsSnap,
+    PartySnap,
+    TaxIdSnap,
+)
+
+
+def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterSnapshot:
+    seller = PartySnap(
+        name="Synthetic Exports & Co. Pvt Ltd",
+        country="IN",
+        address=AddressSnap(
+            line1="Plot 12, GIDC Estate", city="Vapi", postal_code="396195", country="IN"
+        ),
+        tax_ids=[TaxIdSnap(type="REG", value="SYN-000-111")],
+    )
+    buyer = PartySnap(
+        name="Rhein <Synthetic> Chemie GmbH",
+        country="DE",
+        address=AddressSnap(
+            line1="Industriestraße 7",
+            line2="Halle 3",
+            city="Hamburg",
+            postal_code="20457",
+            country="DE",
+        ),
+    )
+    lines = [
+        LineSnap(
+            line_no=1,
+            description="Acetone 99.5% min, 160 kg drums",
+            hs_code="291411",
+            quantity=Decimal("16000"),
+            unit="KGM",
+            packages_count=100,
+            package_type="DR",
+            net_weight=Decimal("16000"),
+            gross_weight=Decimal("17250.5"),
+            weight_unit="KGM",
+            unit_price=Decimal("1.2500"),
+            amount=Decimal("20000.00"),
+            origin_country="IN",
+            marks="RSC/HAM/1-100",
+            dg=DGSnap(
+                un_number="1090",
+                proper_shipping_name="ACETONE",
+                imdg_class="3",
+                packing_group="II",
+                flash_point_c=Decimal("-20"),
+                ems="F-E, S-D",
+            ),
+        ),
+        LineSnap(
+            line_no=2,
+            description="Toluene, ISO tank",
+            hs_code="290230",
+            quantity=Decimal("2.5"),
+            unit="TNE",
+            packages_count=1,
+            package_type="TK",
+            net_weight=Decimal("2.5"),
+            gross_weight=Decimal("2.62"),
+            weight_unit="TNE",
+            unit_price=Decimal("980.0000"),
+            amount=Decimal("2450.00"),
+            origin_country="IN",
+        ),
+    ]
+    return MasterSnapshot(
+        subject="shipment",
+        seller=seller,
+        letterhead_lines=["Plot 12, GIDC Estate, Vapi 396195, India", "exports@example.test"],
+        buyer=buyer,
+        consignee_lines=["TO THE ORDER OF SYNTHETIC BANK AG", "HAMBURG"] if with_lc else buyer.block(),
+        notify_lines=buyer.block(),
+        shipment_ref="EXP-0001",
+        sales_order_ref="SO/26-27/0001",
+        pi_number="PI/26-27/001",
+        pi_date=date(2026, 11, 2),
+        customer_po_number="PO-778",
+        customer_po_date=date(2026, 10, 30),
+        incoterm="CIF",
+        incoterm_place="Hamburg",
+        payment_terms="LC at sight",
+        payment_method="lc_sight",
+        currency="USD",
+        mode="sea",
+        pol="INNSA",
+        pod="DEHAM",
+        pol_name="Nhava Sheva",
+        pod_name="Hamburg",
+        origin_country="IN",
+        destination_country="DE",
+        lines=lines,
+        containers=[
+            ContainerSnap(
+                number="MSKU1234565",
+                size_type="22G1",
+                seals=["SL-001", "SL-002"],
+                tare_weight=Decimal("2200"),
+                cargo_weight=Decimal("17250.5"),
+                vgm_weight=Decimal("19450.5"),
+                weight_unit="KGM",
+                vgm_method="method_2",
+                packages_count=100,
+                net_weight=Decimal("16000"),
+                gross_weight=Decimal("17250.5"),
+                content_weight_unit="KGM",
+            )
+        ],
+        booking=BookingSnap(
+            booking_number="BKG-SYN-1",
+            forwarder=PartySnap(name="BlueWave Synthetic Logistics", country="IN"),
+            vessel_name="SYNTHETIC STAR",
+            voyage_no="026W",
+            etd=datetime(2026, 12, 10, 12, 0, tzinfo=UTC),
+            eta=datetime(2027, 1, 5, 6, 0, tzinfo=UTC),
+            si_cutoff=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+            vgm_cutoff=datetime(2026, 12, 8, 12, 0, tzinfo=UTC),
+        ),
+        lc=(
+            LCSnap(
+                lc_number="SYNLC0001",
+                issue_date=date(2026, 11, 5),
+                issuing_bank="SYNTHETIC BANK AG, HAMBURG",
+                applicant="RHEIN SYNTHETIC CHEMIE GMBH",
+                currency="USD",
+                amount=Decimal("23000.00"),
+                tolerance_plus_pct=Decimal(5),
+                tolerance_minus_pct=Decimal(5),
+                latest_shipment_date=date(2026, 12, 31),
+                expiry_date=date(2027, 1, 21),
+                expiry_place="HAMBURG",
+                goods_description="ACETONE AND TOLUENE AS PER PROFORMA INVOICE PI/26-27/001 CIF HAMBURG",
+                required_documents=["CI", "PL", "BL", "COO", "INS"],
+            )
+            if with_lc
+            else None
+        ),
+        totals=(
+            OrderTotalsSnap(
+                subtotal=Decimal("22450.00"),
+                goods=Decimal("22450.00"),
+                freight=Decimal("1200.00"),
+                insurance=Decimal("286.54"),
+                total=Decimal("23936.54"),
+            )
+            if with_totals
+            else None
+        ),
+    )
+
+
+def sample_context(doc_type: ComposeDocType) -> ComposeContext:
+    master = sample_master(with_totals=doc_type is ComposeDocType.PI)
+    goods = master.lc.goods_description if master.lc else None
+    return ComposeContext(
+        doc_type=doc_type,
+        doc_number=f"{doc_type.value}-SAMPLE-0001",
+        doc_date=date(2026, 12, 1),
+        master=master,
+        goods_description=goods,
+    )

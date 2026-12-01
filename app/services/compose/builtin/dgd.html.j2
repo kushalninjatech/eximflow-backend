@@ -1,0 +1,23 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}DANGEROUS GOODS DECLARATION — DATA (IMDG){% endblock %}
+{% block body %}
+<p>Data for the multimodal dangerous goods form. A trained person must check and sign the declaration.</p>
+<table class="meta">
+  <tr><th>Reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>Booking no.</th><td>{{ transport.booking_number }}</td><th>Vessel / voyage</th><td>{{ transport.vessel }} {{ transport.voyage }}</td></tr>
+  <tr><th>Shipper</th><td>{{ seller.name }}</td><th>Consignee</th><td>{{ m.block("consignee.text", consignee.lines) }}</td></tr>
+  {% if transport.pol %}<tr><th>Port of loading</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th>Port of discharge</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }}{% endif %}</td></tr>{% endif %}
+</table>
+<table class="grid">
+  <tr><th>UN no.</th><th>Proper shipping name</th><th>Class</th><th>Sub. risk</th><th>PG</th><th>Marine pollutant</th><th>Flash point °C</th><th>EmS</th><th class="num">Packages</th><th class="num">Net</th><th class="num">Gross</th></tr>
+  {% for l in lines %}{% if l.dg %}{% set i = loop.index0 %}
+  <tr><td>UN{{ m.f("lines." ~ i ~ ".un_number", l.dg.un_number) }}</td><td>{{ l.dg.proper_shipping_name }}</td><td>{{ m.f("lines." ~ i ~ ".imdg_class", l.dg.imdg_class) }}</td><td>{{ l.dg.subsidiary_risks | join(", ") }}</td><td>{{ l.dg.packing_group or "" }}</td><td>{{ "Yes" if l.dg.marine_pollutant else "No" }}</td><td>{{ l.dg.flash_point_c or "" }}</td><td>{{ l.dg.ems or "" }}</td><td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.net_weight }} {{ l.weight_unit }}</td><td class="num">{{ l.gross_weight }} {{ l.weight_unit }}</td></tr>
+  {% endif %}{% endfor %}
+</table>
+<table class="grid" style="margin-top:3mm">
+  <tr><th>Container</th><th>Size/type</th><th>Seals</th></tr>
+  {% for c in containers %}<tr><td>{{ c.number }}</td><td>{{ c.size_type }}</td><td>{{ c.seals }}</td></tr>{% endfor %}
+</table>
+<p class="declaration">I hereby declare that the contents of this consignment are fully and accurately described above by the proper shipping name, and are classified, packaged, marked and labelled/placarded and are in all respects in proper condition for transport according to the applicable international and national governmental regulations.</p>
+{% endblock %}

@@ -70,6 +70,19 @@ class Settings(BaseSettings):
     document_renderer: str = "pdfium"
     virus_scanner: str = "none"
 
+    # Document drafting (ADR 0052, 0053). PDF renderer: weasyprint | html (HTML-only fake,
+    # development/test). WeasyPrint needs Pango >= 1.44 installed on the host.
+    pdf_renderer: str = "weasyprint"
+    # The optional AI assist (template variant + goods description as per LC 45A). Off by default;
+    # a request must also ask for it.
+    compose_ai_assist: bool = False
+    # Largest logo inlined into a letterhead.
+    compose_logo_max_bytes: int = 512 * 1024
+
+    # Follow-ups (ADR 0054): hours between escalation steps when no cut-off sets the pace.
+    follow_up_step_interval_h: int = Field(default=24, ge=1, le=24 * 14)
+    follow_up_snooze_max_days: int = Field(default=30, ge=1, le=365)
+
     # Auth: fake (development/test only) | clerk | oidc. Clerk is OIDC with Clerk's claim layout.
     auth_provider: str = "fake"
     auth_issuer: str | None = (

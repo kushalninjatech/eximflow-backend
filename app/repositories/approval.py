@@ -255,10 +255,14 @@ class ApprovalRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    # The tenant session itself, for handlers that need other modules' repositories in the same
+    # transaction (outbox action handlers, approval guards).
+    session: AsyncSession
 
     @classmethod
     def on(cls, session: AsyncSession) -> ApprovalRepositories:
         return cls(
+            session=session,
             approvals=ApprovalRepository(session),
             policies=AutonomyPolicyRepository(session),
             feedback=FeedbackRepository(session),

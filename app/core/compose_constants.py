@@ -1,0 +1,109 @@
+"""Document drafting ("Document drafting") and chasing ("Follow-ups"): fixed value sets.
+
+Pure data. Each enum that is stored is mirrored by a CHECK constraint in migration 0024 (ADR 0006).
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Final
+
+
+class ComposeDocType(StrEnum):
+    """Documents EximFlow drafts from master data (BUILD_PROMPT §8.5). Values are
+    `document_types.code`s; LC_COVER is added by migration 0024."""
+
+    PI = "PI"
+    CI = "CI"
+    PL = "PL"
+    SI = "SI"
+    VGM = "VGM"
+    COO = "COO"  # certificate of origin application data sheet
+    DGD = "DGD"  # dangerous goods declaration data
+    INS = "INS"  # insurance declaration
+    LC_COVER = "LC_COVER"  # LC presentation cover letter
+
+
+# Documents that are drafted for a sales order alone (no shipment yet).
+SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI})
+# Documents whose shared fields must agree with master data byte for byte (BUILD_PROMPT §16 M5).
+AGREEMENT_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.CI, ComposeDocType.PL})
+# Exports besides the PDF (BUILD_PROMPT §8.5): Word and Excel for invoices and packing lists.
+OFFICE_EXPORT_TYPES: Final = frozenset({ComposeDocType.CI, ComposeDocType.PL})
+
+
+class ExportFormat(StrEnum):
+    DOCX = "docx"
+    XLSX = "xlsx"
+
+
+class GeneratedStatus(StrEnum):
+    """A generated document's way to being issued."""
+
+    # Waiting for a person (or a policy) to finalise it.
+    PROPOSED = "proposed"
+    # A blocking discrepancy must be fixed (or accepted) before it can be approved.
+    BLOCKED = "blocked"
+    ISSUED = "issued"
+    REJECTED = "rejected"
+    # A newer version was generated.
+    SUPERSEDED = "superseded"
+
+
+class FollowUpKind(StrEnum):
+    CUTOFF = "cutoff"  # a carrier cut-off is close (SI, VGM, DG, gate-in, documents)
+    COMMITMENT = "commitment"  # someone promised something by a date (intake)
+    MISSING_DOCUMENT = "missing_document"  # a required document has not arrived
+
+
+class FollowUpStatus(StrEnum):
+    OPEN = "open"
+    SNOOZED = "snoozed"
+    STOPPED = "stopped"
+    RESOLVED = "resolved"
+
+
+OPEN_FOLLOW_UP_STATUSES: Final = frozenset({FollowUpStatus.OPEN, FollowUpStatus.SNOOZED})
+
+
+class EscalationStep(StrEnum):
+    """BUILD_PROMPT §8.7: reminder -> firmer reminder -> notify owner -> suggest a call."""
+
+    REMINDER = "reminder"
+    FIRMER = "firmer"
+    NOTIFY_OWNER = "notify_owner"
+    SUGGEST_CALL = "suggest_call"
+
+
+ESCALATION_LADDER: Final = (
+    EscalationStep.REMINDER,
+    EscalationStep.FIRMER,
+    EscalationStep.NOTIFY_OWNER,
+    EscalationStep.SUGGEST_CALL,
+)
+
+
+class Tone(StrEnum):
+    WARM = "warm"
+    NEUTRAL = "neutral"
+    FIRM = "firm"
+    URGENT = "urgent"
+
+
+class FollowUpStepOutcome(StrEnum):
+    """What one run of the follow-up workflow did."""
+
+    DRAFTED = "drafted"  # a reminder went to Approvals (or ran under a policy)
+    OWNER_NOTIFIED = "owner_notified"
+    CALL_SUGGESTED = "call_suggested"
+    DEFERRED = "deferred"  # quiet hours at the recipient
+    NO_RECIPIENT = "no_recipient"  # nobody to write to: the owner is told instead
+    SKIPPED = "skipped"  # already resolved, stopped or snoozed
+
+
+class FollowUpTimer(StrEnum):
+    """Timer kinds the follow-ups workflow registers (`app/services/timer_handlers.py`)."""
+
+    STEP = "follow_up.step"
+    COMMITMENT_DUE = "follow_up.commitment_due"
+    MISSING_DOCUMENTS = "follow_up.missing_documents"

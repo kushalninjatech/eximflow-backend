@@ -1,0 +1,140 @@
+"""Document drafting: tenant templates and the documents generated from master data (ADR 0052).
+
+A template is Jinja2 source rendered in a sandbox; built-in defaults live in code
+(`app/services/compose/builtin/`), so a workspace without templates still drafts every type.
+`generated_documents` records how each generated file was made (template, context, checks,
+approval) next to the stored `documents` row it produced.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.compose_constants import ComposeDocType, GeneratedStatus
+from app.db.base import (
+    AuditMixin,
+    Base,
+    SoftDeleteMixin,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    VersionMixin,
+    enum_check,
+)
+
+
+class DocumentTemplate(
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    SoftDeleteMixin,
+    VersionMixin,
+    Base,
+):
+    __tablename__ = "document_templates"
+    __table_args__ = (
+        enum_check("document_type_code", ComposeDocType),
+        CheckConstraint("variant ~ '^[a-z0-9][a-z0-9_-]{0,39}$'", name="variant_format"),
+        CheckConstraint("locale ~ '^[a-z]{2}(-[A-Z]{2})?$'", name="locale_format"),
+        CheckConstraint("length(source) BETWEEN 1 AND 200000", name="source_size"),
+        Index(
+            "uq_document_templates_key_live",
+            "tenant_id",
+            "document_type_code",
+            "variant",
+            "locale",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        # At most one default per type and locale.
+        Index(
+            "uq_document_templates_default_live",
+            "tenant_id",
+            "document_type_code",
+            "locale",
+            unique=True,
+            postgresql_where=text("is_default AND deleted_at IS NULL"),
+        ),
+    )
+
+    document_type_code: Mapped[str] = mapped_column(String(32))
+    variant: Mapped[str] = mapped_column(String(40), default="standard")
+    locale: Mapped[str] = mapped_column(String(8), default="en")
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    # Jinja2 source, rendered in a sandboxed environment with autoescape on.
+    source: Mapped[str] = mapped_column(Text)
+    # Lines printed in the letterhead (company name, address, registration numbers).
+    letterhead_lines: Mapped[list[str]] = mapped_column(ARRAY(String(300)), default=list)
+    # An uploaded PNG/JPEG document used as the logo (inlined at render time).
+    logo_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), default=None
+    )
+    is_default: Mapped[bool] = mapped_column(default=False)
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+
+class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """One generated version of one document (the `documents` row holds the file)."""
+
+    __tablename__ = "generated_documents"
+    __table_args__ = (
+        enum_check("document_type_code", ComposeDocType),
+        enum_check("status", GeneratedStatus),
+        CheckConstraint(
+            "shipment_id IS NOT NULL OR sales_order_id IS NOT NULL", name="has_subject"
+        ),
+        CheckConstraint("context_sha256 ~ '^[0-9a-f]{64}$'", name="context_sha256_format"),
+        CheckConstraint("blocking_count >= 0", name="blocking_count_not_negative"),
+        Index("ix_generated_documents_shipment", "tenant_id", "shipment_id", "created_at"),
+        Index("ix_generated_documents_sales_order", "tenant_id", "sales_order_id"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    lineage_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    document_type_code: Mapped[str] = mapped_column(String(32))
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), default=None
+    )
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), default=None
+    )
+    doc_number: Mapped[str] = mapped_column(String(100))
+    doc_date: Mapped[date]
+    status: Mapped[str] = mapped_column(String(16), default=GeneratedStatus.PROPOSED)
+    # Which template rendered it: a tenant template (id + its version) or a built-in.
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_templates.id", ondelete="SET NULL"), default=None
+    )
+    template_ref: Mapped[str] = mapped_column(String(120))
+    variant: Mapped[str] = mapped_column(String(40))
+    locale: Mapped[str] = mapped_column(String(8))
+    # The typed data context built from master data, and its hash (reproducibility).
+    context: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    context_sha256: Mapped[str] = mapped_column(String(64))
+    # The rendered HTML (the source of the PDF) and the shared fields read back from it.
+    html: Mapped[str] = mapped_column(Text)
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # Document check (ADR 0033): the run on the shipment's field matrix, or findings of the pure
+    # engine for a sales-order document (no shipment, so no stored discrepancies).
+    check_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("check_runs.id", ondelete="SET NULL"), default=None
+    )
+    blocking_count: Mapped[int] = mapped_column(default=0)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("approvals.id", ondelete="SET NULL"), default=None, index=True
+    )
+    # Optional AI assist (off by default): what it chose and why, with the run that produced it.
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    ai_explanation: Mapped[str | None] = mapped_column(Text, default=None)
+    issued_at: Mapped[datetime | None] = mapped_column(default=None)

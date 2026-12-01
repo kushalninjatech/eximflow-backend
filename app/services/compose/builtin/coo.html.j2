@@ -1,0 +1,28 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}CERTIFICATE OF ORIGIN — APPLICATION DATA{% endblock %}
+{% block body %}
+<p>Data for the application to the issuing body. The certificate itself is issued by that body.</p>
+<table class="meta">
+  <tr><th>Reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if refs.pi_number %}<tr><th>Invoice reference</th><td>{{ refs.pi_number }}</td><th></th><td></td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>1. Exporter</h3>{{ m.block("shipper.text", seller.block) }}</div>
+  <div class="party"><h3>2. Consignee</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
+</div>
+<table class="meta">
+  <tr><th>3. Country of origin</th><td>{{ transport.origin_country }}</td></tr>
+  <tr><th>4. Country of destination</th><td>{{ transport.destination_country }}</td></tr>
+  <tr><th>5. Transport</th><td>{{ transport.mode }} {{ transport.vessel }} {{ transport.voyage }}{% if transport.pol %} from {{ m.f("transport.pol", transport.pol) }}{% endif %}{% if transport.pod %} to {{ m.f("transport.pod", transport.pod) }}{% endif %}</td></tr>
+</table>
+<table class="grid">
+  <tr><th>Marks</th><th>Description of goods</th><th>HS code</th><th>Origin</th><th class="num">Quantity</th><th>Unit</th><th class="num">Gross</th><th>Unit</th></tr>
+  {% for l in lines %}{% set i = loop.index0 %}
+  <tr><td>{{ l.marks }}</td><td>{{ l.description }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ i ~ ".hs_code", l.hs_code) }}{% endif %}</td><td>{{ l.origin }}</td><td class="num">{{ l.quantity }}</td><td>{{ l.unit }}</td><td class="num">{{ l.gross_weight }}</td><td>{{ l.weight_unit }}</td></tr>
+  {% endfor %}
+</table>
+<table class="totals grid">
+  {% if totals.gross_weight_kg %}<tr><th>Gross weight (kg)</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
+</table>
+{% endblock %}

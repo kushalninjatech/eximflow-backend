@@ -32,6 +32,7 @@ os.environ.update(
         "STREAM_PROVIDER": "memory",
         "RATE_LIMITER": "memory",
         "MESSAGING_PROVIDER": "fake",
+        "PDF_RENDERER": "html",
     }
 )
 

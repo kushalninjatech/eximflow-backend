@@ -1,0 +1,17 @@
+{# Shared fields are printed through these macros: `data-field` lets the agreement check read the
+   exact printed value back (ADR 0052). Keep values on one element, no extra whitespace. #}
+{% macro f(key, value) -%}
+<span class="f" data-field="{{ key }}">{{ value }}</span>
+{%- endmacro %}
+{% macro block(key, lines) -%}
+<div class="f block" data-field="{{ key }}">{% for l in lines %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
+{%- endmacro %}
+{% macro party(title, key, p) -%}
+<div class="party"><h3>{{ title }}</h3>{{ block(key ~ ".block", p.block) }}{% for t in p.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
+{%- endmacro %}
+{% macro buyer_block(p) -%}
+<div class="party"><h3>Buyer</h3><div class="name">{{ f("buyer.name", p.name) }}</div>{{ block("buyer.address", p.address) }}{% for t in p.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
+{%- endmacro %}
+{% macro row(label, key, value) -%}
+{% if value %}<tr><th>{{ label }}</th><td>{{ f(key, value) }}</td></tr>{% endif %}
+{%- endmacro %}
