@@ -38,7 +38,8 @@ class SavedViewRepository(BaseRepository[SavedView]):
     async def visible_to(self, user_id: uuid.UUID, page: str | None) -> list[SavedView]:
         """The user's own views and the team's, team first, then by name."""
         stmt = select(SavedView).where(
-            or_(SavedView.owner_user_id == user_id, SavedView.scope == "team")
+            or_(SavedView.owner_user_id == user_id, SavedView.scope == "team"),
+            SavedView.archived_at.is_(None),
         )
         if page is not None:
             stmt = stmt.where(SavedView.page == page)
@@ -50,6 +51,7 @@ class SavedViewRepository(BaseRepository[SavedView]):
     ) -> SavedView | None:
         stmt = select(SavedView).where(
             SavedView.id == view_id,
+            SavedView.archived_at.is_(None),
             or_(SavedView.owner_user_id == user_id, SavedView.scope == "team"),
         )
         if lock:

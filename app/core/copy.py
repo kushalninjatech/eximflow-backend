@@ -1888,3 +1888,286 @@ DATA_RIGHTS: Final[dict[str, str]] = {
     "export_expired": "This export has expired. Start a new one.",
     "workspace_deleted": "This workspace has been deleted.",
 }
+
+# Shared record framework: files, tasks, comments, history, notifications, exports, search and
+# archiving on every record (ADRs 0074-0076).
+RECORDS: Final[dict[str, str]] = {
+    "untitled": "Untitled record",
+    "no_access": "You don't have access to this kind of record.",
+    "subject_not_found": "We couldn't find that record.",
+    "subject_archived": "This record is archived. Restore it first.",
+    "subject_pair": "Set the record type and id together.",
+}
+
+SUBJECT_LABELS: Final[dict[str, str]] = {
+    "party": "Party",
+    "product": "Product",
+    "requirement": "Enquiry",
+    "quotation": "Quotation",
+    "sales_order": "Sales order",
+    "purchase_order": "Purchase order",
+    "shipment": "Shipment",
+    "document": "Document",
+    "letter_of_credit": "Letter of credit",
+    "invoice": "Invoice",
+    "payment": "Payment",
+    "message_thread": "Conversation",
+    "task": "Task",
+    "contact": "Contact",
+    "address": "Address",
+    "rule_pack": "Rule pack",
+    "document_template": "Template",
+    "saved_view": "Saved view",
+}
+
+ARCHIVE: Final[dict[str, str]] = {
+    "blocked": "This is still used by open work. Finish or cancel it first.",
+    "not_archived": "This record isn't archived.",
+    "admins_only": "Only workspace admins can see archived records.",
+    "sku_taken": "Another product already uses this SKU. Change one of them first.",
+    "code_taken": "Another rule pack already uses this code. Change one of them first.",
+    "template_taken": "Another template already has this type, variant and language.",
+}
+
+TASKS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that task.",
+    "item_not_found": "We couldn't find that checklist item.",
+    "too_many_items": "A checklist can have up to {limit} items.",
+    "assignee_not_member": "The assignee must be an active member of this workspace.",
+    "remind_in_past": "Pick a reminder time in the future.",
+    "not_a_record": "Tasks can't be added to a task.",
+    "reminder_title": "Reminder: {title}",
+    "reminder_body": "Due {due}",
+    "reminder_body_no_due": "No due date",
+}
+
+TASK_PRIORITY_LABELS: Final[dict[str, str]] = {
+    "low": "Low",
+    "normal": "Normal",
+    "high": "High",
+    "urgent": "Urgent",
+}
+
+TASK_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "in_progress": "In progress",
+    "waiting_external": "Waiting on someone else",
+    "blocked": "Blocked",
+    "done": "Done",
+    "cancelled": "Cancelled",
+}
+
+COMMENTS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that comment.",
+    "not_author": "Only the person who wrote a comment can edit it.",
+    "cannot_remove": "Only the author or a workspace admin can remove a comment.",
+    "mention_not_member": "You can only mention active members of this workspace.",
+    "empty": "Write something first.",
+}
+
+FILES: Final[dict[str, str]] = {
+    "link_not_found": "We couldn't find that file on this record.",
+    "already_linked": "This file is already on that record.",
+    "document_not_found": "We couldn't find that document.",
+    "from_document": "Attached to the record",
+}
+
+INTERACTIONS: Final[dict[str, str]] = {
+    "contact_not_found": "We couldn't find that contact.",
+    "future": "An interaction can't be logged more than a day ahead.",
+}
+
+INTERACTION_KIND_LABELS: Final[dict[str, str]] = {
+    "call": "Call",
+    "meeting": "Meeting",
+    "visit": "Visit",
+    "email": "Email",
+    "whatsapp": "WhatsApp",
+    "follow_up": "Follow-up",
+    "note": "Note",
+}
+
+NOTIFICATIONS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that notification.",
+    "unknown_kind": "Unknown notification type: {kind}.",
+    "digest_subject": "EximFlow: {count} updates for you",
+    "digest_intro": "Here is what happened since your last summary:",
+    "digest_line": "- {title}",
+    "email_footer": "Change which emails you get in Settings > Profile > Notifications.",
+    "preferences_updated": "Notification preferences updated",
+}
+
+NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
+    "task_assigned": "Task assigned to you",
+    "task_reminder": "Task reminders",
+    "mention": "Mentions",
+    "approval_waiting": "Approvals waiting for you",
+    "cutoff_near": "Cut-offs coming up",
+    "payment_overdue": "Overdue payments",
+    "shipment_alert": "Shipment alerts",
+    "export_ready": "Exports ready",
+}
+
+# Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
+NOTIFICATION_TEXT: Final[dict[str, dict[str, str]]] = {
+    "task_assigned": {"title": "{actor} assigned you a task", "body": "{title} · {record}"},
+    "task_reminder": {"title": "Reminder: {title}", "body": "{record} · {due}"},
+    "mention": {"title": "{actor} mentioned you", "body": "{record}: {excerpt}"},
+    "approval_waiting": {"title": "Approval waiting: {summary}", "body": "{record}"},
+    "cutoff_near": {"title": "{record}: {cutoff} in {hours} hours", "body": "{cutoff_at}"},
+    "payment_overdue": {"title": "Invoice {record} is overdue", "body": "{label}"},
+    "shipment_alert": {"title": "{record}: {alert}", "body": ""},
+    "export_ready": {"title": "Your export is ready", "body": "{resource}: {rows} rows"},
+}
+
+NOTIFICATION_ACTOR_FALLBACK = "Someone"
+NOTIFICATION_AI_ACTOR = "EximFlow AI"
+
+EXPORTS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that export.",
+    "unknown_column": "These columns can't be exported: {columns}.",
+    "unknown_filter": "These filters don't apply to this list: {filters}.",
+    "too_many_rows": "This export has {rows} rows; the limit is {limit}. Narrow the filters.",
+    "no_rows": "Nothing matches these filters.",
+    "failed": "The export couldn't be created. Try again.",
+    "not_ready": "The export isn't ready yet.",
+    "expired": "This export has expired. Start a new one.",
+}
+
+EXPORT_RESOURCE_LABELS: Final[dict[str, str]] = {
+    "parties": "Parties",
+    "products": "Products",
+    "shipments": "Shipments",
+    "quotations": "Quotations",
+    "sales_orders": "Sales orders",
+    "invoices": "Invoices",
+}
+
+EXPORT_COLUMNS: Final[dict[str, str]] = {
+    "id": "ID",
+    "ref": "Number",
+    "legal_name": "Legal name",
+    "display_name": "Trade name",
+    "roles": "Roles",
+    "country": "Country",
+    "default_currency": "Currency",
+    "payment_terms_days": "Payment terms (days)",
+    "credit_limit_amount": "Credit limit",
+    "credit_limit_currency": "Credit limit currency",
+    "website": "Website",
+    "is_active": "Active",
+    "sku": "SKU",
+    "name": "Name",
+    "description": "Description",
+    "category": "Category",
+    "hs_code": "HS code",
+    "unit": "Unit",
+    "net_weight_per_unit": "Net weight per unit",
+    "weight_unit": "Weight unit",
+    "origin_country": "Country of origin",
+    "is_dg": "Dangerous goods",
+    "trade_direction": "Direction",
+    "customer": "Customer",
+    "stage": "Stage",
+    "mode": "Mode",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination country",
+    "incoterm": "Incoterm",
+    "incoterm_place": "Incoterm place",
+    "etd": "ETD",
+    "eta": "ETA",
+    "value_amount": "Value",
+    "value_currency": "Value currency",
+    "risk_level": "Risk",
+    "status": "Status",
+    "currency": "Currency",
+    "total_amount": "Total",
+    "valid_until": "Valid until",
+    "pi_number": "PI number",
+    "customer_po_number": "Customer PO",
+    "order_date": "Order date",
+    "issue_date": "Issue date",
+    "due_date": "Due date",
+    "outstanding_amount": "Outstanding",
+    "kind": "Kind",
+    "created_at": "Created",
+}
+
+SEARCH: Final[dict[str, str]] = {
+    "too_short": "Type at least 2 characters.",
+    "no_match": "Nothing has that number.",
+}
+
+MATCHED_ON_LABELS: Final[dict[str, str]] = {
+    "ref": "Number",
+    "name": "Name",
+    "trade_name": "Trade name",
+    "sku": "SKU",
+    "pi_number": "PI number",
+    "customer_po_number": "Customer PO",
+    "booking_number": "Booking number",
+    "container_number": "Container number",
+    "bl_number": "BL number",
+    "doc_number": "Document number",
+    "lc_number": "LC number",
+    "buyer_reference": "Buyer reference",
+    "bank_reference": "Bank reference",
+}
+
+# History (W-06): field labels for audit changes not named elsewhere.
+HISTORY_FIELD_LABELS: Final[dict[str, str]] = {
+    "archived_at": "Archived",
+    "assignee_user_id": "Assignee",
+    "due_at": "Due",
+    "remind_at": "Reminder",
+    "priority": "Priority",
+    "status": "Status",
+    "title": "Title",
+    "detail": "Details",
+    "label": "Label",
+    "body": "Text",
+    "legal_name": "Legal name",
+    "display_name": "Trade name",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "is_primary": "Primary",
+    "is_default": "Default",
+    "kind": "Kind",
+    "line1": "Address line 1",
+    "line2": "Address line 2",
+    "city": "City",
+    "region": "Region",
+    "postal_code": "Postal code",
+    "country": "Country",
+}
+
+RECORD_EVENT_LINES: Final[dict[str, str]] = {
+    "task.created": "Task added: {title}",
+    "task.updated": "Task updated: {title}",
+    "task.archived": "Task removed: {title}",
+    "task.restored": "Task restored: {title}",
+    "task.reminder_due": "Task reminder: {title}",
+    "comment.created": "Comment added",
+    "comment.updated": "Comment edited",
+    "comment.archived": "Comment removed",
+    "file.linked": "File attached: {file_name}",
+    "file.unlinked": "File removed: {file_name}",
+    "file.updated": "File label changed: {file_name}",
+    "interaction.logged": "Logged: {kind_label}",
+    "export.requested": "Export requested: {resource_label}",
+    "export.completed": "Export ready: {resource_label}",
+    "export.failed": "Export failed: {resource_label}",
+    "party.archived": "Party archived",
+    "party.restored": "Party restored",
+    "product.archived": "Product archived",
+    "product.restored": "Product restored",
+    "contact.archived": "Contact archived",
+    "contact.restored": "Contact restored",
+    "rule_pack.archived": "Rule pack archived",
+    "rule_pack.restored": "Rule pack restored",
+    "document_template.archived": "Template archived",
+    "document_template.restored": "Template restored",
+}
+EVENT_LINES.update(RECORD_EVENT_LINES)

@@ -240,7 +240,35 @@ class RulePackService:
         pack.status = RulePackStatus.ARCHIVED
         pack.archived_at = clock.now()
         await self._bump(pack)
-        await self._record(pack, AuditAction.DELETE, f"Archived rule pack {pack.code}", "archived")
+        await self._record(
+            pack,
+            AuditAction.ARCHIVE,
+            f"Archived rule pack {pack.code}",
+            "archived",
+            {"archived_at": {"from": None, "to": pack.archived_at.isoformat()}},
+        )
+
+    async def restore(self, pack_id: uuid.UUID) -> RulePackDetail:
+        """Bring an archived pack back (ADR 0074); its code must still be free."""
+        pack = await self._packs.get_for_update(pack_id)
+        if pack is None or pack.archived_at is None:
+            raise NotFoundError(
+                copy.RULE_PACKS["not_found"], context={"rule_pack_id": str(pack_id)}
+            )
+        if await self._packs.get_by_code(pack.code) is not None:
+            raise ConflictError(copy.ARCHIVE["code_taken"], details={"code": pack.code})
+        before = pack.archived_at.isoformat()
+        pack.status = RulePackStatus.ACTIVE
+        pack.archived_at = None
+        await self._bump(pack)
+        await self._record(
+            pack,
+            AuditAction.RESTORE,
+            f"Restored rule pack {pack.code}",
+            "restored",
+            {"archived_at": {"from": before, "to": None}},
+        )
+        return await self._detail(pack)
 
     async def install_starter(self) -> list[RulePackDetail]:
         """Copy every starter pack the workspace doesn't have yet, published as v1. Idempotent."""

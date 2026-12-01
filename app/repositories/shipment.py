@@ -397,14 +397,16 @@ class TaskRepository(BaseRepository[Task]):
     async def for_shipment(
         self, shipment_id: uuid.UUID, *, open_only: bool = False
     ) -> builtins.list[Task]:
-        stmt = select(Task).where(Task.shipment_id == shipment_id)
+        stmt = select(Task).where(Task.shipment_id == shipment_id, Task.archived_at.is_(None))
         if open_only:
             stmt = stmt.where(Task.status.in_([s.value for s in OPEN_TASK_STATUSES]))
         stmt = stmt.order_by(Task.due_at.asc().nulls_last(), Task.created_at, Task.id)
         return list((await self.db.execute(stmt)).scalars())
 
     async def get_for_shipment(self, shipment_id: uuid.UUID, task_id: uuid.UUID) -> Task | None:
-        stmt = select(Task).where(Task.id == task_id, Task.shipment_id == shipment_id)
+        stmt = select(Task).where(
+            Task.id == task_id, Task.shipment_id == shipment_id, Task.archived_at.is_(None)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_by_dedupe_key(self, key: str) -> Task | None:
@@ -414,6 +416,7 @@ class TaskRepository(BaseRepository[Task]):
     async def count_overdue(self, shipment_id: uuid.UUID, *, now: datetime) -> int:
         stmt = select(func.count(Task.id)).where(
             Task.shipment_id == shipment_id,
+            Task.archived_at.is_(None),
             Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
             Task.due_at < now,
         )
@@ -425,6 +428,7 @@ class TaskRepository(BaseRepository[Task]):
             .join(Shipment, Shipment.id == Task.shipment_id)
             .where(
                 Shipment.archived_at.is_(None),
+                Task.archived_at.is_(None),
                 Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
                 Task.due_at >= start,
                 Task.due_at < end,

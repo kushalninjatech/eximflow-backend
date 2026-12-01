@@ -105,3 +105,18 @@ async def delete_template(
 ) -> Response:
     await service.delete(template_id, expected_version=parse_if_match(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{template_id}/restore",
+    response_model=DocumentTemplateRead,
+    summary="Restore an archived template",
+)
+async def restore_template(
+    template_id: uuid.UUID,
+    response: Response,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> DocumentTemplateRead:
+    template = await service.restore(template_id)
+    response.headers["ETag"] = etag_for(template.version)
+    return template

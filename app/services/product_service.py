@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from app.core import clock
+from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.intake_constants import PRODUCT_INDEX_TIMER
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.product import Product, ProductDGInfo
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.archive import DependentsRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.reliability import TimerRepository
 from app.schemas.pagination import Page
@@ -23,6 +26,7 @@ from app.schemas.product import (
     ProductRead,
     ProductUpdate,
 )
+from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
 
 SUBJECT = "product"
 
@@ -36,6 +40,8 @@ class ProductService:
         audit: AuditRepository,
         events: EventRepository,
         timers: TimerRepository | None = None,
+        dependents: DependentsRepository | None = None,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
         self._products = products
@@ -43,6 +49,8 @@ class ProductService:
         self._audit = audit
         self._events = events
         self._timers = timers
+        self._dependents = dependents
+        self._permissions = permissions
 
     async def _schedule_index(self, product: Product) -> None:
         """Re-index the product's vector in the same transaction (outbox-style, ADR 0050): the
@@ -64,16 +72,27 @@ class ProductService:
         category: str | None = None,
         is_dg: bool | None = None,
         q: str | None = None,
+        include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[ProductRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._products.search(
-            category=category, is_dg=is_dg, q=q, cursor=cursor, limit=limit
+            category=category,
+            is_dg=is_dg,
+            q=q,
+            include_archived=include_archived,
+            cursor=cursor,
+            limit=limit,
         )
         return Page(items=[ProductRead.model_validate(p) for p in rows], next_cursor=next_cursor)
 
     async def get(self, product_id: uuid.UUID) -> ProductRead:
-        return ProductRead.model_validate(await self._require(product_id))
+        """Archived products stay readable (orders and shipments that used them link here)."""
+        product = await self._products.get(product_id)
+        if product is None:
+            raise NotFoundError("Product not found.", context={"product_id": str(product_id)})
+        return ProductRead.model_validate(product)
 
     async def create(self, data: ProductCreate) -> ProductRead:
         await self._ensure_sku_free(data.sku)
@@ -91,6 +110,11 @@ class ProductService:
             subject_type=SUBJECT,
             subject_id=product.id,
             summary=f"Added product {product.sku}",
+            changes=changes_between(
+                {},
+                ProductRead.model_validate(product).model_dump(mode="json"),
+                fields=data.model_fields_set | {"sku", "name"},
+            ),
         )
         await self._schedule_index(product)
         await self._events.append(
@@ -145,17 +169,47 @@ class ProductService:
         return read
 
     async def delete(self, product_id: uuid.UUID, *, expected_version: int) -> None:
+        """Archive (ADR 0074): 409 with the open orders and shipments that still use it."""
         product = await self._require(product_id, lock=True)
         ensure_version(expected_version, product.version)
-        product.archived_at = clock.now()
+        if self._dependents is not None:
+            ensure_no_dependents(await self._dependents.of_product(product.id))
+        await self._set_archived(product, clock.now())
+
+    async def restore(self, product_id: uuid.UUID) -> ProductRead:
+        ensure_can_see_archived(self._permissions, True)
+        product = await self._products.get_for_update(product_id)
+        if product is None:
+            raise NotFoundError("Product not found.", context={"product_id": str(product_id)})
+        if product.archived_at is None:
+            raise BadRequestError(copy.ARCHIVE["not_archived"])
+        if await self._products.get_by_sku(product.sku) is not None:
+            raise ConflictError(copy.ARCHIVE["sku_taken"], details={"sku": product.sku})
+        await self._set_archived(product, None)
+        return ProductRead.model_validate(product)
+
+    async def _set_archived(self, product: Product, at: datetime | None) -> None:
+        before = jsonable(product.archived_at)
+        product.archived_at = at
         product.version += 1
+        product.updated_by = self._ctx.actor_id
         await self._products.flush()
+        await self._products.refresh(product)
+        archived = at is not None
         await self._audit.record(
             self._ctx,
-            action=AuditAction.DELETE,
+            action=AuditAction.ARCHIVE if archived else AuditAction.RESTORE,
             subject_type=SUBJECT,
             subject_id=product.id,
-            summary=f"Deleted product {product.sku}",
+            summary=f"{'Archived' if archived else 'Restored'} product {product.sku}",
+            changes={"archived_at": {"from": before, "to": jsonable(at)}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="product.archived" if archived else "product.restored",
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            payload={"sku": product.sku, "name": product.name},
         )
         await self._schedule_index(product)
 

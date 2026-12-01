@@ -188,6 +188,9 @@ class AuditAction(StrEnum):
     REJECT = "reject"
     SEND = "send"
     LOGIN = "login"
+    # Records are archived, never deleted (ADR 0074).
+    ARCHIVE = "archive"
+    RESTORE = "restore"
 
 
 class NumberingReset(StrEnum):

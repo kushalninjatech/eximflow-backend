@@ -29,6 +29,8 @@ class Permission(StrEnum):
     SETTINGS_MANAGE = "settings:manage"
     # Export or delete the whole workspace (ADR 0068): the owner only.
     WORKSPACE_DATA = "workspace:data"
+    # See archived records in lists (`?include_archived=true`, ADR 0074): owners and admins.
+    RECORDS_ARCHIVED = "records:archived"
 
 
 _ALL = frozenset(Permission)

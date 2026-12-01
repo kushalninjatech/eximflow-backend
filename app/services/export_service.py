@@ -1,0 +1,650 @@
+"""List exports (IMX-01, IMX-03, ADR 0076).
+
+`POST /exports` checks the resource's permission, its columns and filters and the row limit, then
+stores a queued job and starts it once the request commits. The job (a Celery task) streams rows
+from a server-side cursor in batches into a spooled temporary file (CSV, or XLSX in openpyxl's
+write-only mode), uploads it under the tenant's storage prefix, and marks the job ready with a
+`export.expire` timer that deletes the file later. `GET /exports/{id}` returns a short-lived
+signed link once ready.
+
+Resources are pluggable: `register(ExportSpec(...))` adds one; each names its permission, its
+columns (key, label, how to read the cell) and which filters it accepts. Cost and margin fields
+are never exportable (ADR 0025). Text cells that a spreadsheet would run as a formula are
+neutralised.
+"""
+
+from __future__ import annotations
+
+import builtins
+import csv
+import hashlib
+import io
+import tempfile
+import uuid
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import IO, Any
+
+from openpyxl import Workbook
+
+from app.clients.queue.base import TaskQueue
+from app.clients.storage.base import ObjectStorage
+from app.core import clock, copy
+from app.core.config import Settings
+from app.core.constants import AuditAction, TaskQueueName
+from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
+from app.core.logging import get_logger
+from app.core.permissions import Permission
+from app.core.record_constants import (
+    EXPORT_TASK,
+    ExportFormat,
+    ExportResource,
+    ExportStatus,
+    RecordTimer,
+)
+from app.core.tenancy import TenantContext
+from app.models.export import ExportJob
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.export import ExportQuery, ExportRecord, ExportRepository, ExportUnit
+from app.schemas.export import (
+    ExportColumnRead,
+    ExportCreate,
+    ExportFilters,
+    ExportRead,
+    ExportResourceRead,
+)
+from app.schemas.pagination import Page
+
+log = get_logger("exports")
+
+SUBJECT = "export"
+STORAGE_PREFIX = "exports/"
+_MIME = {
+    ExportFormat.CSV: "text/csv",
+    ExportFormat.XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+# A cell starting with one of these is run as a formula by spreadsheet apps (CSV injection).
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+type ExportScope = Callable[[TenantContext], AbstractAsyncContextManager[ExportUnit]]
+Cell = str | int | Decimal | date | datetime | None
+
+
+# ---------------------------------------------------------------- registry
+
+
+@dataclass(frozen=True)
+class Column:
+    key: str
+    read: Callable[[ExportRecord], object]
+    default: bool = True
+
+    @property
+    def label(self) -> str:
+        return copy.EXPORT_COLUMNS.get(self.key, self.key.replace("_", " ").capitalize())
+
+
+@dataclass(frozen=True)
+class ExportSpec:
+    resource: ExportResource
+    permission: Permission
+    columns: tuple[Column, ...]
+    filters: frozenset[str]
+
+    def column(self, key: str) -> Column | None:
+        return next((c for c in self.columns if c.key == key), None)
+
+    @property
+    def defaults(self) -> list[str]:
+        return [c.key for c in self.columns if c.default]
+
+
+REGISTRY: dict[ExportResource, ExportSpec] = {}
+
+
+def register(spec: ExportSpec) -> None:
+    REGISTRY[spec.resource] = spec
+
+
+def _attr(name: str) -> Callable[[ExportRecord], object]:
+    return lambda r: getattr(r.row, name)
+
+
+def _cols(*keys: str, optional: Sequence[str] = ()) -> tuple[Column, ...]:
+    return tuple(Column(k, _attr(k)) for k in keys) + tuple(
+        Column(k, _attr(k), default=False) for k in optional
+    )
+
+
+def _customer() -> Column:
+    return Column("customer", lambda r: r.extra.get("customer_name"))
+
+
+register(
+    ExportSpec(
+        ExportResource.PARTIES,
+        Permission.MASTER_READ,
+        _cols(
+            "legal_name",
+            "display_name",
+            "roles",
+            "country",
+            "default_currency",
+            "payment_terms_days",
+            "is_active",
+            optional=(
+                "id",
+                "website",
+                "credit_limit_amount",
+                "credit_limit_currency",
+                "created_at",
+            ),
+        ),
+        frozenset({"q", "role", "country", "include_inactive", "created_from", "created_to"}),
+    )
+)
+register(
+    ExportSpec(
+        ExportResource.PRODUCTS,
+        Permission.MASTER_READ,
+        _cols(
+            "sku",
+            "name",
+            "category",
+            "hs_code",
+            "unit",
+            "origin_country",
+            "is_dg",
+            optional=("id", "description", "net_weight_per_unit", "weight_unit", "created_at"),
+        ),
+        frozenset({"q", "category", "is_dg", "created_from", "created_to"}),
+    )
+)
+register(
+    ExportSpec(
+        ExportResource.SHIPMENTS,
+        Permission.TRADE_READ,
+        (
+            Column("ref", _attr("ref")),
+            _customer(),
+            *_cols(
+                "trade_direction",
+                "stage",
+                "mode",
+                "pol",
+                "pod",
+                "destination_country",
+                "incoterm",
+                "etd",
+                "eta",
+                "risk_level",
+                optional=("id", "incoterm_place", "value_amount", "value_currency", "created_at"),
+            ),
+        ),
+        frozenset({"q", "customer_id", "trade_direction", "created_from", "created_to"}),
+    )
+)
+register(
+    ExportSpec(
+        ExportResource.QUOTATIONS,
+        Permission.TRADE_READ,
+        (
+            Column("ref", _attr("ref")),
+            _customer(),
+            *_cols(
+                "status",
+                "currency",
+                "total_amount",
+                "incoterm",
+                "valid_until",
+                optional=("id", "incoterm_place", "created_at"),
+            ),
+        ),
+        frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
+    )
+)
+register(
+    ExportSpec(
+        ExportResource.SALES_ORDERS,
+        Permission.TRADE_READ,
+        (
+            Column("ref", _attr("ref")),
+            _customer(),
+            *_cols(
+                "status",
+                "pi_number",
+                "customer_po_number",
+                "currency",
+                "total_amount",
+                "incoterm",
+                optional=("id", "incoterm_place", "created_at"),
+            ),
+        ),
+        frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
+    )
+)
+register(
+    ExportSpec(
+        ExportResource.INVOICES,
+        Permission.FINANCE_READ,
+        (
+            Column("ref", _attr("ref")),
+            _customer(),
+            *_cols(
+                "kind",
+                "status",
+                "currency",
+                "total_amount",
+                "outstanding_amount",
+                "issue_date",
+                "due_date",
+                optional=("id", "pi_number", "created_at"),
+            ),
+        ),
+        frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
+    )
+)
+
+
+# ---------------------------------------------------------------- cells
+
+
+def safe_text(value: str) -> str:
+    return "'" + value if value.startswith(_FORMULA_START) else value
+
+
+def cell(value: object) -> Cell:
+    """A value as a spreadsheet cell: exact numbers, UTC times, text that never runs."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, int | Decimal):
+        return value
+    if isinstance(value, datetime):
+        return value.astimezone(clock.now().tzinfo).replace(tzinfo=None)
+    if isinstance(value, date):
+        return value
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, list | tuple):
+        return safe_text("; ".join(str(v) for v in value))
+    return safe_text(str(value))
+
+
+def csv_text(value: Cell) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ") + "Z"
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+class _Writer:
+    """Rows go straight to a spooled file (memory up to a few MB, then disk)."""
+
+    def __init__(self, fmt: ExportFormat, spool: IO[bytes], headers: list[str]) -> None:
+        self._fmt = fmt
+        self._spool = spool
+        if fmt is ExportFormat.CSV:
+            self._text = io.TextIOWrapper(spool, encoding="utf-8-sig", newline="")
+            self._csv = csv.writer(self._text)
+            self._csv.writerow(headers)
+        else:
+            self._book = Workbook(write_only=True)
+            self._sheet = self._book.create_sheet()
+            self._sheet.append(headers)
+
+    def rows(self, rows: list[list[Cell]]) -> None:
+        if self._fmt is ExportFormat.CSV:
+            self._csv.writerows([csv_text(v) for v in row] for row in rows)
+        else:
+            for row in rows:
+                self._sheet.append(row)
+
+    def close(self) -> None:
+        if self._fmt is ExportFormat.CSV:
+            self._text.flush()
+            self._text.detach()
+        else:
+            self._book.save(self._spool)
+
+
+def _query(filters: dict[str, Any]) -> ExportQuery:
+    f = ExportFilters.model_validate(filters)
+    return ExportQuery(
+        q=f.q,
+        statuses=tuple(f.status),
+        customer_id=f.customer_id,
+        role=f.role,
+        country=f.country,
+        category=f.category,
+        is_dg=f.is_dg,
+        trade_direction=f.trade_direction,
+        created_from=f.created_from,
+        created_to=f.created_to,
+        include_inactive=f.include_inactive,
+    )
+
+
+def _read(row: ExportJob, **extra: Any) -> ExportRead:
+    read = ExportRead.model_validate(row)
+    return read.model_copy(
+        update={"resource_label": copy.EXPORT_RESOURCE_LABELS[read.resource.value], **extra}
+    )
+
+
+# ---------------------------------------------------------------- API
+
+
+@dataclass(frozen=True)
+class ExportSettings:
+    max_rows: int
+    ttl: timedelta
+    signed_url_ttl: timedelta
+    batch_size: int = 500
+
+
+def export_settings(settings: Settings) -> ExportSettings:
+    return ExportSettings(
+        max_rows=settings.export_max_rows,
+        ttl=timedelta(days=settings.export_ttl_days),
+        signed_url_ttl=timedelta(seconds=settings.export_signed_url_ttl_s),
+    )
+
+
+class ExportService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        permissions: frozenset[Permission],
+        exports: ExportRepository,
+        audit: AuditRepository,
+        events: EventRepository,
+        queue: TaskQueue,
+        storage: ObjectStorage,
+        settings: ExportSettings,
+    ) -> None:
+        self._ctx = ctx
+        self._permissions = permissions
+        self._exports = exports
+        self._audit = audit
+        self._events = events
+        self._queue = queue
+        self._storage = storage
+        self._settings = settings
+
+    def resources(self) -> builtins.list[ExportResourceRead]:
+        return [
+            ExportResourceRead(
+                resource=spec.resource,
+                label=copy.EXPORT_RESOURCE_LABELS[spec.resource.value],
+                columns=[
+                    ExportColumnRead(key=c.key, label=c.label, default=c.default)
+                    for c in spec.columns
+                ],
+                filters=sorted(spec.filters),
+            )
+            for spec in REGISTRY.values()
+            if spec.permission in self._permissions
+        ]
+
+    async def create(self, data: ExportCreate) -> ExportRead:
+        spec = REGISTRY[data.resource]
+        if spec.permission not in self._permissions:
+            raise PermissionDeniedError(
+                copy.RECORDS["no_access"], context={"permission": spec.permission.value}
+            )
+        columns = data.columns or spec.defaults
+        unknown = [c for c in columns if spec.column(c) is None]
+        if unknown:
+            raise ValidationFailedError(
+                copy.EXPORTS["unknown_column"].format(columns=", ".join(unknown)),
+                details={"field": "columns", "unknown": unknown},
+            )
+        filters = data.filters.model_dump(mode="json", exclude_defaults=True)
+        stray = sorted(set(filters) - spec.filters)
+        if stray:
+            raise ValidationFailedError(
+                copy.EXPORTS["unknown_filter"].format(filters=", ".join(stray)),
+                details={"field": "filters", "unknown": stray},
+            )
+        rows = await self._exports.count(data.resource, _query(filters))
+        if rows > self._settings.max_rows:
+            raise ValidationFailedError(
+                copy.EXPORTS["too_many_rows"].format(rows=rows, limit=self._settings.max_rows),
+                details={"code": "too_many_rows", "rows": rows, "limit": self._settings.max_rows},
+            )
+        job = await self._exports.add(
+            ExportJob(
+                tenant_id=self._ctx.tenant_id,
+                resource=data.resource.value,
+                format=data.format.value,
+                filters=filters,
+                columns=list(dict.fromkeys(columns)),
+                status=ExportStatus.QUEUED.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._exports.refresh(job)
+        label = copy.EXPORT_RESOURCE_LABELS[data.resource.value]
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=job.id,
+            summary=copy.RECORD_EVENT_LINES["export.requested"].format(resource_label=label),
+            changes={
+                "columns": {"from": None, "to": job.columns},
+                "filters": {"from": None, "to": filters},
+            },
+        )
+        await self._events.append(
+            self._ctx,
+            type="export.requested",
+            subject_type=SUBJECT,
+            subject_id=job.id,
+            payload={"resource": job.resource, "resource_label": label, "format": job.format},
+        )
+        ctx, export_id = self._ctx, str(job.id)
+
+        async def start() -> None:
+            await self._queue.enqueue(
+                EXPORT_TASK, ctx, {"export_id": export_id}, queue=TaskQueueName.DEFAULT
+            )
+
+        self._exports.after_commit(start)
+        return _read(job)
+
+    async def get(self, export_id: uuid.UUID) -> ExportRead:
+        job = await self._visible(export_id)
+        if job.status != ExportStatus.READY.value or job.storage_key is None:
+            return _read(job)
+        ttl = self._settings.signed_url_ttl
+        url = await self._storage.signed_url(
+            self._ctx, job.storage_key, ttl, download_name=job.file_name
+        )
+        return _read(job, download_url=url, download_expires_at=clock.now() + ttl)
+
+    async def list(self, *, cursor: str | None, limit: int | None) -> Page[ExportRead]:
+        if self._ctx.actor_id is None:  # pragma: no cover - people list their exports
+            return Page(items=[])
+        rows, next_cursor = await self._exports.mine(self._ctx.actor_id, cursor=cursor, limit=limit)
+        return Page(items=[_read(r) for r in rows], next_cursor=next_cursor)
+
+    async def _visible(self, export_id: uuid.UUID) -> ExportJob:
+        job = await self._exports.get(export_id)
+        if job is None or (
+            job.created_by != self._ctx.actor_id
+            and Permission.RECORDS_ARCHIVED not in self._permissions
+        ):
+            raise NotFoundError(copy.EXPORTS["not_found"], context={"export_id": str(export_id)})
+        return job
+
+
+# ---------------------------------------------------------------- the job
+
+
+@dataclass
+class _Result:
+    rows: int = 0
+    payload: bytes = b""
+    columns: list[str] = field(default_factory=list)
+
+
+class ExportJobs:
+    def __init__(
+        self, scope: ExportScope, storage: ObjectStorage, settings: ExportSettings
+    ) -> None:
+        self._scope = scope
+        self._storage = storage
+        self._settings = settings
+
+    async def run(self, ctx: TenantContext, export_id: uuid.UUID) -> str:
+        async with self._scope(ctx) as u:
+            job = await u.exports.get_for_update(export_id)
+            if job is None:
+                return "missing"
+            if job.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
+                return job.status
+            job.status = ExportStatus.RUNNING.value
+            job.started_at = clock.now()
+            resource, fmt = ExportResource(job.resource), ExportFormat(job.format)
+            filters, columns = dict(job.filters), list(job.columns)
+            requested_by = job.created_by
+        try:
+            result = await self._write(ctx, resource, fmt, filters, columns)
+            stamp = clock.now().strftime("%Y%m%d-%H%M")
+            file_name = f"{resource.value}-{stamp}.{fmt.value}"
+            key = f"{STORAGE_PREFIX}{export_id}.{fmt.value}"
+            await self._storage.put(ctx, key, result.payload, _MIME[fmt])
+        except Exception as exc:
+            log.error("export_failed", export_id=str(export_id), error_type=type(exc).__name__)
+            await self._fail(ctx, export_id, requested_by, resource)
+            raise
+        now = clock.now()
+        expires = now + self._settings.ttl
+        label = copy.EXPORT_RESOURCE_LABELS[resource.value]
+        async with self._scope(ctx) as u:
+            job = await u.exports.get_for_update(export_id)
+            assert job is not None
+            job.status = ExportStatus.READY.value
+            job.row_count = result.rows
+            job.size_bytes = len(result.payload)
+            job.storage_key = key
+            job.file_name = file_name
+            job.finished_at = now
+            job.expires_at = expires
+            await u.timers.schedule(
+                tenant_id=ctx.tenant_id,
+                kind=RecordTimer.EXPORT_EXPIRE.value,
+                subject_type=SUBJECT,
+                subject_id=export_id,
+                due_at=expires,
+                dedupe_key=f"{RecordTimer.EXPORT_EXPIRE.value}:{export_id}",
+            )
+            await u.audit.record(
+                ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=export_id,
+                summary=copy.RECORD_EVENT_LINES["export.completed"].format(resource_label=label),
+                changes={
+                    "status": {"from": "running", "to": "ready"},
+                    "row_count": {"from": None, "to": result.rows},
+                    "sha256": {"from": None, "to": hashlib.sha256(result.payload).hexdigest()},
+                },
+            )
+            await u.events.append(
+                ctx,
+                type="export.completed",
+                subject_type=SUBJECT,
+                subject_id=export_id,
+                payload={
+                    "resource": resource.value,
+                    "resource_label": label,
+                    "rows": result.rows,
+                    "requested_by": str(requested_by) if requested_by else None,
+                    "audience_user_ids": [str(requested_by)] if requested_by else [],
+                },
+            )
+        log.info("export_ready", export_id=str(export_id), rows=result.rows)
+        return ExportStatus.READY.value
+
+    async def _write(
+        self,
+        ctx: TenantContext,
+        resource: ExportResource,
+        fmt: ExportFormat,
+        filters: dict[str, Any],
+        columns: list[str],
+    ) -> _Result:
+        spec = REGISTRY[resource]
+        chosen = [c for c in (spec.column(k) for k in columns) if c is not None]
+        result = _Result(columns=[c.key for c in chosen])
+        with tempfile.SpooledTemporaryFile(max_size=8 * 2**20) as spool:
+            writer = _Writer(fmt, spool, [c.label for c in chosen])
+            async with self._scope(ctx) as u:
+                async for batch in u.exports.stream(
+                    resource,
+                    _query(filters),
+                    max_rows=self._settings.max_rows,
+                    batch=self._settings.batch_size,
+                ):
+                    writer.rows([[cell(c.read(r)) for c in chosen] for r in batch])
+                    result.rows += len(batch)
+            writer.close()
+            spool.seek(0)
+            # TODO(verify): multipart upload through the storage port for very large files.
+            result.payload = spool.read()
+        return result
+
+    async def _fail(
+        self,
+        ctx: TenantContext,
+        export_id: uuid.UUID,
+        requested_by: uuid.UUID | None,
+        resource: ExportResource,
+    ) -> None:
+        async with self._scope(ctx) as u:
+            job = await u.exports.get_for_update(export_id)
+            if job is None:
+                return
+            job.status = ExportStatus.FAILED.value
+            job.error = copy.EXPORTS["failed"]
+            job.finished_at = clock.now()
+            label = copy.EXPORT_RESOURCE_LABELS[resource.value]
+            await u.events.append(
+                ctx,
+                type="export.failed",
+                subject_type=SUBJECT,
+                subject_id=export_id,
+                payload={
+                    "resource": resource.value,
+                    "resource_label": label,
+                    "audience_user_ids": [str(requested_by)] if requested_by else [],
+                },
+            )
+
+
+async def expire_export(
+    ctx: TenantContext, exports: ExportRepository, storage: ObjectStorage, export_id: uuid.UUID
+) -> str:
+    """The `export.expire` timer: delete the file, keep the row as history."""
+    job = await exports.get_for_update(export_id)
+    if job is None or job.status != ExportStatus.READY.value:
+        return job.status if job else "missing"
+    if job.storage_key:
+        await storage.delete(ctx, [job.storage_key])
+    job.status = ExportStatus.EXPIRED.value
+    job.storage_key = None
+    await exports.flush()
+    return ExportStatus.EXPIRED.value

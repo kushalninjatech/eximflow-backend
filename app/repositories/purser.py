@@ -357,7 +357,10 @@ class PurserLookupRepository:
             "risk": Shipment.risk_level,
             "destination": Shipment.destination_country,
         }[dimension]
-        conditions = [Shipment.archived_at.is_(None), *self._period(Shipment.created_at, start, end)]
+        conditions = [
+            Shipment.archived_at.is_(None),
+            *self._period(Shipment.created_at, start, end),
+        ]
         if customer_id is not None:
             conditions.append(Shipment.customer_id == customer_id)
         stmt = (

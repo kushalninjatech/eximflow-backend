@@ -3,16 +3,14 @@ failing handler doesn't undo the others' work."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import cached_property
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
-from app.repositories.base import BaseRepository
 from app.repositories.compose import ComposeRepositories
 from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.intake import IntakeRepositories
@@ -46,7 +44,7 @@ class UnitOfWork:
     def events(self) -> EventRepository:
         return EventRepository(self._db)
 
-    def repo[R: BaseRepository[Any]](self, cls: type[R]) -> R:
+    def repo[R](self, cls: Callable[[AsyncSession], R]) -> R:
         """Any repository on this transaction (handlers of other modules assemble their own)."""
         return cls(self._db)
 

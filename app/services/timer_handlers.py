@@ -259,6 +259,9 @@ def default_registry() -> TimerHandlerRegistry:
 
     for kind in DataRightsTimer:
         registry.register(kind.value, handle_data_rights)
+    from app.services.record_timers import register_record_timers
+
+    register_record_timers(registry)
     return registry
 
 

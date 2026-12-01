@@ -59,7 +59,9 @@ class MasterDataLookupRepository:
         self.db = db
 
     async def party_email_domains(self) -> list[str]:
-        stmt = select(func.unnest(Party.email_domains)).where(Party.archived_at.is_(None)).distinct()
+        stmt = (
+            select(func.unnest(Party.email_domains)).where(Party.archived_at.is_(None)).distinct()
+        )
         return [d for d in (await self.db.execute(stmt)).scalars() if d]
 
     async def party_for_domain(self, domain: str) -> uuid.UUID | None:

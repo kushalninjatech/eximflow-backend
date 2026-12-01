@@ -33,6 +33,7 @@ from app.core.redis import close_redis
 from app.core.tracing import configure_tracing
 from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
+from app.services.notification_rules import install as install_notifications
 
 log = get_logger("startup")
 
@@ -85,6 +86,8 @@ def create_app() -> FastAPI:
     configure_metrics("api")
     # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
     get_key_encryption_keys()
+    # Notifications are produced from domain events in their transaction (ADR 0076).
+    install_notifications()
 
     app = FastAPI(
         title="EximFlow API",

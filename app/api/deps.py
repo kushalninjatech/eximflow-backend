@@ -60,10 +60,12 @@ from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.archive import DependentsRepository
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.compose import ComposeRepositories
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
+from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import TenantRepository, UserRepository
@@ -86,6 +88,7 @@ from app.repositories.message import (
     MessageRepository,
     MessageThreadRepository,
 )
+from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
@@ -103,6 +106,13 @@ from app.repositories.party import ContactRepository, PartyAddressRepository, Pa
 from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
+from app.repositories.records import (
+    CommentRepository,
+    FileLinkRepository,
+    InteractionRepository,
+    MemberDirectory,
+    TaskRecordRepository,
+)
 from app.repositories.reference import (
     ContainerTypeRepository,
     CountryRepository,
@@ -123,6 +133,7 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.subjects import SubjectRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
@@ -134,13 +145,16 @@ from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
+from app.services.comment_service import CommentService
 from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
 from app.services.exception_planner_service import ExceptionPlannerService
+from app.services.export_service import ExportService, export_settings
 from app.services.extraction_service import ExtractionService
+from app.services.file_service import FileService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSource
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
@@ -151,9 +165,11 @@ from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
+from app.services.interaction_service import InteractionService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
+from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
@@ -176,12 +192,15 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
+from app.services.subject_access import SubjectAccess
+from app.services.task_service import TaskService
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
 from app.services.tracking_sync_service import TrackingSyncService
@@ -311,7 +330,9 @@ DB = Depends(get_db, scope="function")
 
 
 def get_party_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> PartyService:
     return PartyService(
         ctx,
@@ -320,11 +341,15 @@ def get_party_service(
         ContactRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        dependents=DependentsRepository(db),
+        permissions=current.permissions,
     )
 
 
 def get_product_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> ProductService:
     return ProductService(
         ctx,
@@ -333,7 +358,89 @@ def get_product_service(
         AuditRepository(db),
         EventRepository(db),
         TimerRepository(db),
+        dependents=DependentsRepository(db),
+        permissions=current.permissions,
     )
+
+
+# ---------------------------------------------------------------- record framework (ADR 0075)
+
+
+def get_subject_access(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> SubjectAccess:
+    return SubjectAccess(current.permissions, SubjectRepository(db))
+
+
+def get_task_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> TaskService:
+    return TaskService(
+        ctx,
+        access,
+        TaskRecordRepository(db),
+        MemberDirectory(db),
+        ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db)),
+        AuditRepository(db),
+        EventRepository(db),
+        TimerRepository(db),
+    )
+
+
+def get_comment_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> CommentService:
+    return CommentService(
+        ctx,
+        access,
+        CommentRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_interaction_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> InteractionService:
+    return InteractionService(
+        ctx,
+        access,
+        InteractionRepository(db),
+        ContactRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_notification_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> NotificationService:
+    return NotificationService(
+        ctx,
+        current.user_id,
+        NotificationRepository(db),
+        NotificationPreferenceRepository(db),
+        MemberDirectory(db),
+        TenantRepository(db),
+        TimerRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+    )
+
+
+def get_search_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> SearchService:
+    return SearchService(access, SubjectRepository(db))
 
 
 def get_document_repositories(db: AsyncSession = DB) -> DocumentRepositories:
@@ -359,6 +466,36 @@ def get_document_service(
             signed_url_ttl=timedelta(seconds=settings.document_signed_url_ttl_s),
             api_prefix=settings.api_v1_prefix,
         ),
+    )
+
+
+def get_file_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    documents: DocumentService = Depends(get_document_service),
+) -> FileService:
+    return FileService(
+        ctx, access, FileLinkRepository(db), documents, AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_export_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    queue: TaskQueue = Depends(get_queue),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> ExportService:
+    return ExportService(
+        ctx,
+        current.permissions,
+        ExportRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        queue,
+        storage,
+        export_settings(get_settings()),
     )
 
 
@@ -436,8 +573,10 @@ async def get_numbering_service(
     )
 
 
-def get_activity_service(db: AsyncSession = DB) -> ActivityService:
-    return ActivityService(AuditRepository(db), EventRepository(db))
+def get_activity_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> ActivityService:
+    return ActivityService(AuditRepository(db), EventRepository(db), access)
 
 
 def get_idempotency_service(

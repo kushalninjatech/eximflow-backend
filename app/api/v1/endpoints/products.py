@@ -27,11 +27,21 @@ async def list_products(
     category: ProductCategory | None = None,
     is_dg: bool | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    include_archived: Annotated[
+        bool, Query(description="Also list archived products (workspace admins).")
+    ] = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: ProductService = Depends(get_product_service),
 ) -> Page[ProductRead]:
-    return await service.list(category=category, is_dg=is_dg, q=q, cursor=cursor, limit=limit)
+    return await service.list(
+        category=category,
+        is_dg=is_dg,
+        q=q,
+        include_archived=include_archived,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 @router.post(
@@ -82,13 +92,34 @@ async def update_product(
     return product
 
 
-@router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=WRITE)
+@router.delete(
+    "/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a product (409 lists the open orders and shipments that use it)",
+)
 async def delete_product(
     product_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: ProductService = Depends(get_product_service),
 ) -> None:
     await service.delete(product_id, expected_version=parse_if_match(if_match))
+
+
+@router.post(
+    "/{product_id}/restore",
+    response_model=ProductRead,
+    dependencies=WRITE,
+    summary="Restore an archived product",
+)
+async def restore_product(
+    product_id: uuid.UUID,
+    response: Response,
+    service: ProductService = Depends(get_product_service),
+) -> ProductRead:
+    product = await service.restore(product_id)
+    response.headers["ETag"] = etag_for(product.version)
+    return product
 
 
 @router.get("/{product_id}/dangerous-goods", response_model=DGInfoRead, dependencies=READ)

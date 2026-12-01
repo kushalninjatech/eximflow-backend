@@ -43,6 +43,9 @@ async def list_parties(
     country: CountryCode | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     include_inactive: bool = False,
+    include_archived: Annotated[
+        bool, Query(description="Also list archived parties (workspace admins).")
+    ] = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: PartyService = Depends(get_party_service),
@@ -52,6 +55,7 @@ async def list_parties(
         country=country,
         q=q,
         include_inactive=include_inactive,
+        include_archived=include_archived,
         cursor=cursor,
         limit=limit,
     )
@@ -101,13 +105,32 @@ async def update_party(
     return party
 
 
-@router.delete("/{party_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=WRITE)
+@router.delete(
+    "/{party_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a party (409 lists the open work that still uses it)",
+)
 async def delete_party(
     party_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: PartyService = Depends(get_party_service),
 ) -> None:
     await service.delete(party_id, expected_version=parse_if_match(if_match))
+
+
+@router.post(
+    "/{party_id}/restore",
+    response_model=PartyRead,
+    dependencies=WRITE,
+    summary="Restore an archived party",
+)
+async def restore_party(
+    party_id: uuid.UUID, response: Response, service: PartyService = Depends(get_party_service)
+) -> PartyRead:
+    party = await service.restore(party_id)
+    response.headers["ETag"] = etag_for(party.version)
+    return party
 
 
 # ---------------------------------------------------------------- addresses
@@ -194,3 +217,15 @@ async def delete_contact(
     party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)
 ) -> None:
     await service.delete_contact(party_id, contact_id)
+
+
+@router.post(
+    "/{party_id}/contacts/{contact_id}/restore",
+    response_model=ContactRead,
+    dependencies=WRITE,
+    summary="Restore an archived contact",
+)
+async def restore_contact(
+    party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> ContactRead:
+    return await service.restore_contact(party_id, contact_id)

@@ -31,8 +31,11 @@ class ProductRepository(BaseRepository[Product]):
         q: str | None,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[list[Product], str | None]:
-        stmt = select(Product).where(Product.archived_at.is_(None))
+        stmt = select(Product)
+        if not include_archived:
+            stmt = stmt.where(Product.archived_at.is_(None))
         if category:
             stmt = stmt.where(Product.category == category)
         if is_dg is not None:

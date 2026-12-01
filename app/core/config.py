@@ -212,6 +212,14 @@ class Settings(BaseSettings):
     # Rate limiter: redis | memory (memory: development/test only).
     rate_limiter: str = "redis"
 
+    # Record framework (ADRs 0074-0076). Notification emails to members go through the outbox to
+    # the system mailer: fake (development/test only) or none (no notification email).
+    mailer_provider: str = "fake"
+    mailer_from_address: str = "notifications@eximflow.online"
+    export_max_rows: int = Field(default=100_000, ge=1)
+    export_ttl_days: int = Field(default=7, ge=1)
+    export_signed_url_ttl_s: int = Field(default=900, ge=60)
+
     # Live event stream (ADR 0028): redis | memory (memory: development/test, one process only).
     stream_provider: str = "redis"
     sse_heartbeat_s: float = 15.0

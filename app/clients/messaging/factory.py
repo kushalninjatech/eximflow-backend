@@ -14,9 +14,12 @@ from typing import TYPE_CHECKING
 
 from app.clients.channels.base import INTEGRATION_DISCONNECT
 from app.clients.channels.base import MessagingSender as ChannelSender
+from app.clients.mailer.factory import build_mailer
+from app.clients.mailer.sender import NotificationEmailSender
 from app.clients.messaging.base import MessagingSender
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
+from app.core.record_constants import NOTIFICATION_EMAIL_KIND
 
 if TYPE_CHECKING:
     from app.db.session import SessionMaker
@@ -63,10 +66,15 @@ def build_action_senders(
     settings: Settings, sessions: SessionMaker | None = None
 ) -> dict[str, ChannelSender]:
     """Outbox kinds other than messages that a channel adapter carries out (connection
-    revocation). Empty with the fake messaging provider: those items wait for a real one."""
-    if settings.messaging_provider != "composio":
-        return {}
-    return {INTEGRATION_DISCONNECT: _channel_sender(_sessions(sessions))}
+    revocation, notification emails to members). Connection revocation needs the composio
+    provider; with the fake one those items wait for a real one."""
+    senders: dict[str, ChannelSender] = {}
+    mailer = build_mailer(settings)
+    if mailer is not None:
+        senders[NOTIFICATION_EMAIL_KIND] = NotificationEmailSender(mailer)
+    if settings.messaging_provider == "composio":
+        senders[INTEGRATION_DISCONNECT] = _channel_sender(_sessions(sessions))
+    return senders
 
 
 @lru_cache

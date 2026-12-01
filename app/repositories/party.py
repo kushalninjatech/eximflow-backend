@@ -28,8 +28,11 @@ class PartyRepository(BaseRepository[Party]):
         include_inactive: bool,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[list[Party], str | None]:
-        stmt = select(Party).where(Party.archived_at.is_(None))
+        stmt = select(Party)
+        if not include_archived:
+            stmt = stmt.where(Party.archived_at.is_(None))
         if role:
             stmt = stmt.where(Party.roles.contains([role]))
         if country:
@@ -60,7 +63,7 @@ class PartyAddressRepository(BaseRepository[PartyAddress]):
     async def for_party(self, party_id: uuid.UUID) -> list[PartyAddress]:
         stmt = (
             select(PartyAddress)
-            .where(PartyAddress.party_id == party_id)
+            .where(PartyAddress.party_id == party_id, PartyAddress.archived_at.is_(None))
             .order_by(PartyAddress.is_default.desc(), PartyAddress.kind, PartyAddress.id)
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -69,7 +72,9 @@ class PartyAddressRepository(BaseRepository[PartyAddress]):
         self, party_id: uuid.UUID, address_id: uuid.UUID
     ) -> PartyAddress | None:
         stmt = select(PartyAddress).where(
-            PartyAddress.id == address_id, PartyAddress.party_id == party_id
+            PartyAddress.id == address_id,
+            PartyAddress.party_id == party_id,
+            PartyAddress.archived_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -96,6 +101,12 @@ class ContactRepository(BaseRepository[Contact]):
             Contact.id == contact_id, Contact.party_id == party_id, Contact.archived_at.is_(None)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_archived(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> Contact | None:
+        stmt = select(Contact).where(
+            Contact.id == contact_id, Contact.party_id == party_id, Contact.archived_at.is_not(None)
+        )
+        return (await self.db.execute(stmt.with_for_update())).scalar_one_or_none()
 
     async def clear_primary(self, party_id: uuid.UUID) -> None:
         for contact in await self.for_party(party_id):

@@ -9,7 +9,7 @@ from __future__ import annotations
 import builtins
 import uuid
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import NotFoundError, PermissionDeniedError, UnauthorizedError
 from app.core.http import ensure_version
@@ -190,9 +190,11 @@ class ViewService:
     async def delete_saved(self, view_id: uuid.UUID, *, expected_version: int) -> None:
         view = await self._writable(view_id)
         ensure_version(expected_version, view.version)
+        view.archived_at = clock.now()
+        view.version += 1
+        await self._saved.flush()
         if view.scope == SavedViewScope.TEAM.value:
-            await self._audit_team(view, AuditAction.DELETE)
-        await self._saved.delete(view)
+            await self._audit_team(view, AuditAction.ARCHIVE)
 
     async def _visible(self, view_id: uuid.UUID, *, lock: bool = False) -> SavedView:
         view = await self._saved.get_visible(view_id, self._user, lock=lock)

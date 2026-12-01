@@ -270,7 +270,10 @@ def _settings(**overrides: object) -> Settings:
 
 def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
     settings = _settings(
-        app_env=AppEnv.TEST, messaging_provider="composio", composio_provider="fake"
+        app_env=AppEnv.TEST,
+        messaging_provider="composio",
+        composio_provider="fake",
+        mailer_provider="none",
     )
     sender = build_messaging_sender(settings, sessions=object())  # type: ignore[arg-type]
     assert isinstance(sender, ComposioOutboundSender)
@@ -280,6 +283,11 @@ def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
 
 
 def test_factory_with_the_fake_sender_has_no_action_senders() -> None:
-    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake")
+    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="none")
     assert isinstance(build_messaging_sender(settings), FakeMessagingSender)
     assert build_action_senders(settings) == {}
+
+
+def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> None:
+    settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="fake")
+    assert set(build_action_senders(settings)) == {"notification.email"}

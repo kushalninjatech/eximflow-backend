@@ -1,21 +1,27 @@
 """Party business logic: master data for customers, suppliers, forwarders, brokers, banks...
 
-Every write records an audit entry and a domain event in the same transaction.
+Every write records an audit entry (field-level changes) and a domain event in the same
+transaction. Parties, contacts and addresses are archived, never deleted (ADR 0074): archiving a
+party is refused while open work (orders, shipments, invoices) still uses it.
 """
 
 from __future__ import annotations
 
 import builtins
 import uuid
+from datetime import datetime
+from typing import Any
 
-from app.core import clock
+from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.diff import changes_between
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.http import ensure_version
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.party import Contact, Party, PartyAddress
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.archive import DependentsRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.schemas.pagination import Page
 from app.schemas.party import (
@@ -30,6 +36,7 @@ from app.schemas.party import (
     PartyRead,
     PartyUpdate,
 )
+from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
 
 SUBJECT = "party"
 
@@ -43,6 +50,8 @@ class PartyService:
         contacts: ContactRepository,
         audit: AuditRepository,
         events: EventRepository,
+        dependents: DependentsRepository | None = None,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
         self._parties = parties
@@ -50,6 +59,8 @@ class PartyService:
         self._contacts = contacts
         self._audit = audit
         self._events = events
+        self._dependents = dependents
+        self._permissions = permissions
 
     # ---------------------------------------------------------------- parties
 
@@ -60,21 +71,27 @@ class PartyService:
         country: str | None = None,
         q: str | None = None,
         include_inactive: bool = False,
+        include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[PartyRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._parties.search(
             role=role,
             country=country,
             q=q,
             include_inactive=include_inactive,
+            include_archived=include_archived,
             cursor=cursor,
             limit=limit,
         )
         return Page(items=[PartyRead.model_validate(p) for p in rows], next_cursor=next_cursor)
 
     async def get(self, party_id: uuid.UUID) -> PartyDetail:
-        party = await self._require(party_id)
+        """Archived parties stay readable (records that used them link here)."""
+        party = await self._parties.get(party_id)
+        if party is None:
+            raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
         addresses = await self._addresses.for_party(party_id)
         contacts = await self._contacts.for_party(party_id)
         return PartyDetail.model_validate(
@@ -102,6 +119,7 @@ class PartyService:
             subject_type=SUBJECT,
             subject_id=party.id,
             summary=f"Added {party.legal_name}",
+            changes=changes_between({}, read.model_dump(mode="json"), fields=values),
         )
         await self._events.append(
             self._ctx,
@@ -148,21 +166,45 @@ class PartyService:
         return read
 
     async def delete(self, party_id: uuid.UUID, *, expected_version: int) -> None:
+        """Archive (ADR 0074): 409 with the open work that still uses the party."""
         party = await self._require(party_id, lock=True)
         ensure_version(expected_version, party.version)
-        party.archived_at = clock.now()
+        if self._dependents is not None:
+            ensure_no_dependents(await self._dependents.of_party(party.id))
+        await self._set_archived(party, clock.now())
+
+    async def restore(self, party_id: uuid.UUID) -> PartyRead:
+        ensure_can_see_archived(self._permissions, True)
+        party = await self._parties.get_for_update(party_id)
+        if party is None:
+            raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
+        if party.archived_at is None:
+            raise BadRequestError(copy.ARCHIVE["not_archived"])
+        await self._set_archived(party, None)
+        return PartyRead.model_validate(party)
+
+    async def _set_archived(self, party: Party, at: datetime | None) -> None:
+        before = jsonable(party.archived_at)
+        party.archived_at = at
         party.version += 1
         party.updated_by = self._ctx.actor_id
         await self._parties.flush()
+        await self._parties.refresh(party)
+        archived = at is not None
         await self._audit.record(
             self._ctx,
-            action=AuditAction.DELETE,
+            action=AuditAction.ARCHIVE if archived else AuditAction.RESTORE,
             subject_type=SUBJECT,
             subject_id=party.id,
-            summary=f"Deleted {party.legal_name}",
+            summary=f"{'Archived' if archived else 'Restored'} {party.legal_name}",
+            changes={"archived_at": {"from": before, "to": jsonable(at)}},
         )
         await self._events.append(
-            self._ctx, type="party.deleted", subject_type=SUBJECT, subject_id=party.id
+            self._ctx,
+            type="party.archived" if archived else "party.restored",
+            subject_type=SUBJECT,
+            subject_id=party.id,
+            payload={"legal_name": party.legal_name},
         )
 
     # ---------------------------------------------------------------- addresses
@@ -175,12 +217,13 @@ class PartyService:
         await self._require(party_id)
         if data.is_default:
             await self._addresses.clear_default(party_id, data.kind)
+        values = data.model_dump(mode="json")
         address = await self._addresses.add(
-            PartyAddress(
-                tenant_id=self._ctx.tenant_id, party_id=party_id, **data.model_dump(mode="json")
-            )
+            PartyAddress(tenant_id=self._ctx.tenant_id, party_id=party_id, **values)
         )
-        await self._record_child(party_id, "address added")
+        await self._record_child(
+            party_id, "address added", _child_changes("address", address.id, {}, values)
+        )
         return AddressRead.model_validate(address)
 
     async def update_address(
@@ -192,18 +235,32 @@ class PartyService:
         changes = data.model_dump(mode="json", exclude_unset=True)
         if changes.get("is_default"):
             await self._addresses.clear_default(party_id, changes.get("kind", address.kind))
+        before = AddressRead.model_validate(address).model_dump(mode="json")
         for field, value in changes.items():
             setattr(address, field, value)
         await self._addresses.flush()
-        await self._record_child(party_id, "address updated")
+        after = AddressRead.model_validate(address).model_dump(mode="json")
+        await self._record_child(
+            party_id, "address updated", _child_changes("address", address.id, before, after)
+        )
         return AddressRead.model_validate(address)
 
     async def delete_address(self, party_id: uuid.UUID, address_id: uuid.UUID) -> None:
         address = await self._addresses.get_for_party(party_id, address_id)
         if address is None:
             raise NotFoundError("Address not found.", context={"address_id": str(address_id)})
-        await self._addresses.delete(address)
-        await self._record_child(party_id, "address removed")
+        address.archived_at = clock.now()
+        await self._addresses.flush()
+        await self._record_child(
+            party_id,
+            "address archived",
+            {
+                f"address.{address.id}.archived_at": {
+                    "from": None,
+                    "to": jsonable(address.archived_at),
+                }
+            },
+        )
 
     # ---------------------------------------------------------------- contacts
 
@@ -215,12 +272,15 @@ class PartyService:
         await self._require(party_id)
         if data.is_primary:
             await self._contacts.clear_primary(party_id)
+        values = data.model_dump(mode="json")
         contact = await self._contacts.add(
-            Contact(
-                tenant_id=self._ctx.tenant_id, party_id=party_id, **data.model_dump(mode="json")
-            )
+            Contact(tenant_id=self._ctx.tenant_id, party_id=party_id, **values)
         )
-        await self._record_child(party_id, f"contact {contact.name} added")
+        await self._record_child(
+            party_id,
+            f"contact {contact.name} added",
+            _child_changes("contact", contact.id, {}, values),
+        )
         return ContactRead.model_validate(contact)
 
     async def update_contact(
@@ -232,10 +292,16 @@ class PartyService:
         changes = data.model_dump(mode="json", exclude_unset=True)
         if changes.get("is_primary"):
             await self._contacts.clear_primary(party_id)
+        before = ContactRead.model_validate(contact).model_dump(mode="json")
         for field, value in changes.items():
             setattr(contact, field, value)
         await self._contacts.flush()
-        await self._record_child(party_id, f"contact {contact.name} updated")
+        after = ContactRead.model_validate(contact).model_dump(mode="json")
+        await self._record_child(
+            party_id,
+            f"contact {contact.name} updated",
+            _child_changes("contact", contact.id, before, after),
+        )
         return ContactRead.model_validate(contact)
 
     async def delete_contact(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> None:
@@ -244,7 +310,45 @@ class PartyService:
             raise NotFoundError("Contact not found.", context={"contact_id": str(contact_id)})
         contact.archived_at = clock.now()
         await self._contacts.flush()
-        await self._record_child(party_id, f"contact {contact.name} removed")
+        await self._record_child(
+            party_id,
+            f"contact {contact.name} archived",
+            {
+                f"contact.{contact.id}.archived_at": {
+                    "from": None,
+                    "to": jsonable(contact.archived_at),
+                }
+            },
+        )
+        await self._events.append(
+            self._ctx,
+            type="contact.archived",
+            subject_type=SUBJECT,
+            subject_id=party_id,
+            payload={"contact_id": str(contact.id), "name": contact.name},
+        )
+
+    async def restore_contact(self, party_id: uuid.UUID, contact_id: uuid.UUID) -> ContactRead:
+        await self._require(party_id)
+        contact = await self._contacts.get_archived(party_id, contact_id)
+        if contact is None:
+            raise NotFoundError("Contact not found.", context={"contact_id": str(contact_id)})
+        before = jsonable(contact.archived_at)
+        contact.archived_at = None
+        await self._contacts.flush()
+        await self._record_child(
+            party_id,
+            f"contact {contact.name} restored",
+            {f"contact.{contact.id}.archived_at": {"from": before, "to": None}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="contact.restored",
+            subject_type=SUBJECT,
+            subject_id=party_id,
+            payload={"contact_id": str(contact.id), "name": contact.name},
+        )
+        return ContactRead.model_validate(contact)
 
     # ---------------------------------------------------------------- helpers
 
@@ -254,11 +358,22 @@ class PartyService:
             raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
         return party
 
-    async def _record_child(self, party_id: uuid.UUID, summary: str) -> None:
+    async def _record_child(
+        self, party_id: uuid.UUID, summary: str, changes: dict[str, dict[str, Any]]
+    ) -> None:
         await self._audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=party_id,
             summary=summary[:1].upper() + summary[1:],
+            changes=changes,
         )
+
+
+def _child_changes(
+    kind: str, child_id: uuid.UUID, before: dict[str, Any], after: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Field changes of an address or contact, keyed `<kind>.<id>.<field>` on the party."""
+    fields = set(after) - {"id", "party_id", "archived_at"}
+    return {f"{kind}.{child_id}.{k}": v for k, v in changes_between(before, after, fields).items()}

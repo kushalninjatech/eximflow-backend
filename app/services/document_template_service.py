@@ -191,18 +191,48 @@ class DocumentTemplateService:
     async def delete(self, template_id: uuid.UUID, *, expected_version: int) -> None:
         row = await self._require(template_id, lock=True)
         ensure_version(expected_version, row.version)
+        was_default = row.is_default
         row.archived_at = clock.now()
         row.is_default = False
         row.version += 1
         row.updated_by = self._ctx.actor_id
         await self._r.templates.flush()
+        changes: dict[str, dict[str, object]] = {
+            "archived_at": {"from": None, "to": row.archived_at.isoformat()}
+        }
+        if was_default:
+            changes["is_default"] = {"from": True, "to": False}
         await self._r.audit.record(
             self._ctx,
-            action=AuditAction.DELETE,
+            action=AuditAction.ARCHIVE,
             subject_type=SUBJECT,
             subject_id=row.id,
-            summary=f"Deleted template {row.name}"[:500],
+            summary=f"Archived template {row.name}"[:500],
+            changes=changes,
         )
+
+    async def restore(self, template_id: uuid.UUID) -> DocumentTemplateRead:
+        """Bring an archived template back (ADR 0074), not as the default."""
+        row = await self._r.templates.get_for_update(template_id)
+        if row is None or row.archived_at is None:
+            raise NotFoundError(copy.COMPOSE["template_not_found"])
+        if await self._r.templates.find_key(row.document_type_code, row.variant, row.locale):
+            raise ConflictError(copy.ARCHIVE["template_taken"])
+        before = row.archived_at.isoformat()
+        row.archived_at = None
+        row.version += 1
+        row.updated_by = self._ctx.actor_id
+        await self._r.templates.flush()
+        await self._r.templates.refresh(row)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.RESTORE,
+            subject_type=SUBJECT,
+            subject_id=row.id,
+            summary=f"Restored template {row.name}"[:500],
+            changes={"archived_at": {"from": before, "to": None}},
+        )
+        return DocumentTemplateRead.model_validate(row)
 
     async def _require(self, template_id: uuid.UUID, *, lock: bool = False) -> DocumentTemplate:
         row = await self._r.templates.get_live(template_id, lock=lock)

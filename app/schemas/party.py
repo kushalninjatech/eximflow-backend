@@ -118,6 +118,8 @@ class PartyRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    # Set while archived (ADR 0074); archived parties appear only with `include_archived`.
+    archived_at: datetime | None = None
 
 
 class AddressCreate(StrictModel):
@@ -201,6 +203,7 @@ class ContactRead(BaseModel):
     language: str | None
     is_primary: bool
     notes: str | None
+    archived_at: datetime | None = None
 
 
 class PartyDetail(PartyRead):
