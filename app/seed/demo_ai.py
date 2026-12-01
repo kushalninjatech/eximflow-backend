@@ -176,6 +176,6 @@ def requirement(
             if documents
             else {**missing(), "items": []}
         ),
-        "destination": stated(country=country, place=port_place, evidence=f"to {port_place}"),
+        "destination": stated(country=country, place=port_place, evidence=port_place),
         "currency": missing(),
     }

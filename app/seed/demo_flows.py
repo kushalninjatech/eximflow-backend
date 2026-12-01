@@ -125,6 +125,7 @@ class DemoFlows:
         await self.inbox()
         await self.document_reading()
         await self.collections()
+        await self.incentives()
         await self.freight()
         await self.follow_up_deadline()
         await self.memory()
@@ -517,6 +518,39 @@ class DemoFlows:
                 f"invoices/{self.s.invoices[number]['id']}/reminders", user="finance"
             )
             self.s.bump("reminders")
+
+    # ---------------------------------------------------------------- incentives (IN pack)
+
+    async def incentives(self) -> None:
+        """RoDTEP claims on two shipped orders: one eligible, one blocked because the shipping
+        bill lacks the RoDTEP declaration (a correction to Shah & Co. waits in Approvals)."""
+        if (await self.api.get("incentives", user="finance"))["items"]:
+            return
+        for number, declared in ((384, True), (387, False)):
+            inv = self.s.invoices[number]
+            etd = datetime.fromisoformat(self.shipment(number)["etd"])
+            data: dict[str, Any] = {
+                "invoice_value": inv["total_amount"],
+                "invoice_currency": inv["currency"],
+            }
+            if declared:
+                data["rodtep_claimed"] = True
+            await self.api.post(
+                "incentives",
+                {
+                    "shipment_id": self.shipment(number)["id"],
+                    "invoice_id": inv["id"],
+                    "programme_code": "RODTEP",
+                    "declaration_ref": f"SB-73{number}01",
+                    "declaration_date": (etd - timedelta(days=1)).date().isoformat(),
+                    "declaration_data": data,
+                    "currency": "INR",
+                    "expected_amount": "18400.00" if declared else "21750.00",
+                    "broker_party_id": self.s.parties["shah"],
+                },
+                user="finance",
+            )
+            self.s.bump("incentive_claims")
 
     # ---------------------------------------------------------------- freight
 
