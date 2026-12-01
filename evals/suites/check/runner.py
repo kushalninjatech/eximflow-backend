@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
 from decimal import Decimal
+from typing import Any, cast
 
 from app.ai.extraction.validation import check_value
 from app.ai.graphs.check import (
@@ -357,7 +358,7 @@ class InMemoryCheckPorts:
         return ProposalOutcome.model_construct(
             route=ApprovalRoute.REQUIRE_APPROVAL,
             route_reason=RouteReason.NO_POLICY,
-            approval=ApprovalRead.model_construct(id=uuid.uuid4()),
+            approval=cast(Any, ApprovalRead).model_construct(id=uuid.uuid4()),
         )
 
 

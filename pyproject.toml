@@ -66,7 +66,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app", "evals"]
+packages = ["app"]
 
 [tool.ruff]
 line-length = 100
@@ -107,7 +107,7 @@ extend-immutable-calls = [
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["app"]
+packages = ["app", "evals"]
 
 [[tool.mypy.overrides]]
 module = ["celery.*", "redbeat.*", "kombu.*"]
@@ -121,6 +121,11 @@ ignore_missing_imports = true
 # pytesseract ships no type information; only app/clients/ocr/tesseract.py imports it.
 [[tool.mypy.overrides]]
 module = ["pytesseract", "pytesseract.*"]
+ignore_missing_imports = true
+
+# reportlab ships no type information; only the synthetic generator (evals/synth) uses it.
+[[tool.mypy.overrides]]
+module = ["reportlab", "reportlab.*"]
 ignore_missing_imports = true
 
 # Celery's decorators and kombu are untyped; keep the relaxation to the worker package.
