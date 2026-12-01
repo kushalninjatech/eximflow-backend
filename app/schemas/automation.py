@@ -35,7 +35,7 @@ class PolicyConditions(StrictModel):
         if self.party_ids is not None:
             out["party_ids"] = sorted({str(p) for p in self.party_ids})
         if self.max_amount is not None and self.currency is not None:
-            out["max_amount"] = format(self.max_amount, "f")
+            out["max_amount"] = format(self.max_amount.quantize(Decimal("0.0001")), "f")
             out["currency"] = self.currency
         return out
 

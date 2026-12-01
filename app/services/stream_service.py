@@ -115,6 +115,8 @@ class StreamService:
         return [m for m in messages if visible_to(m, user)], len(rows) > limit
 
     async def events(self, user: CurrentUser, last_event_id: str | None) -> AsyncIterator[str]:
+        # The connection's lifetime counts from connect, replay included.
+        deadline = self._monotonic() + self._settings.max_connection_s
         subscription = await self._bus.subscribe(user.tenant_id)
         try:
             yield f"retry: {RETRY_MS}\n\n"
@@ -127,9 +129,7 @@ class StreamService:
                 for message in replayed:
                     seen.add(message.id)
                     yield sse_frame(message)
-            start = self._monotonic()
-            deadline = start + self._settings.max_connection_s
-            next_beat = start + self._settings.heartbeat_s
+            next_beat = self._monotonic() + self._settings.heartbeat_s
             while (now := self._monotonic()) < deadline:
                 if now >= next_beat:
                     yield heartbeat_frame()

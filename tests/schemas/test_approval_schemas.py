@@ -52,7 +52,7 @@ def test_valid_message_proposal() -> None:
         {"payload": {"body": "x", "list": [{"phone": "+1"}]}},
         {"payload": {"body": "x", "unexpected": True}},
         {"confidence": "1.5"},
-        {"confidence": 0.5},
+        {"confidence": "-0.1"},
         {"risk_flags": ["Not A Flag"]},
         {"summary": ""},
         {"reasoning": {"trigger": "t"}},
