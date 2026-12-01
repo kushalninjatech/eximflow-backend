@@ -693,6 +693,159 @@ IMPORTS: Final[dict[str, str]] = {
     "ambiguous_one": "'{header}' is ambiguous",
     "ambiguous_many": "{count} columns are ambiguous",
     "suggested_by_ai": "Suggested by AI",
+    # Import wizard (ADR 0106, 0107).
+    "missing_one_of": "Map a column to one of {fields} before importing.",
+    "mapping_not_confirmed": "Confirm the column mapping first.",
+    "row_not_found": "Row {row} isn't in this import.",
+    "row_already_imported": "Row {row} has already been imported. Change the record itself.",
+    "edit_field_not_allowed": "{field} isn't part of a {kind} import.",
+    "in_file_row": "row {row} of this file",
+    "validated_summary": "{valid} rows ready, {invalid} to fix, {duplicate} already exist",
+    "completed_summary": "{created} imported, {invalid} to fix, {duplicate} already exist",
+}
+
+# What each import column holds: the template header and the label of a row error's field.
+# Every header is one the deterministic mapper recognises (tests/services/imports/test_kinds.py).
+IMPORT_FIELD_LABELS: Final[dict[str, str]] = {
+    "legal_name": "Company name",
+    "display_name": "Short name",
+    "roles": "Party type",
+    "country": "Country",
+    "tax_id": "Tax ID",
+    "email": "Email",
+    "website": "Website",
+    "phone": "Phone",
+    "whatsapp": "WhatsApp",
+    "contact_name": "Contact person",
+    "address_line1": "Address",
+    "address_line2": "Address line 2",
+    "city": "City",
+    "region": "State or region",
+    "postal_code": "Postal code",
+    "default_currency": "Currency",
+    "payment_terms_days": "Credit days",
+    "notes": "Notes",
+    "sku": "SKU",
+    "name": "Product name",
+    "description": "Description",
+    "category": "Category",
+    "hs_code": "HS code",
+    "unit": "Unit",
+    "net_weight_per_unit": "Net weight",
+    "weight_unit": "Weight unit",
+    "origin_country": "Country of origin",
+    "default_packing": "Packing",
+    "is_dg": "Dangerous goods",
+    "title": "Job title",
+    "is_primary": "Primary contact",
+    "ignore": "Don't import",
+}
+
+# Template notes ("What to enter"), per import kind and field.
+IMPORT_FIELD_NOTES: Final[dict[str, dict[str, str]]] = {
+    "parties": {
+        "legal_name": "The registered name, as it appears on invoices.",
+        "display_name": "A shorter name used on screens. Optional.",
+        "roles": (
+            "Customer, supplier, forwarder, CHA, bank, carrier, insurer, notify party or "
+            "consignee. Separate several with commas; blank means other."
+        ),
+        "country": "The country's name or 2-letter code, like Germany or DE.",
+        "tax_id": "VAT, GSTIN, EIN, TRN or another tax number. Its type is worked out from the country.",
+        "email": "The main contact's email. Its domain helps match incoming mail to this party.",
+        "website": "Optional.",
+        "phone": "With the country code (+49 30 1234567), or a local number of the party's country.",
+        "whatsapp": "A WhatsApp number, written like a phone number.",
+        "contact_name": "The main contact. Becomes the party's primary contact.",
+        "address_line1": "Street and number. The address is kept when the city is filled too.",
+        "address_line2": "Optional.",
+        "city": "The city of the address.",
+        "region": "State, province or emirate. Optional.",
+        "postal_code": "Optional.",
+        "default_currency": "3-letter code, like USD or EUR.",
+        "payment_terms_days": "Whole days of credit, 0 to 365.",
+        "notes": "Anything else worth keeping. Optional.",
+    },
+    "products": {
+        "sku": "Your item code. Must be unique; spaces become hyphens.",
+        "name": "The product name used on quotations and invoices.",
+        "description": "Optional.",
+        "category": "Food, chemicals, textiles, engineering, pharma… Anything else becomes other.",
+        "hs_code": "The tariff code, 4 to 12 digits (dots and spaces are fine). Keep leading zeros.",
+        "unit": "Unit of sale: kg, pcs, MT, litre, box… or a UN/ECE code like KGM. Blank means pieces.",
+        "net_weight_per_unit": "Net weight of one unit, a number like 25 or 0.5.",
+        "weight_unit": "Unit of the net weight. Blank means kg.",
+        "origin_country": "The country's name or 2-letter code.",
+        "default_packing": "How it's usually packed, like 25 kg bags. Optional.",
+        "is_dg": "Yes or no. Blank means no.",
+    },
+    "contacts": {
+        "legal_name": (
+            "The company this person works for, as it is named in EximFlow (or its short name). "
+            "Use the tax ID instead when two companies share a name."
+        ),
+        "tax_id": "The company's tax ID. When given, it decides the company.",
+        "country": "The company's country. Only needed to tell apart companies with the same name.",
+        "contact_name": "The person's full name.",
+        "title": "Job title or designation. Optional.",
+        "email": "At least one of email, phone or WhatsApp.",
+        "phone": "With the country code, or a local number of the company's country.",
+        "whatsapp": "A WhatsApp number, written like a phone number.",
+        "is_primary": "Yes makes this person the company's primary contact. Blank means no.",
+        "notes": "Optional.",
+    },
+}
+
+# Row errors of an import (ADR 0106). `{label}` is the field's label; validators' own codes use
+# VALIDATION_MESSAGES instead.
+IMPORT_ROW_ERRORS: Final[dict[str, str]] = {
+    "required": "{label} is empty.",
+    "too_long": "{label} is longer than {limit} characters.",
+    "invalid": "{label} isn't valid: {detail}",
+    "country_unknown": "We don't recognise the country '{value}'. Use its name or 2-letter code.",
+    "unit_unknown": "We don't recognise the unit '{value}'. Use kg, pcs, MT, litre or a UN/ECE code.",
+    "role_unknown": (
+        "We don't recognise the party type '{value}'. Use customer, supplier, forwarder, CHA, "
+        "bank, carrier or insurer."
+    ),
+    "not_yes_no": "{label} must be yes or no, not '{value}'.",
+    "not_a_number": "{label} must be a number, not '{value}'.",
+    "out_of_range": "{label} must be between {low} and {high}.",
+    "template_example": "This is the template's example row. Replace it with your data or delete it.",
+    "party_not_found": "No company in your parties matches '{value}'.",
+    "party_ambiguous": (
+        "{count} companies match '{value}'. Add the tax ID or the country to choose one."
+    ),
+    "party_archived": "'{value}' is archived. Restore it before adding contacts.",
+    "contact_unreachable": "Add an email, phone or WhatsApp number for this contact.",
+    "not_created": "This row couldn't be imported: {detail}",
+    "row_invalid": "This row isn't valid.",
+}
+
+# Why a row is a duplicate; `{other}` names the existing record or "row 2 of this file".
+IMPORT_DUPLICATE_REASONS: Final[dict[str, str]] = {
+    "tax_id": "Same tax ID as {other}",
+    "email_domain": "Same email domain as {other}",
+    "name": "Similar name to {other}",
+    "sku": "Same SKU as {other}",
+    "product": "Same product as {other}",
+    "contact_email": "Same email as {other}",
+    "contact_phone": "Same phone number as {other}",
+}
+
+# The downloadable import templates (ADR 0106).
+IMPORT_TEMPLATES: Final[dict[str, str]] = {
+    "notes_sheet": "Notes",
+    "column": "Column",
+    "required": "Required",
+    "what_to_enter": "What to enter",
+    "example": "Example",
+    "yes": "Yes",
+    "no": "",
+    "intro": (
+        "Fill one row per record from row 3 on, and delete the example in row 2. "
+        "Keep the headers; columns you don't need can be left empty."
+    ),
 }
 
 
@@ -1044,6 +1197,8 @@ EVENT_LINES: Final[dict[str, str]] = {
     "integration.disconnected": "App disconnected",
     "import.mapping_proposed": "Import columns matched, waiting for your check",
     "import.completed": "Import finished",
+    "import.validated": "Import checked: {valid} rows ready, {invalid} to fix",
+    "import.row_updated": "Import row {row_number} fixed",
     "letter_of_credit.received": "Letter of credit received",
     "letter_of_credit.amendment_received": "Letter of credit amendment received",
     "rule_suggestion.proposed": "Suggested by AI: a new document rule",
@@ -1990,6 +2145,11 @@ def all_strings() -> list[str]:
         *RISK.values(),
         *INBOX.values(),
         *IMPORTS.values(),
+        *IMPORT_FIELD_LABELS.values(),
+        *(note for notes in IMPORT_FIELD_NOTES.values() for note in notes.values()),
+        *IMPORT_ROW_ERRORS.values(),
+        *IMPORT_DUPLICATE_REASONS.values(),
+        *IMPORT_TEMPLATES.values(),
         *INVOICE_STATUS_LABELS.values(),
         *PAYMENT_STATUS_LABELS.values(),
         *BUCKET_LABELS.values(),

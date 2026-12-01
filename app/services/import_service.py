@@ -1,33 +1,42 @@
-"""Excel/CSV imports of parties and products with AI column mapping (BUILD_PROMPT §13, M1).
+"""Excel/CSV imports of master data with AI column mapping (BUILD_PROMPT §13; ADR 0037, 0106,
+0107).
 
-Upload -> mapping proposal (deterministic header matching first, the `import_column_mapping`
-reader only for what's left) -> a person confirms the mapping -> rows are imported through the
-Party/Product services (so audit and events are the same as manual entry), with dedupe against
-existing records (tax id, email domain, fuzzy name) and within the file. Duplicates are reported,
-never merged or overwritten. Every row gets a status and readable errors.
+Upload -> mapping proposal (deterministic header matching first; the `import_column_mapping`
+reader only for what's left, only for the kinds it covers and only while Import column mapping is
+on) -> a person confirms the mapping and every row is validated (nothing is created) -> a person
+fixes invalid rows in place -> confirm creates the valid rows through the Party/Product services
+(so audit and events are the same as manual entry), deciding duplicates against live data
+(tax id, email domain, fuzzy name; SKU; a party's contact email or phone). Duplicates are
+reported, never merged or overwritten. Confirming again creates nothing new.
 """
 
 from __future__ import annotations
 
-import builtins
 import hashlib
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader, mapping_input
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.constants import AuditAction
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    AppError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+)
+from app.core.http import ensure_version
 from app.core.integration_constants import (
-    REQUIRED_FIELDS,
     ImportField,
     ImportKind,
     ImportRowStatus,
     ImportStatus,
+    ImportTemplateFormat,
     fields_for,
 )
 from app.core.logging import get_logger
@@ -43,17 +52,22 @@ from app.schemas.imports import (
     ColumnProposal,
     ConfirmMapping,
     ImportRead,
-    ImportResult,
-    RowResult,
+    ImportRowRead,
+    ImportRowUpdate,
+    ImportSummary,
+    ImportTemplate,
+    ImportTemplateField,
+    RowError,
 )
 from app.schemas.pagination import Page
-from app.services.imports.dedupe import (
-    PartyKey,
-    ProductKey,
-    find_party_duplicate,
-    find_product_duplicate,
-    party_key,
+from app.services.imports.importers import (
+    ContactImporter,
+    Decision,
+    Importer,
+    PartyImporter,
+    ProductImporter,
 )
+from app.services.imports.kinds import label, spec_for
 from app.services.imports.mapping import (
     AISuggestion,
     Proposal,
@@ -62,7 +76,8 @@ from app.services.imports.mapping import (
     resolve_conflicts,
 )
 from app.services.imports.tabular import Table, TabularError, read_table
-from app.services.imports.values import build_party, build_product
+from app.services.imports.templates import RenderedTemplate, columns, render
+from app.services.imports.values import effective_values, mapped_values, row_error
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 
@@ -178,11 +193,12 @@ def summary_message(proposal: Sequence[ColumnProposal]) -> str:
 async def propose_mapping(
     ctx: TenantContext, table: Table, kind: ImportKind, mapper: ColumnMapper, *, ref: str
 ) -> tuple[list[Proposal], uuid.UUID | None]:
-    """Deterministic matching first; only weak, unmapped or ambiguous columns go to the AI."""
+    """Deterministic matching first; only weak, unmapped or ambiguous columns go to the AI, and
+    only for kinds its prompt covers (ADR 0107 §6)."""
     samples = {i: table.column(i)[:SAMPLE_VALUES] for i in range(len(table.headers))}
     proposal = resolve_conflicts(deterministic_proposal(table.headers, samples, kind))
     pending = [p for p in proposal if p.needs_ai]
-    if not pending:
+    if not pending or not spec_for(kind).ai_mapping:
         return proposal, None
     columns = [(p.column, p.header, samples[p.column][:3]) for p in pending]
     result = await mapper.suggest(ctx, kind, columns, ref=ref)
@@ -231,6 +247,7 @@ class ImportService:
 
     def _read(self, imp: Import) -> ImportRead:
         proposal = [ColumnProposal.model_validate(p) for p in imp.proposal]
+        summary = ImportSummary.model_validate(imp.summary or {})
         return ImportRead.model_validate(
             {
                 "id": imp.id,
@@ -241,23 +258,60 @@ class ImportService:
                 "headers": imp.headers,
                 "proposal": proposal,
                 "mapping": imp.mapping,
-                "summary": imp.summary,
+                "summary": summary,
                 "created_at": imp.created_at,
                 "completed_at": imp.completed_at,
-                "message": summary_message(proposal),
+                "message": _message(imp.status, proposal, summary),
             }
         )
 
-    async def get(self, import_id: uuid.UUID) -> ImportResult:
-        imp = await self._require(import_id)
-        rows = await self._rows.for_import(import_id)
-        return ImportResult.model_validate(
-            {**self._read(imp).model_dump(), "rows": [RowResult.model_validate(r) for r in rows]}
-        )
+    async def get(self, import_id: uuid.UUID) -> ImportRead:
+        return self._read(await self._require(import_id))
 
     async def list(self, *, cursor: str | None, limit: int | None) -> Page[ImportRead]:
         items, next_cursor = await self._imports.list_recent(cursor=cursor, limit=limit)
         return Page(items=[self._read(i) for i in items], next_cursor=next_cursor)
+
+    async def list_rows(
+        self,
+        import_id: uuid.UUID,
+        *,
+        statuses: Collection[ImportRowStatus] | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[ImportRowRead]:
+        imp = await self._require(import_id)
+        rows, next_cursor = await self._rows.page_for_import(
+            import_id,
+            statuses=[s.value for s in statuses] if statuses else None,
+            cursor=cursor,
+            limit=limit,
+        )
+        mapping = _mapping(imp)
+        return Page(items=[_row_read(mapping, r) for r in rows], next_cursor=next_cursor)
+
+    @staticmethod
+    def template(kind: ImportKind, fmt: ImportTemplateFormat) -> RenderedTemplate | ImportTemplate:
+        """The kind's template file, or its field list (`json`)."""
+        if fmt is not ImportTemplateFormat.JSON:
+            return render(kind, fmt)
+        spec = spec_for(kind)
+        return ImportTemplate(
+            kind=kind,
+            fields=[
+                ImportTemplateField(
+                    field=c.field,
+                    header=c.header,
+                    required=c.required,
+                    note=c.note,
+                    example=c.example,
+                )
+                for c in columns(kind)
+            ],
+            mapping_required=sorted(spec.mapping_required),
+            mapping_one_of=[sorted(group) for group in spec.mapping_one_of],
+            ai_mapping=spec.ai_mapping,
+        )
 
     # ---------------------------------------------------------------- upload + proposal
 
@@ -289,7 +343,7 @@ class ImportService:
                 row_count=len(table.rows),
                 headers=list(table.headers),
                 proposal=[_proposal_read(p).model_dump(mode="json") for p in proposal],
-                summary={},
+                summary=ImportSummary(pending=len(table.rows)).model_dump(),
                 ai_run_id=run_id,
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
@@ -302,6 +356,7 @@ class ImportService:
                     import_id=imp.id,
                     row_number=r.number,
                     cells=list(r.cells),
+                    edits={},
                     status=ImportRowStatus.PENDING.value,
                     errors=[],
                 )
@@ -325,49 +380,52 @@ class ImportService:
         )
         return read
 
-    # ---------------------------------------------------------------- confirm + import
+    # ---------------------------------------------------------------- mapping -> validation
 
-    async def confirm(self, import_id: uuid.UUID, data: ConfirmMapping) -> ImportResult:
+    async def confirm_mapping(self, import_id: uuid.UUID, data: ConfirmMapping) -> ImportRead:
+        """A person's mapping; every row is validated, nothing is created (ADR 0106 §1). Allowed
+        again until a confirm has created something (a person's fixes are kept)."""
         imp = await self._require(import_id, lock=True)
-        if imp.status != ImportStatus.MAPPING_PROPOSED.value:
-            raise ConflictError(copy.IMPORTS["already_done"])
+        if imp.status not in (ImportStatus.MAPPING_PROPOSED, ImportStatus.VALIDATED):
+            raise ConflictError(copy.IMPORTS["already_done"], details={"code": "already_done"})
         kind = ImportKind(imp.kind)
         mapping = self._validate_mapping(imp, kind, data)
-        rows = await self._rows.for_import(import_id)
-        counts = {s.value: 0 for s in ImportRowStatus if s is not ImportRowStatus.PENDING}
-        if kind is ImportKind.PARTIES:
-            await self._import_parties(rows, mapping, counts)
-        else:
-            await self._import_products(rows, mapping, counts)
+        importer = self._importer(kind)
+        await importer.load()
+        for row in await self._rows.for_import(import_id):
+            values = effective_values(mapping, row.cells, row.edits)
+            _apply(row, importer.assess(values, row.row_number))
+        await self._rows.flush()
+        before = imp.mapping
         imp.mapping = {str(c): f.value for c, f in sorted(mapping.items())}
-        imp.status = ImportStatus.COMPLETED.value
-        imp.summary = counts
-        imp.completed_at = clock.now()
-        imp.updated_by = self._ctx.actor_id
-        await self._imports.flush()
+        imp.status = ImportStatus.VALIDATED.value
+        summary = await self._refresh_summary(imp)
         await self._audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=imp.id,
-            summary=(
-                f"Imported {counts['created']} {kind.value}; {counts['duplicate']} duplicates, "
-                f"{counts['error']} with errors"
-            ),
-            changes={"summary": counts},
+            summary=f"Mapped columns: {_counts_line(summary)}",
+            changes={"mapping": {"from": before, "to": imp.mapping}},
         )
         await self._events.append(
             self._ctx,
-            type="import.completed",
+            type="import.validated",
             subject_type=SUBJECT,
             subject_id=imp.id,
-            payload={"kind": kind.value, **counts},
+            payload={
+                "kind": kind.value,
+                "valid": summary.valid,
+                "invalid": summary.invalid,
+                "duplicate": summary.duplicate,
+            },
         )
-        return await self.get(import_id)
+        return self._read(imp)
 
     def _validate_mapping(
         self, imp: Import, kind: ImportKind, data: ConfirmMapping
     ) -> dict[int, ImportField]:
+        spec = spec_for(kind)
         allowed = fields_for(kind) | {ImportField.IGNORE}
         mapping: dict[int, ImportField] = {}
         for choice in data.columns:
@@ -380,110 +438,178 @@ class ImportService:
                     )
                 )
             mapping[choice.column] = choice.field
-        missing = REQUIRED_FIELDS[kind] - set(mapping.values())
+        mapped = set(mapping.values())
+        missing = spec.mapping_required - mapped
         if missing:
-            raise BadRequestError(
-                copy.IMPORTS["missing_required"].format(
-                    fields=", ".join(sorted(f.value for f in missing))
-                )
-            )
+            raise BadRequestError(copy.IMPORTS["missing_required"].format(fields=_labels(missing)))
+        for group in spec.mapping_one_of:
+            if not group & mapped:
+                raise BadRequestError(copy.IMPORTS["missing_one_of"].format(fields=_labels(group)))
         return mapping
 
-    async def _import_parties(
-        self, rows: Sequence[ImportRow], mapping: Mapping[int, ImportField], counts: dict[str, int]
-    ) -> None:
-        existing: builtins.list[PartyKey] = [
-            party_key(
-                id=p.id,
-                legal_name=p.legal_name,
-                country=p.country,
-                tax_values=[str(t.get("value", "")) for t in p.tax_ids],
-                domains=p.email_domains,
-            )
-            for p in await self._lookup.parties_for_dedupe()
-        ]
-        for row in rows:
-            built = build_party(mapping, tuple(row.cells))
-            if built.party is None or built.errors:
-                self._finish_row(row, ImportRowStatus.ERROR, counts, errors=built.errors)
-                continue
-            email = built.contact.email if built.contact else None
-            candidate = party_key(
-                id=None,
-                legal_name=built.party.legal_name,
-                country=built.party.country,
-                tax_values=[t.value for t in built.party.tax_ids],
-                domains=[*built.party.email_domains, email],
-            )
-            duplicate = find_party_duplicate(candidate, existing)
-            if duplicate is not None:
-                self._finish_row(
-                    row,
-                    ImportRowStatus.DUPLICATE,
-                    counts,
-                    entity_id=duplicate.of.id,
-                    reason=duplicate.reason,
-                )
-                continue
-            party = await self._parties.create(built.party)
-            if built.contact is not None:
-                await self._parties.add_contact(party.id, built.contact)
-            if built.address is not None:
-                await self._parties.add_address(party.id, built.address)
-            existing.append(
-                PartyKey(
-                    party.id,
-                    candidate.legal_name,
-                    candidate.country,
-                    candidate.tax_ids,
-                    candidate.domains,
-                )
-            )
-            self._finish_row(row, ImportRowStatus.CREATED, counts, entity_id=party.id)
-        await self._rows.flush()
+    # ---------------------------------------------------------------- fixing a row
 
-    async def _import_products(
-        self, rows: Sequence[ImportRow], mapping: Mapping[int, ImportField], counts: dict[str, int]
-    ) -> None:
-        existing = [
-            ProductKey(p.id, p.sku, p.name, p.hs_code)
-            for p in await self._lookup.products_for_dedupe()
-        ]
-        for row in rows:
-            built = build_product(mapping, tuple(row.cells))
-            if built.product is None or built.errors:
-                self._finish_row(row, ImportRowStatus.ERROR, counts, errors=built.errors)
-                continue
-            candidate = ProductKey(
-                None, built.product.sku, built.product.name, built.product.hs_code
-            )
-            duplicate = find_product_duplicate(candidate, existing)
-            if duplicate is not None:
-                other, reason = duplicate
-                self._finish_row(
-                    row, ImportRowStatus.DUPLICATE, counts, entity_id=other.id, reason=reason
-                )
-                continue
-            product = await self._products.create(built.product)
-            existing.append(ProductKey(product.id, product.sku, product.name, product.hs_code))
-            self._finish_row(row, ImportRowStatus.CREATED, counts, entity_id=product.id)
-        await self._rows.flush()
-
-    @staticmethod
-    def _finish_row(
-        row: ImportRow,
-        status: ImportRowStatus,
-        counts: dict[str, int],
+    async def update_row(
+        self,
+        import_id: uuid.UUID,
+        row_number: int,
+        data: ImportRowUpdate,
         *,
-        errors: Sequence[str] = (),
-        entity_id: uuid.UUID | None = None,
-        reason: str | None = None,
-    ) -> None:
-        row.status = status.value
-        row.errors = list(errors)[:20]
-        row.entity_id = entity_id
-        row.duplicate_reason = reason[:200] if reason else None
-        counts[status.value] += 1
+        expected_version: int,
+    ) -> ImportRowRead:
+        """A person's values for some fields of one row, validated at once (ADR 0106 §3). The
+        import is locked so a fix and a confirm never interleave."""
+        imp = await self._require(import_id, lock=True)
+        row = await self._rows.get_by_number(import_id, row_number, lock=True)
+        if row is None:
+            raise NotFoundError(
+                copy.IMPORTS["row_not_found"].format(row=row_number),
+                context={"import_id": str(import_id), "row_number": row_number},
+            )
+        if imp.status not in (ImportStatus.VALIDATED, ImportStatus.COMPLETED):
+            raise ConflictError(
+                copy.IMPORTS["mapping_not_confirmed"], details={"code": "mapping_not_confirmed"}
+            )
+        if row.status == ImportRowStatus.CREATED:
+            raise ConflictError(
+                copy.IMPORTS["row_already_imported"].format(row=row_number),
+                details={"code": "row_already_imported", "entity_id": str(row.entity_id)},
+            )
+        ensure_version(expected_version, row.version)
+        kind = ImportKind(imp.kind)
+        allowed = fields_for(kind)
+        refused = sorted(f for f in data.values if f not in allowed)
+        if refused:
+            raise UnprocessableError(
+                copy.IMPORTS["edit_field_not_allowed"].format(
+                    field=label(refused[0]), kind=kind.value
+                ),
+                details={"code": "field_not_allowed", "fields": [f.value for f in refused]},
+            )
+
+        mapping = _mapping(imp)
+        mapped = mapped_values(mapping, row.cells)
+        before = effective_values(mapping, row.cells, row.edits)
+        edits = {**row.edits, **{f.value: (v or "").strip() for f, v in data.values.items()}}
+        # A fix that equals the uploaded cell is no fix: the field reads as not edited.
+        edits = {k: v for k, v in edits.items() if v != mapped.get(ImportField(k), "")}
+        after = effective_values(mapping, row.cells, edits)
+
+        importer = self._importer(kind)
+        await importer.load()
+        # Earlier rows that will be created first, so a fix that copies one reads as a duplicate.
+        for earlier in await self._rows.for_import(
+            import_id, statuses=[ImportRowStatus.VALID.value], before=row_number
+        ):
+            importer.assess(
+                effective_values(mapping, earlier.cells, earlier.edits), earlier.row_number
+            )
+        old_status = row.status
+        row.edits = edits
+        _apply(row, importer.assess(after, row_number))
+        row.version += 1
+        await self._rows.flush()
+        await self._refresh_summary(imp)
+
+        changes: dict[str, Any] = {
+            f"row.{row_number}.{f.value}": {"from": before.get(f), "to": after.get(f)}
+            for f in sorted(set(before) | set(after))
+            if before.get(f) != after.get(f)
+        }
+        if old_status != row.status:
+            changes[f"row.{row_number}.status"] = {"from": old_status, "to": row.status}
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=imp.id,
+            summary=f"Fixed row {row_number} of {imp.filename}"[:500],
+            changes=changes,
+        )
+        await self._events.append(
+            self._ctx,
+            type="import.row_updated",
+            subject_type=SUBJECT,
+            subject_id=imp.id,
+            payload={"row_number": row_number, "status": row.status},
+        )
+        return _row_read(mapping, row)
+
+    # ---------------------------------------------------------------- confirm
+
+    async def confirm(self, import_id: uuid.UUID) -> ImportRead:
+        """Create the valid rows (ADR 0106 §4). Idempotent: created rows are skipped, so a
+        second confirm creates nothing and records nothing; rows fixed since are created."""
+        imp = await self._require(import_id, lock=True)
+        if imp.status not in (ImportStatus.VALIDATED, ImportStatus.COMPLETED):
+            raise ConflictError(
+                copy.IMPORTS["mapping_not_confirmed"], details={"code": "mapping_not_confirmed"}
+            )
+        kind = ImportKind(imp.kind)
+        mapping = _mapping(imp)
+        rows = await self._rows.for_import(
+            import_id, statuses=[ImportRowStatus.VALID.value, ImportRowStatus.DUPLICATE.value]
+        )
+        importer = self._importer(kind)
+        if rows:
+            await importer.load()
+        created = changed = 0
+        for row in rows:
+            values = effective_values(mapping, row.cells, row.edits)
+            try:
+                async with self._rows.savepoint():
+                    decision = await importer.commit(values, row.row_number)
+            except AppError as exc:
+                log.info("import_row_not_created", row=row.row_number, error=type(exc).__name__)
+                decision = Decision(
+                    ImportRowStatus.INVALID,
+                    (row_error(None, "not_created", detail=exc.safe_message),),
+                )
+            if _apply(row, decision):
+                row.version += 1
+                changed += 1
+            created += decision.status is ImportRowStatus.CREATED
+        if imp.status == ImportStatus.COMPLETED and not changed:
+            return self._read(imp)
+        await self._rows.flush()
+        imp.status = ImportStatus.COMPLETED.value
+        imp.completed_at = clock.now()
+        summary = await self._refresh_summary(imp)
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=imp.id,
+            summary=(
+                f"Imported {created} {kind.value}; {summary.duplicate} duplicates, "
+                f"{summary.invalid} with errors"
+            ),
+            changes={"summary": summary.model_dump(), "created_now": created},
+        )
+        await self._events.append(
+            self._ctx,
+            type="import.completed",
+            subject_type=SUBJECT,
+            subject_id=imp.id,
+            payload={"kind": kind.value, "created_now": created, **summary.model_dump()},
+        )
+        return self._read(imp)
+
+    # ---------------------------------------------------------------- helpers
+
+    def _importer(self, kind: ImportKind) -> Importer:
+        if kind is ImportKind.PARTIES:
+            return PartyImporter(self._lookup, self._parties)
+        if kind is ImportKind.PRODUCTS:
+            return ProductImporter(self._lookup, self._products)
+        return ContactImporter(self._lookup, self._parties)
+
+    async def _refresh_summary(self, imp: Import) -> ImportSummary:
+        summary = ImportSummary.model_validate(await self._rows.counts(imp.id))
+        imp.summary = summary.model_dump()
+        imp.updated_by = self._ctx.actor_id
+        await self._imports.flush()
+        return summary
 
     async def _require(self, import_id: uuid.UUID, *, lock: bool = False) -> Import:
         imp = await (
@@ -492,3 +618,65 @@ class ImportService:
         if imp is None:
             raise NotFoundError(copy.IMPORTS["not_found"], context={"import_id": str(import_id)})
         return imp
+
+
+def _mapping(imp: Import) -> dict[int, ImportField]:
+    return {int(c): ImportField(f) for c, f in (imp.mapping or {}).items()}
+
+
+def _labels(fields: Collection[ImportField]) -> str:
+    return ", ".join(sorted(label(f) for f in fields))
+
+
+def _apply(row: ImportRow, decision: Decision) -> bool:
+    """Write a decision onto the row; True when anything changed."""
+    errors = [e.as_json() for e in decision.errors][:20]
+    reason = decision.reason[:200] if decision.reason else None
+    new = (decision.status.value, errors, decision.entity_id, decision.parent_id, reason)
+    old = (row.status, row.errors, row.entity_id, row.parent_id, row.duplicate_reason)
+    if new == old:
+        return False
+    row.status, row.errors, row.entity_id, row.parent_id, row.duplicate_reason = new
+    return True
+
+
+def _row_read(mapping: Mapping[int, ImportField], row: ImportRow) -> ImportRowRead:
+    edited = {ImportField(k) for k in row.edits}
+    column_of: dict[ImportField, int] = {
+        f: c for c, f in mapping.items() if f is not ImportField.IGNORE
+    }
+    errors = []
+    for e in row.errors:
+        target = ImportField(e["field"]) if e.get("field") else None
+        column = column_of.get(target) if target is not None and target not in edited else None
+        errors.append(
+            RowError(field=target, column=column, code=str(e["code"]), message=str(e["message"]))
+        )
+    return ImportRowRead(
+        row_number=row.row_number,
+        status=ImportRowStatus(row.status),
+        version=row.version,
+        cells=list(row.cells),
+        values=effective_values(mapping, row.cells, row.edits),
+        edited=sorted(edited),
+        errors=errors,
+        entity_id=row.entity_id,
+        parent_id=row.parent_id,
+        duplicate_reason=row.duplicate_reason,
+    )
+
+
+def _counts_line(summary: ImportSummary) -> str:
+    return copy.IMPORTS["validated_summary"].format(
+        valid=summary.valid, invalid=summary.invalid, duplicate=summary.duplicate
+    )
+
+
+def _message(status: str, proposal: Sequence[ColumnProposal], summary: ImportSummary) -> str:
+    if status == ImportStatus.MAPPING_PROPOSED:
+        return summary_message(proposal)
+    if status == ImportStatus.COMPLETED:
+        return copy.IMPORTS["completed_summary"].format(
+            created=summary.created, invalid=summary.invalid, duplicate=summary.duplicate
+        )
+    return _counts_line(summary)

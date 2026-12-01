@@ -22,10 +22,13 @@ from app.services.imports.values import (
     build_party,
     build_product,
     classify_tax_id,
+    effective_values,
+    mapped_values,
     parse_bool,
     parse_country,
     parse_currency,
     parse_int,
+    parse_number,
     parse_phone,
     parse_roles,
     parse_unit,
@@ -65,13 +68,13 @@ def candidate(
 def test_same_tax_id_despite_formatting() -> None:
     dup = find_party_duplicate(candidate("Totally Different", tax=["de123456789"]), EXISTING)
     assert dup is not None
-    assert dup.reason == "same tax id"
+    assert dup.reason == "tax_id"
 
 
 def test_same_business_email_domain() -> None:
     dup = find_party_duplicate(candidate("Other", domains=["sales@Rhein-Chemie.example"]), EXISTING)
     assert dup is not None
-    assert dup.reason == "same email domain"
+    assert dup.reason == "email_domain"
 
 
 def test_free_mail_domain_never_matches() -> None:
@@ -93,7 +96,7 @@ def test_free_mail_domain_never_matches() -> None:
 def test_fuzzy_name_matches_in_the_same_country(name: str) -> None:
     dup = find_party_duplicate(candidate(name), EXISTING)
     assert dup is not None
-    assert dup.reason.startswith("similar name")
+    assert dup.reason == "name"
 
 
 def test_same_name_in_another_country_is_not_a_duplicate() -> None:
@@ -118,7 +121,8 @@ def test_product_duplicates() -> None:
     assert find_product_duplicate(ProductKey(None, "cum-01", "x", None), existing) is not None
     same = find_product_duplicate(ProductKey(None, "NEW", "Cumin Seeds 99%", "09093100"), existing)
     assert same is not None
-    assert same[1] == "same product (CUM-01)"
+    assert same[1] == "product"
+    assert same[0].label == "CUM-01"
     assert (
         find_product_duplicate(ProductKey(None, "NEW", "Cumin seeds 99%", "091030"), existing)
         is None
@@ -230,17 +234,70 @@ def test_build_party_with_contact_and_address() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cells", "error"),
+    ("cells", "field", "code", "message"),
     [
-        ((None, "IN"), "Company name is empty."),
-        (("Acme", None), "Country is empty."),
-        (("Acme", "Atlantis"), "Unknown country 'Atlantis'."),
-        (("Acme", "IN", "not-an-email"), "'not-an-email' is not an email address."),
+        ((None, "IN"), F.LEGAL_NAME, "required", "Company name is empty."),
+        (("Acme", None), F.COUNTRY, "required", "Country is empty."),
+        (
+            ("Acme", "Atlantis"),
+            F.COUNTRY,
+            "country_unknown",
+            "We don't recognise the country 'Atlantis'. Use its name or 2-letter code.",
+        ),
+        (
+            ("Acme", "IN", "not-an-email"),
+            F.EMAIL,
+            "contact.email_invalid",
+            "This is not a valid email address.",
+        ),
+        (
+            ("Acme", "IN", None, "12"),
+            F.PHONE,
+            "contact.phone_invalid",
+            "This is not a valid phone number.",
+        ),
+        (
+            ("Acme", "IN", None, None, None, None, None, "Distributer"),
+            F.ROLES,
+            "role_unknown",
+            "We don't recognise the party type 'Distributer'. Use customer, supplier, "
+            "forwarder, CHA, bank, carrier or insurer.",
+        ),
+        (
+            ("Acme", "IN", None, None, None, None, None, None, "thirty"),
+            F.PAYMENT_TERMS_DAYS,
+            "not_a_number",
+            None,
+        ),
+        (
+            ("Acme", "IN", None, None, None, None, None, None, "400"),
+            F.PAYMENT_TERMS_DAYS,
+            "out_of_range",
+            "Credit days must be between 0 and 365.",
+        ),
+        (
+            ("Acme", "IN", None, None, None, None, None, None, None, None, "ZZQ"),
+            F.DEFAULT_CURRENCY,
+            "currency.unknown",
+            "ZZQ is not an ISO currency code.",
+        ),
+        (
+            ("A" * 301, "IN"),
+            F.LEGAL_NAME,
+            "too_long",
+            "Company name is longer than 300 characters.",
+        ),
     ],
 )
-def test_build_party_errors(cells: tuple[str | None, ...], error: str) -> None:
+def test_build_party_errors(
+    cells: tuple[str | None, ...], field: F, code: str, message: str | None
+) -> None:
     row = build_party(PARTY_MAP, cells)
-    assert error in row.errors
+    assert row.party is None
+    found = [e for e in row.errors if e.field is field and e.code == code]
+    assert found, row.errors
+    if message is not None:
+        assert found[0].message == message
 
 
 def test_build_party_defaults_role_to_other() -> None:
@@ -291,14 +348,108 @@ def test_build_product() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cells", "error"),
+    ("cells", "field", "code", "message"),
     [
-        ((None, "x"), "SKU is empty."),
-        (("S1", None), "Product name is empty."),
-        (("S1", "x", "bushels"), "Unknown unit 'bushels'."),
-        (("S1", "x", "kg", None, None, "maybe"), "Dangerous goods must be yes or no, not 'maybe'."),
-        (("S1", "x", "kg", None, None, None, "Atlantis"), "Unknown country 'Atlantis'."),
+        ((None, "x"), F.SKU, "required", "SKU is empty."),
+        (("S1", None), F.NAME, "required", "Product name is empty."),
+        (
+            ("S1", "x", "bushels"),
+            F.UNIT,
+            "unit_unknown",
+            "We don't recognise the unit 'bushels'. Use kg, pcs, MT, litre or a UN/ECE code.",
+        ),
+        (
+            ("S1", "x", "kg", None, None, "maybe"),
+            F.IS_DG,
+            "not_yes_no",
+            "Dangerous goods must be yes or no, not 'maybe'.",
+        ),
+        (
+            ("S1", "x", "kg", None, None, None, "Atlantis"),
+            F.ORIGIN_COUNTRY,
+            "country_unknown",
+            None,
+        ),
+        # A code that lost its leading zero in a spreadsheet ("0909.31" -> 90931).
+        (("S1", "x", "kg", "90931"), F.HS_CODE, "hs.length", None),
+        (("S1", "x", "kg", "HS-ABCD"), F.HS_CODE, "hs.format", None),
+        (("S1", "x", "kg", "0000"), F.HS_CODE, "hs.chapter", None),
+        (
+            ("S1", "x", "kg", None, None, None, None, "heavy"),
+            F.NET_WEIGHT_PER_UNIT,
+            "not_a_number",
+            "Net weight must be a number, not 'heavy'.",
+        ),
+        (("S" * 65, "x"), F.SKU, "too_long", "SKU is longer than 64 characters."),
     ],
 )
-def test_build_product_errors(cells: tuple[str | None, ...], error: str) -> None:
-    assert error in build_product(PRODUCT_MAP, cells).errors
+def test_build_product_errors(
+    cells: tuple[str | None, ...], field: F, code: str, message: str | None
+) -> None:
+    row = build_product(PRODUCT_MAP, cells)
+    assert row.product is None
+    found = [e for e in row.errors if e.field is field and e.code == code]
+    assert found, row.errors
+    if message is not None:
+        assert found[0].message == message
+
+
+# ---------------------------------------------------------------- a row's values (ADR 0106)
+
+
+def test_effective_values_apply_a_persons_fixes_over_the_cells() -> None:
+    mapping = {0: F.LEGAL_NAME, 1: F.COUNTRY, 2: F.IGNORE, 3: F.EMAIL}
+    cells = (" Acme ", "Atlantis", "x", None)
+    assert mapped_values(mapping, cells) == {F.LEGAL_NAME: "Acme", F.COUNTRY: "Atlantis"}
+    fixed = effective_values(
+        mapping, cells, {"country": " DE ", "email": "a@acme.example", "legal_name": ""}
+    )
+    assert fixed == {F.COUNTRY: "DE", F.EMAIL: "a@acme.example"}
+
+
+def test_effective_values_cut_long_fixes() -> None:
+    fixed = effective_values({}, (), {"notes": "x" * 5000})
+    assert len(fixed[F.NOTES]) == 2000
+
+
+@pytest.mark.parametrize(
+    ("raw", "number"),
+    [
+        ("25", "25"),
+        ("25,5 kg", "25.5"),
+        ("1,250.5", "1250.5"),
+        ("0.75 kgs", "0.75"),
+        ("heavy", None),
+        ("1.2.3", None),
+    ],
+)
+def test_parse_number(raw: str, number: str | None) -> None:
+    assert parse_number(raw) == number
+
+
+def test_row_error_json_shape() -> None:
+    error = build_party(PARTY_MAP, (None, "IN")).errors[0]
+    assert error.as_json() == {
+        "field": "legal_name",
+        "code": "required",
+        "message": "Company name is empty.",
+    }
+
+
+def test_product_weight_defaults_to_kg_and_checks_its_unit() -> None:
+    row = build_product({0: F.SKU, 1: F.NAME, 2: F.NET_WEIGHT_PER_UNIT}, ("S1", "x", "2,5"))
+    assert row.product is not None
+    assert (str(row.product.net_weight_per_unit), row.product.weight_unit) == ("2.5", "KGM")
+    bad = build_product(
+        {0: F.SKU, 1: F.NAME, 2: F.NET_WEIGHT_PER_UNIT, 3: F.WEIGHT_UNIT},
+        ("S1", "x", "2", "stone"),
+    )
+    assert [(e.field, e.code) for e in bad.errors] == [(F.WEIGHT_UNIT, "unit_unknown")]
+
+
+def test_a_zero_weight_is_refused_by_the_product_schema() -> None:
+    row = build_product({0: F.SKU, 1: F.NAME, 2: F.NET_WEIGHT_PER_UNIT}, ("S1", "x", "0"))
+    assert row.product is None
+    assert row.errors[0].field is F.NET_WEIGHT_PER_UNIT
+    assert row.errors[0].code == "invalid"
+    assert row.errors[0].message.startswith("Net weight isn't valid: ")

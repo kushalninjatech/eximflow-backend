@@ -23,12 +23,15 @@ UI. People also need templates that match what we validate.
    `POST /imports/{import_id}/confirm` creates the `valid` rows.
 2. **Row errors are structured**: `{field, code, message}` plus, on read, the `column` the value
    came from (none when a person typed it or no column is mapped). Codes are the shared
-   validators' codes where a validator decides (`email.invalid`, `phone.invalid`, `hs.format`,
-   `currency.unknown`...) with their `VALIDATION_MESSAGES` text, and import codes otherwise
-   (`required`, `country_unknown`, `unit_unknown`, `not_yes_no`, `not_a_number`, `too_long`,
-   `invalid`, `template_example`, and the contacts codes of ADR 0107), with text in
-   `copy.IMPORT_ROW_ERRORS`. A phone number that doesn't parse is now an error (it used to be
-   dropped without a word).
+   validators' codes where a validator decides (`contact.email_invalid`,
+   `contact.phone_invalid`, `hs.length`, `currency.unknown`...) with their `VALIDATION_MESSAGES`
+   text, and import codes otherwise (`required`, `country_unknown`, `unit_unknown`,
+   `role_unknown`, `not_yes_no`, `not_a_number`, `out_of_range`, `too_long`, `invalid`,
+   `template_example`, `not_created`, and the contacts codes of ADR 0107), with text in
+   `copy.IMPORT_ROW_ERRORS`. Values that used to be dropped or guessed without a word are now
+   errors a person sees and fixes: a phone number that doesn't parse, a party type no word of
+   which we know, a net weight or credit days that aren't numbers, and a tariff code of 5 or 7
+   digits (a code that lost its leading zero in a spreadsheet).
 3. **Fixing a row.** `PATCH /imports/{import_id}/rows/{row_number}` with
    `{values: {<field>: <text or null>}}`: each value overrides the mapped cell for that field
    (`null`/empty clears it); a field without a mapped column can be filled too. The original
