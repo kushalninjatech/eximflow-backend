@@ -60,3 +60,17 @@ per currency and buyer; the payments summary gains `advances_held`.
 ## Acceptance
 
 `set -o pipefail; EXIMFLOW_REQUIRE_DOCKER=1 make check` green; `make api-coverage-check` clean.
+
+## Evidence (2026-12-02)
+
+- Unit: 85 cases (`tests/services/payments/test_realised_fx.py` 33, `tests/services/test_money_gaps_unit.py`
+  36, `tests/api/test_money_gaps_endpoints.py` 16).
+- Docker integration: 48 cases in `tests/integration/money/` (advances 16, payments out 9,
+  realised FX 4, dashboard 7, RLS + CHECKs 10, migration 0062 composition 1) and the AI-off
+  acceptance `tests/integration/e2e/test_money_gaps_acceptance.py`: all green.
+- Regression of the money area on this branch (payments, C5/C6 and order-to-cash e2e, migrations
+  round trip + `alembic check`, RLS on every table, list query counts): 222 passed.
+- Owner dashboard: the same number of SQL statements for 1 and 5 customers' worth of orders,
+  invoices, receipts and advances (asserted); wall-clock time is not asserted on the shared test
+  machine.
+- `make api-coverage-check`: ok (223 plan rows, 502 live routes).
