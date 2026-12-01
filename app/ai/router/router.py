@@ -34,7 +34,7 @@ from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import ModelSpec, RouterConfig, TaskSpec
 from app.ai.router.costs import call_cost, estimate_max_cost
 from app.ai.router.health import ProviderHealth
-from app.ai.router.recording import AIRunRecorder
+from app.ai.router.recording import AIRunRecorder, FeatureGate
 from app.ai.router.redaction import RedactionResult, redact_text
 from app.ai.schemas import resolve_output_schema
 from app.clients.budget.base import BudgetStoreUnavailableError
@@ -60,6 +60,7 @@ from app.clients.llm.base import (
 )
 from app.clients.llmtrace.base import GenerationEvent, LLMTracer, NoopTracer
 from app.core import clock, metrics
+from app.core.ai_features import disabled_error
 from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus
 from app.core.ids import new_id
 from app.core.logging import get_logger
@@ -169,8 +170,11 @@ class ModelRouter:
         tracer: LLMTracer | None = None,
         health: ProviderHealth | None = None,
         redactor: Callable[[str], RedactionResult] = redact_text,
+        features: FeatureGate | None = None,
     ) -> None:
         self._config = config
+        # AI switches (ADR 0080): a run of a task whose feature is off raises before any call.
+        self._features = features
         self._providers = providers
         self._prompts = prompts
         self._recorder = recorder
@@ -182,6 +186,16 @@ class ModelRouter:
     @property
     def config(self) -> RouterConfig:
         return self._config
+
+    async def require_feature(self, ctx: TenantContext, task_name: str) -> None:
+        """Raise `AIFeatureDisabledError` when the task's AI feature is off for the workspace.
+        Callers check the switch first and take the manual path; this is the backstop that keeps
+        a missed check from reaching a model (no `ai_runs` row, no provider call)."""
+        if self._features is None:
+            return
+        decision = await self._features.feature_decision(ctx, self._config.task(task_name).feature)
+        if not decision.enabled:
+            raise disabled_error(decision)
 
     # ------------------------------------------------------------------ structured
 
@@ -200,6 +214,7 @@ class ModelRouter:
             raise ValueError(f"task {task_name} is not a structured task")
         if resolve_output_schema(task.output_schema) is not output_type:
             raise TypeError(f"task {task_name} produces {task.output_schema}, not {output_type}")
+        await self.require_feature(ctx, task_name)
         prompt = self._prompt(task_name, task)
         system = prompt.render(prompt_vars)
         state = await self._start(ctx, task_name, task, prompt, meta)
@@ -387,6 +402,7 @@ class ModelRouter:
 
     async def _chat(self, stream: ChatStream) -> AsyncIterator[str]:
         task = stream.task
+        await self.require_feature(stream.ctx, stream.task_name)
         prompt = self._prompt(stream.task_name, task)
         system = prompt.render(stream.prompt_vars)
         state = await self._start(stream.ctx, stream.task_name, task, prompt, stream.meta)
@@ -508,6 +524,7 @@ class ModelRouter:
         )
 
     async def _plan(self, stream: PlannerStream) -> AsyncIterator[str]:
+        await self.require_feature(stream.ctx, stream.task_name)
         prompt = self._prompt(stream.task_name, stream.task)
         system = prompt.render(stream.prompt_vars)
         state = await self._start(stream.ctx, stream.task_name, stream.task, prompt, stream.meta)

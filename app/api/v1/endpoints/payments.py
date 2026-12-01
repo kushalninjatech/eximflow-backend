@@ -90,7 +90,7 @@ IdemKey = Annotated[str | None, Header()]
 
 payments_router = APIRouter(prefix="/payments", tags=["payments"])
 invoices_router = APIRouter(prefix="/invoices", tags=["payments"])
-realisation_router = APIRouter(prefix="/realisation", tags=["payments"])
+realisation_router = APIRouter(prefix="/realisations", tags=["payments"])
 incentives_router = APIRouter(prefix="/incentives", tags=["payments"])
 fx_router = APIRouter(prefix="/fx-rates", tags=["payments"])
 
@@ -344,7 +344,7 @@ async def record_fx_rate(
 
 
 @realisation_router.get("", response_model=Page[RealisationRead], dependencies=STATUS_READ)
-async def list_realisation(
+async def list_realisations(
     status_: Annotated[list[RealisationStatus] | None, Query(alias="status")] = None,
     stage: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{1,47}$")] = None,
     invoice_id: uuid.UUID | None = None,
@@ -364,10 +364,10 @@ async def list_realisation(
 
 
 @realisation_router.post(
-    "/{record_id}/stages", response_model=RealisationRead, dependencies=FINANCE_WRITE
+    "/{realisation_id}/stages", response_model=RealisationRead, dependencies=FINANCE_WRITE
 )
 async def record_realisation_stage(
-    record_id: uuid.UUID,
+    realisation_id: uuid.UUID,
     body: StageRecord,
     response: Response,
     if_match: IfMatch = None,
@@ -375,7 +375,7 @@ async def record_realisation_stage(
 ) -> RealisationRead:
     """Record the next step (e.g. FIRA received, e-BRC filed). EximFlow never files anything."""
     result = await service.record_stage(
-        record_id, body, expected_version=_optional_version(if_match)
+        realisation_id, body, expected_version=_optional_version(if_match)
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
@@ -414,26 +414,28 @@ async def create_incentive(
     return result
 
 
-@incentives_router.get("/{claim_id}", response_model=IncentiveRead, dependencies=STATUS_READ)
+@incentives_router.get("/{incentive_id}", response_model=IncentiveRead, dependencies=STATUS_READ)
 async def get_incentive(
-    claim_id: uuid.UUID,
+    incentive_id: uuid.UUID,
     response: Response,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> IncentiveRead:
-    result = await service.get(claim_id)
+    result = await service.get(incentive_id)
     response.headers["ETag"] = etag_for(result.version)
     return result
 
 
-@incentives_router.patch("/{claim_id}", response_model=IncentiveRead, dependencies=FINANCE_WRITE)
+@incentives_router.patch(
+    "/{incentive_id}", response_model=IncentiveRead, dependencies=FINANCE_WRITE
+)
 async def update_incentive(
-    claim_id: uuid.UUID,
+    incentive_id: uuid.UUID,
     body: IncentiveUpdate,
     response: Response,
     if_match: IfMatch = None,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> IncentiveRead:
-    result = await service.update(claim_id, body, expected_version=parse_if_match(if_match))
+    result = await service.update(incentive_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
 

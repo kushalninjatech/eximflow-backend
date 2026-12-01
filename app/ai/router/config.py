@@ -10,6 +10,7 @@ from typing import Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.ai_features import AIFeature
 from app.core.constants import ModelTier
 
 TASKS_FILE = Path(__file__).resolve().parent / "tasks.yaml"
@@ -43,6 +44,8 @@ class TaskSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tier: ModelTier
+    # The AI switch that governs this task (ADR 0080): while it is off, no call is made.
+    feature: AIFeature
     # `planner`: Purser's tool loop (ADR 0058); only models with `supports_tools` are candidates.
     mode: Literal["structured", "chat", "planner"] = "structured"
     prompt_version: str

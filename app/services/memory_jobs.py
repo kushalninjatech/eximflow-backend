@@ -12,9 +12,11 @@ import uuid
 from pydantic import BaseModel
 
 from app.clients.queue.base import TaskQueue
+from app.core.ai_features import AIFeature
 from app.db.session import SessionMaker
 from app.repositories.learning import memory_job_repositories, tenants_for_memory_jobs
 from app.schemas.memory import ConsolidationReport
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.learning_service import LearningReport, LearningService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -27,6 +29,8 @@ MEMORY_TENANT_TASK = "eximflow.memory.nightly_tenant"
 class MemoryJobReport(BaseModel):
     learning: LearningReport
     consolidation: ConsolidationReport
+    # True when Memory and learning is off for the workspace (ADR 0080): nothing ran.
+    skipped: bool = False
 
 
 async def fan_out_memory_jobs(sessions: SessionMaker, queue: TaskQueue) -> int:
@@ -40,6 +44,10 @@ async def run_memory_jobs(
     sessions: SessionMaker, tenant_id: uuid.UUID, *, index: MemoryIndex | None
 ) -> MemoryJobReport:
     ctx = system_context(tenant_id)
+    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.MEMORY):
+        return MemoryJobReport(
+            learning=LearningReport(), consolidation=ConsolidationReport(), skipped=True
+        )
     async with memory_job_repositories(ctx, sessions) as r:
         store = r.store
         memory = MemoryService(

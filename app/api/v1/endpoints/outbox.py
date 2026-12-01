@@ -18,10 +18,10 @@ DECIDE = require(Permission.APPROVALS_DECIDE)
 router = APIRouter(prefix="/outbox", tags=["outbox"])
 
 
-@router.post("/{item_id}/undo", response_model=UndoResult)
+@router.post("/{outbox_item_id}/undo", response_model=UndoResult)
 async def undo(
-    item_id: uuid.UUID,
+    outbox_item_id: uuid.UUID,
     actor: CurrentUser = Depends(DECIDE),
     service: ApprovalService = Depends(get_approval_service),
 ) -> UndoResult:
-    return await service.undo(item_id, actor)
+    return await service.undo(outbox_item_id, actor)

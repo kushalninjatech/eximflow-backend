@@ -28,7 +28,7 @@ router = APIRouter(tags=["shipments"])
 
 
 @router.post(
-    "/sales-orders/{sales_order_id}/shipments",
+    "/orders/sales-orders/{sales_order_id}/shipments",
     response_model=ShipmentRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
@@ -59,22 +59,23 @@ Checks = Annotated[ShipmentCheckService, Depends(get_shipment_check_service)]
 
 
 @router.post(
-    "/shipments/{shipment_id}/checks",
+    "/shipments/{shipment_id}/check-runs",
     response_model=CheckRunRead,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
 )
-async def check_shipment_documents(shipment_id: uuid.UUID, service: Checks) -> CheckRunRead:
-    """Cross-check the shipment's current documents (and master data) and update its risk."""
+async def create_shipment_check_run(shipment_id: uuid.UUID, service: Checks) -> CheckRunRead:
+    """Cross-check the shipment's current documents (and master data) and update its risk.
+    Deterministic: works with AI turned off."""
     return await service.run(shipment_id)
 
 
 @router.post(
-    "/discrepancies/{discrepancy_id}/correction-request",
+    "/discrepancies/{discrepancy_id}/request-correction",
     response_model=ProposalOutcome,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
 )
-async def propose_correction_request(
+async def request_correction(
     discrepancy_id: uuid.UUID, body: CorrectionRequestCreate, service: Checks
 ) -> ProposalOutcome:
     """Draft a correction request for a mismatch; it waits in Approvals (never sent directly)."""

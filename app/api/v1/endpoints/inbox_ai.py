@@ -1,9 +1,11 @@
 """Smart inbox and Orders "AI analysis" endpoints — thin (BUILD_PROMPT §1.4; ADR 0049-0051).
 
 - `GET  /inbox/threads/{id}/analysis`: the Inbox card(s) of a conversation.
-- `POST /inbox/threads/{id}/reply-draft`: draft a reply from an instruction; it lands in Approvals.
-- `POST /inbox/messages/{id}/payment-advice`: read a bank advice into a suggested payment (never
+- `POST /inbox/threads/{id}/draft-reply`: draft a reply from an instruction; it lands in Approvals.
+- `POST /inbox/messages/{id}/suggest-payment`: read a bank advice into a suggested payment (never
   recorded or applied; the person posts it to `/payments`, ADR 0063).
+
+Every POST here needs its AI feature (ADR 0080): 409 `ai_feature_disabled` while it is off.
 - `POST /orders/requirements/{id}/analyse`: (re)run the AI analysis of a requirement.
 - `GET  /orders/requirements/{id}/analysis`: the latest analysis.
 """
@@ -20,7 +22,9 @@ from app.api.deps import (
     get_requirement_analysis_service,
     get_tenant_context,
     require,
+    require_ai,
 )
+from app.core.ai_features import AIFeature
 from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.schemas.approval import ProposalOutcome
@@ -35,9 +39,14 @@ orders_router = APIRouter(prefix="/orders", tags=["orders"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
+INBOX_AI = [*WRITE, Depends(require_ai(AIFeature.SMART_INBOX))]
 
 
-@inbox_router.get("/threads/{thread_id}/analysis", response_model=ThreadAnalysis, dependencies=READ)
+@inbox_router.get(
+    "/threads/{thread_id}/analysis",
+    response_model=ThreadAnalysis,
+    dependencies=READ,
+)
 async def thread_analysis(
     thread_id: uuid.UUID, service: InboxAIService = Depends(get_inbox_ai_service)
 ) -> ThreadAnalysis:
@@ -45,12 +54,12 @@ async def thread_analysis(
 
 
 @inbox_router.post(
-    "/threads/{thread_id}/reply-draft",
+    "/threads/{thread_id}/draft-reply",
     response_model=ProposalOutcome,
     status_code=201,
-    dependencies=WRITE,
+    dependencies=INBOX_AI,
 )
-async def reply_draft(
+async def draft_reply(
     thread_id: uuid.UUID,
     body: ReplyDraftRequest,
     service: InboxAIService = Depends(get_inbox_ai_service),
@@ -59,11 +68,14 @@ async def reply_draft(
 
 
 @inbox_router.post(
-    "/messages/{message_id}/payment-advice",
+    "/messages/{message_id}/suggest-payment",
     response_model=PaymentAdviceSuggestion,
-    dependencies=[Depends(require(Permission.FINANCE_READ))],
+    dependencies=[
+        Depends(require(Permission.FINANCE_READ)),
+        Depends(require_ai(AIFeature.COLLECTIONS)),
+    ],
 )
-async def payment_advice(
+async def suggest_payment(
     message_id: uuid.UUID,
     service: PaymentAdviceService = Depends(get_payment_advice_service),
 ) -> PaymentAdviceSuggestion:
@@ -75,7 +87,7 @@ async def payment_advice(
 @orders_router.post(
     "/requirements/{requirement_id}/analyse",
     response_model=RequirementAnalysisRead,
-    dependencies=WRITE,
+    dependencies=INBOX_AI,
 )
 async def analyse_requirement(
     requirement_id: uuid.UUID,

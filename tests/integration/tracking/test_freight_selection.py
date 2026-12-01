@@ -114,7 +114,7 @@ async def test_expired_or_booked_quotes_cannot_be_selected(
     old = await create(client, ws, valid_until=(T0 - timedelta(days=2)).date().isoformat())
     assert (await client.post(f"{FQ}/{old['id']}/select", headers=ws.headers())).status_code == 409
     q = await create(client, ws)
-    await client.post(f"{FQ}/{q['id']}/booking-request", headers=ws.headers())
+    await client.post(f"{FQ}/{q['id']}/request-booking", headers=ws.headers())
     assert (await client.post(f"{FQ}/{q['id']}/select", headers=ws.headers())).status_code == 409
     stale = await client.post(
         f"{FQ}/{q['id']}/select", headers={**ws.headers(), "If-Match": 'W/"9"'}

@@ -36,7 +36,7 @@ async def seed(client: httpx.AsyncClient, ws: Workspace) -> dict[str, uuid.UUID]
     doc = await upload(client, ws, pdf(), type_code="BL_DRAFT", filename=f"{uuid.uuid4()}.pdf")
     shipment = (await make_shipment(client, ws))["id"]  # check runs link to a real shipment
     r = await client.post(
-        "/api/v1/checks/run",
+        "/api/v1/check-runs",
         json={
             "shipment_id": str(shipment),
             "fields": {"goods.hs_code": {"MASTER": "520523", "BL_DRAFT": "520524"}},

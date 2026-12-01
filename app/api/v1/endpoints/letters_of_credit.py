@@ -64,53 +64,63 @@ async def list_letters_of_credit(
     )
 
 
-@router.get("/{lc_id}", response_model=LCRead, dependencies=READ)
-async def get_letter_of_credit(lc_id: uuid.UUID, response: Response, service: Service) -> LCRead:
-    lc = await service.get(lc_id)
+@router.get("/{letter_of_credit_id}", response_model=LCRead, dependencies=READ)
+async def get_letter_of_credit(
+    letter_of_credit_id: uuid.UUID, response: Response, service: Service
+) -> LCRead:
+    lc = await service.get(letter_of_credit_id)
     response.headers["ETag"] = etag_for(lc.version)
     return lc
 
 
-@router.get("/{lc_id}/amendments", response_model=list[LCAmendmentRead], dependencies=READ)
-async def list_lc_amendments(lc_id: uuid.UUID, service: Service) -> list[LCAmendmentRead]:
-    return await service.list_amendments(lc_id)
+@router.get(
+    "/{letter_of_credit_id}/amendments", response_model=list[LCAmendmentRead], dependencies=READ
+)
+async def list_lc_amendments(
+    letter_of_credit_id: uuid.UUID, service: Service
+) -> list[LCAmendmentRead]:
+    return await service.list_amendments(letter_of_credit_id)
 
 
 @router.post(
-    "/{lc_id}/amendments",
+    "/{letter_of_credit_id}/amendments",
     response_model=LCAmendmentRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
 )
 async def add_lc_amendment(
-    lc_id: uuid.UUID, body: LCAmendmentCreate, service: Service
+    letter_of_credit_id: uuid.UUID, body: LCAmendmentCreate, service: Service
 ) -> LCAmendmentRead:
-    return await service.add_amendment(lc_id, body)
+    return await service.add_amendment(letter_of_credit_id, body)
 
 
 @router.post(
-    "/{lc_id}/amendments/{amendment_id}/accept",
+    "/{letter_of_credit_id}/amendments/{amendment_id}/accept",
     response_model=LCAmendmentRead,
     dependencies=WRITE,
 )
 async def accept_lc_amendment(
-    lc_id: uuid.UUID,
+    letter_of_credit_id: uuid.UUID,
     amendment_id: uuid.UUID,
     service: Service,
     body: Annotated[LCAmendmentDecision | None, Body()] = None,
 ) -> LCAmendmentRead:
-    return await service.accept_amendment(lc_id, amendment_id, body.note if body else None)
+    return await service.accept_amendment(
+        letter_of_credit_id, amendment_id, body.note if body else None
+    )
 
 
 @router.post(
-    "/{lc_id}/amendments/{amendment_id}/reject",
+    "/{letter_of_credit_id}/amendments/{amendment_id}/reject",
     response_model=LCAmendmentRead,
     dependencies=WRITE,
 )
 async def reject_lc_amendment(
-    lc_id: uuid.UUID,
+    letter_of_credit_id: uuid.UUID,
     amendment_id: uuid.UUID,
     service: Service,
     body: Annotated[LCAmendmentDecision | None, Body()] = None,
 ) -> LCAmendmentRead:
-    return await service.reject_amendment(lc_id, amendment_id, body.note if body else None)
+    return await service.reject_amendment(
+        letter_of_credit_id, amendment_id, body.note if body else None
+    )

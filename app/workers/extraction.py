@@ -22,6 +22,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
+from app.core.ai_features import AIFeature
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.extraction_constants import ExtractionStatus, ExtractionTrigger
@@ -32,6 +33,7 @@ from app.db.session import SessionFactory, SessionMaker, tenant_session
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_run_service import AIRunService
 from app.services.approval_service import ApprovalSettings
 from app.services.check_workflow_service import CheckWorkflowService
@@ -47,6 +49,9 @@ from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
 log = get_logger("worker.extraction")
+
+
+AI_OFF_REASON = "ai_feature_disabled"
 
 
 class ExtractionDeferredError(Exception):
@@ -101,7 +106,11 @@ async def queue_after_render(
     queue: TaskQueue | None = None,
 ) -> uuid.UUID | None:
     """After pages are rendered: queue the document's first AI reading (not for documents we
-    generated). Returns the run id, or None when the document isn't for reading."""
+    generated). Returns the run id, or None when the document isn't for reading or Document
+    reading is turned off (ADR 0080: the document stays stored and shown)."""
+    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_READING):
+        log.info("extraction_not_queued", document_id=str(document_id), reason="ai_off")
+        return None
     async with tenant_session(ctx, sessions) as session:
         service = ExtractionService(
             ctx,
@@ -118,7 +127,13 @@ async def queue_after_render(
 
 
 async def run_extraction(ctx: TenantContext, run_id: uuid.UUID) -> ExtractionStatus:
-    return await build_runner(session_factory()).run(ctx, run_id)
+    sessions = session_factory()
+    runner = build_runner(sessions)
+    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_READING):
+        # Turned off after the run was queued: close it without a model call.
+        await runner.skip(ctx, run_id, reason=AI_OFF_REASON)
+        return ExtractionStatus.SKIPPED
+    return await runner.run(ctx, run_id)
 
 
 @celery_app.task(
@@ -137,9 +152,13 @@ def extract_document(run_id: str) -> str:
 
 
 async def run_check(ctx: TenantContext, shipment_id: uuid.UUID) -> int:
+    sessions = session_factory()
+    # Document check's AI review off (ADR 0080): the deterministic checks still run and update
+    # the shipment's risk; no AI analysis and no correction drafts.
+    ai = await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_CHECK)
     try:
-        result = await build_check_workflow(session_factory()).run(
-            ctx, shipment_id, trigger=CheckRunTrigger.DOCUMENT_RECEIVED
+        result = await build_check_workflow(sessions).run(
+            ctx, shipment_id, trigger=CheckRunTrigger.DOCUMENT_RECEIVED, ai=ai
         )
     except NotFoundError:
         return 0

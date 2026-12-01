@@ -251,7 +251,7 @@ async def test_quotation_draft_copies_requirement(
             {"description": "Unmatched solvent", "quantity": "2", "unit": "TNE"},
         ],
     )
-    r = await client.post(f"{REQ}/{req['id']}/quotation-draft", headers=ws.headers())
+    r = await client.post(f"{REQ}/{req['id']}/draft-quotation", headers=ws.headers())
     assert r.status_code == 201, r.text
     q = r.json()
     assert q["ref"] == "QT-26-001"
@@ -279,10 +279,10 @@ async def test_quotation_draft_copies_requirement(
 
 async def test_quotation_draft_guards(client: httpx.AsyncClient, ws: Workspace, m: Master) -> None:
     no_customer = await requirement(client, ws, None)
-    r = await client.post(f"{REQ}/{no_customer['id']}/quotation-draft", headers=ws.headers())
+    r = await client.post(f"{REQ}/{no_customer['id']}/draft-quotation", headers=ws.headers())
     assert r.status_code == 409
     no_lines = await requirement(client, ws, m.customer, lines=[])
-    r = await client.post(f"{REQ}/{no_lines['id']}/quotation-draft", headers=ws.headers())
+    r = await client.post(f"{REQ}/{no_lines['id']}/draft-quotation", headers=ws.headers())
     assert r.status_code == 409
     no_qty = await requirement(
         client,
@@ -290,11 +290,11 @@ async def test_quotation_draft_guards(client: httpx.AsyncClient, ws: Workspace, 
         m.customer,
         lines=[{"description": "a", "quantity": "1", "unit": "KGM"}, {"description": "b"}],
     )
-    r = await client.post(f"{REQ}/{no_qty['id']}/quotation-draft", headers=ws.headers())
+    r = await client.post(f"{REQ}/{no_qty['id']}/draft-quotation", headers=ws.headers())
     assert r.status_code == 409
     assert r.json()["details"] == {"lines": [2]}
     assert (
-        await client.post(f"{REQ}/{uuid.uuid4()}/quotation-draft", headers=ws.headers())
+        await client.post(f"{REQ}/{uuid.uuid4()}/draft-quotation", headers=ws.headers())
     ).status_code == 404
 
 
@@ -347,7 +347,7 @@ async def test_last_price_and_supplier_cost_lookup(
         {"description": "Cumin", "product_id": m.cumin, "quantity": "100", "unit": "KGM"},
     ]
     cif = await requirement(client, ws, m.customer, currency="USD", lines=lines)
-    q = (await client.post(f"{REQ}/{cif['id']}/quotation-draft", headers=ws.headers())).json()
+    q = (await client.post(f"{REQ}/{cif['id']}/draft-quotation", headers=ws.headers())).json()
     acetone, toluene, cumin = q["lines"]
     assert acetone["unit_price"] == "1.3100"
     assert acetone["price_source"] == "last_sales_order"
@@ -363,7 +363,7 @@ async def test_last_price_and_supplier_cost_lookup(
 
     # Same Incoterm wins over a more recent price on other terms.
     fob = await requirement(client, ws, m.customer, currency="USD", incoterm="FOB", lines=lines[:1])
-    q = (await client.post(f"{REQ}/{fob['id']}/quotation-draft", headers=ws.headers())).json()
+    q = (await client.post(f"{REQ}/{fob['id']}/draft-quotation", headers=ws.headers())).json()
     assert q["lines"][0]["unit_price"] == "1.1000"
     assert q["lines"][0]["price_source"] == "last_quotation"
     assert " r1 · FOB · " in q["lines"][0]["price_source_ref"]
@@ -371,7 +371,7 @@ async def test_last_price_and_supplier_cost_lookup(
     assert q["total_amount"] == "110.0000"
     # Options override the requirement.
     r = await client.post(
-        f"{REQ}/{fob['id']}/quotation-draft", json={"currency": "EUR"}, headers=ws.headers()
+        f"{REQ}/{fob['id']}/draft-quotation", json={"currency": "EUR"}, headers=ws.headers()
     )
     assert r.json()["lines"][0]["unit_price"] == "7.7777"
 
@@ -827,12 +827,14 @@ async def test_sales_order_manual_create_pi_and_edit_rules(
     )
     assert r.json()["total_amount"] == "2900.0000"
     assert r.json()["advance_amount"] == "580.0000"
-    r = await client.post(f"{url}/proforma", json={"pi_date": "2026-11-30"}, headers=ws.headers())
+    r = await client.post(
+        f"{url}/issue-proforma", json={"pi_date": "2026-11-30"}, headers=ws.headers()
+    )
     assert r.status_code == 200, r.text
     assert r.json()["pi_number"] == "PI/26-27/001"
     assert r.json()["pi_date"] == "2026-11-30"
     assert r.json()["status"] == "pi_issued"
-    assert (await client.post(f"{url}/proforma", headers=ws.headers())).status_code == 409
+    assert (await client.post(f"{url}/issue-proforma", headers=ws.headers())).status_code == 409
     version = r.json()["version"]
     r = await client.patch(url, json={"freight_amount": "1"}, headers=if_match(ws, version))
     assert r.status_code == 409
@@ -1134,8 +1136,8 @@ async def test_idempotent_creates_and_actions(
 
     req = await requirement(client, ws, m.customer)
     h = {**ws.headers(), "Idempotency-Key": "draft-1"}
-    d1 = await client.post(f"{REQ}/{req['id']}/quotation-draft", headers=h)
-    d2 = await client.post(f"{REQ}/{req['id']}/quotation-draft", headers=h)
+    d1 = await client.post(f"{REQ}/{req['id']}/draft-quotation", headers=h)
+    d2 = await client.post(f"{REQ}/{req['id']}/draft-quotation", headers=h)
     assert d1.json()["id"] == d2.json()["id"]
 
 
@@ -1234,7 +1236,7 @@ async def test_other_tenants_see_nothing(
         r = await transition(client, other_ws, url, target, reason="x")
         assert r.status_code == 404, url
     assert (await client.post(f"{QT}/{q['id']}/revise", headers=oh)).status_code == 404
-    assert (await client.post(f"{REQ}/{req['id']}/quotation-draft", headers=oh)).status_code == 404
+    assert (await client.post(f"{REQ}/{req['id']}/draft-quotation", headers=oh)).status_code == 404
     assert (await client.post(f"{SO}/{so['id']}/purchase-orders", headers=oh)).status_code == 404
     for url in (REQ, QT, SO, PO):
         assert (await client.get(url, headers=oh)).json()["items"] == []
@@ -1286,7 +1288,7 @@ async def test_every_write_is_audited_with_an_event(
             {"description": "Acetone", "product_id": m.acetone, "quantity": "10", "unit": "KGM"}
         ],
     )
-    q = (await client.post(f"{REQ}/{req['id']}/quotation-draft", headers=ws.headers())).json()
+    q = (await client.post(f"{REQ}/{req['id']}/draft-quotation", headers=ws.headers())).json()
     await client.patch(
         f"{QT}/{q['id']}",
         json={

@@ -84,32 +84,36 @@ async def create_saved_view(
     return view
 
 
-@router.get("/saved-views/{view_id}", response_model=SavedViewRead, dependencies=MEMBER)
-async def get_saved_view(view_id: uuid.UUID, response: Response, service: Service) -> SavedViewRead:
-    view = await service.get_saved(view_id)
+@router.get("/saved-views/{saved_view_id}", response_model=SavedViewRead, dependencies=MEMBER)
+async def get_saved_view(
+    saved_view_id: uuid.UUID, response: Response, service: Service
+) -> SavedViewRead:
+    view = await service.get_saved(saved_view_id)
     response.headers["ETag"] = etag_for(view.version)
     return view
 
 
-@router.patch("/saved-views/{view_id}", response_model=SavedViewRead, dependencies=MEMBER)
+@router.patch("/saved-views/{saved_view_id}", response_model=SavedViewRead, dependencies=MEMBER)
 async def update_saved_view(
-    view_id: uuid.UUID,
+    saved_view_id: uuid.UUID,
     body: SavedViewUpdate,
     response: Response,
     service: Service,
     if_match: Annotated[str | None, Header()] = None,
 ) -> SavedViewRead:
-    view = await service.update_saved(view_id, body, expected_version=parse_if_match(if_match))
+    view = await service.update_saved(
+        saved_view_id, body, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(view.version)
     return view
 
 
 @router.delete(
-    "/saved-views/{view_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MEMBER
+    "/saved-views/{saved_view_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MEMBER
 )
 async def delete_saved_view(
-    view_id: uuid.UUID,
+    saved_view_id: uuid.UUID,
     service: Service,
     if_match: Annotated[str | None, Header()] = None,
 ) -> None:
-    await service.delete_saved(view_id, expected_version=parse_if_match(if_match))
+    await service.delete_saved(saved_view_id, expected_version=parse_if_match(if_match))

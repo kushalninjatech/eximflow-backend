@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.freight import FreightRepositories
 from app.repositories.shipment import ShipmentRepositories
@@ -23,6 +24,8 @@ class TrackingUnit:
     shipments: ShipmentRepositories
     approvals: ApprovalRepositories
     freight: FreightRepositories
+    # The workspace's AI switches (ADR 0080): Live tracking automations read theirs here.
+    features: AIFeatureSettingRepository | None = None
 
     @classmethod
     def on(cls, session: AsyncSession) -> TrackingUnit:
@@ -31,6 +34,7 @@ class TrackingUnit:
             shipments=ShipmentRepositories.from_session(session),
             approvals=ApprovalRepositories.on(session),
             freight=FreightRepositories.from_session(session),
+            features=AIFeatureSettingRepository(session),
         )
 
 

@@ -112,6 +112,8 @@ tiers:
 tasks:
   message_intent:
     tier: decide
+    # AI switch (ADR 0080): the router refuses the task while this feature is off.
+    feature: smart_inbox
     mode: structured
     prompt_version: v1
     output_schema: message_intent.v1
@@ -125,6 +127,7 @@ tasks:
   # Smart inbox (ADR 0049): only run when the deterministic detector isn't sure it is English.
   message_translate:
     tier: fast
+    feature: smart_inbox
     mode: structured
     prompt_version: v1
     output_schema: message_translation.v1
@@ -138,6 +141,7 @@ tasks:
   intake_classify:
     # Intent + evidence + card facts + promises, for every inbound message.
     tier: decide
+    feature: smart_inbox
     mode: structured
     prompt_version: v1
     output_schema: intake_classification.v1
@@ -151,6 +155,7 @@ tasks:
   requirement_extract:
     # Orders "AI analysis" (ADR 0051): the RFQ field by field; normalised by validators after.
     tier: fast
+    feature: smart_inbox
     mode: structured
     prompt_version: v1
     output_schema: requirement_extraction.v1
@@ -164,6 +169,7 @@ tasks:
   reply_draft:
     # A reply's text for a person's instruction; proposed to Approvals, scanned on the way out.
     tier: fast
+    feature: smart_inbox
     mode: structured
     prompt_version: v1
     output_schema: reply_draft.v1
@@ -177,6 +183,7 @@ tasks:
   import_column_mapping:
     # Onboarding: headers + a few sample cells of an uploaded sheet -> field per column.
     tier: fast
+    feature: import_mapping
     mode: structured
     prompt_version: v1
     output_schema: import_column_mapping.v1
@@ -191,6 +198,7 @@ tasks:
   document_type:
     # Only when the layout/keyword features can't tell the type of an uploaded document.
     tier: decide
+    feature: document_reading
     mode: structured
     prompt_version: v1
     output_schema: document_type.v1
@@ -204,6 +212,7 @@ tasks:
   document_fields:
     # Canonical fields from a document's text (PDF text layer or OCR), value + quote per field.
     tier: fast
+    feature: document_reading
     mode: structured
     prompt_version: v1
     output_schema: document_reading.v1
@@ -217,6 +226,7 @@ tasks:
   document_fields_payment:
     # Payment advices: the one document whose job is the bank account, so it is not redacted.
     tier: fast
+    feature: document_reading
     mode: structured
     prompt_version: v1
     output_schema: document_reading.v1
@@ -230,6 +240,7 @@ tasks:
   document_fields_vision:
     # Scans with no usable text (no OCR): a vision model reads the page images.
     tier: frontier
+    feature: document_reading
     mode: structured
     prompt_version: v1
     output_schema: document_reading.v1
@@ -243,6 +254,7 @@ tasks:
     # High-stakes fields below threshold or failing validators, read again by another model
     # family (BUILD_PROMPT 8.2 step 5). The graph checks the provider differs from the first read.
     tier: frontier
+    feature: document_reading
     mode: structured
     prompt_version: v1
     output_schema: document_reading.v1
@@ -258,6 +270,7 @@ tasks:
     # Document check: do two printed names/addresses/descriptions mean the same thing? Explains a
     # deterministic finding; never creates or clears a blocking one (ADR 0047).
     tier: decide
+    feature: document_check
     mode: structured
     prompt_version: v1
     output_schema: name_equivalence.v1
@@ -270,6 +283,7 @@ tasks:
     allow_bank_details: false
   purser_chat:
     tier: frontier
+    feature: purser
     mode: chat
     prompt_version: v1
     output_schema: null
@@ -282,6 +296,7 @@ tasks:
   compose_assist:
     # Document drafting (off by default): pick a template variant and quote LC 45A for invoices.
     tier: fast
+    feature: document_drafting
     mode: structured
     prompt_version: v1
     output_schema: compose_assist.v1
@@ -294,6 +309,7 @@ tasks:
     allow_bank_details: false
   freight_quote_extraction:
     tier: fast
+    feature: freight_quotes
     mode: structured
     prompt_version: v1
     output_schema: freight_quote_extraction.v1
@@ -307,6 +323,7 @@ tasks:
   payment_advice_extraction:
     # Bank payment advice emails -> a suggested payment for a person to record (ADR 0063).
     tier: fast
+    feature: collections
     mode: structured
     prompt_version: v1
     output_schema: payment_advice_extraction.v1
@@ -319,6 +336,7 @@ tasks:
     allow_bank_details: false
   recovery_wording:
     tier: fast
+    feature: live_tracking
     mode: structured
     prompt_version: v1
     output_schema: recovery_wording.v1
@@ -334,6 +352,7 @@ tasks:
     # and per-turn budget, the router the tenant's daily budget. Claude models only until the
     # other adapters implement tool turns.
     tier: frontier
+    feature: purser
     mode: planner
     prompt_version: v1
     output_schema: null

@@ -30,14 +30,14 @@ MANAGE = [Depends(require(Permission.SETTINGS_MANAGE))]
 Service = Annotated[CheckService, Depends(get_check_service)]
 
 
-@router.post("/checks/run", response_model=CheckRunRead, dependencies=WRITE)
-async def run_checks(body: CheckRunRequest, service: Service) -> CheckRunRead:
+@router.post("/check-runs", response_model=CheckRunRead, dependencies=WRITE)
+async def create_check_run(body: CheckRunRequest, service: Service) -> CheckRunRead:
     return await service.run(body)
 
 
-@router.get("/check-runs/{run_id}", response_model=CheckRunRead, dependencies=READ)
-async def get_check_run(run_id: uuid.UUID, service: Service) -> CheckRunRead:
-    return await service.get_run(run_id)
+@router.get("/check-runs/{check_run_id}", response_model=CheckRunRead, dependencies=READ)
+async def get_check_run(check_run_id: uuid.UUID, service: Service) -> CheckRunRead:
+    return await service.get_run(check_run_id)
 
 
 @router.get("/check-rules", response_model=list[CheckRuleRead], dependencies=READ)
@@ -52,15 +52,15 @@ async def install_starter_check_rules(service: Service) -> list[CheckRuleRead]:
     return await service.install_starter()
 
 
-@router.patch("/check-rules/{rule_id}", response_model=CheckRuleRead, dependencies=MANAGE)
+@router.patch("/check-rules/{check_rule_id}", response_model=CheckRuleRead, dependencies=MANAGE)
 async def update_check_rule(
-    rule_id: uuid.UUID,
+    check_rule_id: uuid.UUID,
     body: CheckRuleUpdate,
     response: Response,
     service: Service,
     if_match: Annotated[str | None, Header()] = None,
 ) -> CheckRuleRead:
-    rule = await service.update_rule(rule_id, body, expected_version=parse_if_match(if_match))
+    rule = await service.update_rule(check_rule_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(rule.version)
     return rule
 

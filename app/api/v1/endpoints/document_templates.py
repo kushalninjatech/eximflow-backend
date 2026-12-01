@@ -73,35 +73,37 @@ async def create_template(
     return created
 
 
-@router.get("/{template_id}", response_model=DocumentTemplateRead)
+@router.get("/{document_template_id}", response_model=DocumentTemplateRead)
 async def get_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     response: Response,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> DocumentTemplateRead:
-    found = await service.get(template_id)
+    found = await service.get(document_template_id)
     response.headers["ETag"] = etag_for(found.version)
     return found
 
 
-@router.patch("/{template_id}", response_model=DocumentTemplateRead)
+@router.patch("/{document_template_id}", response_model=DocumentTemplateRead)
 async def update_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     data: DocumentTemplateUpdate,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> DocumentTemplateRead:
-    updated = await service.update(template_id, data, expected_version=parse_if_match(if_match))
+    updated = await service.update(
+        document_template_id, data, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(updated.version)
     return updated
 
 
-@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{document_template_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> Response:
-    await service.delete(template_id, expected_version=parse_if_match(if_match))
+    await service.delete(document_template_id, expected_version=parse_if_match(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

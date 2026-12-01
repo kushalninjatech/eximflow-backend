@@ -13,7 +13,9 @@ from app.api.deps import (
     get_extraction_service,
     get_tenant_context,
     require,
+    require_ai,
 )
+from app.core.ai_features import AIFeature
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.rules_constants import CheckRunTrigger
@@ -44,7 +46,7 @@ FieldKeyPath = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$", 
     "/documents/{document_id}/extract",
     response_model=ExtractionRunRead,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=WRITE_DOCUMENTS,
+    dependencies=[*WRITE_DOCUMENTS, Depends(require_ai(AIFeature.DOCUMENT_READING))],
 )
 async def extract_document(document_id: uuid.UUID, service: Service) -> ExtractionRunRead:
     """Queue AI reading of the document again (fields a person confirmed are kept)."""
@@ -96,13 +98,16 @@ async def calibrate_thresholds(body: CalibrationRequest, service: Service) -> Ca
 
 
 @router.post(
-    "/shipments/{shipment_id}/check", response_model=CheckWorkflowRead, dependencies=WRITE_TRADE
+    "/shipments/{shipment_id}/ai-check",
+    response_model=CheckWorkflowRead,
+    dependencies=[*WRITE_TRADE, Depends(require_ai(AIFeature.DOCUMENT_CHECK))],
 )
-async def check_shipment(
+async def ai_check_shipment(
     shipment_id: uuid.UUID,
     service: Annotated[CheckWorkflowService, Depends(get_check_workflow_service)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
 ) -> CheckWorkflowRead:
-    """Run the Document check for the shipment now: deterministic checks, AI analysis of name
-    and address differences, and correction requests drafted into Approvals."""
+    """Run the Document check with its AI review now: deterministic checks, AI analysis of name
+    and address differences, and correction requests drafted into Approvals. The manual twin is
+    `POST /shipments/{id}/check-runs` plus `POST /discrepancies/{id}/request-correction`."""
     return await service.run(ctx, shipment_id, trigger=CheckRunTrigger.MANUAL)

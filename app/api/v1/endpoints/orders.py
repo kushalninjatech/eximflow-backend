@@ -198,7 +198,7 @@ async def transition_requirement(
 
 
 @router.post(
-    "/requirements/{requirement_id}/quotation-draft",
+    "/requirements/{requirement_id}/draft-quotation",
     response_model=QuotationDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
@@ -506,7 +506,7 @@ async def transition_sales_order(
 
 
 @router.post(
-    "/sales-orders/{sales_order_id}/proforma",
+    "/sales-orders/{sales_order_id}/issue-proforma",
     response_model=SalesOrderDetail,
     dependencies=WRITE,
 )

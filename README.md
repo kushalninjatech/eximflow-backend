@@ -131,7 +131,7 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - The `CheckGraph` (ADR 0047) builds the shipment's field matrix and runs the deterministic checks.
   It adds "AI analysis" to name, address and description findings, which explains them and never
   decides them. It drafts BL and booking correction requests into Approvals for the forwarder in
-  master data. `POST /shipments/{id}/check` runs it now.
+  master data. `POST /shipments/{id}/ai-check` runs it now (deterministic only: `POST /shipments/{id}/check-runs`).
 - Evals: `evals/synth` generates the synthetic golden set
   (`uv run python -m evals.synth.generate --out .scratch/golden`), and `evals/suites` score
   extraction and checks. The deterministic variant runs in `make check`;
@@ -162,9 +162,9 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - **Required documents**: `GET /api/v1/shipments/{id}/requirements` (rule packs → materialised per
   shipment, status from the documents, waivers); a shipment can't move from docs to customs until
   its mandatory documents are approved (`POST /documents/{id}/review`) or waived.
-- **Order → shipment**: `POST /api/v1/sales-orders/{id}/shipments`. **Checks**:
-  `POST /api/v1/shipments/{id}/checks` builds the field matrix from the documents;
-  `POST /api/v1/discrepancies/{id}/correction-request` drafts the correction into Approvals.
+- **Order → shipment**: `POST /api/v1/orders/sales-orders/{id}/shipments`. **Checks**:
+  `POST /api/v1/shipments/{id}/check-runs` builds the field matrix from the documents;
+  `POST /api/v1/discrepancies/{id}/request-correction` drafts the correction into Approvals.
 - **Operations**: `GET /api/v1/operations/summary`; activity items carry a display `line`.
 - **Housekeeping beat** (`app/workers/maintenance.py`): monthly partitions, purges of expired
   idempotency keys and old webhook rows, a 15-minute tenant sweep (risk refresh, stuck renders).
@@ -241,13 +241,13 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`POST /invoices/{id}/reminders` drafts one now). Each buyer's payment pattern ("Usually pays 4
   days late") comes from settled invoices.
 - Realisation and incentives come from the tenant's country pack (ADR 0045): IN tracks payment →
-  FIRA → e-BRC filed → issued (`GET /realisation`, `POST /realisation/{id}/stages`) and drafts the
+  FIRA → e-BRC filed → issued (`GET /realisations`, `POST /realisations/{id}/stages`) and drafts the
   e-BRC data, and checks RoDTEP / drawback / IGST-refund claims (`/incentives`) for blockers; a
   blocker the customs broker must fix becomes a correction request in Approvals. Nothing is ever
   filed automatically; countries without a scheme simply have none.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
-- Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/payment-advice` reads the email
+- Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/suggest-payment` reads the email
   with a quarantined reader and returns the `POST /payments` body (`source = advice_email`) with
   candidate invoices and evidence. Nothing is recorded, and payments from an advice are never
   auto-applied. The Operations summary's receivables block comes from this module.
@@ -261,7 +261,7 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   evidence, files attachments as documents, records promises with a check timer, creates a
   requirement for new RFQs, and writes the Inbox card. Suggested actions are approvals, never
   sends.
-- `GET /api/v1/inbox/threads/{id}/analysis`, `POST /api/v1/inbox/threads/{id}/reply-draft`,
+- `GET /api/v1/inbox/threads/{id}/analysis`, `POST /api/v1/inbox/threads/{id}/draft-reply`,
   `POST /api/v1/orders/requirements/{id}/analyse`, `GET /api/v1/orders/requirements/{id}/analysis`
   (ADR 0051: field-by-field extraction with evidence, catalogue match, rule-pack documents,
   credit and term deviations, clarifying question and quotation drafts in Approvals).

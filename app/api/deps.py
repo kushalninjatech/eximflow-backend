@@ -48,6 +48,7 @@ from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
+from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.config import get_settings
 from app.core.constants import ActorType, DependencyName
@@ -58,6 +59,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
 from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
@@ -127,6 +129,7 @@ from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
+from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
@@ -146,7 +149,12 @@ from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSourc
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
-from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
+from app.services.import_service import (
+    ColumnMapper,
+    ImportService,
+    NoColumnMapper,
+    ReaderColumnMapper,
+)
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
@@ -169,7 +177,11 @@ from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
 from app.services.receivables_service import ReceivablesService
-from app.services.recovery_wording import ReaderRecoveryWriter, RecoveryWriter
+from app.services.recovery_wording import (
+    ReaderRecoveryWriter,
+    RecoveryWriter,
+    TemplateRecoveryWriter,
+)
 from app.services.reference_service import ReferenceRepositories, ReferenceService
 from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
@@ -306,6 +318,32 @@ async def get_db(
 
 
 DB = Depends(get_db, scope="function")
+
+# ---------------------------------------------------------------- AI feature switches (ADR 0080)
+
+
+def get_ai_feature_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AIFeatureService:
+    return AIFeatureService(
+        ctx, AIFeatureSettingRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
+    """Endpoint dependency for a route that only makes sense with AI: 409 `ai_feature_disabled`
+    when the feature is off for the deployment or the workspace."""
+
+    async def _check(features: AIFeatureService = Depends(get_ai_feature_service)) -> None:
+        await features.require(feature)
+
+    return _check
+
+
+def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
+    """The switches in short transactions of their own (services that hold none across calls)."""
+    return AIFeatureGate.on(sessions)
+
 
 # ---------------------------------------------------------------- services
 
@@ -691,6 +729,7 @@ def get_purser_service(
         approval_settings=approval_settings(),
         memory_index=index,
         sources=ModuleSources(sessions),
+        features=AIFeatureGate.on(sessions),
     )
 
 
@@ -717,11 +756,13 @@ def get_compose_repositories(db: AsyncSession = DB) -> ComposeRepositories:
     return ComposeRepositories.on(db)
 
 
-def get_compose_assist(
+async def get_compose_assist(
     sessions: SessionMaker = Depends(get_session_factory),
+    features: AIFeatureService = Depends(get_ai_feature_service),
 ) -> ComposeAssistReader | None:
-    """The optional AI assist; None unless COMPOSE_AI_ASSIST=true (off by default)."""
-    if not get_settings().compose_ai_assist:
+    """The optional AI assist; None while Document drafting's AI is off for the deployment
+    (AI_DOCUMENT_DRAFTING_ENABLED, off by default) or the workspace (ADR 0053, 0080)."""
+    if not await features.enabled(AIFeature.DOCUMENT_DRAFTING):
         return None
 
     def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
@@ -753,7 +794,7 @@ async def get_compose_service(
         storage=storage,
         assist=assist,
         settings=ComposeSettings(
-            ai_assist_enabled=settings.compose_ai_assist,
+            ai_assist_enabled=assist is not None,
             logo_max_bytes=settings.compose_logo_max_bytes,
         ),
     )
@@ -849,7 +890,13 @@ def get_model_router(sessions: SessionMaker = Depends(get_session_factory)) -> M
     return build_model_router(AIRunService(scope))
 
 
-def get_recovery_writer(router: ModelRouter = Depends(get_model_router)) -> RecoveryWriter:
+async def get_recovery_writer(
+    router: ModelRouter = Depends(get_model_router),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> RecoveryWriter:
+    """AI wording for recovery plans; the fixed template wording while Live tracking's AI is off."""
+    if not await features.enabled(AIFeature.LIVE_TRACKING):
+        return TemplateRecoveryWriter()
     return ReaderRecoveryWriter(RecoveryWordingReader(router))
 
 
@@ -990,8 +1037,14 @@ def get_integration_service(
     )
 
 
-def get_column_mapper(sessions: SessionMaker = Depends(get_session_factory)) -> ColumnMapper:
-    """The AI column mapper: a quarantined reader on the model router, recording `ai_runs`."""
+async def get_column_mapper(
+    sessions: SessionMaker = Depends(get_session_factory),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> ColumnMapper:
+    """The AI column mapper: a quarantined reader on the model router, recording `ai_runs`.
+    While Import column mapping is off, no suggestions: a person maps every column."""
+    if not await features.enabled(AIFeature.IMPORT_MAPPING):
+        return NoColumnMapper()
 
     def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
         return ai_run_repositories(ctx, sessions)
@@ -1097,15 +1150,21 @@ def get_collections_service(
     return CollectionsService(ctx, repos, lookups, approvals, signals)
 
 
-def get_incentive_service(
+async def get_incentive_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
     approvals: ApprovalService = Depends(get_approval_service),
+    features: AIFeatureService = Depends(get_ai_feature_service),
 ) -> IncentiveService:
     repos, lookups, _ = _payment_parts(db, ctx)
     return IncentiveService(
-        ctx, repos, lookups, approvals, amounts_visible=_amounts_visible(current)
+        ctx,
+        repos,
+        lookups,
+        approvals,
+        amounts_visible=_amounts_visible(current),
+        draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
     )
 
 

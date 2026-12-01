@@ -81,41 +81,41 @@ async def list_generated_documents(
 
 
 @router.get(
-    "/generated-documents/{generated_id}",
+    "/generated-documents/{generated_document_id}",
     response_model=GeneratedDocumentRead,
     dependencies=READ,
 )
 async def get_generated_document(
-    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+    generated_document_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
 ) -> GeneratedDocumentRead:
-    return await service.get(generated_id)
+    return await service.get(generated_document_id)
 
 
 @router.get(
-    "/generated-documents/{generated_id}/html",
+    "/generated-documents/{generated_document_id}/html",
     response_class=HTMLResponse,
     dependencies=READ,
     responses={200: {"content": {"text/html": {}}}},
 )
 async def generated_document_html(
-    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+    generated_document_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
 ) -> HTMLResponse:
-    return html_response(await service.html(generated_id))
+    return html_response(await service.html(generated_document_id))
 
 
 @router.get(
-    "/generated-documents/{generated_id}/export",
+    "/generated-documents/{generated_document_id}/export",
     dependencies=READ,
     response_class=Response,
     responses={200: {"content": {"application/octet-stream": {}}}},
 )
 async def export_generated_document(
-    generated_id: uuid.UUID,
+    generated_document_id: uuid.UUID,
     format: ExportFormat,
     service: ComposeService = Depends(get_compose_service),
 ) -> Response:
     """Word or Excel copy of an invoice or packing list, from the same data as the PDF."""
-    export = await service.export(generated_id, format)
+    export = await service.export(generated_document_id, format)
     return Response(
         content=export.data,
         media_type=export.media_type,

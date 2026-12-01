@@ -87,7 +87,7 @@ async def test_put_without_if_match_is_428(client: httpx.AsyncClient, fake: Fake
     [
         ("post", "/api/v1/rule-packs/install-starter", Role.OPS),
         ("post", "/api/v1/check-rules/install-starter", Role.OPS),
-        ("post", "/api/v1/checks/run", Role.VIEWER),
+        ("post", "/api/v1/check-runs", Role.VIEWER),
         ("post", "/api/v1/letters-of-credit", Role.FINANCE),
         ("post", f"/api/v1/discrepancies/{uuid.uuid4()}/accept", Role.VIEWER),
         ("post", f"/api/v1/rule-suggestions/{uuid.uuid4()}/accept", Role.OPS),

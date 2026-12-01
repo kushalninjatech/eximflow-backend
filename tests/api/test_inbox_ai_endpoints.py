@@ -125,7 +125,7 @@ async def test_reply_draft_errors(
 ) -> None:
     fake.error = error
     r = await client.post(
-        f"/api/v1/inbox/threads/{uuid.uuid4()}/reply-draft", json={"instruction": "  Thank them "}
+        f"/api/v1/inbox/threads/{uuid.uuid4()}/draft-reply", json={"instruction": "  Thank them "}
     )
     assert r.status_code == status
     assert fake.calls == [("reply_draft", "Thank them")]
@@ -137,7 +137,7 @@ async def test_reply_draft_errors(
 async def test_reply_draft_validation(
     client: httpx.AsyncClient, fake: Fake, body: dict[str, Any]
 ) -> None:
-    r = await client.post(f"/api/v1/inbox/threads/{uuid.uuid4()}/reply-draft", json=body)
+    r = await client.post(f"/api/v1/inbox/threads/{uuid.uuid4()}/draft-reply", json=body)
     assert r.status_code == 422
     assert fake.calls == []
 
@@ -160,5 +160,5 @@ async def test_viewers_read_but_do_not_write(
     assert (await client.get(f"/api/v1/orders/requirements/{rid}/analysis")).status_code == 200
     assert (await client.get(f"/api/v1/inbox/threads/{tid}/analysis")).status_code == 200
     assert (await client.post(f"/api/v1/orders/requirements/{rid}/analyse")).status_code == 403
-    r = await client.post(f"/api/v1/inbox/threads/{tid}/reply-draft", json={"instruction": "x"})
+    r = await client.post(f"/api/v1/inbox/threads/{tid}/draft-reply", json={"instruction": "x"})
     assert r.status_code == 403
