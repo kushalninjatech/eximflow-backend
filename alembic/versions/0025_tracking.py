@@ -629,7 +629,10 @@ def downgrade() -> None:
         "ALTER TABLE webhook_events ADD CONSTRAINT ck_webhook_events_source_valid"
         f" CHECK (source IN {WEBHOOK_SOURCES_BEFORE})"
     )
+    # The owner is subject to forced RLS too: lift it for this one cross-tenant data fix.
+    op.execute("ALTER TABLE tasks NO FORCE ROW LEVEL SECURITY")
     op.execute("UPDATE tasks SET source = 'timer' WHERE source = 'tracking'")
+    op.execute("ALTER TABLE tasks FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE tasks DROP CONSTRAINT ck_tasks_source_valid")
     op.execute(
         f"ALTER TABLE tasks ADD CONSTRAINT ck_tasks_source_valid CHECK (source IN {TASK_SOURCES_BEFORE})"

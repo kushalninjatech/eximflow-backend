@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tracking_constants import (
@@ -160,7 +160,7 @@ class TrackingEventRepository(BaseRepository[TrackingEvent]):
                 TrackingEvent.shipment_id.in_(list(shipment_ids)),
                 TrackingEvent.classifier == "ACT",
             )
-            .distinct(TrackingEvent.shipment_id)
+            .ext(distinct_on(TrackingEvent.shipment_id))
             .order_by(TrackingEvent.shipment_id, TrackingEvent.event_at.desc(), TrackingEvent.id)
         )
         return {e.shipment_id: e for e in (await self.db.execute(stmt)).scalars()}
@@ -188,7 +188,7 @@ class VesselPositionRepository(BaseRepository[VesselPositionRow]):
         stmt = (
             select(VesselPositionRow)
             .where(VesselPositionRow.shipment_id.in_(list(shipment_ids)))
-            .distinct(VesselPositionRow.shipment_id)
+            .ext(distinct_on(VesselPositionRow.shipment_id))
             .order_by(
                 VesselPositionRow.shipment_id,
                 VesselPositionRow.position_at.desc(),
