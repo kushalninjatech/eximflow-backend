@@ -4,6 +4,17 @@
 
 ---
 
+## Status update — Build 2 merged (2026-12-01/02, new Mac)
+
+Build 2 (core v1, C0–C6) is on `main` (merge branch `merge/build-2`). This section and the Build 1 one below override §2–§5 where they differ.
+
+- **Merged (rolling integration, one branch at a time):** `feat/import-wizard` (C0), `feat/products-pricing` (C1), `feat/customs-lc-bank` (C4), `feat/documents-messages` (C1–C3), `feat/sales` (C1), `feat/composio-hardening`, `feat/money-india` (C5–C6), `feat/shipment-execution` (C2). Each ships an AI-off end-to-end test of its phase's exit flow (SCOPE_OF_WORK §8).
+- **API plan:** 487 live routes; core v1 endpoints still `new`: 12 (C0 billing — provider not chosen; C7 reports and Tally bridge — Build 3). C1–C6: 0.
+- **Migration chain:** `… 0040 → 0056 → 0050 → 0054 → 0053 → 0051 → 0055 → 0052 → 0057` (head `0057`). Migrations that change shared CHECK lists (subject types, document types, approval routes) **extend the live constraint** and downgrade only their own values; keep that rule. Next free migration id: **0058**; next free ADR: **0109**.
+- **Fixed during review/merge:** supplier-PO documents leaked to roles without cost visibility (now 403 `costs_hidden` everywhere, incl. attachments at compose/approve/dispatch time); accepting a quotation with `issue_pi` now drafts the PI document; Composio live sends could never work (no toolkit version pinned — `ToolVersionRequiredError`) plus Gmail attachments, Outlook recipients, WhatsApp template variables and inbound attachments (ADR 0108; `scripts/composio_smoke.py` for the first live run); linked incentive claims now refresh when a customs declaration changes; the scheduler's due-work scans could starve tenants beyond the 500-per-scan cap (0057 orders by oldest due item).
+- **Owner checks pending (TODO(verify) in packs):** IN customs formats (port code, SB number, scheme codes, SB types), DGFT e-BRC file headers, 2026 RBI realisation-period rules, AD code length, RoDTEP cap source, ITC-HS full list licence (35 verified lines shipped); Composio items that need a live account (see ADR 0108).
+- **Next:** Build 3 — reports catalogue + data + exports (C7), remaining import kinds, Tally bridge; then P1/P2 waves; final handover.
+
 ## Status update — Build 1 merged (2026-12-01, new Mac)
 
 Build 1 is on `main` (merge branch `merge/build-1`). This section overrides §2–§5 where they differ.
