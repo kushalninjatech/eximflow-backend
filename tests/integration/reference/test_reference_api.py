@@ -9,6 +9,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.pagination import encode_cursor
+
 P = "/api/v1/reference"
 
 
@@ -131,6 +133,12 @@ async def test_tampered_cursor_is_400(ref_client: httpx.AsyncClient) -> None:
     assert r.status_code == 400
 
 
+async def test_hs_cursor_with_wrong_value_types_is_400(ref_client: httpx.AsyncClient) -> None:
+    r = await ref_client.get(f"{P}/hs", params={"cursor": encode_cursor(("1", 2))})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "This page link is no longer valid. Reload the list."
+
+
 async def test_incoterms_in_rule_order(ref_client: httpx.AsyncClient) -> None:
     body = await _get(ref_client, "incoterms")
     assert [i["code"] for i in body] == [
@@ -187,7 +195,8 @@ async def test_hs_search_by_code_and_level(ref_client: httpx.AsyncClient) -> Non
     assert [c["code"] for c in chapters] == ["09"]
     assert chapters[0]["parent_code"] == "II"
     sections = (await _get(ref_client, "hs", level="section"))["items"]
-    assert len(sections) == 21
+    assert [s["code"] for s in sections[:5]] == ["I", "II", "III", "IV", "V"]
+    assert sections[-1]["code"] == "XXI"
     assert sections[0]["parent_code"] is None
 
 

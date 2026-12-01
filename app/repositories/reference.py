@@ -19,6 +19,7 @@ from sqlalchemy import (
     SQLColumnExpression,
     String,
     Table,
+    func,
     literal,
     literal_column,
     or_,
@@ -26,10 +27,15 @@ from sqlalchemy import (
     tuple_,
     union_all,
 )
+from sqlalchemy import (
+    cast as sa_cast,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.core import copy
+from app.core.exceptions import BadRequestError
 from app.core.pagination import CursorValue, clamp_limit, decode_cursor, encode_cursor
 from app.core.reference_constants import HsLevel, PortFunction, UnitKind
 from app.db.base import Base
@@ -168,18 +174,24 @@ class HsRepository:
         self.db = db
 
     @staticmethod
-    def _level_select(level: HsLevel, q: str | None) -> Select[int, str, str | None, str]:
+    def _level_select(level: HsLevel, q: str | None) -> Select[int, str, str, str | None, str]:
         code: SQLColumnExpression[str]
         parent: SQLColumnExpression[str | None]
         desc: SQLColumnExpression[str]
+        # Unique within a level and in reading order: Roman section codes sort by their number.
+        sort_key: SQLColumnExpression[str]
         if level is HsLevel.SECTION:
             code, parent, desc = HsSection.code, literal(None, String), HsSection.description
+            sort_key = func.lpad(sa_cast(HsSection.number, String), 2, "0")
         elif level is HsLevel.CHAPTER:
             code, parent, desc = HsChapter.code, HsChapter.section_code, HsChapter.description
+            sort_key = sa_cast(HsChapter.code, String)
         else:
             code, parent, desc = HsHeading.code, HsHeading.chapter_code, HsHeading.description
+            sort_key = sa_cast(HsHeading.code, String)
         stmt = select(
             literal(_HS_LEVEL_RANK[level], Integer).label("rank"),
+            sort_key.label("sort_key"),
             code.label("code"),
             parent.label("parent_code"),
             desc.label("description"),
@@ -200,15 +212,20 @@ class HsRepository:
     ) -> tuple[builtins.list[HsEntry], str | None]:
         levels = [level] if level is not None else list(HsLevel)
         union = union_all(*(self._level_select(lv, q) for lv in levels)).subquery("hs")
-        key = tuple_(union.c.rank, union.c.code)
-        stmt = select(union.c.rank, union.c.code, union.c.parent_code, union.c.description)
+        key = tuple_(union.c.rank, union.c.sort_key)
+        stmt = select(
+            union.c.rank, union.c.sort_key, union.c.code, union.c.parent_code, union.c.description
+        )
         if cursor is not None:
-            rank, code = decode_cursor(cursor, arity=2)
-            stmt = stmt.where(key > tuple_(literal(rank, Integer), literal(code, String)))
+            rank, sort_key = decode_cursor(cursor, arity=2)
+            if not isinstance(rank, int) or isinstance(rank, bool) or not isinstance(sort_key, str):
+                raise BadRequestError(copy.REFERENCE["bad_cursor"])
+            stmt = stmt.where(key > tuple_(literal(rank, Integer), literal(sort_key, String)))
         size = clamp_limit(limit)
-        stmt = stmt.order_by(union.c.rank, union.c.code).limit(size + 1)
+        stmt = stmt.order_by(union.c.rank, union.c.sort_key).limit(size + 1)
         rows = (await self.db.execute(stmt)).all()
         by_rank = {v: k for k, v in _HS_LEVEL_RANK.items()}
+        page = rows[:size]
         entries = [
             HsEntry(
                 level=by_rank[r.rank],
@@ -216,12 +233,11 @@ class HsRepository:
                 parent_code=r.parent_code,
                 description=r.description,
             )
-            for r in rows[:size]
+            for r in page
         ]
         if len(rows) <= size:
             return entries, None
-        last = entries[-1]
-        return entries, encode_cursor((_HS_LEVEL_RANK[last.level], last.code))
+        return entries, encode_cursor((page[-1].rank, page[-1].sort_key))
 
 
 # ---------------------------------------------------------------------------------- seed side

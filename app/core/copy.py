@@ -35,6 +35,7 @@ HEALTH: Final[dict[str, str]] = {
 
 REFERENCE: Final[dict[str, str]] = {
     "port_not_found": "We couldn't find a port with that UN/LOCODE.",
+    "bad_cursor": "This page link is no longer valid. Reload the list.",
 }
 
 
