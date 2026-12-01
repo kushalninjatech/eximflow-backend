@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     orders,
     outbox,
     parties,
+    payments,
     products,
     reference,
     rule_packs,
@@ -49,5 +50,7 @@ api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
 api_router.include_router(imports.router)
+for payments_router in payments.routers:
+    api_router.include_router(payments_router)
 api_router.include_router(composio_webhooks.router)
 api_router.include_router(clerk_webhooks.router)

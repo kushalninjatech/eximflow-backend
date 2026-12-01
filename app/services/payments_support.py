@@ -1,0 +1,279 @@
+"""Shared helpers for the payments services: tenant dates, pack lookup, settings, read builders.
+
+Read builders apply amount visibility once (ADR 0044): without `finance:read` the API returns
+statuses, dates and ageing but null amounts and `amounts_visible: false`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app.core import clock, copy
+from app.core.constants import Channel
+from app.core.exceptions import ConflictError, NotFoundError
+from app.core.logging import get_logger
+from app.core.payment_constants import (
+    OPEN_INVOICE_STATUSES,
+    AllocationMethod,
+    InvoiceKind,
+    InvoiceStatus,
+    PaymentSource,
+    PaymentStatus,
+)
+from app.core.tenancy import TenantContext
+from app.models.party import Contact
+from app.models.payments import (
+    Invoice,
+    PaymentAllocation,
+    PaymentReceived,
+    PaymentSettings,
+)
+from app.models.tenant import Tenant
+from app.packs.base import CountryPack
+from app.packs.registry import get_pack
+from app.repositories.payments import InvoiceRepository, PaymentSettingsRepository
+from app.schemas.payments import (
+    AllocationRead,
+    InvoiceRead,
+    PatternRead,
+    PaymentRead,
+    PaymentSettingsRead,
+)
+from app.services.payments.ageing import bucket_for, days_overdue
+from app.services.payments.matching import DEFAULT_CHARGES_CAPS, MatchSettings
+from app.services.payments.patterns import PatternKind, PaymentPattern
+from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.proposals import RiskSignalsUpdated
+
+log = get_logger("payments")
+
+INVOICE = "invoice"
+PAYMENT = "payment"
+REALISATION = "realisation_record"
+INCENTIVE = "incentive_claim"
+REMINDER_HOUR = 9  # collection timers fire at 09:00 in the tenant's time zone
+
+
+def tenant_zone(tenant: Tenant | None) -> ZoneInfo:
+    try:
+        return ZoneInfo(tenant.timezone if tenant is not None else "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def tenant_today(tenant: Tenant | None) -> date:
+    return clock.now().astimezone(tenant_zone(tenant)).date()
+
+
+def local_morning(tenant: Tenant | None, day: date) -> datetime:
+    """09:00 on `day` in the tenant's zone, as UTC."""
+    return datetime.combine(day, time(REMINDER_HOUR), tzinfo=tenant_zone(tenant)).astimezone(UTC)
+
+
+def pack_for(tenant: Tenant | None) -> CountryPack:
+    """The tenant's own jurisdiction decides realisation and incentives (ADR 0045)."""
+    return get_pack(tenant.country if tenant is not None else None)
+
+
+def payment_dedupe_key(
+    *,
+    bank_reference: str | None,
+    amount: Decimal,
+    currency: str,
+    value_date: date,
+    fallback: str | None = None,
+) -> str | None:
+    """Same bank line twice → same key. Without a bank reference only statement lines (which
+    pass their text as `fallback`) are keyed; manual entries without one never collide."""
+    basis = bank_reference.strip().upper() if bank_reference else fallback
+    if not basis:
+        return None
+    raw = f"{basis}|{amount.normalize():f}|{currency}|{value_date.isoformat()}"
+    return "pay:" + hashlib.sha256(raw.encode()).hexdigest()[:40]
+
+
+async def current_settings(
+    ctx: TenantContext, repo: PaymentSettingsRepository, *, lock: bool = False
+) -> PaymentSettings:
+    found = await repo.current(lock=lock)
+    if found is not None:
+        return found
+    return await repo.add(PaymentSettings(tenant_id=ctx.tenant_id))
+
+
+def match_settings(row: PaymentSettings) -> MatchSettings:
+    caps = (
+        {k: Decimal(v) for k, v in row.charges_caps.items()}
+        if row.charges_caps is not None
+        else dict(DEFAULT_CHARGES_CAPS)
+    )
+    return MatchSettings(
+        charges_tolerance_pct=row.charges_tolerance_pct, charges_tolerance_abs=caps
+    )
+
+
+def settings_read(row: PaymentSettings) -> PaymentSettingsRead:
+    caps = match_settings(row).charges_tolerance_abs
+    return PaymentSettingsRead(
+        auto_apply_max_amount=row.auto_apply_max_amount,
+        auto_apply_currency=row.auto_apply_currency,
+        auto_apply_min_confidence=row.auto_apply_min_confidence,
+        charges_tolerance_pct=row.charges_tolerance_pct,
+        charges_caps=dict(caps),
+        reminders_enabled=row.reminders_enabled,
+        reminder_min_gap_days=row.reminder_min_gap_days,
+        version=row.version,
+    )
+
+
+def is_open(invoice: Invoice) -> bool:
+    return InvoiceStatus(invoice.status) in OPEN_INVOICE_STATUSES
+
+
+def invoice_read(
+    invoice: Invoice, *, customer_name: str | None, today: date, visible: bool
+) -> InvoiceRead:
+    open_ = is_open(invoice)
+    bucket = bucket_for(invoice.due_date, today) if open_ else None
+    return InvoiceRead(
+        id=invoice.id,
+        ref=invoice.ref,
+        kind=InvoiceKind(invoice.kind),
+        status=InvoiceStatus(invoice.status),
+        status_label=copy.INVOICE_STATUS_LABELS[invoice.status],
+        trade_direction=invoice.trade_direction,
+        sales_order_id=invoice.sales_order_id,
+        shipment_id=invoice.shipment_id,
+        customer_id=invoice.customer_id,
+        customer_name=customer_name,
+        pi_number=invoice.pi_number,
+        buyer_reference=invoice.buyer_reference,
+        currency=invoice.currency,
+        issue_date=invoice.issue_date,
+        due_date=invoice.due_date,
+        payment_terms_days=invoice.payment_terms_days,
+        days_overdue=max(days_overdue(invoice.due_date, today), 0) if open_ else 0,
+        bucket=bucket,
+        bucket_label=copy.BUCKET_LABELS[bucket.value] if bucket else None,
+        amounts_visible=visible,
+        total_amount=invoice.total_amount if visible else None,
+        settled_amount=invoice.settled_amount if visible else None,
+        outstanding_amount=invoice.outstanding_amount if visible else None,
+        settled_on=invoice.settled_on,
+        created_at=invoice.created_at,
+        version=invoice.version,
+    )
+
+
+def payment_read(p: PaymentReceived) -> PaymentRead:
+    return PaymentRead(
+        id=p.id,
+        amount=p.amount,
+        currency=p.currency,
+        value_date=p.value_date,
+        payer_party_id=p.payer_party_id,
+        payer_name=p.payer_name,
+        remitter_text=p.remitter_text,
+        bank_reference=p.bank_reference,
+        bank_charges=p.bank_charges,
+        converted_amount=p.converted_amount,
+        converted_currency=p.converted_currency,
+        fx_rate=p.fx_rate,
+        fx_rate_date=p.fx_rate_date,
+        source=PaymentSource(p.source),
+        source_document_id=p.source_document_id,
+        allocated_amount=p.allocated_amount,
+        unallocated_amount=p.amount - p.allocated_amount,
+        status=PaymentStatus(p.status),
+        status_label=copy.PAYMENT_STATUS_LABELS[p.status],
+        created_at=p.created_at,
+        version=p.version,
+    )
+
+
+def allocation_read(
+    a: PaymentAllocation,
+    *,
+    payment_currency: str,
+    invoices: Mapping[uuid.UUID, tuple[str, str]],
+) -> AllocationRead:
+    ref, currency = invoices.get(a.invoice_id, (None, None))
+    return AllocationRead(
+        id=a.id,
+        payment_id=a.payment_id,
+        invoice_id=a.invoice_id,
+        invoice_ref=ref,
+        currency=payment_currency,
+        amount=a.amount,
+        invoice_currency=currency,
+        invoice_amount=a.invoice_amount,
+        bank_charges=a.bank_charges,
+        fx_rate=a.fx_rate,
+        fx_rate_date=a.fx_rate_date,
+        method=AllocationMethod(a.method),
+        confidence=a.confidence,
+        created_at=a.created_at,
+    )
+
+
+def pattern_read(p: PaymentPattern) -> PatternRead:
+    label = copy.PATTERN_LABELS[p.kind.value]
+    if p.kind in (PatternKind.LATE, PatternKind.EARLY):
+        label = label.format(days=abs(p.typical_days))
+    return PatternRead(
+        kind=p.kind.value,
+        label=label,
+        sample_size=p.sample_size,
+        average_days_late=p.average_days_late,
+        on_time_share=p.on_time_share,
+    )
+
+
+def message_contact(contacts: Sequence[Contact]) -> tuple[Contact, Channel] | None:
+    """The contact a message goes to (primary first) and the channel they can be reached on."""
+    for contact in contacts:
+        prefers_whatsapp = contact.preferred_channel == Channel.WHATSAPP.value
+        if prefers_whatsapp and contact.whatsapp:
+            return contact, Channel.WHATSAPP
+        if contact.email:
+            return contact, Channel.EMAIL
+        if contact.whatsapp:
+            return contact, Channel.WHATSAPP
+    return None
+
+
+def add_months(day: date, months: int) -> date:
+    month = day.month - 1 + months
+    year = day.year + month // 12
+    month = month % 12 + 1
+    for d in (day.day, 30, 29, 28):
+        try:
+            return date(year, month, d)
+        except ValueError:
+            continue
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+class ShipmentSignals:
+    """Tells the shipment coordinator whether a shipment has an overdue invoice (ADR 0002: the
+    coordinator is the only writer of shipment state). A closed or deleted shipment is skipped."""
+
+    def __init__(
+        self, coordinator: ShipmentCoordinator | None, invoices: InvoiceRepository
+    ) -> None:
+        self._coordinator = coordinator
+        self._invoices = invoices
+
+    async def refresh(self, shipment_id: uuid.UUID | None, today: date) -> None:
+        if self._coordinator is None or shipment_id is None:
+            return
+        overdue = await self._invoices.overdue_count_for_shipment(shipment_id, today) > 0
+        try:
+            await self._coordinator.apply(shipment_id, RiskSignalsUpdated(payment_overdue=overdue))
+        except (NotFoundError, ConflictError):
+            log.info("payment_signal_skipped", shipment_id=str(shipment_id))

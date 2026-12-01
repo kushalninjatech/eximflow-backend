@@ -1,0 +1,491 @@
+"""Receivables: invoices issued from sales orders, ageing lists and boards, the Payments summary
+and each buyer's payment pattern (BUILD_PROMPT §1.4 Payments, §8.10; ADR 0043, 0044)."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import date, timedelta
+from decimal import Decimal
+
+from app.core import copy
+from app.core.constants import AuditAction
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.order_constants import PricingStatus, SalesOrderStatus
+from app.core.pagination import encode_cursor
+from app.core.payment_constants import (
+    BUCKET_ORDER,
+    AgeingBucket,
+    InvoiceGroupBy,
+    InvoiceKind,
+    InvoiceStatus,
+    ReminderTone,
+    TimerKind,
+)
+from app.core.tenancy import TenantContext
+from app.models.orders import SalesOrder
+from app.models.payments import Invoice
+from app.models.tenant import Tenant
+from app.repositories.payments import InvoiceFilters, PaymentLookups, PaymentRepositories
+from app.schemas.pagination import Page
+from app.schemas.payments import (
+    BucketTotal,
+    CurrencyAmount,
+    InvoiceBoard,
+    InvoiceCreate,
+    InvoiceDetail,
+    InvoiceGroup,
+    InvoiceRead,
+    PatternRead,
+    PaymentsSummary,
+    ReminderRead,
+)
+from app.services.numbering_service import NumberingService
+from app.services.payments.ageing import due_date_range
+from app.services.payments.money import fits_minor_unit
+from app.services.payments.patterns import (
+    PaymentPattern,
+    Settled,
+    expected_payment_date,
+    payment_pattern,
+)
+from app.services.payments.reminders import TIMER_OFFSETS
+from app.services.payments_support import (
+    INVOICE,
+    allocation_read,
+    invoice_read,
+    is_open,
+    local_morning,
+    pattern_read,
+    tenant_today,
+)
+
+BOARD_PER_GROUP = 20
+PATTERN_WINDOW = 12
+
+_COMMERCIAL_FROM = frozenset(
+    {
+        SalesOrderStatus.CONFIRMED,
+        SalesOrderStatus.PARTIALLY_SHIPPED,
+        SalesOrderStatus.SHIPPED,
+        SalesOrderStatus.CLOSED,
+    }
+)
+_PROFORMA_FROM = frozenset({SalesOrderStatus.PI_ISSUED, SalesOrderStatus.CONFIRMED})
+
+
+class ReceivablesService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: PaymentRepositories,
+        lookups: PaymentLookups,
+        numbering: NumberingService,
+        *,
+        amounts_visible: bool,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._l = lookups
+        self._numbering = numbering
+        self._visible = amounts_visible
+
+    async def _tenant(self) -> Tenant | None:
+        return await self._l.tenants.get(self._ctx.tenant_id)
+
+    # ================================================================ create
+
+    async def create(self, data: InvoiceCreate) -> InvoiceDetail:
+        so = await self._l.sales_orders.get_one(data.sales_order_id, lock=True)
+        if so is None:
+            raise NotFoundError(copy.PAYMENTS["sales_order_not_found"])
+        allowed = _PROFORMA_FROM if data.kind is InvoiceKind.PROFORMA else _COMMERCIAL_FROM
+        if SalesOrderStatus(so.status) not in allowed:
+            raise ConflictError(
+                copy.PAYMENTS["order_not_invoiceable"], details={"code": "order_not_invoiceable"}
+            )
+        if so.pricing_status != PricingStatus.COMPLETE.value or so.total_amount is None:
+            raise ConflictError(
+                copy.PAYMENTS["order_not_priced"], details={"code": "order_not_priced"}
+            )
+        shipment_terms = await self._check_shipment(data.shipment_id, so)
+        amount = await self._amount(data, so, so.total_amount)
+        tenant = await self._tenant()
+        issue = data.issue_date or tenant_today(tenant)
+        terms: int | None
+        if data.due_date is not None:
+            due, terms = data.due_date, None
+        else:
+            terms = data.payment_terms_days
+            if terms is None:
+                terms = shipment_terms
+            if terms is None:
+                customer = await self._l.parties.get_live(so.customer_id)
+                terms = customer.payment_terms_days if customer is not None else None
+            if terms is None:
+                terms = 0
+            due = issue + timedelta(days=terms)
+        if due < issue:
+            raise UnprocessableError("The due date can't be before the issue date.")
+        invoice = await self._r.invoices.add(
+            Invoice(
+                tenant_id=self._ctx.tenant_id,
+                ref=await self._ref(data.kind, so),
+                kind=data.kind.value,
+                status=InvoiceStatus.OPEN.value,
+                trade_direction=so.trade_direction,
+                sales_order_id=so.id,
+                shipment_id=data.shipment_id,
+                customer_id=so.customer_id,
+                pi_number=so.pi_number,
+                buyer_reference=data.buyer_reference or so.customer_po_number,
+                currency=so.currency,
+                issue_date=issue,
+                due_date=due,
+                payment_terms_days=terms,
+                total_amount=amount,
+                settled_amount=Decimal(0),
+                outstanding_amount=amount,
+                notes=data.notes,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._schedule_collection(invoice, tenant)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            summary=f"Invoice {invoice.ref} issued from {so.ref}",
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="invoice.issued",
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.issued"]},
+        )
+        await self._r.invoices.refresh(invoice)
+        return await self.get(invoice.id)
+
+    async def _check_shipment(self, shipment_id: uuid.UUID | None, so: SalesOrder) -> int | None:
+        if shipment_id is None:
+            return None
+        shipment = await self._l.shipments.get_live(shipment_id)
+        if shipment is None:
+            raise NotFoundError(copy.PAYMENTS["shipment_not_found"])
+        if shipment.customer_id != so.customer_id:
+            raise ConflictError(
+                copy.PAYMENTS["shipment_other_customer"],
+                details={"code": "shipment_other_customer"},
+            )
+        if shipment.sales_order_id is not None and shipment.sales_order_id != so.id:
+            raise ConflictError(
+                copy.PAYMENTS["shipment_other_order"], details={"code": "shipment_other_order"}
+            )
+        return shipment.payment_terms_days
+
+    async def _amount(self, data: InvoiceCreate, so: SalesOrder, total: Decimal) -> Decimal:
+        if data.amount is not None and not fits_minor_unit(data.amount, so.currency):
+            raise UnprocessableError(
+                copy.PAYMENTS["amount_precision"].format(currency=so.currency),
+                details={"code": "amount_precision"},
+            )
+        if data.kind is InvoiceKind.PROFORMA:
+            default = so.advance_amount if so.advance_amount else total
+            amount = data.amount or default
+            if amount > total:
+                raise ConflictError(
+                    copy.PAYMENTS["over_invoiced"].format(remaining=f"{so.currency} {total:,.2f}"),
+                    details={"code": "over_invoiced"},
+                )
+            return amount
+        invoiced = await self._r.invoices.invoiced_total(so.id, InvoiceKind.COMMERCIAL)
+        remaining = total - invoiced
+        amount = data.amount or remaining
+        if remaining <= 0 or amount > remaining:
+            raise ConflictError(
+                copy.PAYMENTS["over_invoiced"].format(
+                    remaining=f"{so.currency} {max(remaining, Decimal(0)):,.2f}"
+                ),
+                details={"code": "over_invoiced"},
+            )
+        return amount
+
+    async def _ref(self, kind: InvoiceKind, so: SalesOrder) -> str:
+        if kind is InvoiceKind.PROFORMA:
+            if so.pi_number and await self._r.invoices.invoiced_total(so.id, kind) == 0:
+                return so.pi_number
+            return await self._numbering.next("proforma")
+        return await self._numbering.next("invoice")
+
+    async def _schedule_collection(self, invoice: Invoice, tenant: Tenant | None) -> None:
+        """One timer per reminder step (ADR 0044); steps already past are skipped."""
+        now_utc = local_morning(tenant, tenant_today(tenant))
+        for offset in TIMER_OFFSETS:
+            due_at = local_morning(tenant, invoice.due_date + timedelta(days=offset))
+            if due_at < now_utc:
+                continue
+            await self._l.timers.schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=TimerKind.INVOICE_COLLECTION.value,
+                subject_type=INVOICE,
+                subject_id=invoice.id,
+                due_at=due_at,
+                payload={"offset_days": offset},
+                dedupe_key=f"invoice:{invoice.id}:collection:{offset}",
+            )
+
+    # ================================================================ read
+
+    async def get(self, invoice_id: uuid.UUID) -> InvoiceDetail:
+        invoice = await self._r.invoices.get_one(invoice_id)
+        if invoice is None:
+            raise NotFoundError(copy.PAYMENTS["invoice_not_found"])
+        tenant = await self._tenant()
+        today = tenant_today(tenant)
+        names = await self._r.invoices.party_names([invoice.customer_id])
+        base = invoice_read(
+            invoice,
+            customer_name=names.get(invoice.customer_id),
+            today=today,
+            visible=self._visible,
+        )
+        allocations = []
+        if self._visible:
+            refs = await self._r.invoices.refs([invoice.id])
+            for a in await self._r.allocations.for_invoice(invoice.id):
+                payment = await self._r.payments.get(a.payment_id)
+                currency = payment.currency if payment is not None else invoice.currency
+                allocations.append(allocation_read(a, payment_currency=currency, invoices=refs))
+        reminders = [
+            ReminderRead(
+                id=row.reminder.id,
+                tone=ReminderTone(row.reminder.tone),
+                tone_label=copy.REMINDER_TONE_LABELS[row.reminder.tone],
+                days_overdue=row.reminder.days_overdue,
+                drafted_on=row.reminder.drafted_on,
+                approval_id=row.reminder.approval_id,
+                approval_status=row.approval_status,
+            )
+            for row in await self._r.reminders.for_invoice(invoice.id)
+        ]
+        pattern = (await self.patterns([invoice.customer_id]))[invoice.customer_id]
+        return InvoiceDetail(
+            **base.model_dump(),
+            allocations=allocations,
+            reminders=reminders,
+            payment_pattern=pattern_read(pattern),
+            expected_payment_date=expected_payment_date(invoice.due_date, pattern)
+            if is_open(invoice)
+            else None,
+        )
+
+    def _filters(
+        self,
+        *,
+        statuses: Sequence[InvoiceStatus] | None,
+        bucket: AgeingBucket | None,
+        customer_id: uuid.UUID | None,
+        shipment_id: uuid.UUID | None,
+        q: str | None,
+        today: date,
+    ) -> InvoiceFilters:
+        due_from = due_to = None
+        if bucket is not None:
+            due_from, due_to = due_date_range(bucket, today)
+        return InvoiceFilters(
+            statuses=tuple(s.value for s in statuses) if statuses else None,
+            customer_id=customer_id,
+            shipment_id=shipment_id,
+            due_from=due_from,
+            due_to=due_to,
+            q=q,
+        )
+
+    async def list(
+        self,
+        *,
+        statuses: Sequence[InvoiceStatus] | None,
+        bucket: AgeingBucket | None,
+        customer_id: uuid.UUID | None,
+        shipment_id: uuid.UUID | None,
+        q: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[InvoiceRead]:
+        today = tenant_today(await self._tenant())
+        f = self._filters(
+            statuses=statuses,
+            bucket=bucket,
+            customer_id=customer_id,
+            shipment_id=shipment_id,
+            q=q,
+            today=today,
+        )
+        rows, next_cursor = await self._r.invoices.search(f, cursor=cursor, limit=limit)
+        names = await self._r.invoices.party_names(list({r.customer_id for r in rows}))
+        return Page(
+            items=[
+                invoice_read(
+                    r, customer_name=names.get(r.customer_id), today=today, visible=self._visible
+                )
+                for r in rows
+            ],
+            next_cursor=next_cursor,
+        )
+
+    async def board(
+        self,
+        *,
+        group_by: InvoiceGroupBy,
+        statuses: Sequence[InvoiceStatus] | None,
+        bucket: AgeingBucket | None,
+        customer_id: uuid.UUID | None,
+        q: str | None,
+        show_empty: bool,
+        per_group: int,
+    ) -> InvoiceBoard:
+        today = tenant_today(await self._tenant())
+        # Ageing is about what is still owed: the bucket board shows open invoices only.
+        if group_by is InvoiceGroupBy.BUCKET and not statuses:
+            statuses = [InvoiceStatus.OPEN, InvoiceStatus.PARTIALLY_PAID]
+        f = self._filters(
+            statuses=statuses,
+            bucket=bucket,
+            customer_id=customer_id,
+            shipment_id=None,
+            q=q,
+            today=today,
+        )
+        stats = await self._r.invoices.group_stats(f, group_by, today)
+        heads = await self._r.invoices.group_heads(f, group_by, today, per_group)
+        counts: dict[str, int] = defaultdict(int)
+        totals: dict[str, list[CurrencyAmount]] = defaultdict(list)
+        for st in stats:
+            key = st.key or ""
+            counts[key] += st.count
+            if self._visible:
+                totals[key].append(
+                    CurrencyAmount(currency=st.currency, amount=st.outstanding, count=st.count)
+                )
+        rows: dict[str, list[Invoice]] = defaultdict(list)
+        more: set[str] = set()
+        for invoice, key, rn in heads:
+            if rn > per_group:
+                more.add(key)
+            else:
+                rows[key].append(invoice)
+        customer_ids = list({i.customer_id for group in rows.values() for i in group})
+        if group_by is InvoiceGroupBy.CUSTOMER:
+            keys = sorted(counts, key=lambda k: (-counts[k], k))
+            customer_ids = list({*customer_ids, *(uuid.UUID(k) for k in keys if k)})
+        else:
+            keys = [b.value for b in BUCKET_ORDER if show_empty or b.value in counts]
+        names = await self._r.invoices.party_names(customer_ids)
+        patterns: dict[uuid.UUID, PaymentPattern] = (
+            await self.patterns([uuid.UUID(k) for k in keys])
+            if group_by is InvoiceGroupBy.CUSTOMER
+            else {}
+        )
+        groups = []
+        for key in keys:
+            items = [
+                invoice_read(
+                    i, customer_name=names.get(i.customer_id), today=today, visible=self._visible
+                )
+                for i in rows.get(key, [])
+            ]
+            if group_by is InvoiceGroupBy.CUSTOMER:
+                cid = uuid.UUID(key)
+                label = names.get(cid, key)
+                pattern: PatternRead | None = pattern_read(patterns[cid])
+            else:
+                label, pattern = copy.BUCKET_LABELS[key], None
+            groups.append(
+                InvoiceGroup(
+                    key=key,
+                    label=label,
+                    count=counts.get(key, 0),
+                    totals=sorted(totals.get(key, []), key=lambda t: t.currency),
+                    items=items,
+                    # Continue on the plain list with this group's filter.
+                    next_cursor=_continue(rows[key]) if key in more else None,
+                    payment_pattern=pattern,
+                )
+            )
+        return InvoiceBoard(group_by=group_by.value, groups=groups)
+
+    # ================================================================ patterns and summary
+
+    async def patterns(self, customer_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PaymentPattern]:
+        history: dict[uuid.UUID, builtins.list[Settled]] = defaultdict(list)
+        for row in await self._r.invoices.settled_history(
+            list(customer_ids), per_customer=PATTERN_WINDOW
+        ):
+            history[row.customer_id].append(Settled(row.due_date, row.settled_on))
+        return {cid: payment_pattern(history.get(cid, [])) for cid in customer_ids}
+
+    async def summary(self) -> PaymentsSummary:
+        today = tenant_today(await self._tenant())
+        visible = self._visible
+        ageing = await self._r.invoices.ageing(today)
+        order = {b.value: n for n, b in enumerate(BUCKET_ORDER)}
+        ageing.sort(key=lambda r: (order[r.bucket], r.currency))
+
+        def amount(value: Decimal) -> Decimal | None:
+            return value if visible else None
+
+        in_motion: dict[str, tuple[Decimal, int]] = {}
+        overdue: dict[str, tuple[Decimal, int]] = {}
+        for row in ageing:
+            total, count = in_motion.get(row.currency, (Decimal(0), 0))
+            in_motion[row.currency] = (total + row.outstanding, count + row.count)
+            if row.bucket != AgeingBucket.CURRENT.value:
+                total, count = overdue.get(row.currency, (Decimal(0), 0))
+                overdue[row.currency] = (total + row.outstanding, count + row.count)
+
+        def amounts(sums: dict[str, tuple[Decimal, int]]) -> builtins.list[CurrencyAmount]:
+            return [
+                CurrencyAmount(currency=c, amount=amount(v), count=n)
+                for c, (v, n) in sorted(sums.items())
+            ]
+
+        unallocated = await self._r.payments.unallocated_totals() if visible else []
+        incentives = await self._r.incentives.due_totals()
+        return PaymentsSummary(
+            amounts_visible=visible,
+            money_in_motion=amounts(in_motion),
+            overdue=amounts(overdue),
+            ageing=[
+                BucketTotal(
+                    bucket=AgeingBucket(r.bucket),
+                    label=copy.BUCKET_LABELS[r.bucket],
+                    currency=r.currency,
+                    amount=amount(r.outstanding),
+                    count=r.count,
+                )
+                for r in ageing
+            ],
+            unallocated_payments=[
+                CurrencyAmount(currency=t.currency, amount=t.amount, count=t.count)
+                for t in unallocated
+            ],
+            incentives_due=[
+                CurrencyAmount(currency=t.currency, amount=amount(t.amount), count=t.count)
+                for t in incentives
+            ],
+            incentives_blocked=await self._r.incentives.blocked_count(),
+            realisation_open=await self._r.realisation.open_count(),
+            reminders_waiting=await self._r.reminders.waiting_count(),
+        )
+
+
+def _continue(rows: Sequence[Invoice]) -> str | None:
+    if not rows:
+        return None
+    last = rows[-1]
+    return encode_cursor((last.created_at, last.id))

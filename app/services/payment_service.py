@@ -1,0 +1,757 @@
+"""Incoming payments: recording (manual, bank advice, statement import), matching suggestions,
+allocation to invoices, FX rates and the tenant's matching settings (ADR 0043).
+
+Matching only suggests. A person confirms an allocation; the only exception is the tenant's
+auto-apply threshold (off by default): a same-currency payment no larger than the limit whose best
+suggestion is an exact single-invoice match with confidence at or above the tenant's minimum and
+no warnings. Allocating records which invoice a receipt settles; it never moves money.
+"""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Any
+
+from app.core import copy
+from app.core.constants import AuditAction
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.http import ensure_version
+from app.core.payment_constants import (
+    OPEN_INVOICE_STATUSES,
+    AllocationMethod,
+    InvoiceStatus,
+    MatchKind,
+    PaymentSource,
+    PaymentStatus,
+)
+from app.core.tenancy import TenantContext
+from app.models.payments import FxRateRecord, Invoice, PaymentAllocation, PaymentReceived
+from app.models.tenant import Tenant
+from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
+from app.schemas.pagination import Page
+from app.schemas.payments import (
+    AllocateLine,
+    AllocateRequest,
+    AllocateResult,
+    FxRateCreate,
+    FxRateRead,
+    LabelledCode,
+    PaymentCreate,
+    PaymentDetail,
+    PaymentRead,
+    PaymentSettingsRead,
+    PaymentSettingsUpdate,
+    StatementImportResult,
+    StatementIssueRead,
+    SuggestionLineRead,
+    SuggestionList,
+    SuggestionRead,
+)
+from app.services.payments.matching import (
+    FxRate,
+    IncomingPayment,
+    MatchSettings,
+    OpenInvoice,
+    Reason,
+    Suggestion,
+    charges_band,
+    find_rate,
+    suggest,
+)
+from app.services.payments.money import convert, fits_minor_unit, fmt, quantum, round_money
+from app.services.payments.statements import StatementError, parse_statement
+from app.services.payments_support import (
+    INVOICE,
+    PAYMENT,
+    ShipmentSignals,
+    allocation_read,
+    current_settings,
+    invoice_read,
+    match_settings,
+    payment_dedupe_key,
+    payment_read,
+    settings_read,
+    tenant_today,
+)
+from app.services.realisation_service import RealisationService
+from app.validators.iso import validate_currency
+
+MAX_STATEMENT_LINES = 2000
+FX_MAX_AGE_DAYS = MatchSettings().fx_max_age_days
+
+
+def _unprocessable(key: str, **params: str) -> UnprocessableError:
+    return UnprocessableError(copy.PAYMENTS[key].format(**params), details={"code": key})
+
+
+def _labelled(reason: Reason) -> LabelledCode:
+    template = copy.MATCH_REASONS[reason.code.value]
+    try:
+        label = template.format(**reason.params)
+    except KeyError:
+        label = template
+    return LabelledCode(code=reason.code.value, label=label)
+
+
+class PaymentService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: PaymentRepositories,
+        lookups: PaymentLookups,
+        realisation: RealisationService,
+        signals: ShipmentSignals,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._l = lookups
+        self._realisation = realisation
+        self._signals = signals
+
+    async def _tenant(self) -> Tenant | None:
+        return await self._l.tenants.get(self._ctx.tenant_id)
+
+    # ================================================================ record
+
+    def _check_currency(self, code: str) -> None:
+        if not validate_currency(code, tradable=True).ok:
+            raise _unprocessable("amount_precision", currency=code)
+
+    def _check_precision(self, amount: Decimal | None, currency: str) -> None:
+        if amount is not None and not fits_minor_unit(amount, currency):
+            raise _unprocessable("amount_precision", currency=currency)
+
+    async def record(self, data: PaymentCreate) -> PaymentDetail:
+        self._check_currency(data.currency)
+        self._check_precision(data.amount, data.currency)
+        self._check_precision(data.bank_charges, data.currency)
+        conversion = (
+            data.converted_amount,
+            data.converted_currency,
+            data.fx_rate,
+            data.fx_rate_date,
+        )
+        if any(v is not None for v in conversion):
+            if any(v is None for v in conversion):
+                raise _unprocessable("fx_incomplete")
+            assert data.converted_currency is not None
+            assert data.converted_amount is not None
+            assert data.fx_rate is not None
+            self._check_currency(data.converted_currency)
+            if data.converted_currency == data.currency:
+                raise _unprocessable("fx_same_currency")
+            self._check_precision(data.converted_amount, data.converted_currency)
+            expected = convert(data.amount, data.fx_rate, data.converted_currency)
+            if abs(expected - data.converted_amount) > quantum(data.converted_currency):
+                raise _unprocessable("fx_inconsistent")
+        if (
+            data.payer_party_id is not None
+            and await self._l.parties.get_live(data.payer_party_id) is None
+        ):
+            raise _unprocessable("payer_not_found")
+        key = payment_dedupe_key(
+            bank_reference=data.bank_reference,
+            amount=data.amount,
+            currency=data.currency,
+            value_date=data.value_date,
+        )
+        if key is not None and await self._r.payments.existing_dedupe_keys([key]):
+            raise ConflictError(
+                copy.PAYMENTS["duplicate_payment"], details={"code": "duplicate_payment"}
+            )
+        payment = await self._add(
+            amount=data.amount,
+            currency=data.currency,
+            value_date=data.value_date,
+            payer_party_id=data.payer_party_id,
+            payer_name=data.payer_name,
+            remitter_text=data.remitter_text,
+            bank_reference=data.bank_reference,
+            bank_charges=data.bank_charges,
+            converted_amount=data.converted_amount,
+            converted_currency=data.converted_currency,
+            fx_rate=data.fx_rate,
+            fx_rate_date=data.fx_rate_date,
+            source=data.source,
+            source_document_id=data.source_document_id,
+            dedupe_key=key,
+        )
+        await self._auto_apply(payment)
+        return await self.get(payment.id)
+
+    async def _add(self, *, source: PaymentSource, **values: Any) -> PaymentReceived:
+        payment = await self._r.payments.add(
+            PaymentReceived(
+                tenant_id=self._ctx.tenant_id,
+                source=source.value,
+                status=PaymentStatus.UNALLOCATED.value,
+                allocated_amount=Decimal(0),
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **values,
+            )
+        )
+        summary = f"Payment {fmt(payment.amount, payment.currency)} recorded"
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            summary=summary,
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="payment.recorded",
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            payload={"label": copy.PAYMENT_EVENTS["payment.recorded"], "source": source.value},
+        )
+        return payment
+
+    async def import_statement(
+        self, data: bytes, *, default_currency: str | None
+    ) -> StatementImportResult:
+        try:
+            parsed = parse_statement(data, default_currency=default_currency)
+        except StatementError as err:
+            raise UnprocessableError(
+                copy.PAYMENTS["statement_unreadable"].format(detail=err.detail),
+                details={"code": "statement_unreadable", "reason": err.code},
+            ) from err
+        issues = [
+            StatementIssueRead(line_no=i.line_no, code=i.code, detail=i.detail)
+            for i in parsed.issues
+        ]
+        lines = parsed.lines[:MAX_STATEMENT_LINES]
+        keyed = [
+            (
+                line,
+                payment_dedupe_key(
+                    bank_reference=line.bank_reference,
+                    amount=line.amount,
+                    currency=line.currency,
+                    value_date=line.value_date,
+                    fallback=f"stmt:{line.description or ''}:{line.payer_name or ''}",
+                ),
+            )
+            for line in lines
+        ]
+        existing = await self._r.payments.existing_dedupe_keys([k for _, k in keyed if k])
+        created: builtins.list[PaymentReceived] = []
+        duplicates = 0
+        for line, key in keyed:
+            if key in existing:
+                duplicates += 1
+                continue
+            if not validate_currency(line.currency, tradable=True).ok or not fits_minor_unit(
+                line.amount, line.currency
+            ):
+                issues.append(
+                    StatementIssueRead(
+                        line_no=line.line_no, code="bad_currency", detail=line.currency
+                    )
+                )
+                continue
+            if key is not None:
+                existing.add(key)
+            text = " ".join(t for t in (line.customer_reference, line.description) if t)
+            created.append(
+                await self._add(
+                    amount=line.amount,
+                    currency=line.currency,
+                    value_date=line.value_date,
+                    payer_name=line.payer_name[:300] if line.payer_name else None,
+                    remitter_text=text[:2000] or None,
+                    bank_reference=line.bank_reference[:120] if line.bank_reference else None,
+                    source=PaymentSource.STATEMENT_LINE,
+                    dedupe_key=key,
+                )
+            )
+        for payment in created:
+            await self._auto_apply(payment)
+        for payment in created:
+            await self._r.payments.refresh(payment)
+        return StatementImportResult(
+            format=parsed.format.value,
+            account=parsed.account,
+            created=[payment_read(p) for p in created],
+            skipped_duplicates=duplicates,
+            skipped_debits=parsed.skipped_debits,
+            issues=issues,
+        )
+
+    # ================================================================ read
+
+    async def get(self, payment_id: uuid.UUID) -> PaymentDetail:
+        payment = await self._r.payments.get_one(payment_id)
+        if payment is None:
+            raise NotFoundError(copy.PAYMENTS["payment_not_found"])
+        await self._r.payments.refresh(payment)
+        allocations = await self._r.allocations.for_payment(payment.id)
+        refs = await self._r.invoices.refs([a.invoice_id for a in allocations])
+        return PaymentDetail(
+            **payment_read(payment).model_dump(),
+            allocations=[
+                allocation_read(a, payment_currency=payment.currency, invoices=refs)
+                for a in allocations
+            ],
+        )
+
+    async def list(
+        self,
+        *,
+        statuses: Sequence[PaymentStatus] | None,
+        payer_party_id: uuid.UUID | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[PaymentRead]:
+        rows, next_cursor = await self._r.payments.search(
+            statuses=[s.value for s in statuses] if statuses else None,
+            payer_party_id=payer_party_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        return Page(items=[payment_read(p) for p in rows], next_cursor=next_cursor)
+
+    # ================================================================ suggestions
+
+    async def _suggest(
+        self, payment: PaymentReceived
+    ) -> tuple[builtins.list[Suggestion], MatchSettings]:
+        settings = match_settings(await current_settings(self._ctx, self._r.settings))
+        left = payment.amount - payment.allocated_amount
+        if left <= 0:
+            return [], settings
+        rows = await self._r.invoices.open_for_matching()
+        invoices = [_open_invoice(r) for r in rows]
+        currencies = sorted({payment.currency, *(i.currency for i in invoices)})
+        rates = [
+            FxRate(r.base, r.quote, r.rate_date, r.rate, r.id)
+            for r in await self._r.fx_rates.around(
+                currencies, on=payment.value_date, max_age_days=settings.fx_max_age_days
+            )
+        ]
+        duplicate = bool(
+            payment.bank_reference
+            and await self._r.payments.other_with_reference(payment.bank_reference, payment.id)
+        )
+        incoming = IncomingPayment(
+            id=payment.id,
+            amount=left,
+            currency=payment.currency,
+            value_date=payment.value_date,
+            payer_party_id=payment.payer_party_id,
+            payer_name=payment.payer_name,
+            remitter_text=payment.remitter_text,
+            bank_reference=payment.bank_reference,
+            bank_charges=payment.bank_charges,
+        )
+        found = suggest(
+            incoming, invoices, fx_rates=rates, duplicate_reference=duplicate, settings=settings
+        )
+        return found, settings
+
+    async def suggestions(self, payment_id: uuid.UUID) -> SuggestionList:
+        payment = await self._r.payments.get_one(payment_id)
+        if payment is None:
+            raise NotFoundError(copy.PAYMENTS["payment_not_found"])
+        found, _ = await self._suggest(payment)
+        row = await current_settings(self._ctx, self._r.settings)
+        currencies = {
+            i: c
+            for i, (_, c) in (
+                await self._r.invoices.refs([line.invoice_id for s in found for line in s.lines])
+            ).items()
+        }
+        return SuggestionList(
+            payment=payment_read(payment),
+            suggestions=[
+                SuggestionRead(
+                    kind=s.kind,
+                    kind_label=copy.MATCH_KIND_LABELS[s.kind.value],
+                    confidence=s.confidence,
+                    reasons=[_labelled(r) for r in s.reasons],
+                    warnings=[_labelled(Reason(w)) for w in s.warnings],
+                    lines=[
+                        SuggestionLineRead(
+                            invoice_id=line.invoice_id,
+                            invoice_ref=line.invoice_ref,
+                            invoice_currency=currencies.get(line.invoice_id, payment.currency),
+                            amount=line.amount,
+                            invoice_amount=line.invoice_amount,
+                            bank_charges=line.bank_charges,
+                            fx_rate=line.fx_rate,
+                            fx_rate_date=line.fx_rate_date,
+                            fx_rate_id=line.fx_rate_id,
+                        )
+                        for line in s.lines
+                    ],
+                    unallocated=s.unallocated,
+                    allocatable=s.allocatable,
+                    auto_apply_eligible=_auto_eligible(
+                        payment,
+                        s,
+                        row.auto_apply_max_amount,
+                        row.auto_apply_currency,
+                        row.auto_apply_min_confidence,
+                    ),
+                )
+                for s in found
+            ],
+            label=copy.LABELS["suggested_by_ai"],
+        )
+
+    async def _auto_apply(self, payment: PaymentReceived) -> bool:
+        """Apply the best suggestion without a person only under the tenant's threshold."""
+        row = await current_settings(self._ctx, self._r.settings)
+        if row.auto_apply_max_amount is None:
+            return False
+        found, _ = await self._suggest(payment)
+        if not found or not _auto_eligible(
+            payment,
+            found[0],
+            row.auto_apply_max_amount,
+            row.auto_apply_currency,
+            row.auto_apply_min_confidence,
+        ):
+            return False
+        best = found[0]
+        await self.allocate(
+            payment.id,
+            AllocateRequest(
+                lines=[
+                    AllocateLine(invoice_id=line.invoice_id, amount=line.amount)
+                    for line in best.lines
+                ],
+                confidence=best.confidence,
+            ),
+            expected_version=None,
+            method=AllocationMethod.AUTO,
+            reasons=[{"code": r.code.value, **r.params} for r in best.reasons],
+        )
+        return True
+
+    # ================================================================ allocate
+
+    async def allocate(
+        self,
+        payment_id: uuid.UUID,
+        data: AllocateRequest,
+        *,
+        expected_version: int | None,
+        method: AllocationMethod = AllocationMethod.CONFIRMED,
+        reasons: builtins.list[dict[str, Any]] | None = None,
+    ) -> AllocateResult:
+        payment = await self._r.payments.get_one(payment_id, lock=True)
+        if payment is None:
+            raise NotFoundError(copy.PAYMENTS["payment_not_found"])
+        if expected_version is not None:
+            ensure_version(expected_version, payment.version)
+        left = payment.amount - payment.allocated_amount
+        if left <= 0:
+            raise ConflictError(copy.PAYMENTS["nothing_left"], details={"code": "nothing_left"})
+        for line in data.lines:
+            if not fits_minor_unit(line.amount, payment.currency):
+                raise _unprocessable("allocation_currency", currency=payment.currency)
+        if sum((line.amount for line in data.lines), Decimal(0)) > left:
+            raise _unprocessable("allocation_exceeds_payment")
+        invoices = await self._r.invoices.lock_many([line.invoice_id for line in data.lines])
+        missing = [line.invoice_id for line in data.lines if line.invoice_id not in invoices]
+        if missing:
+            raise NotFoundError(copy.PAYMENTS["invoice_not_found"])
+        settings = match_settings(await current_settings(self._ctx, self._r.settings))
+        planned = [
+            await self._plan_line(payment, invoices[line.invoice_id], line, settings)
+            for line in data.lines
+        ]
+        tenant = await self._tenant()
+        today = tenant_today(tenant)
+        pairs: builtins.list[tuple[PaymentAllocation, Invoice]] = []
+        for line, (invoice_amount, rate) in zip(data.lines, planned, strict=True):
+            invoice = invoices[line.invoice_id]
+            allocation = await self._r.allocations.add(
+                PaymentAllocation(
+                    tenant_id=self._ctx.tenant_id,
+                    payment_id=payment.id,
+                    invoice_id=invoice.id,
+                    amount=line.amount,
+                    invoice_amount=invoice_amount,
+                    bank_charges=line.bank_charges,
+                    fx_rate=rate.rate if rate else None,
+                    fx_rate_date=rate.rate_date if rate else None,
+                    fx_rate_id=rate.id if rate else None,
+                    method=method.value,
+                    confidence=data.confidence,
+                    reasons=reasons or [],
+                    created_by=self._ctx.actor_id,
+                    updated_by=self._ctx.actor_id,
+                )
+            )
+            await self._settle(invoice, invoice_amount + line.bank_charges, payment)
+            pairs.append((allocation, invoice))
+        payment.allocated_amount += sum((line.amount for line in data.lines), Decimal(0))
+        payment.status = (
+            PaymentStatus.ALLOCATED.value
+            if payment.allocated_amount == payment.amount
+            else PaymentStatus.PARTIALLY_ALLOCATED.value
+        )
+        payment.version += 1
+        payment.updated_by = self._ctx.actor_id
+        await self._r.payments.flush()
+        realisation_ids = await self._realisation.start(tenant, payment, pairs)
+        for shipment_id in {i.shipment_id for _, i in pairs if i.shipment_id is not None}:
+            await self._signals.refresh(shipment_id, today)
+        event = "payment.auto_allocated" if method is AllocationMethod.AUTO else "payment.allocated"
+        refs = ", ".join(i.ref for _, i in pairs)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            summary=f"{fmt(payment.allocated_amount, payment.currency)} matched to {refs}",
+            changes={"allocations": [str(a.id) for a, _ in pairs], "method": method.value},
+        )
+        await self._l.events.append(
+            self._ctx,
+            type=event,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            payload={"label": copy.PAYMENT_EVENTS[event], "invoices": [i.ref for _, i in pairs]},
+        )
+        for _, invoice in pairs:
+            await self._r.invoices.refresh(invoice)
+        names = await self._r.invoices.party_names(list({i.customer_id for _, i in pairs}))
+        return AllocateResult(
+            payment=await self.get(payment.id),
+            invoices=[
+                invoice_read(i, customer_name=names.get(i.customer_id), today=today, visible=True)
+                for _, i in pairs
+            ],
+            realisation_ids=realisation_ids,
+        )
+
+    async def _plan_line(
+        self,
+        payment: PaymentReceived,
+        invoice: Invoice,
+        line: AllocateLine,
+        settings: MatchSettings,
+    ) -> tuple[Decimal, FxRate | None]:
+        """(invoice amount, FX rate used) for one line; refuses what can't be right."""
+        if InvoiceStatus(invoice.status) not in OPEN_INVOICE_STATUSES:
+            raise ConflictError(
+                copy.PAYMENTS["allocation_invoice_closed"].format(invoice=invoice.ref),
+                details={"code": "allocation_invoice_closed"},
+            )
+        rate: FxRate | None = None
+        if invoice.currency == payment.currency:
+            invoice_amount = line.amount
+        else:
+            rate = await self._rate(payment, invoice, line.fx_rate_id)
+            invoice_amount = convert(line.amount, rate.rate, invoice.currency)
+        if not fits_minor_unit(line.bank_charges, invoice.currency):
+            raise _unprocessable("amount_precision", currency=invoice.currency)
+        band = charges_band(invoice.outstanding_amount, invoice.currency, settings)
+        if payment.bank_charges is not None:
+            reported = (
+                payment.bank_charges
+                if rate is None
+                else convert(payment.bank_charges, rate.rate, invoice.currency)
+            )
+            band = max(band, reported)
+        if line.bank_charges > band:
+            raise _unprocessable(
+                "allocation_charges_too_high",
+                charges=fmt(line.bank_charges, invoice.currency),
+                invoice=invoice.ref,
+            )
+        if invoice_amount <= 0 or invoice_amount + line.bank_charges > invoice.outstanding_amount:
+            raise _unprocessable("allocation_exceeds_invoice", invoice=invoice.ref)
+        return invoice_amount, rate
+
+    async def _rate(
+        self, payment: PaymentReceived, invoice: Invoice, rate_id: uuid.UUID | None
+    ) -> FxRate:
+        rows: builtins.list[FxRateRecord]
+        if rate_id is not None:
+            found = await self._r.fx_rates.get(rate_id)
+            rows = [found] if found is not None else []
+            max_age = 3650
+        else:
+            rows = await self._r.fx_rates.around(
+                [payment.currency, invoice.currency],
+                on=payment.value_date,
+                max_age_days=FX_MAX_AGE_DAYS,
+            )
+            max_age = FX_MAX_AGE_DAYS
+        rate = find_rate(
+            [FxRate(r.base, r.quote, r.rate_date, r.rate, r.id) for r in rows],
+            payment.currency,
+            invoice.currency,
+            payment.value_date,
+            max_age_days=max_age,
+        )
+        if rate is None:
+            raise _unprocessable(
+                "allocation_needs_rate",
+                invoice=invoice.ref,
+                from_=payment.currency,
+                to=invoice.currency,
+                date=payment.value_date.isoformat(),
+            )
+        return rate
+
+    async def _settle(self, invoice: Invoice, settled: Decimal, payment: PaymentReceived) -> None:
+        invoice.settled_amount += settled
+        invoice.outstanding_amount = invoice.total_amount - invoice.settled_amount
+        if invoice.outstanding_amount == 0:
+            invoice.status = InvoiceStatus.PAID.value
+            invoice.settled_on = payment.value_date
+            await self._l.timers.cancel_for_subject(INVOICE, invoice.id)
+            await self._l.events.append(
+                self._ctx,
+                type="invoice.paid",
+                subject_type=INVOICE,
+                subject_id=invoice.id,
+                payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.paid"]},
+            )
+        else:
+            invoice.status = InvoiceStatus.PARTIALLY_PAID.value
+        invoice.version += 1
+        invoice.updated_by = self._ctx.actor_id
+        await self._r.invoices.flush()
+
+    # ================================================================ FX rates
+
+    async def create_rate(self, data: FxRateCreate) -> FxRateRead:
+        if data.base == data.quote:
+            raise _unprocessable("fx_same_currency")
+        self._check_currency(data.base)
+        self._check_currency(data.quote)
+        rate = data.rate.quantize(Decimal("0.00000001"))
+        existing = await self._r.fx_rates.find(data.base, data.quote, data.rate_date, data.source)
+        if existing is not None:
+            if existing.rate != rate:
+                existing.rate = rate
+                existing.updated_by = self._ctx.actor_id
+                await self._r.fx_rates.flush()
+                await self._audit_rate(existing, AuditAction.UPDATE)
+            return FxRateRead.model_validate(existing)
+        record = await self._r.fx_rates.add(
+            FxRateRecord(
+                tenant_id=self._ctx.tenant_id,
+                base=data.base,
+                quote=data.quote,
+                rate_date=data.rate_date,
+                rate=rate,
+                source=data.source.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._r.fx_rates.refresh(record)
+        await self._audit_rate(record, AuditAction.CREATE)
+        return FxRateRead.model_validate(record)
+
+    async def _audit_rate(self, record: FxRateRecord, action: AuditAction) -> None:
+        await self._l.audit.record(
+            self._ctx,
+            action=action,
+            subject_type="fx_rate",
+            subject_id=record.id,
+            summary=f"1 {record.base} = {record.rate.normalize():f} {record.quote} on "
+            f"{record.rate_date.isoformat()}",
+        )
+
+    async def list_rates(
+        self, *, base: str | None, quote: str | None, cursor: str | None, limit: int | None
+    ) -> Page[FxRateRead]:
+        rows, next_cursor = await self._r.fx_rates.search(
+            base=base, quote=quote, cursor=cursor, limit=limit
+        )
+        return Page(items=[FxRateRead.model_validate(r) for r in rows], next_cursor=next_cursor)
+
+    # ================================================================ settings
+
+    async def get_settings(self) -> PaymentSettingsRead:
+        return settings_read(await current_settings(self._ctx, self._r.settings))
+
+    async def update_settings(
+        self, data: PaymentSettingsUpdate, *, expected_version: int | None
+    ) -> PaymentSettingsRead:
+        row = await current_settings(self._ctx, self._r.settings, lock=True)
+        if expected_version is not None:
+            ensure_version(expected_version, row.version)
+        if data.auto_apply_currency is not None:
+            self._check_currency(data.auto_apply_currency)
+            self._check_precision(data.auto_apply_max_amount, data.auto_apply_currency)
+        before = settings_read(row).model_dump(mode="json")
+        row.auto_apply_max_amount = data.auto_apply_max_amount
+        row.auto_apply_currency = data.auto_apply_currency
+        row.auto_apply_min_confidence = data.auto_apply_min_confidence
+        row.charges_tolerance_pct = data.charges_tolerance_pct
+        row.charges_caps = (
+            {k: f"{v:f}" for k, v in data.charges_caps.items()}
+            if data.charges_caps is not None
+            else None
+        )
+        row.reminders_enabled = data.reminders_enabled
+        row.reminder_min_gap_days = data.reminder_min_gap_days
+        row.version += 1
+        row.updated_by = self._ctx.actor_id
+        await self._r.settings.flush()
+        after = settings_read(row).model_dump(mode="json")
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type="payment_settings",
+            subject_id=row.id,
+            summary="Payment matching settings changed",
+            changes={
+                k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]
+            },
+        )
+        return settings_read(row)
+
+
+def _open_invoice(r: MatchableInvoice) -> OpenInvoice:
+    i = r.invoice
+    refs = tuple(
+        x for x in (i.pi_number, i.buyer_reference, r.sales_order_ref, r.shipment_ref) if x
+    )
+    return OpenInvoice(
+        id=i.id,
+        ref=i.ref,
+        customer_id=i.customer_id,
+        customer_name=r.customer_name,
+        currency=i.currency,
+        outstanding=i.outstanding_amount,
+        issue_date=i.issue_date,
+        due_date=i.due_date,
+        references=refs,
+    )
+
+
+def _auto_eligible(
+    payment: PaymentReceived,
+    s: Suggestion,
+    max_amount: Decimal | None,
+    currency: str | None,
+    min_confidence: Decimal,
+) -> bool:
+    """Auto-apply only exact, single-invoice, same-currency matches under the tenant's limit."""
+    if max_amount is None or currency is None or payment.currency != currency:
+        return False
+    return (
+        s.allocatable
+        and s.kind is MatchKind.EXACT
+        and len(s.lines) == 1
+        and s.lines[0].fx_rate is None
+        and not s.warnings
+        and s.confidence >= min_confidence
+        and round_money(sum((line.amount for line in s.lines), Decimal(0)), payment.currency)
+        <= max_amount
+    )

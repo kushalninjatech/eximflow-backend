@@ -77,6 +77,7 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
+from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.reference import (
     ContainerTypeRepository,
@@ -106,20 +107,26 @@ from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
+from app.services.collections_service import CollectionsService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
 from app.services.inbox_service import InboxService
+from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.numbering_service import NumberingService
 from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
+from app.services.payment_service import PaymentService
+from app.services.payments_support import ShipmentSignals
 from app.services.product_service import ProductService
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.quotation_service import QuotationService
+from app.services.realisation_service import RealisationService
+from app.services.receivables_service import ReceivablesService
 from app.services.reference_service import ReferenceRepositories, ReferenceService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
@@ -203,6 +210,23 @@ def require(permission: Permission) -> Callable[..., Awaitable[CurrentUser]]:
             raise PermissionDeniedError(
                 "You don't have permission to do that.",
                 context={"permission": permission.value, "role": current.role.value},
+            )
+        return current
+
+    return _check
+
+
+def require_any(*permissions: Permission) -> Callable[..., Awaitable[CurrentUser]]:
+    """Endpoint/router dependency: the caller's role must grant at least one of `permissions`."""
+
+    async def _check(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not any(p in current.permissions for p in permissions):
+            raise PermissionDeniedError(
+                "You don't have permission to do that.",
+                context={
+                    "permissions": [p.value for p in permissions],
+                    "role": current.role.value,
+                },
             )
         return current
 
@@ -580,6 +604,76 @@ def get_import_service(
         max_bytes=settings.import_max_bytes,
         max_rows=settings.import_max_rows,
         max_columns=settings.import_max_columns,
+    )
+
+
+# ---------------------------------------------------------------- payments (ADR 0043-0045)
+
+
+def _amounts_visible(current: CurrentUser) -> bool:
+    """Receivable amounts need finance access; others see statuses and ageing (ADR 0044)."""
+    return Permission.FINANCE_READ in current.permissions
+
+
+def _payment_parts(
+    db: AsyncSession, ctx: TenantContext
+) -> tuple[PaymentRepositories, PaymentLookups, ShipmentSignals]:
+    repos = PaymentRepositories.on(db)
+    coordinator = ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+    return repos, PaymentLookups.on(db), ShipmentSignals(coordinator, repos.invoices)
+
+
+async def get_receivables_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ReceivablesService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return ReceivablesService(
+        ctx,
+        repos,
+        lookups,
+        await get_numbering_service(db, ctx),
+        amounts_visible=_amounts_visible(current),
+    )
+
+
+def get_realisation_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> RealisationService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return RealisationService(ctx, repos, lookups, amounts_visible=_amounts_visible(current))
+
+
+def get_payment_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> PaymentService:
+    repos, lookups, signals = _payment_parts(db, ctx)
+    # Only finance users reach payment endpoints, so realisation amounts are visible here.
+    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True)
+    return PaymentService(ctx, repos, lookups, realisation, signals)
+
+
+def get_collections_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> CollectionsService:
+    repos, lookups, signals = _payment_parts(db, ctx)
+    return CollectionsService(ctx, repos, lookups, approvals, signals)
+
+
+def get_incentive_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> IncentiveService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return IncentiveService(
+        ctx, repos, lookups, approvals, amounts_visible=_amounts_visible(current)
     )
 
 

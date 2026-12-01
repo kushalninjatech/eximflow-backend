@@ -927,6 +927,10 @@ PAYMENTS: Final[dict[str, str]] = {
     "broker_role": "The amendment request must go to a customs broker.",
     "incentive_amounts_currency": "Give a currency with the amounts.",
     "settings_threshold_currency": "Give the auto-apply limit and its currency together.",
+    "duplicate_claim": "This shipment already has a {programme} claim.",
+    "status_computed": "Ready to claim and Blocked follow from the blockers.",
+    "claim_blocked": "Resolve the blockers before claiming.",
+    "invoice_other_shipment": "That invoice belongs to another shipment.",
 }
 
 # Activity feed lines (domain events).

@@ -130,6 +130,8 @@ class Settings(BaseSettings):
     import_max_bytes: int = 5 * 1024 * 1024
     import_max_rows: int = 5_000
     import_max_columns: int = 60
+    # Bank statement uploads (CSV / MT940), ADR 0043.
+    statement_max_bytes: int = 5 * 1024 * 1024
 
     # Tracing: OTLP/HTTP export only when an endpoint is set.
     otel_service_name: str = "eximflow"
