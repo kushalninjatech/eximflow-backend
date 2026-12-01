@@ -1,0 +1,65 @@
+# Brief for every agent building EximFlow modules
+
+You are a senior backend engineer on EximFlow, building one module in parallel with other engineers. Your assignment (scope, branch, worktree, migration ids, ADR numbers) is in your task prompt. Everything else is here.
+
+## Before you write code
+
+1. Read `CLAUDE.md` (hard rules), every ADR in `docs/adr/` (they override the brief), and the sections of `docs/BUILD_PROMPT.md` your task names. `docs/reference/schema_v0.sql` is the starting point for table design (generalise India-only parts per ADR 0003).
+2. Read the existing code you build on: `app/db/base.py`, `app/db/session.py`, `app/db/rls.py`, `app/repositories/base.py`, `app/core/*`, `app/api/deps.py`, the reference slices that exist (health; parties/products once merged), and `tests/conftest.py` + `tests/integration/conftest.py`.
+3. Style reference: `/Users/kushaldulani/Documents/projects/nt/apollo/apollo-backend/app` (same layout and idioms, ADR 0008). Copy its shape, not its business logic.
+
+## Where you work
+
+- ONLY in the worktree path from your prompt, on its branch. Never touch `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-backend` (the main checkout) or other worktrees.
+- Setup: `cd <worktree> && uv sync`.
+- Commit to your branch in small commits as you go (message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`). Do NOT push, merge or rebase; the lead merges.
+- Docker is running. Integration tests use testcontainers (random ports), so several engineers can run them at once.
+
+## How to build (ADR 0008 layout)
+
+model (`app/models/x.py`) → migration (`alembic/versions/`) → repository (`app/repositories/x.py`, `BaseRepository[X]`) → schemas (`app/schemas/x.py`: `XCreate`, `XUpdate`, `XRead`, list/page models) → service (`app/services/x_service.py`, returns schemas, never ORM rows) → `get_x_service` in `app/api/deps.py` → endpoint (`app/api/v1/endpoints/x.py`, thin) → include in `app/api/v1/router.py`.
+
+- Tenant data: `TenantMixin` + `UUIDPrimaryKeyMixin` + `TimestampMixin` (+ `AuditMixin`, `SoftDeleteMixin`, `VersionMixin` where they fit). The migration MUST run every statement from `tenant_rls_sql("<table>")`. Global reference tables use `reference_table_sql`.
+- No Postgres enums: `String` + `CheckConstraint` mirrored by a `StrEnum` in `app/core/constants.py` (or the module's own constants file if large).
+- Money: `Decimal` (NUMERIC(18,4)) + `currency` char(3). Quantities: value + unit code. Times: timestamptz UTC; use `app.core.clock.now()`, never `datetime.now()`.
+- Errors: raise `AppError` subclasses from `app/core/exceptions.py`; add new ones there if needed.
+- Display strings returned by the API go in `app/core/copy.py`. Never the word "agent" in user-facing text.
+- Third-party services: `app/clients/<service>/{base,<vendor>,fake,factory}.py` (ADR 0004). Services, AI and packs never import vendor SDKs or SQLAlchemy (import-linter enforces it).
+- Third-party APIs and SDKs: look up the CURRENT docs (web search / fetch) before using them, pin versions with `uv add`, never invent endpoints or parameters. If something can't be verified, build the interface + fake and leave `TODO(verify): <what>`.
+- No real customer data anywhere. Synthetic only.
+- Typed everything; `mypy --strict` must pass. No `Any` at module boundaries.
+
+## Migrations (parallel-safe rule)
+
+- Create exactly the migration file(s) named in your prompt, with the `revision` and `down_revision` given there. Other engineers create theirs from the same parent at the same time; the lead re-chains them after merging, so do not worry about multiple heads across branches. Within your branch there must be ONE head.
+- Never edit existing migrations.
+
+## Tests: be thorough
+
+For every module write tests at each layer, in `tests/` mirroring `app/`:
+
+- unit (hermetic, no Docker): schemas/validation, service logic with fakes, pure functions (parametrised, edge cases, property-style where useful), endpoint behaviour via `app.dependency_overrides`.
+- integration (`tests/integration/`, real Postgres via the existing fixtures): repositories, migrations, RLS isolation for EVERY new tenant table (tenant A can't read/write tenant B's rows), API end to end with auth, pagination, filters, `If-Match` conflicts, idempotency, permission denials, 404s, validation errors.
+- Aim for coverage of new code ≥ 90%. Many small, precisely named tests beat a few broad ones.
+
+## Gate before your final commit
+
+```
+cd <worktree>
+EXIMFLOW_REQUIRE_DOCKER=1 make check     # ruff + mypy --strict + import boundaries + all tests
+```
+
+Everything must pass. Fix what you broke; don't weaken lint/type/boundary rules to pass (if a rule is truly wrong for your case, add a narrowly scoped, commented exception).
+
+## Decisions
+
+When the brief is silent, choose the option safer for customer data and money, record it as an ADR using the numbers reserved in your prompt, and continue. You can't ask questions mid-task.
+
+## Your final report (≤ 300 words, plain text)
+
+- branch and final commit sha
+- migration revision ids and their down_revision; new tables
+- new dependencies (name==version)
+- endpoints added (method + path)
+- test counts: unit / integration, and the `make check` result line
+- anything not finished, and every `TODO(verify)` left

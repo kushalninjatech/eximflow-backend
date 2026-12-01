@@ -34,7 +34,7 @@ Adding a resource: `models/x.py` (mixins from `db/base.py`, `TenantMixin` for te
 - LLM providers: Anthropic Claude, OpenAI, Google Gemini, behind our own `ModelRouter`; TypeSafe AI "Jev" for fast, calibrated structured decisions, behind the same router
 - Composio for Gmail, Outlook and WhatsApp Business connections
 - Langfuse (self-hosted) for LLM tracing; OpenTelemetry for everything else
-- S3-compatible object storage (MinIO locally) for files
+- S3-compatible object storage (RustFS locally, ADR 0007) for files
 - Auth: Clerk (OIDC JWT) behind `AuthProvider`; roles and permissions live in our DB
 - Frontend is a separate Next.js app (separate repo); this repo serves it a typed REST + SSE API
 
