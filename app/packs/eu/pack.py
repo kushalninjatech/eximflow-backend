@@ -1,0 +1,112 @@
+"""European Union (EU): one pack for the customs union (Union Customs Code), with member-state
+overrides for currency and the national VAT format."""
+
+from __future__ import annotations
+
+import dataclasses
+from functools import cache, partial
+
+from app.core.constants import TradeDirection
+from app.packs.base import (
+    ChecksumStatus,
+    CountryPack,
+    DeclarationType,
+    IncentiveProgram,
+    TariffSchedule,
+    TaxIdHolder,
+    TaxIdType,
+)
+from app.packs.eu.vat import (
+    MEMBER_STATES,
+    NON_EURO_CURRENCIES,
+    VAT_RULES,
+    validate_eori,
+    validate_vat,
+    vat_prefix,
+)
+
+EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+
+PACK = CountryPack(
+    code="EU",
+    name="European Union",
+    default_currency="EUR",
+    fiscal_year_start_month=1,
+    tariff=TariffSchedule(
+        name="TARIC", import_digits=(10,), export_name="Combined Nomenclature", export_digits=(8,)
+    ),
+    tax_ids=(
+        TaxIdType(
+            "VAT",
+            "VAT identification number",
+            validate_vat,
+            TaxIdHolder.ANY,
+            ChecksumStatus.VERIFIED,
+            "country prefix + national number",
+        ),
+        TaxIdType(
+            "EORI",
+            "EORI number",
+            validate_eori,
+            TaxIdHolder.ANY,
+            ChecksumStatus.NONE,
+            "country code + up to 15 letters or digits",
+        ),
+    ),
+    declarations=(
+        DeclarationType("EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES"),
+        DeclarationType("EXIT_SUMMARY", "Exit summary declaration", EXPORT),
+        DeclarationType("IMPORT_DECLARATION", "Customs declaration for release (H1)", IMPORT),
+        DeclarationType("ENTRY_SUMMARY", "Entry summary declaration (ENS)", IMPORT, "ICS2"),
+        DeclarationType("TRANSIT", "Transit declaration", IMPORT, "NCTS"),
+    ),
+    incentive_programs=(
+        IncentiveProgram("INWARD_PROCESSING", "Inward processing", IMPORT),
+        IncentiveProgram("OUTWARD_PROCESSING", "Outward processing", EXPORT),
+        IncentiveProgram("CUSTOMS_WAREHOUSING", "Customs warehousing", IMPORT),
+        IncentiveProgram("END_USE", "End-use relief", IMPORT),
+        IncentiveProgram("TEMPORARY_ADMISSION", "Temporary admission", IMPORT),
+        IncentiveProgram("FREE_ZONE", "Free zones", IMPORT),
+        IncentiveProgram("REPAYMENT_REMISSION", "Repayment and remission of duty", IMPORT),
+    ),
+    customs_systems=(
+        "AES",
+        "ICS2",
+        "NCTS",
+        "EU CSW-CERTEX",
+        "national systems (e.g. ATLAS, DELTA)",
+    ),
+    notes=(
+        "CN 8 digits classify exports and intra-EU statistics; TARIC 10 digits classify imports "
+        "(national additional codes may follow).",
+        "Greece uses the VAT prefix EL but the ISO/EORI code GR. Northern Ireland uses XI.",
+        "Bulgaria adopted the euro on 1 January 2026.",
+        "Companies may choose a non-calendar financial year in most member states.",
+    ),
+    sources=(
+        "https://ec.europa.eu/taxation_customs/vies/",
+        "https://taxation-customs.ec.europa.eu/customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en",
+        "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
+    ),
+)
+
+
+@cache
+def for_member_state(iso2: str) -> CountryPack:
+    """The EU pack specialised for one member state (or XI, Northern Ireland)."""
+    code = iso2.upper()
+    if code not in MEMBER_STATES and code != "XI":
+        raise KeyError(code)
+    name = MEMBER_STATES.get(code, "Northern Ireland")
+    rule = VAT_RULES[vat_prefix(code)]
+    vat = dataclasses.replace(
+        PACK.tax_ids[0], validator=partial(validate_vat, member_state=code), hint=rule.hint
+    )
+    eori = dataclasses.replace(PACK.tax_ids[1], validator=partial(validate_eori, member_state=code))
+    return dataclasses.replace(
+        PACK,
+        name=f"European Union ({name})",
+        default_currency=NON_EURO_CURRENCIES.get(code, "GBP" if code == "XI" else "EUR"),
+        tax_ids=(vat, eori),
+        member_state=code,
+    )

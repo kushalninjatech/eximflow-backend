@@ -95,7 +95,7 @@ def test_logit_and_sigmoid_are_inverse_and_stable() -> None:
 
 def overconfident_sample(n: int = 2000, seed: int = 7) -> tuple[list[float], list[bool]]:
     """Model says s, but the true probability of being right is s**3 (overconfident)."""
-    rng = random.Random(seed)  # noqa: S311 - synthetic data, not security
+    rng = random.Random(seed)
     scores, labels = [], []
     for _ in range(n):
         s = rng.uniform(0.5, 1.0)

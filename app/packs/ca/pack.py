@@ -1,0 +1,79 @@
+"""Canada (CA)."""
+
+from __future__ import annotations
+
+import re
+
+from app.core.constants import TradeDirection
+from app.packs.base import (
+    ChecksumStatus,
+    CountryPack,
+    DeclarationType,
+    IncentiveProgram,
+    TariffSchedule,
+    TaxIdType,
+    check_tax_id,
+)
+from app.validators.checksums import luhn_valid
+from app.validators.result import Result
+
+EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+# BN9, or BN15 program account: BN9 + 2-letter program (RT, RP, RC, RM, …) + 4-digit reference.
+BN_RE = re.compile(r"\d{9}(?:[A-Z]{2}\d{4})?")
+
+
+def validate_bn(raw: str) -> Result[str]:
+    """CRA Business Number. The 9th digit is a Luhn check digit; the CRA does not publish the
+    algorithm, so a mismatch is a warning (ChecksumStatus.UNOFFICIAL)."""
+    return check_tax_id(
+        raw,
+        name="Business Number",
+        hint="9 digits, optionally + program code like RT0001",
+        pattern=BN_RE,
+        checksum=lambda v: luhn_valid(v[:9]),
+        checksum_status=ChecksumStatus.UNOFFICIAL,
+    )
+
+
+PACK = CountryPack(
+    code="CA",
+    name="Canada",
+    default_currency="CAD",
+    fiscal_year_start_month=1,
+    tariff=TariffSchedule(
+        name="Customs Tariff",
+        import_digits=(10,),
+        export_name="Canadian Export Classification",
+        export_digits=(8,),
+    ),
+    tax_ids=(
+        TaxIdType(
+            "BN",
+            "Business Number",
+            validate_bn,
+            checksum=ChecksumStatus.UNOFFICIAL,
+            hint="9 digits (+ program account)",
+        ),
+    ),
+    declarations=(
+        DeclarationType("EXPORT_DECLARATION", "Export declaration", EXPORT, "CERS"),
+        DeclarationType("CAD", "Commercial Accounting Declaration", IMPORT, "CARM"),
+    ),
+    incentive_programs=(
+        IncentiveProgram("DRAWBACK", "Duty drawback"),
+        IncentiveProgram("DUTY_DEFERRAL", "Duty Deferral / Duty Relief Program", IMPORT),
+        IncentiveProgram("EDC", "Export Distribution Centre program"),
+        IncentiveProgram("EOPS", "Exporters of Processing Services program"),
+        IncentiveProgram("BONDED_WAREHOUSE", "Customs bonded warehouses", IMPORT),
+    ),
+    customs_systems=("CBSA CARM Client Portal", "CERS"),
+    notes=(
+        "Corporations choose their fiscal period; the federal government's year starts 1 April.",
+        "Since CARM became the system of record (21 Oct 2024) the CAD replaces the B3.",
+        "The RM import/export program account is no longer registered (since 13 May 2024).",
+    ),
+    sources=(
+        "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/registering-your-business/you-need-a-business-number-a-program-account.html",
+        "https://www.cbsa-asfc.gc.ca/services/carm-gcra/schedule-calendrier-eng.html",
+    ),
+)
