@@ -108,15 +108,22 @@ async def test_assigning_a_task_notifies_the_assignee_by_app_and_email(
     assert await _mine(client, ws.headers()) == []
 
 
-async def test_shipment_task_assignment_through_the_legacy_endpoint_also_notifies(
+async def test_shipment_task_assignment_notifies_from_the_coordinators_event(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    """A shipment task is written by the coordinator (`shipment.task_added`, not `task.created`);
+    that event notifies the assignee too."""
     ops = await ws.add_member(Role.OPS)
     ops_id = await member_id(ws, ops)
     s = await shipment(client, ws)
     r = await client.post(
-        f"{API}/shipments/{s['id']}/tasks",
-        json={"title": "Seal check", "assignee_user_id": str(ops_id)},
+        f"{API}/tasks",
+        json={
+            "subject_type": "shipment",
+            "subject_id": s["id"],
+            "title": "Seal check",
+            "assignee_user_id": str(ops_id),
+        },
         headers=ws.headers(),
     )
     assert r.status_code == 201, r.text

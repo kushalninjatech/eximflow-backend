@@ -17,6 +17,7 @@ from tests.synthetic_documents import pdf
 
 pytestmark = pytest.mark.asyncio
 FILES = f"{API}/files"
+FILE_LINKS = f"{API}/file-links"
 
 
 async def _upload(
@@ -61,16 +62,16 @@ async def test_upload_list_relabel_and_unlink(client: httpx.AsyncClient, ws: Wor
     assert [x["link_id"] for x in await _files(client, ws, "party", p["id"])] == [f["link_id"]]
     relabelled = await ok(
         await client.patch(
-            f"{FILES}/links/{f['link_id']}", json={"label": "Signed"}, headers=ws.headers()
+            f"{FILE_LINKS}/{f['link_id']}", json={"label": "Signed"}, headers=ws.headers()
         )
     )
     assert relabelled["label"] == "Signed"
     assert (
-        await client.delete(f"{FILES}/links/{f['link_id']}", headers=ws.headers())
+        await client.delete(f"{FILE_LINKS}/{f['link_id']}", headers=ws.headers())
     ).status_code == 204
     assert await _files(client, ws, "party", p["id"]) == []
     assert (
-        await client.delete(f"{FILES}/links/{f['link_id']}", headers=ws.headers())
+        await client.delete(f"{FILE_LINKS}/{f['link_id']}", headers=ws.headers())
     ).status_code == 404
     # The document itself is kept.
     assert (
@@ -96,7 +97,7 @@ async def test_a_document_can_be_on_several_records(
     f = await ok(await _upload(client, ws, "party", p["id"]), 201)
     linked = await ok(
         await client.post(
-            f"{FILES}/links",
+            FILE_LINKS,
             json={
                 "document_id": f["document_id"],
                 "subject_type": "shipment",
@@ -108,7 +109,7 @@ async def test_a_document_can_be_on_several_records(
     )
     assert linked["subject_type"] == "shipment"
     r = await client.post(
-        f"{FILES}/links",
+        FILE_LINKS,
         json={"document_id": f["document_id"], "subject_type": "shipment", "subject_id": s["id"]},
         headers=ws.headers(),
     )
@@ -141,12 +142,12 @@ async def test_viewers_cannot_attach_and_other_workspaces_cannot_see(
     assert (await _upload(client, ws, "shipment", s["id"], headers=viewer)).status_code == 403
     f = await ok(await _upload(client, ws, "shipment", s["id"]), 201)
     r = await client.patch(
-        f"{FILES}/links/{f['link_id']}", json={"label": "x"}, headers=other_ws.headers()
+        f"{FILE_LINKS}/{f['link_id']}", json={"label": "x"}, headers=other_ws.headers()
     )
     assert r.status_code == 404
     mine = await shipment(client, other_ws)
     r = await client.post(
-        f"{FILES}/links",
+        FILE_LINKS,
         json={
             "document_id": f["document_id"],
             "subject_type": "shipment",

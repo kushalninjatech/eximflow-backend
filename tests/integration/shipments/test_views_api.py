@@ -14,12 +14,14 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
     T0,
+    TASKS,
     URL,
     add_booking,
     add_line,
     iso,
     make_party,
     make_shipment,
+    task_body,
 )
 
 # ---------------------------------------------------------------- Gantt
@@ -87,11 +89,14 @@ async def test_calendar_week_in_tenant_time_zone(client: httpx.AsyncClient, ws: 
         vgm_cutoff=iso(datetime(2030, 3, 3, 18, 0, tzinfo=UTC)),  # Sunday 23:30 IST, before
         cy_cutoff=iso(datetime(2030, 3, 10, 18, 29, tzinfo=UTC)),  # Sunday 23:59 IST, last day
     )
-    await client.post(
-        f"{URL}/{s['id']}/tasks",
-        json={"title": "Book survey", "due_at": iso(datetime(2030, 3, 8, 6, 0, tzinfo=UTC))},
+    r = await client.post(
+        TASKS,
+        json=task_body(
+            s["id"], title="Book survey", due_at=iso(datetime(2030, 3, 8, 6, 0, tzinfo=UTC))
+        ),
         headers=ws.headers(),
     )
+    assert r.status_code == 201, r.text
     r = await client.get(f"{URL}/calendar", params={"week": "2030-W10"}, headers=ws.headers())
     assert r.status_code == 200, r.text
     cal = r.json()

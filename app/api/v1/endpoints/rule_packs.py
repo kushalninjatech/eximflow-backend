@@ -126,15 +126,15 @@ async def archive_rule_pack(
 
 
 @router.post(
-    "/rule-packs/{pack_id}/restore",
+    "/rule-packs/{rule_pack_id}/restore",
     response_model=RulePackDetail,
     dependencies=MANAGE,
     summary="Restore an archived rule pack",
 )
 async def restore_rule_pack(
-    pack_id: uuid.UUID, response: Response, service: Service
+    rule_pack_id: uuid.UUID, response: Response, service: Service
 ) -> RulePackDetail:
-    pack = await service.restore(pack_id)
+    pack = await service.restore(rule_pack_id)
     response.headers["ETag"] = etag_for(pack.version)
     return pack
 

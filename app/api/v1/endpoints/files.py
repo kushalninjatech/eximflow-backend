@@ -1,4 +1,5 @@
-"""Files on any record (W-07): attach (upload or link an existing document), relabel, remove.
+"""Files on any record (W-07): list and upload under `/files`; a file's link to a record (attach
+an existing document, relabel, remove) is `/file-links/{file_link_id}` (ADR 0081 path scheme).
 Downloads and page previews go through `/documents/{id}/download` and `/documents/{id}/pages`."""
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from app.schemas.records import FileLinkCreate, FileLinkUpdate, FileRead
 from app.services.file_service import FileService
 
 router = APIRouter(prefix="/files", tags=["files"])
+links_router = APIRouter(prefix="/file-links", tags=["files"])
 
 Service = Annotated[FileService, Depends(get_file_service)]
 
@@ -73,8 +75,8 @@ async def upload_file(
     return result
 
 
-@router.post(
-    "/links",
+@links_router.post(
+    "",
     response_model=FileRead,
     status_code=status.HTTP_201_CREATED,
     summary="Attach an existing document to a record",
@@ -83,15 +85,17 @@ async def link_file(body: FileLinkCreate, service: Service) -> FileRead:
     return await service.link(body)
 
 
-@router.patch("/links/{link_id}", response_model=FileRead, summary="Change a file's label")
-async def update_file_link(link_id: uuid.UUID, body: FileLinkUpdate, service: Service) -> FileRead:
-    return await service.update(link_id, body)
+@links_router.patch("/{file_link_id}", response_model=FileRead, summary="Change a file's label")
+async def update_file_link(
+    file_link_id: uuid.UUID, body: FileLinkUpdate, service: Service
+) -> FileRead:
+    return await service.update(file_link_id, body)
 
 
-@router.delete(
-    "/links/{link_id}",
+@links_router.delete(
+    "/{file_link_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a file from a record (the document is kept)",
 )
-async def unlink_file(link_id: uuid.UUID, service: Service) -> None:
-    await service.unlink(link_id)
+async def unlink_file(file_link_id: uuid.UUID, service: Service) -> None:
+    await service.unlink(file_link_id)

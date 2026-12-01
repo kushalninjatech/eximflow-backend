@@ -11,11 +11,13 @@ import pytest
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
     T0,
+    TASKS,
     URL,
     add_booking,
     add_line,
     make_shipment,
     milestone,
+    task_body,
     transition,
     waive_all,
 )
@@ -91,7 +93,7 @@ async def test_full_path_from_planning_to_closed(client: httpx.AsyncClient, ws: 
     assert detail["risk_level"] == "on_track"
 
     # A closed shipment can't change.
-    r = await client.post(f"{URL}/{sid}/tasks", json={"title": "Too late"}, headers=ws.headers())
+    r = await client.post(TASKS, json=task_body(sid, title="Too late"), headers=ws.headers())
     assert r.status_code == 409
     assert r.json()["details"]["code"] == "shipment_closed"
 

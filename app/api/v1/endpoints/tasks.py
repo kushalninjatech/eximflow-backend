@@ -1,7 +1,8 @@
-"""Tasks on any record (TSK-01, TSK-02): my tasks, team tasks, a record's tasks.
+"""Tasks on any record (TSK-01, TSK-02, SHP-03k): my tasks, team tasks, a record's tasks.
 
-Writes take `If-Match` (the task's ETag). `/shipments/{id}/tasks` keeps working and shows the same
-tasks (`GET /tasks?subject_type=shipment&subject_id=…`).
+One API for every record (ADR 0081: the former `/shipments/{id}/tasks` routes are gone; a
+shipment's tasks are `GET /tasks?subject_type=shipment&subject_id=…`). Writes take `If-Match` (the
+task's ETag); a shipment task is still written through the shipment coordinator (ADR 0075).
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def _etag(response: Response, task: TaskRead) -> TaskRead:
 
 
 @router.get("", response_model=Page[TaskRead], summary="My tasks, team tasks or a record's tasks")
-async def list_record_tasks(
+async def list_tasks(
     service: Service,
     current: Annotated[CurrentUser, Depends(get_current_user)],
     assignee: Annotated[
@@ -90,7 +91,7 @@ async def get_task(task_id: uuid.UUID, response: Response, service: Service) -> 
 
 
 @router.patch("/{task_id}", response_model=TaskRead)
-async def update_record_task(
+async def update_task(
     task_id: uuid.UUID,
     body: TaskUpdate,
     response: Response,
@@ -111,7 +112,12 @@ async def restore_task(task_id: uuid.UUID, response: Response, service: Service)
     return _etag(response, await service.restore(task_id))
 
 
-@router.post("/{task_id}/checklist", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{task_id}/checklist-items",
+    response_model=TaskRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a checklist item",
+)
 async def add_checklist_item(
     task_id: uuid.UUID,
     body: ChecklistItemCreate,
@@ -123,28 +129,38 @@ async def add_checklist_item(
     return _etag(response, task)
 
 
-@router.patch("/{task_id}/checklist/{item_id}", response_model=TaskRead)
+@router.patch(
+    "/{task_id}/checklist-items/{checklist_item_id}",
+    response_model=TaskRead,
+    summary="Rename, tick or move a checklist item",
+)
 async def update_checklist_item(
     task_id: uuid.UUID,
-    item_id: uuid.UUID,
+    checklist_item_id: uuid.UUID,
     body: ChecklistItemUpdate,
     response: Response,
     service: Service,
     if_match: IfMatch = None,
 ) -> TaskRead:
     task = await service.update_item(
-        task_id, item_id, body, expected_version=parse_if_match(if_match)
+        task_id, checklist_item_id, body, expected_version=parse_if_match(if_match)
     )
     return _etag(response, task)
 
 
-@router.delete("/{task_id}/checklist/{item_id}", response_model=TaskRead)
+@router.delete(
+    "/{task_id}/checklist-items/{checklist_item_id}",
+    response_model=TaskRead,
+    summary="Remove a checklist item",
+)
 async def remove_checklist_item(
     task_id: uuid.UUID,
-    item_id: uuid.UUID,
+    checklist_item_id: uuid.UUID,
     response: Response,
     service: Service,
     if_match: IfMatch = None,
 ) -> TaskRead:
-    task = await service.remove_item(task_id, item_id, expected_version=parse_if_match(if_match))
+    task = await service.remove_item(
+        task_id, checklist_item_id, expected_version=parse_if_match(if_match)
+    )
     return _etag(response, task)

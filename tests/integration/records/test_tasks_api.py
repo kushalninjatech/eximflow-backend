@@ -1,5 +1,5 @@
 """Tasks on any record, end to end: create, list filters, If-Match, checklist, archive/restore,
-shipment tasks through the coordinator (same rows as /shipments/{id}/tasks), reminders."""
+shipment tasks through the coordinator (also on the shipment's page), reminders."""
 
 from __future__ import annotations
 
@@ -12,12 +12,16 @@ import pytest
 
 from app.core import clock
 from app.core.constants import Role
+from app.core.shipment_constants import TaskSource
 from app.db.session import tenant_session
 from app.repositories.unit_of_work import UnitOfWork
+from app.schemas.shipment import TaskCreate as ShipmentTaskCreate
 from app.services.record_timers import handle_task_reminder
+from app.services.shipments.proposals import TaskAdded
 from app.services.timer_handlers import TimerJob, registry
 from tests.integration.conftest import Workspace
 from tests.integration.records.conftest import API, ctx_for, member_id, ok, party, rows, shipment
+from tests.integration.shipments.helpers import apply
 
 pytestmark = pytest.mark.asyncio
 URL = f"{API}/tasks"
@@ -60,29 +64,31 @@ async def test_task_on_a_party_with_checklist_and_priority(
     assert ("task.created",) in events
 
 
-async def test_shipment_tasks_go_through_the_coordinator_and_show_in_both_lists(
+async def test_shipment_tasks_go_through_the_coordinator_and_show_on_the_shipment(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     s = await shipment(client, ws)
     task = await _create(client, ws, "shipment", s["id"], about_type="booking", about_id=s["id"])
     assert task["about_type"] == "booking"
-    # The shipment's own version moved (the coordinator wrote the task).
+    # The shipment's own version moved (the coordinator wrote the task) and its page shows it.
     after = await ok(await client.get(f"{API}/shipments/{s['id']}", headers=ws.headers()))
     assert after["version"] > s["version"]
-    legacy = await ok(await client.get(f"{API}/shipments/{s['id']}/tasks", headers=ws.headers()))
-    assert [t["id"] for t in legacy] == [task["id"]]
-    # A task added through the legacy endpoint appears in the generic list.
-    r = await client.post(
-        f"{API}/shipments/{s['id']}/tasks", json={"title": "Legacy"}, headers=ws.headers()
+    assert [t["id"] for t in after["open_tasks"]] == [task["id"]]
+    # A task an automation adds through the coordinator (only `shipment_id` set) is on the
+    # shipment too, so the generic list shows it.
+    await apply(
+        ws,
+        uuid.UUID(s["id"]),
+        TaskAdded(task=ShipmentTaskCreate(title="From a timer"), source=TaskSource.TIMER),
     )
-    assert r.status_code == 201, r.text
     generic = await ok(
         await client.get(
             URL, params={"subject_type": "shipment", "subject_id": s["id"]}, headers=ws.headers()
         )
     )
-    assert {t["title"] for t in generic["items"]} == {"Send VGM", "Legacy"}
+    assert {t["title"] for t in generic["items"]} == {"Send VGM", "From a timer"}
     assert all(t["subject_type"] == "shipment" for t in generic["items"])
+    assert {t["source"] for t in generic["items"]} == {"manual", "timer"}
     events = await rows(
         ws,
         "SELECT type FROM domain_events WHERE subject_id = :id ORDER BY created_at",
@@ -106,10 +112,16 @@ async def test_updating_a_shipment_task_keeps_both_views_in_step(
     assert done["priority"] == "urgent"
     assert done["completed_at"] is not None
     assert r.headers["ETag"] == f'W/"{done["version"]}"'
-    legacy = await ok(
-        await client.get(f"{API}/shipments/{s['id']}/tasks?open_only=true", headers=ws.headers())
+    still_open = await ok(
+        await client.get(
+            URL,
+            params={"subject_type": "shipment", "subject_id": s["id"], "open": "true"},
+            headers=ws.headers(),
+        )
     )
-    assert legacy == []
+    assert still_open["items"] == []
+    detail = await ok(await client.get(f"{API}/shipments/{s['id']}", headers=ws.headers()))
+    assert detail["open_tasks"] == []
 
 
 async def test_writes_need_a_fresh_if_match(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -221,7 +233,7 @@ async def test_checklist_add_tick_reorder_remove(client: httpx.AsyncClient, ws: 
     task = await _create(client, ws, "party", p["id"])
     task = await ok(
         await client.post(
-            f"{URL}/{task['id']}/checklist",
+            f"{URL}/{task['id']}/checklist-items",
             json={"label": "Draft SI"},
             headers={**ws.headers(), **_match(task)},
         ),
@@ -230,7 +242,7 @@ async def test_checklist_add_tick_reorder_remove(client: httpx.AsyncClient, ws: 
     item = task["checklist"][0]
     task = await ok(
         await client.patch(
-            f"{URL}/{task['id']}/checklist/{item['id']}",
+            f"{URL}/{task['id']}/checklist-items/{item['id']}",
             json={"done": True},
             headers={**ws.headers(), **_match(task)},
         )
@@ -240,12 +252,13 @@ async def test_checklist_add_tick_reorder_remove(client: httpx.AsyncClient, ws: 
     assert task["checklist"][0]["done_by"] == str(ws.owner_id)
     task = await ok(
         await client.delete(
-            f"{URL}/{task['id']}/checklist/{item['id']}", headers={**ws.headers(), **_match(task)}
+            f"{URL}/{task['id']}/checklist-items/{item['id']}",
+            headers={**ws.headers(), **_match(task)},
         )
     )
     assert task["checklist"] == []
     r = await client.delete(
-        f"{URL}/{task['id']}/checklist/{item['id']}", headers={**ws.headers(), **_match(task)}
+        f"{URL}/{task['id']}/checklist-items/{item['id']}", headers={**ws.headers(), **_match(task)}
     )
     assert r.status_code == 404
     history = await ok(

@@ -304,4 +304,8 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "workspace.purge",
         "workspace.retention_purge",
         "workspace.export_expire",
+        # Record framework: task reminders, the daily digest, list-export expiry (ADRs 0075-0076).
+        "task.reminder",
+        "notification.digest",
+        "export.expire",
     }
