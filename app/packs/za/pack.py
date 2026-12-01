@@ -91,8 +91,8 @@ PACK = CountryPack(
     notes=(
         "Companies choose their financial year; a February year-end (March start) is common. "
         "The government's year starts 1 April.",
-        "Importers and exporters register for a customs client number. "
-        "TODO(verify): customs client number format.",
+        # TODO(verify): customs client number format (not validated yet).
+        "Importers and exporters register for a customs client number.",
     ),
     sources=(
         "https://www.sars.gov.za/wp-content/uploads/Docs/3rdParty/SARS_External-BRS-Insurance-Payments-INS_v1.0.3.pdf",

@@ -93,8 +93,8 @@ PACK = CountryPack(
     customs_systems=("VNACCS/VCIS", "Vietnam National Single Window"),
     notes=(
         "Calendar year by default; companies may start the year at a quarter start.",
-        "Circular 90/2026/TT-BTC replaced Circular 86/2024 on tax registration from 1 Jul 2026. "
-        "TODO(verify): any change to MST formats under Circular 90/2026.",
+        # TODO(verify): any change to MST formats under Circular 90/2026/TT-BTC.
+        "Circular 90/2026/TT-BTC replaced Circular 86/2024 on tax registration from 1 Jul 2026.",
     ),
     sources=(
         "https://thuvienphapluat.vn/van-ban/Thue-Phi-Le-Phi/Circular-86-2024-TT-BTC-taxpayer-registration-648715.aspx",

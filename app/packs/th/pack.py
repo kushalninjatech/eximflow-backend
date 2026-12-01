@@ -75,7 +75,8 @@ PACK = CountryPack(
     customs_systems=("Thai NSW", "e-Customs"),
     notes=(
         "Companies choose any 12-month accounting period; the government's year starts 1 October.",
-        "TODO(verify): 8 + 3 statistical digits per secondary sources.",
+        # TODO(verify): 8 + 3 statistical digits per secondary sources.
+        "Declarations use the 8-digit AHTN code plus a 3-digit statistical code.",
     ),
     sources=(
         "https://www.dhl.com/discover/en-th/logistics-advice/import-export-advice/understanding-hs-codes-clearance",

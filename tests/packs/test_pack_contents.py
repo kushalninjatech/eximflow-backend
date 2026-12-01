@@ -78,6 +78,7 @@ def test_copy_never_says_agent(pack: CountryPack) -> None:
     texts = [pack.name, *pack.notes, *(d.name for d in pack.declarations),
              *(i.name for i in pack.incentive_programs), *(t.name for t in pack.tax_ids)]  # fmt: skip
     assert not any(re.search(r"\bagents?\b", t, re.IGNORECASE) for t in texts)
+    assert not any("TODO" in t for t in texts)
 
 
 def test_checksum_statuses_are_declared() -> None:
