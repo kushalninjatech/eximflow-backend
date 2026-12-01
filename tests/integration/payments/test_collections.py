@@ -158,6 +158,8 @@ async def test_timers_escalate_and_flag_the_shipment(
         ship = await shipment(client, ws, cust, so["id"])
         inv = await invoice(client, ws, so["id"], shipment_id=ship["id"])
     assert inv["due_date"] == "2026-12-31"
+    # Other modules' timers due now (the new product's search index) run first.
+    await fire(ws, NOW)
 
     # Courtesy note three days before the due date (09:00 in the tenant's zone).
     report = await fire(ws, datetime(2026, 12, 28, 12, 0, tzinfo=UTC))

@@ -382,8 +382,8 @@ async def test_items_without_a_handler_fail_visibly(ws: Workspace, rig: Dispatch
     async with tenant_session(sys_ctx(ws), ws.sessions) as s:
         queued = await ApprovalRepositories.on(s).outbox.enqueue(
             tenant_id=ws.tenant_id,
-            kind="approval.select_freight_quote",
-            payload={"summary": "Choose quote"},
+            kind="approval.move_money",  # no internal handler: money never moves by itself
+            payload={"summary": "Pay the forwarder"},
             idempotency_key=f"x:{uuid.uuid4()}",
             now=NOW,
         )
