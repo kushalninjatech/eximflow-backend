@@ -32,6 +32,7 @@ from app.api.v1.endpoints import (
     inbox_ai,
     integrations,
     interactions,
+    lc_terms_sheets,
     letters_of_credit,
     memory,
     messages,
@@ -135,6 +136,8 @@ api_router.include_router(country_packs.router)
 # Sell extras: samples (ADR 0137).
 api_router.include_router(samples.router)
 api_router.include_router(buyer_pos.router)
+api_router.include_router(lc_terms_sheets.router)
+api_router.include_router(lc_terms_sheets.lc_router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
     composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]

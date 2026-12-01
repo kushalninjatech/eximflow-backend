@@ -113,6 +113,7 @@ from app.repositories.imports import (
 from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
 from app.repositories.invitation import InvitationRepository
+from app.repositories.lc_terms_sheet import LcTermsLookupRepository, LcTermsSheetRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
@@ -195,7 +196,7 @@ from app.repositories.rule_pack import (
     RulePackVersionRepository,
     RuleSuggestionRepository,
 )
-from app.repositories.sales import SalesRepositories
+from app.repositories.sales import SalesQueryRepository, SalesRepositories
 from app.repositories.samples import (
     SampleLineRepository,
     SampleLookupRepository,
@@ -264,6 +265,8 @@ from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
+from app.services.lc_terms_check import TermsSheetChecker
+from app.services.lc_terms_sheet_service import LcTermsRepositories, LcTermsSheetService
 from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -1100,6 +1103,8 @@ def get_letter_of_credit_service(
         shipments=CoordinatorShipmentLC(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+        # Deviations from the LC terms sheet the buyer was sent (ADR 0137).
+        terms_sheets=TermsSheetChecker(LcTermsSheetRepository(db), LcTermsLookupRepository(db)),
     )
 
 
@@ -2233,4 +2238,28 @@ async def get_buyer_po_service(
         ),
         planned=RulePackDocuments(orders),
         reader=reader,
+    )
+
+
+async def get_lc_terms_sheet_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    compose: ComposeService = Depends(get_compose_service),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+) -> LcTermsSheetService:
+    """The terms sheet is generated through compose; its documents come from the rule packs."""
+    return LcTermsSheetService(
+        ctx,
+        LcTermsRepositories(
+            sheets=LcTermsSheetRepository(db),
+            lookups=LcTermsLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            sales_order_lines=SalesOrderLineRepository(db),
+            queries=SalesQueryRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        drafter=compose,
+        planned=RulePackDocuments(orders),
     )
