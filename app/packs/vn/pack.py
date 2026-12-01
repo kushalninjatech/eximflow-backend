@@ -1,0 +1,103 @@
+"""Vietnam (VN)."""
+
+from __future__ import annotations
+
+import re
+
+from app.core.constants import TradeDirection
+from app.packs.base import (
+    ChecksumStatus,
+    CountryPack,
+    DeclarationType,
+    IncentiveProgram,
+    TariffSchedule,
+    TaxIdHolder,
+    TaxIdType,
+    check_tax_id,
+    first_valid,
+)
+from app.validators.checksums import weighted_sum
+from app.validators.result import Result
+
+EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+# Enterprise: 10 digits; branch / dependent unit: 10 + 3 (written 0123456789-001).
+MST_RE = re.compile(r"\d{2}(?!0000000)\d{8}(?:(?!000)\d{3})?")
+PERSONAL_ID_RE = re.compile(r"\d{12}")
+
+
+def mst_check_digit_ok(value: str) -> bool:
+    """Weights 31 29 23 19 17 13 7 5 3 on digits 1-9; check = 10 - (sum mod 11).
+    Not in Circular 86/2024 (community algorithm), hence UNOFFICIAL."""
+    return 10 - weighted_sum(value[:9], (31, 29, 23, 19, 17, 13, 7, 5, 3)) % 11 == int(value[9])
+
+
+def _mst(raw: str) -> Result[str]:
+    return check_tax_id(
+        raw,
+        name="Tax code (MST)",
+        hint="10 digits, or 10 + 3 for a branch",
+        pattern=MST_RE,
+        checksum=mst_check_digit_ok,
+        checksum_status=ChecksumStatus.UNOFFICIAL,
+    )
+
+
+def _personal_id(raw: str) -> Result[str]:
+    return check_tax_id(
+        raw, name="Tax code (MST)", hint="12-digit personal ID", pattern=PERSONAL_ID_RE
+    )
+
+
+def validate_mst(raw: str) -> Result[str]:
+    """Mã số thuế. From 1 Jul 2025 individuals and household businesses use their 12-digit
+    personal ID number as tax code."""
+    return first_valid(raw, _mst, _personal_id)
+
+
+PACK = CountryPack(
+    code="VN",
+    name="Vietnam",
+    default_currency="VND",
+    fiscal_year_start_month=1,
+    tariff=TariffSchedule(name="Vietnam Import-Export Tariff (AHTN)", import_digits=(8,)),
+    tax_ids=(
+        TaxIdType(
+            "MST",
+            "Tax code (Mã số thuế)",
+            validate_mst,
+            TaxIdHolder.ANY,
+            ChecksumStatus.UNOFFICIAL,
+            "10 or 13 digits; 12 for individuals",
+        ),
+    ),
+    declarations=(
+        DeclarationType(
+            "EXPORT_DECLARATION",
+            "Export customs declaration (tờ khai xuất khẩu)",
+            EXPORT,
+            "VNACCS/VCIS",
+        ),
+        DeclarationType(
+            "IMPORT_DECLARATION",
+            "Import customs declaration (tờ khai nhập khẩu)",
+            IMPORT,
+            "VNACCS/VCIS",
+        ),
+    ),
+    incentive_programs=(
+        IncentiveProgram("PROCESSING", "Processing / export production duty exemption", IMPORT),
+        IncentiveProgram("DUTY_REFUND", "Import duty refund on re-export"),
+        IncentiveProgram("EPE", "Export processing enterprises and zones", IMPORT),
+        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouses", IMPORT),
+    ),
+    customs_systems=("VNACCS/VCIS", "Vietnam National Single Window"),
+    notes=(
+        "Calendar year by default; companies may start the year at a quarter start.",
+        # TODO(verify): any change to MST formats under Circular 90/2026/TT-BTC.
+        "Circular 90/2026/TT-BTC replaced Circular 86/2024 on tax registration from 1 Jul 2026.",
+    ),
+    sources=(
+        "https://thuvienphapluat.vn/van-ban/Thue-Phi-Le-Phi/Circular-86-2024-TT-BTC-taxpayer-registration-648715.aspx",
+        "https://www.pwc.com/vn/en/publications/news-brief/250224-new-rules-on-tax-code.html",
+    ),
+)
