@@ -276,7 +276,7 @@ async def test_rfq_email_to_realisation_across_every_module(
     shipment = await post(
         client,
         ws,
-        f"{API}/sales-orders/{so['id']}/shipments",
+        f"{API}/orders/sales-orders/{so['id']}/shipments",
         {"pol": m.pol.locode, "pod": m.pod.locode, "origin_country": m.pol.country},
     )
     sid = shipment["id"]
