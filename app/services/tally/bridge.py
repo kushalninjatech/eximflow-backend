@@ -329,6 +329,11 @@ class TallyBridgeService:
         items = {i.id: i for i in await self._r.items.for_job(job.id, lock=True)}
         for r in result.items:
             item = items.get(r.id)
+            if item is None and job.status == JobStatus.EXPIRED.value:
+                # A late answer for a lease that ran out: the item may be with another job now.
+                item = await self._r.items.get_one(r.id, lock=True)
+                if item is not None:
+                    items[item.id] = item
             if item is None:
                 raise UnprocessableError(
                     copy.TALLY["item_not_in_job"].format(id=r.id),
@@ -370,7 +375,8 @@ class TallyBridgeService:
             statuses.append(ItemStatus(id=item.id, status=SyncStatus(item.status)))
         released: list[uuid.UUID] = []
         for item in items.values():
-            if item.id not in reported and item.status == SyncStatus.LEASED.value:
+            mine = item.job_id == job.id
+            if mine and item.id not in reported and item.status == SyncStatus.LEASED.value:
                 item.status = SyncStatus.PENDING.value
                 item.next_attempt_at = now
                 released.append(item.id)
