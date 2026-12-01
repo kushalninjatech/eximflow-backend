@@ -352,3 +352,32 @@ async def test_follow_ups_are_isolated_between_workspaces(
         await client.get(f"{FOLLOW_UPS}/{chase['id']}", headers=other_ws.headers())
     ).status_code == 404
     assert (await get(client, other_ws, FOLLOW_UPS))["items"] == []
+
+
+async def test_missing_required_documents_are_chased_from_the_rule_packs(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await _world(client, ws)
+    await fire(ws, SI_AT - timedelta(hours=48))
+    page = await get(client, ws, f"{FOLLOW_UPS}?kind=missing_document")
+    items = {f["item"]: f for f in page["items"]}
+    # The starter packs require an ENS from the carrier (the booking's forwarder here) and a
+    # REACH confirmation from the buyer, both due by the booking stage.
+    ens = next(f for name, f in items.items() if "ENS" in name or "Entry" in name)
+    assert ens["party_id"] == w.forwarder
+    ens_detail = await get(client, ws, f"{FOLLOW_UPS}/{ens['id']}")
+    assert ens_detail["steps"][0]["outcome"] == "drafted"
+    reach = next(f for f in items.values() if f["party_id"] == w.customer)
+    reach_detail = await get(client, ws, f"{FOLLOW_UPS}/{reach['id']}")
+    # The buyer has no contacts in master data: the owner is told instead of anyone written to.
+    assert reach_detail["steps"][0]["outcome"] == "no_recipient"
+    assert reach_detail["next_step"] == "suggest_call"
+    # Documents we produce ourselves (CI, PL, SI, VGM) are never chased.
+    assert not any(name in ("Commercial invoice", "Packing list") for name in items)
+    # The daily scan is scheduled.
+    scans = await rows(
+        ws,
+        "SELECT kind FROM timers WHERE subject_id = :id AND kind = 'follow_up.missing_documents'",
+        id=uuid.UUID(w.shipment["id"]),
+    )
+    assert scans == [("follow_up.missing_documents",)]
