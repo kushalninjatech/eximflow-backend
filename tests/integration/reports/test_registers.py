@@ -20,6 +20,7 @@ from tests.integration.reports.support import (
     NOW,
     SHIP,
     cargo,
+    every_row,
     ok,
     order,
     party,
@@ -155,6 +156,12 @@ async def test_pending_documents(client: httpx.AsyncClient, ws: Workspace) -> No
     assert [r["values"]["document_type"] for r in overdue["rows"]] == [late]
     mine = await report(client, h, "pending-documents", filters={"owner_id": str(ws.owner_id)})
     assert mine["totals"]["count"] == 1
+    # Keyset pages over a column that is mostly NULL (NULLs last, both directions).
+    for sort in ("due_at", "-due_at", "-days_to_due"):
+        walked = await every_row(client, h, "pending-documents", sort=sort, limit=2)
+        assert len(walked) == len(pending)
+        assert len({r["id"] for r in walked}) == len(pending)
+        assert walked[-1]["values"]["due_at"] is None
     by_shipment = await report(client, h, "pending-documents", group_by="shipment")
     assert by_shipment["groups"][0]["count"] == len(pending)
     # Waiving a document takes it off the report.
