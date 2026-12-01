@@ -10,8 +10,10 @@
 1. **Beat jobs** (`app/workers/maintenance.py`, logic in `MaintenanceService`):
    - daily: this month + 3 ahead for every partitioned table through SECURITY DEFINER functions
      (`ensure_ai_log_partitions`, `ensure_message_partitions`, and the new
-     `ensure_log_partitions` for `audit_log`/`domain_events`). A month whose rows already sit in
-     the DEFAULT partition is skipped (moving them would rewrite it); months ahead are empty.
+     `ensure_log_partitions` for `audit_log`/`domain_events`; migration 0020 replaces the first two
+     with the same body). A month whose rows already sit in the DEFAULT partition is skipped
+     (Postgres raises `check_violation`; moving the rows would rewrite DEFAULT) instead of failing
+     the whole run; months ahead are empty.
    - hourly: `purge_expired_idempotency_keys` and `purge_webhook_events` (older than 30 days,
      well past providers' retry windows) — SECURITY DEFINER, owned by the scheduler role, return
      counts only. The app role still has no DELETE on `webhook_events`.

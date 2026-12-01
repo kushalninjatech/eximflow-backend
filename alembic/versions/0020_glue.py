@@ -17,7 +17,10 @@ transaction and switched back on before it commits.
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Sequence
+from pathlib import Path
+from types import ModuleType
 
 import sqlalchemy as sa
 from alembic import op
@@ -109,6 +112,17 @@ UNFORCED = tuple(
 _PREDICATE_LITERAL = "'" + TENANT_PREDICATE.replace("'", "''") + "'"
 
 
+def _load(filename: str) -> ModuleType:
+    """An earlier revision module (to restore the functions it created)."""
+    path = Path(__file__).with_name(filename)
+    spec = importlib.util.spec_from_file_location(f"_rev_{path.stem}", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _in(values: Sequence[str]) -> str:
     return ", ".join(f"'{v}'" for v in values)
 
@@ -119,11 +133,17 @@ def _fk_name(table: str, column: str, ref: str) -> str:
 
 # ---------------------------------------------------------------- maintenance functions (ADR 0042)
 
-# audit_log and domain_events were created with only a DEFAULT partition (ADR 0009 §7). Rows of a
-# month already in the DEFAULT partition can't move into a new partition without rewriting it, so
-# such months are skipped (they stay in DEFAULT); the maintenance task creates months ahead.
-ENSURE_LOG_PARTITIONS = f"""
-CREATE FUNCTION ensure_log_partitions(p_from date, p_months integer)
+
+# Monthly partitions for every partitioned table (ADR 0006 §7, 0009 §7, 0042). Rows of a month
+# already in the DEFAULT partition can't move into a new partition without rewriting it, so such
+# months are skipped and stay in DEFAULT; the maintenance task creates months ahead, which are
+# empty. The skip is the `check_violation` Postgres raises when the DEFAULT partition holds rows of
+# the new range (an EXISTS check can't see them: FORCE RLS hides rows from the owner too).
+def _ensure_partitions_sql(name: str, parents: Sequence[str], *, replace: bool) -> str:
+    parents_sql = ", ".join(f"'{p}'" for p in parents)
+    create = "CREATE OR REPLACE FUNCTION" if replace else "CREATE FUNCTION"
+    return f"""
+{create} {name}(p_from date, p_months integer)
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -134,38 +154,34 @@ DECLARE
   month_start date;
   month_end date;
   part text;
-  busy boolean;
   created integer := 0;
 BEGIN
   IF p_months < 1 OR p_months > 24 THEN
     RAISE EXCEPTION 'p_months must be between 1 and 24, got %', p_months;
   END IF;
-  FOREACH parent IN ARRAY ARRAY['audit_log', 'domain_events'] LOOP
+  FOREACH parent IN ARRAY ARRAY[{parents_sql}] LOOP
     FOR i IN 0 .. p_months - 1 LOOP
       month_start := (date_trunc('month', p_from) + make_interval(months => i))::date;
       month_end := (month_start + interval '1 month')::date;
       part := format('%s_p%s', parent, to_char(month_start, 'YYYYMM'));
       IF to_regclass(part) IS NULL THEN
-        EXECUTE format(
-          'SELECT EXISTS (SELECT 1 FROM %I WHERE created_at >= %L AND created_at < %L)',
-          parent || '_default',
-          to_char(month_start, 'YYYY-MM-DD') || ' 00:00:00+00',
-          to_char(month_end, 'YYYY-MM-DD') || ' 00:00:00+00'
-        ) INTO busy;
-        CONTINUE WHEN busy;
-        EXECUTE format(
-          'CREATE TABLE %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)',
-          part, parent,
-          to_char(month_start, 'YYYY-MM-DD') || ' 00:00:00+00',
-          to_char(month_end, 'YYYY-MM-DD') || ' 00:00:00+00'
-        );
-        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', part);
-        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', part);
-        EXECUTE format(
-          'CREATE POLICY tenant_isolation ON %I USING (%s) WITH CHECK (%s)',
-          part, {_PREDICATE_LITERAL}, {_PREDICATE_LITERAL}
-        );
-        created := created + 1;
+        BEGIN
+          EXECUTE format(
+            'CREATE TABLE %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)',
+            part, parent,
+            to_char(month_start, 'YYYY-MM-DD') || ' 00:00:00+00',
+            to_char(month_end, 'YYYY-MM-DD') || ' 00:00:00+00'
+          );
+          EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', part);
+          EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', part);
+          EXECUTE format(
+            'CREATE POLICY tenant_isolation ON %I USING (%s) WITH CHECK (%s)',
+            part, {_PREDICATE_LITERAL}, {_PREDICATE_LITERAL}
+          );
+          created := created + 1;
+        EXCEPTION WHEN check_violation THEN
+          NULL;  -- this month's rows already sit in the DEFAULT partition: leave them there
+        END;
       END IF;
     END LOOP;
   END LOOP;
@@ -173,6 +189,17 @@ BEGIN
 END
 $fn$
 """
+
+
+ENSURE_LOG_PARTITIONS = _ensure_partitions_sql(
+    "ensure_log_partitions", ("audit_log", "domain_events"), replace=False
+)
+# The AI-log and message functions (migrations 0004, 0015) failed outright on such a month.
+REPLACED_PARTITION_FUNCTIONS = {
+    "ensure_ai_log_partitions": ("ai_runs", "llm_calls"),
+    "ensure_message_partitions": ("messages",),
+}
+
 
 # Owned by the scheduler role (BYPASSRLS): the app role can't delete across tenants and has no
 # DELETE on webhook_events at all. Each returns a count only, never row contents (ADR 0009 §6).
@@ -477,6 +504,8 @@ def upgrade() -> None:
 
     # ------------------------------------------------------------ maintenance (ADR 0042)
     op.execute(ENSURE_LOG_PARTITIONS)
+    for fn, parents in REPLACED_PARTITION_FUNCTIONS.items():
+        op.execute(_ensure_partitions_sql(fn, parents, replace=True))
     op.execute("REVOKE ALL ON FUNCTION ensure_log_partitions(date, integer) FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION ensure_log_partitions(date, integer) TO {APP_ROLE}")
 
@@ -497,6 +526,9 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS purge_expired_idempotency_keys(timestamptz, integer)")
     op.execute(f"REVOKE SELECT, DELETE ON idempotency_keys, webhook_events FROM {SCHEDULER_ROLE}")
     op.execute("DROP FUNCTION IF EXISTS ensure_log_partitions(date, integer)")
+    for revision_file in ("0004_ai_core.py", "0015_integrations.py"):
+        original = _load(revision_file).ENSURE_PARTITIONS
+        op.execute(original.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1))
 
     for table, column, ref, _, _ in reversed(FOREIGN_KEYS):
         op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {_fk_name(table, column, ref)}")

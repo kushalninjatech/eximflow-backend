@@ -241,7 +241,7 @@ async def test_sent_key_constraints(ws: Workspace, values: dict[str, Any]) -> No
 
 
 async def test_partitions_are_created_for_every_partitioned_table(ws: Workspace) -> None:
-    far = datetime(2031, 3, 15, tzinfo=UTC)
+    far = datetime(2041, 3, 15, tzinfo=UTC)
     service = MaintenanceService(ws.sessions)
     created = await service.ensure_partitions(now=far)
     assert set(created) == {
@@ -256,13 +256,13 @@ async def test_partitions_are_created_for_every_partitioned_table(ws: Workspace)
         names = set(
             (
                 await s.execute(
-                    text("SELECT relname FROM pg_class WHERE relname LIKE '%\\_p2031%'")
+                    text("SELECT relname FROM pg_class WHERE relname LIKE '%\\_p2041%'")
                 )
             ).scalars()
         )
     for table in ("audit_log", "domain_events", "ai_runs", "llm_calls", "messages"):
-        assert f"{table}_p203103" in names, table
-        assert f"{table}_p203106" in names, table
+        assert f"{table}_p204103" in names, table
+        assert f"{table}_p204106" in names, table
 
 
 async def test_a_month_already_in_the_default_partition_is_left_there(ws: Workspace) -> None:
@@ -336,3 +336,32 @@ async def test_the_app_role_still_cannot_delete_webhook_events_directly(ws: Work
     with pytest.raises(DBAPIError, match="permission denied"):
         async with system_session(ws.sessions) as s:
             await s.execute(text("DELETE FROM webhook_events"))
+
+
+async def test_ai_log_partitions_skip_a_month_with_rows_in_default(ws: Workspace) -> None:
+    """Rows dated in a month without a partition sit in the DEFAULT partition; creating that
+    month later is skipped instead of failing the whole maintenance run (ADR 0042)."""
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text(
+                "INSERT INTO ai_runs (id, created_at, tenant_id, workflow, node, task, tier,"
+                " prompt_id, prompt_version, prompt_hash, trace_id) VALUES (gen_random_uuid(),"
+                " TIMESTAMPTZ '2045-05-10 00:00:00+00', :t, 'w', 'n', 't', 'fast', 'p', '1',"
+                " 'h', 'tr')"
+            ),
+            {"t": ws.tenant_id},
+        )
+    async with system_session(ws.sessions) as s:
+        created = (
+            await s.execute(text("SELECT ensure_ai_log_partitions(DATE '2045-05-01', 2)"))
+        ).scalar_one()
+        names = set(
+            (
+                await s.execute(
+                    text("SELECT relname FROM pg_class WHERE relname LIKE '%\\_p20450%'")
+                )
+            ).scalars()
+        )
+    assert "ai_runs_p204505" not in names  # rows in DEFAULT: skipped
+    assert {"llm_calls_p204505", "ai_runs_p204506", "llm_calls_p204506"} <= names
+    assert created == 3
