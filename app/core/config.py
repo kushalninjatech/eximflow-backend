@@ -291,6 +291,21 @@ class Settings(BaseSettings):
     # Strict-Transport-Security on every response (production; TLS ends at the load balancer).
     hsts: bool | None = None
 
+    # Workspace API keys (ADR 0146): requests per key per minute unless the key sets its own,
+    # and how long the audit of key use is kept.
+    api_key_requests_per_minute: int = 300
+    api_key_log_retention_days: int = 90
+    # Outbound webhooks (ADR 0147): delivery timeout; a subscription is turned off after this
+    # many failed attempts in a row once it has been failing for at least the given time.
+    webhook_delivery_timeout_s: float = 10.0
+    webhook_disable_after_failures: int = 20
+    webhook_disable_min_failing_s: int = 24 * 3600
+    webhook_delivery_retention_days: int = 30
+    # Development/test only: allow webhook targets on private networks and plain http.
+    webhook_allow_private_targets: bool = False
+    # `http` (httpx) or `fake` (development/test only).
+    webhook_transport: str = "http"
+
     # Field-level encryption of bank details at rest (ADR 0067). `local` keeps the key-encryption
     # keys in FIELD_ENCRYPTION_KEYS (`kid:base64 32 bytes`, comma separated, first one encrypts);
     # `fake` is a fixed development/test key. A KMS adapter replaces `local` in cells (ADR 0069).

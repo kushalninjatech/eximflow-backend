@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from app.core import copy
+from app.core.access_policy import base_hidden
 from app.core.constants import AuditAction, MembershipStatus, Role
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -15,6 +16,7 @@ from app.core.exceptions import (
     UnprocessableError,
 )
 from app.core.ids import new_id
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.membership import Membership
 from app.models.tenant import Tenant
@@ -22,7 +24,18 @@ from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
-from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
+from app.repositories.platform_access import CustomRoleRepository
+from app.schemas.auth import (
+    CurrentUser,
+    CustomRoleRef,
+    HiddenFieldRead,
+    MemberRead,
+    MemberUpdate,
+    MeRead,
+    TenantRead,
+    TenantUpdate,
+)
+from app.services.custom_role_service import CustomRoleService
 
 
 class TenantService:
@@ -34,6 +47,8 @@ class TenantService:
         memberships: MembershipRepository,
         audit: AuditRepository,
         events: EventRepository | None = None,
+        roles: CustomRoleService | None = None,
+        role_repo: CustomRoleRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._tenants = tenants
@@ -41,6 +56,9 @@ class TenantService:
         self._memberships = memberships
         self._audit = audit
         self._events = events
+        # Custom roles (ADR 0145): assignment checks and names for member reads.
+        self._roles = roles
+        self._role_repo = role_repo
 
     async def me(self, current: CurrentUser) -> MeRead:
         user = await self._users.get(current.user_id)
@@ -53,6 +71,16 @@ class TenantService:
             full_name=user.full_name,
             role=current.role,
             permissions=sorted(current.permissions),
+            custom_role=(
+                CustomRoleRef(id=current.custom_role_id, name=current.custom_role_name or "")
+                if current.custom_role_id is not None
+                else None
+            ),
+            hidden_fields=[
+                HiddenFieldRead.of(r)
+                for r in sorted(current.policy.hidden)
+                if r not in base_hidden(current.permissions)
+            ],
             tenant=await self._read(await self._tenant()),
             phone=user.phone,
             timezone=user.timezone,
@@ -128,7 +156,15 @@ class TenantService:
         return read
 
     async def members(self) -> list[MemberRead]:
-        return [_member(m, u) for m, u in await self._memberships.list_with_users()]
+        rows = await self._memberships.list_with_users()
+        names = await self._role_names([m.custom_role_id for m, _ in rows])
+        return [_member(m, u, names) for m, u in rows]
+
+    async def _role_names(self, ids: list[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+        wanted = [i for i in ids if i is not None]
+        if not wanted or self._role_repo is None:
+            return {}
+        return {r.id: r.name for r in (await self._role_repo.by_ids(wanted)).values()}
 
     async def update_member(
         self, current: CurrentUser, membership_id: uuid.UUID, data: MemberUpdate
@@ -142,6 +178,7 @@ class TenantService:
             raise PermissionDeniedError("Only an owner can make someone an owner.")
         if membership.role == Role.OWNER and current.role != Role.OWNER:
             raise PermissionDeniedError("Only an owner can change another owner.")
+        await self._custom_role_change(current, membership, changes)
         losing_owner = membership.role == Role.OWNER and (
             (new_role is not None and new_role != Role.OWNER)
             or changes.get("status") not in (None, MembershipStatus.ACTIVE)
@@ -168,7 +205,32 @@ class TenantService:
         )
         user = await self._users.get(membership.user_id)
         assert user is not None
-        return _member(membership, user)
+        return _member(membership, user, await self._role_names([membership.custom_role_id]))
+
+    async def _custom_role_change(
+        self, current: CurrentUser, membership: Membership, changes: dict[str, Any]
+    ) -> None:
+        """Assigning or clearing a custom role (ADR 0145). Owners keep their fixed, full access:
+        making someone an owner clears their custom role, and an owner can't be given one."""
+        if changes.get("role") == Role.OWNER:
+            changes["custom_role_id"] = None
+            return
+        if "custom_role_id" not in changes:
+            return
+        role_id = changes["custom_role_id"]
+        if role_id is None:
+            return
+        if self._roles is None:  # pragma: no cover - always wired by deps
+            raise RuntimeError("custom roles are not wired")
+        if (changes.get("role") or Role(membership.role)) == Role.OWNER:
+            raise ConflictError(
+                copy.PLATFORM_ACCESS["owner_fixed_role"], details={"code": "owner_fixed_role"}
+            )
+        _, policy = await self._roles.assignable(current, role_id)
+        if membership.id == current.membership_id and not policy.can(Permission.MEMBERS_MANAGE):
+            raise ConflictError(
+                copy.PLATFORM_ACCESS["self_lockout"], details={"code": "self_lockout"}
+            )
 
     async def _tenant(self) -> Tenant:
         tenant = await self._tenants.get(self._ctx.tenant_id)
@@ -178,7 +240,7 @@ class TenantService:
 
 
 def _plain(value: object) -> object:
-    """JSON-safe value for audit changes (enums to their value, Decimal to str)."""
+    """JSON-safe value for audit changes (enums to their value, Decimal and UUID to str)."""
     if isinstance(value, Role | MembershipStatus):
         return value.value
     if value is None or isinstance(value, str | int | bool):
@@ -186,7 +248,8 @@ def _plain(value: object) -> object:
     return str(value)
 
 
-def _member(m: Membership, u: User) -> MemberRead:
+def _member(m: Membership, u: User, names: dict[uuid.UUID, str] | None = None) -> MemberRead:
+    name = (names or {}).get(m.custom_role_id) if m.custom_role_id else None
     return MemberRead(
         membership_id=m.id,
         user_id=u.id,
@@ -196,4 +259,9 @@ def _member(m: Membership, u: User) -> MemberRead:
         status=MembershipStatus(m.status),
         approval_limit_amount=m.approval_limit_amount,
         approval_limit_currency=m.approval_limit_currency,
+        custom_role=(
+            CustomRoleRef(id=m.custom_role_id, name=name)
+            if m.custom_role_id and name is not None
+            else None
+        ),
     )

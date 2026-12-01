@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, 
 
 from app.api.deps import (
     get_access_service,
+    get_custom_role_service,
     get_idempotency_service,
     get_profile_service,
     require,
@@ -36,6 +37,7 @@ from app.schemas.access import (
 from app.schemas.auth import CurrentUser
 from app.schemas.pagination import Page
 from app.services.access_service import AccessService
+from app.services.custom_role_service import CustomRoleService
 from app.services.idempotency_service import IdempotencyService
 from app.services.profile_service import ProfileService
 
@@ -187,8 +189,13 @@ async def revoke_invitation(
     tags=["settings"],
     summary="List roles and their permissions",
 )
-async def list_roles(service: AccessService = Depends(get_access_service)) -> list[RoleRead]:
-    return await service.roles()
+async def list_roles(
+    include_archived: bool = False,
+    service: AccessService = Depends(get_access_service),
+    custom: CustomRoleService = Depends(get_custom_role_service),
+) -> list[RoleRead]:
+    """The seven fixed roles, then the workspace's custom roles (ADR 0145)."""
+    return [*await service.roles(), *await custom.custom_roles(include_archived=include_archived)]
 
 
 @router.get(

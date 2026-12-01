@@ -12,6 +12,7 @@ build/
 *.egg-info/
 .env
 openapi.json
+openapi.public.json
 .DS_Store
 .claude/settings.local.json
 .scratch/

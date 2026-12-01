@@ -380,6 +380,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SET-15 | Security | Page | /settings/security | Two-factor, sessions, allowed sign-in methods | C0 | Exists |
 | SET-16 | Billing and plan | Page | /settings/billing | Plan, seats, invoices | C0 | Exists |
 | SET-17 | Delete workspace | Dialog | — | Typed confirmation; retention rules for statutory documents | P1 | New |
+| SET-18 | API keys | Page | /settings/api-keys | Workspace API keys: create (shown once), scopes per resource and read/write, member, expiry, IP allow-list, rate limit; rotate with overlap, revoke; last used and the request log | P1 | New |
+| SET-19 | Webhooks | Page | /settings/webhooks | Subscriptions (URL, events, role), signing secret (shown once, rotate), delivery log with attempts, redeliver, send a test event, enable after an automatic disable | P1 | New |
 
 ## R — Risk and claims
 

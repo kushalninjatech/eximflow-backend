@@ -13,6 +13,8 @@ from app.core import copy
 from app.core.access_constants import InvitationStatus
 from app.core.constants import Role
 from app.core.permissions import Permission
+from app.core.platform_constants import RoleKind
+from app.schemas.auth import HiddenFieldRead
 from app.schemas.common import (
     CurrencyCode,
     Decimal4,
@@ -117,12 +119,21 @@ class PermissionRead(BaseModel):
 
 
 class RoleRead(BaseModel):
-    role: Role
+    """A fixed role (`kind` fixed, `role` set) or a custom role (`kind` custom, `id` set; ADR
+    0145). `label` is the name to show for either."""
+
+    kind: RoleKind = RoleKind.FIXED
+    id: uuid.UUID | None = None
+    role: Role | None
     label: str
     description: str
     permissions: list[PermissionRead]
+    # Sensitive fields the role hides beyond what its permissions hide (custom roles).
+    hidden_fields: list[HiddenFieldRead] = Field(default_factory=list)
     sees_full_bank_details: bool
     member_count: int
+    version: int | None = None
+    archived_at: datetime | None = None
 
 
 # ---------------------------------------------------------------- approval limits

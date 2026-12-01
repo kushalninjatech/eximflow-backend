@@ -3027,6 +3027,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "payment_overdue": "Overdue payments",
     "shipment_alert": "Shipment alerts",
     "export_ready": "Exports ready",
+    "integration_failed": "Integrations that stopped working",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
@@ -3039,6 +3040,7 @@ NOTIFICATION_TEXT: Final[dict[str, dict[str, str]]] = {
     "payment_overdue": {"title": "Invoice {record} is overdue", "body": "{label}"},
     "shipment_alert": {"title": "{record}: {alert}", "body": ""},
     "export_ready": {"title": "Your export is ready", "body": "{resource}: {rows} rows"},
+    "integration_failed": {"title": "{integration} stopped working", "body": "{detail}"},
 }
 
 # Shipment alerts when a person changes the shipment's status (ADR 0071), with the reason when
@@ -3666,3 +3668,9 @@ OUTBOX_ERRORS.update(
     }
 )
 OUTBOX_KIND_LABELS.update({"webhook.deliver": "Deliver a webhook event"})
+WEBHOOK_SUMMARY = "Deliver {event} to {url}"
+WEBHOOK_INTEGRATION_NAME = "A webhook"
+WEBHOOK_DISABLED_DETAIL = (
+    "Deliveries to {url} failed {failures} times in a row, so the subscription was turned off. "
+    "Fix the endpoint, then enable it and redeliver what it missed."
+)

@@ -17,10 +17,15 @@ A request with a key finds its workspace through `tenant_for_api_key(text)`, a S
 function owned by the scheduler role that returns a tenant id only (the ADR 0009 §6 pattern);
 the token's hash is compared afterwards inside the tenant's transaction. Two purge functions
 drop key-use rows and delivery logs past their retention (maintenance job).
+
+Notification kinds gain `integration_failed` (a webhook subscription turned off after repeated
+failures). Like every migration that changes a shared CHECK list, it extends the live constraint
+and its downgrade removes only its own value.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -90,6 +95,40 @@ BEGIN
 END
 $fn$
 """
+
+# Values this migration adds to CHECK constraints other modules extend too.
+ADDED: dict[tuple[str, str], tuple[str, ...]] = {
+    ("notifications", "kind"): ("integration_failed",),
+}
+
+
+def _name(table: str, column: str) -> str:
+    return f"ck_{table}_{column}_valid"
+
+
+def _live_values(table: str, column: str) -> tuple[str, ...]:
+    """The values the column's CHECK allows today (whatever migrations ran before)."""
+    definition = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
+            ),
+            {"name": _name(table, column), "table": table},
+        )
+        .scalar_one()
+    )
+    return tuple(dict.fromkeys(re.findall(r"'([^']+)'", str(definition))))
+
+
+def _set(table: str, column: str, values: Sequence[str]) -> None:
+    allowed = ", ".join(f"'{v}'" for v in values)
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {_name(table, column)}")
+    op.execute(
+        f"ALTER TABLE {table} ADD CONSTRAINT {_name(table, column)} CHECK ({column} IN ({allowed}))"
+    )
+
 
 FUNCTIONS = (
     ("tenant_for_api_key", "text"),
@@ -428,6 +467,10 @@ def upgrade() -> None:
         for statement in tenant_rls_sql(table):
             op.execute(statement)
 
+    for (table, column), values in ADDED.items():
+        current = _live_values(table, column)
+        _set(table, column, (*current, *(v for v in values if v not in current)))
+
     op.execute(KEY_LOOKUP)
     op.execute(PURGE_KEY_REQUESTS)
     op.execute(PURGE_DELIVERIES)
@@ -446,6 +489,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Rows only the values added here allow go first; then exactly those values leave the
+    # constraints (values other modules added stay).
+    op.execute("ALTER TABLE notifications NO FORCE ROW LEVEL SECURITY")
+    op.execute("DELETE FROM notifications WHERE kind = 'integration_failed'")
+    op.execute("ALTER TABLE notifications FORCE ROW LEVEL SECURITY")
+    for (table, column), values in ADDED.items():
+        _set(table, column, tuple(v for v in _live_values(table, column) if v not in values))
     for name, args in FUNCTIONS:
         op.execute(f"DROP FUNCTION IF EXISTS {name}({args})")
     op.execute(f"REVOKE ALL ON api_keys, api_key_requests FROM {SCHEDULER_ROLE}")

@@ -90,6 +90,22 @@ def build_action_senders(
         auth_sender = OrganizationActionSender(directory)
         for kind in auth_sender.kinds:
             senders[kind] = auth_sender
+    # Outbound webhooks to customers' endpoints (ADR 0147): always wired, so their outbox items
+    # are delivered (or fail visibly), never left without a sender.
+    from app.clients.webhooks.factory import build_webhook_transport
+    from app.services.webhooks.sender import SenderSettings, WebhookDeliverySender
+
+    webhook_sender = WebhookDeliverySender(
+        _sessions(sessions),
+        build_webhook_transport(settings),
+        SenderSettings(
+            timeout_s=settings.webhook_delivery_timeout_s,
+            disable_after=settings.webhook_disable_after_failures,
+            min_failing=timedelta(seconds=settings.webhook_disable_min_failing_s),
+        ),
+    )
+    for kind in webhook_sender.kinds:
+        senders[kind] = webhook_sender
     return senders
 
 

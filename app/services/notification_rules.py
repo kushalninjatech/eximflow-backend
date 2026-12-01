@@ -326,6 +326,31 @@ async def export_ready(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     ]
 
 
+async def webhook_disabled(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A webhook subscription turned off after repeated failures (ADR 0147): the people who
+    manage integrations hear of it. One they turned off themselves needs no notice."""
+    if event.payload.get("reason") != "failing" or event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.INTEGRATIONS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.INTEGRATION_FAILED,
+            [m.user_id for m in managers],
+            "webhook_subscription",
+            event.subject_id,
+            key=f"webhook_disabled:{event.subject_id}:{event.id}",
+            params={
+                "integration": copy.WEBHOOK_INTEGRATION_NAME,
+                "detail": copy.WEBHOOK_DISABLED_DETAIL.format(
+                    url=str(event.payload.get("url") or "")[:200],
+                    failures=str(event.payload.get("failures") or ""),
+                ),
+            },
+            requires=Permission.INTEGRATIONS_MANAGE,
+        )
+    ]
+
+
 RULES: dict[str, Rule] = {
     "task.created": task_assigned,
     "task.updated": task_assigned,
@@ -341,6 +366,7 @@ RULES: dict[str, Rule] = {
     "tracking.alert": shipment_alert,
     "shipment.status_changed": shipment_status_changed,
     "export.completed": export_ready,
+    "webhook_subscription.disabled": webhook_disabled,
 }
 
 

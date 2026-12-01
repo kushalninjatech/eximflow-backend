@@ -38,6 +38,7 @@ from app.repositories.company import ApprovalLimitSettingsRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository
 from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
+from app.repositories.platform_access import ApiKeyRepository
 from app.repositories.reliability import OutboxRepository
 from app.schemas.access import (
     ApprovalLimitsRead,
@@ -73,7 +74,10 @@ class AccessService:
         auth_provider: str,
         invitation_ttl: timedelta = timedelta(days=7),
         redirect_url: str | None = None,
+        api_keys: ApiKeyRepository | None = None,
     ) -> None:
+        # A removed member's API keys are revoked with them (ADR 0146).
+        self._api_keys = api_keys
         self._ctx = ctx
         self._invitations = invitations
         self._memberships = memberships
@@ -275,6 +279,20 @@ class AccessService:
         membership.status = MembershipStatus.DISABLED.value
         membership.updated_by = self._ctx.actor_id
         await self._memberships.flush()
+        if self._api_keys is not None:
+            revoked = await self._api_keys.revoke_for_member(
+                membership.id, now=clock.now(), by=self._ctx.actor_id
+            )
+            if revoked:
+                await self._audit.record(
+                    self._ctx,
+                    action=AuditAction.UPDATE,
+                    subject_type=MEMBERSHIP,
+                    subject_id=membership.id,
+                    summary=copy.PLATFORM_ACCESS["member_keys_revoked"].format(
+                        count=revoked, name=user.full_name
+                    ),
+                )
         tenant = await self._tenants.get(self._ctx.tenant_id)
         subject = await self._identities.subject_for_user(user.id, self._provider)
         summary = copy.ACCESS["member_removed"].format(name=user.full_name)

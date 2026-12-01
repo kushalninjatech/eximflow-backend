@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
 
+import structlog
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
@@ -29,7 +30,7 @@ from app.ai.readers.payment_advice import PaymentAdviceReader
 from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
-from app.api.ratelimits import get_request_rate_limiter, record_auth_failure
+from app.api.ratelimits import client_ip, get_request_rate_limiter, record_auth_failure
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
@@ -47,6 +48,7 @@ from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
+from app.clients.webhooks.factory import allow_private_targets
 from app.core import copy, tenancy
 from app.core.access_policy import (
     FieldClass,
@@ -157,6 +159,13 @@ from app.repositories.payments import (
     PaymentRepositories,
     ShippingBillLookupRepository,
 )
+from app.repositories.platform_access import (
+    ApiKeyRepository,
+    ApiKeyRequestRepository,
+    CustomRoleRepository,
+    WebhookDeliveryRepository,
+    WebhookSubscriptionRepository,
+)
 from app.repositories.price_history import PriceHistoryRepository
 from app.repositories.price_list import PriceListRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
@@ -206,6 +215,8 @@ from app.services.activity_service import ActivityService
 from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
+from app.services.api_key_auth import ApiKeyAuthenticator, KeyRequest, RateSettings, is_api_key
+from app.services.api_key_service import ApiKeyService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
@@ -220,6 +231,7 @@ from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
+from app.services.custom_role_service import CustomRoleService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
@@ -315,6 +327,7 @@ from app.services.transport_document_service import TransportDocumentService
 from app.services.vgm_service import VgmService
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
+from app.services.webhooks.service import WebhookService as OutboundWebhookService
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -366,15 +379,51 @@ async def get_current_user(
     limiter: RateLimiter = Depends(get_request_rate_limiter),
 ) -> CurrentUser:
     """Verify the bearer token and resolve it to our tenant, user and role. Refused tokens count
-    towards a per-IP limit (ADR 0066)."""
+    towards a per-IP limit (ADR 0066). A workspace API key (`efk_…`, ADR 0146) resolves to the
+    member it acts for, narrowed to its scopes, on public operations only."""
     if credentials is None:
         raise UnauthorizedError("Sign in to continue.")
+    if is_api_key(credentials.credentials):
+        return await _api_key_principal(request, credentials.credentials, sessions, limiter)
     try:
         principal = await auth.verify(credentials.credentials)
         current = await AuthService(sessions).resolve(principal)
     except UnauthorizedError:
         await record_auth_failure(request, limiter)
         raise
+    request.state.current_user = current
+    return current
+
+
+async def _api_key_principal(
+    request: Request, token: str, sessions: SessionMaker, limiter: RateLimiter
+) -> CurrentUser:
+    settings = get_settings()
+    route = request.scope.get("route")
+    rid = getattr(request.state, "request_id", None)
+    authenticator = ApiKeyAuthenticator(
+        sessions,
+        limiter,
+        RateSettings(
+            enabled=settings.http_rate_limits,
+            default_per_minute=settings.api_key_requests_per_minute,
+        ),
+    )
+    try:
+        current = await authenticator.authenticate(
+            token,
+            KeyRequest(
+                method=request.method,
+                path=request.url.path,
+                operation=getattr(route, "name", None),
+                ip=client_ip(request),
+                request_id=rid if isinstance(rid, str) else None,
+            ),
+        )
+    except UnauthorizedError:
+        await record_auth_failure(request, limiter)
+        raise
+    structlog.contextvars.bind_contextvars(api_key_id=str(current.api_key_id))
     request.state.current_user = current
     return current
 
@@ -733,8 +782,47 @@ def get_data_rights_service(
     )
 
 
-def get_tenant_service(
+def get_custom_role_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CustomRoleService:
+    return CustomRoleService(
+        ctx, CustomRoleRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_api_key_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ApiKeyService:
+    return ApiKeyService(
+        ctx,
+        ApiKeyRepository(db),
+        ApiKeyRequestRepository(db),
+        CustomRoleRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        default_rate_per_minute=get_settings().api_key_requests_per_minute,
+    )
+
+
+def get_outbound_webhook_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OutboundWebhookService:
+    return OutboundWebhookService(
+        ctx,
+        WebhookSubscriptionRepository(db),
+        WebhookDeliveryRepository(db),
+        CustomRoleRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        allow_private_targets=allow_private_targets(get_settings()),
+    )
+
+
+def get_tenant_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    roles: CustomRoleService = Depends(get_custom_role_service),
 ) -> TenantService:
     return TenantService(
         ctx,
@@ -743,6 +831,8 @@ def get_tenant_service(
         MembershipRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        roles=roles,
+        role_repo=CustomRoleRepository(db),
     )
 
 
@@ -787,6 +877,7 @@ def get_access_service(
         auth_provider=settings.auth_provider,
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
         redirect_url=settings.invitation_redirect_url,
+        api_keys=ApiKeyRepository(db),
     )
 
 
