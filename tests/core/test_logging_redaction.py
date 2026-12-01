@@ -187,7 +187,12 @@ _RISKY = (
     "quote",
     "credential",
 )
-_REVIEWED_SAFE = frozenset[str]()
+# Keys whose name matches a risky word but whose value is reviewed to be an identifier only.
+_REVIEWED_SAFE = frozenset[str](
+    {
+        "quote_id",  # a freight quote's UUID (services/freight/selection.py), not quoted text
+    }
+)
 
 
 def _log_keywords() -> list[tuple[str, int, str]]:
