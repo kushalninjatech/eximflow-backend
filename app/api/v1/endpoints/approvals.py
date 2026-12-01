@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import get_approval_service, require
+from app.api.screens import screens
 from app.core.approval_constants import ApprovalStatus, ApprovalTab, AutomationKey
 from app.core.http import etag_for
 from app.core.permissions import Permission
@@ -23,7 +24,12 @@ router = APIRouter(prefix="/approvals", tags=["approvals"])
 READ = [Depends(require(Permission.TRADE_READ))]
 
 
-@router.get("", response_model=ApprovalPage, dependencies=READ)
+@router.get(
+    "",
+    response_model=ApprovalPage,
+    dependencies=READ,
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
+)
 async def list_approvals(
     status: ApprovalStatus | Literal["all"] = ApprovalStatus.PENDING,
     automation: AutomationKey | None = None,
@@ -41,7 +47,12 @@ async def list_approvals(
     )
 
 
-@router.get("/{approval_id}", response_model=ApprovalRead, dependencies=READ)
+@router.get(
+    "/{approval_id}",
+    response_model=ApprovalRead,
+    dependencies=READ,
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
+)
 async def get_approval(
     approval_id: uuid.UUID,
     response: Response,
@@ -52,7 +63,11 @@ async def get_approval(
     return approval
 
 
-@router.post("/{approval_id}/approve", response_model=ApprovalRead)
+@router.post(
+    "/{approval_id}/approve",
+    response_model=ApprovalRead,
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
+)
 async def approve(
     approval_id: uuid.UUID,
     body: ApproveRequest,
@@ -65,7 +80,11 @@ async def approve(
     return approval
 
 
-@router.post("/{approval_id}/reject", response_model=ApprovalRead)
+@router.post(
+    "/{approval_id}/reject",
+    response_model=ApprovalRead,
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
+)
 async def reject(
     approval_id: uuid.UUID,
     body: RejectRequest,

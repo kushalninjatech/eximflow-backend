@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_rule_pack_service, require
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.rules_constants import RulePackStatus, RuleSuggestionStatus
@@ -36,7 +37,12 @@ MANAGE = [Depends(require(Permission.SETTINGS_MANAGE))]
 Service = Annotated[RulePackService, Depends(get_rule_pack_service)]
 
 
-@router.get("/rule-packs", response_model=Page[RulePackRead], dependencies=READ)
+@router.get(
+    "/rule-packs",
+    response_model=Page[RulePackRead],
+    dependencies=READ,
+    openapi_extra=screens("ONB-06", "SET-12"),
+)
 async def list_rule_packs(
     service: Service,
     status_: Annotated[RulePackStatus | None, Query(alias="status")] = None,
@@ -54,6 +60,7 @@ async def list_rule_packs(
     response_model=RulePackDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=MANAGE,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def create_rule_pack(
     body: RulePackCreate,
@@ -77,13 +84,21 @@ async def create_rule_pack(
 
 
 @router.post(
-    "/rule-packs/install-starter", response_model=list[RulePackDetail], dependencies=MANAGE
+    "/rule-packs/install-starter",
+    response_model=list[RulePackDetail],
+    dependencies=MANAGE,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def install_starter_rule_packs(service: Service) -> list[RulePackDetail]:
     return await service.install_starter()
 
 
-@router.get("/rule-packs/{rule_pack_id}", response_model=RulePackDetail, dependencies=READ)
+@router.get(
+    "/rule-packs/{rule_pack_id}",
+    response_model=RulePackDetail,
+    dependencies=READ,
+    openapi_extra=screens("ONB-06", "SET-12"),
+)
 async def get_rule_pack(
     rule_pack_id: uuid.UUID, response: Response, service: Service
 ) -> RulePackDetail:
@@ -92,7 +107,12 @@ async def get_rule_pack(
     return pack
 
 
-@router.put("/rule-packs/{rule_pack_id}", response_model=RulePackDetail, dependencies=MANAGE)
+@router.put(
+    "/rule-packs/{rule_pack_id}",
+    response_model=RulePackDetail,
+    dependencies=MANAGE,
+    openapi_extra=screens("ONB-06", "SET-12"),
+)
 async def update_rule_pack(
     rule_pack_id: uuid.UUID,
     body: RulePackUpdate,
@@ -106,7 +126,10 @@ async def update_rule_pack(
 
 
 @router.post(
-    "/rule-packs/{rule_pack_id}/publish", response_model=RulePackDetail, dependencies=MANAGE
+    "/rule-packs/{rule_pack_id}/publish",
+    response_model=RulePackDetail,
+    dependencies=MANAGE,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def publish_rule_pack(
     rule_pack_id: uuid.UUID,
@@ -123,7 +146,10 @@ async def publish_rule_pack(
 
 
 @router.delete(
-    "/rule-packs/{rule_pack_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MANAGE
+    "/rule-packs/{rule_pack_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=MANAGE,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def archive_rule_pack(
     rule_pack_id: uuid.UUID, service: Service, if_match: Annotated[str | None, Header()] = None
@@ -135,6 +161,7 @@ async def archive_rule_pack(
     "/rule-packs/{rule_pack_id}/versions",
     response_model=list[RulePackVersionRead],
     dependencies=READ,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def list_rule_pack_versions(
     rule_pack_id: uuid.UUID, service: Service
@@ -146,6 +173,7 @@ async def list_rule_pack_versions(
     "/rule-packs/{rule_pack_id}/versions/{version_no}",
     response_model=RulePackVersionRead,
     dependencies=READ,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def get_rule_pack_version(
     rule_pack_id: uuid.UUID, version_no: int, service: Service
@@ -157,7 +185,10 @@ async def get_rule_pack_version(
 
 
 @router.post(
-    "/required-documents/preview", response_model=RequiredDocumentsPreview, dependencies=READ
+    "/required-documents/preview",
+    response_model=RequiredDocumentsPreview,
+    dependencies=READ,
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def preview_required_documents(
     body: RequiredDocumentsPreviewRequest, service: Service
@@ -168,7 +199,12 @@ async def preview_required_documents(
 # ---------------------------------------------------------------- rule suggestions
 
 
-@router.get("/rule-suggestions", response_model=Page[RuleSuggestionRead], dependencies=READ)
+@router.get(
+    "/rule-suggestions",
+    response_model=Page[RuleSuggestionRead],
+    dependencies=READ,
+    openapi_extra=screens("AI-08"),
+)
 async def list_rule_suggestions(
     service: Service,
     status_: Annotated[RuleSuggestionStatus | None, Query(alias="status")] = None,
@@ -183,6 +219,7 @@ async def list_rule_suggestions(
     response_model=RuleSuggestionRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=MANAGE,
+    openapi_extra=screens("AI-08"),
 )
 async def create_rule_suggestion(
     body: RuleSuggestionCreate, service: Service
@@ -191,7 +228,10 @@ async def create_rule_suggestion(
 
 
 @router.get(
-    "/rule-suggestions/{rule_suggestion_id}", response_model=RuleSuggestionRead, dependencies=READ
+    "/rule-suggestions/{rule_suggestion_id}",
+    response_model=RuleSuggestionRead,
+    dependencies=READ,
+    openapi_extra=screens("AI-08"),
 )
 async def get_rule_suggestion(
     rule_suggestion_id: uuid.UUID, service: Service
@@ -203,6 +243,7 @@ async def get_rule_suggestion(
     "/rule-suggestions/{rule_suggestion_id}/accept",
     response_model=RuleSuggestionRead,
     dependencies=MANAGE,
+    openapi_extra=screens("AI-08"),
 )
 async def accept_rule_suggestion(
     rule_suggestion_id: uuid.UUID, body: RuleSuggestionAccept, service: Service
@@ -214,6 +255,7 @@ async def accept_rule_suggestion(
     "/rule-suggestions/{rule_suggestion_id}/reject",
     response_model=RuleSuggestionRead,
     dependencies=MANAGE,
+    openapi_extra=screens("AI-08"),
 )
 async def reject_rule_suggestion(
     rule_suggestion_id: uuid.UUID, body: RuleSuggestionReject, service: Service

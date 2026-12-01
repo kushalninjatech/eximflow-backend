@@ -24,6 +24,7 @@ from app.api.deps import (
     require,
     require_ai,
 )
+from app.api.screens import screens
 from app.core.ai_features import AIFeature
 from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
@@ -46,6 +47,7 @@ INBOX_AI = [*WRITE, Depends(require_ai(AIFeature.SMART_INBOX))]
     "/threads/{thread_id}/analysis",
     response_model=ThreadAnalysis,
     dependencies=READ,
+    openapi_extra=screens("INB-06"),
 )
 async def thread_analysis(
     thread_id: uuid.UUID, service: InboxAIService = Depends(get_inbox_ai_service)
@@ -58,6 +60,7 @@ async def thread_analysis(
     response_model=ProposalOutcome,
     status_code=201,
     dependencies=INBOX_AI,
+    openapi_extra=screens("INB-06"),
 )
 async def draft_reply(
     thread_id: uuid.UUID,
@@ -74,6 +77,7 @@ async def draft_reply(
         Depends(require(Permission.FINANCE_READ)),
         Depends(require_ai(AIFeature.COLLECTIONS)),
     ],
+    openapi_extra=screens("RCP-02"),
 )
 async def suggest_payment(
     message_id: uuid.UUID,
@@ -88,6 +92,7 @@ async def suggest_payment(
     "/requirements/{requirement_id}/analyse",
     response_model=RequirementAnalysisRead,
     dependencies=INBOX_AI,
+    openapi_extra=screens("ENQ-06"),
 )
 async def analyse_requirement(
     requirement_id: uuid.UUID,
@@ -101,6 +106,7 @@ async def analyse_requirement(
     "/requirements/{requirement_id}/analysis",
     response_model=RequirementAnalysisRead,
     dependencies=READ,
+    openapi_extra=screens("ENQ-06"),
 )
 async def requirement_analysis(
     requirement_id: uuid.UUID,

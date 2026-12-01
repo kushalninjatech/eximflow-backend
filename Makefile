@@ -33,6 +33,12 @@ test:  ## integration tests (tests/integration) skip without Docker; CI requires
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
+api-coverage:  ## refresh docs/product/API_PLAN.md statuses and totals from the live OpenAPI (ADR 0081)
+	uv run python scripts/api_coverage.py
+
+api-coverage-check:  ## fail if the API plan says `main`/`change` for a route that doesn't exist (CI)
+	uv run python scripts/api_coverage.py --check
+
 migrate-check:  ## upgrade 0001->head->base->head on an empty DB + `alembic check` (testcontainers)
 	EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest -q tests/integration/test_migrations.py
 
@@ -58,4 +64,4 @@ up-app:  ## local stack + migrate + api/worker/beat from the image (compose prof
 
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check image up-app audit secrets migrate-check restore-drill loadtest
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi api-coverage api-coverage-check check image up-app audit secrets migrate-check restore-drill loadtest

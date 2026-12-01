@@ -15,6 +15,7 @@ from app.api.deps import (
     require,
     require_ai,
 )
+from app.api.screens import screens
 from app.core.ai_features import AIFeature
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -47,6 +48,7 @@ FieldKeyPath = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$", 
     response_model=ExtractionRunRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[*WRITE_DOCUMENTS, Depends(require_ai(AIFeature.DOCUMENT_READING))],
+    openapi_extra=screens("DOC-13"),
 )
 async def extract_document(document_id: uuid.UUID, service: Service) -> ExtractionRunRead:
     """Queue AI reading of the document again (fields a person confirmed are kept)."""
@@ -54,19 +56,32 @@ async def extract_document(document_id: uuid.UUID, service: Service) -> Extracti
 
 
 @router.get(
-    "/documents/{document_id}/extraction", response_model=ExtractionRunRead, dependencies=READ
+    "/documents/{document_id}/extraction",
+    response_model=ExtractionRunRead,
+    dependencies=READ,
+    openapi_extra=screens("DOC-13"),
 )
 async def get_extraction(document_id: uuid.UUID, service: Service) -> ExtractionRunRead:
     """The latest AI reading of the document: its status and every field's signals."""
     return await service.latest(document_id)
 
 
-@router.get("/extraction/thresholds", response_model=list[ThresholdRead], dependencies=MANAGE)
+@router.get(
+    "/extraction/thresholds",
+    response_model=list[ThresholdRead],
+    dependencies=MANAGE,
+    openapi_extra=screens("DOC-13"),
+)
 async def list_thresholds(service: Service) -> list[ThresholdRead]:
     return await service.list_thresholds()
 
 
-@router.put("/extraction/thresholds/{field_key}", response_model=ThresholdRead, dependencies=MANAGE)
+@router.put(
+    "/extraction/thresholds/{field_key}",
+    response_model=ThresholdRead,
+    dependencies=MANAGE,
+    openapi_extra=screens("DOC-13"),
+)
 async def set_threshold(
     field_key: FieldKeyPath,
     body: ThresholdSet,
@@ -84,6 +99,7 @@ async def set_threshold(
     "/extraction/thresholds/{field_key}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=MANAGE,
+    openapi_extra=screens("DOC-13"),
 )
 async def delete_threshold(field_key: FieldKeyPath, service: Service) -> Response:
     await service.delete_threshold(field_key)
@@ -91,7 +107,10 @@ async def delete_threshold(field_key: FieldKeyPath, service: Service) -> Respons
 
 
 @router.post(
-    "/extraction/thresholds/calibrate", response_model=CalibrationResult, dependencies=MANAGE
+    "/extraction/thresholds/calibrate",
+    response_model=CalibrationResult,
+    dependencies=MANAGE,
+    openapi_extra=screens("DOC-13"),
 )
 async def calibrate_thresholds(body: CalibrationRequest, service: Service) -> CalibrationResult:
     return await service.calibrate(body)
@@ -101,6 +120,7 @@ async def calibrate_thresholds(body: CalibrationRequest, service: Service) -> Ca
     "/shipments/{shipment_id}/ai-check",
     response_model=CheckWorkflowRead,
     dependencies=[*WRITE_TRADE, Depends(require_ai(AIFeature.DOCUMENT_CHECK))],
+    openapi_extra=screens("DOC-13"),
 )
 async def ai_check_shipment(
     shipment_id: uuid.UUID,

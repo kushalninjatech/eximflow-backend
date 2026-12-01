@@ -14,6 +14,7 @@ from app.api.deps import (
     get_shipment_from_order_service,
     require,
 )
+from app.api.screens import screens
 from app.core.http import etag_for
 from app.core.permissions import Permission
 from app.schemas.approval import ProposalOutcome
@@ -32,6 +33,7 @@ router = APIRouter(tags=["shipments"])
     response_model=ShipmentRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
+    openapi_extra=screens("SO-06"),
 )
 async def create_shipment_from_order(
     sales_order_id: uuid.UUID,
@@ -62,6 +64,7 @@ Checks = Annotated[ShipmentCheckService, Depends(get_shipment_check_service)]
     "/shipments/{shipment_id}/check-runs",
     response_model=CheckRunRead,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
+    openapi_extra=screens("DOC-09", "SHP-03f"),
 )
 async def create_shipment_check_run(shipment_id: uuid.UUID, service: Checks) -> CheckRunRead:
     """Cross-check the shipment's current documents (and master data) and update its risk.
@@ -74,6 +77,7 @@ async def create_shipment_check_run(shipment_id: uuid.UUID, service: Checks) -> 
     response_model=ProposalOutcome,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
+    openapi_extra=screens("DOC-09", "SHP-03f"),
 )
 async def request_correction(
     discrepancy_id: uuid.UUID, body: CorrectionRequestCreate, service: Checks

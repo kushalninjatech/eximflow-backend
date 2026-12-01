@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_integration_service, require
 from app.api.ratelimits import sensitive_action_limit
+from app.api.screens import screens
 from app.core.integration_constants import IntegrationProvider
 from app.core.permissions import Permission
 from app.schemas.integration import ConnectStart, IntegrationsRead
@@ -19,7 +20,7 @@ MANAGE = [Depends(require(Permission.INTEGRATIONS_MANAGE))]
 MANAGE_LIMITED = [*MANAGE, Depends(sensitive_action_limit("integrations"))]
 
 
-@router.get("", response_model=IntegrationsRead, dependencies=READ)
+@router.get("", response_model=IntegrationsRead, dependencies=READ, openapi_extra=screens("SET-13"))
 async def list_integrations(
     service: IntegrationService = Depends(get_integration_service),
 ) -> IntegrationsRead:
@@ -31,6 +32,7 @@ async def list_integrations(
     response_model=ConnectStart,
     status_code=status.HTTP_201_CREATED,
     dependencies=MANAGE_LIMITED,
+    openapi_extra=screens("SET-13"),
 )
 async def connect(
     provider: IntegrationProvider, service: IntegrationService = Depends(get_integration_service)
@@ -38,7 +40,12 @@ async def connect(
     return await service.connect(provider)
 
 
-@router.post("/{provider}/sync", response_model=IntegrationsRead, dependencies=MANAGE)
+@router.post(
+    "/{provider}/sync",
+    response_model=IntegrationsRead,
+    dependencies=MANAGE,
+    openapi_extra=screens("SET-13"),
+)
 async def sync(
     provider: IntegrationProvider, service: IntegrationService = Depends(get_integration_service)
 ) -> IntegrationsRead:
@@ -46,7 +53,12 @@ async def sync(
     return await service.sync(provider)
 
 
-@router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT, dependencies=MANAGE_LIMITED)
+@router.delete(
+    "/{provider}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=MANAGE_LIMITED,
+    openapi_extra=screens("SET-13"),
+)
 async def disconnect(
     provider: IntegrationProvider, service: IntegrationService = Depends(get_integration_service)
 ) -> None:

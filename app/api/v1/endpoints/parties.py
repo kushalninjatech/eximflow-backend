@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_party_service, require
+from app.api.screens import screens
 from app.core.constants import PartyRole
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -37,7 +38,12 @@ READ = [Depends(require(Permission.MASTER_READ))]
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
 
 
-@router.get("", response_model=Page[PartyRead], dependencies=READ)
+@router.get(
+    "",
+    response_model=Page[PartyRead],
+    dependencies=READ,
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
+)
 async def list_parties(
     role: PartyRole | None = None,
     country: CountryCode | None = None,
@@ -57,7 +63,13 @@ async def list_parties(
     )
 
 
-@router.post("", response_model=PartyRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE)
+@router.post(
+    "",
+    response_model=PartyRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
+)
 async def create_party(
     body: PartyCreate,
     request: Request,
@@ -79,7 +91,12 @@ async def create_party(
     return party
 
 
-@router.get("/{party_id}", response_model=PartyDetail, dependencies=READ)
+@router.get(
+    "/{party_id}",
+    response_model=PartyDetail,
+    dependencies=READ,
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
+)
 async def get_party(
     party_id: uuid.UUID, response: Response, service: PartyService = Depends(get_party_service)
 ) -> PartyDetail:
@@ -88,7 +105,12 @@ async def get_party(
     return party
 
 
-@router.patch("/{party_id}", response_model=PartyRead, dependencies=WRITE)
+@router.patch(
+    "/{party_id}",
+    response_model=PartyRead,
+    dependencies=WRITE,
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
+)
 async def update_party(
     party_id: uuid.UUID,
     body: PartyUpdate,
@@ -101,7 +123,12 @@ async def update_party(
     return party
 
 
-@router.delete("/{party_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=WRITE)
+@router.delete(
+    "/{party_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
+)
 async def delete_party(
     party_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
@@ -113,7 +140,12 @@ async def delete_party(
 # ---------------------------------------------------------------- addresses
 
 
-@router.get("/{party_id}/addresses", response_model=list[AddressRead], dependencies=READ)
+@router.get(
+    "/{party_id}/addresses",
+    response_model=list[AddressRead],
+    dependencies=READ,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
 async def list_addresses(
     party_id: uuid.UUID, service: PartyService = Depends(get_party_service)
 ) -> list[AddressRead]:
@@ -125,6 +157,7 @@ async def list_addresses(
     response_model=AddressRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def add_address(
     party_id: uuid.UUID, body: AddressCreate, service: PartyService = Depends(get_party_service)
@@ -132,7 +165,12 @@ async def add_address(
     return await service.add_address(party_id, body)
 
 
-@router.patch("/{party_id}/addresses/{address_id}", response_model=AddressRead, dependencies=WRITE)
+@router.patch(
+    "/{party_id}/addresses/{address_id}",
+    response_model=AddressRead,
+    dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
 async def update_address(
     party_id: uuid.UUID,
     address_id: uuid.UUID,
@@ -146,6 +184,7 @@ async def update_address(
     "/{party_id}/addresses/{address_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def delete_address(
     party_id: uuid.UUID, address_id: uuid.UUID, service: PartyService = Depends(get_party_service)
@@ -156,7 +195,12 @@ async def delete_address(
 # ---------------------------------------------------------------- contacts
 
 
-@router.get("/{party_id}/contacts", response_model=list[ContactRead], dependencies=READ)
+@router.get(
+    "/{party_id}/contacts",
+    response_model=list[ContactRead],
+    dependencies=READ,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
 async def list_contacts(
     party_id: uuid.UUID, service: PartyService = Depends(get_party_service)
 ) -> list[ContactRead]:
@@ -168,6 +212,7 @@ async def list_contacts(
     response_model=ContactRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def add_contact(
     party_id: uuid.UUID, body: ContactCreate, service: PartyService = Depends(get_party_service)
@@ -175,7 +220,12 @@ async def add_contact(
     return await service.add_contact(party_id, body)
 
 
-@router.patch("/{party_id}/contacts/{contact_id}", response_model=ContactRead, dependencies=WRITE)
+@router.patch(
+    "/{party_id}/contacts/{contact_id}",
+    response_model=ContactRead,
+    dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
+)
 async def update_contact(
     party_id: uuid.UUID,
     contact_id: uuid.UUID,
@@ -189,6 +239,7 @@ async def update_contact(
     "/{party_id}/contacts/{contact_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
+    openapi_extra=screens("PTY-03b", "PTY-03c", "PTY-04", "PTY-05"),
 )
 async def delete_contact(
     party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)

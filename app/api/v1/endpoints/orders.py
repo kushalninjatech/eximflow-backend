@@ -22,6 +22,7 @@ from app.api.deps import (
     get_sales_order_service,
     require,
 )
+from app.api.screens import screens
 from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
 from app.core.order_constants import (
@@ -100,6 +101,7 @@ def _board_args(cursor: str | None, limit: int | None) -> int:
     "/requirements",
     response_model=Page[RequirementRead] | Board[RequirementRead],
     dependencies=READ,
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
 )
 async def list_requirements(
     status_: Annotated[list[RequirementStatus] | None, Query(alias="status")] = None,
@@ -130,6 +132,7 @@ async def list_requirements(
     response_model=RequirementDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
 )
 async def create_requirement(
     body: RequirementCreate,
@@ -152,7 +155,12 @@ async def create_requirement(
     return result
 
 
-@router.get("/requirements/{requirement_id}", response_model=RequirementDetail, dependencies=READ)
+@router.get(
+    "/requirements/{requirement_id}",
+    response_model=RequirementDetail,
+    dependencies=READ,
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
+)
 async def get_requirement(
     requirement_id: uuid.UUID,
     response: Response,
@@ -164,7 +172,10 @@ async def get_requirement(
 
 
 @router.patch(
-    "/requirements/{requirement_id}", response_model=RequirementDetail, dependencies=WRITE
+    "/requirements/{requirement_id}",
+    response_model=RequirementDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
 )
 async def update_requirement(
     requirement_id: uuid.UUID,
@@ -182,6 +193,7 @@ async def update_requirement(
     "/requirements/{requirement_id}/transitions",
     response_model=RequirementDetail,
     dependencies=WRITE,
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
 )
 async def transition_requirement(
     requirement_id: uuid.UUID,
@@ -202,6 +214,7 @@ async def transition_requirement(
     response_model=QuotationDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("ENQ-06"),
 )
 async def draft_quotation(
     requirement_id: uuid.UUID,
@@ -230,7 +243,10 @@ async def draft_quotation(
 
 
 @router.get(
-    "/quotations", response_model=Page[QuotationRead] | Board[QuotationRead], dependencies=READ
+    "/quotations",
+    response_model=Page[QuotationRead] | Board[QuotationRead],
+    dependencies=READ,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def list_quotations(
     status_: Annotated[list[QuotationStatus] | None, Query(alias="status")] = None,
@@ -268,6 +284,7 @@ async def list_quotations(
     response_model=QuotationDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def create_quotation(
     body: QuotationCreate,
@@ -290,7 +307,12 @@ async def create_quotation(
     return result
 
 
-@router.get("/quotations/{quotation_id}", response_model=QuotationDetail, dependencies=READ)
+@router.get(
+    "/quotations/{quotation_id}",
+    response_model=QuotationDetail,
+    dependencies=READ,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
+)
 async def get_quotation(
     quotation_id: uuid.UUID,
     response: Response,
@@ -301,7 +323,12 @@ async def get_quotation(
     return result
 
 
-@router.patch("/quotations/{quotation_id}", response_model=QuotationDetail, dependencies=WRITE)
+@router.patch(
+    "/quotations/{quotation_id}",
+    response_model=QuotationDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
+)
 async def update_quotation(
     quotation_id: uuid.UUID,
     body: QuotationUpdate,
@@ -315,7 +342,10 @@ async def update_quotation(
 
 
 @router.post(
-    "/quotations/{quotation_id}/transitions", response_model=QuotationDetail, dependencies=WRITE
+    "/quotations/{quotation_id}/transitions",
+    response_model=QuotationDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def transition_quotation(
     quotation_id: uuid.UUID,
@@ -336,6 +366,7 @@ async def transition_quotation(
     response_model=QuotationDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def revise_quotation(
     quotation_id: uuid.UUID,
@@ -365,6 +396,7 @@ async def revise_quotation(
     response_model=AcceptResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def accept_quotation(
     quotation_id: uuid.UUID,
@@ -389,7 +421,10 @@ async def accept_quotation(
 
 
 @router.post(
-    "/quotations/{quotation_id}/reject", response_model=QuotationDetail, dependencies=WRITE
+    "/quotations/{quotation_id}/reject",
+    response_model=QuotationDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
 )
 async def reject_quotation(
     quotation_id: uuid.UUID,
@@ -410,6 +445,7 @@ async def reject_quotation(
     "/sales-orders",
     response_model=Page[SalesOrderRead] | Board[SalesOrderRead],
     dependencies=READ,
+    openapi_extra=screens("SO-01", "SO-02"),
 )
 async def list_sales_orders(
     status_: Annotated[list[SalesOrderStatus] | None, Query(alias="status")] = None,
@@ -440,6 +476,7 @@ async def list_sales_orders(
     response_model=SalesOrderDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SO-01", "SO-02"),
 )
 async def create_sales_order(
     body: SalesOrderCreate,
@@ -462,7 +499,12 @@ async def create_sales_order(
     return result
 
 
-@router.get("/sales-orders/{sales_order_id}", response_model=SalesOrderDetail, dependencies=READ)
+@router.get(
+    "/sales-orders/{sales_order_id}",
+    response_model=SalesOrderDetail,
+    dependencies=READ,
+    openapi_extra=screens("SO-01", "SO-02"),
+)
 async def get_sales_order(
     sales_order_id: uuid.UUID,
     response: Response,
@@ -473,7 +515,12 @@ async def get_sales_order(
     return result
 
 
-@router.patch("/sales-orders/{sales_order_id}", response_model=SalesOrderDetail, dependencies=WRITE)
+@router.patch(
+    "/sales-orders/{sales_order_id}",
+    response_model=SalesOrderDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("SO-01", "SO-02"),
+)
 async def update_sales_order(
     sales_order_id: uuid.UUID,
     body: SalesOrderUpdate,
@@ -490,6 +537,7 @@ async def update_sales_order(
     "/sales-orders/{sales_order_id}/transitions",
     response_model=SalesOrderDetail,
     dependencies=WRITE,
+    openapi_extra=screens("SO-01", "SO-02"),
 )
 async def transition_sales_order(
     sales_order_id: uuid.UUID,
@@ -509,6 +557,7 @@ async def transition_sales_order(
     "/sales-orders/{sales_order_id}/issue-proforma",
     response_model=SalesOrderDetail,
     dependencies=WRITE,
+    openapi_extra=screens("PI-01"),
 )
 async def issue_proforma(
     sales_order_id: uuid.UUID,
@@ -529,6 +578,7 @@ async def issue_proforma(
     response_model=PurchaseOrderSplit,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SO-07"),
 )
 async def create_purchase_orders(
     sales_order_id: uuid.UUID,
@@ -557,6 +607,7 @@ async def create_purchase_orders(
     "/purchase-orders",
     response_model=Page[PurchaseOrderRead] | Board[PurchaseOrderRead],
     dependencies=READ,
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
 )
 async def list_purchase_orders(
     status_: Annotated[list[PurchaseOrderStatus] | None, Query(alias="status")] = None,
@@ -594,6 +645,7 @@ async def list_purchase_orders(
     response_model=PurchaseOrderDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
 )
 async def create_purchase_order(
     body: PurchaseOrderCreate,
@@ -617,7 +669,10 @@ async def create_purchase_order(
 
 
 @router.get(
-    "/purchase-orders/{purchase_order_id}", response_model=PurchaseOrderDetail, dependencies=READ
+    "/purchase-orders/{purchase_order_id}",
+    response_model=PurchaseOrderDetail,
+    dependencies=READ,
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
 )
 async def get_purchase_order(
     purchase_order_id: uuid.UUID,
@@ -630,7 +685,10 @@ async def get_purchase_order(
 
 
 @router.patch(
-    "/purchase-orders/{purchase_order_id}", response_model=PurchaseOrderDetail, dependencies=WRITE
+    "/purchase-orders/{purchase_order_id}",
+    response_model=PurchaseOrderDetail,
+    dependencies=WRITE,
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
 )
 async def update_purchase_order(
     purchase_order_id: uuid.UUID,
@@ -650,6 +708,7 @@ async def update_purchase_order(
     "/purchase-orders/{purchase_order_id}/transitions",
     response_model=PurchaseOrderDetail,
     dependencies=WRITE,
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
 )
 async def transition_purchase_order(
     purchase_order_id: uuid.UUID,

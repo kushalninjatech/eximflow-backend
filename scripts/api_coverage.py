@@ -161,7 +161,10 @@ def _resolve(token: str, base: list[str] | None) -> list[str]:
         return [ANY, *rest]
     head = [s for s in base if s != ANY]
     if not rest or rest[0] == "{}":
-        # `…/{bank_id}`, `DELETE …`: under the full base path.
+        # `…/{bank_id}`, `DELETE …`: under the full base path; `…/{id}/select` after a record
+        # path (`/freight-quotes/{id}`) means that collection's records.
+        if rest and head and head[-1] == "{}":
+            head = head[:-1]
         return [*head, ANY, *rest]
     # `…/extraction` after `/documents/{id}/extract`: a sibling or child of the record.
     parent = head[:-1] if len(head) > 1 else head

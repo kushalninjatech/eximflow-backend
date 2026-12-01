@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_letter_of_credit_service, require
+from app.api.screens import screens
 from app.core.http import etag_for
 from app.core.permissions import Permission
 from app.core.rules_constants import LCStatus
@@ -29,7 +30,13 @@ WRITE = [Depends(require(Permission.TRADE_WRITE))]
 Service = Annotated[LetterOfCreditService, Depends(get_letter_of_credit_service)]
 
 
-@router.post("", response_model=LCRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE)
+@router.post(
+    "",
+    response_model=LCRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("LC-02"),
+)
 async def create_letter_of_credit(
     body: LCCreate,
     request: Request,
@@ -51,7 +58,9 @@ async def create_letter_of_credit(
     return lc
 
 
-@router.get("", response_model=Page[LCRead], dependencies=READ)
+@router.get(
+    "", response_model=Page[LCRead], dependencies=READ, openapi_extra=screens("LC-01", "LC-03")
+)
 async def list_letters_of_credit(
     service: Service,
     shipment_id: uuid.UUID | None = None,
@@ -64,7 +73,12 @@ async def list_letters_of_credit(
     )
 
 
-@router.get("/{letter_of_credit_id}", response_model=LCRead, dependencies=READ)
+@router.get(
+    "/{letter_of_credit_id}",
+    response_model=LCRead,
+    dependencies=READ,
+    openapi_extra=screens("LC-01", "LC-03"),
+)
 async def get_letter_of_credit(
     letter_of_credit_id: uuid.UUID, response: Response, service: Service
 ) -> LCRead:
@@ -74,7 +88,10 @@ async def get_letter_of_credit(
 
 
 @router.get(
-    "/{letter_of_credit_id}/amendments", response_model=list[LCAmendmentRead], dependencies=READ
+    "/{letter_of_credit_id}/amendments",
+    response_model=list[LCAmendmentRead],
+    dependencies=READ,
+    openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def list_lc_amendments(
     letter_of_credit_id: uuid.UUID, service: Service
@@ -87,6 +104,7 @@ async def list_lc_amendments(
     response_model=LCAmendmentRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def add_lc_amendment(
     letter_of_credit_id: uuid.UUID, body: LCAmendmentCreate, service: Service
@@ -98,6 +116,7 @@ async def add_lc_amendment(
     "/{letter_of_credit_id}/amendments/{amendment_id}/accept",
     response_model=LCAmendmentRead,
     dependencies=WRITE,
+    openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def accept_lc_amendment(
     letter_of_credit_id: uuid.UUID,
@@ -114,6 +133,7 @@ async def accept_lc_amendment(
     "/{letter_of_credit_id}/amendments/{amendment_id}/reject",
     response_model=LCAmendmentRead,
     dependencies=WRITE,
+    openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def reject_lc_amendment(
     letter_of_credit_id: uuid.UUID,

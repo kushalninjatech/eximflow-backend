@@ -17,6 +17,7 @@ from app.api.deps import (
     require,
     require_cost_access,
 )
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.tracking import (
@@ -40,7 +41,12 @@ Tracking = Annotated[TrackingService, Depends(get_tracking_service)]
 Planner = Annotated[ExceptionPlannerService, Depends(get_exception_planner_service)]
 
 
-@router.get("/{shipment_id}/tracking", response_model=ShipmentTracking, dependencies=READ)
+@router.get(
+    "/{shipment_id}/tracking",
+    response_model=ShipmentTracking,
+    dependencies=READ,
+    openapi_extra=screens("SHP-03h"),
+)
 async def get_tracking(shipment_id: uuid.UUID, service: Tracking) -> ShipmentTracking:
     return await service.tracking(shipment_id)
 
@@ -49,6 +55,7 @@ async def get_tracking(shipment_id: uuid.UUID, service: Tracking) -> ShipmentTra
     "/{shipment_id}/tracking/subscriptions",
     response_model=list[TrackingSubscriptionRead],
     dependencies=READ,
+    openapi_extra=screens("SHP-03h"),
 )
 async def list_subscriptions(
     shipment_id: uuid.UUID, service: Tracking
@@ -61,6 +68,7 @@ async def list_subscriptions(
     response_model=TrackingSubscriptionRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03h"),
 )
 async def subscribe(
     shipment_id: uuid.UUID, body: TrackingSubscribe, service: Tracking
@@ -72,6 +80,7 @@ async def subscribe(
     "/{shipment_id}/tracking/subscriptions/{subscription_id}",
     response_model=TrackingSubscriptionRead,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03h"),
 )
 async def unsubscribe(
     shipment_id: uuid.UUID, subscription_id: uuid.UUID, service: Tracking
@@ -80,7 +89,10 @@ async def unsubscribe(
 
 
 @router.get(
-    "/{shipment_id}/exceptions", response_model=list[ShipmentExceptionRead], dependencies=COSTS
+    "/{shipment_id}/exceptions",
+    response_model=list[ShipmentExceptionRead],
+    dependencies=COSTS,
+    openapi_extra=screens("SHP-03h"),
 )
 async def list_exceptions(shipment_id: uuid.UUID, service: Planner) -> list[ShipmentExceptionRead]:
     return await service.list(shipment_id)
@@ -91,6 +103,7 @@ async def list_exceptions(shipment_id: uuid.UUID, service: Planner) -> list[Ship
     response_model=ShipmentExceptionRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=[*WRITE, Depends(require_cost_access)],
+    openapi_extra=screens("SHP-03h"),
 )
 async def plan_exception(
     shipment_id: uuid.UUID, body: ExceptionPlanRequest, response: Response, service: Planner
@@ -104,6 +117,7 @@ async def plan_exception(
     "/{shipment_id}/exceptions/{exception_id}",
     response_model=ShipmentExceptionRead,
     dependencies=COSTS,
+    openapi_extra=screens("SHP-03h"),
 )
 async def get_exception(
     shipment_id: uuid.UUID, exception_id: uuid.UUID, response: Response, service: Planner
@@ -117,6 +131,7 @@ async def get_exception(
     "/{shipment_id}/exceptions/{exception_id}/choose",
     response_model=ShipmentExceptionRead,
     dependencies=[*WRITE, Depends(require_cost_access)],
+    openapi_extra=screens("SHP-03h"),
 )
 async def choose_option(
     shipment_id: uuid.UUID,

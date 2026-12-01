@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_product_service, require
+from app.api.screens import screens
 from app.core.constants import ProductCategory
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -22,7 +23,12 @@ READ = [Depends(require(Permission.MASTER_READ))]
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
 
 
-@router.get("", response_model=Page[ProductRead], dependencies=READ)
+@router.get(
+    "",
+    response_model=Page[ProductRead],
+    dependencies=READ,
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
+)
 async def list_products(
     category: ProductCategory | None = None,
     is_dg: bool | None = None,
@@ -35,7 +41,11 @@ async def list_products(
 
 
 @router.post(
-    "", response_model=ProductRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE
+    "",
+    response_model=ProductRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
 )
 async def create_product(
     body: ProductCreate,
@@ -58,7 +68,12 @@ async def create_product(
     return product
 
 
-@router.get("/{product_id}", response_model=ProductRead, dependencies=READ)
+@router.get(
+    "/{product_id}",
+    response_model=ProductRead,
+    dependencies=READ,
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
+)
 async def get_product(
     product_id: uuid.UUID,
     response: Response,
@@ -69,7 +84,12 @@ async def get_product(
     return product
 
 
-@router.patch("/{product_id}", response_model=ProductRead, dependencies=WRITE)
+@router.patch(
+    "/{product_id}",
+    response_model=ProductRead,
+    dependencies=WRITE,
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
+)
 async def update_product(
     product_id: uuid.UUID,
     body: ProductUpdate,
@@ -82,7 +102,12 @@ async def update_product(
     return product
 
 
-@router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=WRITE)
+@router.delete(
+    "/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
+)
 async def delete_product(
     product_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
@@ -91,14 +116,24 @@ async def delete_product(
     await service.delete(product_id, expected_version=parse_if_match(if_match))
 
 
-@router.get("/{product_id}/dangerous-goods", response_model=DGInfoRead, dependencies=READ)
+@router.get(
+    "/{product_id}/dangerous-goods",
+    response_model=DGInfoRead,
+    dependencies=READ,
+    openapi_extra=screens("PRD-03d"),
+)
 async def get_dangerous_goods(
     product_id: uuid.UUID, service: ProductService = Depends(get_product_service)
 ) -> DGInfoRead:
     return await service.get_dg(product_id)
 
 
-@router.put("/{product_id}/dangerous-goods", response_model=DGInfoRead, dependencies=WRITE)
+@router.put(
+    "/{product_id}/dangerous-goods",
+    response_model=DGInfoRead,
+    dependencies=WRITE,
+    openapi_extra=screens("PRD-03d"),
+)
 async def put_dangerous_goods(
     product_id: uuid.UUID,
     body: DGInfoWrite,

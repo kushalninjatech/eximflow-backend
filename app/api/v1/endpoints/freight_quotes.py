@@ -15,6 +15,7 @@ from app.api.deps import (
     require_ai,
     require_cost_access,
 )
+from app.api.screens import screens
 from app.core.ai_features import AIFeature
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -43,7 +44,7 @@ Service = Annotated[FreightQuoteService, Depends(get_freight_quote_service)]
 IfMatch = Annotated[str | None, Header()]
 
 
-@router.get("", response_model=FreightQuotePage, dependencies=READ)
+@router.get("", response_model=FreightQuotePage, dependencies=READ, openapi_extra=screens("SHP-19"))
 async def list_quotes(
     service: Service,
     shipment_id: uuid.UUID | None = None,
@@ -67,7 +68,11 @@ async def list_quotes(
 
 
 @router.post(
-    "", response_model=FreightQuoteRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE
+    "",
+    response_model=FreightQuoteRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def create_quote(
     body: FreightQuoteCreate,
@@ -95,17 +100,25 @@ async def create_quote(
     response_model=FreightRequestResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def request_quotes(body: FreightQuoteRequest, service: Service) -> FreightRequestResult:
     return await service.request_quotes(body)
 
 
-@router.post("/compare", response_model=FreightComparison, dependencies=READ)
+@router.post(
+    "/compare", response_model=FreightComparison, dependencies=READ, openapi_extra=screens("SHP-19")
+)
 async def compare_quotes(body: FreightCompareRequest, service: Service) -> FreightComparison:
     return await service.compare(body)
 
 
-@router.get("/{freight_quote_id}", response_model=FreightQuoteRead, dependencies=READ)
+@router.get(
+    "/{freight_quote_id}",
+    response_model=FreightQuoteRead,
+    dependencies=READ,
+    openapi_extra=screens("SHP-19"),
+)
 async def get_quote(
     freight_quote_id: uuid.UUID, response: Response, service: Service
 ) -> FreightQuoteRead:
@@ -114,7 +127,12 @@ async def get_quote(
     return quote
 
 
-@router.put("/{freight_quote_id}", response_model=FreightQuoteRead, dependencies=WRITE)
+@router.put(
+    "/{freight_quote_id}",
+    response_model=FreightQuoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
+)
 async def replace_quote(
     freight_quote_id: uuid.UUID,
     body: FreightQuoteCreate,
@@ -127,7 +145,12 @@ async def replace_quote(
     return quote
 
 
-@router.post("/{freight_quote_id}/confirm", response_model=FreightQuoteRead, dependencies=WRITE)
+@router.post(
+    "/{freight_quote_id}/confirm",
+    response_model=FreightQuoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
+)
 async def confirm_quote(
     freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
 ) -> FreightQuoteRead:
@@ -140,6 +163,7 @@ async def confirm_quote(
     "/{freight_quote_id}/parse-reply",
     response_model=FreightQuoteRead,
     dependencies=[*WRITE, Depends(require_ai(AIFeature.FREIGHT_QUOTES))],
+    openapi_extra=screens("SHP-19"),
 )
 async def parse_reply(
     freight_quote_id: uuid.UUID, body: FreightReplyParse, response: Response, service: Service
@@ -155,6 +179,7 @@ async def parse_reply(
     response_model=QuoteSelectionResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def select_quote(
     freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
@@ -174,6 +199,7 @@ async def select_quote(
     response_model=BookingRequestResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def request_booking(
     freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None

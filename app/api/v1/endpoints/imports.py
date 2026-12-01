@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 
 from app.api.deps import get_import_service, require
+from app.api.screens import screens
 from app.core import copy
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError
@@ -22,7 +23,13 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
 
 
-@router.post("", response_model=ImportRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE)
+@router.post(
+    "",
+    response_model=ImportRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("IMX-02"),
+)
 async def upload(
     file: Annotated[UploadFile, File()],
     kind: Annotated[ImportKind, Form()] = ImportKind.PARTIES,
@@ -35,7 +42,9 @@ async def upload(
     return await service.create(kind=kind, filename=file.filename or "upload", data=data)
 
 
-@router.get("", response_model=Page[ImportRead], dependencies=WRITE)
+@router.get(
+    "", response_model=Page[ImportRead], dependencies=WRITE, openapi_extra=screens("IMX-02")
+)
 async def list_imports(
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
@@ -44,14 +53,21 @@ async def list_imports(
     return await service.list(cursor=cursor, limit=limit)
 
 
-@router.get("/{import_id}", response_model=ImportResult, dependencies=WRITE)
+@router.get(
+    "/{import_id}", response_model=ImportResult, dependencies=WRITE, openapi_extra=screens("IMX-02")
+)
 async def get_import(
     import_id: uuid.UUID, service: ImportService = Depends(get_import_service)
 ) -> ImportResult:
     return await service.get(import_id)
 
 
-@router.post("/{import_id}/confirm-mapping", response_model=ImportResult, dependencies=WRITE)
+@router.post(
+    "/{import_id}/confirm-mapping",
+    response_model=ImportResult,
+    dependencies=WRITE,
+    openapi_extra=screens("IMX-02"),
+)
 async def confirm_mapping(
     import_id: uuid.UUID, body: ConfirmMapping, service: ImportService = Depends(get_import_service)
 ) -> ImportResult:
