@@ -22,6 +22,10 @@ class ComposeDocType(StrEnum):
     DGD = "DGD"  # dangerous goods declaration data
     INS = "INS"  # insurance declaration
     LC_COVER = "LC_COVER"  # LC presentation cover letter
+    # Bill of exchange / draft (the registry's `DRAFT` type) and the covering letter to our bank
+    # for a collection or a presentation (ADR 0095; migration 0053 adds `BANK_COVER`).
+    DRAFT = "DRAFT"
+    BANK_COVER = "BANK_COVER"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

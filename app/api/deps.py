@@ -73,6 +73,10 @@ from app.repositories.company import (
 from app.repositories.compose import ComposeRepositories
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
+from app.repositories.document_records import (
+    DocumentDataOverrideRepository,
+    DocumentRecordRepository,
+)
 from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
@@ -82,6 +86,7 @@ from app.repositories.imports import (
     ImportRowRepository,
     MasterDataLookupRepository,
 )
+from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
 from app.repositories.invitation import InvitationRepository
 from app.repositories.letter_of_credit import (
@@ -96,6 +101,11 @@ from app.repositories.message import (
     MessageAttachmentRepository,
     MessageRepository,
     MessageThreadRepository,
+)
+from app.repositories.messaging import (
+    MergeRepository,
+    MessageTemplateRepository,
+    OutboundMessageRepository,
 )
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
@@ -163,7 +173,9 @@ from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.data_rights_service import DataRightsService, data_rights_settings
+from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
+from app.services.document_record_service import DocumentRecordService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
 from app.services.exception_planner_service import ExceptionPlannerService
@@ -181,6 +193,7 @@ from app.services.import_service import (
     NoColumnMapper,
     ReaderColumnMapper,
 )
+from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
@@ -189,6 +202,8 @@ from app.services.interaction_service import InteractionService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
+from app.services.message_service import MessageService
+from app.services.message_template_service import MessageTemplateService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
@@ -1606,4 +1621,126 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+    )
+
+
+# ---------------------------------------------------------------- documents and messages (C3)
+
+
+def get_document_record_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    documents: DocumentService = Depends(get_document_service),
+    files: FileService = Depends(get_file_service),
+) -> DocumentRecordService:
+    """Documents as records: attach to any subject, edit metadata, archive (ADR 0094)."""
+    return DocumentRecordService(
+        ctx,
+        access,
+        documents,
+        files,
+        DocumentRepositories.for_session(db),
+        DocumentRecordRepository(db),
+        ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        AuditRepository(db),
+        EventRepository(db),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
+    )
+
+
+async def get_document_editor_service(
+    db: AsyncSession = DB,
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+    checks: CheckService = Depends(get_check_service),
+    approvals: ApprovalService = Depends(get_approval_service),
+    numbering: NumberingService = Depends(get_numbering_service),
+    pdf: PdfRenderer = Depends(get_pdf),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> DocumentEditorService:
+    """The document editor, finalise, revise, versions and diffs (ADR 0095); no AI assist."""
+    settings = get_settings()
+    return DocumentEditorService(
+        ctx,
+        repos,
+        documents=documents,
+        checks=checks,
+        approvals=approvals,
+        numbering=numbering,
+        pdf=pdf,
+        storage=storage,
+        assist=None,
+        settings=ComposeSettings(
+            ai_assist_enabled=False, logo_max_bytes=settings.compose_logo_max_bytes
+        ),
+    ).with_records(DocumentRecordRepository(db), DocumentDataOverrideRepository(db))
+
+
+def get_message_template_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> MessageTemplateService:
+    return MessageTemplateService(
+        ctx,
+        access,
+        MessageTemplateRepository(db),
+        MergeRepository(db),
+        TenantRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_message_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    access: SubjectAccess = Depends(get_subject_access),
+    templates: MessageTemplateService = Depends(get_message_template_service),
+) -> MessageService:
+    """Messages from any record and the communication log (ADR 0096)."""
+    return MessageService(
+        ctx,
+        current,
+        access,
+        ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        templates,
+        OutboundMessageRepository(db),
+        PartyRepository(db),
+        ContactRepository(db),
+        DocumentRepositories.for_session(db).documents,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_inbox_actions_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    storage: ObjectStorage = Depends(get_object_storage),
+    sender: MessageService = Depends(get_message_service),
+    documents: DocumentRecordService = Depends(get_document_record_service),
+) -> InboxActionsService:
+    """The inbox by hand: assign/archive/read, replies, saving attachments (ADR 0097)."""
+    return InboxActionsService(
+        ctx,
+        access,
+        MessageThreadRepository(db),
+        MessageRepository(db),
+        MessageAttachmentRepository(db),
+        OutboundMessageRepository(db),
+        IntakeLookupRepository(db),
+        MemberDirectory(db),
+        storage,
+        AuditRepository(db),
+        EventRepository(db),
+        sender=sender,
+        documents=documents,
     )

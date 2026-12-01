@@ -29,6 +29,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.approval_constants import (
+    APPROVAL_AUTOMATIONS,
     NEVER_AUTOMATIC,
     SENSITIVE_RECIPIENT_CLASSES,
     ActionType,
@@ -87,7 +88,11 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         UniqueConstraint("tenant_id", "dedupe_key"),
         enum_check("status", ApprovalStatus),
         enum_check("action_type", ActionType),
-        enum_check("automation", AutomationKey),
+        # The automations, plus `manual` for a message a person sent themselves (ADR 0096).
+        CheckConstraint(
+            "automation IN (" + ", ".join(f"'{a}'" for a in APPROVAL_AUTOMATIONS) + ")",
+            name="automation_valid",
+        ),
         enum_check("channel", Channel, nullable=True),
         enum_check("recipient_class", RecipientClass, nullable=True),
         enum_check("route", ApprovalRoute),

@@ -30,6 +30,9 @@ class ApprovalRoute(StrEnum):
 
     REQUIRE_APPROVAL = "require_approval"
     AUTO_WITH_UNDO = "auto_with_undo"
+    # A person wrote and sent it themselves (composer, inbox reply): their send is the approval
+    # (ADR 0096). Recorded as decided by them, never by a policy.
+    SENT_BY_PERSON = "sent_by_person"
 
 
 class ApprovalTab(StrEnum):
@@ -52,6 +55,7 @@ class RouteReason(StrEnum):
     LOW_CONFIDENCE = "low_confidence"
     CONDITIONS_NOT_MET = "conditions_not_met"
     POLICY_ALLOWS = "policy_allows"
+    SENT_BY_PERSON = "sent_by_person"
 
 
 class AutonomyLevel(StrEnum):
@@ -108,6 +112,13 @@ class AutomationKey(StrEnum):
     LIVE_TRACKING = "live_tracking"
     COLLECTIONS = "collections"
     PURSER = "purser"
+
+
+# The `automation` of an approval recorded for a message a person sent themselves (ADR 0096). It is
+# not an automation: no policy, no earned-autonomy stats and no AI feature belong to it.
+MANUAL_AUTOMATION: Final = "manual"
+# Every value `approvals.automation` may hold.
+APPROVAL_AUTOMATIONS: Final = (*(k.value for k in AutomationKey), MANUAL_AUTOMATION)
 
 
 class ActionType(StrEnum):

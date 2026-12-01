@@ -38,6 +38,9 @@ class Permission(StrEnum):
     BANK_VERIFY = "bank:verify"
     # See archived records in lists (`?include_archived=true`, ADR 0074): owners and admins.
     RECORDS_ARCHIVED = "records:archived"
+    # Finalise (lock) a document by hand (ADR 0095): the people who may approve the "finalize
+    # document" approval, so the manual path and the Approvals path agree.
+    DOCUMENTS_FINALIZE = "documents:finalize"
 
 
 _ALL = frozenset(Permission)
@@ -50,6 +53,7 @@ _TRADE = frozenset(
         Permission.TRADE_READ,
         Permission.TRADE_WRITE,
         Permission.DOCUMENTS_WRITE,
+        Permission.DOCUMENTS_FINALIZE,
         Permission.APPROVALS_DECIDE,
     }
 )
@@ -63,6 +67,7 @@ _FINANCE = frozenset(
         Permission.MASTER_READ,
         Permission.TRADE_READ,
         Permission.APPROVALS_DECIDE,
+        Permission.DOCUMENTS_FINALIZE,
         Permission.FINANCE_READ,
         Permission.FINANCE_WRITE,
         Permission.BANK_REVEAL,

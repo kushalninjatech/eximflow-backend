@@ -12,7 +12,7 @@ from app.models.company import (
     CompanyRegistration,
     PaymentTerm,
 )
-from app.models.compose import DocumentTemplate, GeneratedDocument
+from app.models.compose import DocumentDataOverride, DocumentTemplate, GeneratedDocument
 from app.models.data_rights import TenantDataRequest
 from app.models.delivery import OutboundSend
 from app.models.document import (
@@ -38,6 +38,7 @@ from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocu
 from app.models.membership import Membership
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
+from app.models.messaging import MessageTemplate, OutboundMessage
 from app.models.notification import Notification, NotificationPreference
 from app.models.numbering import NumberingSeries
 from app.models.orders import (
@@ -134,6 +135,7 @@ __all__ = [
     "DiscrepancyAIReview",
     "DocRequirementRule",
     "Document",
+    "DocumentDataOverride",
     "DocumentDependency",
     "DocumentField",
     "DocumentPage",
@@ -177,11 +179,13 @@ __all__ = [
     "MessageAnalysis",
     "MessageAttachment",
     "MessageKey",
+    "MessageTemplate",
     "MessageThread",
     "Milestone",
     "Notification",
     "NotificationPreference",
     "NumberingSeries",
+    "OutboundMessage",
     "OutboundSend",
     "OutboxItem",
     "PackageType",

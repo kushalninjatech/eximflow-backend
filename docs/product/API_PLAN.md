@@ -237,14 +237,14 @@ Rules added by this plan:
 | `GET /document-types` · `GET /canonical-fields` | Catalogues | DOC-02/03 | C2 | main |
 | `GET/POST /documents` · `GET /documents/{id}` · `…/download` · `…/pages/{n}.png` · `…/render` | Upload, list, view | DOC-01/02/05 | C2 | main |
 | `GET/PATCH /documents/{id}/fields…` · `POST …/confirm` | Key fields entered or confirmed by hand | DOC-05 | C2 | main |
-| `PATCH /documents/{id}` · `DELETE /documents/{id}` | Edit metadata (type, number, date, issuer, links); archive | DOC-02, DOC-05 | C2 | new |
-| `POST /documents` with any `subject_type/subject_id` | Attach to parties, products, LCs and invoices, not only shipment/SO/PO | W-07, PTY-03i | C0 | change |
+| `PATCH /documents/{id}` · `DELETE /documents/{id}` | Edit metadata (type, number, date, issuer, links); archive | DOC-02, DOC-05 | C2 | main |
+| `POST /documents` with any `subject_type/subject_id` | Attach to parties, products, LCs and invoices, not only shipment/SO/PO | W-07, PTY-03i | C0 | main |
 | `POST /documents/{id}/review` | Mark reviewed | DOC-05 | C2 | main |
 | `POST /documents/generate {type, subject, template}` · `GET /generated-documents` · `GET /generated-documents/{id}` · `GET …/{id}/export` | Create a generated document from record data; list and download them | DOC-03, every PRN-* | C1 (quote, PI, PO) / C2 (PL, SI, VGM) / C3 (rest) | change |
-| `GET/PUT /documents/{id}/data` | Data and logged overrides behind the editor | DOC-04 | C3 | new |
+| `GET/PUT /documents/{id}/data` | Data and logged overrides behind the editor | DOC-04 | C3 | main |
 | `POST /documents/generate/preview` · `GET /generated-documents/{id}/html` | Live HTML preview (before and after generating) | DOC-04, QUO-04, PI-02, PO-03 | C1 | main (per-document `GET /documents/{id}/preview` not needed) |
-| `POST /documents/{id}/finalize` · `POST /documents/{id}/revise {reason}` | Lock; new version | DOC-06/07 | C3 | new (finalizing goes through an approval today) |
-| `GET /documents/{id}/versions` · `GET …/diff?against=` | Version history and diff | DOC-08 | C3 | new |
+| `POST /documents/{id}/finalize` · `POST /documents/{id}/revise {reason}` | Lock; new version | DOC-06/07 | C3 | main (a person finalises here; drafts proposed by Document drafting still go through Approvals) |
+| `GET /documents/{id}/versions` · `GET …/diff?against=` | Version history and diff | DOC-08 | C3 | main |
 | `GET /shipments/{id}/consistency` | Field-by-field matrix across invoice, PL, BL, LC and SB | DOC-09 | P1 | new (the matrix is built by `POST /shipments/{id}/check-runs`) |
 | `POST /shipments/{id}/check-runs` · `POST /check-runs` · `GET /check-runs/{id}` · `GET /discrepancies` · `GET /discrepancies/{id}` · `POST …/{id}/accept` · `POST …/{id}/dismiss` · `POST …/{id}/request-correction` | Document check by hand: run the checks, decide each finding, request a correction | DOC-09, SHP-03f | C2 | main |
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
@@ -292,12 +292,12 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /inbox/threads` · `GET /inbox/threads/{id}` · `POST …/link` · `GET /inbox/messages/{id}/body` | Inbox | INB-01–03 | C3 | main |
-| `PATCH /inbox/threads/{id}` | Assign, archive, mark read | INB-01 | C3 | new |
-| `POST /messages` | Send email or WhatsApp from any record: contacts, template, attachments, `send_at`. Goes through the outbox; a person sending counts as approval | MSG-01 | C3 | new (glue built the real Composio sender) |
-| `GET /messages?subject_type=&subject_id=` | Communication log per record | SHP-03l, PTY-03j | C3 | new |
-| `POST /inbox/threads/{id}/replies` | Reply by hand (the manual twin of `POST …/draft-reply`) | INB-04 | C3 | new |
-| `POST /inbox/messages/{id}/attachments/{aid}/save {subject}` | Save an attachment as a document on a record | INB-02 | C3 | new |
-| `GET/POST /message-templates` · `PATCH/DELETE …/{id}` · `POST …/{id}/render {subject}` | Message templates with merge fields | MSG-02 | C3 | new |
+| `PATCH /inbox/threads/{id}` | Assign, archive, mark read | INB-01 | C3 | main |
+| `POST /messages` | Send email or WhatsApp from any record: contacts, template, attachments, `send_at`. Goes through the outbox; a person sending counts as approval | MSG-01 | C3 | main (the sender's send is the approval, ADR 0096) |
+| `GET /messages?subject_type=&subject_id=` | Communication log per record | SHP-03l, PTY-03j | C3 | main |
+| `POST /inbox/threads/{id}/replies` | Reply by hand (the manual twin of `POST …/draft-reply`) | INB-04 | C3 | main |
+| `POST /inbox/messages/{id}/attachments/{aid}/save {subject}` | Save an attachment as a document on a record | INB-02 | C3 | main |
+| `GET/POST /message-templates` · `GET /message-templates/merge-fields` · `GET/PATCH/DELETE /message-templates/{id}` · `POST /message-templates/{id}/render {subject}` | Message templates with merge fields | MSG-02 | C3 | main |
 | `POST /outbox/{id}/undo` | Undo window | MSG-01 | C3 | main |
 
 ## 14. Home, reports, data (C, O, P)
@@ -348,14 +348,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **346 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **366 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 255 |
-| `change` (exists in part, or needs work) | 68 |
-| `new` | 291 |
-| **Total the screens need** | **614** |
+| `main` (exists, serves the screen) | 276 |
+| `change` (exists in part, or needs work) | 67 |
+| `new` | 273 |
+| **Total the screens need** | **616** |
 
 New endpoints by phase:
 
@@ -363,13 +363,13 @@ New endpoints by phase:
 |---|---|
 | C0 | 5 |
 | C1 | 35 |
-| C2 | 26 |
-| C3 | 16 |
+| C2 | 24 |
+| C3 | 0 |
 | C4 | 24 |
 | C5 | 11 |
 | C6 | 7 |
 | C7 | 10 |
-| **Core v1 (C0–C7)** | **134** |
+| **Core v1 (C0–C7)** | **116** |
 | P1 | 131 |
 | P2 | 23 |
 | AI | 3 |

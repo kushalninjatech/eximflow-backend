@@ -440,6 +440,7 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "SI": "Shipping instructions",
     "VGM": "Verified gross mass declaration",
     "LC_COVER": "LC presentation cover letter",
+    "BANK_COVER": "Bank covering letter / collection instruction",
     "BKG": "Booking confirmation",
     "BL_DRAFT": "Bill of lading (draft)",
     "BL": "Bill of lading",
@@ -929,6 +930,7 @@ ROUTE_REASON_LABELS: Final[dict[str, str]] = {
     "low_confidence": "The AI isn't sure enough to do this on its own.",
     "conditions_not_met": "This falls outside what you allowed to run on its own.",
     "policy_allows": "Done for you, as you allowed.",
+    "sent_by_person": "Written and sent by a person.",
 }
 
 SCAN_FINDING_LABELS: Final[dict[str, str]] = {
@@ -957,6 +959,8 @@ ACTIVITY: Final[dict[str, str]] = {
     "approval_rejected": "Rejected: {summary}",
     "approval_expired": "Expired before anyone decided: {summary}",
     "approval_undone": "Undone: {summary}",
+    "approval_sent_by_person": "Sent by a person: {summary}",
+    "approval_cancelled": "Closed without sending: {summary}",
     "policy_updated": '{automation} now set to "{level}" for {action}',
     "message_sent": "Sent: {summary}",
     "message_failed": "Couldn't send: {summary}",
@@ -1015,6 +1019,9 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "channel_unsupported": "Not sent: this channel can't send messages yet.",
     "attachments_unsupported": "Not sent: sending attachments isn't available yet.",
     "one_recipient_only": "Not sent: a WhatsApp message goes to one number at a time.",
+    "template_parameters_unsupported": (
+        "Not sent: WhatsApp templates with variables can't be sent yet. Use one without."
+    ),
     "provider_rejected": "Not sent: the email or WhatsApp service refused it.",
     "provider_unavailable": "Waiting: the email or WhatsApp service isn't answering.",
     "send_in_progress": "Waiting: this message is being sent right now.",
@@ -2108,6 +2115,7 @@ PERMISSION_LABELS: Final[dict[str, str]] = {
     "bank:write": "Add and change party bank accounts",
     "bank:verify": "Verify party bank accounts",
     "records:archived": "See and restore archived records",
+    "documents:finalize": "Finalise documents",
 }
 
 ACCESS: Final[dict[str, str]] = {
@@ -2507,3 +2515,126 @@ RECORD_EVENT_LINES: Final[dict[str, str]] = {
     "document_template.restored": "Template restored",
 }
 EVENT_LINES.update(RECORD_EVENT_LINES)
+
+
+# ---------------------------------------------------------------- documents as records (ADR 0094/0095)
+
+DOCUMENT_RECORDS: Final[dict[str, str]] = {
+    "locked": "This document is finalised. Revise it to make a new version.",
+    "not_current": "A newer version of this document exists. Open the latest one.",
+    "generated_field": (
+        "This is a generated document: change {fields} through its data or its record."
+    ),
+    "duplicate": "This record already has a current {name}. Archive or replace that one first.",
+    "link_missing": "We couldn't find the {what} to link this document to.",
+    "issuer_missing": "We couldn't find that issuer among your parties.",
+    "updated": "Changed the details of {name}",
+    "archived": "Archived {name}",
+    "archived_cancel": "The document was archived.",
+    "queued_message": "A message waiting to be sent attaches this document. Undo it or wait.",
+    "subject_conflict": "Choose either a record (subject) or a shipment, order or purchase order.",
+    "finalized": "Finalised {name} {number}",
+    "finalize_received_blocked": "Resolve or accept the blocking findings first: {rules}.",
+    "revised": "Revised {name} {number} (version {version}): {reason}",
+    "revise_upload": (
+        "This document was received, not generated. Upload the corrected file as a new version."
+    ),
+    "revise_not_final": "Only a finalised document is revised. Edit this draft's data instead.",
+    "not_generated": "Only documents generated here have data behind them.",
+    "data_saved": "Changed the data of {name} {number}",
+    "override_path": "{path} can't be changed here.",
+    "override_unknown": "{path} isn't part of this document's data.",
+    "override_invalid": "These values don't fit the document: {paths}.",
+    "override_reverted": "Back to master data",
+    "against_other": "Compare versions of the same document.",
+    "against_missing": "This document has no earlier version to compare with.",
+    "dropped_overrides": "Dropped changes that no longer apply: {paths}.",
+}
+
+# ---------------------------------------------------------------- messages from records (ADR 0096)
+
+MESSAGES: Final[dict[str, str]] = {
+    "sent_by_person": "Sent by a person",
+    "first_contact": (
+        "This is the first message to {names}. Confirm that you want to write to them."
+    ),
+    "contact_missing": "That contact isn't one of {party}'s contacts.",
+    "party_missing": "We couldn't find that party.",
+    "no_address": "{name} has no {channel} in your contacts.",
+    "whatsapp_one": "A WhatsApp message goes to one contact at a time.",
+    "whatsapp_attachments": "Sending files on WhatsApp isn't available yet. Send them by email.",
+    "whatsapp_window": (
+        "{name} hasn't written to you on WhatsApp in the last 24 hours. Use a message template "
+        "that WhatsApp has approved."
+    ),
+    "whatsapp_no_subject": "WhatsApp messages have no subject.",
+    "attachment_missing": "We couldn't find one of the attached documents.",
+    "attachment_superseded": "{name} has a newer version. Attach the latest one.",
+    "attachment_archived": "{name} is archived and can't be sent.",
+    "attachments_too_large": "The attachments are larger than {limit_mb} MB in total.",
+    "body_required": "Write the message or choose a template.",
+    "missing_fields": "The message still needs: {fields}.",
+    "send_at_past": "Choose a time in the future.",
+    "send_at_far": "Messages can be scheduled up to {days} days ahead.",
+    "template_channel": "This template is for {channel} messages.",
+    "summary_record": "{channel} to {party} from {record}",
+    "summary": "{channel} to {party}",
+    "trigger": "{name} wrote this message from {record}.",
+    "reasoning": "Written and checked by a person; sent from the record.",
+    "if_approved": "It goes to {contacts} after the undo window.",
+    "queued": "Queued a message to {party}",
+    "thread_no_party": "Link this conversation to a party first, so the reply goes to its contacts.",
+    "thread_no_contact": "None of {party}'s contacts can be reached on {channel}.",
+    "reply_subject": "Re: {subject}",
+    "log_subject_kind": "The communication log covers records, not {kind}.",
+    "channel_email": "Email",
+    "channel_whatsapp": "WhatsApp",
+    "bad_cursor": "This page link is no longer valid. Reload the list.",
+}
+
+MESSAGE_STATUS_LABELS: Final[dict[str, str]] = {
+    "scheduled": "Scheduled",
+    "queued": "Waiting to send",
+    "sending": "Sending",
+    "sent": "Sent",
+    "failed": "Not sent",
+    "cancelled": "Undone",
+    "received": "Received",
+}
+
+MESSAGE_TEMPLATES: Final[dict[str, str]] = {
+    "not_found": "Message template not found.",
+    "name_taken": "Another message template already has this name.",
+    "invalid": "The template can't be used: {reason}",
+    "unknown_fields": "These merge fields don't exist: {fields}.",
+    "whatsapp_needs_language": "Give the WhatsApp template's language too.",
+    "email_only_subject": "Only email templates have a subject.",
+    "wrong_subject": "This template is for {kinds}.",
+    "created": "Added message template {name}",
+    "updated": "Changed message template {name}",
+    "archived": "Archived message template {name}",
+    "missing": "[missing: {field}]",
+}
+
+MESSAGE_PURPOSE_LABELS: Final[dict[str, str]] = {
+    "quote_cover": "Quotation cover",
+    "si_to_forwarder": "Shipping instructions to forwarder",
+    "shipment_advice": "Shipment advice",
+    "payment_reminder": "Payment reminder",
+    "document_cover": "Documents cover",
+    "general": "General",
+}
+
+INBOX_ACTIONS: Final[dict[str, str]] = {
+    "assignee_not_member": "Assign the conversation to an active member who can see it.",
+    "assigned": "Assigned the conversation to {name}",
+    "unassigned": "Unassigned the conversation",
+    "archived": "Archived the conversation",
+    "unarchived": "Moved the conversation back to the inbox",
+    "read": "Marked the conversation as read",
+    "unread": "Marked the conversation as unread",
+    "attachment_not_found": "Attachment not found.",
+    "attachment_not_stored": "This attachment hasn't been downloaded yet. Try again shortly.",
+    "attachment_risky": "This attachment was flagged as unsafe and can't be saved.",
+    "attachment_saved": "Saved {name} from a message",
+}

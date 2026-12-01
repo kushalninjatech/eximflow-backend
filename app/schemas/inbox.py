@@ -23,6 +23,10 @@ class InboxFilter(StrEnum):
     ALL = "all"
     NEEDS_LINKING = "needs_linking"
     RISK = "risk"
+    # The inbox by hand (ADR 0097): assigned to me, not read yet, archived.
+    MINE = "mine"
+    UNREAD = "unread"
+    ARCHIVED = "archived"
 
 
 class RiskDetail(BaseModel):
@@ -60,6 +64,14 @@ class ThreadSummary(BaseModel):
     last_message_at: datetime | None
     last_message_preview: str | None
     updated_at: datetime
+    # The inbox by hand (ADR 0097); `version` is the ETag of `PATCH /inbox/threads/{id}`.
+    assigned_to: uuid.UUID | None = None
+    assigned_at: datetime | None = None
+    read_at: datetime | None = None
+    unread: bool = False
+    archived: bool = False
+    archived_at: datetime | None = None
+    version: int = 1
 
 
 class AttachmentRead(BaseModel):

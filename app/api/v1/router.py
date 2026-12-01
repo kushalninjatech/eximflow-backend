@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     comments,
     company,
     compose,
+    document_editor,
     document_templates,
     documents,
     exports,
@@ -23,11 +24,13 @@ from app.api.v1.endpoints import (
     health,
     imports,
     inbox,
+    inbox_actions,
     inbox_ai,
     integrations,
     interactions,
     letters_of_credit,
     memory,
+    messages,
     notifications,
     operations,
     order_shipments,
@@ -69,6 +72,7 @@ api_router.include_router(documents.registry_router)
 api_router.include_router(compose.router)
 api_router.include_router(document_templates.router)
 api_router.include_router(documents.router)
+api_router.include_router(document_editor.router)
 api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
 api_router.include_router(tracking.router)
@@ -87,6 +91,8 @@ api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
+api_router.include_router(inbox_actions.router)
+api_router.include_router(messages.router)
 api_router.include_router(inbox_ai.inbox_router)
 api_router.include_router(inbox_ai.orders_router)
 api_router.include_router(purser.router)

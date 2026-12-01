@@ -9,8 +9,9 @@ from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.document_constants import RenderStatus
 from app.core.tenancy import TenantContext
@@ -159,8 +160,11 @@ class DocumentRepository(BaseRepository[Document]):
         include_superseded: bool,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[Document], str | None]:
         stmt = select(Document)
+        if not include_archived:
+            stmt = stmt.where(Document.archived_at.is_(None))
         if shipment_id is not None:
             stmt = stmt.where(Document.shipment_id == shipment_id)
         if sales_order_id is not None:
@@ -172,7 +176,19 @@ class DocumentRepository(BaseRepository[Document]):
         if status is not None:
             stmt = stmt.where(Document.status == status)
         if not include_superseded:
-            stmt = stmt.where(Document.is_current.is_(True))
+            # An archived document has no current version: show its latest one instead.
+            newer = aliased(Document)
+            latest_archived = and_(
+                Document.archived_at.is_not(None),
+                ~exists().where(
+                    newer.lineage_id == Document.lineage_id, newer.version > Document.version
+                ),
+            )
+            stmt = stmt.where(
+                or_(Document.is_current.is_(True), latest_archived)
+                if include_archived
+                else Document.is_current.is_(True)
+            )
         return await self.page(
             stmt,
             sort=[Document.created_at, Document.id],

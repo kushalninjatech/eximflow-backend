@@ -138,3 +138,32 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     ai_explanation: Mapped[str | None] = mapped_column(Text, default=None)
     issued_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Editing the data behind the document (ADR 0095): `context` is what was rendered; when a
+    # person changed values, `base_context` keeps what master data said and `overrides` maps each
+    # changed path to its value. `version` is the ETag of `PUT /documents/{id}/data`.
+    base_context: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    overrides: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+
+
+class DocumentDataOverride(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """One change to the data behind a generated document: who, when, the path, old -> new
+    (DOC-04's logged overrides). Append-only."""
+
+    __tablename__ = "document_data_overrides"
+    __table_args__ = (
+        CheckConstraint("path ~ '^[a-z_][a-z0-9_]*(\\.[a-z0-9_]+)*$'", name="path_format"),
+        Index("ix_document_data_overrides_document", "tenant_id", "document_id", "created_at"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    generated_document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("generated_documents.id", ondelete="CASCADE"), index=True
+    )
+    path: Mapped[str] = mapped_column(String(200))
+    # JSON values; None = the master-data value (a revert, or a value added where none was).
+    old_value: Mapped[Any] = mapped_column(JSONB(none_as_null=True), nullable=True, default=None)
+    new_value: Mapped[Any] = mapped_column(JSONB(none_as_null=True), nullable=True, default=None)
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
