@@ -19,6 +19,11 @@ class TenantContext(BaseModel):
     actor_type: ActorType
     actor_id: uuid.UUID | None = None
     request_id: str | None = None
+    # The legal entity new records default to (the caller's entity switcher, or a restricted
+    # member's home entity), and the entities a restricted member may work in (None: every
+    # entity). ADR 0130 §3.
+    entity_id: uuid.UUID | None = None
+    entity_scope: frozenset[uuid.UUID] | None = None
 
 
 class NoTenantContextError(RuntimeError):

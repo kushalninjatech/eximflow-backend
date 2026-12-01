@@ -28,11 +28,20 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 Rate = Numeric(18, 6)
 
 
-class CustomsJob(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+class CustomsJob(
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
+):
     """One per shipment: who the broker is, what we sent them, what they charge (CUS-02)."""
 
     __tablename__ = "customs_jobs"
@@ -105,7 +114,13 @@ class CustomsChecklist(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMi
 
 
 class CustomsDeclaration(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """A customs declaration (India: shipping bill / bill of entry), generic core + pack data."""
 

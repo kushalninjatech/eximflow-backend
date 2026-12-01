@@ -24,6 +24,8 @@ class NotificationKind(StrEnum):
     PAYMENT_OVERDUE = "payment_overdue"
     SHIPMENT_ALERT = "shipment_alert"
     EXPORT_READY = "export_ready"
+    # A KYC file or a registration is about to expire, or has (ADRs 0078, 0131).
+    EXPIRY_REMINDER = "expiry_reminder"
 
 
 class NotificationChannel(StrEnum):

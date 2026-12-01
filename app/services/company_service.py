@@ -34,6 +34,7 @@ from app.packs.base import RegistrationType
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.company import CompanyRegistrationRepository
+from app.repositories.entity import LegalEntityRepository, LocationRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.reliability import TimerRepository
 from app.schemas.company import (
@@ -47,6 +48,7 @@ from app.schemas.company import (
 )
 from app.schemas.pagination import Page
 from app.services.brand_images import SIGNED_URL_TTL, load_image, store_image
+from app.services.entity_support import resolve_entity
 from app.services.record_support import ensure_can_see_archived
 
 SUBJECT = "company_registration"
@@ -104,8 +106,12 @@ class CompanyService:
         scanner: VirusScanner,
         settings: BrandSettings | None = None,
         permissions: frozenset[Permission] = frozenset(),
+        entities: LegalEntityRepository | None = None,
+        locations: LocationRepository | None = None,
     ) -> None:
         self._ctx = ctx
+        self._entities = entities
+        self._locations = locations
         self._tenants = tenants
         self._registrations = registrations
         self._timers = timers
@@ -210,6 +216,8 @@ class CompanyService:
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
+        entity_id: uuid.UUID | None = None,
+        location_id: uuid.UUID | None = None,
     ) -> Page[RegistrationRead]:
         ensure_can_see_archived(self._permissions, include_archived)
         before = (
@@ -224,6 +232,8 @@ class CompanyService:
             include_archived=include_archived,
             cursor=cursor,
             limit=limit,
+            entity_id=entity_id,
+            location_id=location_id,
         )
         return Page(items=[self._read(r) for r in rows], next_cursor=next_cursor)
 
@@ -232,7 +242,8 @@ class CompanyService:
 
     async def create_registration(self, data: RegistrationCreate) -> RegistrationRead:
         tenant = await self._tenant()
-        country = data.country or tenant.country
+        entity_id, location_country = await self._owner_of(data.entity_id, data.location_id)
+        country = data.country or location_country or tenant.country
         rtype = self._type(country, data.type_code)
         number, warning = self._validate(country, rtype, data.number)
         if rtype.expires and data.valid_to is None:
@@ -241,10 +252,19 @@ class CompanyService:
                 details={"code": "registration_expiry_required"},
             )
         await self._check_document(data.document_id)
-        await self._check_unique(country, rtype, number, exclude=None)
+        await self._check_unique(
+            country,
+            rtype,
+            number,
+            exclude=None,
+            entity_id=entity_id,
+            location_id=data.location_id,
+        )
         reg = await self._registrations.add(
             CompanyRegistration(
                 tenant_id=self._ctx.tenant_id,
+                entity_id=entity_id,
+                location_id=data.location_id,
                 country=country,
                 type_code=rtype.code,
                 number=number,
@@ -280,7 +300,14 @@ class CompanyService:
         if "number" in changes:
             changes["number"], warning = self._validate(reg.country, rtype, changes["number"])
             if changes["number"] != reg.number:
-                await self._check_unique(reg.country, rtype, changes["number"], exclude=reg.id)
+                await self._check_unique(
+                    reg.country,
+                    rtype,
+                    changes["number"],
+                    exclude=reg.id,
+                    entity_id=reg.entity_id,
+                    location_id=reg.location_id,
+                )
         if "document_id" in changes:
             await self._check_document(changes["document_id"])
         valid_from = changes.get("valid_from", reg.valid_from)
@@ -363,14 +390,42 @@ class CompanyService:
         warning = result.warnings[0].message if result.warnings else None
         return result.value, warning
 
+    async def _owner_of(
+        self, entity_id: uuid.UUID | None, location_id: uuid.UUID | None
+    ) -> tuple[uuid.UUID | None, str | None]:
+        """The entity a new registration belongs to and the country of its location: a
+        location's registration belongs to the location's entity (ADR 0130 §6)."""
+        if location_id is not None and self._locations is not None:
+            location = await self._locations.get_live(location_id)
+            if location is None or (entity_id is not None and location.entity_id != entity_id):
+                raise UnprocessableError(
+                    copy.LOCATIONS["invalid"], details={"code": "location_invalid"}
+                )
+            return location.entity_id, location.country
+        if self._entities is None:
+            return entity_id, None
+        return await resolve_entity(self._entities, entity_id), None
+
     async def _check_unique(
-        self, country: str, rtype: RegistrationType, number: str, *, exclude: uuid.UUID | None
+        self,
+        country: str,
+        rtype: RegistrationType,
+        number: str,
+        *,
+        exclude: uuid.UUID | None,
+        entity_id: uuid.UUID | None = None,
+        location_id: uuid.UUID | None = None,
     ) -> None:
         live = await self._registrations.live_of_type(country, rtype.code, exclude=exclude)
         if any(r.number == number for r in live):
             raise ConflictError(
                 copy.COMPANY["registration_duplicate"].format(name=rtype.name),
                 details={"code": "registration_duplicate"},
+            )
+        # Single-instance types (an IEC, a TRN) are single per entity and location.
+        if entity_id is not None:
+            live = await self._registrations.live_of_type(
+                country, rtype.code, exclude=exclude, entity_id=entity_id, location_id=location_id
             )
         if live and not rtype.multiple and exclude is None:
             raise ConflictError(

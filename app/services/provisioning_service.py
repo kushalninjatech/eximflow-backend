@@ -13,6 +13,7 @@ from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
 from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
@@ -83,6 +84,8 @@ class ProvisioningService:
                     subject_id=tenant_id,
                     summary=f"Workspace {data.name} created",
                 )
+            # The workspace's default legal entity, from its company profile (ADR 0130).
+            await LegalEntityRepository(s).default()
             numbering = NumberingService(
                 ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
             )

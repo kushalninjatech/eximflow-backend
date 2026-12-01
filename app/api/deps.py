@@ -47,12 +47,17 @@ from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
-from app.core import tenancy
+from app.core import copy, tenancy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.config import get_settings
 from app.core.constants import ActorType, DependencyName
-from app.core.exceptions import ConfigError, PermissionDeniedError, UnauthorizedError
+from app.core.exceptions import (
+    BadRequestError,
+    ConfigError,
+    PermissionDeniedError,
+    UnauthorizedError,
+)
 from app.core.permissions import Permission, can_reveal_bank_details, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
@@ -94,6 +99,7 @@ from app.repositories.document_records import (
     DocumentDataOverrideRepository,
     DocumentRecordRepository,
 )
+from app.repositories.entity import LegalEntityRepository, LocationRepository
 from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
@@ -311,6 +317,7 @@ from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
 
 _bearer = HTTPBearer(auto_error=False)
+ENTITY_HEADER = "X-Entity-Id"
 
 # ---------------------------------------------------------------- infrastructure
 
@@ -365,12 +372,23 @@ async def get_current_user(
         raise UnauthorizedError("Sign in to continue.")
     try:
         principal = await auth.verify(credentials.credentials)
-        current = await AuthService(sessions).resolve(principal)
+        current = await AuthService(sessions).resolve(principal, entity_id=_entity_header(request))
     except UnauthorizedError:
         await record_auth_failure(request, limiter)
         raise
     request.state.current_user = current
     return current
+
+
+def _entity_header(request: Request) -> uuid.UUID | None:
+    """`X-Entity-Id`: the legal entity the caller works in (the entity switcher, ADR 0130 §3)."""
+    raw = request.headers.get(ENTITY_HEADER)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        raise BadRequestError(copy.ENTITIES["header_invalid"]) from exc
 
 
 def get_tenant_context(
@@ -382,6 +400,8 @@ def get_tenant_context(
         actor_type=ActorType.HUMAN,
         actor_id=current.user_id,
         request_id=rid if isinstance(rid, str) else None,
+        entity_id=current.entity_id,
+        entity_scope=current.entity_ids,
     )
 
 
@@ -792,6 +812,8 @@ def get_company_service(
     settings = get_settings()
     return CompanyService(
         ctx,
+        entities=LegalEntityRepository(db),
+        locations=LocationRepository(db),
         tenants=TenantRepository(db),
         registrations=CompanyRegistrationRepository(db),
         timers=TimerRepository(db),
@@ -817,6 +839,7 @@ def bank_account_service(
 ) -> BankAccountService:
     return BankAccountService(
         ctx,
+        entities=LegalEntityRepository(db),
         company=CompanyBankAccountRepository(db),
         party_accounts=PartyBankAccountRepository(db),
         parties=PartyRepository(db),
