@@ -161,7 +161,9 @@ async def upload(
 
 
 def queued_runs(queue: FakeTaskQueue) -> list[uuid.UUID]:
-    return [uuid.UUID(str(t.payload["run_id"])) for t in queue.enqueued if t.task == EXTRACTION_TASK]
+    return [
+        uuid.UUID(str(t.payload["run_id"])) for t in queue.enqueued if t.task == EXTRACTION_TASK
+    ]
 
 
 async def make_shipment_from(
@@ -186,7 +188,11 @@ async def make_shipment_from(
     if forwarder_contact:
         r = await client.post(
             f"/api/v1/parties/{forwarder}/contacts",
-            json={"name": "Synthetic Ops Desk", "email": "ops@forwarder.example", "is_primary": True},
+            json={
+                "name": "Synthetic Ops Desk",
+                "email": "ops@forwarder.example",
+                "is_primary": True,
+            },
             headers=h,
         )
         assert r.status_code == 201, r.text

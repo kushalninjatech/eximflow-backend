@@ -164,7 +164,9 @@ async def test_endpoints_need_a_token(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/extraction/thresholds")).status_code == 401
 
 
-async def test_extract_is_accepted(client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]) -> None:
+async def test_extract_is_accepted(
+    client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]
+) -> None:
     r = await client.post(f"/api/v1/documents/{DOC}/extract")
     assert r.status_code == 202
     assert r.json()["status"] == "queued"
@@ -226,13 +228,18 @@ async def test_set_threshold_passes_if_match_and_returns_an_etag(
     ],
 )
 async def test_threshold_validation(
-    client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck], path: str, body: dict[str, Any]
+    client: httpx.AsyncClient,
+    stubs: tuple[StubExtraction, StubCheck],
+    path: str,
+    body: dict[str, Any],
 ) -> None:
     r = await client.put(f"/api/v1/extraction/thresholds/{path}", json=body)
     assert r.status_code == 422
 
 
-async def test_bad_if_match_is_412(client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]) -> None:
+async def test_bad_if_match_is_412(
+    client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]
+) -> None:
     r = await client.put(
         "/api/v1/extraction/thresholds/goods.hs_code",
         json={"threshold": "0.97"},
@@ -257,10 +264,13 @@ async def test_list_delete_and_calibrate(
 
 
 @pytest.mark.parametrize("role", [Role.OPS])
-async def test_run_check_now(client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]) -> None:
+async def test_run_check_now(
+    client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]
+) -> None:
     shipment = uuid.uuid4()
     r = await client.post(f"/api/v1/shipments/{shipment}/check")
     assert r.status_code == 200
     ctx, sid, trigger = stubs[1].calls[0]
-    assert sid == shipment and trigger is CheckRunTrigger.MANUAL
+    assert sid == shipment
+    assert trigger is CheckRunTrigger.MANUAL
     assert ctx.actor_id is not None

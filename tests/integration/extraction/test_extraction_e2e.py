@@ -80,7 +80,9 @@ async def test_upload_read_check_and_draft_the_bl_correction(
         assert await runner.run(ai_ctx(ws), run_id) is ExtractionStatus.SUCCEEDED
 
     # Run status with every field's signals.
-    r = await client.get(f"/api/v1/documents/{documents['BL_DRAFT']}/extraction", headers=ws.headers())
+    r = await client.get(
+        f"/api/v1/documents/{documents['BL_DRAFT']}/extraction", headers=ws.headers()
+    )
     assert r.status_code == 200, r.text
     run = r.json()
     assert run["status"] == "succeeded"
@@ -126,7 +128,8 @@ async def test_upload_read_check_and_draft_the_bl_correction(
     [correction] = result["corrections"]
     assert correction["source"] == "BL_DRAFT"
     assert correction["document_id"] == documents["BL_DRAFT"]
-    assert correction["approval_id"] and correction["route"] == "require_approval"
+    assert correction["approval_id"]
+    assert correction["route"] == "require_approval"
 
     r = await client.get("/api/v1/approvals", headers=ws.headers())
     [approval] = [a for a in r.json()["items"] if a["id"] == correction["approval_id"]]

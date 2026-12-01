@@ -21,7 +21,9 @@ from app.services.check_matrix import (
 from app.services.check_workflow_service import pick_contact
 
 
-def field(key: str, value: str | None, normalized: object = None, row: int | None = None) -> DocumentField:
+def field(
+    key: str, value: str | None, normalized: object = None, row: int | None = None
+) -> DocumentField:
     return DocumentField(
         id=uuid.uuid4(), field_key=key, row_index=row, value_text=value, normalized=normalized,
         status="needs_review",
@@ -127,7 +129,8 @@ def test_document_rows_roll_up_into_lists_and_equipment() -> None:
     assert m["container.seals"]["BL_DRAFT"]["value"] == ["S1"]
     assert m["container.equipment"]["BL_DRAFT"]["value"] == {"22G1": 2}
     assert m["consignee.text"]["BL_DRAFT"]["document_id"] == doc.id
-    assert b.documents == ["BL_DRAFT"] and b.document_ids == {"BL_DRAFT": doc.id}
+    assert b.documents == ["BL_DRAFT"]
+    assert b.document_ids == {"BL_DRAFT": doc.id}
 
 
 def test_a_printed_container_list_wins_over_rows() -> None:

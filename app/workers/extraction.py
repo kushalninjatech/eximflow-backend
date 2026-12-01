@@ -18,6 +18,7 @@ from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
 from app.clients.ocr.factory import get_ocr
+from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
@@ -94,7 +95,10 @@ def build_check_workflow(sessions: SessionMaker) -> CheckWorkflowService:
 
 
 async def queue_after_render(
-    ctx: TenantContext, document_id: uuid.UUID, sessions: SessionMaker
+    ctx: TenantContext,
+    document_id: uuid.UUID,
+    sessions: SessionMaker,
+    queue: TaskQueue | None = None,
 ) -> uuid.UUID | None:
     """After pages are rendered: queue the document's first AI reading (not for documents we
     generated). Returns the run id, or None when the document isn't for reading."""
@@ -103,7 +107,7 @@ async def queue_after_render(
             ctx,
             DocumentRepositories.for_session(session),
             ExtractionRepositories.for_session(session),
-            get_task_queue(),
+            queue or get_task_queue(),
         )
         try:
             run = await service.request(document_id, trigger=ExtractionTrigger.RENDERED)
