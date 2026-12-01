@@ -57,6 +57,7 @@ async def test_rates_follow_the_date(client: httpx.AsyncClient, ws: Workspace) -
     before = await ok(await client.get(url(p["id"]), params={"date": "2025-06-01"}, headers=h))
     (rate,) = before["incentive_rates"]
     assert (rate["programme"], rate["rate_pct"], rate["verified"]) == ("RODTEP", "0.7000", True)
+    assert rate["used_in_costing"] is True
     assert rate["programme_name"].startswith("RoDTEP")
     after = await ok(await client.get(url(p["id"]), params={"date": "2026-12-01"}, headers=h))
     (rate,) = after["incentive_rates"]
@@ -65,9 +66,37 @@ async def test_rates_follow_the_date(client: httpx.AsyncClient, ws: Workspace) -
         "0.7000",
         False,
     )
+    # Awaiting the notification: shown, never priced in automatically (ADR 0126).
+    assert rate["used_in_costing"] is False
     early = await ok(await client.get(url(p["id"]), params={"date": "2024-01-01"}, headers=h))
     assert early["incentive_rates"] == []
     assert early["as_of"] == "2024-01-01"
+
+
+async def test_china_vat_rebate_rates_follow_the_date(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """MOF/SAT announcements 2024 No. 15 and 2026 No. 2: lithium-ion batteries 9% -> 6% from
+    1 Apr 2026 -> 0 from 1 Jan 2027 (ADR 0126)."""
+    p = await product(client, ws)
+    put = await client.put(
+        url(p["id"], "CN"), json={"export_code": "8507600000"}, headers=ws.headers()
+    )
+    await ok(put, 201)
+    h = ws.headers()
+    june = await ok(await client.get(url(p["id"], "CN"), params={"date": "2026-06-01"}, headers=h))
+    (rate,) = june["incentive_rates"]
+    assert (rate["programme"], rate["rate_pct"], rate["verified"], rate["used_in_costing"]) == (
+        "VAT_REBATE",
+        "6.0000",
+        True,
+        True,
+    )
+    assert rate["programme_name"].startswith("Export VAT rebate")
+    assert june["export_policy"]["basis"] == "none"
+    assert "no_pack_data" not in [w["code"] for w in june["warnings"]]
+    later = await ok(await client.get(url(p["id"], "CN"), params={"date": "2027-01-15"}, headers=h))
+    assert later["incentive_rates"][0]["rate_pct"] == "0.0000"
 
 
 async def test_replace_needs_if_match_and_records_history(

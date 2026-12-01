@@ -158,8 +158,15 @@ def test_global_pack_has_no_programmes() -> None:
 
 
 def test_programmes_without_rules_have_no_blockers() -> None:
-    us = get_pack("US")
-    for program in us.incentive_programs:
+    """Without rules, claim types or an end date nothing blocks a claim (ADR 0126 adds those)."""
+    plain = [
+        p
+        for pack in list_packs()
+        for p in pack.incentive_programs
+        if not p.rules and not p.claim_types and p.effective_to is None
+    ]
+    assert len(plain) > 30
+    for program in plain:
         assert program.blockers(facts(program.code, {})) == ()
 
 
