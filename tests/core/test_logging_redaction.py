@@ -187,7 +187,8 @@ _RISKY = (
     "quote",
     "credential",
 )
-_REVIEWED_SAFE = frozenset[str]()
+# Keys that match a risky word but carry no content: a freight quote's id (not a quoted span).
+_REVIEWED_SAFE = frozenset({"quote_id"})
 
 
 def _log_keywords() -> list[tuple[str, int, str]]:

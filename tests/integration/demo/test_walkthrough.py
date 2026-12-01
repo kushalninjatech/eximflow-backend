@@ -34,7 +34,8 @@ async def test_walkthrough_runs_every_screen(demo: list[DemoReport], demo_world:
     assert f["bl_linked"] is True
     assert f["analysis_status"] == "completed"
     assert f["approved_status"] == "edited_and_approved"
-    assert f["board_groups"]["at_sea"] >= 1
+    assert f["board_groups"]["in_transit"] >= 1
+    assert f["board_groups"]["closed"] >= 1
     assert {"hs.consistent", "consignee.consistent"} <= set(f["mismatches"])
     assert f["corrected"] == "corrected"
     assert f["bank_charges"] == "45.0000"

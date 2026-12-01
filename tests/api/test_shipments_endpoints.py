@@ -122,7 +122,7 @@ async def test_malformed_if_match_is_412_before_the_service_runs(
 ) -> None:
     r = await client.post(
         f"/api/v1/shipments/{SID}/transitions",
-        json={"to": "on_hold", "reason": "x"},
+        json={"track": "shipment", "to": "on_hold", "reason": "x"},
         headers={"If-Match": "v1"},
     )
     assert r.status_code == 412
@@ -141,7 +141,10 @@ async def test_viewer_is_refused_writes(client: httpx.AsyncClient, app: FastAPI)
     app.dependency_overrides[get_shipment_service] = FakeShipments
     app.dependency_overrides[get_current_user] = lambda: user(Role.VIEWER)
     assert (await client.get("/api/v1/shipments/map")).status_code == 200
-    r = await client.post(f"/api/v1/shipments/{SID}/transitions", json={"to": "on_hold"})
+    r = await client.post(
+        f"/api/v1/shipments/{SID}/transitions",
+        json={"track": "shipment", "to": "on_hold", "reason": "x"},
+    )
     assert r.status_code == 403
 
 

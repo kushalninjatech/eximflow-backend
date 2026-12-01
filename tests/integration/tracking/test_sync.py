@@ -109,8 +109,8 @@ async def test_signed_webhook_ingests_once_and_replays_are_duplicates(
     assert sub_row[0] is not None
     # Webhooks work: the next poll is a full interval away.
     assert sub_row[1] > clock.now() + timedelta(hours=5)
-    (stage,) = await rows(ws, "SELECT stage FROM shipments WHERE id = :id", id=s.id)
-    assert stage[0] == "at_sea"
+    (ops,) = await rows(ws, "SELECT ops_state FROM shipments WHERE id = :id", id=s.id)
+    assert ops[0] == "sailed"
 
 
 async def test_a_new_notification_with_the_same_events_stores_nothing_twice(

@@ -54,8 +54,12 @@ async def post(
     return data
 
 
-async def step(client: httpx.AsyncClient, ws: Workspace, sid: str, to: str) -> httpx.Response:
-    return await client.post(f"{SHIP}/{sid}/transitions", json={"to": to}, headers=ws.headers())
+async def step(
+    client: httpx.AsyncClient, ws: Workspace, sid: str, track: str, to: str
+) -> httpx.Response:
+    return await client.post(
+        f"{SHIP}/{sid}/transitions", json={"track": track, "to": to}, headers=ws.headers()
+    )
 
 
 async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage) -> None:
@@ -145,7 +149,6 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     assert {"CI", "PL", "BL"} <= {d["document_type_code"] for d in requirements["documents"]}
 
     # ---------------------------------------------------------------- booking with cut-offs
-    assert (await step(client, ws, sid, "booking")).status_code == 200
     etd = now + timedelta(days=9)
     booking = await post(
         client,
@@ -172,7 +175,8 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
         {"booking_number": f"SYN{tag.upper()}"},
         200,
     )
-    assert (await step(client, ws, sid, "docs")).status_code == 200
+    detail = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
+    assert detail["tracks"]["ops"]["state"] == "booked"  # derived from the confirmed booking
 
     # ---------------------------------------------------------------- documents arrive
     ci = await uploaded(
@@ -288,8 +292,10 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     detail = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
     assert detail["open_blocking_discrepancies"] == 0
 
-    # ---------------------------------------------------------------- paperwork done -> customs
-    r = await step(client, ws, sid, "customs")
+    # ---------------------------------------------------------------- paperwork done -> filing
+    detail = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
+    assert detail["tracks"]["documents"]["state"] == "in_progress"  # from the uploads
+    r = await step(client, ws, sid, "regulatory", "filed")
     assert r.status_code == 409
     assert "document:CI" in r.json()["details"]["missing"]
     await post(client, ws, f"/api/v1/documents/{ci['id']}/review", {"decision": "approve"}, 200)
@@ -303,7 +309,7 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
             {"reason": "Synthetic demo: handled outside EximFlow"},
             200,
         )
-    assert (await step(client, ws, sid, "customs")).status_code == 200
+    assert (await step(client, ws, sid, "regulatory", "filed")).status_code == 200
     for code in ("CUSTOMS_CLEARED", "SAILED"):
         await post(
             client,
@@ -312,9 +318,8 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
             {"code": code, "actual_at": (now - timedelta(minutes=5)).isoformat()},
             200,
         )
-    r = await step(client, ws, sid, "at_sea")
-    assert r.status_code == 200, r.text
-    assert r.json()["stage"] == "at_sea"
+    detail = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
+    assert (detail["tracks"]["ops"]["state"], detail["phase"]) == ("sailed", "in_transit")
 
     # ---------------------------------------------------------------- the operations screen
     summary = (await client.get("/api/v1/operations/summary", headers=ws.headers())).json()

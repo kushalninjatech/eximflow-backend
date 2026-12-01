@@ -15,7 +15,7 @@ from app.clients.tracking.factory import TrackingProviders
 from app.clients.tracking.fake import FakeTrackingProvider
 from app.core import clock
 from app.core.config import get_settings
-from app.core.shipment_constants import MilestoneCode, ShipmentStage
+from app.core.shipment_constants import MilestoneCode, RegulatoryState, Track
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import (
     DcsaEventType,
@@ -52,12 +52,6 @@ from tests.integration.shipments.helpers import apply, create_shipment, system_c
 
 CONTAINER = "CSQU3054383"
 VESSEL, VOYAGE = "SYNTHETIC STAR", "612W"
-PATH = (
-    ShipmentStage.BOOKING,
-    ShipmentStage.DOCS,
-    ShipmentStage.CUSTOMS,
-    ShipmentStage.AT_SEA,
-)
 
 
 def registry(fake: FakeTrackingProvider | None = None) -> TrackingProviders:
@@ -102,13 +96,15 @@ async def seed_shipment(
     ws: Workspace,
     *,
     at: datetime,
-    stage: ShipmentStage = ShipmentStage.CUSTOMS,
+    filed: bool = True,
     cleared: bool = True,
     free_days: int | None = 5,
     buyer_email: str | None = "buyer@example.test",
     vessel: str | None = VESSEL,
 ) -> ShipmentRead:
-    """A sea shipment INNSA -> DEHAM with a confirmed booking on VESSEL/VOYAGE sailing at+5 d."""
+    """A sea shipment INNSA -> DEHAM with a confirmed booking on VESSEL/VOYAGE sailing at+5 d
+    (operations `booked`); `filed`: its export declaration filed (regulatory), `cleared`: the
+    export clearance recorded (regulatory `cleared`, ADR 0071)."""
     with clock.frozen_at(at):
         s = await create_shipment(ws, pol="INNSA", pod="DEHAM", origin_country="IN")
         if buyer_email:
@@ -118,7 +114,6 @@ async def seed_shipment(
             {"description": "Synthetic resin", "quantity": "10", "quantity_unit": "KGM"}
         )
         await apply(ws, s.id, LineAdded(line=line))
-        await apply(ws, s.id, TransitionRequested(to=ShipmentStage.BOOKING))
         booking: dict[str, Any] = {
             "carrier_id": carrier,
             "status": "confirmed",
@@ -145,16 +140,16 @@ async def seed_shipment(
                 )
             ),
         )
-        for step in PATH[1:]:
-            if PATH.index(step) > PATH.index(stage):
-                break
-            if step is ShipmentStage.AT_SEA:
-                break
-            if step is ShipmentStage.CUSTOMS:
-                # The docs -> customs guard needs every mandatory document approved or waived
-                # (ADR 0041); these tracking tests don't exercise documents, so a person waives.
-                await waive_required_documents(ws, s.id)
-            await apply(ws, s.id, TransitionRequested(to=step))
+        if filed or cleared:
+            # Filing needs every mandatory pre-shipment document approved or waived (ADR 0041,
+            # 0071); these tracking tests don't exercise documents, so a person waives.
+            await waive_required_documents(ws, s.id)
+        if filed:
+            await apply(
+                ws,
+                s.id,
+                TransitionRequested(track=Track.REGULATORY, to=RegulatoryState.FILED.value),
+            )
         if cleared:
             await apply(
                 ws,

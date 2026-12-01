@@ -1,6 +1,7 @@
 # 0020 · Shipment stage machine and guards
 
-- Status: accepted
+- Status: superseded
+- Superseded by: ADR 0071 (parallel status tracks; the single stage line is removed)
 - Date: 2026-12-01
 - Extends: BUILD_PROMPT §4 (state machine), ADR 0002, ADR 0003
 

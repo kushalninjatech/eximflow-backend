@@ -176,8 +176,8 @@ Records: company (legal entity), branches/plants/warehouses, registrations (IEC,
 | **Create shipment from sales order(s)**: copy lines, partial quantities, consolidate several SOs | P0 | ✗ | ✗ |
 | Shipment edit: parties (shipper, consignee, notify, forwarder, CHA), mode, ports, Incoterm, dates, freight terms, insurance responsibility | P0 | ✓ br:shipments-core | ✗ (create-only, 8 fields) |
 | Shipment lines (product, qty, packages, weights, value, HS) | P0 | ✓ br:shipments-core | RO |
-| Parallel status tracks (ops / documents / money / regulatory), shown together | P0 | single stage machine (br) — needs ADR | stage computed |
-| Manual stage change with guards and reasons; hold/cancel | P0 | ✓ br:shipments-core | ✗ |
+| Parallel status tracks (ops / documents / money / regulatory), shown together | P0 | ✓ br:status-tracks (ADR 0071–0073: four tracks, status, phase, derived from facts) | stage computed |
+| Manual status change per track with guards and reasons; hold/cancel/close | P0 | ✓ br:status-tracks (`POST …/transitions {track, to, reason}`) | ✗ |
 | Freight quotes from several forwarders, compare matrix, select → booking | P1 | ✗ | AI approval only |
 | Booking CRUD: carrier, booking no., vessel/voyage, ETD/ETA, cut-offs (SI, VGM, CY, DG, docs); roll-over keeps history | P0 | ✓ br:shipments-core (no delete) | RO |
 | Containers: number (ISO 6346), type, seals, tare; allocate lines/packages | P0 | ✓ br (no delete) | RO |

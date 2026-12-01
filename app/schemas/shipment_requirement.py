@@ -29,7 +29,7 @@ class RequiredDocumentRead(BaseModel):
     status: RequiredDocStatus
     status_label: str
     current_document_id: uuid.UUID | None
-    # Mandatory and needed by the docs stage: must be approved or waived before customs.
+    # Mandatory and needed before customs: must be approved or waived to file the declaration.
     blocks_customs: bool
     waived_reason: str | None
     waived_by: uuid.UUID | None

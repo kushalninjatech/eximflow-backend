@@ -73,10 +73,14 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 
 ## Shipments
 
-- `app/services/shipments/`: the stage machine (`state.py`, ADR 0020), risk (`risk.py`), cut-off
-  reminder planning (`reminders.py`) and `ShipmentCoordinator`, the only writer of shipment state.
-  Everything else sends it typed proposals (`proposals.py`, ADR 0002, 0021).
-- `/api/v1/shipments`: list/board with `group_by` (stage, risk, customer) and per-currency totals,
+- `app/services/shipments/`: the status-track machines (`tracks.py`: operations, documents,
+  money, regulatory and the shipment's status, ADR 0071-0073), risk (`risk.py`), cut-off reminder
+  planning (`reminders.py`) and `ShipmentCoordinator`, the only writer of shipment state. It derives
+  the tracks from recorded facts after every proposal; everything else sends it typed proposals
+  (`proposals.py`, ADR 0002, 0021) or `TracksRefreshRequested` when its own facts change.
+- `/api/v1/shipments`: list/board with filters per track and `phase`, `group_by` (phase, any track,
+  risk, customer) and per-currency totals, status moves (`POST /{id}/transitions {track, to,
+  reason}`) and their history (`/{id}/track-changes`),
   Gantt (`/timeline`), calendar in the tenant's time zone (`/calendar?week=`), map lanes (`/map`),
   the shipment file and its lines, bookings, cut-offs, containers, milestones and tasks.
   `/api/v1/me/view-preferences/{page}`, `/api/v1/view-preferences/{page}/team`,
@@ -282,8 +286,8 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   the provider, polls when webhooks go quiet, and stops it after `DELETE`. Webhooks are signed and
   replay-protected; events are unique per provider event id.
 - `GET /api/v1/shipments/{id}/tracking`: subscriptions, events, vessel positions, free time at
-  destination. Events become milestones, ETA/vessel updates, stage moves (through the
-  coordinator's guards), alert tasks and buyer-update drafts in Approvals; free-time alerts are
+  destination. Events become milestones (from which the coordinator derives the operations
+  track, through its guards), ETA/vessel updates, alert tasks and buyer-update drafts in Approvals; free-time alerts are
   timers at T-48 h / T-24 h / expiry (ADR 0056). The shipments map shows the latest position and
   event.
 - `POST /api/v1/shipments/{id}/exceptions/plan` proposes 2-3 recovery options with cost, delay
@@ -301,7 +305,8 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 
 `uv run python -m app.seed demo` creates **Meridian Exports** (Mumbai/Mundra, India pack, fiscal
 year from April) as the UI prototype shows it — users per role, parties and carriers, DG products,
-shipments EXP-0384…0425 across stages and lanes, RFQ-0229…, QT-26-114 → PI/26-27/088,
+shipments EXP-0384…0425 across every phase and lane (EXP-0384 closed after payment, e-BRC and
+RoDTEP credit), RFQ-0229…, QT-26-114 → PI/26-27/088,
 INV/26-27/03xx with ageing and payments, the EXP-0409 BL draft with its HS-code and consignee
 mismatches, inbox threads including a held lookalike-domain bank-change email, approvals in every
 tab, memory and tracking — plus **Nordhafen Handel GmbH**, a small EU importer. Everything is

@@ -39,14 +39,14 @@ from app.services.shipments.tracks import (
 )
 
 M = MilestoneCode
-O, D, Y, R = OpsState, DocumentsState, MoneyState, RegulatoryState
+Op, D, Y, R = OpsState, DocumentsState, MoneyState, RegulatoryState
 ALL_MILESTONES = frozenset(MilestoneCode)
 
 
 def snap(**kw: Any) -> TrackSnapshot:
     base: dict[str, Any] = {
         "status": ShipmentStatus.OPEN,
-        "ops": O.PLANNING,
+        "ops": Op.PLANNING,
         "documents": D.NOT_STARTED,
         "money": Y.NOT_INVOICED,
         "regulatory": R.NOT_STARTED,
@@ -84,14 +84,14 @@ def with_state(track: Track, state: str, **kw: Any) -> TrackSnapshot:
         track, "regulatory"
     )
     values: dict[str, Any] = {
-        Track.OPS: O,
+        Track.OPS: Op,
         Track.DOCUMENTS: D,
         Track.MONEY: Y,
         Track.REGULATORY: R,
     }
     # Cross-track guards hold: regulatory cleared, operations sailed, money realised.
     base = {
-        "ops": O.SAILED,
+        "ops": Op.SAILED,
         "regulatory": R.CLEARED,
         "money": Y.REALISED,
         "realisation_required": True,
@@ -176,8 +176,8 @@ def test_tracks_are_frozen_on_hold(track: Track) -> None:
 
 def test_whitespace_reason_counts_as_none() -> None:
     with pytest.raises(GuardFailedError):
-        decide(facts(snap(ops=O.BOOKED)), Track.OPS, O.PLANNING, "   ")
-    move = decide(facts(snap(ops=O.BOOKED)), Track.OPS, O.PLANNING, "  rolled  ")
+        decide(facts(snap(ops=Op.BOOKED)), Track.OPS, Op.PLANNING, "   ")
+    move = decide(facts(snap(ops=Op.BOOKED)), Track.OPS, Op.PLANNING, "  rolled  ")
     assert move.reason == "rolled"
 
 
@@ -186,63 +186,63 @@ def test_whitespace_reason_counts_as_none() -> None:
 
 def test_booked_needs_cargo_lines_and_a_confirmed_booking() -> None:
     with pytest.raises(GuardFailedError) as exc:
-        decide(facts(), Track.OPS, O.BOOKED)
+        decide(facts(), Track.OPS, Op.BOOKED)
     assert exc.value.missing == (Requirement.CARGO_LINES, Requirement.CONFIRMED_BOOKING)
-    assert decide(facts(line_count=1, has_confirmed_booking=True), Track.OPS, O.BOOKED)
+    assert decide(facts(line_count=1, has_confirmed_booking=True), Track.OPS, Op.BOOKED)
 
 
-@pytest.mark.parametrize("to", [O.CARGO_READY, O.GATED_IN])
+@pytest.mark.parametrize("to", [Op.CARGO_READY, Op.GATED_IN])
 def test_cargo_ready_and_gated_in_are_a_persons_word(to: OpsState) -> None:
-    assert decide(facts(snap(ops=O.BOOKED)), Track.OPS, to).to_state == to
+    assert decide(facts(snap(ops=Op.BOOKED)), Track.OPS, to).to_state == to
 
 
 def test_export_sailed_needs_the_milestone_and_regulatory_cleared() -> None:
     with pytest.raises(GuardFailedError) as exc:
-        decide(facts(snap(ops=O.GATED_IN)), Track.OPS, O.SAILED)
+        decide(facts(snap(ops=Op.GATED_IN)), Track.OPS, Op.SAILED)
     assert exc.value.missing == (
         Requirement.milestone(M.SAILED),
         Requirement.track(Track.REGULATORY, R.CLEARED),
     )
     done = frozenset({M.SAILED})
     with pytest.raises(GuardFailedError):
-        decide(facts(snap(ops=O.GATED_IN), milestones_done=done), Track.OPS, O.SAILED)
+        decide(facts(snap(ops=Op.GATED_IN), milestones_done=done), Track.OPS, Op.SAILED)
     for regulatory in (R.CLEARED, R.POST_SHIPMENT, R.COMPLETE, R.NOT_APPLICABLE):
-        f = facts(snap(ops=O.GATED_IN, regulatory=regulatory), milestones_done=done)
-        assert decide(f, Track.OPS, O.SAILED).to_state == O.SAILED
+        f = facts(snap(ops=Op.GATED_IN, regulatory=regulatory), milestones_done=done)
+        assert decide(f, Track.OPS, Op.SAILED).to_state == Op.SAILED
 
 
 def test_import_sailed_needs_only_the_milestone() -> None:
     f = facts(
-        snap(ops=O.GATED_IN, trade_direction=TradeDirection.IMPORT),
+        snap(ops=Op.GATED_IN, trade_direction=TradeDirection.IMPORT),
         milestones_done=frozenset({M.SAILED}),
     )
-    assert decide(f, Track.OPS, O.SAILED).to_state == O.SAILED
+    assert decide(f, Track.OPS, Op.SAILED).to_state == Op.SAILED
 
 
 def test_arrived_needs_the_arrived_milestone() -> None:
     with pytest.raises(GuardFailedError) as exc:
-        decide(facts(snap(ops=O.SAILED)), Track.OPS, O.ARRIVED)
+        decide(facts(snap(ops=Op.SAILED)), Track.OPS, Op.ARRIVED)
     assert exc.value.missing == (Requirement.milestone(M.ARRIVED),)
 
 
 @pytest.mark.parametrize("milestone", [M.ARRIVED, M.DELIVERED])
 def test_export_delivered_needs_arrival_or_delivery(milestone: MilestoneCode) -> None:
     with pytest.raises(GuardFailedError):
-        decide(facts(snap(ops=O.ARRIVED)), Track.OPS, O.DELIVERED)
-    f = facts(snap(ops=O.ARRIVED), milestones_done=frozenset({milestone}))
-    assert decide(f, Track.OPS, O.DELIVERED).to_state == O.DELIVERED
+        decide(facts(snap(ops=Op.ARRIVED)), Track.OPS, Op.DELIVERED)
+    f = facts(snap(ops=Op.ARRIVED), milestones_done=frozenset({milestone}))
+    assert decide(f, Track.OPS, Op.DELIVERED).to_state == Op.DELIVERED
 
 
 def test_import_delivered_needs_import_clearance() -> None:
     f = facts(
-        snap(ops=O.ARRIVED, trade_direction=TradeDirection.IMPORT),
+        snap(ops=Op.ARRIVED, trade_direction=TradeDirection.IMPORT),
         milestones_done=frozenset({M.ARRIVED}),
     )
     with pytest.raises(GuardFailedError) as exc:
-        decide(f, Track.OPS, O.DELIVERED)
+        decide(f, Track.OPS, Op.DELIVERED)
     assert exc.value.missing == (Requirement.track(Track.REGULATORY, R.CLEARED),)
     cleared = f.with_snapshot(dataclasses.replace(f.snapshot, regulatory=R.CLEARED))
-    assert decide(cleared, Track.OPS, O.DELIVERED)
+    assert decide(cleared, Track.OPS, Op.DELIVERED)
 
 
 def test_documents_in_progress_is_a_persons_word() -> None:
@@ -259,9 +259,9 @@ def test_documents_approved_needs_every_mandatory_document() -> None:
 
 def test_export_documents_released_needs_the_cargo_sailed() -> None:
     with pytest.raises(GuardFailedError) as exc:
-        decide(facts(snap(documents=D.APPROVED, ops=O.GATED_IN)), Track.DOCUMENTS, D.RELEASED)
-    assert exc.value.missing == (Requirement.track(Track.OPS, O.SAILED),)
-    f = facts(snap(documents=D.APPROVED, ops=O.SAILED))
+        decide(facts(snap(documents=D.APPROVED, ops=Op.GATED_IN)), Track.DOCUMENTS, D.RELEASED)
+    assert exc.value.missing == (Requirement.track(Track.OPS, Op.SAILED),)
+    f = facts(snap(documents=D.APPROVED, ops=Op.SAILED))
     assert decide(f, Track.DOCUMENTS, D.RELEASED)
     imported = facts(snap(documents=D.APPROVED, trade_direction=TradeDirection.IMPORT))
     assert decide(imported, Track.DOCUMENTS, D.RELEASED)
@@ -332,15 +332,15 @@ def test_cleared_still_needs_the_documents_filing_needed() -> None:
 
 
 def test_post_shipment_needs_the_cargo_sailed_for_exports() -> None:
-    s = snap(regulatory=R.CLEARED, ops=O.GATED_IN)
+    s = snap(regulatory=R.CLEARED, ops=Op.GATED_IN)
     f = facts(s, milestones_done=ALL_MILESTONES)
     with pytest.raises(GuardFailedError) as exc:
         decide(f, Track.REGULATORY, R.POST_SHIPMENT)
-    assert exc.value.missing == (Requirement.track(Track.OPS, O.SAILED),)
+    assert exc.value.missing == (Requirement.track(Track.OPS, Op.SAILED),)
 
 
 def test_complete_needs_realisation_and_settled_incentive_claims() -> None:
-    s = snap(regulatory=R.POST_SHIPMENT, ops=O.SAILED, realisation_required=True)
+    s = snap(regulatory=R.POST_SHIPMENT, ops=Op.SAILED, realisation_required=True)
     f = facts(s, milestones_done=ALL_MILESTONES, incentive_claims_open=1)
     with pytest.raises(GuardFailedError) as exc:
         decide(f, Track.REGULATORY, R.COMPLETE)
@@ -376,14 +376,10 @@ STATUS_EDGES = {
     (ShipmentStatus.ON_HOLD, ShipmentStatus.OPEN),
     (ShipmentStatus.ON_HOLD, ShipmentStatus.CANCELLED),
 }
-COMPLETE = snap(
-    ops=O.DELIVERED, documents=D.RELEASED, money=Y.PAID, regulatory=R.NOT_APPLICABLE
-)
+COMPLETE = snap(ops=Op.DELIVERED, documents=D.RELEASED, money=Y.PAID, regulatory=R.NOT_APPLICABLE)
 
 
-@pytest.mark.parametrize(
-    ("from_", "to"), list(itertools.permutations(ShipmentStatus, 2))
-)
+@pytest.mark.parametrize(("from_", "to"), list(itertools.permutations(ShipmentStatus, 2)))
 def test_every_status_pair(from_: ShipmentStatus, to: ShipmentStatus) -> None:
     f = facts(dataclasses.replace(COMPLETE, status=from_))
     if (from_, to) not in STATUS_EDGES:
@@ -429,40 +425,40 @@ def test_nothing_derives_from_no_facts() -> None:
 
 
 def test_confirmed_booking_with_cargo_books() -> None:
-    assert moved(facts(line_count=1, has_confirmed_booking=True)) == {Track.OPS: O.BOOKED}
+    assert moved(facts(line_count=1, has_confirmed_booking=True)) == {Track.OPS: Op.BOOKED}
     assert moved(facts(has_confirmed_booking=True)) == {}
 
 
 @pytest.mark.parametrize(
     ("milestone", "expected"),
     [
-        (M.CARGO_READY, O.CARGO_READY),
-        (M.STUFFED, O.CARGO_READY),
-        (M.GATE_IN, O.GATED_IN),
-        (M.LOADED, O.GATED_IN),
+        (M.CARGO_READY, Op.CARGO_READY),
+        (M.STUFFED, Op.CARGO_READY),
+        (M.GATE_IN, Op.GATED_IN),
+        (M.LOADED, Op.GATED_IN),
     ],
 )
 def test_milestones_move_operations(milestone: MilestoneCode, expected: OpsState) -> None:
-    f = facts(snap(ops=O.BOOKED), milestones_done=frozenset({milestone}))
+    f = facts(snap(ops=Op.BOOKED), milestones_done=frozenset({milestone}))
     assert moved(f) == {Track.OPS: expected}
 
 
 def test_sailed_milestone_without_clearance_stops_at_gated_in() -> None:
     """A later state's evidence proves the earlier ones; the sailed guard holds it back."""
-    f = facts(snap(ops=O.BOOKED), milestones_done=frozenset({M.SAILED}))
-    assert moved(f) == {Track.OPS: O.GATED_IN}
+    f = facts(snap(ops=Op.BOOKED), milestones_done=frozenset({M.SAILED}))
+    assert moved(f) == {Track.OPS: Op.GATED_IN}
 
 
 def test_clearance_and_sailing_cascade_across_tracks() -> None:
     f = facts(
-        snap(ops=O.BOOKED, regulatory=R.FILED),
+        snap(ops=Op.BOOKED, regulatory=R.FILED),
         milestones_done=frozenset({M.CUSTOMS_CLEARED, M.SAILED}),
         required_documents=2,
         documents_started=1,
         documents_outstanding=("BL",),
     )
     moves = {m.track: m for m in derive(f)}
-    assert moves[Track.OPS].to_state == O.SAILED
+    assert moves[Track.OPS].to_state == Op.SAILED
     assert moves[Track.OPS].evidence == (Requirement.milestone(M.SAILED),)
     # No obligations after shipment (no realisation, no claims): regulatory completes.
     assert moves[Track.REGULATORY].to_state == R.COMPLETE
@@ -472,15 +468,15 @@ def test_clearance_and_sailing_cascade_across_tracks() -> None:
 
 def test_realisation_pack_keeps_regulatory_post_shipment() -> None:
     f = facts(
-        snap(ops=O.GATED_IN, regulatory=R.CLEARED, realisation_required=True),
+        snap(ops=Op.GATED_IN, regulatory=R.CLEARED, realisation_required=True),
         milestones_done=frozenset({M.CUSTOMS_CLEARED, M.SAILED}),
     )
-    assert moved(f) == {Track.OPS: O.SAILED, Track.REGULATORY: R.POST_SHIPMENT}
+    assert moved(f) == {Track.OPS: Op.SAILED, Track.REGULATORY: R.POST_SHIPMENT}
 
 
 def test_open_incentive_claim_keeps_regulatory_post_shipment() -> None:
     f = facts(
-        snap(ops=O.SAILED, regulatory=R.CLEARED),
+        snap(ops=Op.SAILED, regulatory=R.CLEARED),
         milestones_done=frozenset({M.CUSTOMS_CLEARED, M.SAILED}),
         incentive_claims_open=1,
     )
@@ -494,10 +490,10 @@ def test_clearance_without_documents_does_not_clear() -> None:
 
 def test_import_clearance_and_delivery() -> None:
     f = facts(
-        snap(ops=O.SAILED, trade_direction=TradeDirection.IMPORT),
+        snap(ops=Op.SAILED, trade_direction=TradeDirection.IMPORT),
         milestones_done=frozenset({M.ARRIVED, M.IMPORT_CLEARED, M.DELIVERED}),
     )
-    assert moved(f) == {Track.OPS: O.DELIVERED, Track.REGULATORY: R.COMPLETE}
+    assert moved(f) == {Track.OPS: Op.DELIVERED, Track.REGULATORY: R.COMPLETE}
 
 
 @pytest.mark.parametrize(
@@ -517,9 +513,9 @@ def test_documents_follow_the_required_documents(
 
 def test_documents_released_from_docs_to_bank_once_approved_and_sailed() -> None:
     done = frozenset({M.DOCS_TO_BANK})
-    f = facts(snap(ops=O.SAILED), milestones_done=done, required_documents=1, documents_started=1)
+    f = facts(snap(ops=Op.SAILED), milestones_done=done, required_documents=1, documents_started=1)
     assert moved(f).get(Track.DOCUMENTS) == D.RELEASED
-    early = facts(snap(ops=O.BOOKED), milestones_done=done, required_documents=1)
+    early = facts(snap(ops=Op.BOOKED), milestones_done=done, required_documents=1)
     assert moved(early).get(Track.DOCUMENTS) == D.APPROVED
 
 
@@ -546,7 +542,7 @@ def test_money_realised_when_the_pack_realises() -> None:
 
 
 def test_derived_moves_never_go_backwards() -> None:
-    f = facts(snap(ops=O.SAILED, documents=D.RELEASED, money=Y.PAID, regulatory=R.COMPLETE))
+    f = facts(snap(ops=Op.SAILED, documents=D.RELEASED, money=Y.PAID, regulatory=R.COMPLETE))
     assert derive(f) == ()
 
 
@@ -583,12 +579,14 @@ def test_requirements_of_the_first_state_are_empty() -> None:
 
 
 def test_options_list_every_other_state_with_what_it_needs() -> None:
-    opts = {(o.track, o.to): o for o in options(facts(snap(ops=O.BOOKED)))}
-    sailed = opts[(Track.OPS, O.SAILED)]
+    opts = {(o.track, o.to): o for o in options(facts(snap(ops=Op.BOOKED)))}
+    sailed = opts[(Track.OPS, Op.SAILED)]
     assert not sailed.allowed
     assert Requirement.milestone(M.SAILED) in sailed.missing
-    back = opts[(Track.OPS, O.PLANNING)]
-    assert back.allowed and back.backward and back.needs_reason
+    back = opts[(Track.OPS, Op.PLANNING)]
+    assert back.allowed
+    assert back.backward
+    assert back.needs_reason
     assert opts[(Track.REGULATORY, R.NOT_APPLICABLE)].needs_reason
     assert opts[(Track.SHIPMENT, ShipmentStatus.ON_HOLD)].needs_reason
     assert (Track.MONEY, Y.REALISED) not in opts  # the pack doesn't realise

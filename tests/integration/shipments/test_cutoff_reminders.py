@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
 from app.core.constants import TimerStatus
-from app.core.shipment_constants import CutoffKind, MilestoneCode, ShipmentStage, TimerKind
+from app.core.shipment_constants import CutoffKind, MilestoneCode, TimerKind, Track
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.repositories.reliability import TimerRepository
@@ -35,14 +35,14 @@ SI_AT = T + timedelta(days=5)
 
 
 async def _setup(ws: Workspace, *, si_at: datetime = SI_AT) -> uuid.UUID:
-    """A shipment in booking with one SI cut-off, created at T."""
+    """A booked shipment (confirmed booking, so operations derive `booked`) with one SI
+    cut-off, created at T."""
     with clock.frozen_at(T):
         s = await create_shipment(ws, etd=(T + timedelta(days=9)).isoformat())
         line = ShipmentLineCreate.model_validate(
             {"description": "Synthetic", "quantity": "1", "quantity_unit": "KGM"}
         )
         await apply(ws, s.id, LineAdded(line=line))
-        await apply(ws, s.id, TransitionRequested(to=ShipmentStage.BOOKING))
         carrier = s.customer_id  # any party will do as the carrier in a test
         await apply(
             ws,
@@ -185,7 +185,9 @@ async def test_a_moved_cutoff_reschedules_its_reminders(ws: Workspace) -> None:
 async def test_cancelling_the_shipment_cancels_its_reminders(ws: Workspace) -> None:
     sid = await _setup(ws)
     with clock.frozen_at(T + timedelta(hours=1)):
-        await apply(ws, sid, TransitionRequested(to=ShipmentStage.CANCELLED, reason="Synthetic"))
+        await apply(
+            ws, sid, TransitionRequested(track=Track.SHIPMENT, to="cancelled", reason="Synthetic")
+        )
     assert {st for _, st in await _timers(ws, sid)} == {TimerStatus.CANCELLED.value}
     for hours in (48, 24, 6):
         assert (await _fire(ws, SI_AT - timedelta(hours=hours))).fired == 0

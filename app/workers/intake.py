@@ -32,12 +32,15 @@ from app.db.session import SessionFactory, SessionMaker
 from app.db.vectors import VectorRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.document import DocumentRepositories
+from app.repositories.shipment import ShipmentRepositories
 from app.services.ai_run_service import AIRunService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.intake_graph import IntakeGraph, IntakeOutcome, IntakeSettings
 from app.services.intake_timers import default_approval_settings
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import RequirementAnalysisService
+from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.signals import TrackSignals
 from app.workers.base import TenantTask
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
@@ -71,6 +74,10 @@ def build_intake_graph(sessions: SessionMaker = SessionFactory) -> IntakeGraph:
                 max_bytes=settings.document_max_bytes,
                 signed_url_ttl=timedelta(seconds=settings.document_signed_url_ttl_s),
                 api_prefix=settings.api_v1_prefix,
+            ),
+            # A file filed under a shipment can move its documents track (ADR 0072).
+            shipment_facts=TrackSignals(
+                ShipmentCoordinator(ctx, ShipmentRepositories.from_session(repos.documents.db))
             ),
         )
 

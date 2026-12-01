@@ -195,9 +195,6 @@ async def test_operations_summary(client: httpx.AsyncClient, ws: Workspace) -> N
     etd = clock.now() + timedelta(days=2)
     sid = await new_shipment(client, ws, etd=etd.isoformat())
     await add_line(client, ws, str(sid))
-    await client.post(
-        f"/api/v1/shipments/{sid}/transitions", json={"to": "booking"}, headers=ws.headers()
-    )
     booking = await add_booking(client, ws, str(sid))
     si = (clock.now() + timedelta(hours=20)).replace(microsecond=0)
     r = await client.put(
@@ -215,6 +212,18 @@ async def test_operations_summary(client: httpx.AsyncClient, ws: Workspace) -> N
     risky = body["at_risk"]["shipments"][0]
     assert risky["id"] == str(sid)
     assert risky["risk_label"] in ("Blocking", "Watch")
+    assert risky["phase"] == "planning"
+    assert risky["tracks"]["ops"]["state"] == "planning"
+    phases = {p["phase"]: p["count"] for p in body["phases"]}
+    assert list(phases) == [
+        "planning",
+        "pre_shipment",
+        "in_transit",
+        "post_shipment",
+        "ready_to_close",
+        "on_hold",
+    ]
+    assert phases["planning"] >= 1
     clocks = [c for c in body["next_cutoffs"] if c["shipment_id"] == str(sid)]
     assert clocks
     assert clocks[0]["kind"] == "si"

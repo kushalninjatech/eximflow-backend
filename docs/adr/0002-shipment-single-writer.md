@@ -1,6 +1,8 @@
 # 0002 · Shipment single writer in code; LangGraph only for short workflows
 
 - Status: accepted
+- Amended by: ADR 0071 (the coordinator writes four status tracks, a status and a phase instead
+  of one stage; derived moves from other modules' facts, ADR 0072)
 - Date: 2026-12-01
 - Overrides: BUILD_PROMPT §6.2, §8.4 (long-lived `ShipmentGraph`), §8 interrupts that wait on approvals
 

@@ -32,7 +32,10 @@ TABLES = (
     "tasks",
     "view_preferences",
     "saved_views",
+    "shipment_track_changes",
 )
+# Append-only tables without `created_at`: the time column the write attempts touch.
+TIME_COLUMN = {"shipment_track_changes": "at"}
 
 
 def ctx(ws: Workspace) -> TenantContext:
@@ -68,6 +71,13 @@ async def _seed(client: httpx.AsyncClient, ws: Workspace) -> None:
         await client.post(f"{URL}/{sid}/tasks", json={"title": "x"}, headers=ws.headers())
     ).status_code == 201
     assert (
+        await client.post(
+            f"{URL}/{sid}/transitions",
+            json={"track": "documents", "to": "in_progress"},
+            headers=ws.headers(),
+        )
+    ).status_code == 200
+    assert (
         await client.put(
             "/api/v1/me/view-preferences/shipments", json={"layout": "board"}, headers=ws.headers()
         )
@@ -100,7 +110,9 @@ async def test_other_tenant_cannot_read_or_write(
         ).scalar_one()
         assert seen == 0
         updated = await s.execute(
-            text(f"UPDATE {table} SET created_at = now() WHERE id = :id"),
+            text(
+                f"UPDATE {table} SET {TIME_COLUMN.get(table, 'created_at')} = now() WHERE id = :id"
+            ),
             params,
         )
         assert updated.rowcount == 0

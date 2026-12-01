@@ -32,7 +32,7 @@ from tests.integration.purser.conftest import Demo, current_user, seed_demo, sys
 ARGS: dict[str, dict[str, Any]] = {
     "search_shipments": {"q": "EXP-0377"},
     "list_cutoffs": {"within_days": 7},
-    "query_metrics": {"metric": "shipments_by_stage"},
+    "query_metrics": {"metric": "shipments_by_phase"},
     "search_messages": {"q": "EXP-0377"},
     "search_documents": {},
 }
@@ -140,6 +140,13 @@ async def test_get_shipment_and_party(ws: Workspace, demo: Demo) -> None:
     tb = await box(ws)
     s = await run(tb, "get_shipment", {"shipment_id": str(demo.delayed)})
     assert s.data["hold_reason"] == "Phytosanitary certificate rejected; re-inspection booked"
+    assert (s.data["status"], s.data["phase"]) == ("on_hold", "On hold")
+    tracks = s.data["tracks"]
+    assert tracks["operations"]["state"] == "Booked"  # type: ignore[index]
+    assert tracks["documents"]["state"] == "In progress"  # type: ignore[index]
+    found = await run(tb, "search_shipments", {"phases": ["on_hold"]})
+    assert [x["ref"] for x in found.data["shipments"]] == ["EXP-0377"]  # type: ignore[union-attr,index]
+    assert found.data["shipments"][0]["tracks"]["ops"] == "booked"  # type: ignore[index]
     assert {r.type for r in s.records} == {"shipment", "party"}
     p = await run(tb, "get_party", {"name": "busan textile"})
     assert p.data["id"] == str(demo.busan)
@@ -168,9 +175,9 @@ async def test_every_metric_runs_or_says_not_available(
         assert isinstance(out.data["rows"], list)
 
 
-async def test_shipments_by_stage_counts(ws: Workspace, demo: Demo) -> None:
-    out = await run(await box(ws), "query_metrics", {"metric": "shipments_by_stage"})
-    assert {r["key"]: r["count"] for r in out.data["rows"]} == {"on_hold": 1, "booking": 1}  # type: ignore[union-attr,index]
+async def test_shipments_by_phase_counts(ws: Workspace, demo: Demo) -> None:
+    out = await run(await box(ws), "query_metrics", {"metric": "shipments_by_phase"})
+    assert {r["key"]: r["count"] for r in out.data["rows"]} == {"on_hold": 1, "planning": 1}  # type: ignore[union-attr,index]
 
 
 async def test_receivables_and_tracking_are_not_available_yet(ws: Workspace) -> None:

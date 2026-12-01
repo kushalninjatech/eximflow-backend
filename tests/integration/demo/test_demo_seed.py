@@ -59,14 +59,25 @@ async def test_parties_contacts_and_products(api: DemoClient) -> None:
     assert products["CHM-ACE-995"]["attributes"]["un_number"] == "UN1090"
 
 
-async def test_shipments_exp_0384_to_0425_across_stages_and_lanes(api: DemoClient) -> None:
+async def test_shipments_exp_0384_to_0425_across_phases_and_lanes(api: DemoClient) -> None:
     ships = await shipments(api)
     assert set(ships) == {s.ref for s in SHIPMENTS}
+    phases = Counter(s["phase"] for s in ships.values())
+    for phase in ("planning", "pre_shipment", "in_transit", "post_shipment", "on_hold", "closed"):
+        assert phases[phase] >= 1, phase
+    # Every track has shipments in several of its states (the four status chips vary).
+    for track in ("ops", "documents", "money", "regulatory"):
+        assert len({s["tracks"][track]["state"] for s in ships.values()}) >= 3, track
+    closed = ships["EXP-0384"]
+    assert (closed["status"], closed["phase"]) == ("closed", "closed")
+    assert all(t["complete"] for t in closed["tracks"].values())
+    assert closed["tracks"]["money"]["state"] == "realised"  # India: e-BRC issued
+    assert ships["EXP-0411"]["status"] == "on_hold"
+    assert ships["EXP-0387"]["tracks"]["money"]["state"] == "partly_paid"
+    # The deprecated single stage still spans the old board for one release.
     stages = Counter(s["stage"] for s in ships.values())
     for stage in ("planning", "booking", "docs", "customs", "at_sea", "arrived", "payment"):
         assert stages[stage] >= 1, stage
-    assert ships["EXP-0384"]["stage"] == "closed"
-    assert ships["EXP-0411"]["stage"] == "on_hold"
     lanes = {(s["pol"], s["pod"]) for s in ships.values()}
     for pod in ("DEHAM", "BEANR", "KRPUS", "USSAV", "AEJEA", "SAJED", "NLRTM", "BRSSZ"):
         assert any(p == pod for _, p in lanes), pod
@@ -156,7 +167,7 @@ async def test_automations_memory_rule_packs_and_tracking(api: DemoClient) -> No
     ships = await shipments(api)
     tracked = [s.ref for s in SHIPMENTS if s.tracked]
     for ref in tracked:
-        assert ships[ref]["stage"] == "at_sea", ref
+        assert ships[ref]["tracks"]["ops"]["state"] == "sailed", ref
         track = await api.get(f"shipments/{ships[ref]['id']}/tracking")
         assert [e["event_code"] for e in track["events"] if e["classifier"] == "ACT"] == [
             "GTIN",

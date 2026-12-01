@@ -6,9 +6,10 @@ proposed -> approved -> sent through the outbox -> accepted -> sales order + PI 
 order -> booking, cut-offs, container -> PI/CI/PL generated -> BL draft arrives by email (attachment
 filed under the shipment in RustFS) -> Document reading (ExtractionGraph) -> Document check (HS code
 and consignee suffix mismatches) -> correction request in Approvals -> approved with edits ->
-outbox -> sent once -> documents settled -> customs -> live tracking (departure, arrival) -> at sea
--> arrived -> commercial invoice -> payment short by bank charges matched -> realisation (IN pack)
--> bank advice stage. Another workspace sees none of it.
+outbox -> sent once -> documents settled -> declaration filed -> live tracking (departure, arrival)
+moves operations -> commercial invoice -> payment short by bank charges matched -> realisation (IN
+pack) through e-BRC issued -> delivered, documents presented -> every status track complete ->
+closed (ADR 0071). Another workspace sees none of it.
 """
 
 from __future__ import annotations
@@ -306,8 +307,6 @@ async def test_rfq_email_to_realisation_across_every_module(
     )
 
     # ---------------------------------------------------------------- booking, cut-offs, box
-    r = await client.post(f"{SHIP}/{sid}/transitions", json={"to": "booking"}, headers=ws.headers())
-    assert r.status_code == 200, r.text
     etd, eta = at(m.etd), at(m.eta)
     booking = await post(
         client,
@@ -346,8 +345,7 @@ async def test_rfq_email_to_realisation_across_every_module(
         id=uuid.UUID(sid),
     )
     assert timers[0][0] >= 3  # T-48/24/6 h per hard cut-off
-    r = await client.post(f"{SHIP}/{sid}/transitions", json={"to": "docs"}, headers=ws.headers())
-    assert r.status_code == 200, r.text
+    assert (await get(client, ws, f"{SHIP}/{sid}"))["tracks"]["ops"]["state"] == "booked"
 
     # ---------------------------------------------------------------- CI / PL generated
     generated: dict[str, dict[str, Any]] = {"PI": pi}
@@ -497,7 +495,11 @@ async def test_rfq_email_to_realisation_across_every_module(
             {"reason": "Synthetic E2E: handled outside EximFlow"},
             code=200,
         )
-    r = await client.post(f"{SHIP}/{sid}/transitions", json={"to": "customs"}, headers=ws.headers())
+    r = await client.post(
+        f"{SHIP}/{sid}/transitions",
+        json={"track": "regulatory", "to": "filed"},
+        headers=ws.headers(),
+    )
     assert r.status_code == 200, r.text
     with clock.frozen_at(etd - timedelta(hours=12)):  # cleared the day before sailing
         await post(
@@ -531,7 +533,8 @@ async def test_rfq_email_to_realisation_across_every_module(
         ],
         at=departed + timedelta(hours=1),
     )  # fmt: skip
-    assert report_t.transitions == ["at_sea"]
+    # India realises export proceeds: regulatory waits for the e-BRC after sailing.
+    assert report_t.transitions == ["ops:sailed", "regulatory:post_shipment"]
     arrived = eta - timedelta(hours=6)
     report_t = await ingest(
         ws,
@@ -542,10 +545,11 @@ async def test_rfq_email_to_realisation_across_every_module(
         ],
         at=arrived + timedelta(hours=1),
     )  # fmt: skip
-    assert report_t.transitions == ["arrived"]
+    assert report_t.transitions == ["ops:arrived"]
     track = await get(client, ws, f"{SHIP}/{sid}/tracking")
     assert [e["event_code"] for e in track["events"]] == ["GTIN", "LOAD", "DEPA", "ARRI"]
-    assert (await get(client, ws, f"{SHIP}/{sid}"))["stage"] == "arrived"
+    shipment = await get(client, ws, f"{SHIP}/{sid}")
+    assert (shipment["tracks"]["ops"]["state"], shipment["phase"]) == ("arrived", "post_shipment")
 
     # ---------------------------------------------------------------- invoice -> payment
     invoice = await post(
@@ -588,6 +592,8 @@ async def test_rfq_email_to_realisation_across_every_module(
     )
     assert allocated["invoices"][0]["status"] == "paid"
     assert allocated["payment"]["status"] == "allocated"
+    money = (await get(client, ws, f"{SHIP}/{sid}"))["tracks"]["money"]
+    assert (money["state"], money["complete"]) == ("paid", False)  # realisation still open
 
     # ---------------------------------------------------------------- realisation (IN pack)
     [record_id] = allocated["realisation_ids"]
@@ -610,6 +616,61 @@ async def test_rfq_email_to_realisation_across_every_module(
     )
     assert rec["current_stage"] == "bank_advice"
     assert rec["filing_draft"]["fira_number"] == "FIRA-SYN-0078"  # drafted, never filed
+    for stage, ref in (("ebrc_filed", "EBRC-F-0078"), ("ebrc_issued", "EBRC-0078")):
+        rec = await post(
+            client,
+            ws,
+            f"{API}/realisation/{record_id}/stages",
+            {"stage": stage, "reference": ref},
+            code=200,
+            headers=if_match(ws.headers(), rec["version"]),
+        )
+    assert rec["status"] == "complete"
+
+    # ---------------------------------------------------------------- every track complete
+    shipment = await get(client, ws, f"{SHIP}/{sid}")
+    assert shipment["tracks"]["money"]["state"] == "realised"
+    assert shipment["tracks"]["regulatory"]["state"] == "complete"
+    r = await client.post(
+        f"{SHIP}/{sid}/transitions",
+        json={"track": "shipment", "to": "closed"},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 409
+    assert r.json()["details"]["missing"] == ["track:ops:complete", "track:documents:complete"]
+    await post(
+        client,
+        ws,
+        f"{SHIP}/{sid}/milestones",
+        {"code": "DELIVERED", "actual_at": clock.now().isoformat()},
+        code=200,
+    )
+    reqs = await get(client, ws, f"{SHIP}/{sid}/requirements")
+    for doc in reqs["documents"]:
+        if doc["level"] == "mandatory" and doc["status"] not in ("approved", "waived"):
+            await post(
+                client,
+                ws,
+                f"{SHIP}/{sid}/requirements/{doc['document_type_code']}/waive",
+                {"reason": "Synthetic E2E: presented outside EximFlow"},
+                code=200,
+            )
+    await post(
+        client,
+        ws,
+        f"{SHIP}/{sid}/milestones",
+        {"code": "DOCS_TO_BANK", "actual_at": clock.now().isoformat()},
+        code=200,
+    )
+    shipment = await get(client, ws, f"{SHIP}/{sid}")
+    assert shipment["phase"] == "ready_to_close"
+    r = await client.post(
+        f"{SHIP}/{sid}/transitions",
+        json={"track": "shipment", "to": "closed"},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["phase"] == "closed"
 
     # ---------------------------------------------------------------- isolation
     other = other_ws.headers()

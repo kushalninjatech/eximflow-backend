@@ -231,15 +231,17 @@ async def seed_demo(client: httpx.AsyncClient, ws: Workspace) -> Demo:
         ws,
         busan_id,
         "EXP-0377",
-        stage="on_hold",
-        previous_stage="docs",
+        status="on_hold",
+        phase="on_hold",
+        ops_state="booked",
+        documents_state="in_progress",
         hold_reason="Phytosanitary certificate rejected; re-inspection booked",
         risk_level="blocking",
         risk_reasons=[
             {"code": "on_hold", "severity": "blocking", "message": "On hold: certificate rejected"}
         ],
     )
-    at_risk = await _shipment(ws, busan_id, "EXP-0384", stage="booking", risk_level="watch")
+    at_risk = await _shipment(ws, busan_id, "EXP-0384", risk_level="watch")
     await _booking(
         ws,
         at_risk,

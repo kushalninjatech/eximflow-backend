@@ -212,13 +212,12 @@ async def test_refresh_and_requirements_of_unknown_or_foreign_shipments(
     assert r.status_code == 404
 
 
-async def test_docs_to_customs_waits_for_mandatory_documents(
+async def test_customs_filing_waits_for_mandatory_documents(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     s = await make_shipment(client, ws)
     sid = s["id"]
     await add_line(client, ws, sid)
-    assert (await transition(client, ws, sid, "booking")).status_code == 200
     booking = await add_booking(client, ws, sid)
     r = await client.post(
         f"{URL}/{sid}/bookings/{booking['id']}/confirm",
@@ -226,8 +225,8 @@ async def test_docs_to_customs_waits_for_mandatory_documents(
         headers=ws.headers(),
     )
     assert r.status_code == 200, r.text
-    assert (await transition(client, ws, sid, "docs")).status_code == 200
-    r = await transition(client, ws, sid, "customs")
+    assert (await transition(client, ws, sid, "documents", "in_progress")).status_code == 200
+    r = await transition(client, ws, sid, "regulatory", "filed")
     assert r.status_code == 409
     details = r.json()["details"]
     assert details["code"] == "guard_failed"
@@ -236,7 +235,53 @@ async def test_docs_to_customs_waits_for_mandatory_documents(
     )
     assert "approved or waived" in r.json()["detail"]
     await waive_all(client, ws, sid)
-    assert (await transition(client, ws, sid, "customs")).status_code == 200
+    assert (await transition(client, ws, sid, "regulatory", "filed")).status_code == 200
+
+
+async def test_reviewing_documents_moves_the_documents_track(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Uploading a required document starts the documents track, and approving or waiving the
+    last mandatory one approves it, without any other shipment change (ADR 0071)."""
+    from tests.synthetic_documents import pdf
+
+    s = await make_shipment(client, ws)
+    sid = s["id"]
+    r = await client.post(
+        "/api/v1/documents",
+        files={"file": ("ci.pdf", pdf([("Commercial invoice",)]), "application/pdf")},
+        data={"document_type_code": "CI", "shipment_id": sid},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 201, r.text
+    doc_id = r.json()["document"]["id"]
+    d = (await client.get(f"{URL}/{sid}", headers=ws.headers())).json()
+    assert d["tracks"]["documents"]["state"] == "in_progress"
+    history = (await client.get(f"{URL}/{sid}/track-changes", headers=ws.headers())).json()
+    assert history["items"][0]["evidence"] == ["documents_started"]
+    assert history["items"][0]["proposal"] == "tracks_refresh"
+
+    waivers = [
+        x["document_type_code"]
+        for x in (await requirements(client, ws, sid))["documents"]
+        if x["level"] == "mandatory" and x["document_type_code"] != "CI"
+    ]
+    for code in waivers:
+        w = await client.post(
+            f"{URL}/{sid}/requirements/{code}/waive",
+            json={"reason": "Synthetic"},
+            headers=ws.headers(),
+        )
+        assert w.status_code == 200, w.text
+    assert (await client.get(f"{URL}/{sid}", headers=ws.headers())).json()["tracks"]["documents"][
+        "state"
+    ] == "in_progress"
+    r = await client.post(
+        f"/api/v1/documents/{doc_id}/review", json={"decision": "approve"}, headers=ws.headers()
+    )
+    assert r.status_code == 200, r.text
+    d = (await client.get(f"{URL}/{sid}", headers=ws.headers())).json()
+    assert d["tracks"]["documents"]["state"] == "approved"
 
 
 # ---------------------------------------------------------------- ports

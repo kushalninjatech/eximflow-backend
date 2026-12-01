@@ -2,7 +2,8 @@
 exception plans built when tracking shows the plan broke (ADR 0055-0057).
 
 These are not part of the shipment aggregate: what they mean for the shipment (milestones, ETA,
-tasks, stage) is applied only by `ShipmentCoordinator` through proposals (ADR 0002).
+tasks; the status tracks derive from the milestones) is applied only by `ShipmentCoordinator`
+through proposals (ADR 0002, 0071).
 """
 
 from __future__ import annotations

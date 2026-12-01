@@ -1,4 +1,4 @@
-"""M9 acceptance: simulated event streams produce the right milestones, stage transitions (through
+"""M9 acceptance: simulated event streams produce the right milestones, status-track moves (through
 the coordinator's guards), ETA updates, alerts, buyer-update drafts and free-time timers, with a
 frozen clock."""
 
@@ -7,12 +7,14 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from app.core import clock
-from app.core.shipment_constants import ShipmentStage
+from app.core.shipment_constants import MilestoneCode
 from app.core.tracking_constants import EmptyIndicator, EventClassifier, LocationRole
+from app.schemas.shipment import MilestoneRecord
+from app.services.shipments.proposals import MilestoneRecorded
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.tracking.free_time import end_of_day
 from tests.integration.conftest import Workspace
-from tests.integration.shipments.helpers import system_ctx
+from tests.integration.shipments.helpers import apply, system_ctx
 from tests.integration.tracking.support import (
     activate,
     event,
@@ -21,6 +23,7 @@ from tests.integration.tracking.support import (
     rows,
     seed_shipment,
     subscribe,
+    waive_required_documents,
 )
 
 T = datetime(2031, 3, 3, 8, 0, tzinfo=UTC)
@@ -31,7 +34,8 @@ EST = EventClassifier.EST
 async def _shipment(ws: Workspace, sid: object) -> dict[str, object]:
     (row,) = await rows(
         ws,
-        "SELECT stage, etd, eta, baseline_eta, tracking_delay_hours, risk_level, risk_reasons"
+        "SELECT ops_state, regulatory_state, phase, etd, eta, baseline_eta, tracking_delay_hours,"
+        " risk_level, risk_reasons"
         " FROM shipments WHERE id = :id",
         id=sid,
     )
@@ -86,14 +90,16 @@ async def test_full_voyage_event_stream(ws: Workspace) -> None:
     assert m["GATE_IN"][2] == "carrier_api"
     assert m["LOADED"][0] == T + timedelta(days=4, hours=20)
 
-    # Day 5: departure -> SAILED, customs -> at_sea through the guard, buyer update drafted.
+    # Day 5: departure -> SAILED, operations sail (the clearance guard holds), regulatory waits
+    # for post-shipment obligations (India realises export proceeds), buyer update drafted.
     sailed_at = T + timedelta(days=5, hours=2)
     r = await ingest(ws, sub.id, [event("DEPA", sailed_at)], at=sailed_at + timedelta(hours=1))
-    assert r.transitions == ["at_sea"]
+    assert r.transitions == ["ops:sailed", "regulatory:post_shipment"]
     assert r.alerts == ["departed"]
     assert r.drafts == 1
     state = await _shipment(ws, s.id)
-    assert state["stage"] == "at_sea"
+    assert (state["ops_state"], state["phase"]) == ("sailed", "in_transit")
+    assert state["regulatory_state"] == "post_shipment"
     assert state["etd"] == sailed_at
     drafts = await _drafts(ws, s.id)
     assert drafts == [("send_buyer_update", "pending", f"Shipment {s.ref}: sailed")]
@@ -129,7 +135,7 @@ async def test_full_voyage_event_stream(ws: Workspace) -> None:
     )
     assert "TRANSHIPMENT" in await _milestones(ws, s.id)
 
-    # Day 29: arrival and discharge -> ARRIVED, at_sea -> arrived, free-time timers planned.
+    # Day 29: arrival and discharge -> ARRIVED, operations arrive, free-time timers planned.
     arrived = T + timedelta(days=29, hours=3)
     discharged = arrived + timedelta(hours=10)
     r = await ingest(
@@ -138,10 +144,10 @@ async def test_full_voyage_event_stream(ws: Workspace) -> None:
         [event("ARRI", arrived, role=D), event("DISC", discharged, role=D)],
         at=discharged + timedelta(hours=1),
     )
-    assert r.transitions == ["arrived"]
+    assert r.transitions == ["ops:arrived"]
     assert "arrived" in r.alerts
     state = await _shipment(ws, s.id)
-    assert state["stage"] == "arrived"
+    assert (state["ops_state"], state["phase"]) == ("arrived", "post_shipment")
     m = await _milestones(ws, s.id)
     assert m["ARRIVED"][0] == arrived
     assert m["DISCHARGED"][0] == discharged
@@ -208,14 +214,18 @@ async def test_empty_return_stops_free_time(ws: Workspace) -> None:
     assert (await rows(ws, pending, id=s.id))[0][0] == 0
 
 
-async def test_sailing_without_export_clearance_stays_in_customs(ws: Workspace) -> None:
+async def test_sailing_without_export_clearance_stops_operations_at_gated_in(
+    ws: Workspace,
+) -> None:
     s = await seed_shipment(ws, at=T, cleared=False)
     sub = await subscribe(ws, s.id, registry(), at=T)
     await activate(ws, sub.id)
     r = await ingest(ws, sub.id, [event("DEPA", T + timedelta(days=5))], at=T + timedelta(days=5))
-    assert r.transitions == []
+    # The departure proves the cargo was at the port; Sailed waits for the clearance.
+    assert r.transitions == ["ops:gated_in"]
     assert "sailed_before_clearance" in r.alerts
-    assert (await _shipment(ws, s.id))["stage"] == "customs"
+    state = await _shipment(ws, s.id)
+    assert (state["ops_state"], state["regulatory_state"]) == ("gated_in", "filed")
     assert any("export clearance isn't recorded" in t for t in await _tasks(ws, s.id))
     # The same stream again raises nothing new.
     r = await ingest(
@@ -227,13 +237,27 @@ async def test_sailing_without_export_clearance_stays_in_customs(ws: Workspace) 
     assert "sailed_before_clearance" not in r.alerts
 
 
-async def test_sailing_while_still_in_booking_flags_the_stage(ws: Workspace) -> None:
-    s = await seed_shipment(ws, at=T, stage=ShipmentStage.BOOKING)
+async def test_recording_the_clearance_later_sails_the_shipment(ws: Workspace) -> None:
+    """Facts that arrive later unlock the cross-track guard: no tracking event needed."""
+    s = await seed_shipment(ws, at=T, filed=False, cleared=False)
     sub = await subscribe(ws, s.id, registry(), at=T)
     await activate(ws, sub.id)
     r = await ingest(ws, sub.id, [event("DEPA", T + timedelta(days=5))], at=T + timedelta(days=5))
-    assert "stage_behind" in r.alerts
-    assert (await _shipment(ws, s.id))["stage"] == "booking"
+    assert "sailed_before_clearance" in r.alerts
+    assert (await _shipment(ws, s.id))["regulatory_state"] == "not_started"
+    await waive_required_documents(ws, s.id)
+    with clock.frozen_at(T + timedelta(days=5, hours=2)):
+        await apply(
+            ws,
+            s.id,
+            MilestoneRecorded(
+                milestone=MilestoneRecord(
+                    code=MilestoneCode.CUSTOMS_CLEARED, actual_at=T + timedelta(days=4)
+                )
+            ),
+        )
+    state = await _shipment(ws, s.id)
+    assert (state["ops_state"], state["regulatory_state"]) == ("sailed", "post_shipment")
 
 
 async def test_rolled_container_opens_an_exception_plan(ws: Workspace) -> None:

@@ -105,7 +105,8 @@ class RuleProvider(StrEnum):
 
 
 class RequirementStage(StrEnum):
-    """The shipment stage a document must be ready by (BUILD_PROMPT §4 state machine)."""
+    """The checkpoint a document must be ready by. Named after the single stage line the shipment
+    had before status tracks; `app.core.shipment_status.checkpoint` maps the tracks onto it."""
 
     PLANNING = "planning"
     BOOKING = "booking"

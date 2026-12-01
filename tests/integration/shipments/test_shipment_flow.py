@@ -32,7 +32,9 @@ async def _confirm(client: httpx.AsyncClient, ws: Workspace, sid: str, booking_i
     assert r.status_code == 200, r.text
 
 
-async def test_export_tracks_follow_the_facts(client: httpx.AsyncClient, other_ws: Workspace) -> None:
+async def test_export_tracks_follow_the_facts(
+    client: httpx.AsyncClient, other_ws: Workspace
+) -> None:
     ws = other_ws  # DE: no realisation scheme, so regulatory completes once sailed
     s = await make_shipment(client, ws)
     sid = s["id"]

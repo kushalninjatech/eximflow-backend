@@ -143,7 +143,8 @@ _TO = (clock.now() + timedelta(days=120)).date().isoformat()
 
 CASES: list[tuple[str, Seeder]] = [
     (f"{P}/shipments?limit=100", _shipments),
-    (f"{P}/shipments?limit=100&group_by=stage", _shipments),
+    (f"{P}/shipments?limit=100&group_by=phase", _shipments),
+    (f"{P}/shipments?limit=100&group_by=money&ops=planning", _shipments),
     (f"{P}/parties?limit=100", _parties),
     (f"{P}/products?limit=100", _products),
     (f"{P}/orders/sales-orders?limit=100", _sales_orders),

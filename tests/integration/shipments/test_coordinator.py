@@ -286,7 +286,9 @@ async def test_derived_moves_ride_on_the_proposal_and_record_history(ws: Workspa
         ws,
         sid,
         MilestoneRecorded(
-            milestone=MilestoneRecord(code=MilestoneCode.STUFFED, actual_at=now - timedelta(hours=1))
+            milestone=MilestoneRecord(
+                code=MilestoneCode.STUFFED, actual_at=now - timedelta(hours=1)
+            )
         ),
     )
     assert result.shipment.tracks.ops.state is OpsState.CARGO_READY
