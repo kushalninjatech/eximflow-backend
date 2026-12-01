@@ -18,7 +18,7 @@ from app.core import clock, copy
 from app.core.access_constants import PartyGroupBy
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
-from app.core.exceptions import BadRequestError, NotFoundError, UnprocessableError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
@@ -288,6 +288,7 @@ class PartyService:
             raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
         if party.archived_at is None:
             raise BadRequestError(copy.ARCHIVE["not_archived"])
+        ensure_not_merged(party)
         await self._set_archived(party, None)
         return PartyRead.model_validate(party)
 
@@ -498,6 +499,7 @@ class PartyService:
         if party is None:
             raise NotFoundError("Party not found.", context={"party_id": str(party_id)})
         if write:
+            ensure_not_merged(party)
             ensure_not_archived(party.archived_at)
         return party
 
@@ -511,6 +513,15 @@ class PartyService:
             subject_id=party_id,
             summary=summary[:1].upper() + summary[1:],
             changes=changes,
+        )
+
+
+def ensure_not_merged(party: Party) -> None:
+    """A merged party is read-only for good: its writes go to the survivor (409, ADR 0131)."""
+    if party.merged_into_id is not None:
+        raise ConflictError(
+            copy.PARTY_MERGE["merged"],
+            details={"code": "party_merged", "merged_into_id": str(party.merged_into_id)},
         )
 
 

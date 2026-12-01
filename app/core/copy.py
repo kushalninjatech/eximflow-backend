@@ -3629,6 +3629,8 @@ PARTY_MERGE: Final[dict[str, str]] = {
     "conflict_price_list": "The duplicate's link to price list {ref} is dropped (already linked)",
     "conflict_bank_duplicate": "Bank account {label} is archived (the survivor has the same one)",
     "conflict_bank_reverify": "Bank account {label} must be verified again",
+    "conflict_credit_limit": "The duplicate's {source} credit limit is archived (the survivor "
+    "has one for the same period)",
 }
 
 KYC: Final[dict[str, str]] = {
@@ -3725,3 +3727,44 @@ EXPIRY_WHEN: Final[dict[str, str]] = {
     "expiring": "expires in {days} days ({date})",
     "expired": "expired on {date}",
 }
+MERGE_MOVE_LABELS: Final[dict[str, str]] = {
+    "contacts": "Contacts",
+    "party_addresses": "Addresses",
+    "party_bank_accounts": "Bank accounts",
+    "party_kyc_documents": "KYC files",
+    "party_credit_limits": "Credit limits",
+    "party_document_requirements": "Document rules",
+    "price_list_buyers": "Price lists",
+    "requirements": "Enquiries",
+    "quotations": "Quotations",
+    "quotation_lines": "Quotation lines (supplier)",
+    "sales_orders": "Sales orders",
+    "sales_order_lines": "Sales order lines (supplier)",
+    "purchase_orders": "Purchase orders",
+    "shipments": "Shipments",
+    "bookings": "Bookings",
+    "transport_documents": "Transport documents",
+    "invoices": "Invoices",
+    "payments_received": "Payments",
+    "inward_remittances": "Inward remittances",
+    "incentive_claims": "Incentive claims",
+    "documents": "Documents",
+    "message_threads": "Conversations",
+    "outbound_messages": "Messages",
+    "approvals": "Approvals",
+    "follow_ups": "Follow-ups",
+    "customs_jobs": "Customs jobs",
+    "bank_submissions": "Bank submissions",
+    "freight_quotes": "Freight quotes",
+    "comments": "Notes",
+    "file_links": "Files",
+    "interactions": "Calls and meetings",
+    "tasks": "Tasks",
+    "notifications": "Notifications",
+    "feedback": "Feedback",
+    "memory_items": "Learned facts",
+    "commitments": "Promises from messages",
+    "legal_entities": "Legal entity",
+    "sales_order_credit_holds": "Credit holds",
+}
+MATCHED_ON_LABELS.update({"former_name": "Former name (merged)"})
