@@ -18,6 +18,7 @@ from app.repositories.reference import (
     IncotermRepository,
     PackageTypeRepository,
     PortRepository,
+    TariffRepository,
     UnitRepository,
 )
 from app.schemas.pagination import Page
@@ -30,8 +31,10 @@ from app.schemas.reference import (
     IncotermRead,
     PackageTypeRead,
     PortRead,
+    TariffLineRead,
     UnitRead,
 )
+from app.validators.hs import format_hs_code
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class ReferenceRepositories:
     container_types: ContainerTypeRepository
     imdg_classes: ImdgClassRepository
     hs: HsRepository
+    tariff: TariffRepository | None = None
 
 
 def normalise_query(q: str | None) -> str | None:
@@ -146,4 +150,36 @@ class ReferenceService:
         )
         return Page[HsEntryRead](
             items=[HsEntryRead.model_validate(r) for r in rows], next_cursor=next_cursor
+        )
+
+    async def tariff(
+        self,
+        country: str,
+        *,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Page[TariffLineRead]:
+        """National tariff lines of `country` (PRD-05): by code prefix (dots and spaces ignored)
+        or by words of our description. Empty for a country whose lines aren't loaded."""
+        if self._r.tariff is None:
+            return Page[TariffLineRead](items=[], next_cursor=None)
+        rows, next_cursor = await self._r.tariff.search(
+            country=country.upper(), q=normalise_query(q), cursor=cursor, limit=limit
+        )
+        return Page[TariffLineRead](
+            items=[
+                TariffLineRead(
+                    country=r.country,
+                    code=r.code,
+                    formatted=format_hs_code(r.code),
+                    schedule=r.schedule,
+                    hs6=r.hs6,
+                    description=r.description,
+                    unit=r.unit,
+                    edition=r.edition,
+                )
+                for r in rows
+            ],
+            next_cursor=next_cursor,
         )

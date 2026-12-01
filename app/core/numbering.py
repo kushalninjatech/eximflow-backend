@@ -86,4 +86,6 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "dg_declaration": ("DGD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "insurance_declaration": ("INS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "lc_presentation": ("LCP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Master records (ADR 0083): `PL` is the packing list's.
+    "price_list": ("PRL-{seq:4}", NumberingReset.NEVER),
 }

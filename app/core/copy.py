@@ -118,6 +118,102 @@ PRICING: Final[dict[str, str]] = {
     "incomplete": "Still missing: {missing}.",
 }
 
+# Products and pricing (ADRs 0082-0084): product catalogue, price lists, the price lookup.
+PRODUCT_CATALOG: Final[dict[str, str]] = {
+    "product_not_found": "Product not found.",
+    "packing_not_found": "Packing not found.",
+    "classification_not_found": "No tariff codes for this product in {country} yet.",
+    "classification_exists": "These codes were set meanwhile. Reload and try again.",
+    "classification_missing": "There are no codes to update. Reload and try again.",
+    "tariff_code_invalid": "{direction} code: {message}",
+    "hs6_differs": "{direction} code {code} doesn't start with the product's HS code {hs6}.",
+    "policy_unconfirmed": "Not listed as regulated in our data for {country}. Confirm the export policy of {code} in the official schedule.",
+    "no_pack_data": "We have no export policy or incentive data for {country} yet.",
+    "unit_unknown": "{unit} isn't a UN/ECE unit we know.",
+    "unit_is_base": "{unit} is the product's own unit; it needs no conversion.",
+    "unit_duplicate": "{unit} is listed twice.",
+    "factor_required": "Enter how many {base} one {unit} is.",
+    "factor_positive": "A conversion factor must be more than zero.",
+    "factor_fixed": "1 {unit} is always {expected} {base}.",
+    "factor_disagrees": "1 {unit} = {expected} {base} follows from your {other} conversion; the two disagree.",
+    "units_invalid": "Some unit conversions need fixing.",
+    "package_type_unknown": "{code} isn't a UN/ECE package type code.",
+    "container_type_unknown": "{code} isn't a container type we know.",
+    "container_type_duplicate": "Container type {code} is listed twice.",
+    "quantity_unit_not_convertible": "{unit} doesn't convert to the product's unit {base}. Add the conversion under Units first.",
+    "weight_unit_invalid": "{unit} isn't a unit of weight.",
+    "dimension_unit_invalid": "{unit} isn't a unit of length.",
+    "weights_disagree": "Gross weight must equal net plus tare ({expected}).",
+    "gross_below_net": "Gross weight can't be less than the net weight.",
+    "gross_below_tare": "Gross weight must be more than the tare.",
+    "volume_too_small": "These dimensions give a volume too small to record.",
+    "quantity_positive": "Enter a quantity above zero.",
+    "packing_in_use": "Price lists still use this packing. Remove it from them first.",
+    "unit_in_use": "Packings {packings} are counted in {unit}; keep that conversion or change them first.",
+    "sku_taken": "A product with SKU {sku} already exists.",
+}
+
+PRICE_LISTS: Final[dict[str, str]] = {
+    "not_found": "Price list not found.",
+    "currency_has_lines": "This list has prices in {currency}. Clone it into the new currency instead.",
+    "activate_empty": "Add at least one line before activating this price list.",
+    "rate_required": "Give the exchange rate from {source} to {target} to convert the prices.",
+    "rate_not_needed": "The currency doesn't change; leave out the exchange rate.",
+    "buyer_unknown": "Some buyers aren't parties in this workspace.",
+    "buyer_archived": "Some buyers are archived. Restore them or remove them from the list.",
+    "product_unknown": "Some products aren't in this workspace.",
+    "product_archived": "Some products are archived. Restore them or remove their lines.",
+    "packing_unknown": "Some packings don't belong to their line's product.",
+    "line_duplicate": "Two lines have the same product, packing and unit.",
+    "unit_not_convertible": "{unit} doesn't convert to {sku}'s unit {base}.",
+    "price_negative": "The change would make {count} price(s) negative.",
+    "nothing_matched": "No lines match this filter.",
+    "product_archived_lookup": "This product is archived. Restore it to price it.",
+    "explain_match": "{ref} {name} ({scope_label}, {currency}{incoterm}, valid {validity}): {price} per {unit}{break_text}.",
+    "explain_break": " from {quantity} {unit}",
+    "explain_none": "No active price list prices this product for this buyer, date and quantity.",
+    "validity_open": "open-ended",
+}
+
+PRICE_LIST_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "active": "Active",
+    "inactive": "Inactive",
+}
+
+PRICE_SCOPE_LABELS: Final[dict[str, str]] = {
+    "buyer": "buyer's own list",
+    "country": "list for the buyer's country",
+    "general": "general list",
+}
+
+PRICE_CANDIDATE_LABELS: Final[dict[str, str]] = {
+    "matched": "Used for this price",
+    "outranked": "Applies, but a more specific or more recent list wins",
+    "not_active": "List isn't active",
+    "not_valid_on_date": "List isn't valid on this date",
+    "buyer_not_covered": "List is for other buyers or countries",
+    "currency_mismatch": "List is in another currency",
+    "incoterm_mismatch": "List is on another Incoterm",
+    "packing_mismatch": "Line is for another packing",
+    "unit_not_convertible": "Line's unit doesn't convert to the asked unit",
+    "below_moq": "Quantity is below the line's minimum order",
+}
+
+EXPORT_POLICY_LABELS: Final[dict[str, str]] = {
+    "free": "Free",
+    "restricted": "Restricted (licence needed)",
+    "prohibited": "Prohibited",
+    "ste": "Only through a State Trading Enterprise",
+}
+
+PRODUCT_GROUP_LABELS: Final[dict[str, str]] = {
+    "dg": "Dangerous goods",
+    "not_dg": "Not dangerous goods",
+    "none": "Not set",
+}
+
+
 # Commercial module: status labels for boards and messages for refused actions.
 ORDER_STATUS_LABELS: Final[dict[str, str]] = {
     "new": "New",
