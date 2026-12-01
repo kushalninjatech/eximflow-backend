@@ -106,6 +106,9 @@ class DependentsRepository:
                         Shipment.shipper_id == party_id,
                         Shipment.consignee_id == party_id,
                         Shipment.notify_party_id == party_id,
+                        # The parties block (ADR 0090): our forwarder and customs broker.
+                        Shipment.forwarder_id == party_id,
+                        Shipment.cha_id == party_id,
                     ),
                     *_LIVE_SHIPMENT,
                 ],

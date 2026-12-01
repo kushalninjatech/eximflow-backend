@@ -11,7 +11,8 @@
 {% if vgm %}
 <table class="grid">
   <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">VERIFIED GROSS MASS</th><th>Unit</th><th>Method</th></tr>
-  <tr><td>{{ m.f("containers.0.number", vgm.container_number) }}</td><td>{{ vgm.size_type }}</td><td>{{ vgm.seals }}</td><td class="num"><strong>{{ m.f("containers.0.vgm_weight", vgm.verified_gross_mass) }}</strong></td><td>{{ vgm.mass_unit }}</td><td>{{ vgm.method_label }}</td></tr>
+  {# One container of several: its fields are not `containers.N.*`, which the document check reads as the shipment's whole container list (ADR 0091). #}
+  <tr><td>{{ m.f("vgm.container_number", vgm.container_number) }}</td><td>{{ vgm.size_type }}</td><td>{{ vgm.seals }}</td><td class="num"><strong>{{ m.f("vgm.verified_gross_mass", vgm.verified_gross_mass) }}</strong></td><td>{{ vgm.mass_unit }}</td><td>{{ vgm.method_label }}</td></tr>
 </table>
 <table class="meta">
   {% if vgm.tare_mass %}<tr><th>Container tare</th><td>{{ vgm.tare_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}

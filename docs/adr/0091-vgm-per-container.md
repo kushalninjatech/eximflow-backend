@@ -35,7 +35,9 @@ version of the first one's document.
      and states that the mass is the "VERIFIED GROSS MASS" (§6.1). kg or lb: the guidelines don't
      prescribe a unit.
 2. **One document lineage per container.** `ComposeService.generate(…, container=ContainerScope)`
-   keeps only that container in the snapshot, adds the declaration (`MasterSnapshot.vgm`), keeps
+   adds the declaration to the snapshot (`MasterSnapshot.vgm`; the snapshot keeps every container,
+   which is master data for the document check), prints that one container under `vgm.*` fields
+   (never `containers.N.*`, which the check reads as the shipment's whole container list), keeps
    the container's VGM number across versions and stores through
    `DocumentService.store_generated` with `own_lineage` (the container's previous VGM document, or
    a new lineage). The document goes to Approvals like every drafted document (ADR 0053). Once a

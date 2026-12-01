@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from app.core.compose_constants import ComposeDocType
-from app.services.compose.agreement import check_agreement, extract_fields
+from app.services.compose.agreement import check_agreement, extract_fields, first_values
 from app.services.compose.context import (
     ComposeContext,
     PackageSnap,
@@ -16,6 +16,7 @@ from app.services.compose.context import (
     build_view,
     shared_fields,
 )
+from app.services.compose.matrix import document_values
 from app.services.compose.rendering import builtin, render
 from app.services.compose.sample import sample_context
 
@@ -105,8 +106,13 @@ def test_vgm_declaration_for_one_container() -> None:
     assert view["vgm"]["method_label"] == "Method 2"
     html = render(builtin(ComposeDocType.VGM).source, view)
     fields = extract_fields(html)
-    assert fields["containers.0.number"] == ["MSKU1234565"]
-    assert fields["containers.0.vgm_weight"] == ["19450.5"]
+    assert fields["vgm.container_number"] == ["MSKU1234565"]
+    assert fields["vgm.verified_gross_mass"] == ["19450.5"]
+    # One container of several never reads as the shipment's container list (document check).
+    assert not any(key.startswith("containers.") for key in fields)
+    values = document_values(first_values(fields), "USD")
+    assert "container.numbers" not in values
+    assert "container.seals" not in values
     for text in ("VERIFIED GROSS MASS", "ASHA RAO", "Logistics manager", "APPROVAL-1", "30480"):
         assert text in html
     assert check_agreement(shared_fields(ctx, view), html) == []

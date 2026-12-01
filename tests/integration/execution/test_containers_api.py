@@ -159,3 +159,22 @@ async def test_content_errors(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert other_line["packages_count"] is None
     # A line without packages limits nothing but weights.
     await stuff(client, ws, sid, a["id"], other_line["id"], 5000)
+
+
+async def test_a_forwarder_or_cha_on_a_live_shipment_is_not_archived(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from tests.integration.execution.conftest import make_party
+
+    forwarder = await make_party(client, ws, name="Synthetic Fwd", roles=["freight_forwarder"])
+    cha = await make_party(client, ws, name="Synthetic CHA", roles=["customs_broker"])
+    w = await booked(client, ws, forwarder_id=forwarder, cha_id=cha)
+    assert (w["shipment"]["forwarder_id"], w["shipment"]["cha_id"]) == (forwarder, cha)
+    for party_id in (forwarder, cha):
+        party = await call(client, ws, "GET", f"/api/v1/parties/{party_id}")
+        r = await client.delete(
+            f"/api/v1/parties/{party_id}",
+            headers={**ws.headers(), "If-Match": f'W/"{party["version"]}"'},
+        )
+        assert r.status_code == 409, r.text
+        assert r.json()["details"]["dependents"][0]["subject_type"] == "shipment"

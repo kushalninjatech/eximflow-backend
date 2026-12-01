@@ -87,6 +87,16 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   the shipment file and its lines, bookings, cut-offs, containers, milestones and tasks.
   `/api/v1/me/view-preferences/{page}`, `/api/v1/view-preferences/{page}/team`,
   `/api/v1/saved-views`.
+- Execution (C2, ADRs 0090-0093; handlers in `app/services/shipments/execution.py`): the parties
+  block (forwarder, CHA, freight terms, insurance; defaults from the Incoterm), booking
+  `/rollover` (history kept, cut-offs and their reminders move) and `/cancel`, containers archived
+  (`DELETE`, 409 `has_dependents`) and contents re-allocated within the cargo line, milestone
+  `PATCH`/`DELETE` with revisions (ETA history), manual requirements with owner and due date,
+  `GET /{id}/summary`, VGM per container (`POST /{id}/containers/{cid}/vgm`, SOLAS method 1/2,
+  one VGM document per container through compose), the packing-list builder
+  (`GET/PUT /{id}/packing-list`, `POST …/finalize` drafts the PL document), transport documents
+  (`/{id}/transport-documents`: draft → approve-draft → issue → release) and per-buyer document
+  rules (`/api/v1/parties/{id}/document-requirements`) that reach the buyer's checklists.
 - Timers: beat runs `eximflow.timers.scan` every 30 s; per-tenant `eximflow.timers.fire_due`
   claims due timers and runs the handler for their kind (`app/services/timer_handlers.py`,
   ADR 0022). Cut-off reminders fire at T-48/24/6 h.

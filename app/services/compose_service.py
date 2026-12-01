@@ -130,8 +130,8 @@ class ResolvedTemplate:
 
 @dataclass(frozen=True)
 class ContainerScope:
-    """Draft a document for one container of the shipment (a VGM declaration, ADR 0091): the
-    snapshot keeps only that container, the document keeps the container's number and lineage."""
+    """Draft a document for one container of the shipment (a VGM declaration, ADR 0091): it
+    prints that container's declaration and keeps the container's number and lineage."""
 
     container_id: uuid.UUID
     vgm: VgmSnap
@@ -361,10 +361,11 @@ class ComposeService:
                     copy.EXECUTION["vgm_per_container"], details={"code": "vgm_per_container"}
                 )
             return loaded
-        kept = [c for c in loaded.master.containers if c.id == container.container_id]
-        if not kept:
+        if not any(c.id == container.container_id for c in loaded.master.containers):
             raise NotFoundError(copy.SHIPMENT["container_not_found"])
-        master = loaded.master.model_copy(update={"containers": kept, "vgm": container.vgm})
+        # The snapshot keeps every container (master data for the document check); the
+        # document prints the one container from `vgm`.
+        master = loaded.master.model_copy(update={"vgm": container.vgm})
         return replace(loaded, master=master)
 
     async def preview(self, req: GenerateRequest) -> str:

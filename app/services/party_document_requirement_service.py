@@ -49,7 +49,9 @@ def read(row: PartyDocumentRequirement) -> PartyDocumentRequirementRead:
 def _values(
     data: PartyDocumentRequirementCreate | PartyDocumentRequirementUpdate,
 ) -> dict[str, Any]:
-    values = data.model_dump(exclude_unset=True, exclude={"conditions"})
+    """Column values: every field of a create (defaults included), the fields sent on update."""
+    partial = isinstance(data, PartyDocumentRequirementUpdate)
+    values = data.model_dump(exclude_unset=partial, exclude={"conditions"})
     for key in _ENUMS:
         if values.get(key) is not None:
             values[key] = values[key].value
@@ -137,6 +139,7 @@ class PartyDocumentRequirementService:
         row.version += 1
         row.updated_by = self._ctx.actor_id
         await self._rules.flush()
+        await self._rules.refresh(row)
         await self._record(
             row,
             AuditAction.UPDATE,
@@ -157,6 +160,7 @@ class PartyDocumentRequirementService:
         row.version += 1
         row.updated_by = self._ctx.actor_id
         await self._rules.flush()
+        await self._rules.refresh(row)
         await self._record(
             row,
             AuditAction.ARCHIVE,
