@@ -444,6 +444,24 @@ then the `If-Match` version (412).
 - `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
   along is cancelled through its transitions (409 `not_a_draft`).
 
+## Sell extras: buyer POs, samples, LC terms sheets, pack refund rates (P1, ADRs 0136–0138)
+
+- **Buyer PO vs quotation**: `/api/v1/orders/sales-orders/{id}/buyer-pos` — the buyer's PO typed
+  by hand, or read by AI from the PO document on the order (`…/extract`, Document reading; every
+  value with quote, page and box). Compared deterministically with the accepted quotation;
+  blocking/warning differences need a decision (`…/{id}/decisions`), and confirming the order
+  waits for them.
+- **Samples**: `/api/v1/samples` — request, prepare, dispatch (courier, tracking number;
+  `sample.feedback_due` reminder adds a task), buyer feedback, convert to a draft quotation; cost
+  visible to cost roles only.
+- **LC terms sheet**: `/api/v1/orders/sales-orders/{id}/lc-terms-sheets` — the LC terms we can
+  comply with (order, rule packs, UCP 600 defaults; source per clause), generated as an `LC_TERMS`
+  document; the LC that arrives is compared with it and deviations are flagged in its scrutiny
+  (`GET /letters-of-credit/{id}/terms-sheet-comparison`).
+- **Pack refund rates in costing**: cost-sheet incentives with `source: pack` take each line's
+  rate from the country pack (code, date, destination); unverified rates are shown but applied
+  only with `confirm_unverified` (`GET /orders/quotations/{id}/incentive-rates` previews them).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
