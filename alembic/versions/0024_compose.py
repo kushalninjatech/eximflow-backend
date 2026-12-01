@@ -209,9 +209,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Kept while documents of the type exist (forced RLS hides them from this role, so the
+    # foreign key decides); migration 0013's downgrade drops the registry anyway.
     op.execute(
-        "DELETE FROM document_types WHERE code = 'LC_COVER' "
-        "AND NOT EXISTS (SELECT 1 FROM documents WHERE document_type_code = 'LC_COVER')"
+        "DO $$ BEGIN DELETE FROM document_types WHERE code = 'LC_COVER'; "
+        "EXCEPTION WHEN foreign_key_violation THEN NULL; END $$"
     )
     for table in reversed(TABLES):
         op.execute(f"DROP TABLE IF EXISTS {table}")
