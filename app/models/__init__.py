@@ -78,6 +78,7 @@ from app.models.shipment import (
     Milestone,
     Shipment,
     ShipmentLine,
+    ShipmentTrackChange,
 )
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.skill import Skill, SkillVersion
@@ -187,6 +188,7 @@ __all__ = [
     "ShipmentDocRequirement",
     "ShipmentException",
     "ShipmentLine",
+    "ShipmentTrackChange",
     "Skill",
     "SkillVersion",
     "Task",

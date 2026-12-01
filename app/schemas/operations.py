@@ -8,9 +8,10 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.core.approval_constants import AutomationKey
-from app.core.shipment_constants import CutoffKind, RiskLevel
+from app.core.shipment_constants import CutoffKind, RiskLevel, ShipmentPhase
 from app.schemas.activity import EventRead
 from app.schemas.payments import BucketTotal, CurrencyAmount
+from app.schemas.shipment import ShipmentTracks
 
 
 class DecisionsWaiting(BaseModel):
@@ -33,6 +34,9 @@ class OvernightActivity(BaseModel):
 class AtRiskShipment(BaseModel):
     id: uuid.UUID
     ref: str
+    phase: ShipmentPhase
+    # The four status chips (ADR 0071).
+    tracks: ShipmentTracks
     risk_level: RiskLevel
     risk_label: str
     # The first (most severe) reason, ready to show.
@@ -43,6 +47,12 @@ class AtRiskShipment(BaseModel):
 class AtRisk(BaseModel):
     count: int
     shipments: list[AtRiskShipment]
+
+
+class PhaseCount(BaseModel):
+    phase: ShipmentPhase
+    label: str
+    count: int
 
 
 class CutoffClock(BaseModel):
@@ -84,6 +94,8 @@ class OperationsSummary(BaseModel):
     decisions: DecisionsWaiting
     overnight: OvernightActivity
     at_risk: AtRisk
+    # Active shipments per board phase, in board order (empty phases included).
+    phases: list[PhaseCount]
     next_cutoffs: list[CutoffClock]
     documents: DocumentsSummary
     receivables: ReceivablesSummary

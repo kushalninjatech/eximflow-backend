@@ -132,11 +132,13 @@ async def transition(
     client: httpx.AsyncClient,
     ws: Workspace,
     shipment_id: str,
+    track: str,
     to: str,
     reason: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    body: dict[str, Any] = {"to": to}
+    """Move a status track (`shipment` for hold / resume / close / cancel), ADR 0071."""
+    body: dict[str, Any] = {"track": track, "to": to}
     if reason is not None:
         body["reason"] = reason
     return await client.post(
@@ -155,14 +157,38 @@ async def milestone(
     assert r.status_code == 200, r.text
 
 
-async def waive_all(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> None:
-    """Waive every required document still holding the shipment in docs (ADR 0041)."""
+async def waive_all(
+    client: httpx.AsyncClient, ws: Workspace, shipment_id: str, *, every: bool = False
+) -> None:
+    """Waive every required document that blocks the customs filing (ADR 0041), or with
+    `every` every mandatory one not approved yet (the full set: documents track approved)."""
     r = await client.get(f"{URL}/{shipment_id}/requirements", headers=ws.headers())
     assert r.status_code == 200, r.text
-    for code in r.json()["outstanding_for_customs"]:
+    codes = list(r.json()["outstanding_for_customs"])
+    if every:
+        codes = [
+            d["document_type_code"]
+            for d in r.json()["documents"]
+            if d["level"] == "mandatory" and d["status"] not in ("approved", "waived")
+        ]
+    for code in codes:
         w = await client.post(
             f"{URL}/{shipment_id}/requirements/{code}/waive",
             json={"reason": "Synthetic: not needed for this test"},
             headers=ws.headers(),
         )
         assert w.status_code == 200, w.text
+
+
+async def detail(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> dict[str, Any]:
+    r = await client.get(f"{URL}/{shipment_id}", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    return dict(r.json())
+
+
+def states(shipment: dict[str, Any]) -> dict[str, str]:
+    """The four track states plus status and phase, for compact asserts."""
+    out = {k: str(v["state"]) for k, v in shipment["tracks"].items()}
+    out["status"] = shipment["status"]
+    out["phase"] = shipment["phase"]
+    return out

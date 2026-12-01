@@ -127,18 +127,74 @@ ORDERS: Final[dict[str, str]] = {
 }
 
 
-STAGE_LABELS: Final[dict[str, str]] = {
+# Status tracks (ADR 0071): the track names, each track's states, the board phases.
+TRACK_LABELS: Final[dict[str, str]] = {
+    "ops": "Operations",
+    "documents": "Documents",
+    "money": "Money",
+    "regulatory": "Regulatory",
+    "shipment": "Shipment",
+}
+
+TRACK_STATE_LABELS: Final[dict[str, dict[str, str]]] = {
+    "ops": {
+        "planning": "Planning",
+        "booked": "Booked",
+        "cargo_ready": "Cargo ready",
+        "gated_in": "Gated in",
+        "sailed": "Sailed",
+        "arrived": "Arrived",
+        "delivered": "Delivered",
+    },
+    "documents": {
+        "not_started": "Not started",
+        "in_progress": "In progress",
+        "approved": "Approved",
+        "released": "Released",
+    },
+    "money": {
+        "not_invoiced": "Not invoiced",
+        "invoiced": "Invoiced",
+        "partly_paid": "Partly paid",
+        "paid": "Paid",
+        "realised": "Realised",
+    },
+    "regulatory": {
+        "not_started": "Not started",
+        "filed": "Declaration filed",
+        "cleared": "Cleared",
+        "post_shipment": "Post-shipment pending",
+        "complete": "Complete",
+        "not_applicable": "Not applicable",
+    },
+    "shipment": {
+        "open": "Open",
+        "on_hold": "On hold",
+        "closed": "Closed",
+        "cancelled": "Cancelled",
+    },
+}
+
+PHASE_LABELS: Final[dict[str, str]] = {
     "planning": "Planning",
-    "booking": "Booking",
-    "docs": "Documents",
-    "customs": "Customs",
-    "at_sea": "At sea",
-    "arrived": "Arrived",
-    "payment": "Payment",
-    "closed": "Closed",
+    "pre_shipment": "Pre-shipment",
+    "in_transit": "In transit",
+    "post_shipment": "Post-shipment",
+    "ready_to_close": "Ready to close",
     "on_hold": "On hold",
+    "closed": "Closed",
     "cancelled": "Cancelled",
 }
+
+TRACK_SOURCE_LABELS: Final[dict[str, str]] = {
+    "manual": "Changed by a person",
+    "derived": "Updated from recorded facts",
+}
+
+
+def track_state_label(track: str, state: str) -> str:
+    return TRACK_STATE_LABELS.get(track, {}).get(state, state)
+
 
 RISK_LABELS: Final[dict[str, str]] = {
     "blocking": "Blocking",
@@ -185,7 +241,9 @@ CALENDAR_LABELS: Final[dict[str, str]] = {
 SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
-    "shipment.stage_changed": "Stage changed",
+    "shipment.track_changed": "Status changed",
+    "shipment.status_changed": "Shipment status changed",
+    "shipment.tracks_updated": "Status updated from recorded facts",
     "shipment.line_added": "Cargo line added",
     "shipment.line_updated": "Cargo line updated",
     "shipment.line_removed": "Cargo line removed",
@@ -218,6 +276,10 @@ SHIPMENT: Final[dict[str, str]] = {
     "product_not_found": "We couldn't find that product in your workspace.",
     "user_not_found": "That person isn't a member of your workspace.",
     "reason_required": "Give a reason for putting this shipment on hold or cancelling it.",
+    "reason_required_track": "Give a reason for moving this status back or marking it not"
+    " applicable.",
+    "on_hold": "This shipment is on hold. Resume it before moving its status tracks.",
+    "same_state": "This status is already {state}.",
     "closed": "This shipment is closed or cancelled and can't be changed.",
     "currency_mismatch": "All cargo lines on a shipment must use the same currency.",
     "line_has_contents": "This cargo line is packed in a container. Remove it from the container first.",
@@ -264,10 +326,11 @@ REMINDERS: Final[dict[str, str]] = {
 }
 
 
-def illegal_transition(from_stage: str, to_stage: str) -> str:
+def illegal_transition(track: str, from_state: str, to_state: str) -> str:
+    name = TRACK_LABELS.get(track, track)
     return (
-        f"A shipment can't move from {STAGE_LABELS.get(from_stage, from_stage)}"
-        f" to {STAGE_LABELS.get(to_stage, to_stage)}."
+        f"{name} can't move from {track_state_label(track, from_state)}"
+        f" to {track_state_label(track, to_state)}."
     )
 
 
@@ -275,6 +338,11 @@ _REQUIREMENT_LABELS: Final[dict[str, str]] = {
     "cargo_lines": "at least one cargo line",
     "confirmed_booking": "a confirmed booking",
     "reason": "a reason",
+    "invoice": "an invoice for this shipment",
+    "payment": "a payment matched to its invoices",
+    "invoices_paid": "every invoice paid",
+    "realisation": "the realisation of every payment recorded",
+    "incentive_claims": "its incentive claims settled",
 }
 
 
@@ -285,12 +353,25 @@ def requirement_label(code: str) -> str:
     if code.startswith("milestone:"):
         milestone = code.split(":", 1)[1]
         return f'the milestone "{MILESTONE_LABELS.get(milestone, milestone)}"'
+    if code.startswith("track:"):
+        _, track, state = [*code.split(":", 2), "", ""][:3]
+        name = TRACK_LABELS.get(track, track)
+        if state == "complete":
+            return f"{name} complete"
+        return f"{name} at {track_state_label(track, state)} or later"
+    if code.startswith("facts:"):
+        _, track, state = [*code.split(":", 2), "", ""][:3]
+        return (
+            f"the recorded facts corrected first (they show"
+            f" {TRACK_LABELS.get(track, track)} at {track_state_label(track, state)})"
+        )
     return _REQUIREMENT_LABELS.get(code, code)
 
 
-def guard_failed(from_stage: str, to_stage: str, missing: tuple[str, ...]) -> str:
+def guard_failed(track: str, to_state: str, missing: tuple[str, ...]) -> str:
     needs = ", ".join(requirement_label(m) for m in missing)
-    return f"To move to {STAGE_LABELS.get(to_stage, to_stage)} this shipment needs {needs}."
+    name = TRACK_LABELS.get(track, track)
+    return f"To move {name} to {track_state_label(track, to_state)} this shipment needs {needs}."
 
 
 # ---------------------------------------------------------------- rule packs and document checks
@@ -1499,7 +1580,6 @@ TRACKING_ALERTS: Final[dict[str, str]] = {
     "eta_slip": "{ref}: arrival moved {hours} h later",
     "transshipment_delay": "{ref}: waiting at {location} for {days} days",
     "sailed_before_clearance": "{ref} sailed but export clearance isn't recorded",
-    "stage_behind": "{ref} sailed while the shipment is still in {stage}",
     "free_days_expiring": "{ref}: free time at destination ends in {hours} h",
     "free_days_expired": "{ref}: free time at destination has ended — charges are accruing",
 }
@@ -1511,8 +1591,7 @@ TRACKING_ALERT_DETAILS: Final[dict[str, str]] = {
     "eta_slip": "The carrier now expects arrival at {to} UTC (was {from_} UTC).",
     "transshipment_delay": "The container arrived at {location} on {since} UTC and hasn't moved"
     " on since.",
-    "sailed_before_clearance": "Record the export clearance so the shipment can move to At sea.",
-    "stage_behind": "Bring the shipment's stage up to date.",
+    "sailed_before_clearance": "Record the export clearance so Operations can move to Sailed.",
     "free_days_expiring": "Container {container}: free time ends {at} UTC. Arrange pickup or"
     " return.",
     "free_days_expired": "Container {container}: free time ended {at} UTC.",
@@ -1776,7 +1855,10 @@ def all_strings() -> list[str]:
         *LABELS.values(),
         *HEALTH.values(),
         *REFERENCE.values(),
-        *STAGE_LABELS.values(),
+        *TRACK_LABELS.values(),
+        *(label for states in TRACK_STATE_LABELS.values() for label in states.values()),
+        *PHASE_LABELS.values(),
+        *TRACK_SOURCE_LABELS.values(),
         *RISK_LABELS.values(),
         *CUTOFF_LABELS.values(),
         *MILESTONE_LABELS.values(),

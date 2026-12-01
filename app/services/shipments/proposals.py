@@ -9,9 +9,9 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
-from app.core.shipment_constants import CutoffKind, ShipmentStage, TaskSource
+from app.core.shipment_constants import TRACK_STATES, CutoffKind, TaskSource, Track
 from app.schemas.common import StrictModel
 from app.schemas.shipment import (
     BookingConfirm,
@@ -30,9 +30,25 @@ from app.schemas.shipment import (
 
 
 class TransitionRequested(StrictModel):
+    """A person (or an API client) moves one status track, or the shipment itself (ADR 0071)."""
+
     kind: Literal["transition"] = "transition"
-    to: ShipmentStage
+    track: Track
+    to: str
     reason: str | None = None
+
+    @model_validator(mode="after")
+    def _known_state(self) -> TransitionRequested:
+        if self.to not in TRACK_STATES[self.track]:
+            raise ValueError(f"{self.track.value} has no state {self.to!r}")
+        return self
+
+
+class TracksRefreshRequested(StrictModel):
+    """Facts another module records changed (invoices, payments, realisation, incentive claims,
+    document reviews): refresh required-document statuses and derive the tracks (ADR 0071)."""
+
+    kind: Literal["tracks_refresh"] = "tracks_refresh"
 
 
 class DetailsUpdated(StrictModel):
@@ -193,6 +209,7 @@ ShipmentProposal = Annotated[
     | RequirementWaived
     | RequirementUnwaived
     | RequirementsRefreshRequested
+    | TracksRefreshRequested
     | ScheduleUpdated,
     Field(discriminator="kind"),
 ]

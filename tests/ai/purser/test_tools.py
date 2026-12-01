@@ -82,7 +82,7 @@ def test_no_tool_sends_pays_files_or_deletes() -> None:
 def test_query_metrics_only_accepts_whitelisted_metrics() -> None:
     for metric in Metric:
         assert QueryMetricsInput(metric=metric).metric is metric
-    for bad in ["shipments", "SELECT * FROM shipments", "shipments_by_stage; DROP TABLE x", ""]:
+    for bad in ["shipments", "SELECT * FROM shipments", "shipments_by_phase; DROP TABLE x", ""]:
         with pytest.raises(ValidationError):
             QueryMetricsInput.model_validate({"metric": bad})
 
@@ -98,10 +98,10 @@ def test_query_metrics_rejects_any_free_text_metric(text: str) -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        {"metric": "shipments_by_stage", "sql": "SELECT 1"},
-        {"metric": "shipments_by_stage", "customer_id": "1 OR 1=1"},
-        {"metric": "shipments_by_stage", "period_from": "2026-01-01; DROP TABLE x"},
-        {"metric": "shipments_by_stage", "period_from": "2026-02-01", "period_to": "2026-01-01"},
+        {"metric": "shipments_by_phase", "sql": "SELECT 1"},
+        {"metric": "shipments_by_phase", "customer_id": "1 OR 1=1"},
+        {"metric": "shipments_by_phase", "period_from": "2026-01-01; DROP TABLE x"},
+        {"metric": "shipments_by_phase", "period_from": "2026-02-01", "period_to": "2026-01-01"},
     ],
 )
 def test_query_metrics_parameters_are_typed(payload: dict[str, object]) -> None:

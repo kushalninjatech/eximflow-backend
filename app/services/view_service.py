@@ -28,7 +28,8 @@ from app.schemas.view import (
 
 # What a page looks like before anyone has chosen anything.
 DEFAULT_GROUP_BY: dict[ViewPage, str | None] = {
-    ViewPage.SHIPMENTS: "stage",
+    ViewPage.SHIPMENTS: "phase",
+    # Orders group by their status (the orders board calls it "stage").
     ViewPage.ORDERS: "stage",
 }
 

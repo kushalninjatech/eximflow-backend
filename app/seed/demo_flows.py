@@ -131,6 +131,7 @@ class DemoFlows:
         await self.memory()
         await self.tracking()
         await self.automations()
+        await self.closing()
 
     # ---------------------------------------------------------------- helpers
 
@@ -760,13 +761,12 @@ class DemoFlows:
                     self.s.ctx, u, providers=self.w.providers, settings=settings
                 )
                 await service.ingest(row, self.w.tracking.snapshots[box])
-        # Whatever the carrier data didn't move (it always should) is moved by hand.
+        # Whatever the carrier data didn't sail (it always should) is recorded by hand.
         for spec in tracked:
             ship = await self.api.get(f"shipments/{self.shipment(spec.number)['id']}")
-            if ship["stage"] == "customs":
+            if ship["tracks"]["ops"]["state"] != "sailed":
                 etd = datetime.fromisoformat(ship["current_booking"]["etd"])
                 await self.s.milestone(ship["id"], "SAILED", etd + timedelta(hours=3))
-                await self.s.to(ship["id"], "at_sea")
             self.s.shipments[spec.number] = await self.api.get(f"shipments/{ship['id']}")
         self.s.bump("tracked_shipments", len(tracked))
 
@@ -806,6 +806,43 @@ class DemoFlows:
         ]:
             await self.api.post(f"approvals/{approval['id']}/approve", {}, user="owner")
         self.s.bump("policies", len(policies))
+
+    # ---------------------------------------------------------------- closing (ADR 0071)
+
+    async def closing(self) -> None:
+        """A shipment closes only when all four status tracks are complete: delivered, documents
+        released, paid and realised (bank advice, e-BRC filed and issued), the RoDTEP credit
+        received. Recorded here by hand, as finance would, then the shipment is closed."""
+        for spec in [s for s in SHIPMENTS if s.progress == "closed"]:
+            sid = self.shipment(spec.number)["id"]
+            records = await self.api.get("realisation", shipment_id=sid, user="finance")
+            for record in records["items"]:
+                for stage, ref in (
+                    ("bank_advice", f"FIRA{spec.number}01"),
+                    ("ebrc_filed", f"EBRCF{spec.number}"),
+                    ("ebrc_issued", f"EBRC{spec.number}0001"),
+                ):
+                    if record["status"] == "complete":
+                        break
+                    record = await self.api.post(
+                        f"realisation/{record['id']}/stages",
+                        {"stage": stage, "reference": ref},
+                        user="finance",
+                    )
+            claims = await self.api.get("incentives", shipment_id=sid, user="finance")
+            for claim in claims["items"]:
+                for status in ("claimed", "received"):
+                    if claim["status"] in ("received", "rejected", "expired", "blocked"):
+                        break
+                    claim = await self.api.patch(
+                        f"incentives/{claim['id']}",
+                        {"status": status},
+                        claim["version"],
+                        user="finance",
+                    )
+            await self.s.to(sid, "shipment", "closed")
+            self.s.shipments[spec.number] = await self.api.get(f"shipments/{sid}")
+            self.s.bump("closed_shipments")
 
 
 __all__ = ["DemoFlows", "PartyRole"]

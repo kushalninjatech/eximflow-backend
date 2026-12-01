@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.purser_constants import ConversationStatus
-from app.core.shipment_constants import TERMINAL_STAGES
+from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.approval import Approval
@@ -166,7 +166,7 @@ class PurserLookupRepository:
             .join(Booking, and_(Booking.shipment_id == Shipment.id, Booking.is_current.is_(True)))
             .where(
                 Shipment.deleted_at.is_(None),
-                Shipment.stage.not_in([s.value for s in TERMINAL_STAGES]),
+                Shipment.status.not_in([s.value for s in TERMINAL_STATUSES]),
                 in_window,
             )
             .order_by(Shipment.ref)
@@ -353,7 +353,7 @@ class PurserLookupRepository:
         customer_id: uuid.UUID | None,
     ) -> builtins.list[CountRow]:
         column = {
-            "stage": Shipment.stage,
+            "phase": Shipment.phase,
             "risk": Shipment.risk_level,
             "destination": Shipment.destination_country,
         }[dimension]

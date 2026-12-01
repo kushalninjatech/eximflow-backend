@@ -273,7 +273,9 @@ LANES: dict[str, Lane] = {
 class DemoShipment:
     number: int
     lane: str
-    stage: str
+    # How far the demo drives it: planning, booking, docs, customs, at_sea, arrived, payment
+    # (documents presented), closed (delivered, paid, realised, closed) or on_hold.
+    progress: str
     # Days from "now": negative = in the past.
     etd_days: int
     transit_days: int = 24
@@ -290,7 +292,7 @@ class DemoShipment:
         return f"EXP-{self.number:04d}"
 
 
-# EXP-0384 ... EXP-0425 across stages and lanes. Older numbers sailed earlier.
+# EXP-0384 ... EXP-0425 across every phase and lane. Older numbers sailed earlier.
 SHIPMENTS: tuple[DemoShipment, ...] = (
     DemoShipment(384, "dg_ham", "closed", -95, from_order=True, invoice_days=-100),
     DemoShipment(385, "yarn_pus", "payment", -70, transit_days=14, from_order=True,

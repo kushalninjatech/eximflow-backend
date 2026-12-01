@@ -273,11 +273,11 @@ class Walkthrough:
 
     async def shipments(self) -> None:
         t, api = self.t, self.api
-        t.section("6. Shipments — board by stage, calendar week")
-        board = await api.get("shipments", group_by="stage", show_empty="true", limit=200)
+        t.section("6. Shipments — board by phase, calendar week")
+        board = await api.get("shipments", group_by="phase", show_empty="true", limit=200)
         for g in board["groups"]:
             refs = ", ".join(r["ref"] for r in g["items"][:4])
-            t.say(f"{g['label']:<12} {g['count']:>3}  {refs}{' …' if g['count'] > 4 else ''}")
+            t.say(f"{g['label']:<15} {g['count']:>3}  {refs}{' …' if g['count'] > 4 else ''}")
         iso = clock.now().date().isocalendar()
         week = f"{iso.year}-W{iso.week:02d}"
         cal = await api.get("shipments/calendar", week=week)
@@ -297,8 +297,20 @@ class Walkthrough:
         self._shipment = s
         b = s["current_booking"]
         t.say(
-            f"{s['ref']} {s['customer_name']} · {s['pol']} → {s['pod']} · {s['stage_label']} · "
+            f"{s['ref']} {s['customer_name']} · {s['pol']} → {s['pod']} · {s['phase_label']} · "
             f"risk {s['risk_level']}"
+        )
+        t.say(
+            "Status: "
+            + " · ".join(
+                f"{name} {s['tracks'][key]['label']}"
+                for key, name in (
+                    ("ops", "Operations"),
+                    ("documents", "Documents"),
+                    ("money", "Money"),
+                    ("regulatory", "Regulatory"),
+                )
+            )
         )
         t.say(f"Booking {b['booking_number']} on {b['vessel_name']} {b['voyage_no']}")
         for c in s["cutoffs"]:

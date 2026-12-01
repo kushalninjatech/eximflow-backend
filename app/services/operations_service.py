@@ -20,7 +20,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core import clock, copy
 from app.core.approval_constants import AutomationKey
 from app.core.shipment_constants import (
+    ACTIVE_PHASES,
     CUTOFF_DONE_MILESTONE,
+    PHASE_ORDER,
     CutoffKind,
     RequiredDocStatus,
     RiskLevel,
@@ -38,8 +40,10 @@ from app.schemas.operations import (
     DocumentsSummary,
     OperationsSummary,
     OvernightActivity,
+    PhaseCount,
     ReceivablesSummary,
 )
+from app.schemas.shipment import tracks_of
 from app.services.receivables_service import ReceivablesService
 from app.services.shipments.requirements import live_status
 
@@ -87,6 +91,7 @@ class OperationsService:
             decisions=DecisionsWaiting(count=count, oldest_at=oldest),
             overnight=await self._overnight(since),
             at_risk=await self._at_risk(limit),
+            phases=await self._phases(),
             next_cutoffs=await self._cutoffs(now, limit),
             documents=await self._documents(active),
             receivables=await self._receivables_summary(),
@@ -147,17 +152,29 @@ class OperationsService:
         return AtRisk(
             count=count,
             shipments=[
-                AtRiskShipment(
-                    id=s.id,
-                    ref=s.ref,
-                    risk_level=RiskLevel(s.risk_level),
-                    risk_label=copy.RISK_LABELS[s.risk_level],
-                    reason=str(s.risk_reasons[0].get("message")) if s.risk_reasons else None,
-                    etd=s.etd,
+                AtRiskShipment.model_validate(
+                    {
+                        "id": s.id,
+                        "ref": s.ref,
+                        "phase": s.phase,
+                        "tracks": tracks_of(s)["tracks"],
+                        "risk_level": RiskLevel(s.risk_level),
+                        "risk_label": copy.RISK_LABELS[s.risk_level],
+                        "reason": str(s.risk_reasons[0].get("message")) if s.risk_reasons else None,
+                        "etd": s.etd,
+                    }
                 )
                 for s in rows
             ],
         )
+
+    async def _phases(self) -> list[PhaseCount]:
+        counts = await self._r.phase_counts()
+        return [
+            PhaseCount(phase=ph, label=copy.PHASE_LABELS[ph.value], count=counts.get(ph.value, 0))
+            for ph in PHASE_ORDER
+            if ph in ACTIVE_PHASES
+        ]
 
     async def _cutoffs(self, now: datetime, limit: int) -> list[CutoffClock]:
         pairs = await self._r.upcoming_cutoffs(now=now, until=now + CUTOFF_HORIZON)

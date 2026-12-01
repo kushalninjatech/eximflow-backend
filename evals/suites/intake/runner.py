@@ -234,7 +234,7 @@ async def seed_world(world: SynthWorld, ctx: TenantContext, sessions: SessionMak
                 destination_country=sh.destination_country,
                 incoterm="CIF",
                 payment_method="lc_sight",
-                stage=sh.stage,
+                ops_state=sh.ops_state,
                 sales_order_id=seeded.orders[sh.sales_order] if sh.sales_order else None,
                 risk_reasons=[],
             )

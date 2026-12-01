@@ -180,6 +180,7 @@ from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.signals import TrackSignals
 from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.tenant_service import TenantService
@@ -341,6 +342,7 @@ def get_document_repositories(db: AsyncSession = DB) -> DocumentRepositories:
 
 
 def get_document_service(
+    db: AsyncSession = DB,
     repos: DocumentRepositories = Depends(get_document_repositories),
     ctx: TenantContext = Depends(get_tenant_context),
     storage: ObjectStorage = Depends(get_object_storage),
@@ -358,6 +360,9 @@ def get_document_service(
             max_bytes=settings.document_max_bytes,
             signed_url_ttl=timedelta(seconds=settings.document_signed_url_ttl_s),
             api_prefix=settings.api_v1_prefix,
+        ),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
     )
 
@@ -1060,13 +1065,14 @@ async def get_receivables_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> ReceivablesService:
-    repos, lookups, _ = _payment_parts(db, ctx)
+    repos, lookups, signals = _payment_parts(db, ctx)
     return ReceivablesService(
         ctx,
         repos,
         lookups,
         await get_numbering_service(db, ctx),
         amounts_visible=_amounts_visible(current),
+        signals=signals,
     )
 
 
@@ -1075,8 +1081,10 @@ def get_realisation_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> RealisationService:
-    repos, lookups, _ = _payment_parts(db, ctx)
-    return RealisationService(ctx, repos, lookups, amounts_visible=_amounts_visible(current))
+    repos, lookups, signals = _payment_parts(db, ctx)
+    return RealisationService(
+        ctx, repos, lookups, amounts_visible=_amounts_visible(current), signals=signals
+    )
 
 
 def get_payment_service(
@@ -1084,7 +1092,7 @@ def get_payment_service(
 ) -> PaymentService:
     repos, lookups, signals = _payment_parts(db, ctx)
     # Only finance users reach payment endpoints, so realisation amounts are visible here.
-    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True)
+    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
     return PaymentService(ctx, repos, lookups, realisation, signals)
 
 
@@ -1103,9 +1111,14 @@ def get_incentive_service(
     current: CurrentUser = Depends(get_current_user),
     approvals: ApprovalService = Depends(get_approval_service),
 ) -> IncentiveService:
-    repos, lookups, _ = _payment_parts(db, ctx)
+    repos, lookups, signals = _payment_parts(db, ctx)
     return IncentiveService(
-        ctx, repos, lookups, approvals, amounts_visible=_amounts_visible(current)
+        ctx,
+        repos,
+        lookups,
+        approvals,
+        amounts_visible=_amounts_visible(current),
+        signals=signals,
     )
 
 

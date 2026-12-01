@@ -18,7 +18,6 @@ from app.clients.queue.base import TaskQueue
 from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
-from app.core.shipment_constants import TERMINAL_STAGES, ShipmentStage
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.maintenance import MaintenanceRepository, StuckDocumentRepository
@@ -114,11 +113,10 @@ class MaintenanceService:
     async def _refresh_risk(
         self, ctx: TenantContext, *, now: datetime, report: SweepReport
     ) -> None:
-        active = [st.value for st in ShipmentStage if st not in TERMINAL_STAGES]
         async with tenant_session(ctx, self._sessions) as session:
             uow = UnitOfWork(session)
             coordinator = ShipmentCoordinator(ctx, uow.shipments)
-            shipments = await uow.shipments.shipments.active(stages=active)
+            shipments = await uow.shipments.shipments.active()
             for shipment in shipments[: self._settings.risk_batch]:
                 report.shipments_checked += 1
                 try:

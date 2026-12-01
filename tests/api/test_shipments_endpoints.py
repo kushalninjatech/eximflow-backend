@@ -63,8 +63,13 @@ async def test_list_parses_repeated_filters(client: httpx.AsyncClient, fake: Fak
     r = await client.get(
         "/api/v1/shipments",
         params=[
-            ("stage", "booking"),
-            ("stage", "docs"),
+            ("phase", "pre_shipment"),
+            ("phase", "in_transit"),
+            ("ops", "booked"),
+            ("documents", "approved"),
+            ("money", "partly_paid"),
+            ("money", "paid"),
+            ("regulatory", "filed"),
             ("risk", "watch"),
             ("cargo", "agri"),
             ("trade_direction", "import"),
@@ -76,7 +81,11 @@ async def test_list_parses_repeated_filters(client: httpx.AsyncClient, fake: Fak
     )
     assert r.status_code == 200, r.text
     filters, kw = fake.calls[0][1]
-    assert [s.value for s in filters.stage] == ["booking", "docs"]
+    assert [s.value for s in filters.phase] == ["pre_shipment", "in_transit"]
+    assert [s.value for s in filters.ops] == ["booked"]
+    assert [s.value for s in filters.documents] == ["approved"]
+    assert [s.value for s in filters.money] == ["partly_paid", "paid"]
+    assert [s.value for s in filters.regulatory] == ["filed"]
     assert [x.value for x in filters.risk] == ["watch"]
     assert filters.cargo.value == "agri"
     assert filters.trade_direction.value == "import"
@@ -91,7 +100,16 @@ async def test_list_parses_repeated_filters(client: httpx.AsyncClient, fake: Fak
 
 @pytest.mark.parametrize(
     "params",
-    [{"limit": "0"}, {"limit": "500"}, {"group_by": "colour"}, {"q": "x" * 101}],
+    [
+        {"limit": "0"},
+        {"limit": "500"},
+        {"group_by": "colour"},
+        {"group_by": "stage"},
+        {"q": "x" * 101},
+        {"stage": "docs", "phase": "docks"},
+        {"ops": "at_sea"},
+        {"money": "realized"},
+    ],
 )
 async def test_list_rejects_bad_query(
     client: httpx.AsyncClient, fake: FakeShipments, params: dict[str, str]

@@ -58,7 +58,8 @@ FACT_FIELDS = frozenset(
     }
 )
 
-# Documents that must be approved or waived before a shipment leaves `docs` for `customs`.
+# Documents that must be approved or waived before the customs declaration is filed (the
+# regulatory track's `filed` guard, ADR 0071; before tracks: the docs -> customs guard).
 DOCS_GUARD_STAGES = frozenset(
     {RequirementStage.PLANNING, RequirementStage.BOOKING, RequirementStage.DOCS}
 )
@@ -156,6 +157,18 @@ def rule_facts(s: Shipment, cargo: Sequence[CargoFact], tenant_country: str | No
         product_flags=sorted(flags),
         packing_materials=[packing] if packing else [],
     )
+
+
+@dataclass(frozen=True)
+class DocumentFacts:
+    """What the documents track and the regulatory guards read (ADR 0071)."""
+
+    # Required documents, and those with a file on the shipment or a waiver.
+    required: int = 0
+    started: int = 0
+    # Mandatory documents not approved or waived: all of them, and those due before customs.
+    outstanding: tuple[str, ...] = ()
+    pre_shipment: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -273,15 +286,27 @@ class RequirementSync:
         return changed
 
     async def outstanding(self, shipment_id: uuid.UUID) -> tuple[str, ...]:
-        """Mandatory documents needed by the docs stage that aren't approved or waived (live,
-        read-only)."""
+        """Mandatory documents due before customs that aren't approved or waived (live,
+        read-only): what blocks filing the declaration."""
+        return (await self.document_facts(shipment_id)).pre_shipment
+
+    async def document_facts(self, shipment_id: uuid.UUID) -> DocumentFacts:
+        """Live (read-only) document facts for the status tracks."""
         documents = await self._r.requirements.current_documents(shipment_id)
-        missing: list[tuple[int, str]] = []
-        for row in await self._r.requirements.for_shipment(shipment_id, only_required=True):
-            stage = RequirementStage(row.needed_by_stage)
-            if row.level != RequirementLevel.MANDATORY.value or stage not in DOCS_GUARD_STAGES:
-                continue
+        rows = await self._r.requirements.for_shipment(shipment_id, only_required=True)
+        started = 0
+        outstanding: list[tuple[int, str]] = []
+        for row in rows:
             status, _ = live_status(row, documents)
-            if status not in REQUIREMENT_DONE:
-                missing.append((STAGE_ORDER.index(stage), row.document_type_code))
-        return tuple(code for _, code in sorted(missing))
+            if status is not RequiredDocStatus.MISSING:
+                started += 1
+            if row.level == RequirementLevel.MANDATORY.value and status not in REQUIREMENT_DONE:
+                stage = RequirementStage(row.needed_by_stage)
+                outstanding.append((STAGE_ORDER.index(stage), row.document_type_code))
+        ordered = sorted(outstanding)
+        return DocumentFacts(
+            required=len(rows),
+            started=started,
+            outstanding=tuple(code for _, code in ordered),
+            pre_shipment=tuple(code for i, code in ordered if STAGE_ORDER[i] in DOCS_GUARD_STAGES),
+        )

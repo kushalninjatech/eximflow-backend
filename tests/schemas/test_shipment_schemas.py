@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,7 +28,10 @@ from app.schemas.shipment import (
     ShipmentUpdate,
     TaskCreate,
     TaskUpdate,
+    TrackChangeRead,
+    TransitionRequest,
     check_incoterm,
+    tracks_of,
 )
 from app.schemas.view import SavedViewCreate, SavedViewUpdate, ViewPreferenceWrite
 
@@ -91,8 +95,98 @@ def test_shipment_update_keeps_required_fields() -> None:
     for field in ("customer_id", "destination_country", "incoterm", "payment_method", "mode"):
         with pytest.raises(ValidationError, match="can't be empty"):
             ShipmentUpdate.model_validate({field: None})
+    for field, value in (("stage", "closed"), ("ops_state", "sailed"), ("phase", "closed")):
+        with pytest.raises(ValidationError):
+            ShipmentUpdate.model_validate({field: value})
+
+
+# ---------------------------------------------------------------- status tracks (ADR 0071)
+
+
+@pytest.mark.parametrize(
+    ("track", "to"),
+    [
+        ("ops", "sailed"),
+        ("documents", "released"),
+        ("money", "realised"),
+        ("regulatory", "not_applicable"),
+        ("shipment", "on_hold"),
+    ],
+)
+def test_transition_request_accepts_each_tracks_states(track: str, to: str) -> None:
+    body = TransitionRequest.model_validate({"track": track, "to": to, "reason": " r "})
+    assert (body.track.value, body.to, body.reason) == (track, to, "r")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"to": "at_sea"},  # the old single-stage body
+        {"track": "ops", "to": "at_sea"},
+        {"track": "money", "to": "sailed"},
+        {"track": "stage", "to": "docs"},
+        {"track": "shipment", "to": "sailed"},
+        {"track": "ops", "to": "sailed", "reason": ""},
+        {"track": "ops", "to": "sailed", "extra": 1},
+    ],
+)
+def test_transition_request_rejects_unknown_moves(body: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        ShipmentUpdate.model_validate({"stage": "closed"})
+        TransitionRequest.model_validate(body)
+
+
+def _row(**kw: object) -> SimpleNamespace:
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    values: dict[str, object] = {
+        "status": "open",
+        "status_since": now,
+        "ops_state": "sailed",
+        "ops_since": now,
+        "documents_state": "released",
+        "documents_since": now,
+        "money_state": "paid",
+        "money_since": now,
+        "regulatory_state": "post_shipment",
+        "regulatory_since": now,
+        "trade_direction": "export",
+        "realisation_required": True,
+    }
+    return SimpleNamespace(**{**values, **kw})
+
+
+def test_tracks_of_a_row() -> None:
+    out = tracks_of(_row())
+    assert out["stage"].value == "at_sea"
+    t = out["tracks"]
+    assert t["ops"] == {
+        "state": "sailed",
+        "label": "Sailed",
+        "since": datetime(2026, 12, 1, tzinfo=UTC),
+        "complete": False,
+    }
+    assert t["documents"]["complete"] is True
+    # The pack realises proceeds: paid isn't the end of the money track.
+    assert t["money"]["complete"] is False
+    assert tracks_of(_row(realisation_required=False))["tracks"]["money"]["complete"] is True
+    assert t["regulatory"]["label"] == "Post-shipment pending"
+
+
+def test_track_change_read_adds_labels() -> None:
+    row = SimpleNamespace(
+        id=uuid.uuid4(),
+        track="regulatory",
+        from_state="cleared",
+        to_state="post_shipment",
+        source="derived",
+        reason=None,
+        evidence=["milestone:CUSTOMS_CLEARED"],
+        proposal="milestone_recorded",
+        actor_type="human",
+        actor_id=None,
+        at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    read = TrackChangeRead.model_validate(row)
+    assert (read.from_label, read.to_label) == ("Cleared", "Post-shipment pending")
 
 
 def test_filters_strip_q() -> None:

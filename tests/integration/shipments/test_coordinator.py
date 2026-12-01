@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import itertools
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -15,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from app.core import clock
 from app.core.config import Settings
 from app.core.exceptions import ConflictError, NotFoundError, PreconditionFailedError
-from app.core.shipment_constants import MilestoneCode, ShipmentStage
+from app.core.shipment_constants import (
+    MilestoneCode,
+    OpsState,
+    ShipmentStatus,
+    Track,
+)
 from app.db.session import create_engine, tenant_session
 from app.schemas.shipment import MilestoneRecord, ShipmentLineCreate, TaskCreate
 from app.services.shipments.proposals import (
@@ -24,6 +30,7 @@ from app.services.shipments.proposals import (
     RiskRefreshRequested,
     RiskSignalsUpdated,
     TaskAdded,
+    TracksRefreshRequested,
     TransitionRequested,
 )
 from tests.integration.conftest import Workspace
@@ -131,7 +138,11 @@ async def test_concurrent_transitions_apply_once(wide: Workspace) -> None:
     sid = shipment.id
     outcomes = await asyncio.gather(
         *(
-            apply(ws, sid, TransitionRequested(to=ShipmentStage.ON_HOLD, reason=f"r{i}"))
+            apply(
+                ws,
+                sid,
+                TransitionRequested(track=Track.SHIPMENT, to="on_hold", reason=f"r{i}"),
+            )
             for i in range(5)
         ),
         return_exceptions=True,
@@ -140,7 +151,52 @@ async def test_concurrent_transitions_apply_once(wide: Workspace) -> None:
     refused = [o for o in outcomes if isinstance(o, ConflictError)]
     assert len(ok) == 1
     assert len(refused) == 4  # on_hold -> on_hold is illegal once the first one committed
-    assert ok[0].shipment.stage is ShipmentStage.ON_HOLD
+    assert ok[0].shipment.status is ShipmentStatus.ON_HOLD
+    history = await _count(
+        ws, "SELECT count(*) FROM shipment_track_changes WHERE shipment_id = :id", id=sid
+    )
+    assert history == 1
+
+
+async def test_concurrent_facts_derive_each_move_once(wide: Workspace) -> None:
+    """Milestones arriving at once: the single writer derives operations exactly once per
+    state reached, never twice and never backwards."""
+    ws = wide
+    shipment = await create_shipment(ws, trade_direction="import")
+    sid = shipment.id
+    now = clock.now()
+    codes = (
+        MilestoneCode.CARGO_READY,
+        MilestoneCode.GATE_IN,
+        MilestoneCode.SAILED,
+        MilestoneCode.ARRIVED,
+    )
+    proposals = [
+        MilestoneRecorded(milestone=MilestoneRecord(code=c, actual_at=now - timedelta(hours=2)))
+        for c in codes
+    ] + [TracksRefreshRequested() for _ in range(6)]
+    results = await asyncio.gather(*(apply(ws, sid, p) for p in proposals))
+    changed = [r for r in results if r.changed]
+    assert len(changed) == len(codes)  # the refreshes found nothing new to derive
+    assert sorted(r.shipment.version for r in changed) == list(range(2, len(codes) + 2))
+    final = await apply(ws, sid, TracksRefreshRequested())
+    assert not final.changed
+    assert final.shipment.tracks.ops.state is OpsState.ARRIVED
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        moves = [
+            (r[0], r[1])
+            for r in await s.execute(
+                text(
+                    "SELECT from_state, to_state FROM shipment_track_changes"
+                    " WHERE shipment_id = :id AND track = 'ops' ORDER BY at, id"
+                ),
+                {"id": sid},
+            )
+        ]
+    # A chain without gaps or repeats, ending where the facts are.
+    assert moves[0][0] == "planning"
+    assert moves[-1][1] == "arrived"
+    assert all(a[1] == b[0] for a, b in itertools.pairwise(moves))
 
 
 async def test_no_op_proposals_do_not_bump_the_version(ws: Workspace) -> None:
@@ -204,9 +260,77 @@ async def test_unknown_or_deleted_shipment_is_not_found(ws: Workspace) -> None:
 
 async def test_closed_shipments_accept_only_signals(ws: Workspace) -> None:
     shipment = await create_shipment(ws)
-    await apply(ws, shipment.id, TransitionRequested(to=ShipmentStage.CANCELLED, reason="x"))
+    await apply(
+        ws, shipment.id, TransitionRequested(track=Track.SHIPMENT, to="cancelled", reason="x")
+    )
     with pytest.raises(ConflictError):
         await apply(ws, shipment.id, TaskAdded(task=TaskCreate(title="x")))
     result = await apply(ws, shipment.id, RiskSignalsUpdated(payment_overdue=True))
     assert result.changed
     assert result.shipment.risk_level == "on_track"  # terminal shipments carry no risk
+
+    # Facts still reported (late payment, a document) change nothing on a closed shipment.
+    late = await apply(ws, shipment.id, TracksRefreshRequested())
+    assert not late.changed
+
+
+async def test_derived_moves_ride_on_the_proposal_and_record_history(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+    now = clock.now()
+    line = ShipmentLineCreate.model_validate(
+        {"description": "Synthetic", "quantity": "1", "quantity_unit": "KGM"}
+    )
+    await apply(ws, sid, LineAdded(line=line))
+    result = await apply(
+        ws,
+        sid,
+        MilestoneRecorded(
+            milestone=MilestoneRecord(code=MilestoneCode.STUFFED, actual_at=now - timedelta(hours=1))
+        ),
+    )
+    assert result.shipment.tracks.ops.state is OpsState.CARGO_READY
+    assert result.shipment.phase.value == "pre_shipment"
+    assert result.shipment.version == 3  # one proposal, one version, derived move included
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        row = (
+            await s.execute(
+                text(
+                    "SELECT track, from_state, to_state, source, evidence, proposal, actor_type"
+                    " FROM shipment_track_changes WHERE shipment_id = :id"
+                ),
+                {"id": sid},
+            )
+        ).one()
+        event = (
+            await s.execute(
+                text(
+                    "SELECT payload FROM domain_events WHERE subject_id = :id"
+                    " AND type = 'shipment.milestone_recorded'"
+                ),
+                {"id": sid},
+            )
+        ).scalar_one()
+    assert tuple(row) == (
+        "ops",
+        "planning",
+        "cargo_ready",
+        "derived",
+        ["milestone:STUFFED"],
+        "milestone_recorded",
+        "system",
+    )
+    assert event["track_changes"][0]["to"] == "cargo_ready"
+
+
+async def test_tracks_refresh_without_new_facts_writes_nothing(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    result = await apply(ws, shipment.id, TracksRefreshRequested())
+    assert not result.changed
+    assert result.shipment.version == 1
+    count = await _count(
+        ws,
+        "SELECT count(*) FROM domain_events WHERE subject_id = :id",
+        id=shipment.id,
+    )
+    assert count == 1  # shipment.created only

@@ -40,7 +40,13 @@ from app.schemas.payments import (
 )
 from app.services.approval_service import ApprovalService
 from app.services.payments.money import fits_minor_unit
-from app.services.payments_support import INCENTIVE, message_contact, pack_for, tenant_today
+from app.services.payments_support import (
+    INCENTIVE,
+    ShipmentSignals,
+    message_contact,
+    pack_for,
+    tenant_today,
+)
 
 log = get_logger("incentives")
 
@@ -67,12 +73,14 @@ class IncentiveService:
         approvals: ApprovalService,
         *,
         amounts_visible: bool,
+        signals: ShipmentSignals | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._approvals = approvals
         self._visible = amounts_visible
+        self._signals = signals
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -138,6 +146,8 @@ class IncentiveService:
         )
         await self._event(claim, "incentive.recorded")
         await self._after_blockers(claim, program, shipment, blockers, previous=[])
+        if self._signals is not None:
+            await self._signals.tracks(claim.shipment_id)
         await self._r.incentives.refresh(claim)
         return (await self._reads([claim]))[0]
 
@@ -229,6 +239,8 @@ class IncentiveService:
                 changes=changes,
             )
             await self._after_blockers(claim, program, shipment, blockers, previous=previous)
+            if self._signals is not None and "status" in changes:
+                await self._signals.tracks(claim.shipment_id)
         await self._r.incentives.refresh(claim)
         return (await self._reads([claim]))[0]
 

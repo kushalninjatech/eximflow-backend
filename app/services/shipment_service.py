@@ -17,16 +17,18 @@ from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
 from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
 from app.core.shipment_constants import (
+    PHASE_ORDER,
     RISK_ORDER,
-    STAGE_ORDER,
-    TERMINAL_STAGES,
+    TRACK_STATES,
     CalendarItemKind,
     CutoffKind,
+    MilestoneCode,
     RequiredDocStatus,
     RiskLevel,
     ShipmentGroupBy,
-    ShipmentStage,
+    ShipmentStatus,
     TimelineItemKind,
+    Track,
 )
 from app.core.tenancy import TenantContext
 from app.models.shipment import Booking, Container, Shipment
@@ -71,7 +73,11 @@ from app.schemas.shipment import (
     TaskRead,
     TaskUpdate,
     TimelineItem,
+    TrackChangePage,
+    TrackChangeRead,
+    TransitionOptionRead,
     TransitionRequest,
+    tracks_of,
 )
 from app.schemas.shipment_requirement import (
     RequiredDocumentRead,
@@ -79,7 +85,7 @@ from app.schemas.shipment_requirement import (
     WaiveRequest,
 )
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
-from app.services.shipments import state
+from app.services.shipments import tracks
 from app.services.shipments.coordinator import ApplyResult, ShipmentCoordinator
 from app.services.shipments.proposals import (
     BookingConfirmed,
@@ -109,6 +115,16 @@ TIMELINE_EVENT_LIMIT = 200
 _WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 
 type Versioned[T] = tuple[T, int]
+
+# Board groupings by one status track: its states are the columns, in order.
+_GROUP_TRACKS: dict[ShipmentGroupBy, Track] = {
+    ShipmentGroupBy.OPS: Track.OPS,
+    ShipmentGroupBy.DOCUMENTS: Track.DOCUMENTS,
+    ShipmentGroupBy.MONEY: Track.MONEY,
+    ShipmentGroupBy.REGULATORY: Track.REGULATORY,
+}
+# Domain events already shown in the timeline as status-track items.
+_TRACK_EVENTS = frozenset({"shipment.track_changed", "shipment.status_changed"})
 
 
 class MapOverlay(Protocol):
@@ -171,15 +187,26 @@ class ShipmentService:
 
         def row_key(row: ShipmentRow) -> str:
             match group_by:
-                case ShipmentGroupBy.STAGE:
-                    return row.stage.value
+                case ShipmentGroupBy.PHASE:
+                    return row.phase.value
+                case ShipmentGroupBy.OPS:
+                    return row.tracks.ops.state.value
+                case ShipmentGroupBy.DOCUMENTS:
+                    return row.tracks.documents.state.value
+                case ShipmentGroupBy.MONEY:
+                    return row.tracks.money.state.value
+                case ShipmentGroupBy.REGULATORY:
+                    return row.tracks.regulatory.state.value
                 case ShipmentGroupBy.RISK:
                     return row.risk_level.value
                 case _:
                     return str(row.customer_id)
 
-        if group_by is ShipmentGroupBy.STAGE:
-            keys = [(s.value, copy.STAGE_LABELS[s.value]) for s in STAGE_ORDER]
+        track = _GROUP_TRACKS.get(group_by)
+        if group_by is ShipmentGroupBy.PHASE:
+            keys = [(ph.value, copy.PHASE_LABELS[ph.value]) for ph in PHASE_ORDER]
+        elif track is not None:
+            keys = [(st, copy.track_state_label(track.value, st)) for st in TRACK_STATES[track]]
         elif group_by is ShipmentGroupBy.RISK:
             keys = [(r.value, copy.RISK_LABELS[r.value]) for r in RISK_ORDER]
         else:
@@ -235,19 +262,18 @@ class ShipmentService:
         bookings = await self._r.bookings.for_shipment(s.id)
         current = next((b for b in bookings if b.is_current), None)
         milestones = await self._r.milestones.for_shipment(s.id)
-        facts = await self._coordinator.facts(s)
+        facts = await self._coordinator.track_facts(s)
         names = await self._r.shipments.party_names([s.customer_id])
-        targets = state.structural_targets(facts.stage, facts.previous_stage)
         return ShipmentDetail.model_validate(
             {
                 **ShipmentRead.model_validate(s).model_dump(),
                 "customer_name": names.get(s.customer_id),
-                "stage_label": copy.STAGE_LABELS[s.stage],
-                "allowed_transitions": [st for st in STAGE_ORDER if st in targets],
+                "phase_label": copy.PHASE_LABELS[s.phase],
+                "transitions": [_option(o) for o in tracks.options(facts)],
                 "lines": [ShipmentLineRead.model_validate(x) for x in lines],
                 "bookings": [BookingRead.model_validate(b) for b in bookings],
                 "current_booking": BookingRead.model_validate(current) if current else None,
-                "cutoffs": self._cutoffs(current, facts),
+                "cutoffs": self._cutoffs(current, facts.milestones_done),
                 "containers": await self._containers(s.id),
                 "milestones": [MilestoneRead.model_validate(m) for m in milestones],
                 "open_tasks": [
@@ -273,10 +299,27 @@ class ShipmentService:
     ) -> ShipmentRead:
         result = await self._apply(
             shipment_id,
-            TransitionRequested(to=body.to, reason=body.reason),
+            TransitionRequested(track=body.track, to=body.to, reason=body.reason),
             expected_version=expected_version,
         )
         return result.shipment
+
+    async def track_changes(
+        self,
+        shipment_id: uuid.UUID,
+        *,
+        track: builtins.list[Track],
+        cursor: str | None,
+        limit: int | None,
+    ) -> TrackChangePage:
+        """The shipment's status history (who moved which track, when and why)."""
+        s = await self._require(shipment_id)
+        rows, next_cursor = await self._r.track_changes.page_for_shipment(
+            s.id, tracks=[t.value for t in track], cursor=cursor, limit=limit
+        )
+        return TrackChangePage(
+            items=[TrackChangeRead.model_validate(r) for r in rows], next_cursor=next_cursor
+        )
 
     # ---------------------------------------------------------------- required documents
 
@@ -374,7 +417,31 @@ class ShipmentService:
                 payload=e.payload,
             )
             for e in events
+            if e.type not in _TRACK_EVENTS
         ]
+        for change in await self._r.track_changes.for_shipment(s.id, limit=TIMELINE_EVENT_LIMIT):
+            read = TrackChangeRead.model_validate(change)
+            items.append(
+                TimelineItem(
+                    kind=TimelineItemKind.TRACK,
+                    at=read.at,
+                    type=f"track.{read.track.value}",
+                    label=(
+                        f"{copy.TRACK_LABELS[read.track.value]}: {read.from_label}"
+                        f" → {read.to_label}"
+                    ),
+                    actor_type=read.actor_type,
+                    payload={
+                        "track": read.track.value,
+                        "from": read.from_state,
+                        "to": read.to_state,
+                        "source": read.source.value,
+                        "reason": read.reason,
+                        "evidence": read.evidence,
+                        "actor_id": str(read.actor_id) if read.actor_id else None,
+                    },
+                )
+            )
         for m in await self._r.milestones.for_shipment(s.id):
             at = m.actual_at or m.planned_at
             if at is None:  # pragma: no cover - the table forbids it
@@ -647,29 +714,32 @@ class ShipmentService:
         shipments = [
             s
             for s in await self._r.shipments.active_with_dates(start=start, end=end)
-            if s.stage != ShipmentStage.CANCELLED.value
+            if s.status != ShipmentStatus.CANCELLED.value
         ]
         bookings = await self._r.bookings.current_for_shipments([s.id for s in shipments])
         names = await self._r.shipments.party_names([s.customer_id for s in shipments])
         bars: builtins.list[GanttBar] = []
         for s in shipments:
             booking = bookings.get(s.id)
-            cutoffs = self._cutoffs(booking, None)
+            cutoffs = self._cutoffs(booking, frozenset())
             points = [p for p in (s.etd, s.eta, *(c.at for c in cutoffs)) if p is not None]
             if not points:  # pragma: no cover - the query only returns dated shipments
                 continue
             bars.append(
-                GanttBar(
-                    shipment_id=s.id,
-                    ref=s.ref,
-                    stage=ShipmentStage(s.stage),
-                    risk_level=RiskLevel(s.risk_level),
-                    customer_name=names.get(s.customer_id),
-                    start=min(points),
-                    end=max(points),
-                    etd=s.etd,
-                    eta=s.eta,
-                    cutoffs=cutoffs,
+                GanttBar.model_validate(
+                    {
+                        **tracks_of(s),
+                        "shipment_id": s.id,
+                        "ref": s.ref,
+                        "phase": s.phase,
+                        "risk_level": RiskLevel(s.risk_level),
+                        "customer_name": names.get(s.customer_id),
+                        "start": min(points),
+                        "end": max(points),
+                        "etd": s.etd,
+                        "eta": s.eta,
+                        "cutoffs": cutoffs,
+                    }
                 )
             )
         bars.sort(key=lambda b: (b.start, b.ref))
@@ -687,7 +757,7 @@ class ShipmentService:
         shipments = {
             s.id: s
             for s in await self._r.shipments.active_with_dates(start=start_utc, end=end_utc)
-            if s.stage != ShipmentStage.CANCELLED.value
+            if s.status != ShipmentStatus.CANCELLED.value
         }
         bookings = await self._r.bookings.current_for_shipments(list(shipments))
         items: builtins.list[CalendarItem] = []
@@ -718,7 +788,7 @@ class ShipmentService:
                         label=copy.CALENDAR_LABELS["arrival"],
                     )
                 )
-            for cutoff in self._cutoffs(bookings.get(s.id), None):
+            for cutoff in self._cutoffs(bookings.get(s.id), frozenset()):
                 if inside(cutoff.at):
                     items.append(
                         CalendarItem(
@@ -793,8 +863,7 @@ class ShipmentService:
     # ---------------------------------------------------------------- map
 
     async def map(self) -> ShipmentMap:
-        active = [s.value for s in ShipmentStage if s not in TERMINAL_STAGES]
-        shipments = await self._r.shipments.active(stages=active)
+        shipments = await self._r.shipments.active()
         lanes: dict[tuple[str, str], builtins.list[Shipment]] = defaultdict(list)
         unplaced = 0
         for s in shipments:
@@ -826,9 +895,10 @@ class ShipmentService:
                 shipments=[
                     MapShipment.model_validate(
                         {
+                            **tracks_of(s),
                             "id": s.id,
                             "ref": s.ref,
-                            "stage": s.stage,
+                            "phase": s.phase,
                             "risk_level": s.risk_level,
                             "etd": s.etd,
                             "eta": s.eta,
@@ -867,9 +937,8 @@ class ShipmentService:
 
     @staticmethod
     def _cutoffs(
-        booking: Booking | None, facts: state.ShipmentFacts | None
+        booking: Booking | None, done: frozenset[MilestoneCode]
     ) -> builtins.list[CutoffRead]:
-        done = facts.milestones_done if facts is not None else frozenset()
         return sorted(
             (
                 CutoffRead(
@@ -882,3 +951,18 @@ class ShipmentService:
             ),
             key=lambda c: c.at,
         )
+
+
+def _option(option: tracks.TransitionOption) -> TransitionOptionRead:
+    return TransitionOptionRead(
+        track=option.track,
+        to=option.to,
+        label=copy.track_state_label(option.track.value, option.to),
+        backward=option.backward,
+        needs_reason=option.needs_reason,
+        allowed=option.allowed,
+        missing=[m for m in option.missing if m != tracks.Requirement.REASON],
+        missing_labels=[
+            copy.requirement_label(m) for m in option.missing if m != tracks.Requirement.REASON
+        ],
+    )

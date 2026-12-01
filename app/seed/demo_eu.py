@@ -106,8 +106,8 @@ class NordhafenSeeder:
                     "attributes": {"un_number": "UN1090", "imdg_class": "3"},
                 },
             )
-            for days, stage in ((-12, "at_sea"), (9, "booking")):
-                await self._import(api, supplier, forwarder, carrier, product["id"], days, stage)
+            for days, progress in ((-12, "at_sea"), (9, "booking")):
+                await self._import(api, supplier, forwarder, carrier, product["id"], days, progress)
                 report.bump("shipments")
             report.bump("parties", 3)
             report.bump("products")
@@ -144,8 +144,10 @@ class NordhafenSeeder:
         carrier: str,
         product_id: str,
         etd_days: int,
-        stage: str,
+        progress: str,
     ) -> None:
+        """An import driven by its facts (ADR 0071): the confirmed booking books it, the sailing
+        sails it; import clearance (regulatory) comes after arrival."""
         etd = self.now + timedelta(days=etd_days)
         eta = etd + timedelta(days=24)
         shipment = await api.post(
@@ -183,7 +185,6 @@ class NordhafenSeeder:
                 "value_currency": "EUR",
             },
         )
-        await api.post(f"shipments/{sid}/transitions", {"to": "booking"})
         await api.post(
             f"shipments/{sid}/bookings",
             {
@@ -197,20 +198,18 @@ class NordhafenSeeder:
                 "status": "confirmed",
             },
         )
-        if stage == "booking":
+        if progress == "booking":
             return
-        await api.post(f"shipments/{sid}/transitions", {"to": "docs"})
+        await api.post(f"shipments/{sid}/transitions", {"track": "documents", "to": "in_progress"})
         reqs = await api.get(f"shipments/{sid}/requirements")
         for code in reqs["outstanding_for_customs"]:
             await api.post(
                 f"shipments/{sid}/requirements/{code}/waive",
                 {"reason": "Synthetic demo: handled by the supplier's broker"},
             )
-        await api.post(f"shipments/{sid}/transitions", {"to": "customs"})
-        for code, at in (("CUSTOMS_CLEARED", etd - timedelta(days=1)), ("SAILED", etd)):
-            await api.post(
-                f"shipments/{sid}/milestones",
-                {"code": code, "actual_at": _iso(at)},
-                expect=(200, 201),
-            )
-        await api.post(f"shipments/{sid}/transitions", {"to": "at_sea"})
+        await api.post(f"shipments/{sid}/transitions", {"track": "regulatory", "to": "filed"})
+        await api.post(
+            f"shipments/{sid}/milestones",
+            {"code": "SAILED", "actual_at": _iso(etd)},
+            expect=(200, 201),
+        )

@@ -20,27 +20,39 @@ from pydantic import (
     model_validator,
 )
 
+from app.core import copy
 from app.core.constants import ActorType, ProductCategory, TradeDirection
 from app.core.copy import MILESTONE_LABELS
 from app.core.shipment_constants import (
+    PARALLEL_TRACKS,
+    TRACK_STATES,
     BookingStatus,
     CalendarItemKind,
     CutoffKind,
+    DocumentsState,
     IncotermCode,
     MilestoneCode,
     MilestoneSource,
+    MoneyState,
+    OpsState,
     PackingMaterial,
     PaymentMethod,
+    RegulatoryState,
     RiskLevel,
     ShipmentGroupBy,
+    ShipmentPhase,
     ShipmentStage,
+    ShipmentStatus,
     TaskAssigneeType,
     TaskSource,
     TaskStatus,
     TimelineItemKind,
+    Track,
+    TrackChangeSource,
     TransportMode,
     VgmMethod,
 )
+from app.core.shipment_status import is_complete, legacy_stage, snapshot_of
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -159,7 +171,7 @@ _REQUIRED_ON_UPDATE = ("customer_id", "destination_country", "incoterm", "paymen
 
 
 class ShipmentUpdate(StrictModel):
-    """Everything but the stage (use transitions), the reference and the trade direction."""
+    """Everything but the status tracks (use transitions), the reference and the direction."""
 
     customer_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None = None
@@ -203,6 +215,75 @@ class RiskReasonRead(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+# ---------------------------------------------------------------- status tracks (ADR 0071)
+
+
+class TrackRead(BaseModel):
+    """One status track: where it is, since when, and whether nothing more is expected."""
+
+    state: str
+    label: str
+    since: datetime
+    complete: bool
+
+
+class OpsTrackRead(TrackRead):
+    state: OpsState
+
+
+class DocumentsTrackRead(TrackRead):
+    state: DocumentsState
+
+
+class MoneyTrackRead(TrackRead):
+    state: MoneyState
+
+
+class RegulatoryTrackRead(TrackRead):
+    state: RegulatoryState
+
+
+class ShipmentTracks(BaseModel):
+    ops: OpsTrackRead
+    documents: DocumentsTrackRead
+    money: MoneyTrackRead
+    regulatory: RegulatoryTrackRead
+
+
+def tracks_of(row: Any) -> dict[str, Any]:
+    """`tracks`, `phase` inputs and the deprecated `stage` of a shipment row (ORM or similar)."""
+    snapshot = snapshot_of(row)
+    tracks: dict[str, Any] = {}
+    for track in PARALLEL_TRACKS:
+        state = snapshot.state(track)
+        tracks[track.value] = {
+            "state": state,
+            "label": copy.track_state_label(track.value, state),
+            "since": getattr(row, f"{track.value}_since"),
+            "complete": is_complete(
+                track,
+                state,
+                trade_direction=snapshot.trade_direction,
+                realisation_required=snapshot.realisation_required,
+            ),
+        }
+    return {"tracks": tracks, "stage": legacy_stage(snapshot)}
+
+
+def _from_row(cls: type[BaseModel], data: Any) -> Any:
+    """Build from a shipment ORM row: its columns plus `tracks` and the `stage` alias."""
+    if isinstance(data, dict) or not hasattr(data, "ops_state"):
+        return data
+    values = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+    return {**values, **tracks_of(data)}
+
+
+_STAGE_DEPRECATED = (
+    "Deprecated (ADR 0071): the single stage computed from the tracks, kept for one release."
+    " Use `phase` and `tracks`."
+)
+
+
 class ShipmentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -230,9 +311,11 @@ class ShipmentRead(BaseModel):
     lc_id: uuid.UUID | None
     packing_material: PackingMaterial | None
     is_fcl: bool
-    stage: ShipmentStage
-    previous_stage: ShipmentStage | None
-    stage_changed_at: datetime | None
+    status: ShipmentStatus
+    status_since: datetime
+    phase: ShipmentPhase
+    tracks: ShipmentTracks
+    stage: ShipmentStage = Field(deprecated=_STAGE_DEPRECATED)
     hold_reason: str | None
     cancel_reason: str | None
     owner_user_id: uuid.UUID | None
@@ -250,10 +333,74 @@ class ShipmentRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @model_validator(mode="before")
+    @classmethod
+    def _row(cls, data: Any) -> Any:
+        return _from_row(cls, data)
+
 
 class TransitionRequest(StrictModel):
-    to: ShipmentStage
+    """Move one status track, or the shipment (`track: shipment`: hold, resume, close, cancel)."""
+
+    track: Track
+    to: Annotated[str, StringConstraints(min_length=2, max_length=16)]
     reason: Reason | None = None
+
+    @model_validator(mode="after")
+    def _known_state(self) -> TransitionRequest:
+        if self.to not in TRACK_STATES[self.track]:
+            allowed = ", ".join(TRACK_STATES[self.track])
+            raise ValueError(f"{self.track.value} can be: {allowed}.")
+        return self
+
+
+class TransitionOptionRead(BaseModel):
+    """A move the change-status dialog can offer, with what it still needs (SHP-16)."""
+
+    track: Track
+    to: str
+    label: str
+    backward: bool
+    needs_reason: bool
+    allowed: bool
+    # Stable requirement codes (`milestone:SAILED`, `track:regulatory:cleared` ...) and their copy.
+    missing: list[str]
+    missing_labels: list[str]
+
+
+class TrackChangeRead(BaseModel):
+    """One entry of a shipment's status history."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    track: Track
+    from_state: str
+    to_state: str
+    from_label: str
+    to_label: str
+    source: TrackChangeSource
+    reason: str | None
+    evidence: list[str]
+    proposal: str
+    actor_type: ActorType
+    actor_id: uuid.UUID | None
+    at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _labels(cls, data: Any) -> Any:
+        if isinstance(data, dict) or not hasattr(data, "to_state"):
+            return data
+        values = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+        values["from_label"] = copy.track_state_label(data.track, data.from_state)
+        values["to_label"] = copy.track_state_label(data.track, data.to_state)
+        return values
+
+
+class TrackChangePage(BaseModel):
+    items: list[TrackChangeRead]
+    next_cursor: str | None = None
 
 
 # ---------------------------------------------------------------- cargo lines
@@ -679,8 +826,9 @@ class TaskRead(BaseModel):
 
 class ShipmentDetail(ShipmentRead):
     customer_name: str | None
-    stage_label: str
-    allowed_transitions: list[ShipmentStage]
+    phase_label: str
+    # Every move the change-status dialog can offer now (allowed or not, with what's missing).
+    transitions: list[TransitionOptionRead]
     lines: list[ShipmentLineRead]
     bookings: list[BookingRead]
     current_booking: BookingRead | None
@@ -697,7 +845,10 @@ class ShipmentRow(BaseModel):
     id: uuid.UUID
     ref: str
     trade_direction: TradeDirection
-    stage: ShipmentStage
+    status: ShipmentStatus
+    phase: ShipmentPhase
+    tracks: ShipmentTracks
+    stage: ShipmentStage = Field(deprecated=_STAGE_DEPRECATED)
     risk_level: RiskLevel
     risk_reasons: list[RiskReasonRead]
     customer_id: uuid.UUID
@@ -745,7 +896,9 @@ class ShipmentList(BaseModel):
 class GanttBar(BaseModel):
     shipment_id: uuid.UUID
     ref: str
-    stage: ShipmentStage
+    phase: ShipmentPhase
+    tracks: ShipmentTracks
+    stage: ShipmentStage = Field(deprecated=_STAGE_DEPRECATED)
     risk_level: RiskLevel
     customer_name: str | None
     start: datetime
@@ -794,7 +947,9 @@ class MapPort(BaseModel):
 class MapShipment(BaseModel):
     id: uuid.UUID
     ref: str
-    stage: ShipmentStage
+    phase: ShipmentPhase
+    tracks: ShipmentTracks
+    stage: ShipmentStage = Field(deprecated=_STAGE_DEPRECATED)
     risk_level: RiskLevel
     etd: datetime | None
     eta: datetime | None
@@ -833,7 +988,11 @@ class ShipmentTimeline(BaseModel):
 class ShipmentFilters(BaseModel):
     """Parsed list filters (query string)."""
 
-    stage: list[ShipmentStage] = Field(default_factory=list)
+    phase: list[ShipmentPhase] = Field(default_factory=list)
+    ops: list[OpsState] = Field(default_factory=list)
+    documents: list[DocumentsState] = Field(default_factory=list)
+    money: list[MoneyState] = Field(default_factory=list)
+    regulatory: list[RegulatoryState] = Field(default_factory=list)
     risk: list[RiskLevel] = Field(default_factory=list)
     customer_id: uuid.UUID | None = None
     cargo: ProductCategory | None = None

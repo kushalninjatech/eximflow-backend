@@ -1,7 +1,7 @@
 """Value sets for shipments, bookings, containers, milestones, tasks and saved views.
 
-Mirrored by CHECK constraints in migration 0010 (ADR 0006: no Postgres enums). Imports nothing from
-the app, like `app.core.constants`.
+Mirrored by CHECK constraints in migrations 0010 and 0040 (ADR 0006: no Postgres enums). Imports
+nothing from the app, like `app.core.constants`.
 """
 
 from __future__ import annotations
@@ -9,8 +9,136 @@ from __future__ import annotations
 from enum import StrEnum
 
 
+class Track(StrEnum):
+    """The parallel status tracks of a shipment (ADR 0071), plus `shipment` for the shipment as a
+    whole (hold, resume, close, cancel). Machines live in `app/services/shipments/tracks.py`."""
+
+    OPS = "ops"
+    DOCUMENTS = "documents"
+    MONEY = "money"
+    REGULATORY = "regulatory"
+    SHIPMENT = "shipment"
+
+
+# The four tracks shown side by side (`shipment` is the lifecycle around them).
+PARALLEL_TRACKS: tuple[Track, ...] = (Track.OPS, Track.DOCUMENTS, Track.MONEY, Track.REGULATORY)
+
+
+class ShipmentStatus(StrEnum):
+    """The shipment as a whole. Closing needs all four tracks complete (ADR 0071)."""
+
+    OPEN = "open"
+    ON_HOLD = "on_hold"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+TERMINAL_STATUSES = frozenset({ShipmentStatus.CLOSED, ShipmentStatus.CANCELLED})
+ACTIVE_STATUSES = frozenset({ShipmentStatus.OPEN, ShipmentStatus.ON_HOLD})
+
+
+class OpsState(StrEnum):
+    """Where the cargo is. Imports use the same line (sailed = left the origin port)."""
+
+    PLANNING = "planning"
+    BOOKED = "booked"
+    CARGO_READY = "cargo_ready"
+    GATED_IN = "gated_in"
+    SAILED = "sailed"
+    ARRIVED = "arrived"
+    DELIVERED = "delivered"
+
+
+class DocumentsState(StrEnum):
+    """Where the shipment's paperwork is (required documents, ADR 0041)."""
+
+    NOT_STARTED = "not_started"
+    IN_PROGRESS = "in_progress"
+    # Every mandatory required document approved or waived.
+    APPROVED = "approved"
+    # Transport document released / the set presented to the bank or buyer.
+    RELEASED = "released"
+
+
+class MoneyState(StrEnum):
+    """Where the money for the shipment is (receivables, ADR 0043; realisation, ADR 0045)."""
+
+    NOT_INVOICED = "not_invoiced"
+    INVOICED = "invoiced"
+    PARTLY_PAID = "partly_paid"
+    PAID = "paid"
+    # Proceeds realised under the country pack's scheme (only when the pack has one).
+    REALISED = "realised"
+
+
+class RegulatoryState(StrEnum):
+    """Customs and post-shipment obligations. Country packs name the documents (ADR 0003)."""
+
+    NOT_STARTED = "not_started"
+    # Export: shipping bill / export declaration. Import: bill of entry / import declaration.
+    FILED = "filed"
+    # Export: LEO / MRN released / ITN. Import: out of charge.
+    CLEARED = "cleared"
+    # e-BRC, incentives and other post-shipment obligations of the pack still open.
+    POST_SHIPMENT = "post_shipment"
+    COMPLETE = "complete"
+    # A person decided this shipment has no customs formalities (with a reason).
+    NOT_APPLICABLE = "not_applicable"
+
+
+# Each track's main line, in order. `not_applicable` sits beside the regulatory line.
+TRACK_PATHS: dict[Track, tuple[str, ...]] = {
+    Track.OPS: tuple(OpsState),
+    Track.DOCUMENTS: tuple(DocumentsState),
+    Track.MONEY: tuple(MoneyState),
+    Track.REGULATORY: (
+        RegulatoryState.NOT_STARTED,
+        RegulatoryState.FILED,
+        RegulatoryState.CLEARED,
+        RegulatoryState.POST_SHIPMENT,
+        RegulatoryState.COMPLETE,
+    ),
+    Track.SHIPMENT: tuple(ShipmentStatus),
+}
+# Every state a track can be in.
+TRACK_STATES: dict[Track, tuple[str, ...]] = {
+    Track.OPS: tuple(OpsState),
+    Track.DOCUMENTS: tuple(DocumentsState),
+    Track.MONEY: tuple(MoneyState),
+    Track.REGULATORY: tuple(RegulatoryState),
+    Track.SHIPMENT: tuple(ShipmentStatus),
+}
+
+
+class ShipmentPhase(StrEnum):
+    """Board column computed from the tracks (ADR 0071). Never set directly."""
+
+    PLANNING = "planning"
+    PRE_SHIPMENT = "pre_shipment"
+    IN_TRANSIT = "in_transit"
+    POST_SHIPMENT = "post_shipment"
+    READY_TO_CLOSE = "ready_to_close"
+    ON_HOLD = "on_hold"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+PHASE_ORDER: tuple[ShipmentPhase, ...] = tuple(ShipmentPhase)
+# Phases of shipments that are still open or on hold.
+ACTIVE_PHASES = frozenset(PHASE_ORDER) - {ShipmentPhase.CLOSED, ShipmentPhase.CANCELLED}
+
+
+class TrackChangeSource(StrEnum):
+    """Who moved a track: a person (or an API client), or the coordinator from recorded facts."""
+
+    MANUAL = "manual"
+    DERIVED = "derived"
+
+
 class ShipmentStage(StrEnum):
-    """Where a shipment is. Transitions live in `app/services/shipments/state.py` (ADR 0020)."""
+    """DEPRECATED (ADR 0071): the single stage line before status tracks. Kept only for the
+    read-only `stage` alias on shipment responses for one release; computed from the tracks by
+    `app.core.shipment_status.legacy_stage`. Nothing reads or writes it."""
 
     PLANNING = "planning"
     BOOKING = "booking"
@@ -22,26 +150,6 @@ class ShipmentStage(StrEnum):
     CLOSED = "closed"
     ON_HOLD = "on_hold"
     CANCELLED = "cancelled"
-
-
-# The main path, in order. `on_hold` and `cancelled` sit beside it.
-STAGE_PATH: tuple[ShipmentStage, ...] = (
-    ShipmentStage.PLANNING,
-    ShipmentStage.BOOKING,
-    ShipmentStage.DOCS,
-    ShipmentStage.CUSTOMS,
-    ShipmentStage.AT_SEA,
-    ShipmentStage.ARRIVED,
-    ShipmentStage.PAYMENT,
-    ShipmentStage.CLOSED,
-)
-TERMINAL_STAGES = frozenset({ShipmentStage.CLOSED, ShipmentStage.CANCELLED})
-# Order the board and grouped lists show stages in.
-STAGE_ORDER: tuple[ShipmentStage, ...] = (
-    *STAGE_PATH,
-    ShipmentStage.ON_HOLD,
-    ShipmentStage.CANCELLED,
-)
 
 
 class RiskLevel(StrEnum):
@@ -225,7 +333,11 @@ class ViewLayout(StrEnum):
 
 
 class ShipmentGroupBy(StrEnum):
-    STAGE = "stage"
+    PHASE = "phase"
+    OPS = "ops"
+    DOCUMENTS = "documents"
+    MONEY = "money"
+    REGULATORY = "regulatory"
     RISK = "risk"
     CUSTOMER = "customer"
     NONE = "none"
@@ -252,6 +364,8 @@ class CalendarItemKind(StrEnum):
 class TimelineItemKind(StrEnum):
     EVENT = "event"
     MILESTONE = "milestone"
+    # A status track moved (manual or derived), from `shipment_track_changes` (ADR 0071).
+    TRACK = "track"
 
 
 # Reminders before each cut-off (BUILD_PROMPT §8.4).
@@ -268,5 +382,5 @@ class RequiredDocStatus(StrEnum):
     WAIVED = "waived"  # a person decided this shipment doesn't need it (with a reason)
 
 
-# The statuses that satisfy the docs -> customs guard.
+# The statuses that count as done for the documents track and the regulatory filing guard.
 REQUIREMENT_DONE = frozenset({RequiredDocStatus.APPROVED, RequiredDocStatus.WAIVED})

@@ -17,6 +17,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Protocol
 
 from app.clients.queue.base import TaskQueue
 from app.clients.scanning.base import VirusScanner
@@ -94,6 +95,13 @@ def _subject(meta: DocumentUploadMeta) -> tuple[str, uuid.UUID] | None:
     return None
 
 
+class ShipmentFactsHook(Protocol):
+    """Tells the shipment coordinator its documents changed, so it derives the documents track
+    (ADR 0071). Optional: without it the track follows on the shipment's next change."""
+
+    async def facts_changed(self, shipment_id: uuid.UUID | None) -> None: ...
+
+
 class DocumentService:
     def __init__(
         self,
@@ -103,6 +111,8 @@ class DocumentService:
         scanner: VirusScanner,
         queue: TaskQueue,
         settings: DocumentSettings,
+        *,
+        shipment_facts: ShipmentFactsHook | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -110,6 +120,11 @@ class DocumentService:
         self._scanner = scanner
         self._queue = queue
         self._settings = settings
+        self._shipment_facts = shipment_facts
+
+    async def _shipment_changed(self, shipment_id: uuid.UUID | None) -> None:
+        if self._shipment_facts is not None and shipment_id is not None:
+            await self._shipment_facts.facts_changed(shipment_id)
 
     # ---------------------------------------------------------------- registry
 
@@ -222,6 +237,7 @@ class DocumentService:
             },
         )
         await self._enqueue_render(doc.id)
+        await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=read, created=True)
 
     async def store_generated(self, data: GeneratedFile) -> DocumentUploadResult:
@@ -310,6 +326,7 @@ class DocumentService:
         )
         if is_pdf:
             await self._enqueue_render(doc.id)
+        await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=DocumentRead.model_validate(doc), created=True)
 
     async def _type_code(self, meta: DocumentUploadMeta) -> str:
@@ -504,6 +521,7 @@ class DocumentService:
                 "line": line,
             },
         )
+        await self._shipment_changed(doc.shipment_id)
         return DocumentRead.model_validate(doc)
 
     async def _require(self, document_id: uuid.UUID, *, lock: bool = False) -> Document:

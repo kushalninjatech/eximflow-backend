@@ -96,7 +96,8 @@ log = get_logger("seed.demo")
 
 API = "/api/v1"
 SEEDED_EVENT = "demo.seeded"
-STAGE_PATH = ("planning", "booking", "docs", "customs", "at_sea", "arrived", "payment", "closed")
+# How far `_advance` drives a demo shipment (`DemoShipment.progress`), in order.
+PROGRESS = ("planning", "booking", "docs", "customs", "at_sea", "arrived", "payment", "closed")
 WAIVE_REASON = "Synthetic demo: handled outside EximFlow"
 
 
@@ -657,8 +658,9 @@ class MeridianSeeder:
         await self._advance(spec, sid, lane, etd, eta)
         return dict(await self.api.get(f"shipments/{sid}"))
 
-    async def to(self, sid: str, stage: str, reason: str | None = None) -> None:
-        body: dict[str, Any] = {"to": stage}
+    async def to(self, sid: str, track: str, state: str, reason: str | None = None) -> None:
+        """Move a status track by hand (ADR 0071); most moves follow from recorded facts."""
+        body: dict[str, Any] = {"track": track, "to": state}
         if reason:
             body["reason"] = reason
         await self.api.post(f"shipments/{sid}/transitions", body)
@@ -668,9 +670,18 @@ class MeridianSeeder:
             f"shipments/{sid}/milestones", {"code": code, "actual_at": _iso(at)}, expect=(200, 201)
         )
 
-    async def waive_outstanding(self, sid: str) -> None:
+    async def waive_outstanding(self, sid: str, *, all_mandatory: bool = False) -> None:
+        """Waive what blocks the customs filing, or every mandatory document not approved yet
+        (the full set, before it is presented to the bank)."""
         reqs = await self.api.get(f"shipments/{sid}/requirements")
-        for code in reqs["outstanding_for_customs"]:
+        codes = list(reqs["outstanding_for_customs"])
+        if all_mandatory:
+            codes = [
+                d["document_type_code"]
+                for d in reqs["documents"]
+                if d["level"] == "mandatory" and d["status"] not in ("approved", "waived")
+            ]
+        for code in codes:
             await self.api.post(
                 f"shipments/{sid}/requirements/{code}/waive", {"reason": WAIVE_REASON}
             )
@@ -678,12 +689,14 @@ class MeridianSeeder:
     async def _advance(
         self, spec: DemoShipment, sid: str, lane: Lane, etd: datetime, eta: datetime
     ) -> None:
-        target = "docs" if spec.stage == "on_hold" else spec.stage
-        goal = STAGE_PATH.index(target)
+        """Drive the shipment as people would: record facts (booking, milestones, waivers) and
+        let the coordinator derive the status tracks; move a track by hand only where nothing
+        records the fact yet (drafting started, the declaration filed)."""
+        target = "docs" if spec.progress == "on_hold" else spec.progress
+        goal = PROGRESS.index(target)
         if goal == 0:
             return
-        await self.to(sid, "booking")
-        confirmed = not (spec.stage == "booking" and spec.number % 2 == 1)
+        confirmed = not (spec.progress == "booking" and spec.number % 2 == 1)
         prefix = CARRIER_PREFIX[lane.carrier]
         dg = lane.product in ("acetone", "ethyl")
         booking: dict[str, Any] = {
@@ -716,31 +729,31 @@ class MeridianSeeder:
             )
         if goal == 1:
             return
-        await self.to(sid, "docs")
-        if spec.stage == "on_hold":
-            await self.to(sid, "on_hold", spec.hold_reason)
+        await self.to(sid, "documents", "in_progress")
+        if spec.progress == "on_hold":
+            await self.to(sid, "shipment", "on_hold", spec.hold_reason)
             return
         if goal == 2:
             return
         await self.waive_outstanding(sid)
-        await self.to(sid, "customs")
+        await self.to(sid, "regulatory", "filed")
         if goal == 3:
             return
         await self.milestone(sid, "CUSTOMS_CLEARED", etd - timedelta(hours=20))
         if spec.tracked:
-            return  # the carrier's events move it to At sea (see DemoFlows.tracking)
+            return  # the carrier's events sail it (see DemoFlows.tracking)
         await self.milestone(sid, "SAILED", etd + timedelta(hours=3))
-        await self.to(sid, "at_sea")
         if goal == 4:
             return
         await self.milestone(sid, "ARRIVED", eta)
-        await self.to(sid, "arrived")
         if goal == 5:
             return
-        await self.to(sid, "payment")
+        await self.waive_outstanding(sid, all_mandatory=True)
+        await self.milestone(sid, "DOCS_TO_BANK", etd + timedelta(days=4))
         if goal == 6:
             return
-        await self.to(sid, "closed")
+        await self.milestone(sid, "DELIVERED", eta + timedelta(days=3))
+        # Closing waits for the money and the e-BRC (DemoFlows.closing).
 
     # ---------------------------------------------------------------- invoices and payments
 

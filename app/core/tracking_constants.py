@@ -122,7 +122,6 @@ class TrackingAlertKind(StrEnum):
     ETA_SLIP = "eta_slip"
     TRANSSHIPMENT_DELAY = "transshipment_delay"
     SAILED_BEFORE_CLEARANCE = "sailed_before_clearance"
-    STAGE_BEHIND = "stage_behind"
     FREE_DAYS_EXPIRING = "free_days_expiring"
     FREE_DAYS_EXPIRED = "free_days_expired"
 
@@ -145,7 +144,6 @@ TASK_ALERTS: Final = frozenset(
         TrackingAlertKind.ETA_SLIP,
         TrackingAlertKind.TRANSSHIPMENT_DELAY,
         TrackingAlertKind.SAILED_BEFORE_CLEARANCE,
-        TrackingAlertKind.STAGE_BEHIND,
         TrackingAlertKind.FREE_DAYS_EXPIRING,
         TrackingAlertKind.FREE_DAYS_EXPIRED,
     }

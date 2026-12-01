@@ -48,7 +48,7 @@ from app.services.payments.ageing import bucket_for, days_overdue
 from app.services.payments.matching import DEFAULT_CHARGES_CAPS, MatchSettings
 from app.services.payments.patterns import PatternKind, PaymentPattern
 from app.services.shipments.coordinator import ShipmentCoordinator
-from app.services.shipments.proposals import RiskSignalsUpdated
+from app.services.shipments.proposals import RiskSignalsUpdated, TracksRefreshRequested
 
 log = get_logger("payments")
 
@@ -260,8 +260,10 @@ def add_months(day: date, months: int) -> date:
 
 
 class ShipmentSignals:
-    """Tells the shipment coordinator whether a shipment has an overdue invoice (ADR 0002: the
-    coordinator is the only writer of shipment state). A closed or deleted shipment is skipped."""
+    """Tells the shipment coordinator what the payments module recorded (ADR 0002: the
+    coordinator is the only writer of shipment state): whether an invoice is overdue (risk), and
+    that invoices, payments, realisation or incentive claims changed, so it derives the money and
+    regulatory tracks (ADR 0071). A closed or deleted shipment is skipped."""
 
     def __init__(
         self, coordinator: ShipmentCoordinator | None, invoices: InvoiceRepository
@@ -277,3 +279,14 @@ class ShipmentSignals:
             await self._coordinator.apply(shipment_id, RiskSignalsUpdated(payment_overdue=overdue))
         except (NotFoundError, ConflictError):
             log.info("payment_signal_skipped", shipment_id=str(shipment_id))
+            return
+        await self.tracks(shipment_id)
+
+    async def tracks(self, shipment_id: uuid.UUID | None) -> None:
+        """Invoices, payments, realisation or incentive claims of the shipment changed."""
+        if self._coordinator is None or shipment_id is None:
+            return
+        try:
+            await self._coordinator.apply(shipment_id, TracksRefreshRequested())
+        except (NotFoundError, ConflictError):
+            log.info("tracks_signal_skipped", shipment_id=str(shipment_id))

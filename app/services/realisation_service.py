@@ -27,7 +27,13 @@ from app.packs.registry import get_pack
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import RealisationRead, StageRead, StageRecord
-from app.services.payments_support import REALISATION, add_months, pack_for, tenant_today
+from app.services.payments_support import (
+    REALISATION,
+    ShipmentSignals,
+    add_months,
+    pack_for,
+    tenant_today,
+)
 
 
 def _scheme(record: RealisationRecord) -> RealisationScheme | None:
@@ -42,11 +48,13 @@ class RealisationService:
         lookups: PaymentLookups,
         *,
         amounts_visible: bool,
+        signals: ShipmentSignals | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._visible = amounts_visible
+        self._signals = signals
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -190,6 +198,8 @@ class RealisationService:
                 "label": copy.PAYMENT_EVENTS["realisation.stage_recorded"],
             },
         )
+        if self._signals is not None:
+            await self._signals.tracks(record.shipment_id)
         await self._r.realisation.refresh(record)
         return (await self._reads([record], tenant))[0]
 

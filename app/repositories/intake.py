@@ -22,7 +22,7 @@ from app.core.constants import Channel
 from app.core.intake_constants import PENDING_COMMITMENTS, LinkTargetType
 from app.core.integration_constants import MessageDirection, ReferenceKind
 from app.core.order_constants import SalesOrderStatus
-from app.core.shipment_constants import ShipmentStage
+from app.core.shipment_constants import TERMINAL_STATUSES
 from app.models.document import Document
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.message import Message, MessageAttachment, MessageThread
@@ -39,7 +39,7 @@ from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment, ShipmentLine
 from app.repositories.base import BaseRepository
 
-CLOSED_STAGES = (ShipmentStage.CLOSED.value, ShipmentStage.CANCELLED.value)
+CLOSED_STATUSES = tuple(s.value for s in TERMINAL_STATUSES)
 CLOSED_ORDER_STATUSES = (SalesOrderStatus.CLOSED.value, SalesOrderStatus.CANCELLED.value)
 # Sales orders that commit the customer's credit: confirmed and not yet closed.
 EXPOSURE_STATUSES = (
@@ -168,7 +168,7 @@ def _ship_hit(row: Shipment, kind: ReferenceKind | None = None, value: str | Non
         target_id=row.id,
         label=row.ref,
         party_id=row.customer_id,
-        active=row.stage not in CLOSED_STAGES,
+        active=row.status not in CLOSED_STATUSES,
         kind=kind,
         value=value,
         sales_order_id=row.sales_order_id,
@@ -405,7 +405,7 @@ class IntakeLookupRepository(BaseRepository[Party]):
         """The party's active shipments and open sales orders (no reference matched)."""
         ships = (
             select(Shipment)
-            .where(Shipment.customer_id == party_id, Shipment.stage.not_in(CLOSED_STAGES))
+            .where(Shipment.customer_id == party_id, Shipment.status.not_in(CLOSED_STATUSES))
             .order_by(Shipment.created_at.desc())
             .limit(MAX_PARTY_CANDIDATES)
         )

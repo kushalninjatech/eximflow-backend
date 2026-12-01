@@ -5,9 +5,10 @@
   CLAUDE.md rule 4).
 - `ingest`: one provider snapshot (webhook or poll) into one tenant transaction: store new events
   (idempotent per provider event id), then work out what they mean (pure `analysis` and
-  `free_time`) and send it to `ShipmentCoordinator` as proposals: milestones, the new schedule,
-  stage moves (through the state machine's guards), tasks for alerts. Significant changes are
-  drafted as buyer updates through `ApprovalService.propose`. Free-time alert timers are re-planned.
+  `free_time`) and send it to `ShipmentCoordinator` as proposals: milestones (from which the
+  coordinator derives the operations track, through its guards: ADR 0071), the new schedule, tasks
+  for alerts. Significant changes are drafted as buyer updates through `ApprovalService.propose`.
+  Free-time alert timers are re-planned.
 """
 
 from __future__ import annotations
@@ -26,17 +27,20 @@ from app.clients.tracking.base import ProviderEvent, TrackingSnapshot
 from app.clients.tracking.factory import TrackingProviders
 from app.core import clock, copy
 from app.core.approval_constants import ActionType, AutomationKey
-from app.core.constants import AuditAction, Channel, TimerStatus
+from app.core.constants import AuditAction, Channel, TimerStatus, TradeDirection
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.shipment_constants import (
-    TERMINAL_STAGES,
+    PARALLEL_TRACKS,
+    TERMINAL_STATUSES,
     MilestoneCode,
     MilestoneSource,
-    ShipmentStage,
+    OpsState,
     TaskSource,
+    Track,
 )
+from app.core.shipment_status import TrackSnapshot, at_least, snapshot_of
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import (
     BUYER_UPDATE_ALERTS,
@@ -72,7 +76,6 @@ from app.services.shipments.proposals import (
     MilestoneRecorded,
     ScheduleUpdated,
     TaskAdded,
-    TransitionRequested,
 )
 from app.services.tracking.analysis import (
     Alert,
@@ -99,7 +102,6 @@ SUBJECT = "shipment"
 SUBSCRIPTION_SUBJECT = "tracking_subscription"
 # An "actual" time further ahead than this is treated as bad data and not recorded.
 FUTURE_TOLERANCE = timedelta(hours=1)
-PRE_SAILING_STAGES = frozenset({ShipmentStage.PLANNING, ShipmentStage.BOOKING, ShipmentStage.DOCS})
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,7 @@ class IngestReport:
     new_events: int = 0
     positions: int = 0
     milestones: int = 0
+    # Status tracks the new facts moved ("ops:sailed", "regulatory:post_shipment" ...).
     transitions: list[str] = field(default_factory=list)
     alerts: list[str] = field(default_factory=list)
     drafts: int = 0
@@ -224,7 +227,7 @@ class TrackingService:
         self, shipment_id: uuid.UUID, data: TrackingSubscribe
     ) -> TrackingSubscriptionRead:
         shipment = await self._shipment(shipment_id)
-        if shipment.stage in TERMINAL_STAGES:
+        if shipment.status in TERMINAL_STATUSES:
             raise ConflictError(copy.SHIPMENT["closed"], details={"code": "shipment_closed"})
         provider = data.provider.value if data.provider else self._default_provider()
         if self._providers is None or self._providers.get(provider) is None:
@@ -405,7 +408,7 @@ class TrackingService:
         await self._r.subscriptions.flush()
         if not new_keys and not lfds_changed:
             return report
-        if shipment.stage in TERMINAL_STAGES:
+        if shipment.status in TERMINAL_STATUSES:
             return report
 
         stored = await self._r.events.for_shipment(shipment.id)
@@ -416,9 +419,10 @@ class TrackingService:
         view = self._view(shipment, booking)
 
         alerts = detect_alerts(view, before, new, now=now, thresholds=self._settings.thresholds)
+        states = snapshot_of(shipment)
         report.milestones = await self._apply_milestones(shipment, tracked, now=now)
         await self._apply_schedule(shipment, tracked)
-        alerts.extend(await self._advance_stage(shipment, report))
+        alerts.extend(await self._track_moves(shipment, states, report))
         for alert in alerts:
             if await self._raise(shipment, alert, now=now):
                 report.alerts.append(alert.kind.value)
@@ -614,48 +618,28 @@ class TrackingService:
         except BadRequestError as exc:
             log.info("tracking_schedule_skipped", shipment_id=str(shipment.id), reason=exc.message)
 
-    async def _advance_stage(
-        self, shipment: Shipment, report: IngestReport
+    async def _track_moves(
+        self, shipment: Shipment, before: TrackSnapshot, report: IngestReport
     ) -> builtins.list[Alert]:
-        """Move the stage when tracking proves it, through the coordinator's guards."""
-        alerts: list[Alert] = []
+        """The coordinator derived the tracks from the milestones just recorded (ADR 0071); note
+        what moved, and raise an alert when the cargo sailed but the export clearance the
+        operations track needs to reach Sailed isn't recorded."""
+        after = snapshot_of(shipment)
+        for track in PARALLEL_TRACKS:
+            if after.state(track) != before.state(track):
+                report.transitions.append(f"{track.value}:{after.state(track)}")
         done = {
             m.code
             for m in await self._s.milestones.for_shipment(shipment.id)
             if m.actual_at is not None
         }
-        stage = ShipmentStage(shipment.stage)
-        if MilestoneCode.SAILED.value in done:
-            if stage is ShipmentStage.CUSTOMS:
-                try:
-                    await self._coordinator.apply(
-                        shipment.id, TransitionRequested(to=ShipmentStage.AT_SEA)
-                    )
-                    report.transitions.append(ShipmentStage.AT_SEA.value)
-                except ConflictError:
-                    alerts.append(
-                        Alert(TrackingAlertKind.SAILED_BEFORE_CLEARANCE, "sailed_before_clearance")
-                    )
-            elif stage in PRE_SAILING_STAGES:
-                alerts.append(
-                    Alert(
-                        TrackingAlertKind.STAGE_BEHIND,
-                        f"stage_behind:{stage.value}",
-                        {"stage": stage.value},
-                    )
-                )
-        stage = ShipmentStage(shipment.stage)
-        if MilestoneCode.ARRIVED.value in done and stage is ShipmentStage.AT_SEA:
-            try:
-                await self._coordinator.apply(
-                    shipment.id, TransitionRequested(to=ShipmentStage.ARRIVED)
-                )
-                report.transitions.append(ShipmentStage.ARRIVED.value)
-            except ConflictError as exc:  # pragma: no cover - the ARRIVED guard was just met
-                log.warning(
-                    "tracking_arrival_refused", shipment_id=str(shipment.id), reason=exc.message
-                )
-        return alerts
+        if (
+            MilestoneCode.SAILED.value in done
+            and shipment.trade_direction == TradeDirection.EXPORT.value
+            and not at_least(Track.OPS, after.ops, OpsState.SAILED)
+        ):
+            return [Alert(TrackingAlertKind.SAILED_BEFORE_CLEARANCE, "sailed_before_clearance")]
+        return []
 
     # ================================================================ alerts
 
@@ -668,7 +652,6 @@ class TrackingService:
             "booked": d.get("booked_vessel") or "?",
             "hours": d.get("hours", ""),
             "days": d.get("days", ""),
-            "stage": copy.STAGE_LABELS.get(str(d.get("stage")), str(d.get("stage"))),
             "to": str(d.get("to", ""))[:16].replace("T", " "),
             "from_": str(d.get("from", ""))[:16].replace("T", " "),
             "since": str(d.get("since", ""))[:16].replace("T", " "),
@@ -810,7 +793,7 @@ class TrackingService:
             for t in await self._s.timers.pending_for_subject(SUBJECT, shipment.id)
             if t.kind == TrackingTimerKind.FREE_TIME.value
         ]
-        if shipment.stage in TERMINAL_STAGES:
+        if shipment.status in TERMINAL_STATUSES:
             for t in existing:
                 t.status = TimerStatus.CANCELLED.value
             return []
@@ -859,7 +842,7 @@ class TrackingService:
     async def free_time_due(self, shipment_id: uuid.UUID, *, dedupe_key: str) -> bool:
         """A free-time timer fired: raise its alert unless the plan moved on (stale timer)."""
         shipment = await self._s.shipments.get_live(shipment_id)
-        if shipment is None or shipment.stage in TERMINAL_STAGES:
+        if shipment is None or shipment.status in TERMINAL_STATUSES:
             return False
         now = clock.now()
         plan = await self.free_time_plan(shipment, now=now, include_past=True)

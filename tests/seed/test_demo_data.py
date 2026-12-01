@@ -9,6 +9,7 @@ import pytest
 
 from app.clients.llm.base import LLMRequest
 from app.core.constants import Role
+from app.seed.demo import PROGRESS
 from app.seed.demo_ai import DemoAI, classification, requirement
 from app.seed.demo_data import (
     BL_SHIPMENT,
@@ -60,10 +61,12 @@ def test_only_reserved_domains_and_synthetic_names() -> None:
         assert u.email.endswith(".example")
 
 
-def test_stages_cover_the_board_and_invoices_are_on_ordered_shipments() -> None:
-    stages = Counter(s.stage for s in SHIPMENTS)
-    for stage in ("planning", "booking", "docs", "customs", "at_sea", "arrived", "payment"):
-        assert stages[stage] >= 1
+def test_progress_covers_the_board_and_invoices_are_on_ordered_shipments() -> None:
+    progress = Counter(s.progress for s in SHIPMENTS)
+    for step in PROGRESS:
+        assert progress[step] >= 1, step
+    assert progress["on_hold"] >= 1
+    assert set(progress) <= {*PROGRESS, "on_hold"}
     for s in SHIPMENTS:
         if s.invoice_days is not None:
             assert s.from_order, s.ref

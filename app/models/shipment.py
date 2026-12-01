@@ -1,5 +1,6 @@
 """The shipment (the deal file) and what hangs off it: cargo lines, carrier bookings with their
-cut-offs, containers and their contents, and milestones (schema_v0 §6, §7, §14).
+cut-offs, containers and their contents, milestones (schema_v0 §6, §7, §14) and the history of its
+status tracks (ADR 0071).
 
 Every write to these tables goes through `ShipmentCoordinator` (ADR 0002): it locks the shipment
 row, applies one proposal and bumps `shipments.version`.
@@ -12,20 +13,27 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import TradeDirection
+from app.core.constants import ActorType, TradeDirection
 from app.core.shipment_constants import (
     BookingStatus,
+    DocumentsState,
     IncotermCode,
     MilestoneCode,
     MilestoneSource,
+    MoneyState,
+    OpsState,
     PackingMaterial,
     PaymentMethod,
+    RegulatoryState,
     RiskLevel,
-    ShipmentStage,
+    ShipmentPhase,
+    ShipmentStatus,
+    Track,
+    TrackChangeSource,
     TransportMode,
     VgmMethod,
 )
@@ -69,17 +77,18 @@ class Shipment(
         enum_check("incoterm", IncotermCode),
         enum_check("payment_method", PaymentMethod),
         enum_check("packing_material", PackingMaterial, nullable=True),
-        enum_check("stage", ShipmentStage),
-        enum_check("previous_stage", ShipmentStage, nullable=True),
+        enum_check("status", ShipmentStatus),
+        enum_check("ops_state", OpsState),
+        enum_check("documents_state", DocumentsState),
+        enum_check("money_state", MoneyState),
+        enum_check("regulatory_state", RegulatoryState),
+        enum_check("phase", ShipmentPhase),
         enum_check("risk_level", RiskLevel),
         _unlocode("pol"),
         _unlocode("pod"),
         _money_pair("value_amount", "value_currency", "value_has_currency"),
-        CheckConstraint(
-            "stage <> 'on_hold' OR (previous_stage IS NOT NULL AND hold_reason IS NOT NULL)",
-            name="hold_has_reason",
-        ),
-        CheckConstraint("stage <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
+        CheckConstraint("status <> 'on_hold' OR hold_reason IS NOT NULL", name="hold_has_reason"),
+        CheckConstraint("status <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
         CheckConstraint("open_blocking_discrepancies >= 0", name="discrepancies_not_negative"),
         CheckConstraint("tracking_delay_hours >= 0", name="tracking_delay_not_negative"),
         # Human references are unique among live shipments of a tenant.
@@ -90,7 +99,7 @@ class Shipment(
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
-        Index("ix_shipments_tenant_stage", "tenant_id", "stage"),
+        Index("ix_shipments_tenant_phase", "tenant_id", "phase"),
         Index("ix_shipments_tenant_customer", "tenant_id", "customer_id"),
         Index("ix_shipments_tenant_created", "tenant_id", "created_at", "id"),
     )
@@ -127,10 +136,21 @@ class Shipment(
     )
     packing_material: Mapped[str | None] = mapped_column(String(16), default=None)
     is_fcl: Mapped[bool] = mapped_column(default=True)
-    stage: Mapped[str] = mapped_column(String(16), default=ShipmentStage.PLANNING)
-    # The stage a shipment on hold resumes to.
-    previous_stage: Mapped[str | None] = mapped_column(String(16), default=None)
-    stage_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Status tracks (ADR 0071): written only by the coordinator through the track machines.
+    status: Mapped[str] = mapped_column(String(16), default=ShipmentStatus.OPEN)
+    status_since: Mapped[datetime] = mapped_column(server_default=func.now())
+    ops_state: Mapped[str] = mapped_column(String(16), default=OpsState.PLANNING)
+    ops_since: Mapped[datetime] = mapped_column(server_default=func.now())
+    documents_state: Mapped[str] = mapped_column(String(16), default=DocumentsState.NOT_STARTED)
+    documents_since: Mapped[datetime] = mapped_column(server_default=func.now())
+    money_state: Mapped[str] = mapped_column(String(16), default=MoneyState.NOT_INVOICED)
+    money_since: Mapped[datetime] = mapped_column(server_default=func.now())
+    regulatory_state: Mapped[str] = mapped_column(String(16), default=RegulatoryState.NOT_STARTED)
+    regulatory_since: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Computed from the tracks after every applied proposal (board column, filters).
+    phase: Mapped[str] = mapped_column(String(16), default=ShipmentPhase.PLANNING)
+    # The tenant's country pack realises proceeds for this direction (money ends at `realised`).
+    realisation_required: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     hold_reason: Mapped[str | None] = mapped_column(Text, default=None)
     cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), default=None)
@@ -349,3 +369,32 @@ class Milestone(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     location: Mapped[str | None] = mapped_column(String(5), default=None)
     source: Mapped[str] = mapped_column(String(16), default=MilestoneSource.MANUAL)
     note: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class ShipmentTrackChange(UUIDPrimaryKeyMixin, TenantMixin, Base):
+    """One status-track move (who, when, why), appended by the coordinator; never updated."""
+
+    __tablename__ = "shipment_track_changes"
+    __table_args__ = (
+        enum_check("track", Track),
+        enum_check("source", TrackChangeSource),
+        enum_check("actor_type", ActorType),
+        CheckConstraint("from_state <> to_state", name="moves"),
+        Index("ix_shipment_track_changes_shipment", "shipment_id", "at", "id"),
+    )
+
+    shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"))
+    track: Mapped[str] = mapped_column(String(16))
+    from_state: Mapped[str] = mapped_column(String(16))
+    to_state: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # Derived moves: the facts that proved the new state (["milestone:SAILED"], ["invoice"] ...).
+    evidence: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # The proposal that caused it (`transition`, `milestone_recorded`, `tracks_refresh` ...).
+    proposal: Mapped[str] = mapped_column(String(40))
+    actor_type: Mapped[str] = mapped_column(String(16))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
+    at: Mapped[datetime]

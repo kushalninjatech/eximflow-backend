@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.shipment_constants import OPEN_TASK_STATUSES, ShipmentGroupBy
+from app.core.shipment_constants import ACTIVE_STATUSES, OPEN_TASK_STATUSES, ShipmentGroupBy
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.orders import SalesOrder
 from app.models.party import Party
@@ -55,6 +55,7 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.shipment_requirement import ShipmentDocRequirementRepository
+from app.repositories.shipment_tracks import ShipmentTrackChangeRepository, TrackFactsRepository
 from app.schemas.shipment import ShipmentFilters
 
 CUTOFF_COLUMNS = ("si_cutoff", "vgm_cutoff", "dg_cutoff", "cy_cutoff", "doc_cutoff")
@@ -91,8 +92,16 @@ class ShipmentRepository(BaseRepository[Shipment]):
 
     def _conditions(self, f: ShipmentFilters) -> builtins.list[ColumnElement[bool]]:
         conds: builtins.list[ColumnElement[bool]] = []
-        if f.stage:
-            conds.append(Shipment.stage.in_([s.value for s in f.stage]))
+        if f.phase:
+            conds.append(Shipment.phase.in_([v.value for v in f.phase]))
+        if f.ops:
+            conds.append(Shipment.ops_state.in_([v.value for v in f.ops]))
+        if f.documents:
+            conds.append(Shipment.documents_state.in_([v.value for v in f.documents]))
+        if f.money:
+            conds.append(Shipment.money_state.in_([v.value for v in f.money]))
+        if f.regulatory:
+            conds.append(Shipment.regulatory_state.in_([v.value for v in f.regulatory]))
         if f.risk:
             conds.append(Shipment.risk_level.in_([r.value for r in f.risk]))
         if f.customer_id is not None:
@@ -157,7 +166,11 @@ class ShipmentRepository(BaseRepository[Shipment]):
     ) -> builtins.list[GroupAggregate]:
         """Count and value per group and currency over the whole filtered set."""
         column: SQLColumnExpression[str] = {
-            ShipmentGroupBy.STAGE: Shipment.stage,
+            ShipmentGroupBy.PHASE: Shipment.phase,
+            ShipmentGroupBy.OPS: Shipment.ops_state,
+            ShipmentGroupBy.DOCUMENTS: Shipment.documents_state,
+            ShipmentGroupBy.MONEY: Shipment.money_state,
+            ShipmentGroupBy.REGULATORY: Shipment.regulatory_state,
             ShipmentGroupBy.RISK: Shipment.risk_level,
             ShipmentGroupBy.CUSTOMER: cast(Shipment.customer_id, String),
         }[group_by]
@@ -201,10 +214,14 @@ class ShipmentRepository(BaseRepository[Shipment]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
-    async def active(self, *, stages: Sequence[str]) -> builtins.list[Shipment]:
+    async def active(self) -> builtins.list[Shipment]:
+        """Open and on-hold shipments (not closed or cancelled)."""
         stmt = (
             select(Shipment)
-            .where(Shipment.deleted_at.is_(None), Shipment.stage.in_(list(stages)))
+            .where(
+                Shipment.deleted_at.is_(None),
+                Shipment.status.in_([st.value for st in ACTIVE_STATUSES]),
+            )
             .order_by(Shipment.id)
             .limit(5000)
         )
@@ -461,6 +478,9 @@ class ShipmentRepositories:
     document_dependencies: DocumentDependencyRepository
     rule_suggestions: RuleSuggestionRepository
     tenants: TenantRepository
+    # Status tracks (ADR 0071): their history and the facts other modules record.
+    track_changes: ShipmentTrackChangeRepository
+    track_facts: TrackFactsRepository
 
     @classmethod
     def from_session(cls, db: AsyncSession) -> ShipmentRepositories:
@@ -486,4 +506,6 @@ class ShipmentRepositories:
             document_dependencies=DocumentDependencyRepository(db),
             rule_suggestions=RuleSuggestionRepository(db),
             tenants=TenantRepository(db),
+            track_changes=ShipmentTrackChangeRepository(db),
+            track_facts=TrackFactsRepository(db),
         )

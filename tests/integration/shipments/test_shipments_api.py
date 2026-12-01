@@ -37,7 +37,17 @@ async def test_create_returns_201_with_ref_etag_and_defaults(
     assert r.headers["etag"] == 'W/"1"'
     assert body["ref"] == "EXP-0001"
     assert body["trade_direction"] == "export"
-    assert body["stage"] == "planning"
+    assert body["status"] == "open"
+    assert body["phase"] == "planning"
+    assert body["stage"] == "planning"  # deprecated alias, one release
+    assert {k: v["state"] for k, v in body["tracks"].items()} == {
+        "ops": "planning",
+        "documents": "not_started",
+        "money": "not_invoiced",
+        "regulatory": "not_started",
+    }
+    assert body["tracks"]["ops"]["label"] == "Planning"
+    assert body["tracks"]["ops"]["since"] is not None
     assert body["mode"] == "sea"
     assert body["is_fcl"] is True
     assert body["risk_level"] == "on_track"
@@ -74,7 +84,9 @@ async def test_create_normalises_codes(client: httpx.AsyncClient, ws: Workspace)
         ({"mode": "teleport"}, "mode"),
         ({"trade_direction": "both"}, "trade_direction"),
         ({"etd": "2026-12-10T00:00:00"}, "etd"),  # naive datetimes are refused
-        ({"stage": "closed"}, "stage"),  # stage only changes through transitions
+        ({"stage": "closed"}, "stage"),  # tracks only change through transitions
+        ({"ops_state": "sailed"}, "ops_state"),
+        ({"phase": "closed"}, "phase"),
         ({"ref": "EXP-9999"}, "ref"),
         ({"payment_terms_days": -1}, "payment_terms_days"),
         ({"customer_id": None}, "customer_id"),
@@ -152,8 +164,11 @@ async def test_get_detail_has_everything_for_the_shipment_file(
     d = r.json()
     assert r.headers["etag"] == f'W/"{d["version"]}"'
     assert d["customer_name"] == "Synthetic Buyer GmbH"
-    assert d["stage_label"] == "Planning"
-    assert d["allowed_transitions"] == ["booking", "on_hold", "cancelled"]
+    assert d["phase_label"] == "Planning"
+    allowed = {(o["track"], o["to"]) for o in d["transitions"] if o["allowed"]}
+    assert ("ops", "booked") not in allowed  # the booking is only requested
+    assert {("shipment", "on_hold"), ("shipment", "cancelled")} <= allowed
+    assert ("ops", "cargo_ready") in allowed
     assert len(d["lines"]) == 1
     assert d["current_booking"]["vessel_name"] == "SYNTHETIC STAR"
     assert [c["kind"] for c in d["cutoffs"]] == ["si", "vgm", "cy"]
@@ -172,7 +187,8 @@ async def test_get_unknown_and_foreign_shipment_is_404(
     r = await client.get(f"{URL}/01936f1e-0000-7000-8000-000000000000", headers=ws.headers())
     assert r.status_code == 404
     assert r.json()["detail"] == "Shipment not found."
-    assert (await transition(client, ws, s["id"], "on_hold", reason="x")).status_code == 404
+    hold = await transition(client, ws, s["id"], "shipment", "on_hold", reason="x")
+    assert hold.status_code == 404
 
 
 # ---------------------------------------------------------------- update
@@ -232,6 +248,8 @@ async def test_patch_updates_bumps_version_and_records_changes(
         {"payment_method": None},
         {"trade_direction": "import"},
         {"stage": "docs"},
+        {"phase": "closed"},
+        {"money_state": "paid"},
         {"risk_level": "blocking"},
     ],
 )
@@ -275,7 +293,7 @@ async def test_viewer_reads_but_cannot_write(client: httpx.AsyncClient, ws: Work
     writes: list[tuple[str, str, dict[str, Any]]] = [
         ("POST", URL, shipment_body(s["customer_id"])),
         ("PATCH", f"{URL}/{sid}", {"notes": "x"}),
-        ("POST", f"{URL}/{sid}/transitions", {"to": "on_hold", "reason": "x"}),
+        ("POST", f"{URL}/{sid}/transitions", {"track": "shipment", "to": "on_hold", "reason": "x"}),
         (
             "POST",
             f"{URL}/{sid}/lines",
@@ -335,8 +353,11 @@ async def test_list_filters(client: httpx.AsyncClient, ws: Workspace) -> None:
     b = await make_shipment(client, ws, zen, trade_direction="import", destination_country="IN")
     c = await make_shipment(client, ws, zen)
     await add_line(client, ws, c["id"])
-    await transition(client, ws, c["id"], "booking")
-    await add_booking(client, ws, c["id"], vessel_name="MAERSK SYNTH", booking_number="BK777")
+    await add_booking(
+        client, ws, c["id"], vessel_name="MAERSK SYNTH", booking_number="BK777", status="confirmed"
+    )
+    await transition(client, ws, b["id"], "documents", "in_progress")
+    await transition(client, ws, a["id"], "regulatory", "not_applicable", reason="Samples")
     r = await client.post(
         "/api/v1/products",
         json={"sku": "SPICE-1", "name": "Cumin seed", "category": "agri", "unit": "KGM"},
@@ -350,8 +371,22 @@ async def test_list_filters(client: httpx.AsyncClient, ws: Workspace) -> None:
     )
 
     assert await refs(client, ws) == {a["ref"], b["ref"], c["ref"]}
-    assert await refs(client, ws, stage="booking") == {c["ref"]}
-    assert await refs(client, ws, stage=["booking", "planning"]) == {a["ref"], b["ref"], c["ref"]}
+    assert await refs(client, ws, phase="pre_shipment") == {c["ref"]}
+    assert await refs(client, ws, phase=["pre_shipment", "planning"]) == {
+        a["ref"],
+        b["ref"],
+        c["ref"],
+    }
+    assert await refs(client, ws, ops="booked") == {c["ref"]}
+    assert await refs(client, ws, documents="in_progress") == {b["ref"]}
+    assert await refs(client, ws, documents=["in_progress", "not_started"]) == {
+        a["ref"],
+        b["ref"],
+        c["ref"],
+    }
+    assert await refs(client, ws, regulatory="not_applicable") == {a["ref"]}
+    assert await refs(client, ws, money="paid") == set()
+    assert await refs(client, ws, phase="pre_shipment", customer=acme) == set()
     assert await refs(client, ws, customer=zen) == {b["ref"], c["ref"]}
     assert await refs(client, ws, trade_direction="import") == {b["ref"]}
     assert await refs(client, ws, cargo="agri") == {a["ref"]}
@@ -365,7 +400,10 @@ async def test_list_filters(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert await refs(client, ws, q="3054383") == {b["ref"]}
     assert await refs(client, ws, q="%") == set()  # LIKE wildcards are literal
     assert (
-        await client.get(URL, params={"stage": "nope"}, headers=ws.headers())
+        await client.get(URL, params={"phase": "nope"}, headers=ws.headers())
+    ).status_code == 422
+    assert (
+        await client.get(URL, params={"ops": "at_sea"}, headers=ws.headers())
     ).status_code == 422
     assert (
         await client.get(URL, params={"cargo": "nope"}, headers=ws.headers())
@@ -393,7 +431,7 @@ async def test_cursor_pagination_walks_newest_first(
     assert r.status_code == 400
 
 
-async def test_group_by_stage_counts_sums_and_rows(
+async def test_group_by_phase_counts_sums_and_rows(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     customer = await make_party(client, ws)
@@ -403,39 +441,74 @@ async def test_group_by_stage_counts_sums_and_rows(
     await add_line(client, ws, a["id"], value_amount="100.25", value_currency="USD")
     await add_line(client, ws, b["id"], value_amount="200.50", value_currency="USD")
     await add_line(client, ws, c["id"], value_amount="1000", value_currency="EUR")
-    await transition(client, ws, c["id"], "booking")
+    await add_booking(client, ws, c["id"], status="confirmed")
 
-    body = (await client.get(URL, params={"group_by": "stage"}, headers=ws.headers())).json()
-    assert body["group_by"] == "stage"
+    body = (await client.get(URL, params={"group_by": "phase"}, headers=ws.headers())).json()
+    assert body["group_by"] == "phase"
     groups = {g["key"]: g for g in body["groups"]}
-    assert list(groups) == ["planning", "booking"]
+    assert list(groups) == ["planning", "pre_shipment"]
     assert groups["planning"]["label"] == "Planning"
     assert groups["planning"]["count"] == 2
     assert groups["planning"]["totals"] == [{"currency": "USD", "amount": "300.7500"}]
     assert {r["ref"] for r in groups["planning"]["items"]} == {a["ref"], b["ref"]}
-    assert groups["booking"]["totals"] == [{"currency": "EUR", "amount": "1000.0000"}]
+    assert groups["pre_shipment"]["totals"] == [{"currency": "EUR", "amount": "1000.0000"}]
     assert len(body["items"]) == 3
 
     with_empty = (
         await client.get(
-            URL, params={"group_by": "stage", "show_empty": "true"}, headers=ws.headers()
+            URL, params={"group_by": "phase", "show_empty": "true"}, headers=ws.headers()
         )
     ).json()
     keys = [g["key"] for g in with_empty["groups"]]
     assert keys == [
         "planning",
-        "booking",
-        "docs",
-        "customs",
-        "at_sea",
-        "arrived",
-        "payment",
-        "closed",
+        "pre_shipment",
+        "in_transit",
+        "post_shipment",
+        "ready_to_close",
         "on_hold",
+        "closed",
         "cancelled",
     ]
-    empty = next(g for g in with_empty["groups"] if g["key"] == "docs")
-    assert empty == {"key": "docs", "label": "Documents", "count": 0, "totals": [], "items": []}
+    empty = next(g for g in with_empty["groups"] if g["key"] == "in_transit")
+    assert empty == {
+        "key": "in_transit",
+        "label": "In transit",
+        "count": 0,
+        "totals": [],
+        "items": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("group_by", "keys", "row_key"),
+    [
+        ("ops", ["planning", "booked"], "ops"),
+        ("documents", ["not_started"], "documents"),
+        ("money", ["not_invoiced"], "money"),
+        ("regulatory", ["not_started"], "regulatory"),
+    ],
+)
+async def test_group_by_each_track(
+    client: httpx.AsyncClient, ws: Workspace, group_by: str, keys: list[str], row_key: str
+) -> None:
+    customer = await make_party(client, ws)
+    a = await make_shipment(client, ws, customer)
+    b = await make_shipment(client, ws, customer)
+    await add_line(client, ws, b["id"])
+    await add_booking(client, ws, b["id"], status="confirmed")
+    body = (await client.get(URL, params={"group_by": group_by}, headers=ws.headers())).json()
+    assert [g["key"] for g in body["groups"]] == keys
+    for g in body["groups"]:
+        assert all(r["tracks"][row_key]["state"] == g["key"] for r in g["items"])
+    assert sum(g["count"] for g in body["groups"]) == 2
+    del a
+    full = (
+        await client.get(
+            URL, params={"group_by": group_by, "show_empty": "true"}, headers=ws.headers()
+        )
+    ).json()
+    assert len(full["groups"]) >= 4
 
 
 async def test_group_counts_cover_the_whole_filtered_set_not_just_the_page(
@@ -445,7 +518,7 @@ async def test_group_counts_cover_the_whole_filtered_set_not_just_the_page(
     for _ in range(3):
         await make_shipment(client, ws, customer)
     body = (
-        await client.get(URL, params={"group_by": "stage", "limit": 1}, headers=ws.headers())
+        await client.get(URL, params={"group_by": "phase", "limit": 1}, headers=ws.headers())
     ).json()
     assert len(body["items"]) == 1
     assert body["groups"][0]["count"] == 3
@@ -487,5 +560,5 @@ async def test_list_is_tenant_scoped(
     mine = await make_shipment(client, ws)
     await make_shipment(client, other_ws)
     assert await refs(client, ws) == {mine["ref"]}
-    grouped = (await client.get(URL, params={"group_by": "stage"}, headers=ws.headers())).json()
+    grouped = (await client.get(URL, params={"group_by": "phase"}, headers=ws.headers())).json()
     assert sum(g["count"] for g in grouped["groups"]) == 1

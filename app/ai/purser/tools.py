@@ -25,7 +25,7 @@ from app.clients.llm.base import ToolSpec
 from app.clients.llm.schema import strict_json_schema
 from app.core.permissions import Permission
 from app.core.purser_constants import MemoryKind, MemoryScope, ToolKind, ToolStatus
-from app.core.shipment_constants import RiskLevel, ShipmentStage
+from app.core.shipment_constants import RiskLevel, ShipmentPhase
 
 Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
@@ -46,7 +46,7 @@ class ToolInput(BaseModel):
 
 class SearchShipmentsInput(ToolInput):
     q: Query | None = Field(default=None, description="Shipment reference or customer name.")
-    stages: list[ShipmentStage] = Field(default_factory=list, max_length=10)
+    phases: list[ShipmentPhase] = Field(default_factory=list, max_length=10)
     risk: list[RiskLevel] = Field(default_factory=list, max_length=3)
     customer_id: uuid.UUID | None = None
     limit: Limit = 10
@@ -87,7 +87,7 @@ class GetReceivablesInput(ToolInput):
 class Metric(StrEnum):
     """The only analytics Purser can run: fixed, parameterised queries (no SQL from the model)."""
 
-    SHIPMENTS_BY_STAGE = "shipments_by_stage"
+    SHIPMENTS_BY_PHASE = "shipments_by_phase"
     SHIPMENTS_BY_RISK = "shipments_by_risk"
     SHIPMENTS_BY_DESTINATION = "shipments_by_destination"
     OPEN_DISCREPANCIES_BY_SEVERITY = "open_discrepancies_by_severity"
@@ -213,15 +213,16 @@ TOOLS: tuple[ToolDefinition, ...] = (
         "search_shipments",
         ToolKind.READ,
         Permission.TRADE_READ,
-        "Find shipments by reference (e.g. EXP-0377), customer, stage or risk.",
+        "Find shipments by reference (e.g. EXP-0377), customer, phase or risk.",
         SearchShipmentsInput,
     ),
     ToolDefinition(
         "get_shipment",
         ToolKind.READ,
         Permission.TRADE_READ,
-        "One shipment in full: parties, booking, cut-offs, risk reasons, holds, milestones, open "
-        "tasks and recent timeline events.",
+        "One shipment in full: status tracks (operations, documents, money, regulatory), parties, "
+        "booking, cut-offs, risk reasons, holds, milestones, open tasks and recent timeline "
+        "events.",
         GetShipmentInput,
     ),
     ToolDefinition(

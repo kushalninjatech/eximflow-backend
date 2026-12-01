@@ -6,15 +6,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.shipment_constants import CutoffKind, RiskLevel, ShipmentStage
+from app.core.shipment_constants import CutoffKind, OpsState, RiskLevel, ShipmentStatus
 from app.services.shipments.risk import CutoffInfo, RiskInputs, assess
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-S = ShipmentStage
+O = OpsState
 
 
 def inputs(**overrides: object) -> RiskInputs:
-    base: dict[str, object] = {"now": NOW, "stage": S.DOCS, "has_confirmed_booking": True}
+    base: dict[str, object] = {"now": NOW, "ops": O.BOOKED, "has_confirmed_booking": True}
     base.update(overrides)
     return RiskInputs(**base)  # type: ignore[arg-type]
 
@@ -26,9 +26,9 @@ def test_nothing_wrong_is_on_track() -> None:
     assert result.reasons_json() == []
 
 
-@pytest.mark.parametrize("stage", [S.CLOSED, S.CANCELLED])
-def test_terminal_shipments_carry_no_risk(stage: ShipmentStage) -> None:
-    result = assess(inputs(stage=stage, payment_overdue=True, open_blocking_discrepancies=4))
+@pytest.mark.parametrize("status", [ShipmentStatus.CLOSED, ShipmentStatus.CANCELLED])
+def test_terminal_shipments_carry_no_risk(status: ShipmentStatus) -> None:
+    result = assess(inputs(status=status, payment_overdue=True, open_blocking_discrepancies=4))
     assert result.level is RiskLevel.ON_TRACK
     assert result.reasons == ()
 
@@ -47,7 +47,7 @@ def test_blocking_discrepancies() -> None:
 
 
 def test_payment_overdue_blocks() -> None:
-    result = assess(inputs(stage=S.PAYMENT, payment_overdue=True))
+    result = assess(inputs(ops=O.DELIVERED, payment_overdue=True))
     assert result.level is RiskLevel.BLOCKING
     assert [r.code for r in result.reasons] == ["payment_overdue"]
     assert "data" not in result.reasons_json()[0]
@@ -98,10 +98,10 @@ def test_done_cutoffs_do_not_count() -> None:
     assert assess(inputs(cutoffs=(cutoff,))).level is RiskLevel.ON_TRACK
 
 
-@pytest.mark.parametrize("stage", [S.AT_SEA, S.ARRIVED, S.PAYMENT])
-def test_cutoffs_stop_mattering_after_sailing(stage: ShipmentStage) -> None:
+@pytest.mark.parametrize("ops", [O.SAILED, O.ARRIVED, O.DELIVERED])
+def test_cutoffs_stop_mattering_after_sailing(ops: OpsState) -> None:
     cutoff = CutoffInfo(CutoffKind.CY, NOW - timedelta(hours=3))
-    assert assess(inputs(stage=stage, cutoffs=(cutoff,))).level is RiskLevel.ON_TRACK
+    assert assess(inputs(ops=ops, cutoffs=(cutoff,))).level is RiskLevel.ON_TRACK
 
 
 @pytest.mark.parametrize(
@@ -116,21 +116,21 @@ def test_cutoffs_stop_mattering_after_sailing(stage: ShipmentStage) -> None:
     ],
 )
 def test_missing_booking_near_etd(etd_in: timedelta, level: RiskLevel, code: str | None) -> None:
-    result = assess(inputs(stage=S.BOOKING, has_confirmed_booking=False, etd=NOW + etd_in))
+    result = assess(inputs(ops=O.PLANNING, has_confirmed_booking=False, etd=NOW + etd_in))
     assert result.level is level
     assert [r.code for r in result.reasons] == ([code] if code else [])
 
 
 def test_missing_booking_message_counts_days() -> None:
     result = assess(
-        inputs(stage=S.PLANNING, has_confirmed_booking=False, etd=NOW + timedelta(days=4, hours=1))
+        inputs(ops=O.PLANNING, has_confirmed_booking=False, etd=NOW + timedelta(days=4, hours=1))
     )
     assert result.reasons[0].message == "No confirmed booking and ETD is in 5 day(s)"
 
 
-def test_missing_booking_ignored_without_etd_or_after_booking_stage() -> None:
-    assert assess(inputs(stage=S.BOOKING, has_confirmed_booking=False)).level is RiskLevel.ON_TRACK
-    late = inputs(stage=S.DOCS, has_confirmed_booking=False, etd=NOW + timedelta(days=1))
+def test_missing_booking_ignored_without_etd_or_once_booked() -> None:
+    assert assess(inputs(ops=O.PLANNING, has_confirmed_booking=False)).level is RiskLevel.ON_TRACK
+    late = inputs(ops=O.BOOKED, has_confirmed_booking=False, etd=NOW + timedelta(days=1))
     assert assess(late).level is RiskLevel.ON_TRACK
 
 
@@ -166,16 +166,16 @@ def test_reasons_are_sorted_worst_first_and_level_is_the_worst() -> None:
     }
 
 
-def test_on_hold_uses_the_stage_it_left() -> None:
-    # The coordinator passes the effective stage; ON_HOLD itself is not a cut-off stage.
+def test_cutoffs_keep_running_on_hold() -> None:
+    # A shipment on hold keeps its operations state, so its cut-offs still count.
     cutoff = CutoffInfo(CutoffKind.SI, NOW + timedelta(hours=2))
-    assert assess(inputs(stage=S.ON_HOLD, cutoffs=(cutoff,))).level is RiskLevel.ON_TRACK
-    assert assess(inputs(stage=S.BOOKING, cutoffs=(cutoff,))).level is RiskLevel.BLOCKING
+    held = inputs(status=ShipmentStatus.ON_HOLD, cutoffs=(cutoff,))
+    assert assess(held).level is RiskLevel.BLOCKING
 
 
 @pytest.mark.parametrize(("hours", "watch"), [(0, False), (23, False), (24, True), (200, True)])
 def test_tracking_delay_puts_the_shipment_on_watch(hours: int, watch: bool) -> None:
-    result = assess(inputs(stage=S.AT_SEA, tracking_delay_hours=hours))
+    result = assess(inputs(ops=O.SAILED, tracking_delay_hours=hours))
     assert (result.level is RiskLevel.WATCH) is watch
     if watch:
         assert result.reasons[0].code == "eta_delayed"

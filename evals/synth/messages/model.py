@@ -49,7 +49,8 @@ class SynthShipment:
     destination_country: str
     sales_order: str | None = None  # order key
     product: str | None = None
-    stage: str = "booking"
+    # Operations status track (ADR 0071): a confirmed booking makes it `booked`.
+    ops_state: str = "booked"
 
 
 @dataclass(frozen=True)

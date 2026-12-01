@@ -54,6 +54,7 @@ from app.services.payments.patterns import (
 from app.services.payments.reminders import TIMER_OFFSETS
 from app.services.payments_support import (
     INVOICE,
+    ShipmentSignals,
     allocation_read,
     invoice_read,
     is_open,
@@ -85,12 +86,14 @@ class ReceivablesService:
         numbering: NumberingService,
         *,
         amounts_visible: bool,
+        signals: ShipmentSignals | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._numbering = numbering
         self._visible = amounts_visible
+        self._signals = signals
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -168,6 +171,8 @@ class ReceivablesService:
             subject_id=invoice.id,
             payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.issued"]},
         )
+        if self._signals is not None:
+            await self._signals.tracks(invoice.shipment_id)
         await self._r.invoices.refresh(invoice)
         return await self.get(invoice.id)
 

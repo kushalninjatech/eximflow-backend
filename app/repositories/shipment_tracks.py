@@ -1,0 +1,113 @@
+"""Status tracks (ADR 0071): the history of track moves, and the facts other modules record that
+the coordinator derives moves from (receivables, realisation, incentive claims). Tenant-scoped
+through RLS; only `ShipmentCoordinator` writes `shipment_track_changes`."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.payment_constants import IncentiveStatus, InvoiceStatus, RealisationStatus
+from app.models.payments import IncentiveClaim, Invoice, RealisationRecord
+from app.models.shipment import ShipmentTrackChange
+from app.repositories.base import BaseRepository
+
+# Incentive claims nobody needs to act on any more.
+CLOSED_CLAIMS = (
+    IncentiveStatus.RECEIVED.value,
+    IncentiveStatus.REJECTED.value,
+    IncentiveStatus.EXPIRED.value,
+)
+
+
+@dataclass(frozen=True)
+class MoneyFacts:
+    invoices: int = 0
+    invoices_with_payment: int = 0
+    invoices_paid: int = 0
+    realisations: int = 0
+    realisations_complete: int = 0
+    incentive_claims_open: int = 0
+
+
+class ShipmentTrackChangeRepository(BaseRepository[ShipmentTrackChange]):
+    model = ShipmentTrackChange
+
+    async def for_shipment(
+        self, shipment_id: uuid.UUID, *, limit: int = 200
+    ) -> builtins.list[ShipmentTrackChange]:
+        stmt = (
+            select(ShipmentTrackChange)
+            .where(ShipmentTrackChange.shipment_id == shipment_id)
+            .order_by(ShipmentTrackChange.at.desc(), ShipmentTrackChange.id.desc())
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def page_for_shipment(
+        self,
+        shipment_id: uuid.UUID,
+        *,
+        tracks: Sequence[str],
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[ShipmentTrackChange], str | None]:
+        """Newest first (UUIDv7 ids are time-ordered)."""
+        stmt = select(ShipmentTrackChange).where(ShipmentTrackChange.shipment_id == shipment_id)
+        if tracks:
+            stmt = stmt.where(ShipmentTrackChange.track.in_(list(tracks)))
+        return await self.page(
+            stmt, sort=[ShipmentTrackChange.id], cursor=cursor, limit=limit, descending=True
+        )
+
+
+class TrackFactsRepository:
+    """Read-only aggregates over other modules' tables, for one shipment."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def money(self, shipment_id: uuid.UUID) -> MoneyFacts:
+        invoices = (
+            await self.db.execute(
+                select(
+                    func.count(Invoice.id),
+                    func.count(Invoice.id).filter(Invoice.settled_amount > 0),
+                    func.count(Invoice.id).filter(Invoice.status == InvoiceStatus.PAID.value),
+                ).where(
+                    Invoice.shipment_id == shipment_id,
+                    Invoice.status != InvoiceStatus.CANCELLED.value,
+                )
+            )
+        ).one()
+        realisations = (
+            await self.db.execute(
+                select(
+                    func.count(RealisationRecord.id),
+                    func.count(RealisationRecord.id).filter(
+                        RealisationRecord.status == RealisationStatus.COMPLETE.value
+                    ),
+                ).where(RealisationRecord.shipment_id == shipment_id)
+            )
+        ).one()
+        claims = (
+            await self.db.execute(
+                select(func.count(IncentiveClaim.id)).where(
+                    IncentiveClaim.shipment_id == shipment_id,
+                    IncentiveClaim.status.not_in(CLOSED_CLAIMS),
+                )
+            )
+        ).scalar_one()
+        return MoneyFacts(
+            invoices=int(invoices[0]),
+            invoices_with_payment=int(invoices[1]),
+            invoices_paid=int(invoices[2]),
+            realisations=int(realisations[0]),
+            realisations_complete=int(realisations[1]),
+            incentive_claims_open=int(claims),
+        )

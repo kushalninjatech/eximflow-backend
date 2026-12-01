@@ -12,8 +12,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.core.shipment_constants import CUTOFF_REMINDER_HOURS, CutoffKind, ShipmentStage
-from app.services.shipments.risk import CUTOFF_STAGES, CutoffInfo
+from app.core.shipment_constants import CUTOFF_REMINDER_HOURS, CutoffKind, OpsState
+from app.services.shipments.risk import CUTOFF_OPS, CutoffInfo
 
 
 @dataclass(frozen=True)
@@ -32,14 +32,14 @@ def dedupe_key(shipment_id: uuid.UUID, kind: CutoffKind, cutoff_at: datetime, ho
 def plan_reminders(
     shipment_id: uuid.UUID,
     *,
-    stage: ShipmentStage,
+    ops: OpsState,
     cutoffs: tuple[CutoffInfo, ...],
     now: datetime,
 ) -> list[PlannedReminder]:
-    """Reminders that should exist now. `stage` is the effective stage (the stage left, when on
-    hold). Reminders whose time has already passed are not planned: a late reminder is noise, and
-    the risk reasons already flag a cut-off that is close."""
-    if stage not in CUTOFF_STAGES:
+    """Reminders that should exist now: only before the cargo sails (`ops`; a shipment on hold
+    keeps its operations state). Reminders whose time has already passed are not planned: a late
+    reminder is noise, and the risk reasons already flag a cut-off that is close."""
+    if ops not in CUTOFF_OPS:
         return []
     planned: list[PlannedReminder] = []
     for cutoff in cutoffs:

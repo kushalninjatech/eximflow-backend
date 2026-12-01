@@ -39,8 +39,8 @@ from app.core.intake_constants import CommitmentStatus
 from app.core.logging import get_logger
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
+    TERMINAL_STATUSES,
     CutoffKind,
-    ShipmentStage,
     TaskSource,
 )
 from app.core.tenancy import TenantContext
@@ -69,7 +69,6 @@ log = get_logger("follow_ups")
 
 SUBJECT = "follow_up"
 QUIET_FLAG = "quiet_hours"
-TERMINAL_STAGES = frozenset({ShipmentStage.CLOSED, ShipmentStage.CANCELLED})
 CLOSED_COMMITMENTS = frozenset({CommitmentStatus.FULFILLED.value, CommitmentStatus.CANCELLED.value})
 
 
@@ -162,7 +161,7 @@ class FollowUpGraph:
         if fu.shipment_id is None:
             return True
         shipment = await self._r.shipments.shipments.get_live(fu.shipment_id)
-        if shipment is None or shipment.stage in TERMINAL_STAGES:
+        if shipment is None or shipment.status in TERMINAL_STATUSES:
             return False
         if fu.kind == FollowUpKind.MISSING_DOCUMENT and fu.subject_type == "document_type":
             docs = await self._r.lookups.current_documents(fu.shipment_id)

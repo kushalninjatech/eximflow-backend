@@ -9,13 +9,22 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.rules_constants import PackingMaterial, PaymentMethod, ProductFlag
-from app.core.shipment_constants import RequiredDocStatus, ShipmentStage
+from app.core.shipment_constants import (
+    DocumentsState,
+    MoneyState,
+    OpsState,
+    RegulatoryState,
+    RequiredDocStatus,
+    ShipmentStatus,
+    Track,
+)
+from app.core.shipment_status import TrackSnapshot
 from app.models.shipment import Shipment
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.shipment_requirement import CargoFact, DocumentFact
 from app.rules.requirements import required_documents
 from app.rules.starter import starter_snapshots
-from app.services.shipments import state
+from app.services.shipments import tracks
 from app.services.shipments.requirements import (
     UNKNOWN_COUNTRY,
     document_status,
@@ -157,28 +166,43 @@ def test_changing_the_destination_changes_the_requirements_deterministically() -
     assert set(to_us) != set(to_eu)
 
 
-# ---------------------------------------------------------------- docs -> customs guard
+# ---------------------------------------------------------------- filing guard (ADR 0071)
 
 
-def test_docs_to_customs_needs_every_outstanding_document() -> None:
-    facts = state.ShipmentFacts(
-        stage=ShipmentStage.DOCS,
-        has_confirmed_booking=True,
-        documents_outstanding=("CI", "PL"),
+def _facts(**kw: object) -> tracks.TrackFacts:
+    snapshot = TrackSnapshot(
+        status=ShipmentStatus.OPEN,
+        ops=OpsState.BOOKED,
+        documents=DocumentsState.IN_PROGRESS,
+        money=MoneyState.NOT_INVOICED,
+        regulatory=RegulatoryState.NOT_STARTED,
     )
-    with pytest.raises(state.GuardFailedError) as err:
-        state.decide(facts, ShipmentStage.CUSTOMS)
+    return tracks.TrackFacts(snapshot=snapshot, **kw)  # type: ignore[arg-type]
+
+
+def test_filing_needs_every_outstanding_pre_shipment_document() -> None:
+    facts = _facts(pre_shipment_outstanding=("CI", "PL"))
+    with pytest.raises(tracks.GuardFailedError) as err:
+        tracks.decide(facts, Track.REGULATORY, RegulatoryState.FILED)
     assert err.value.missing == ("document:CI", "document:PL")
     assert "Commercial invoice approved or waived" in err.value.message
 
 
-def test_docs_to_customs_passes_once_documents_are_done() -> None:
-    facts = state.ShipmentFacts(stage=ShipmentStage.DOCS, has_confirmed_booking=True)
-    assert state.decide(facts, ShipmentStage.CUSTOMS).to_stage is ShipmentStage.CUSTOMS
+def test_filing_passes_once_documents_are_done() -> None:
+    move = tracks.decide(_facts(), Track.REGULATORY, RegulatoryState.FILED)
+    assert move.to_state == RegulatoryState.FILED
 
 
-def test_booking_to_docs_ignores_documents() -> None:
-    facts = state.ShipmentFacts(
-        stage=ShipmentStage.BOOKING, has_confirmed_booking=True, documents_outstanding=("CI",)
+def test_drafting_ignores_documents() -> None:
+    facts = tracks.TrackFacts(
+        snapshot=TrackSnapshot(
+            status=ShipmentStatus.OPEN,
+            ops=OpsState.BOOKED,
+            documents=DocumentsState.NOT_STARTED,
+            money=MoneyState.NOT_INVOICED,
+            regulatory=RegulatoryState.NOT_STARTED,
+        ),
+        pre_shipment_outstanding=("CI",),
     )
-    assert state.decide(facts, ShipmentStage.DOCS).to_stage is ShipmentStage.DOCS
+    move = tracks.decide(facts, Track.DOCUMENTS, DocumentsState.IN_PROGRESS)
+    assert move.to_state == DocumentsState.IN_PROGRESS

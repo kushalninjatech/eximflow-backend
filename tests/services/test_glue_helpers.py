@@ -29,7 +29,7 @@ NOW = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
             {"line": "Suggested by AI: SI reminder"},
             "Suggested by AI: SI reminder",
         ),
-        ("shipment.stage_changed", {"ref": "EXP-0001"}, "EXP-0001: Stage changed"),
+        ("shipment.track_changed", {"ref": "EXP-0001"}, "EXP-0001: Status changed"),
         ("shipment.created", {}, "Shipment created"),
         (
             "check_run.completed",

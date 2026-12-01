@@ -32,8 +32,10 @@ from app.core.constants import AuditAction, PartyRole
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.ids import new_id
+from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
 from app.core.rules_constants import Provider, RequirementLevel
-from app.core.shipment_constants import CutoffKind
+from app.core.shipment_constants import TERMINAL_STATUSES, CutoffKind
+from app.core.shipment_status import checkpoint, snapshot_of
 from app.core.tenancy import TenantContext
 from app.models.follow_up import FollowUp
 from app.models.shipment import Shipment
@@ -63,7 +65,6 @@ CHASED_PROVIDERS = frozenset(
     {Provider.SUPPLIER, Provider.FORWARDER, Provider.CARRIER, Provider.BUYER}
 )
 MISSING_SCAN_INTERVAL = timedelta(hours=24)
-STAGE_ORDER = ("planning", "booking", "docs", "customs", "at_sea", "arrived", "payment")
 
 
 @dataclass(frozen=True)
@@ -244,7 +245,7 @@ class FollowUpService:
             if locked is not None and not await self._graph.still_needed(locked, now):
                 await self._graph.resolve(locked, now=now)
         shipment = await self._r.shipments.shipments.get_live(shipment_id)
-        if shipment is None or shipment.stage in ("closed", "cancelled"):
+        if shipment is None or shipment.status in TERMINAL_STATUSES:
             return []
         facts = await self._facts(shipment)
         if facts is None:
@@ -253,8 +254,9 @@ class FollowUpService:
         present = {
             d.document_type_code for d in await self._r.lookups.current_documents(shipment_id)
         }
-        stage = shipment.previous_stage if shipment.stage == "on_hold" else shipment.stage
-        horizon = STAGE_ORDER.index(stage) + 1 if stage in STAGE_ORDER else len(STAGE_ORDER)
+        # Chase what is due by the next required-documents checkpoint (ADR 0071: from the tracks).
+        reached = checkpoint(snapshot_of(shipment))
+        horizon = min(REQUIREMENT_STAGES.index(reached) + 1, len(REQUIREMENT_STAGES) - 1)
         states: list[FollowUpState] = []
         for doc in preview.documents:
             if not self._chaseable(doc, present, horizon):
@@ -401,7 +403,7 @@ class FollowUpService:
             return False
         if doc.provider is Provider.US:
             return False
-        needed = STAGE_ORDER.index(doc.needed_by_stage.value)
+        needed = REQUIREMENT_STAGES.index(doc.needed_by_stage)
         return needed <= horizon
 
     async def _provider_party(self, shipment: Shipment, provider: Provider) -> uuid.UUID | None:

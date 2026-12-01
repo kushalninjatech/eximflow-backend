@@ -208,7 +208,7 @@ class PurserToolbox:
                     rows = (await service.list(ShipmentFilters(q=exact.ref), limit=1)).items
             if not rows:
                 filters = ShipmentFilters(
-                    stage=list(a.stages), risk=list(a.risk), customer_id=a.customer_id, q=a.q
+                    phase=list(a.phases), risk=list(a.risk), customer_id=a.customer_id, q=a.q
                 )
                 rows = (await service.list(filters, limit=a.limit)).items
         items: list[JsonValue] = [
@@ -216,7 +216,13 @@ class PurserToolbox:
                 "id": str(s.id),
                 "ref": s.ref,
                 "customer": s.customer_name,
-                "stage": s.stage.value,
+                "phase": s.phase.value,
+                "tracks": {
+                    "ops": s.tracks.ops.state.value,
+                    "documents": s.tracks.documents.state.value,
+                    "money": s.tracks.money.state.value,
+                    "regulatory": s.tracks.regulatory.state.value,
+                },
                 "risk": s.risk_level.value,
                 "risk_reasons": [x.message for x in s.risk_reasons],
                 "pol": s.pol,
@@ -244,8 +250,17 @@ class PurserToolbox:
             "customer": s.customer_name,
             "customer_id": str(s.customer_id),
             "trade_direction": s.trade_direction.value,
-            "stage": s.stage_label,
-            "previous_stage": s.previous_stage.value if s.previous_stage else None,
+            "status": s.status.value,
+            "phase": s.phase_label,
+            "tracks": {
+                name: {"state": t.label, "since": _iso(t.since), "complete": t.complete}
+                for name, t in (
+                    ("operations", s.tracks.ops),
+                    ("documents", s.tracks.documents),
+                    ("money", s.tracks.money),
+                    ("regulatory", s.tracks.regulatory),
+                )
+            },
             "hold_reason": s.hold_reason,
             "cancel_reason": s.cancel_reason,
             "risk": s.risk_level.value,
@@ -407,7 +422,7 @@ class PurserToolbox:
             q = r.lookups
             match metric:
                 case (
-                    Metric.SHIPMENTS_BY_STAGE
+                    Metric.SHIPMENTS_BY_PHASE
                     | Metric.SHIPMENTS_BY_RISK
                     | Metric.SHIPMENTS_BY_DESTINATION
                 ):

@@ -41,6 +41,9 @@ async def test_gantt_bars_span_cutoffs_to_eta(client: httpx.AsyncClient, ws: Wor
     assert datetime.fromisoformat(bar["start"]) == datetime.fromisoformat(b["si_cutoff"])
     assert datetime.fromisoformat(bar["end"]) == datetime.fromisoformat(b["eta"])
     assert [c["kind"] for c in bar["cutoffs"]] == ["si", "vgm", "cy"]
+    assert bar["phase"] == "planning"
+    assert bar["tracks"]["ops"]["state"] == "planning"
+    assert bar["stage"] == "planning"
 
     later = {"from": iso(T0 + timedelta(days=100)), "to": iso(T0 + timedelta(days=120))}
     assert (await client.get(f"{URL}/timeline", params=later, headers=ws.headers())).json()[
@@ -184,7 +187,7 @@ async def test_map_lanes_with_port_coordinates(
     cancelled = await make_shipment(client, ws, customer, pod="AEJEA")
     await client.post(
         f"{URL}/{cancelled['id']}/transitions",
-        json={"to": "cancelled", "reason": "Synthetic"},
+        json={"track": "shipment", "to": "cancelled", "reason": "Synthetic"},
         headers=ws.headers(),
     )
     r = await client.get(f"{URL}/map", headers=ws.headers())
@@ -222,7 +225,7 @@ async def test_preferences_default_then_persist_per_user(
     assert r.json() == {
         "page": "shipments",
         "layout": "list",
-        "group_by": "stage",
+        "group_by": "phase",
         "filters": {},
         "show_empty": False,
         "source": "default",
@@ -231,7 +234,7 @@ async def test_preferences_default_then_persist_per_user(
     body = {
         "layout": "board",
         "group_by": "risk",
-        "filters": {"stage": ["booking", "docs"], "trade_direction": "export"},
+        "filters": {"phase": ["pre_shipment"], "ops": ["booked"], "trade_direction": "export"},
         "show_empty": True,
     }
     r = await client.put(f"{PREF}/shipments", json=body, headers=ws.headers())
@@ -279,7 +282,7 @@ async def test_team_default_applies_until_a_user_chooses(
 async def test_preferences_are_per_tenant(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
 ) -> None:
-    body = {"layout": "board", "group_by": "stage", "filters": {}, "show_empty": True}
+    body = {"layout": "board", "group_by": "phase", "filters": {}, "show_empty": True}
     await client.put(f"{TEAM}/shipments/team", json=body, headers=ws.headers())
     got = (await client.get(f"{PREF}/shipments", headers=other_ws.headers())).json()
     assert got["source"] == "default"
@@ -398,15 +401,15 @@ async def test_board_from_a_saved_view(client: httpx.AsyncClient, ws: Workspace)
                 "page": "shipments",
                 "name": "Planning board",
                 "layout": "board",
-                "group_by": "stage",
-                "filters": {"stage": ["planning"]},
+                "group_by": "phase",
+                "filters": {"phase": ["planning"]},
             },
             headers=ws.headers(),
         )
     ).json()
     r = await client.get(
         URL,
-        params={"group_by": view["group_by"], "stage": view["filters"]["stage"]},
+        params={"group_by": view["group_by"], "phase": view["filters"]["phase"]},
         headers=ws.headers(),
     )
     assert r.json()["groups"][0]["count"] == 1

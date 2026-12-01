@@ -17,7 +17,17 @@ from app.api.deps import get_idempotency_service, get_shipment_service, require
 from app.core.constants import ProductCategory, TradeDirection
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.core.shipment_constants import CutoffKind, RiskLevel, ShipmentGroupBy, ShipmentStage
+from app.core.shipment_constants import (
+    CutoffKind,
+    DocumentsState,
+    MoneyState,
+    OpsState,
+    RegulatoryState,
+    RiskLevel,
+    ShipmentGroupBy,
+    ShipmentPhase,
+    Track,
+)
 from app.schemas.shipment import (
     BookingConfirm,
     BookingCreate,
@@ -46,6 +56,7 @@ from app.schemas.shipment import (
     TaskCreate,
     TaskRead,
     TaskUpdate,
+    TrackChangePage,
     TransitionRequest,
 )
 from app.schemas.shipment_requirement import ShipmentRequirements, WaiveRequest
@@ -71,7 +82,11 @@ def _optional_version(if_match: str | None) -> int | None:
 @router.get("", response_model=ShipmentList, dependencies=READ)
 async def list_shipments(
     service: Service,
-    stage: Annotated[list[ShipmentStage] | None, Query()] = None,
+    phase: Annotated[list[ShipmentPhase] | None, Query()] = None,
+    ops: Annotated[list[OpsState] | None, Query()] = None,
+    documents: Annotated[list[DocumentsState] | None, Query()] = None,
+    money: Annotated[list[MoneyState] | None, Query()] = None,
+    regulatory: Annotated[list[RegulatoryState] | None, Query()] = None,
     risk: Annotated[list[RiskLevel] | None, Query()] = None,
     customer: uuid.UUID | None = None,
     cargo: ProductCategory | None = None,
@@ -83,7 +98,11 @@ async def list_shipments(
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> ShipmentList:
     filters = ShipmentFilters(
-        stage=stage or [],
+        phase=phase or [],
+        ops=ops or [],
+        documents=documents or [],
+        money=money or [],
+        regulatory=regulatory or [],
         risk=risk or [],
         customer_id=customer,
         cargo=cargo,
@@ -166,7 +185,18 @@ async def update_shipment(
     return shipment
 
 
-@router.post("/{shipment_id}/transitions", response_model=ShipmentRead, dependencies=WRITE)
+@router.post(
+    "/{shipment_id}/transitions",
+    response_model=ShipmentRead,
+    dependencies=WRITE,
+    summary="Move a status track",
+    description=(
+        "Move one status track (`ops`, `documents`, `money`, `regulatory`) or the shipment"
+        " itself (`track: shipment`: `on_hold`, `open` to resume, `closed`, `cancelled`)."
+        " Refused moves are 409 with `details = {code, track, from, to, missing[]}`; going back,"
+        " holding, cancelling and `not_applicable` need a reason (ADR 0071)."
+    ),
+)
 async def transition_shipment(
     shipment_id: uuid.UUID,
     body: TransitionRequest,
@@ -179,6 +209,22 @@ async def transition_shipment(
     )
     response.headers["ETag"] = etag_for(shipment.version)
     return shipment
+
+
+@router.get(
+    "/{shipment_id}/track-changes",
+    response_model=TrackChangePage,
+    dependencies=READ,
+    summary="Status history",
+)
+async def list_track_changes(
+    shipment_id: uuid.UUID,
+    service: Service,
+    track: Annotated[list[Track] | None, Query()] = None,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> TrackChangePage:
+    return await service.track_changes(shipment_id, track=track or [], cursor=cursor, limit=limit)
 
 
 @router.get("/{shipment_id}/timeline", response_model=ShipmentTimeline, dependencies=READ)

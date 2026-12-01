@@ -23,7 +23,7 @@ from app.core.constants import AuditAction, Channel
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.logging import get_logger
-from app.core.shipment_constants import TERMINAL_STAGES, TaskSource
+from app.core.shipment_constants import TERMINAL_STATUSES, TaskSource
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import (
     ExceptionKind,
@@ -168,7 +168,7 @@ class ExceptionPlannerService:
         self, shipment_id: uuid.UUID, request: ExceptionPlanRequest
     ) -> ShipmentExceptionRead:
         shipment = await self._shipment(shipment_id)
-        if shipment.stage in TERMINAL_STAGES:
+        if shipment.status in TERMINAL_STATUSES:
             raise ConflictError(copy.SHIPMENT["closed"], details={"code": "shipment_closed"})
         booking = await self._booking(shipment)
         facts = await self._facts(request.kind, shipment, booking, view=None, alert=None)
@@ -629,7 +629,7 @@ class ExceptionPlannerService:
         self, shipment_id: uuid.UUID, *, exception_id: uuid.UUID, key: str
     ) -> bool:
         shipment = await self._u.shipments.shipments.get_live(shipment_id)
-        if shipment is None or shipment.stage in TERMINAL_STAGES:
+        if shipment is None or shipment.status in TERMINAL_STATUSES:
             return False
         row = await self._u.tracking.exceptions.get_for_shipment(shipment_id, exception_id)
         if row is None or row.status != ExceptionStatus.RESOLVED.value:

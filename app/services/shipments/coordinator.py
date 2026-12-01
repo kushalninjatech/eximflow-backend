@@ -4,9 +4,11 @@ Every change to a shipment, its lines, bookings, cut-offs, containers, milestone
 typed proposal applied here, inside the caller's tenant transaction:
 
 1. lock the shipment row (`SELECT … FOR UPDATE`) and check `If-Match` when given,
-2. apply the proposal (stage changes through the pure state machine and its guards),
-3. recompute risk, re-plan cut-off reminder timers,
-4. bump `version` by exactly one, write the audit entry and the domain event.
+2. apply the proposal (a person's status move through the pure track machines and their guards),
+3. derive the status tracks from the facts now recorded (ADR 0071): each track moves forward to
+   the furthest state its evidence proves and its guards allow; every move gets a history row,
+4. recompute the phase and risk, re-plan cut-off reminder timers,
+5. bump `version` by exactly one, write the audit entry and the domain event.
 
 A proposal that changes nothing (a duplicate reminder, an unchanged field) bumps nothing.
 """
@@ -32,26 +34,40 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
-    TERMINAL_STAGES,
+    TERMINAL_STATUSES,
     BookingStatus,
     CutoffKind,
+    DocumentsState,
     MilestoneCode,
+    MoneyState,
+    OpsState,
+    RegulatoryState,
     RequiredDocStatus,
-    ShipmentStage,
+    ShipmentStatus,
     TaskAssigneeType,
     TaskSource,
     TaskStatus,
     TimerKind,
+    Track,
 )
+from app.core.shipment_status import phase_of, snapshot_of
 from app.core.tenancy import TenantContext
-from app.models.shipment import Booking, Container, ContainerContent, Milestone, Shipment
+from app.models.shipment import (
+    Booking,
+    Container,
+    ContainerContent,
+    Milestone,
+    Shipment,
+    ShipmentTrackChange,
+)
 from app.models.shipment import ShipmentLine as LineRow
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.task import Task
+from app.packs.registry import get_pack
 from app.repositories.shipment import ShipmentRepositories
 from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
 from app.services.numbering_service import NumberingService
-from app.services.shipments import reminders, risk, state
+from app.services.shipments import reminders, risk, tracks
 from app.services.shipments.proposals import (
     BookingConfirmed,
     BookingRecorded,
@@ -75,6 +91,7 @@ from app.services.shipments.proposals import (
     ShipmentProposal,
     TaskAdded,
     TaskUpdated,
+    TracksRefreshRequested,
     TransitionRequested,
 )
 from app.services.shipments.requirements import FACT_FIELDS, RequirementSync, SyncResult
@@ -83,8 +100,9 @@ SUBJECT = "shipment"
 # Milestones reported as "actual" can't be further in the future than this (clock skew).
 ACTUAL_TIME_TOLERANCE = timedelta(hours=1)
 DEAD_BOOKING_STATUSES = frozenset({BookingStatus.CANCELLED.value, BookingStatus.REJECTED.value})
-# Proposals that still make sense once a shipment is closed or cancelled.
-_TERMINAL_OK = (RiskRefreshRequested, CutoffReminderDue, RiskSignalsUpdated)
+# Proposals that still make sense once a shipment is closed or cancelled (they no-op or only
+# touch risk): other modules keep reporting facts without having to know the shipment closed.
+_TERMINAL_OK = (RiskRefreshRequested, CutoffReminderDue, RiskSignalsUpdated, TracksRefreshRequested)
 
 
 @dataclass(frozen=True)
@@ -126,6 +144,7 @@ class ShipmentCoordinator:
         self._r = repos
         self._numbering = numbering
         self.requirements = RequirementSync(ctx, repos)
+        self._realises: dict[str, bool] | None = None
 
     # ---------------------------------------------------------------- create
 
@@ -146,16 +165,28 @@ class ShipmentCoordinator:
             Shipment(
                 tenant_id=self._ctx.tenant_id,
                 ref=ref,
-                stage=ShipmentStage.PLANNING.value,
-                stage_changed_at=now,
+                status=ShipmentStatus.OPEN.value,
+                status_since=now,
+                ops_state=OpsState.PLANNING.value,
+                ops_since=now,
+                documents_state=DocumentsState.NOT_STARTED.value,
+                documents_since=now,
+                money_state=MoneyState.NOT_INVOICED.value,
+                money_since=now,
+                regulatory_state=RegulatoryState.NOT_STARTED.value,
+                regulatory_since=now,
+                realisation_required=await self._realisation_required(data.trade_direction),
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
                 **data.model_dump(),
             )
         )
-        await self._recompute_risk(shipment, now=now)
         await self._r.shipments.flush()
         await self.requirements.recompute(shipment, now=now)
+        await self._derive(shipment, "created", now=now)
+        shipment.phase = phase_of(snapshot_of(shipment)).value
+        await self._recompute_risk(shipment, now=now)
+        await self._r.shipments.flush()
         await self._r.shipments.refresh(shipment)
         await self._r.audit.record(
             self._ctx,
@@ -189,7 +220,8 @@ class ShipmentCoordinator:
             )
         if expected_version is not None:
             ensure_version(expected_version, shipment.version)
-        if shipment.stage in TERMINAL_STAGES and not isinstance(proposal, _TERMINAL_OK):
+        terminal = shipment.status in TERMINAL_STATUSES
+        if terminal and not isinstance(proposal, _TERMINAL_OK):
             raise ConflictError(copy.SHIPMENT["closed"], details={"code": "shipment_closed"})
 
         now = clock.now()
@@ -197,13 +229,18 @@ class ShipmentCoordinator:
             outcome = await self._risk_only(shipment, now=now)
         elif isinstance(proposal, RequirementsRefreshRequested):
             outcome = await self._requirements_only(shipment, now=now)
+        elif isinstance(proposal, TracksRefreshRequested):
+            outcome = _UNCHANGED if terminal else await self._tracks_only(shipment, now=now)
         else:
             outcome = await self._dispatch(shipment, proposal, now=now)
         if not outcome.changed:
             return ApplyResult(ShipmentRead.model_validate(shipment), False, outcome.subject_id)
 
         await self._r.shipments.flush()
-        await self._sync_requirements(shipment, proposal, outcome, now=now)
+        if not isinstance(proposal, TracksRefreshRequested):
+            await self._sync_requirements(shipment, proposal, outcome, now=now)
+            await self._derive_into(shipment, proposal.kind, outcome, now=now)
+        shipment.phase = phase_of(snapshot_of(shipment)).value
         if not isinstance(proposal, RiskRefreshRequested):
             await self._recompute_risk(shipment, now=now)
         await self._sync_timers(shipment, now=now)
@@ -275,53 +312,143 @@ class ShipmentCoordinator:
             case _:  # pragma: no cover - the union is exhaustive
                 raise BadRequestError("Unknown proposal.")
 
-    # ---------------------------------------------------------------- stage
+    # ---------------------------------------------------------------- status tracks (ADR 0071)
 
-    async def facts(self, s: Shipment) -> state.ShipmentFacts:
+    async def track_facts(self, s: Shipment) -> tracks.TrackFacts:
+        """Everything the track machines read, gathered under the row lock."""
         booking = await self._r.bookings.current_for(s.id)
-        milestones = await self._r.milestones.for_shipment(s.id)
-        return state.ShipmentFacts(
-            stage=ShipmentStage(s.stage),
-            previous_stage=ShipmentStage(s.previous_stage) if s.previous_stage else None,
+        documents = await self.requirements.document_facts(s.id)
+        money = await self._r.track_facts.money(s.id)
+        return tracks.TrackFacts(
+            snapshot=snapshot_of(s),
             line_count=await self._r.lines.count_for_shipment(s.id),
             has_confirmed_booking=booking is not None
             and booking.status == BookingStatus.CONFIRMED.value,
-            milestones_done=frozenset(
-                MilestoneCode(m.code) for m in milestones if m.actual_at is not None
-            ),
-            documents_outstanding=await self.requirements.outstanding(s.id),
+            milestones_done=await self._done_milestones(s.id),
+            required_documents=documents.required,
+            documents_started=documents.started,
+            documents_outstanding=documents.outstanding,
+            pre_shipment_outstanding=documents.pre_shipment,
+            invoices=money.invoices,
+            invoices_with_payment=money.invoices_with_payment,
+            invoices_paid=money.invoices_paid,
+            realisations=money.realisations,
+            realisations_complete=money.realisations_complete,
+            incentive_claims_open=money.incentive_claims_open,
         )
 
     async def _transition(self, s: Shipment, p: TransitionRequested, *, now: datetime) -> _Outcome:
         # Shipments created before requirements were materialised get them now (a write path).
         await self.requirements.ensure(s, now=now)
         try:
-            plan = state.decide(await self.facts(s), p.to, p.reason)
-        except state.TransitionError as exc:
+            move = tracks.decide(await self.track_facts(s), p.track, p.to, p.reason)
+        except tracks.TransitionError as exc:
             raise ConflictError(
                 exc.message,
                 details={
                     "code": exc.code,
-                    "from": s.stage,
-                    "to": p.to.value,
+                    "track": p.track.value,
+                    "from": snapshot_of(s).state(p.track),
+                    "to": p.to,
                     "missing": list(exc.missing),
                 },
             ) from exc
-        s.stage = plan.to_stage.value
-        s.previous_stage = plan.previous_stage.value if plan.previous_stage else None
-        s.hold_reason = plan.hold_reason
-        s.cancel_reason = plan.cancel_reason
-        s.stage_changed_at = now
-        reason = plan.hold_reason or plan.cancel_reason
+        if p.track is Track.SHIPMENT:
+            status = ShipmentStatus(move.to_state)
+            if status is ShipmentStatus.ON_HOLD:
+                s.hold_reason = move.reason
+            elif status is ShipmentStatus.CANCELLED:
+                s.cancel_reason = move.reason
+            if status is not ShipmentStatus.ON_HOLD:
+                s.hold_reason = None
+        change = await self._record(s, (move,), p.kind, now=now)
+        event = "shipment.status_changed" if p.track is Track.SHIPMENT else "shipment.track_changed"
         return _Outcome(
-            event="shipment.stage_changed",
+            event=event,
             payload={
-                "from": plan.from_stage.value,
-                "to": plan.to_stage.value,
-                **({"reason": reason} if reason else {}),
+                "track": move.track.value,
+                "from": move.from_state,
+                "to": move.to_state,
+                **({"reason": move.reason} if move.reason else {}),
+                "track_changes": change,
             },
-            changes={"stage": {"from": plan.from_stage.value, "to": plan.to_stage.value}},
+            changes={f"tracks.{move.track.value}": {"from": move.from_state, "to": move.to_state}},
         )
+
+    async def _tracks_only(self, s: Shipment, *, now: datetime) -> _Outcome:
+        """Another module's facts changed: derive the tracks (from live facts). Writes, and
+        refreshes the stored document statuses, only when a track moves."""
+        outcome = _Outcome(event="shipment.tracks_updated")
+        await self._derive_into(s, TracksRefreshRequested().kind, outcome, now=now)
+        if "track_changes" not in outcome.payload:
+            return _UNCHANGED
+        await self.requirements.refresh_statuses(s)
+        return outcome
+
+    async def _derive(self, s: Shipment, proposal: str, *, now: datetime) -> list[dict[str, Any]]:
+        """Move the tracks forward to what the recorded facts prove (never backwards)."""
+        if s.status in TERMINAL_STATUSES:
+            return []
+        s.realisation_required = await self._realisation_required(s.trade_direction)
+        moves = tracks.derive(await self.track_facts(s))
+        return await self._record(s, moves, proposal, now=now) if moves else []
+
+    async def _derive_into(
+        self, s: Shipment, proposal: str, outcome: _Outcome, *, now: datetime
+    ) -> None:
+        derived = await self._derive(s, proposal, now=now)
+        if not derived:
+            return
+        outcome.payload["track_changes"] = [*outcome.payload.get("track_changes", []), *derived]
+        for item in derived:
+            outcome.changes[f"tracks.{item['track']}"] = {"from": item["from"], "to": item["to"]}
+
+    async def _record(
+        self, s: Shipment, moves: tuple[tracks.TrackMove, ...], proposal: str, *, now: datetime
+    ) -> list[dict[str, Any]]:
+        """Write the moves on the shipment and append their history rows."""
+        out: list[dict[str, Any]] = []
+        for move in moves:
+            if move.track is Track.SHIPMENT:
+                s.status, s.status_since = move.to_state, now
+            else:
+                setattr(s, f"{move.track.value}_state", move.to_state)
+                setattr(s, f"{move.track.value}_since", now)
+            await self._r.track_changes.add(
+                ShipmentTrackChange(
+                    tenant_id=self._ctx.tenant_id,
+                    shipment_id=s.id,
+                    track=move.track.value,
+                    from_state=move.from_state,
+                    to_state=move.to_state,
+                    source=move.source.value,
+                    reason=move.reason,
+                    evidence=list(move.evidence),
+                    proposal=proposal,
+                    actor_type=self._ctx.actor_type.value,
+                    actor_id=self._ctx.actor_id,
+                    at=now,
+                )
+            )
+            out.append(
+                {
+                    "track": move.track.value,
+                    "from": move.from_state,
+                    "to": move.to_state,
+                    "source": move.source.value,
+                    **({"evidence": list(move.evidence)} if move.evidence else {}),
+                }
+            )
+        return out
+
+    async def _realisation_required(self, trade_direction: str) -> bool:
+        """The tenant's country pack realises proceeds in this direction (ADR 0045)."""
+        if self._realises is None:
+            tenant = await self._r.tenants.get(self._ctx.tenant_id)
+            scheme = get_pack(tenant.country if tenant else None).realisation
+            directions = {d.value for d in scheme.directions} if scheme else set()
+            self._realises = {d: d in directions for d in ("export", "import")}
+        return self._realises.get(str(trade_direction), False)
 
     # ---------------------------------------------------------------- details
 
@@ -784,7 +911,7 @@ class ShipmentCoordinator:
     async def _cutoff_reminder(self, s: Shipment, p: CutoffReminderDue) -> _Outcome:
         """Create the reminder task, unless the reminder went stale (the cut-off moved, the
         booking changed, the cut-off is done, or the shipment moved past it)."""
-        if s.stage in TERMINAL_STAGES:
+        if s.status in TERMINAL_STATUSES:
             return _UNCHANGED
         booking = await self._r.bookings.current_for(s.id)
         if booking is None or booking.id != p.booking_id:
@@ -794,7 +921,7 @@ class ShipmentCoordinator:
         done = await self._done_milestones(s.id)
         if CUTOFF_DONE_MILESTONE[p.cutoff] in done:
             return _UNCHANGED
-        if self._effective_stage(s) not in risk.CUTOFF_STAGES:
+        if OpsState(s.ops_state) not in risk.CUTOFF_OPS:
             return _UNCHANGED
         if await self._r.tasks.get_by_dedupe_key(p.dedupe_key) is not None:
             return _UNCHANGED
@@ -976,12 +1103,6 @@ class ShipmentCoordinator:
 
     # ---------------------------------------------------------------- derived state
 
-    @staticmethod
-    def _effective_stage(s: Shipment) -> ShipmentStage:
-        if s.stage == ShipmentStage.ON_HOLD.value and s.previous_stage:
-            return ShipmentStage(s.previous_stage)
-        return ShipmentStage(s.stage)
-
     async def _done_milestones(self, shipment_id: uuid.UUID) -> frozenset[MilestoneCode]:
         return frozenset(
             MilestoneCode(m.code)
@@ -1008,7 +1129,8 @@ class ShipmentCoordinator:
         assessment = risk.assess(
             risk.RiskInputs(
                 now=now,
-                stage=self._effective_stage(s),
+                ops=OpsState(s.ops_state),
+                status=ShipmentStatus(s.status),
                 etd=s.etd,
                 has_confirmed_booking=booking is not None
                 and booking.status == BookingStatus.CONFIRMED.value,
@@ -1025,13 +1147,13 @@ class ShipmentCoordinator:
 
     async def _sync_timers(self, s: Shipment, *, now: datetime) -> None:
         """Make the pending cut-off reminders match the current booking (ADR 0022)."""
-        if s.stage in TERMINAL_STAGES:
+        if s.status in TERMINAL_STATUSES:
             await self._r.timers.cancel_for_subject(SUBJECT, s.id)
             return
         booking = await self._r.bookings.current_for(s.id)
         plan = reminders.plan_reminders(
             s.id,
-            stage=self._effective_stage(s),
+            ops=OpsState(s.ops_state),
             cutoffs=self.cutoffs_of(booking, await self._done_milestones(s.id)),
             now=now,
         )

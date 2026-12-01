@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.approval_constants import ApprovalStatus
 from app.core.constants import ActorType
 from app.core.rules_constants import DiscrepancyStatus
-from app.core.shipment_constants import TERMINAL_STAGES, RiskLevel
+from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel
 from app.models.approval import Approval
 from app.models.audit import DomainEvent
 from app.models.check import Discrepancy
@@ -23,7 +23,7 @@ from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.shipment import CUTOFF_COLUMNS
 from app.repositories.shipment_requirement import DocumentFact
 
-_ACTIVE = Shipment.stage.not_in([s.value for s in TERMINAL_STAGES])
+_ACTIVE = Shipment.status.in_([s.value for s in ACTIVE_STATUSES])
 
 
 class OperationsRepository:
@@ -73,6 +73,15 @@ class OperationsRepository:
         severity = case((Shipment.risk_level == RiskLevel.BLOCKING.value, 0), else_=1)
         stmt = base.order_by(severity, Shipment.etd.asc().nulls_last(), Shipment.id).limit(limit)
         return int(count), list((await self.db.execute(stmt)).scalars())
+
+    async def phase_counts(self) -> dict[str, int]:
+        """Active shipments per board phase (ADR 0071)."""
+        stmt = (
+            select(Shipment.phase, func.count(Shipment.id))
+            .where(Shipment.deleted_at.is_(None), _ACTIVE)
+            .group_by(Shipment.phase)
+        )
+        return {str(k): int(n) for k, n in (await self.db.execute(stmt)).all()}
 
     async def active_shipment_ids(self) -> builtins.list[uuid.UUID]:
         stmt = select(Shipment.id).where(Shipment.deleted_at.is_(None), _ACTIVE)

@@ -8,7 +8,7 @@ typed by users (BUILD_PROMPT §4). Rules, worst first:
 | open blocking document mismatches | any | |
 | payment overdue | yes | |
 | cut-off not done | passed, or < 24 h away | < 72 h away |
-| no confirmed booking before ETD (planning/booking) | ETD passed or < 3 days | < 7 days |
+| no confirmed booking before ETD (operations still planning) | ETD passed or < 3 days | < 7 days |
 | overdue open tasks | | any |
 | arrival later than the first tracked ETA (live tracking) | | >= 24 h |
 """
@@ -23,11 +23,13 @@ from typing import Any
 from app.core import copy
 from app.core.shipment_constants import (
     RISK_ORDER,
-    TERMINAL_STAGES,
+    TERMINAL_STATUSES,
     CutoffKind,
+    OpsState,
     RiskLevel,
-    ShipmentStage,
+    ShipmentStatus,
 )
+from app.core.shipment_status import BEFORE_SAILING_OPS
 
 CUTOFF_BLOCKING = timedelta(hours=24)
 CUTOFF_WATCH = timedelta(hours=72)
@@ -36,12 +38,9 @@ BOOKING_WATCH = timedelta(days=7)
 # Arrival slipped this many hours past the first ETA tracking saw (ADR 0056).
 TRACKING_DELAY_WATCH_HOURS = 24
 
-# Stages in which cut-offs still matter (the cargo hasn't sailed).
-CUTOFF_STAGES = frozenset(
-    {ShipmentStage.PLANNING, ShipmentStage.BOOKING, ShipmentStage.DOCS, ShipmentStage.CUSTOMS}
-)
-# Stages in which a missing booking is a problem.
-BOOKING_STAGES = frozenset({ShipmentStage.PLANNING, ShipmentStage.BOOKING})
+# Operations states in which cut-offs still matter (the cargo hasn't sailed). A shipment on hold
+# keeps its operations state, so its cut-offs keep running while it waits.
+CUTOFF_OPS = BEFORE_SAILING_OPS
 
 
 @dataclass(frozen=True)
@@ -54,8 +53,8 @@ class CutoffInfo:
 @dataclass(frozen=True)
 class RiskInputs:
     now: datetime
-    # For a shipment on hold, the stage it left (cut-offs keep running while it waits).
-    stage: ShipmentStage
+    ops: OpsState
+    status: ShipmentStatus = ShipmentStatus.OPEN
     etd: datetime | None = None
     has_confirmed_booking: bool = False
     cutoffs: tuple[CutoffInfo, ...] = ()
@@ -100,7 +99,7 @@ def _days_left(delta: timedelta) -> int:
 
 def _cutoff_reasons(inputs: RiskInputs) -> list[RiskReason]:
     reasons: list[RiskReason] = []
-    if inputs.stage not in CUTOFF_STAGES:
+    if inputs.ops not in CUTOFF_OPS:
         return reasons
     for cutoff in inputs.cutoffs:
         if cutoff.done:
@@ -141,7 +140,7 @@ def _cutoff_reasons(inputs: RiskInputs) -> list[RiskReason]:
 
 
 def _booking_reasons(inputs: RiskInputs) -> list[RiskReason]:
-    if inputs.stage not in BOOKING_STAGES or inputs.has_confirmed_booking or inputs.etd is None:
+    if inputs.ops is not OpsState.PLANNING or inputs.has_confirmed_booking or inputs.etd is None:
         return []
     left = inputs.etd - inputs.now
     if left <= timedelta(0):
@@ -165,7 +164,7 @@ def _booking_reasons(inputs: RiskInputs) -> list[RiskReason]:
 
 
 def assess(inputs: RiskInputs) -> RiskAssessment:
-    if inputs.stage in TERMINAL_STAGES:
+    if inputs.status in TERMINAL_STATUSES:
         return RiskAssessment(RiskLevel.ON_TRACK, ())
     reasons: list[RiskReason] = []
     if inputs.open_blocking_discrepancies > 0:
