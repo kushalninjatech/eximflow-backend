@@ -28,8 +28,10 @@
    `fields: {name: "source"}`.
 4. **Conflicts are resolved, not refused:** a second primary contact or default address of a kind
    becomes non-primary/non-default; a per-buyer document rule for a document type the survivor
-   already has is archived; price-list buyer links that would repeat are dropped; a bank account
-   identical to one of the survivor's (same currency and account number/IBAN) is archived.
+   already has is archived; price-list buyer links that would repeat are dropped; a file linked
+   to both parties keeps one link; a credit limit overlapping one of the survivor's (same source)
+   is archived; a bank account identical to one of the survivor's (same currency and account
+   number/IBAN) is archived.
 5. **Verified bank details are not carried over silently.** A verified account was verified as
    belonging to the duplicate. Moving one is refused (409 `bank_reverification_required`) unless
    the caller sends `reverify_bank_accounts: true`; then each moved verified account becomes

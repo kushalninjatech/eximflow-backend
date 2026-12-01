@@ -31,15 +31,20 @@ PTY-11, PTY-13 (new), SO-08.*
 
 ## Acceptance checklist
 
-- [ ] RLS isolation for every new table (automatic test + explicit cross-tenant API tests).
-- [ ] Entity scoping: a member limited to one entity can't list, read, search or create records of
-      another; `X-Entity-Id` outside their entities is 403.
-- [ ] Permission denials, `If-Match` 428/412, `Idempotency-Key` replay, archive 409s on every new
-      resource.
-- [ ] Merge re-points every reference (schema-discovered) in one transaction; former name found by
-      search/lookup; bank re-verification rule.
-- [ ] KYC reminder timer → task on the party + notification; stale timers do nothing.
-- [ ] Over-limit confirmation → 202 + pending hold + notification; approval by a second person
+- [x] RLS isolation for every new table (`tests/integration/masters/test_masters_db.py`: every
+      new table isolated and rows can't be moved to another workspace; `test_rls_all_tables`).
+- [x] Entity scoping: a member limited to one entity can't list, read, search, look up or create
+      records of another; `X-Entity-Id` outside their entities is 403; archiving their entity
+      never widens access (`test_entity_scoping.py`, ORM filter in `test_masters_db.py`).
+- [x] Permission denials, `If-Match` 428/412, `Idempotency-Key` replay, archive 409s on every new
+      resource (`test_entities_api.py`, `test_locations_api.py`, `test_credit_api.py`,
+      `test_kyc_api.py`, `test_party_merge_api.py`, `tests/api/test_masters_endpoints.py`).
+- [x] Merge re-points every reference (schema-discovered, `test_masters_rules.py`) in one
+      transaction; former name found by search/lookup; bank re-verification rule.
+- [x] KYC reminder timer → task on the party + notification; re-dated files re-schedule.
+- [x] Over-limit confirmation → 202 + pending hold + notification; approval by a second person
       within their limit confirms; self-approval 403; rejection keeps the order unconfirmed.
-- [ ] AI-off e2e passes; `make api-coverage-check` passes; `EXIMFLOW_REQUIRE_DOCKER=1 make check`
-      green.
+- [x] Documents print and number by the record's entity (`compose/test_entity_documents.py`).
+- [x] AI-off e2e (`tests/integration/e2e/test_masters_ext_acceptance.py`); `make
+      api-coverage-check`; migration 0070 composes with other branches
+      (`test_migration_0070.py`); full Docker gate (see the final report).
