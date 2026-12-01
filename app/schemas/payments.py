@@ -13,6 +13,7 @@ from typing import Annotated
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -58,7 +59,8 @@ RateIn = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=8)]
 ConfidenceIn = Annotated[Decimal, Field(ge=0, le=1, max_digits=5, decimal_places=4)]
 ProgrammeCode = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z][A-Z0-9_]{1,47}$"),
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,47}$"),
 ]
 StageCode = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,47}$")]
 FactKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,47}$")]
