@@ -1557,6 +1557,11 @@ FREIGHT: Final[dict[str, str]] = {
     "booking_reasoning": "This quote was chosen for the shipment.",
     "if_request_approved": "The rate request is sent to {name}.",
     "if_booking_approved": "The booking request is sent to {name}.",
+    "select_summary": "Choose {name}'s quote for {lane}",
+    "select_trigger": "Quote from {name} for {lane} recommended for booking.",
+    "if_select_approved": "The quote from {name} is marked as chosen and a booking request to"
+    " them is drafted for your approval.",
+    "selected": "Quote from {name} chosen; booking request drafted",
 }
 
 FREIGHT_REASONS: Final[dict[str, str]] = {
