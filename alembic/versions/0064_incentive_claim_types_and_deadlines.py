@@ -33,9 +33,7 @@ def upgrade() -> None:
     op.add_column(TABLE, sa.Column("claim_type", sa.String(length=32), nullable=True))
     op.add_column(TABLE, sa.Column("deadline_source", sa.String(length=8), nullable=True))
     op.execute(f"ALTER TABLE {TABLE} NO FORCE ROW LEVEL SECURITY")
-    op.execute(
-        f"UPDATE {TABLE} SET deadline_source = 'person' WHERE claim_deadline IS NOT NULL"
-    )
+    op.execute(f"UPDATE {TABLE} SET deadline_source = 'person' WHERE claim_deadline IS NOT NULL")
     op.execute(f"ALTER TABLE {TABLE} FORCE ROW LEVEL SECURITY")
     op.create_check_constraint(
         op.f("ck_incentive_claims_claim_type_format"),
