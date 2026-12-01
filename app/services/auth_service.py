@@ -1,0 +1,65 @@
+"""Resolve a verified token (Principal) to our tenant, user and role.
+
+Two short transactions: one without a tenant (global identity tables: which user, which tenant),
+then one inside that tenant (the membership, protected by RLS).
+"""
+
+from __future__ import annotations
+
+import structlog
+
+from app.clients.auth.base import Principal
+from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
+from app.core.exceptions import PermissionDeniedError, UnauthorizedError
+from app.core.permissions import permissions_for
+from app.core.tenancy import TenantContext
+from app.db.session import SessionMaker, system_session, tenant_session
+from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
+from app.repositories.membership import MembershipRepository
+from app.schemas.auth import CurrentUser
+
+
+class AuthService:
+    def __init__(self, sessions: SessionMaker) -> None:
+        self._sessions = sessions
+
+    async def resolve(self, principal: Principal) -> CurrentUser:
+        if not principal.org_external_id:
+            raise PermissionDeniedError("Choose a workspace to continue.")
+
+        async with system_session(self._sessions) as s:
+            identity = await AuthIdentityRepository(s).find(principal.provider, principal.subject)
+            if identity is None:
+                raise UnauthorizedError(
+                    "This account isn't set up yet.", context={"subject": principal.subject}
+                )
+            user = await UserRepository(s).get(identity.user_id)
+            tenant = await TenantRepository(s).get_by_external_org_id(principal.org_external_id)
+            if user is None or not user.is_active:
+                raise UnauthorizedError("This account is disabled.")
+            if tenant is None:
+                raise PermissionDeniedError(
+                    "This workspace isn't set up yet.",
+                    context={"org": principal.org_external_id},
+                )
+            if tenant.status != TenantStatus.ACTIVE:
+                raise PermissionDeniedError("This workspace is suspended.")
+            user_id, email, tenant_id = user.id, user.email, tenant.id
+
+        ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+        async with tenant_session(ctx, self._sessions) as s:
+            membership = await MembershipRepository(s).get_by_user(user_id)
+            if membership is None or membership.status != MembershipStatus.ACTIVE:
+                raise PermissionDeniedError("You don't have access to this workspace.")
+            role = Role(membership.role)
+            membership_id = membership.id
+
+        structlog.contextvars.bind_contextvars(user_id=str(user_id), tenant_id=str(tenant_id))
+        return CurrentUser(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            membership_id=membership_id,
+            role=role,
+            email=email,
+            permissions=permissions_for(role),
+        )

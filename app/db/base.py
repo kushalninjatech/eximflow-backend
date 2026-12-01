@@ -5,8 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 
-from sqlalchemy import DateTime, MetaData, Numeric, func
+from sqlalchemy import CheckConstraint, DateTime, MetaData, Numeric, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.ids import new_id
@@ -60,3 +61,22 @@ class VersionMixin:
     """Optimistic concurrency for mutable aggregates (`ETag` / `If-Match`)."""
 
     version: Mapped[int] = mapped_column(default=1)
+
+
+def _quoted(values: type[StrEnum]) -> str:
+    return ", ".join(f"'{v.value}'" for v in values)
+
+
+def enum_check(column: str, values: type[StrEnum], *, nullable: bool = False) -> CheckConstraint:
+    """CHECK constraint standing in for a Postgres enum (ADR 0006). Named after the column."""
+    expr = f"{column} IN ({_quoted(values)})"
+    if nullable:
+        expr = f"{column} IS NULL OR {expr}"
+    return CheckConstraint(expr, name=f"{column}_valid")
+
+
+def enum_array_check(column: str, values: type[StrEnum]) -> CheckConstraint:
+    """Every element of a text[] column must be one of `values`."""
+    return CheckConstraint(
+        f"{column} <@ ARRAY[{_quoted(values)}]::varchar[]", name=f"{column}_valid"
+    )

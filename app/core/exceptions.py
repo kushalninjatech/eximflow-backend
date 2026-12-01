@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.constants import ErrorClass
@@ -30,6 +31,7 @@ _TITLES: dict[ErrorClass, str] = {
     ErrorClass.PERMISSION: "You don't have permission to do that",
     ErrorClass.CONFLICT: "Conflict",
     ErrorClass.PRECONDITION_FAILED: "The record changed since you loaded it",
+    ErrorClass.PRECONDITION_REQUIRED: "Reload the record before changing it",
     ErrorClass.HTTP: "Request failed",
 }
 
@@ -91,6 +93,13 @@ class PreconditionFailedError(AppError):
 
     http_status = status.HTTP_412_PRECONDITION_FAILED
     error_class = ErrorClass.PRECONDITION_FAILED
+
+
+class PreconditionRequiredError(AppError):
+    """A write to a versioned resource came without `If-Match`."""
+
+    http_status = status.HTTP_428_PRECONDITION_REQUIRED
+    error_class = ErrorClass.PRECONDITION_REQUIRED
 
 
 class ConfigError(AppError):
@@ -159,6 +168,19 @@ async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     return problem(error_class, exc.status_code, str(exc.detail), request)
 
 
+async def integrity_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """A constraint the service didn't pre-check (usually a race): 409, never a 500."""
+    assert isinstance(exc, IntegrityError)
+    constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
+    log.warning("integrity_error", trace_id=_trace_id(request), constraint=constraint)
+    return problem(
+        ErrorClass.CONFLICT,
+        status.HTTP_409_CONFLICT,
+        "This conflicts with an existing record. Reload and try again.",
+        request,
+    )
+
+
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     trace_id = _trace_id(request)
     log.error("unhandled_error", trace_id=trace_id, exc_info=exc)
@@ -176,4 +198,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)

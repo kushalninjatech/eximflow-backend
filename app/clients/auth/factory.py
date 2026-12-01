@@ -17,7 +17,10 @@ def get_auth_provider() -> AuthProvider:
             from app.clients.auth.fake import FakeAuthProvider
 
             return FakeAuthProvider()
-        # "clerk" lands in M1.
+        case "clerk" | "oidc":
+            from app.clients.auth.oidc import OIDCAuthProvider
+
+            return OIDCAuthProvider(settings)
     raise ConfigError(
         f"Unsupported auth provider {settings.auth_provider!r} for {settings.app_env.value}"
     )
