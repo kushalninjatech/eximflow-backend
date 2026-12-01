@@ -38,7 +38,7 @@ class BaseRepository[ModelT: Base]:
 
     async def page(
         self,
-        stmt: Select[tuple[ModelT]],
+        stmt: Select[ModelT],
         *,
         sort: Sequence[InstrumentedAttribute[CursorValue]],
         cursor: str | None,
