@@ -312,6 +312,24 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   realisation records; `GET /country-packs/{code}` shows each pack's effective-dated parameters
   (RBI realisation periods) and `PUT /workspace/country-packs` enables destination packs. A
   realising shipment closes only once every e-BRC and incentive credit is recorded.
+- Advances against orders (ADR 0121): `POST /payments {…, sales_order_id[, proforma_invoice_id]}`
+  (or `POST /payments/{id}/advances` for part of a receipt) holds money for an order and settles
+  the proforma it answers; `POST /advances/{id}/apply` applies it to the order's commercial
+  invoices (partial, many-to-many, any currency at a recorded rate), each application undoable
+  (`DELETE /advances/{id}/applications/{aid}`), `POST /advances/{id}/release` gives it back with a
+  reason. `GET /orders/sales-orders/{id}/money` shows the order's advances and what is owed; the
+  ageing report adds advances held and the net; `GET /parties/{id}/statement` is the buyer's
+  statement of account per currency.
+- Realised FX (ADR 0123): an invoice in another currency keeps the rate it was booked at; each
+  allocation's gain or loss (receipt in base − booked in base, none on applied advances) shows on
+  the invoice and the receipt, and `GET /payments/realised-fx` sums it by month, buyer, shipment,
+  invoice or receipt with every rate listed.
+- Payments out (ADR 0122): `/outgoing-payments` records supplier advances and payments
+  (drafted → recorded → cancelled with a reason; numbered `OP/…`; linked to a purchase order and
+  capped by it). EximFlow never pays; what we pay is a cost, so other roles get 403 `costs_hidden`.
+- `GET /dashboards/owner?period=month|quarter|year` (ADR 0123): order book, cash received and
+  expected, overdue by bucket, proceeds deadlines from the pack, shipments at risk, approvals and
+  ranked alerts with links, in the base currency at the listed rates.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
 - Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/suggest-payment` reads the email
