@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import socket
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
@@ -67,6 +68,14 @@ def _map_error(exc: Exception) -> ComposioError:
     return ComposioRejectedError(name)
 
 
+def _blocked(exc: Exception, what: str, *, not_sent: bool = False) -> ComposioError:
+    """The SSRF guard refused the address. A host that didn't resolve may resolve later (retry);
+    an internal or malformed address never will."""
+    if isinstance(exc.__cause__, socket.gaierror):
+        return ComposioUnavailableError(f"{what}: host not resolved", not_sent=not_sent)
+    return ComposioRejectedError(f"{what} address refused")
+
+
 class FileTransfer(Protocol):
     """The HTTP side of file staging and downloads (blocking; runs in a worker thread)."""
 
@@ -88,7 +97,7 @@ class SafeHttpTransfer:
                 "PUT", url, data=data, headers=dict(headers), timeout=TRANSFER_TIMEOUT
             )
         except BlockedInternalUrlError as exc:
-            raise ComposioRejectedError("upload address refused") from exc
+            raise _blocked(exc, "upload", not_sent=True) from exc
         except requests.RequestException as exc:
             raise ComposioUnavailableError(type(exc).__name__, not_sent=True) from exc
         status = response.status_code
@@ -107,7 +116,7 @@ class SafeHttpTransfer:
         try:
             response = safe_request("GET", url, stream=True, timeout=TRANSFER_TIMEOUT)
         except BlockedInternalUrlError as exc:
-            raise ComposioRejectedError("download address refused") from exc
+            raise _blocked(exc, "download") from exc
         except requests.RequestException as exc:
             raise ComposioUnavailableError(type(exc).__name__) from exc
         try:

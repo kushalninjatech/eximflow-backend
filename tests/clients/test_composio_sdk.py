@@ -439,3 +439,23 @@ def test_internal_addresses_are_refused_without_a_request(url: str) -> None:
         SafeHttpTransfer().get(url, max_bytes=10)
     with pytest.raises(ComposioRejectedError, match="refused"):
         SafeHttpTransfer().put(url, b"x", {})
+
+
+def test_a_host_that_does_not_resolve_is_retried_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    from composio.exceptions import BlockedInternalUrlError
+
+    def unresolved() -> BlockedInternalUrlError:
+        error = BlockedInternalUrlError('Could not resolve host "up.example"')
+        error.__cause__ = socket.gaierror(8, "nodename nor servname provided")
+        return error
+
+    patch_request(monkeypatch, unresolved())
+    with pytest.raises(ComposioUnavailableError) as put:
+        SafeHttpTransfer().put("https://up.example/x", b"d", {})
+    assert put.value.not_sent is True
+    with pytest.raises(ComposioUnavailableError):
+        SafeHttpTransfer().get("https://up.example/x", max_bytes=5)
