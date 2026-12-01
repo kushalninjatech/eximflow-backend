@@ -3639,6 +3639,7 @@ DESK_ERRORS: Final[dict[str, str]] = {
     "not_paused": "AI isn't paused on this record.",
     "closed": "Nothing is left for AI on this record.",
     "desk_unavailable": "This desk isn't available in this workspace.",
+    "handoff_to_itself": "A desk can't hand work to itself.",
 }
 
 DESK_ACTIVITY: Final[dict[str, str]] = {
@@ -3648,4 +3649,5 @@ DESK_ACTIVITY: Final[dict[str, str]] = {
     "woken": "{desk} asked to look now",
     "closed": "{desk} finished: nothing left to do",
     "turn": "{desk}: {status}",
+    "handoff": "{source} handed this to the {target}",
 }

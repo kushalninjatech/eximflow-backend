@@ -20,13 +20,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StringConstraints, ValidationError
 
 from app.core import copy
 from app.core.constants import ActorType, AuditAction
-from app.core.desk_constants import DeskKey
+from app.core.desk_constants import HANDOFF_COMMAND, HANDOFF_EVENT, DeskKey
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -37,7 +37,7 @@ from app.core.logging import get_logger
 from app.core.shipment_constants import TaskSource
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession
-from app.repositories.activity import AuditRepository
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.shipment import ShipmentRepositories
 from app.schemas.common import StrictModel
 from app.schemas.shipment import TaskCreate, TaskUpdate
@@ -349,6 +349,51 @@ async def requirements_refresh(call: CommandCall, args: BaseModel) -> GatewayRes
     )
 
 
+# ---------------------------------------------------------------- desk handoff
+
+
+class HandoffArgs(StrictModel):
+    """Hand the record to another desk (ADR 0210 §4.3): its case on this record wakes, or opens
+    when the record is that desk's kind."""
+
+    subject_type: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z_]{1,39}$")]
+    subject_id: uuid.UUID
+    to_desk: DeskKey
+    reason: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,47}$")]
+
+
+async def handoff(call: CommandCall, args: BaseModel) -> GatewayResult:
+    assert isinstance(args, HandoffArgs)
+    if call.actor.desk is None or args.to_desk is call.actor.desk:
+        raise BadRequestError(
+            copy.DESK_ERRORS["handoff_to_itself"], details={"code": "handoff_to_itself"}
+        )
+    line = copy.DESK_ACTIVITY["handoff"].format(
+        source=copy.DESK_NAMES[call.actor.desk.value],
+        target=copy.DESK_NAMES[args.to_desk.value],
+    )
+    event = await EventRepository(call.session).append(
+        call.ctx,
+        type=HANDOFF_EVENT,
+        subject_type=args.subject_type,
+        subject_id=args.subject_id,
+        payload={
+            "from_desk": call.actor.desk.value,
+            "from_case": str(call.actor.case_id) if call.actor.case_id else None,
+            "to_desk": args.to_desk.value,
+            "reason": args.reason,
+            "line": line,
+        },
+    )
+    return GatewayResult(
+        command=HANDOFF_COMMAND,
+        changed=True,
+        subject_type=args.subject_type,
+        subject_id=args.subject_id,
+        ref_id=event.id,
+    )
+
+
 # The shipment proposal kinds AI actors may submit (ADR 0210 §4.4). Everything else is a person's
 # decision through `apply_record_change`.
 SHIPMENT_COMMANDS: tuple[AICommand, ...] = (
@@ -363,6 +408,7 @@ def default_commands() -> AICommandRegistry:
     registry = AICommandRegistry()
     for command in SHIPMENT_COMMANDS:
         registry.register(command)
+    registry.register(AICommand(HANDOFF_COMMAND, HandoffArgs, handoff))
     return registry
 
 

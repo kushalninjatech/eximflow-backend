@@ -131,6 +131,11 @@ class CandidateOutcome(StrEnum):
     ROLLED_BACK = "rolled_back"
 
 
+# One desk hands work to another (ADR 0210 §4.3): the event wakes (or opens) the target desk's
+# case on the event's record. Desks never talk to each other through a model.
+HANDOFF_EVENT: Final = "desk.handoff"
+HANDOFF_COMMAND: Final = "desk.handoff"
+
 # Timer kind that wakes a case (`app/services/desk_timers.py`) and the task that runs a turn.
 DESK_WAKE_TIMER: Final = "desk.wake"
 DESK_TURN_TASK: Final = "eximflow.desks.turn"

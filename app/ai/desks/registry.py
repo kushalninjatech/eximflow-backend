@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from app.ai.desks.base import Desk
-from app.core.desk_constants import DeskKey
+from app.core.desk_constants import HANDOFF_EVENT, DeskKey
 
 
 class DeskRegistry:
@@ -46,10 +46,13 @@ class DeskRegistry:
         return tuple(d for d in self._desks.values() if event_type in d.wakes_on)
 
     def event_types(self) -> frozenset[str]:
-        """Every event type some desk opens or wakes on (the event hook's subscription)."""
+        """Every event type some desk opens or wakes on, and handoffs between desks (the event
+        hook's subscription; empty with no desk registered)."""
         types: set[str] = set()
         for d in self._desks.values():
             types |= d.opens_on | d.wakes_on
+        if self._desks:
+            types.add(HANDOFF_EVENT)
         return frozenset(types)
 
     @contextmanager

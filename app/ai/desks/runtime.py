@@ -149,6 +149,8 @@ class _Plan:
     candidates: list[CandidateType]
     links: Sequence[LinkSpec]
     done: bool
+    # The selector's run, when a model chose (proposals point at it: hard rule 5).
+    ai_run_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -437,6 +439,7 @@ class DeskRuntime:
             results: list[dict[str, JsonValue]] = []
             jobs: list[StartJob] = []
             if status is TurnStatus.COMPLETED:
+                plan.ai_run_id = selected.ai_run_id
                 status, reason, results, jobs = await self._run_choices(
                     ctx, session, plan, selected.choices, actor, reason
                 )
@@ -635,6 +638,7 @@ class DeskRuntime:
                 "recipient_contact_ids": list(draft.recipient_contact_ids),
                 "risk_flags": flags,
                 "automation": plan.desk.automation,
+                "ai_run_id": plan.ai_run_id,
                 "dedupe_key": dedupe[:200],
                 "desk_case_id": plan.case.id,
                 "desk_turn_id": plan.turn_id,

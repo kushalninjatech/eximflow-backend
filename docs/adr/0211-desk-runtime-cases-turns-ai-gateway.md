@@ -112,8 +112,14 @@ dedupe_key)`:
 
 Registered commands (the four `ShipmentProposal` kinds of ADR 0210 §4.4): `shipment.task_add`
 (source `ai`, dedupe key required), `shipment.task_update` (only tasks whose dedupe key carries
-this case), `shipment.risk_refresh`, `shipment.requirements_refresh`. Modules register more with
-`commands.register(AICommand(...))`.
+this case), `shipment.risk_refresh`, `shipment.requirements_refresh`; and `desk.handoff`
+(ADR 0210 §4.3), which writes a `desk.handoff` event on the record naming the target desk: only
+that desk acts on it, opening its case when the record is its kind and waking its cases linked
+to the record (trigger `handoff`). A desk can't hand off to itself; a target that is switched off
+does nothing. Modules register more with `commands.register(AICommand(...))`.
+
+Approvals a desk proposes carry the selector's `ai_run_id` when a model chose (none in default
+order), its case and turn ids, and the dedupe key `desk:<case>:<candidate>`.
 
 ### 7. `apply_record_change`
 
@@ -199,7 +205,8 @@ now), `POST …/wake` (202, asks for a turn now). Reads need the record kind's r
 
 ## Consequences
 
-- Three tables, one timer kind, one Celery task, one lock port, one action type and six routes.
+- Three tables, one timer kind, one Celery task, one lock port, one action type, five gateway
+  commands and six routes.
   The one-writer rule is unchanged: AI writes to shipments only through the coordinator, at the
   version it read.
 - A desk is cheap when nothing needs judging (no model call) and bounded when something does

@@ -40,7 +40,8 @@ def test_registry_lookups_and_override() -> None:
     assert registry.opening("invoice", "shipment.created") == ()
     assert registry.waking("shipment.updated") == (probe,)
     assert registry.waking("invoice.issued") == ()
-    assert registry.event_types() == probe.opens_on | probe.wakes_on
+    assert registry.event_types() == probe.opens_on | probe.wakes_on | {"desk.handoff"}
+    assert DeskRegistry().event_types() == frozenset()
     other = ProbeDesk()
     with registry.override(other) as swapped:
         assert swapped.get(DeskKey.LOGISTICS) is other

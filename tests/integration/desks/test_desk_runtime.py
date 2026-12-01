@@ -283,10 +283,18 @@ async def test_a_change_triggered_by_outside_content_is_flagged_for_a_person(
 
 
 class PersonEditsDuringSelection:
-    """A selector that lets a person change the shipment while the model "thinks"."""
+    """A selector during whose call a person PATCHes the shipment over HTTP (while the model
+    "thinks", with no transaction of the turn open)."""
 
-    def __init__(self, inner: ModelDeskSelector, ws: Workspace, shipment_id: uuid.UUID) -> None:
+    def __init__(
+        self,
+        inner: ModelDeskSelector,
+        client: httpx.AsyncClient,
+        ws: Workspace,
+        shipment_id: uuid.UUID,
+    ) -> None:
         self._inner = inner
+        self._client = client
         self._ws = ws
         self._shipment_id = shipment_id
         self.edits = 0
@@ -297,15 +305,19 @@ class PersonEditsDuringSelection:
     async def select(self, ctx: TenantContext, request: SelectionRequest) -> SelectionResult:
         if self.edits == 0:
             self.edits += 1
-            await apply(
-                self._ws,
-                self._shipment_id,
-                DetailsUpdated(changes=ShipmentUpdate(notes="A person edited this")),
+            url = f"{API}/shipments/{self._shipment_id}"
+            version = (await self._client.get(url, headers=self._ws.headers())).json()["version"]
+            r = await self._client.patch(
+                url,
+                json={"notes": "A person edited this"},
+                headers={**self._ws.headers(), "If-Match": f'W/"{version}"'},
             )
+            assert r.status_code == 200, r.text
         return await self._inner.select(ctx, request)
 
 
 async def test_a_concurrent_edit_makes_the_turn_stale_and_the_replan_succeeds(
+    client: httpx.AsyncClient,
     ws: Workspace,
     router: ModelRouter,
     queue: FakeTaskQueue,
@@ -316,7 +328,7 @@ async def test_a_concurrent_edit_makes_the_turn_stale_and_the_replan_succeeds(
     from app.ai.desks.registry import desks
 
     shipment_id, case_id = await opened(ws)
-    selector = PersonEditsDuringSelection(ModelDeskSelector(router), ws, shipment_id)
+    selector = PersonEditsDuringSelection(ModelDeskSelector(router), client, ws, shipment_id)
     runtime = DeskRuntime(
         ws.sessions,
         registry=desks,
@@ -660,3 +672,31 @@ async def test_paused_cases_are_not_woken_and_take_no_turn(
     assert await wakes(ws, case_id) == []
     outcome = await runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.PERSON)
     assert (outcome.turn_id, outcome.reason) == (None, "paused")
+
+
+async def test_a_proposal_the_model_chose_points_at_the_selector_run(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    runtime: DeskRuntime,
+    probe: ProbeDesk,
+    fake_llm: FakeLLMProvider,
+) -> None:
+    first, second = set_etd(ETD), set_etd(ETD + timedelta(days=1))
+
+    def two_dates(snapshot, now):  # type: ignore[no-untyped-def]
+        items, a = first(snapshot, now)
+        _, b = second(snapshot, now)
+        relabelled = b[0].model_copy(update={"label": "Propose the later ETD"})
+        return items, [a[0], relabelled]
+
+    probe.plan = two_dates
+    fake_llm.push(PROBE_TASK, choose("later"))
+    _, case_id = await opened(ws)
+    outcome = await runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
+    assert outcome.selection_source is SelectionSource.MODEL
+    [turn] = await turns_of(ws, case_id)
+    approval = (
+        await client.get(f"{API}/approvals/{outcome.results[0]['ref']}", headers=ws.headers())
+    ).json()
+    assert approval["ai_run_id"] == str(turn.ai_run_id)
+    assert approval["desk_turn_id"] == str(turn.id)

@@ -15,6 +15,7 @@ registered desk names; with no desk registered it isn't installed at all.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from pydantic import JsonValue
@@ -27,6 +28,7 @@ from app.core.desk_constants import (
     COALESCE_WINDOW,
     DEFAULT_CASE_BUDGET_USD,
     DESK_CASE_SUBJECT,
+    HANDOFF_EVENT,
     DeskCaseStatus,
     DeskLinkRole,
     TurnTrigger,
@@ -132,6 +134,9 @@ async def on_event(
         return switches[desk.feature.value]
 
     cause: dict[str, JsonValue] = {"event_id": str(event.id), "event_type": event.type}
+    if event.type == HANDOFF_EVENT:
+        await _handoff(repos, ctx, event, registry, on, at=at, coalesce=coalesce, cause=cause)
+        return
     for desk in registry.opening(event.subject_type, event.type):
         if await on(desk):
             await open_case(
@@ -152,6 +157,39 @@ async def on_event(
             case_id=case.id,
             at=at + coalesce,
             payload={"trigger": TurnTrigger.EVENT.value, **cause},
+        )
+    await repos.cases.flush()
+
+
+async def _handoff(
+    repos: DeskRepositories,
+    ctx: TenantContext,
+    event: DomainEvent,
+    registry: DeskRegistry,
+    on: Callable[[Desk], Awaitable[bool]],
+    *,
+    at: datetime,
+    coalesce: timedelta,
+    cause: dict[str, JsonValue],
+) -> None:
+    """Only the named desk acts: it opens its case when the record is its kind, and wakes its
+    cases linked to the record, with the trigger `handoff`."""
+    assert event.subject_id is not None
+    target = registry.get(str(event.payload.get("to_desk", "")))
+    if target is None or not await on(target):
+        return
+    ref: dict[str, JsonValue] = {
+        **cause,
+        "trigger": TurnTrigger.HANDOFF.value,
+        "from_desk": str(event.payload.get("from_desk", "")),
+    }
+    if target.subject_type.value == event.subject_type:
+        await open_case(repos, ctx, target, event.subject_id, now=at, coalesce=coalesce, cause=ref)
+    for case in await repos.cases.linked_to(
+        event.subject_type, event.subject_id, desks=[target.key.value]
+    ):
+        case.next_wake_at = await repos.wakes.request(
+            tenant_id=ctx.tenant_id, case_id=case.id, at=at + coalesce, payload=ref
         )
     await repos.cases.flush()
 

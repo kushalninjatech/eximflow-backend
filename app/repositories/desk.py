@@ -285,7 +285,9 @@ class DeskWakeRepository:
             )
             .values(
                 due_at=at if replace else func.least(Timer.due_at, at),
-                payload=new_payload if replace else case((earlier, new_payload), else_=Timer.payload),
+                payload=new_payload
+                if replace
+                else case((earlier, new_payload), else_=Timer.payload),
             )
             .returning(Timer.due_at)
             .execution_options(synchronize_session=False)
