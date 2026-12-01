@@ -2,8 +2,9 @@
 
 - `intake.commitment_check` fires at the promised time + 15 minutes. If an inbound message (with a
   file, when a document was promised) arrived in the conversation since the promise, the
-  commitment is fulfilled. Otherwise a follow-up is drafted from a template and proposed through
-  `ApprovalService` (Follow-ups); on a held conversation, or with no contact on record, it is
+  commitment is fulfilled. Otherwise Follow-ups opens a commitment chase
+  (`FollowUpService.open_commitment`, ADR 0063) and runs its first step at once: a reminder
+  proposed through `ApprovalService`. On a held conversation, or with no party on record, it is
   only marked overdue for a person.
 - `products.index` (re)indexes one product in the `products` vector collection, or removes it
   when the product is gone.
@@ -18,23 +19,18 @@ from typing import TYPE_CHECKING
 from app.clients.embeddings.factory import get_embeddings
 from app.clients.vectors.factory import get_vector_store
 from app.core import clock, copy
-from app.core.approval_constants import ActionType, AutomationKey
 from app.core.config import get_settings
-from app.core.constants import Channel
-from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError
 from app.core.intake_constants import CommitmentStatus
-from app.core.integration_constants import ThreadChannel
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.vectors import VectorRepository
 from app.repositories.activity import EventRepository
-from app.repositories.identity import TenantRepository
+from app.repositories.memory import MemoryItemRepository
 from app.repositories.unit_of_work import UnitOfWork
-from app.schemas.approval import ProposalCreate, Reasoning
 from app.services.approval_service import ApprovalService, ApprovalSettings
-from app.services.intake.commitments import zone
-from app.services.intake.drafts import follow_up_body, local_label
+from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
+from app.services.followups.memory import ConfirmedMemoryFacts
 from app.services.product_index_service import ProductIndexService
 
 if TYPE_CHECKING:  # timer_handlers imports this module to build its registry
@@ -68,25 +64,15 @@ def make_commitment_check(
             commitment.thread_id, after, with_attachments=commitment.involves_document
         )
         events = EventRepository(uow.timers.db)
-        now = clock.now()
         if received is not None:
             commitment.status = CommitmentStatus.FULFILLED.value
-            commitment.resolved_at = now
+            commitment.resolved_at = clock.now()
             commitment.resolved_by_message_id = received.id
             await repos.commitments.flush()
             return
         thread = await repos.lookup.thread(commitment.thread_id)
         party_id = thread.party_id if thread else None
-        contact = None
-        channel = (
-            Channel.WHATSAPP
-            if thread is not None and thread.channel == ThreadChannel.WHATSAPP.value
-            else Channel.EMAIL
-        )
-        if thread is not None and party_id is not None and not thread.held:
-            sender = promise_message.from_address if promise_message else None
-            contact = await repos.lookup.reply_contact(party_id, sender, channel.value)
-        if thread is None or party_id is None or contact is None:
+        if thread is None or party_id is None or thread.held:
             commitment.status = CommitmentStatus.OVERDUE.value
             await repos.commitments.flush()
             await events.append(
@@ -97,54 +83,45 @@ def make_commitment_check(
                 payload={"commitment_id": str(commitment.id), "follow_up": False},
             )
             return
-        tenant = await TenantRepository(uow.timers.db).get(ctx.tenant_id)
+        # Follow-ups owns the chase from here (ADR 0054, 0063): recipient, channel and language
+        # from master data and confirmed memory, escalation, quiet hours. The item is a fixed
+        # label, never words from the message.
+        item = copy.FOLLOW_UPS[
+            "commitment_documents" if commitment.involves_document else "commitment_update"
+        ]
         party = await repos.lookup.party(party_id)
         name = (party.display_name or party.legal_name) if party else ""
-        # The promise was made in the sender's zone; say it back in that zone.
-        tz = recipient_time_zone(
-            party.country if party else None, tenant.timezone if tenant else "UTC"
-        )
-        due = local_label(commitment.due_at.astimezone(zone(tz)))
-        what = "the promised documents" if commitment.involves_document else "the promised update"
-        proposal = ProposalCreate(
-            automation=AutomationKey.FOLLOW_UPS,
-            action_type=ActionType.SEND_REMINDER,
-            summary=copy.INTAKE["follow_up_summary"].format(party=name, promise=what)[:300],
-            subject_type=SUBJECT,
-            subject_id=thread.id,
-            channel=channel,
-            recipient_party_id=party_id,
-            recipient_contact_ids=[contact.id],
-            payload={
-                "subject": f"Re: {thread.subject}"[:300] if thread.subject else None,
-                "body": follow_up_body(
-                    contact.name,
-                    involves_document=commitment.involves_document,
-                    due_local=due,
-                ),
-            },
-            reasoning=Reasoning(
-                trigger=copy.INTAKE["follow_up_trigger"].format(party=name, promise=what, due=due)[
-                    :2000
-                ],
-                reasoning=copy.INTAKE["follow_up_reasoning"],
-                if_approved=copy.INTAKE["follow_up_if_approved"].format(contact=contact.name),
-            ),
-            confidence=commitment.confidence,
-            dedupe_key=f"commitment:{commitment.id}:follow_up",
+        follow_ups = FollowUpService(
+            ctx,
+            uow.follow_ups,
+            ApprovalService(ctx, uow.approvals, settings=settings()),
+            memory=ConfirmedMemoryFacts(uow.repo(MemoryItemRepository)),
+            settings=FollowUpServiceSettings.from_config(),
         )
         try:
             async with uow.savepoint():
-                outcome = await ApprovalService(ctx, uow.approvals, settings=settings()).propose(
-                    proposal
+                row = await follow_ups.open_commitment(
+                    key=str(commitment.id),
+                    item=item,
+                    party_id=party_id,
+                    due_at=commitment.due_at,
+                    shipment_id=thread.shipment_id,
+                    commitment_id=commitment.id,
+                    ref=name or None,
+                    start_now=True,
                 )
         except AppError as exc:
             log.warning("follow_up_refused", error=type(exc).__name__)
             commitment.status = CommitmentStatus.OVERDUE.value
             await repos.commitments.flush()
             return
-        commitment.status = CommitmentStatus.FOLLOW_UP_PROPOSED.value
-        commitment.approval_id = outcome.approval.id
+        approval_id = row.last_approval_id
+        commitment.status = (
+            CommitmentStatus.FOLLOW_UP_PROPOSED.value
+            if approval_id is not None
+            else CommitmentStatus.OVERDUE.value
+        )
+        commitment.approval_id = approval_id
         await repos.commitments.flush()
         await events.append(
             ctx,
@@ -154,7 +131,8 @@ def make_commitment_check(
             payload={
                 "commitment_id": str(commitment.id),
                 "follow_up": True,
-                "approval_id": str(outcome.approval.id),
+                "follow_up_id": str(row.id),
+                "approval_id": str(approval_id) if approval_id else None,
             },
         )
 

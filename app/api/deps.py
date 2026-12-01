@@ -137,7 +137,7 @@ from app.services.document_template_service import DocumentTemplateService
 from app.services.exception_planner_service import ExceptionPlannerService
 from app.services.extraction_service import ExtractionService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
-from app.services.followups.memory import MemoryFactsSource, NoMemoryFacts
+from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSource
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
@@ -737,9 +737,9 @@ def get_document_template_service(
     return DocumentTemplateService(ctx, repos, logo_max_bytes=get_settings().compose_logo_max_bytes)
 
 
-def get_memory_facts() -> MemoryFactsSource:
-    """Confirmed party memory; the memory module plugs its adapter in here."""
-    return NoMemoryFacts()
+def get_memory_facts(db: AsyncSession = DB) -> MemoryFactsSource:
+    """Confirmed party memory (ADR 0060, 0063): proposed items never reach a follow-up."""
+    return ConfirmedMemoryFacts(MemoryItemRepository(db))
 
 
 def get_follow_up_service(

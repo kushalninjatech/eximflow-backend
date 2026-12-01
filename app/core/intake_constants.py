@@ -59,6 +59,12 @@ class CommitmentStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+# Not kept yet: a later inbound message (with a file, when one was promised) fulfils these.
+PENDING_COMMITMENTS: Final = frozenset(
+    {CommitmentStatus.OPEN, CommitmentStatus.FOLLOW_UP_PROPOSED, CommitmentStatus.OVERDUE}
+)
+
+
 class RequirementAnalysisStatus(StrEnum):
     COMPLETED = "completed"
     NEEDS_REVIEW = "needs_review"

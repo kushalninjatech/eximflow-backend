@@ -22,6 +22,7 @@ from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import TrackingTimerKind
 from app.repositories.identity import TenantRepository
+from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -39,6 +40,7 @@ from app.services.approval_service import EXPIRY_TIMER, ApprovalService, Approva
 from app.services.collections_service import CollectionsService
 from app.services.exception_planner_service import ExceptionPlannerService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
+from app.services.followups.memory import ConfirmedMemoryFacts
 from app.services.numbering_service import NumberingService
 from app.services.order_support import QUOTATION_EXPIRE_TIMER, OrderRepositories
 from app.services.payments_support import ShipmentSignals
@@ -119,6 +121,7 @@ def follow_up_service(ctx: TenantContext, uow: UnitOfWork) -> FollowUpService:
         ctx,
         uow.follow_ups,
         ApprovalService(ctx, uow.approvals, settings=ApprovalSettings.from_config()),
+        memory=ConfirmedMemoryFacts(uow.repo(MemoryItemRepository)),
         settings=FollowUpServiceSettings.from_config(),
     )
 

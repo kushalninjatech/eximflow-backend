@@ -19,7 +19,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import Channel
-from app.core.intake_constants import CommitmentStatus, LinkTargetType
+from app.core.intake_constants import PENDING_COMMITMENTS, LinkTargetType
 from app.core.integration_constants import MessageDirection, ReferenceKind
 from app.core.order_constants import SalesOrderStatus
 from app.core.shipment_constants import ShipmentStage
@@ -135,11 +135,12 @@ class CommitmentRepository(BaseRepository[Commitment]):
         return list((await self.db.execute(stmt)).scalars())
 
     async def open_for_thread(self, thread_id: uuid.UUID) -> list[Commitment]:
+        """Promises not kept yet (open, overdue, or being chased by a follow-up)."""
         stmt = (
             select(Commitment)
             .where(
                 Commitment.thread_id == thread_id,
-                Commitment.status == CommitmentStatus.OPEN.value,
+                Commitment.status.in_([s.value for s in PENDING_COMMITMENTS]),
             )
             .order_by(Commitment.due_at, Commitment.id)
             .with_for_update()
