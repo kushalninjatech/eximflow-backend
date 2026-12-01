@@ -270,6 +270,10 @@ def _validated[M: BaseModel](
         return None
 
 
+# A schema built from a row's values, its errors mapped to the row's fields.
+validated = _validated
+
+
 # ---------------------------------------------------------------- values of a row
 
 

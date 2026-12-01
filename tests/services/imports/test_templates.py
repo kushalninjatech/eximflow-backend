@@ -101,7 +101,7 @@ def test_json_is_not_a_file_format() -> None:
 
 
 def test_the_json_template_lists_the_columns() -> None:
-    result = ImportService.template(ImportKind.CONTACTS, ImportTemplateFormat.JSON)
+    result = ImportService.render_template(ImportKind.CONTACTS, ImportTemplateFormat.JSON)
     assert isinstance(result, ImportTemplate)
     assert [f.field for f in result.fields] == [c.field for c in columns(ImportKind.CONTACTS)]
     assert result.mapping_required == ["contact_name"]
@@ -109,13 +109,13 @@ def test_the_json_template_lists_the_columns() -> None:
     assert result.ai_mapping is False
     contact = next(f for f in result.fields if f.field == "contact_name")
     assert (contact.header, contact.required) == ("Contact person", True)
-    parties = ImportService.template(ImportKind.PARTIES, ImportTemplateFormat.JSON)
+    parties = ImportService.render_template(ImportKind.PARTIES, ImportTemplateFormat.JSON)
     assert isinstance(parties, ImportTemplate)
     assert parties.ai_mapping is True
     assert parties.mapping_one_of == []
 
 
 def test_file_formats_come_back_rendered() -> None:
-    result = ImportService.template(ImportKind.PRODUCTS, ImportTemplateFormat.CSV)
+    result = ImportService.render_template(ImportKind.PRODUCTS, ImportTemplateFormat.CSV)
     assert not isinstance(result, ImportTemplate)
     assert result.filename.endswith(".csv")

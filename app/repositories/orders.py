@@ -314,6 +314,19 @@ class SalesOrderRepository(_HeaderRepository[SalesOrder]):
         stmt = select(SalesOrder).where(SalesOrder.quotation_id == quotation_id)
         return (await self.db.execute(stmt)).scalars().first()
 
+    async def ref_taken(self, ref: str) -> bool:
+        """An order of this workspace has this number (archived ones too: numbers are unique)."""
+        stmt = select(SalesOrder.id).where(func.upper(SalesOrder.ref) == ref.upper()).limit(1)
+        return (await self.db.execute(stmt)).first() is not None
+
+    async def pi_number_taken(self, pi_number: str) -> bool:
+        stmt = (
+            select(SalesOrder.id)
+            .where(func.upper(SalesOrder.pi_number) == pi_number.upper())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).first() is not None
+
     async def customer_prices(
         self,
         customer_id: uuid.UUID,

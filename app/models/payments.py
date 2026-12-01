@@ -393,6 +393,10 @@ class RealisationRecord(
         _currency("currency"),
         _positive("amount"),
         CheckConstraint("current_stage ~ '^[a-z][a-z0-9_]{1,47}$'", name="stage_format"),
+        # An opening entry (realised before the workspace started, ADR 0114) has neither.
+        CheckConstraint(
+            "(payment_id IS NULL) = (allocation_id IS NULL)", name="payment_with_allocation"
+        ),
         Index("ix_realisation_records_status", "tenant_id", "status", "current_stage"),
     )
 
@@ -400,11 +404,13 @@ class RealisationRecord(
     invoice_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("invoices.id", ondelete="RESTRICT"), index=True
     )
-    payment_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("payments_received.id", ondelete="RESTRICT")
+    # The payment match that started it; None for an opening entry (ADR 0114), whose payment
+    # was received before the workspace started (its reference is on the first timeline entry).
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payments_received.id", ondelete="RESTRICT"), default=None
     )
-    allocation_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("payment_allocations.id", ondelete="RESTRICT")
+    allocation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_allocations.id", ondelete="RESTRICT"), default=None
     )
     shipment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("shipments.id", ondelete="RESTRICT"), default=None

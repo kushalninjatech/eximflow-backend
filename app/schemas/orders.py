@@ -533,6 +533,31 @@ class SalesOrderLineRead(_CostedLineRead):
     quotation_line_id: uuid.UUID | None
     # Cancelled or short-closed (SO-05); the ordered quantity stays as priced.
     cancelled_qty: Decimal4 = Decimal(0)
+    # Shipped before the workspace started (an imported open order, ADR 0114).
+    opening_shipped_qty: Decimal4 = Decimal(0)
+
+
+OpeningQty = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
+OrderRef = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+PiNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class SalesOrderOpening(StrictModel):
+    """An order agreed before the workspace started (an open-balance import, ADR 0114 §1): the
+    order as on create, the number it already has, its PI, and what each line already shipped
+    (aligned with `order.lines`)."""
+
+    order: SalesOrderCreate
+    ref: OrderRef
+    pi_number: PiNumber | None = None
+    pi_date: date | None = None
+    shipped: list[OpeningQty]
+
+    @model_validator(mode="after")
+    def _aligned(self) -> SalesOrderOpening:
+        if len(self.shipped) != len(self.order.lines):
+            raise ValueError("Give a shipped quantity for every line.")
+        return self
 
 
 class SalesOrderRead(_PricedRead):

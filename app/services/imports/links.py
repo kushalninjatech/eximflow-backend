@@ -30,6 +30,7 @@ class PartyRef:
     country: str
     tax_ids: tuple[str, ...]
     archived: bool = False
+    roles: tuple[str, ...] = ()
 
 
 def exact_name(name: str) -> str:
@@ -40,10 +41,12 @@ class PartyDirectory:
     """`PartyResolver` over the workspace's parties, archived ones included (to say so)."""
 
     def __init__(self, parties: Iterable[PartyRef]) -> None:
+        self._by_id: dict[uuid.UUID, PartyRef] = {}
         self._by_tax: dict[str, list[PartyRef]] = defaultdict(list)
         self._by_exact: dict[str, list[PartyRef]] = defaultdict(list)
         self._by_norm: dict[str, list[PartyRef]] = defaultdict(list)
         for party in parties:
+            self._by_id[party.id] = party
             for tax in {normalize_tax_id(t) for t in party.tax_ids if t}:
                 if tax:
                     self._by_tax[tax].append(party)
@@ -53,21 +56,36 @@ class PartyDirectory:
             if norm:
                 self._by_norm[norm].append(party)
 
+    def roles(self, party_id: uuid.UUID) -> tuple[str, ...]:
+        party = self._by_id.get(party_id)
+        return party.roles if party is not None else ()
+
     def resolve(
-        self, *, name: str | None, tax_id: str | None, country: str | None
+        self,
+        *,
+        name: str | None,
+        tax_id: str | None,
+        country: str | None,
+        name_field: ImportField = ImportField.LEGAL_NAME,
+        tax_field: ImportField = ImportField.TAX_ID,
+        archived_code: str = "party_archived",
+        **params: object,
     ) -> PartyLink | RowError:
+        """The one live party a row names. `name_field`/`tax_field` are the row's fields that
+        name it (a buyer in an open-balance row, ADR 0112 §3); `archived_code` and `params` say
+        why an archived party can't be used."""
         if tax_id and tax_id.strip():
             steps = [self._by_tax.get(normalize_tax_id(tax_id), [])]
-            target, value = ImportField.TAX_ID, tax_id.strip()
+            target, value = tax_field, tax_id.strip()
         elif name and name.strip():
             norm = normalize_name(name)
             steps = [
                 self._by_exact.get(exact_name(name), []),
                 self._by_norm.get(norm, []) if norm else [],
             ]
-            target, value = ImportField.LEGAL_NAME, name.strip()
+            target, value = name_field, name.strip()
         else:
-            return row_error(ImportField.LEGAL_NAME, "required")
+            return row_error(name_field, "required")
         archived = False
         for candidates in steps:
             found = _unique(c for c in candidates if country is None or c.country == country)
@@ -78,7 +96,9 @@ class PartyDirectory:
             if len(live) > 1:
                 return row_error(target, "party_ambiguous", value=value, count=len(live))
             archived = archived or bool(found)
-        return row_error(target, "party_archived" if archived else "party_not_found", value=value)
+        if archived:
+            return row_error(target, archived_code, value=value, **params)
+        return row_error(target, "party_not_found", value=value)
 
 
 def _unique(parties: Iterable[PartyRef]) -> Sequence[PartyRef]:

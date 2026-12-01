@@ -19,7 +19,7 @@ from fastapi import (
     status,
 )
 
-from app.api.deps import get_import_service, require
+from app.api.deps import get_import_service, require_any
 from app.api.screens import screens
 from app.core import copy
 from app.core.config import get_settings
@@ -44,7 +44,12 @@ from app.services.imports.templates import XLSX_MEDIA
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
-WRITE = [Depends(require(Permission.MASTER_WRITE))]
+# Each import kind needs its own permission, checked by the service (ADR 0112 §8): master data
+# and price lists `master:write`, orders, shipments and LCs `trade:write`, invoices and
+# realisation entries `finance:write`.
+WRITE = [
+    Depends(require_any(Permission.MASTER_WRITE, Permission.TRADE_WRITE, Permission.FINANCE_WRITE))
+]
 
 
 @router.get(

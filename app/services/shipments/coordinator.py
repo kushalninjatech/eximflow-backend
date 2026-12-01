@@ -84,6 +84,7 @@ from app.services.shipments.proposals import (
     LineRemoved,
     LineUpdated,
     MilestoneRecorded,
+    OpeningBalanceRecorded,
     RequirementsRefreshRequested,
     RequirementUnwaived,
     RequirementWaived,
@@ -143,9 +144,16 @@ class ShipmentCoordinator(ExecutionHandlers):
 
     # ---------------------------------------------------------------- create
 
-    async def create(self, data: ShipmentCreate) -> ShipmentRead:
-        if self._numbering is None:
+    async def create(self, data: ShipmentCreate, *, ref: str | None = None) -> ShipmentRead:
+        """`ref`: the number an imported shipment already has (an open-balance import,
+        ADR 0112 §4); otherwise the next number of the direction's series."""
+        if self._numbering is None and ref is None:
             raise RuntimeError("ShipmentCoordinator.create needs a NumberingService")
+        if ref is not None and await self._r.shipments.ref_taken(ref):
+            raise ConflictError(
+                copy.OPENING_BALANCES["shipment_number_taken"].format(number=ref),
+                details={"code": "shipment_number_taken"},
+            )
         await self._check_parties(
             data.customer_id,
             data.shipper_id,
@@ -159,8 +167,12 @@ class ShipmentCoordinator(ExecutionHandlers):
             await self._require_member(data.owner_user_id)
         await self._check_ports(data.pol, data.pod)
         await self._check_links(data.sales_order_id, data.lc_id)
-        series = "shipment" if data.trade_direction is TradeDirection.EXPORT else "import_shipment"
-        ref = await self._numbering.next(series)
+        if ref is None:
+            assert self._numbering is not None
+            series = (
+                "shipment" if data.trade_direction is TradeDirection.EXPORT else "import_shipment"
+            )
+            ref = await self._numbering.next(series)
         now = clock.now()
         shipment = await self._r.shipments.add(
             Shipment(
@@ -296,6 +308,8 @@ class ShipmentCoordinator(ExecutionHandlers):
         match p:
             case TransitionRequested():
                 return await self._transition(s, p, now=now)
+            case OpeningBalanceRecorded():
+                return await self._opening_balance(s, p, now=now)
             case DetailsUpdated():
                 return await self._update_details(s, p)
             case LineAdded():
@@ -405,6 +419,35 @@ class ShipmentCoordinator(ExecutionHandlers):
                 "track_changes": change,
             },
             changes={f"tracks.{move.track.value}": {"from": move.from_state, "to": move.to_state}},
+        )
+
+    async def _opening_balance(
+        self, s: Shipment, p: OpeningBalanceRecorded, *, now: datetime
+    ) -> _Outcome:
+        """Where an imported shipment stood when the workspace started (ADR 0113): once, on a
+        shipment whose tracks never moved, with states that fit together. Each moved track gets
+        a history row with source `opening_balance`."""
+        moved_before = await self._r.track_changes.for_shipment(s.id, limit=1)
+        try:
+            if moved_before:
+                raise tracks.IllegalTransitionError(
+                    copy.OPENING_BALANCES["opening_balance_refused"]
+                )
+            moves = tracks.opening_moves(await self.track_facts(s), p.states, p.reason)
+        except tracks.TransitionError as exc:
+            raise ConflictError(
+                exc.message,
+                details={"code": "opening_balance_refused", "missing": list(exc.missing)},
+            ) from exc
+        if not moves:
+            return _UNCHANGED
+        change = await self._record(s, moves, p.kind, now=now)
+        return _Outcome(
+            event="shipment.opening_balance",
+            payload={"track_changes": change, "reason": p.reason},
+            changes={
+                f"tracks.{m.track.value}": {"from": m.from_state, "to": m.to_state} for m in moves
+            },
         )
 
     async def _tracks_only(self, s: Shipment, *, now: datetime) -> _Outcome:

@@ -489,9 +489,11 @@ class FulfilmentLine(BaseModel):
     unit: str
     ordered: Decimal4
     cancelled: Decimal4
-    # On live shipments (any stage) / on shipments that have sailed.
+    # On live shipments (any stage) / on shipments that have sailed. Both include what shipped
+    # before the workspace started (`opening_shipped`, an imported open order, ADR 0114).
     allocated: Decimal4
     shipped: Decimal4
+    opening_shipped: Decimal4 = Decimal(0)
     # ordered - cancelled - shipped: still to ship.
     balance: Decimal4
     # ordered - cancelled - allocated: not yet on any shipment (negative = over-allocated).

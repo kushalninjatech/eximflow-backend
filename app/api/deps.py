@@ -99,9 +99,11 @@ from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.imports import (
+    ImportedRecordRepository,
     ImportRepository,
     ImportRowRepository,
     MasterDataLookupRepository,
+    OpeningLookupRepository,
 )
 from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
@@ -238,6 +240,8 @@ from app.services.import_service import (
     NoColumnMapper,
     ReaderColumnMapper,
 )
+from app.services.imports.opening.kit import OpeningKit, workspace_facts
+from app.services.imports.opening.refs import WorkspaceFacts
 from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
@@ -1603,14 +1607,64 @@ async def get_column_mapper(
     return ReaderColumnMapper(ImportColumnMappingReader(router))
 
 
-def get_import_service(
+def _opening_kit(
+    db: AsyncSession, ctx: TenantContext, current: CurrentUser, numbering: NumberingService
+) -> OpeningKit:
+    """The modules open-balance imports create records through (ADR 0112 §7), on the request's
+    session: each record is created as by hand, in the import's transaction."""
+    audit, events = AuditRepository(db), EventRepository(db)
+    repos, lookups, signals = _payment_parts(db, ctx)
+    shipping_bills = get_shipping_bills(db, ctx)
+    realisation = RealisationService(
+        ctx, repos, lookups, amounts_visible=True, signals=signals, shipping_bills=shipping_bills
+    )
+    tenants = TenantRepository(db)
+
+    async def workspace() -> WorkspaceFacts:
+        return workspace_facts(await tenants.get(ctx.tenant_id))
+
+    return OpeningKit(
+        lookup=OpeningLookupRepository(db),
+        parties=MasterDataLookupRepository(db),
+        records=ImportedRecordRepository(db),
+        audit=audit,
+        workspace=workspace,
+        price_lists=PriceListService(
+            ctx,
+            PriceListRepository(db),
+            ProductUnitRepository(db),
+            CatalogReferenceRepository(db),
+            audit,
+            events,
+            numbering,
+            permissions=current.permissions,
+        ),
+        sales_orders=SalesOrderService(
+            ctx,
+            _order_repositories(db),
+            numbering,
+            costs_visible=can_see_costs(current.permissions),
+        ),
+        shipments=ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db), numbering),
+        invoices=ReceivablesService(
+            ctx, repos, lookups, numbering, amounts_visible=True, signals=signals
+        ),
+        fx_rates=PaymentService(ctx, repos, lookups, realisation, signals),
+        realisations=realisation,
+        lcs=get_letter_of_credit_service(db, ctx),
+    )
+
+
+async def get_import_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
     storage: ObjectStorage = Depends(get_object_storage),
     mapper: ColumnMapper = Depends(get_column_mapper),
 ) -> ImportService:
     settings = get_settings()
     audit, events = AuditRepository(db), EventRepository(db)
+    numbering = await get_numbering_service(db, ctx)
     return ImportService(
         ctx,
         ImportRepository(db),
@@ -1639,6 +1693,8 @@ def get_import_service(
         max_bytes=settings.import_max_bytes,
         max_rows=settings.import_max_rows,
         max_columns=settings.import_max_columns,
+        permissions=current.permissions,
+        opening=_opening_kit(db, ctx, current, numbering),
     )
 
 

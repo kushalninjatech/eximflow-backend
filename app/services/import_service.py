@@ -8,6 +8,11 @@ fixes invalid rows in place -> confirm creates the valid rows through the Party/
 (so audit and events are the same as manual entry), deciding duplicates against live data
 (tax id, email domain, fuzzy name; SKU; a party's contact email or phone). Duplicates are
 reported, never merged or overwritten. Confirming again creates nothing new.
+
+Open balances (ADR 0112-0114): price lists, open orders, open shipments, open invoices, open
+realisation entries and open LCs are created through their modules' services; rows of a price
+list, order or shipment are its lines and are decided and created a record at a time. Each kind
+needs the permission creating such a record by hand needs.
 """
 
 from __future__ import annotations
@@ -24,10 +29,10 @@ from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import (
-    AppError,
     BadRequestError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     UnprocessableError,
 )
 from app.core.http import ensure_version
@@ -40,6 +45,7 @@ from app.core.integration_constants import (
     fields_for,
 )
 from app.core.logging import get_logger
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.imports import Import, ImportRow
 from app.repositories.activity import AuditRepository, EventRepository
@@ -66,8 +72,9 @@ from app.services.imports.importers import (
     Importer,
     PartyImporter,
     ProductImporter,
+    RowInput,
 )
-from app.services.imports.kinds import label, spec_for
+from app.services.imports.kinds import kinds_for, label, spec_for
 from app.services.imports.mapping import (
     AISuggestion,
     Proposal,
@@ -75,9 +82,10 @@ from app.services.imports.mapping import (
     merge_ai,
     resolve_conflicts,
 )
+from app.services.imports.opening.kit import OpeningKit
 from app.services.imports.tabular import Table, TabularError, read_table
 from app.services.imports.templates import RenderedTemplate, columns, render
-from app.services.imports.values import effective_values, mapped_values, row_error
+from app.services.imports.values import effective_values, mapped_values
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 
@@ -230,6 +238,8 @@ class ImportService:
         max_bytes: int,
         max_rows: int,
         max_columns: int,
+        permissions: frozenset[Permission],
+        opening: OpeningKit | None = None,
     ) -> None:
         self._ctx = ctx
         self._imports = imports
@@ -242,6 +252,8 @@ class ImportService:
         self._storage = storage
         self._mapper = mapper
         self._limits = (max_bytes, max_rows, max_columns)
+        self._kinds = kinds_for(permissions)
+        self._opening = opening
 
     # ---------------------------------------------------------------- read
 
@@ -269,7 +281,10 @@ class ImportService:
         return self._read(await self._require(import_id))
 
     async def list(self, *, cursor: str | None, limit: int | None) -> Page[ImportRead]:
-        items, next_cursor = await self._imports.list_recent(cursor=cursor, limit=limit)
+        """Imports of the kinds the caller may import (ADR 0112 §8)."""
+        items, next_cursor = await self._imports.list_recent(
+            cursor=cursor, limit=limit, kinds=sorted(k.value for k in self._kinds)
+        )
         return Page(items=[self._read(i) for i in items], next_cursor=next_cursor)
 
     async def list_rows(
@@ -290,8 +305,17 @@ class ImportService:
         mapping = _mapping(imp)
         return Page(items=[_row_read(mapping, r) for r in rows], next_cursor=next_cursor)
 
+    def template(
+        self, kind: ImportKind, fmt: ImportTemplateFormat
+    ) -> RenderedTemplate | ImportTemplate:
+        """The kind's template, for a caller who may import the kind (ADR 0112 §8)."""
+        self._ensure_kind(kind)
+        return self.render_template(kind, fmt)
+
     @staticmethod
-    def template(kind: ImportKind, fmt: ImportTemplateFormat) -> RenderedTemplate | ImportTemplate:
+    def render_template(
+        kind: ImportKind, fmt: ImportTemplateFormat
+    ) -> RenderedTemplate | ImportTemplate:
         """The kind's template file, or its field list (`json`)."""
         if fmt is not ImportTemplateFormat.JSON:
             return render(kind, fmt)
@@ -316,6 +340,7 @@ class ImportService:
     # ---------------------------------------------------------------- upload + proposal
 
     async def create(self, *, kind: ImportKind, filename: str, data: bytes) -> ImportRead:
+        self._ensure_kind(kind)
         max_bytes, max_rows, max_columns = self._limits
         try:
             table = read_table(
@@ -390,11 +415,13 @@ class ImportService:
             raise ConflictError(copy.IMPORTS["already_done"], details={"code": "already_done"})
         kind = ImportKind(imp.kind)
         mapping = self._validate_mapping(imp, kind, data)
-        importer = self._importer(kind)
+        importer = self._importer(imp)
         await importer.load()
-        for row in await self._rows.for_import(import_id):
-            values = effective_values(mapping, row.cells, row.edits)
-            if _apply(row, importer.assess(values, row.row_number)):
+        rows = await self._rows.for_import(import_id)
+        decisions = importer.assess_rows([_input(mapping, r) for r in rows])
+        for row in rows:
+            decision = decisions.get(row.row_number)
+            if decision is not None and _apply(row, decision):
                 row.version += 1
         await self._rows.flush()
         before = imp.mapping
@@ -496,18 +523,29 @@ class ImportService:
         edits = {k: v for k, v in edits.items() if v != mapped.get(ImportField(k), "")}
         after = effective_values(mapping, row.cells, edits)
 
-        importer = self._importer(kind)
+        importer = self._importer(imp)
         await importer.load()
-        # Earlier rows that will be created first, so a fix that copies one reads as a duplicate.
-        for earlier in await self._rows.for_import(
-            import_id, statuses=[ImportRowStatus.VALID.value], before=row_number
-        ):
-            importer.assess(
-                effective_values(mapping, earlier.cells, earlier.edits), earlier.row_number
-            )
         old_status = row.status
         row.edits = edits
-        _apply(row, importer.assess(after, row_number))
+        if importer.grouped:
+            # A row of a list, order or shipment decides its whole group (ADR 0112 §2).
+            others = await self._rows.for_import(import_id)
+            decisions = importer.assess_rows([_input(mapping, r) for r in others])
+            for other in others:
+                decision = decisions.get(other.row_number)
+                changed = decision is not None and _apply(other, decision)
+                if changed and other.row_number != row_number:
+                    other.version += 1
+        else:
+            # Earlier rows that will be created first, so a fix that copies one reads as a
+            # duplicate.
+            for earlier in await self._rows.for_import(
+                import_id, statuses=[ImportRowStatus.VALID.value], before=row_number
+            ):
+                importer.assess(
+                    effective_values(mapping, earlier.cells, earlier.edits), earlier.row_number
+                )
+            _apply(row, importer.assess(after, row_number))
         row.version += 1
         await self._rows.flush()
         await self._refresh_summary(imp)
@@ -548,24 +586,23 @@ class ImportService:
             )
         kind = ImportKind(imp.kind)
         mapping = _mapping(imp)
-        rows = await self._rows.for_import(
-            import_id, statuses=[ImportRowStatus.VALID.value, ImportRowStatus.DUPLICATE.value]
-        )
-        importer = self._importer(kind)
-        if rows:
-            await importer.load()
+        importer = self._importer(imp)
+        wanted = (ImportRowStatus.VALID.value, ImportRowStatus.DUPLICATE.value)
+        rows = await self._rows.for_import(import_id)
         created = changed = 0
+        # Grouped kinds need every row (one invalid line holds back its record); the others only
+        # the rows that can be created.
+        if any(r.status in wanted for r in rows):
+            await importer.load()
+            decisions = await importer.commit_rows(
+                [_input(mapping, r) for r in rows], self._rows.savepoint
+            )
+        else:
+            decisions = {}
         for row in rows:
-            values = effective_values(mapping, row.cells, row.edits)
-            try:
-                async with self._rows.savepoint():
-                    decision = await importer.commit(values, row.row_number)
-            except AppError as exc:
-                log.info("import_row_not_created", row=row.row_number, error=type(exc).__name__)
-                decision = Decision(
-                    ImportRowStatus.INVALID,
-                    (row_error(None, "not_created", detail=exc.safe_message),),
-                )
+            decision = decisions.get(row.row_number)
+            if decision is None:
+                continue
             if _apply(row, decision):
                 row.version += 1
                 changed += 1
@@ -598,12 +635,25 @@ class ImportService:
 
     # ---------------------------------------------------------------- helpers
 
-    def _importer(self, kind: ImportKind) -> Importer:
+    def _importer(self, imp: Import) -> Importer:
+        kind = ImportKind(imp.kind)
         if kind is ImportKind.PARTIES:
             return PartyImporter(self._lookup, self._parties)
         if kind is ImportKind.PRODUCTS:
             return ProductImporter(self._lookup, self._products)
-        return ContactImporter(self._lookup, self._parties)
+        if kind is ImportKind.CONTACTS:
+            return ContactImporter(self._lookup, self._parties)
+        if self._opening is None:  # pragma: no cover - wiring error
+            raise RuntimeError("open-balance imports are not wired for this service")
+        return self._opening.importer(self._ctx, imp)
+
+    def _ensure_kind(self, kind: ImportKind) -> None:
+        """The caller may import this kind: the permission creating it by hand needs."""
+        if kind not in self._kinds:
+            raise PermissionDeniedError(
+                copy.IMPORTS["kind_forbidden"].format(kind=label_of_kind(kind)),
+                context={"kind": kind.value, "permission": spec_for(kind).permission.value},
+            )
 
     async def _refresh_summary(self, imp: Import) -> ImportSummary:
         summary = ImportSummary.model_validate(await self._rows.counts(imp.id))
@@ -618,7 +668,21 @@ class ImportService:
         )
         if imp is None:
             raise NotFoundError(copy.IMPORTS["not_found"], context={"import_id": str(import_id)})
+        self._ensure_kind(ImportKind(imp.kind))
         return imp
+
+
+def label_of_kind(kind: ImportKind) -> str:
+    return copy.IMPORT_KIND_LABELS[kind.value]
+
+
+def _input(mapping: Mapping[int, ImportField], row: ImportRow) -> RowInput:
+    return RowInput(
+        number=row.row_number,
+        values=effective_values(mapping, row.cells, row.edits),
+        status=ImportRowStatus(row.status),
+        entity_id=row.entity_id,
+    )
 
 
 def _mapping(imp: Import) -> dict[int, ImportField]:

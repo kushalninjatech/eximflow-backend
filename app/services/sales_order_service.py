@@ -42,6 +42,7 @@ from app.schemas.orders import (
     SalesOrderDetail,
     SalesOrderLineIn,
     SalesOrderLineRead,
+    SalesOrderOpening,
     SalesOrderRead,
     SalesOrderTransition,
     SalesOrderUpdate,
@@ -280,6 +281,80 @@ class SalesOrderService(OrderBase):
             payload={"ref": so.ref},
         )
         return await self.sales_order_detail(so)
+
+    async def open_balance(self, data: SalesOrderOpening) -> SalesOrderDetail:
+        """An order agreed before the workspace started (an open-balance import, ADR 0114 §1).
+
+        Created as on `create` (customer, products, prices, payment term snapshot), keeping the
+        number and PI it already has (no PI document is drafted), with each line's quantity
+        shipped before; then moved along the legal transitions: confirmed, and partially shipped
+        when something shipped. Every step is audited like a person's."""
+        order = data.order
+        await self._party(order.customer_id, PartyRole.CUSTOMER)
+        await self._products(ln.product_id for ln in order.lines)
+        await self._suppliers(ln.supplier_id for ln in order.lines)
+        self._check_line_currency(order.currency, order.lines)
+        if await self._r.sales_orders.ref_taken(data.ref):
+            raise ConflictError(
+                copy.OPENING_BALANCES["order_number_taken"].format(number=data.ref),
+                details={"code": "order_number_taken"},
+            )
+        if data.pi_number and await self._r.sales_orders.pi_number_taken(data.pi_number):
+            raise ConflictError(
+                copy.OPENING_BALANCES["pi_number_taken"].format(number=data.pi_number),
+                details={"code": "pi_number_taken"},
+            )
+        header = order.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
+        await self._payment_term(header, customer_id=order.customer_id, default_from_party=True)
+        draft = SalesOrder(
+            ref=data.ref,
+            status=SalesOrderStatus.DRAFT.value,
+            pi_number=data.pi_number,
+            pi_date=data.pi_date if data.pi_number else None,
+            **header,
+        )
+        lines = build_lines(order.lines, self._ctx.tenant_id, None)
+        for line, shipped in zip(lines, data.shipped, strict=True):
+            if shipped > line.quantity:
+                raise UnprocessableError(
+                    copy.OPENING_BALANCES["shipped_above_ordered"].format(line=line.line_no),
+                    details={"code": "shipped_above_ordered", "line_no": line.line_no},
+                )
+            line.opening_shipped_qty = shipped
+        if all(ln.opening_shipped_qty >= ln.quantity for ln in lines):
+            raise ConflictError(
+                copy.OPENING_BALANCES["order_not_open"].format(number=data.ref),
+                details={"code": "order_not_open"},
+            )
+        self._price_new(draft, lines)
+        self._apply_advance(draft, pct=order.advance_pct, amount=order.advance_amount)
+        so, _ = await self._insert_sales_order(draft, lines)
+        await self._log(
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=so.id,
+            summary=f"Created sales order {so.ref} as an opening balance",
+            event="sales_order.created",
+            payload={"ref": so.ref, "opening_balance": True},
+            changes={
+                f"lines.{ln.line_no}.opening_shipped_qty": {
+                    "from": None,
+                    "to": format(ln.opening_shipped_qty, "f"),
+                }
+                for ln in lines
+                if ln.opening_shipped_qty > 0
+            },
+        )
+        steps = [SalesOrderStatus.CONFIRMED]
+        if any(ln.opening_shipped_qty > 0 for ln in lines):
+            steps.append(SalesOrderStatus.PARTIALLY_SHIPPED)
+        detail: SalesOrderDetail | None = None
+        for step in steps:
+            detail = await self.transition(
+                so.id, SalesOrderTransition(to=step), expected_version=None
+            )
+        assert detail is not None
+        return detail
 
     async def update(
         self, sales_order_id: uuid.UUID, data: SalesOrderUpdate, *, expected_version: int
@@ -680,6 +755,7 @@ class SalesOrderService(OrderBase):
                 or line_id in allocated
                 or line_id in unconverted
                 or line.cancelled_qty > 0
+                or line.opening_shipped_qty > 0
             ):
                 raise ConflictError(
                     copy.SALES["amend_line_in_use"].format(line=line.line_no),
@@ -817,7 +893,10 @@ class SalesOrderService(OrderBase):
         """Quantities on live shipments per order line, in the line's unit; and the shipment
         units that couldn't be converted (those lines count as in use)."""
         units = {ln.id: ln.unit for ln in lines}
-        allocated: dict[uuid.UUID, Decimal] = {}
+        # What shipped before the workspace started is committed like cargo on a shipment.
+        allocated: dict[uuid.UUID, Decimal] = {
+            ln.id: ln.opening_shipped_qty for ln in lines if ln.opening_shipped_qty > 0
+        }
         unconverted: dict[uuid.UUID, set[str]] = {}
         for f in facts:
             target = units.get(f.sales_order_line_id)
@@ -842,7 +921,7 @@ class SalesOrderService(OrderBase):
         out: list[FulfilmentLine] = []
         for ln in lines:
             mine = [f for f in facts if f.sales_order_line_id == ln.id]
-            allocated = shipped = Decimal(0)
+            allocated = shipped = ln.opening_shipped_qty
             bad: set[str] = set()
             shipments: list[FulfilmentShipment] = []
             for f in mine:
@@ -886,6 +965,7 @@ class SalesOrderService(OrderBase):
                     cancelled=ln.cancelled_qty,
                     allocated=allocated,
                     shipped=shipped,
+                    opening_shipped=ln.opening_shipped_qty,
                     balance=ln.quantity - ln.cancelled_qty - shipped,
                     unallocated=ln.quantity - ln.cancelled_qty - allocated,
                     purchased=bought,

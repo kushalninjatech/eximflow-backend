@@ -58,6 +58,25 @@ class TransitionRequested(StrictModel):
         return self
 
 
+class OpeningBalanceRecorded(StrictModel):
+    """Where an imported shipment stood when the workspace started (ADR 0113): the state of each
+    parallel track, set once on a new shipment whose tracks haven't moved. Only the open-shipments
+    import proposes it; it has no API route."""
+
+    kind: Literal["opening_balance"] = "opening_balance"
+    states: dict[Track, str]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+    @model_validator(mode="after")
+    def _known_states(self) -> OpeningBalanceRecorded:
+        for track, state in self.states.items():
+            if track is Track.SHIPMENT:
+                raise ValueError("an opening balance sets the parallel tracks only")
+            if state not in TRACK_STATES[track]:
+                raise ValueError(f"{track.value} has no state {state!r}")
+        return self
+
+
 class TracksRefreshRequested(StrictModel):
     """Facts another module records changed (invoices, payments, realisation, incentive claims,
     document reviews): refresh required-document statuses and derive the tracks (ADR 0071)."""
@@ -332,6 +351,7 @@ class TransportDocumentReleased(StrictModel):
 
 ShipmentProposal = Annotated[
     TransitionRequested
+    | OpeningBalanceRecorded
     | DetailsUpdated
     | LineAdded
     | LineUpdated

@@ -451,6 +451,67 @@ def derive(facts: TrackFacts) -> tuple[TrackMove, ...]:
     return tuple(moves)
 
 
+# ---------------------------------------------------------------- opening balance (ADR 0113)
+
+INITIAL_STATES: dict[Track, str] = {track: TRACK_PATHS[track][0] for track in PARALLEL_TRACKS}
+
+
+def opening_conflicts(snapshot: TrackSnapshot) -> tuple[str, ...]:
+    """The cross-track rules that don't depend on recorded facts, checked on the states an
+    imported shipment starts in (empty: they fit together). Codes as `requirements` returns."""
+    s = snapshot
+    out: list[str] = []
+    cleared = s.regulatory in CLEARED_OR_LATER
+    sailed = at_least(Track.OPS, s.ops, OpsState.SAILED)
+    if s.is_export and sailed and not cleared:
+        out.append(Requirement.track(Track.REGULATORY, RegulatoryState.CLEARED))
+    if not s.is_export and s.ops == OpsState.DELIVERED and not cleared:
+        out.append(Requirement.track(Track.REGULATORY, RegulatoryState.CLEARED))
+    late_regulatory = s.regulatory in (RegulatoryState.POST_SHIPMENT, RegulatoryState.COMPLETE)
+    if s.is_export and not sailed and (s.documents == DocumentsState.RELEASED or late_regulatory):
+        out.append(Requirement.track(Track.OPS, OpsState.SAILED))
+    if (
+        s.regulatory == RegulatoryState.COMPLETE
+        and s.realisation_required
+        and s.money != MoneyState.REALISED
+    ):
+        out.append(Requirement.track(Track.MONEY, MoneyState.REALISED))
+    return tuple(dict.fromkeys(out))
+
+
+def opening_moves(
+    facts: TrackFacts, states: dict[Track, str], reason: str
+) -> tuple[TrackMove, ...]:
+    """The moves that put a new shipment's tracks where it stood when the workspace started
+    (ADR 0113). Raises `TransitionError` when it can't: the shipment isn't open or its tracks
+    already moved, a state doesn't exist for this shipment, or the states contradict each other."""
+    s = facts.snapshot
+    if s.status is not ShipmentStatus.OPEN or any(
+        s.state(track) != INITIAL_STATES[track] for track in PARALLEL_TRACKS
+    ):
+        raise IllegalTransitionError(copy.OPENING_BALANCES["opening_balance_refused"])
+    target = s
+    for track, state in states.items():
+        if track is Track.SHIPMENT or state not in _available(facts, track):
+            raise IllegalTransitionError(
+                copy.illegal_transition(track.value, s.state(track), state)
+            )
+        target = _with_state(target, track, state)
+    conflicts = opening_conflicts(target)
+    if conflicts:
+        raise GuardFailedError(
+            copy.OPENING_BALANCES["opening_states_conflict"].format(conflicts=", ".join(conflicts)),
+            missing=conflicts,
+        )
+    return tuple(
+        TrackMove(
+            track, s.state(track), target.state(track), TrackChangeSource.OPENING_BALANCE, reason
+        )
+        for track in PARALLEL_TRACKS
+        if target.state(track) != s.state(track)
+    )
+
+
 def apply_moves(snapshot: TrackSnapshot, moves: Iterable[TrackMove]) -> TrackSnapshot:
     for move in moves:
         snapshot = _with_state(snapshot, move.track, move.to_state)

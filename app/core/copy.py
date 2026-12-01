@@ -474,6 +474,7 @@ PHASE_LABELS: Final[dict[str, str]] = {
 TRACK_SOURCE_LABELS: Final[dict[str, str]] = {
     "manual": "Changed by a person",
     "derived": "Updated from recorded facts",
+    "opening_balance": "Opening balance (imported)",
 }
 
 
@@ -527,6 +528,7 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
     "shipment.track_changed": "Status changed",
+    "shipment.opening_balance": "Opening balance recorded",
     "shipment.status_changed": "Shipment status changed",
     "shipment.tracks_updated": "Status updated from recorded facts",
     "shipment.line_added": "Cargo line added",
@@ -1066,6 +1068,19 @@ IMPORTS: Final[dict[str, str]] = {
     "in_file_row": "row {row} of this file",
     "validated_summary": "{valid} rows ready, {invalid} to fix, {duplicate} already exist",
     "completed_summary": "{created} imported, {invalid} to fix, {duplicate} already exist",
+    "kind_forbidden": "Your role can't import {kind}.",
+}
+
+IMPORT_KIND_LABELS: Final[dict[str, str]] = {
+    "parties": "parties",
+    "products": "products",
+    "contacts": "contacts",
+    "price_lists": "price lists",
+    "open_orders": "open orders",
+    "open_shipments": "open shipments",
+    "open_invoices": "open invoices",
+    "open_realisations": "open realisation entries",
+    "open_lcs": "open letters of credit",
 }
 
 # What each import column holds: the template header and the label of a row error's field.
@@ -1102,6 +1117,72 @@ IMPORT_FIELD_LABELS: Final[dict[str, str]] = {
     "is_dg": "Dangerous goods",
     "title": "Job title",
     "is_primary": "Primary contact",
+    "buyer": "Buyer",
+    "buyer_tax_id": "Buyer tax ID",
+    "currency": "Currency",
+    "incoterm": "Incoterm",
+    "incoterm_place": "Incoterm place",
+    "price_list_name": "Price list",
+    "valid_from": "Valid from",
+    "valid_to": "Valid to",
+    "countries": "Countries",
+    "moq": "MOQ",
+    "unit_price": "Unit price",
+    "price_breaks": "Quantity breaks",
+    "active": "Active",
+    "order_number": "Order number",
+    "customer_po_number": "Buyer PO number",
+    "customer_po_date": "Buyer PO date",
+    "pi_number": "PI number",
+    "pi_date": "PI date",
+    "payment_term": "Payment term",
+    "payment_method": "Payment method",
+    "latest_ship_date": "Latest shipment date",
+    "quantity": "Quantity",
+    "shipped_quantity": "Shipped quantity",
+    "shipment_number": "Shipment number",
+    "trade_direction": "Direction",
+    "mode": "Mode",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination country",
+    "etd": "ETD",
+    "eta": "ETA",
+    "container_numbers": "Container numbers",
+    "bl_number": "BL number",
+    "ops_state": "Operations status",
+    "documents_state": "Documents status",
+    "money_state": "Money status",
+    "regulatory_state": "Customs status",
+    "invoice_number": "Invoice number",
+    "invoice_date": "Invoice date",
+    "due_date": "Due date",
+    "invoice_amount": "Invoice amount",
+    "outstanding_amount": "Outstanding amount",
+    "fx_rate": "Exchange rate",
+    "fx_rate_date": "Rate date",
+    "realised_amount": "Realised amount",
+    "realised_on": "Realised on",
+    "payment_reference": "Payment reference",
+    "realisation_stage": "Realisation stage",
+    "stage_reference": "Stage reference",
+    "stage_date": "Stage date",
+    "declaration_number": "Export declaration number",
+    "declaration_date": "Export declaration date",
+    "lc_number": "LC number",
+    "applicant": "Applicant",
+    "issuing_bank": "Issuing bank",
+    "lc_amount": "LC amount",
+    "tolerance_plus": "Tolerance plus %",
+    "tolerance_minus": "Tolerance minus %",
+    "issue_date": "Issue date",
+    "expiry_date": "Expiry date",
+    "expiry_place": "Expiry place",
+    "presentation_days": "Presentation days",
+    "partial_shipments": "Partial shipments",
+    "drawn_amount": "Drawn amount",
+    "settled_amount": "Settled amount",
+    "lc_status": "LC status",
     "ignore": "Don't import",
 }
 
@@ -1158,6 +1239,121 @@ IMPORT_FIELD_NOTES: Final[dict[str, dict[str, str]]] = {
         "is_primary": "Yes makes this person the company's primary contact. Blank means no.",
         "notes": "Optional.",
     },
+    "price_lists": {
+        "price_list_name": "The list's name. Rows with the same name are lines of one list; fill the list's own columns on its first row.",
+        "currency": "3-letter code of the list's prices, like USD or EUR.",
+        "incoterm": "The prices' Incoterm, like FOB or CIF. Optional.",
+        "incoterm_place": "The Incoterm's named place, like Nhava Sheva. Optional.",
+        "valid_from": "First day the prices apply. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30. Blank means always.",
+        "valid_to": "Last day the prices apply. Blank means until changed.",
+        "buyer": "For a list agreed with one buyer: the buyer as named in your parties. Blank means for everyone.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "countries": "For a list for some countries: names or 2-letter codes separated by commas. Optional.",
+        "sku": "The product's SKU, as in your products.",
+        "unit": "Unit the price is per (kg, MT, pcs…). Blank means the product's own unit.",
+        "moq": "Minimum order quantity, in that unit. Optional.",
+        "unit_price": "Price per unit, in the list's currency (up to 4 decimals).",
+        "price_breaks": "Lower prices from a quantity up: 500=9.50; 1000=9.00. Optional.",
+        "active": "Yes puts the list in use; no keeps it as a draft. Blank means yes.",
+        "notes": "Optional.",
+    },
+    "open_orders": {
+        "order_number": "The order's number. It stays its number in EximFlow. Rows with the same number are lines of one order; fill the order's own columns on its first row.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "customer_po_number": "The buyer's purchase order number. Optional.",
+        "customer_po_date": "Date of the buyer's PO. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "pi_number": "The proforma invoice number already issued. Optional.",
+        "pi_date": "Date of that proforma invoice.",
+        "currency": "3-letter code of the order's prices.",
+        "incoterm": "FOB, CIF, CFR, EXW, DAP…",
+        "incoterm_place": "The Incoterm's named place. Optional.",
+        "payment_term": "A payment term from Settings by its name, or the wording of the terms.",
+        "payment_method": "Advance, LC at sight, LC usance, CAD, DP, DA or open account. Optional.",
+        "latest_ship_date": "The latest date the order may ship. Optional.",
+        "sku": "The product's SKU, as in your products.",
+        "description": "The line's wording on documents. Blank means the product name.",
+        "quantity": "The quantity ordered on this line.",
+        "unit": "Unit of the quantity. Blank means the product's own unit.",
+        "unit_price": "Price per unit, in the order's currency.",
+        "shipped_quantity": "What already shipped on this line on shipments you are not importing. Blank means nothing.",
+        "notes": "Optional.",
+    },
+    "open_shipments": {
+        "shipment_number": "The shipment's file number. It stays its number in EximFlow. Rows with the same number are its cargo lines; fill the shipment's own columns on its first row.",
+        "trade_direction": "Export or import. Blank means export.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "order_number": "The sales order it ships, by its number in EximFlow. Optional.",
+        "mode": "Sea, air, road, rail or multimodal. Blank means sea.",
+        "pol": "Port of loading as a UN/LOCODE, like INNSA. Optional.",
+        "pod": "Port of discharge as a UN/LOCODE, like DEHAM. Optional.",
+        "origin_country": "The country's name or 2-letter code. Optional.",
+        "destination_country": "The country's name or 2-letter code.",
+        "incoterm": "FOB, CIF, CFR, EXW, DAP…",
+        "incoterm_place": "The Incoterm's named place. Optional.",
+        "payment_method": "Advance, LC at sight, LC usance, CAD, DP, DA or open account.",
+        "etd": "Departure date (estimated or actual). Optional.",
+        "eta": "Arrival date (estimated or actual). Optional.",
+        "container_numbers": "Container numbers separated by commas, like MSCU1234566. Optional.",
+        "bl_number": "The bill of lading (or air waybill) number. Optional.",
+        "ops_state": "Where the cargo is: planning, booked, cargo ready, gated in, sailed, arrived or delivered.",
+        "documents_state": "Not started, in progress, approved or released. Blank means not started.",
+        "money_state": "Not invoiced, invoiced, partly paid or paid. Blank means not invoiced.",
+        "regulatory_state": "Not started, filed, cleared, post shipment, complete or not applicable. An export that sailed has cleared customs.",
+        "sku": "A cargo line: the product's SKU. Leave the line columns blank for a shipment without lines.",
+        "quantity": "The line's quantity.",
+        "unit": "Unit of the quantity. Blank means the product's own unit.",
+        "notes": "Optional.",
+    },
+    "open_invoices": {
+        "invoice_number": "The invoice's number. It stays its number in EximFlow.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "order_number": "The sales order invoiced, by its number in EximFlow. Optional.",
+        "shipment_number": "The shipment invoiced, by its number in EximFlow. Optional.",
+        "currency": "3-letter code of the invoice.",
+        "invoice_date": "The invoice date. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "due_date": "When payment is due. Blank means invoice date plus credit days.",
+        "payment_terms_days": "Days of credit when there is no due date. Blank means the buyer's terms.",
+        "invoice_amount": "The invoice total, in its currency.",
+        "outstanding_amount": "What is still unpaid today (0 for a paid invoice still awaiting realisation).",
+        "customer_po_number": "The reference the buyer pays against. Optional.",
+        "fx_rate": "Today's rate: 1 unit of the invoice currency in your base currency. Optional; recorded as an exchange rate.",
+        "fx_rate_date": "The rate's date. Blank means today.",
+        "notes": "Optional.",
+    },
+    "open_realisations": {
+        "invoice_number": "The invoice the proceeds belong to, by its number in EximFlow.",
+        "realised_amount": "The amount received, in the invoice's currency.",
+        "realised_on": "When the payment was received. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "payment_reference": "The bank's reference of the payment. Optional.",
+        "realisation_stage": "The last step done, as your country pack names it (for India: bank advice or e-BRC filed).",
+        "stage_reference": "That step's reference, like the FIRA or IRM number. Optional.",
+        "stage_date": "When that step was done. Blank means the payment date.",
+        "declaration_number": "The export declaration the proceeds belong to (in India the shipping bill). Optional.",
+        "declaration_date": "That declaration's date. Optional.",
+    },
+    "open_lcs": {
+        "lc_number": "The LC number (MT700 field 20).",
+        "applicant": "The applicant (usually the buyer) as written on the LC. Optional.",
+        "issuing_bank": "The issuing bank. Optional.",
+        "currency": "3-letter code of the LC.",
+        "lc_amount": "The LC amount (field 32B).",
+        "tolerance_plus": "Plus tolerance in percent (field 39A). Optional.",
+        "tolerance_minus": "Minus tolerance in percent. Optional.",
+        "issue_date": "The issue date. Optional. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "expiry_date": "The expiry date (field 31D).",
+        "expiry_place": "The place of expiry. Optional.",
+        "latest_ship_date": "The latest shipment date (field 44C). Optional.",
+        "presentation_days": "Days to present documents after shipment. Blank means 21.",
+        "partial_shipments": "Allowed or not allowed. Optional.",
+        "drawn_amount": "What was already drawn under the LC. Blank means nothing.",
+        "settled_amount": "What of that the bank already paid. Blank means nothing.",
+        "lc_status": "Received, under review, accepted or utilized. Blank means accepted.",
+        "order_number": "The sales order it covers, by its number in EximFlow. Optional.",
+        "shipment_number": "The shipment it covers, by its number in EximFlow. Optional.",
+    },
 }
 
 # Row errors of an import (ADR 0106). `{label}` is the field's label; validators' own codes use
@@ -1184,6 +1380,80 @@ IMPORT_ROW_ERRORS: Final[dict[str, str]] = {
     "contact_unreachable": "Add an email, phone or WhatsApp number for this contact.",
     "not_created": "This row couldn't be imported: {detail}",
     "row_invalid": "This row isn't valid.",
+    # Open balances (ADR 0112).
+    "date_invalid": "{label} '{value}' isn't a date. Write it like 30/11/2026 or 2026-11-30.",
+    "date_month_first": (
+        "{label} '{value}' looks month first. Write the day first (30/11/2026) or as 2026-11-30."
+    ),
+    "number_ambiguous": (
+        "{label} '{value}' could be a decimal or a thousand. Write it without thousands "
+        "separators (12500) or with a point for decimals (12.5)."
+    ),
+    "not_positive": "{label} must be more than 0, not '{value}'.",
+    "amount_precision": "{label} '{value}' has more decimals than {currency} allows.",
+    "breaks_invalid": (
+        "{label} '{value}' isn't readable. Write quantity=price pairs separated by semicolons, "
+        "like 500=9.50; 1000=9.00 (up to {limit})."
+    ),
+    "container_invalid": "'{value}' isn't a valid container number (4 letters, 7 digits).",
+    "breaks_below_moq": "Quantity breaks must start above the MOQ ({moq}).",
+    "choice_unknown": "{label} '{value}' isn't one we know. {choices}",
+    "currency_unknown": "'{value}' isn't a currency code we know. Use a 3-letter code like USD.",
+    "incoterm_unknown": "'{value}' isn't an Incoterm. Use FOB, CIF, CFR, EXW, DAP…",
+    "port_unknown": "'{value}' isn't a UN/LOCODE (5 characters, like INNSA).",
+    "buyer_archived": "'{value}' is archived. Restore it before importing its {what}.",
+    "buyer_role": "'{value}' isn't a {role} in your parties. Add that role to it first.",
+    "product_not_found": "No product has the SKU '{value}'.",
+    "product_archived": "The product '{value}' is archived. Restore it first.",
+    "unit_not_convertible": "'{value}' can't be converted to the product's unit ({unit}).",
+    "order_not_found": "No sales order is numbered '{value}'. Import the open orders first.",
+    "order_line_not_found": (
+        "Order {order} has no line for '{value}' in a unit that converts. Add it to the order first."
+    ),
+    "order_line_ambiguous": "Order {order} has {count} lines for '{value}'. Split the cargo by hand.",
+    "order_other_buyer": "Order {order} is for another buyer.",
+    "order_currency": "Order {order} is in {currency}.",
+    "order_not_invoiceable": "Order {order} isn't confirmed yet; invoice a confirmed order.",
+    "shipment_other_order": "Shipment {shipment} belongs to another order.",
+    "invoice_cancelled": "Invoice {invoice} is cancelled.",
+    "order_closed": "Order {order} is {status}.",
+    "shipment_not_found": "No shipment is numbered '{value}'. Import the open shipments first.",
+    "shipment_other_buyer": "Shipment {shipment} is for another buyer.",
+    "invoice_not_found": "No invoice is numbered '{value}'. Import the open invoices first.",
+    "invoice_not_settled": (
+        "Only {available} of invoice {invoice} was paid before the import and isn't realised yet."
+    ),
+    "invoice_direction": "Your country pack doesn't track realisation for invoice {invoice}.",
+    "stage_unknown": "'{value}' isn't a realisation stage. Use one of: {stages}.",
+    "stage_complete": "'{value}' is the last stage: a complete entry isn't open. Leave it out.",
+    "number_taken": "'{value}' already exists.",
+    "number_in_series": (
+        "'{value}' could still be issued by your {series} numbering (next {next_number}). Raise "
+        "its next number in Settings, Numbering first, so the two never collide."
+    ),
+    "group_mismatch": (
+        "{label} '{value}' differs from row {row}, the first row of this {what} ('{first}')."
+    ),
+    "group_has_errors": "Fix row {rows} first: this {what} is imported with all its rows.",
+    "group_already_imported": (
+        "This {what} was already imported. Add the line on the record itself."
+    ),
+    "line_duplicate": "Row {row} has the same product and unit in this {what}.",
+    "nothing_open": "Every line has shipped in full, so this order isn't open.",
+    "shipped_above_ordered": "Shipped quantity is more than the quantity ordered.",
+    "outstanding_above_total": "The outstanding amount is more than the invoice amount.",
+    "settled_above_drawn": "Settled is more than drawn.",
+    "drawn_above_maximum": "Drawn is more than the LC allows ({maximum}).",
+    "date_order": "{label} can't be before {other}.",
+    "state_unknown": "'{value}' isn't a {track} status. Use one of: {states}.",
+    "state_not_available": "{label} '{value}' doesn't apply here: {why}",
+    "states_conflict": "{label} doesn't fit the other statuses: {why}",
+    "fx_same_currency": "The invoice is in your base currency; leave the exchange rate empty.",
+    "fx_rate_conflict": (
+        "A rate of {rate} is already recorded for {pair} on {date}. Use it or leave this empty."
+    ),
+    "lc_status_unknown": "'{value}' isn't an open LC status. Use received, under review, accepted or utilized.",
+    "realisation_duplicate": "Row {row} is the same realisation entry.",
 }
 
 # Why a row is a duplicate; `{other}` names the existing record or "row 2 of this file".
@@ -1195,6 +1465,79 @@ IMPORT_DUPLICATE_REASONS: Final[dict[str, str]] = {
     "product": "Same product as {other}",
     "contact_email": "Same email as {other}",
     "contact_phone": "Same phone number as {other}",
+    "price_list_name": "Same name as price list {other}",
+    "order_number": "Same number as sales order {other}",
+    "shipment_number": "Same number as shipment {other}",
+    "invoice_number": "Same number as invoice {other}",
+    "lc_number": "Same number as LC {other}",
+    "realisation": "Same entry as {other}",
+}
+
+# Why an imported shipment's statuses don't fit together (ADR 0113 §3), by the requirement code.
+OPENING_STATE_CONFLICTS: Final[dict[str, str]] = {
+    "track:regulatory:cleared": (
+        "cargo that sailed (export) or was delivered (import) has cleared customs. Set the "
+        "customs status to cleared or later."
+    ),
+    "track:ops:sailed": (
+        "documents released or customs post-shipment mean the cargo sailed. Set the operations "
+        "status to sailed or later."
+    ),
+    "track:money:realised": "customs complete needs the proceeds realised first.",
+    "money_realised": "your country pack doesn't realise proceeds for this direction.",
+}
+
+# Template intros per kind where a row is a line, not a record (ADR 0112 §2).
+IMPORT_TEMPLATE_INTROS: Final[dict[str, str]] = {
+    "price_lists": (
+        "One row per price line from row 3 on; rows with the same price list name make one "
+        "list. Fill the list's own columns (currency, validity, buyer) on its first row. Delete "
+        "the example in row 2."
+    ),
+    "open_orders": (
+        "One row per order line from row 3 on; rows with the same order number make one "
+        "order. Fill the order's own columns (buyer, currency, Incoterm) on its first row. "
+        "Import your parties and products first. Delete the example in row 2."
+    ),
+    "open_shipments": (
+        "One row per cargo line from row 3 on; rows with the same shipment number make one "
+        "shipment. Fill the shipment's own columns on its first row. Import your open orders "
+        "first. Delete the example in row 2."
+    ),
+}
+
+# Records created as opening balances (ADR 0112-0114): what the target modules say.
+OPENING_BALANCES: Final[dict[str, str]] = {
+    "imported_summary": "Imported as an opening balance from {filename}",
+    "order_number_taken": "A sales order numbered {number} already exists.",
+    "pi_number_taken": "PI number {number} is already on another sales order.",
+    "shipped_above_ordered": "Line {line} shipped more than was ordered.",
+    "order_not_open": (
+        "Order {number} has shipped in full. Only orders with something left to ship are open."
+    ),
+    "opening_balance_refused": (
+        "An opening balance is set once, on a new shipment whose tracks haven't moved yet."
+    ),
+    "opening_states_conflict": "These track states don't fit together: {conflicts}.",
+    "shipment_number_taken": "A shipment numbered {number} already exists.",
+    "invoice_number_taken": "An invoice numbered {number} already exists.",
+    "outstanding_above_total": "The outstanding amount can't be more than the invoice amount.",
+    "invoice_dates": "The due date can't be before the invoice date.",
+    "realisation_not_tracked": (
+        "Your country pack doesn't track the realisation of {direction} proceeds."
+    ),
+    "realisation_invoice_status": "Realisation entries are recorded for issued invoices only.",
+    "realisation_above_settled": (
+        "Only {amount} of invoice {number} was paid before the import and isn't realised yet."
+    ),
+    "realisation_stage_unknown": "{stage} isn't a realisation stage of your country pack.",
+    "realisation_complete": "An entry at its last stage is complete, not open.",
+    "lc_drawn_above_maximum": "Drawn {drawn} is more than this LC allows ({maximum}).",
+    "lc_settled_above_drawn": "Settled can't be more than drawn.",
+    "fx_rate_conflict": (
+        "A {base}/{quote} rate of {rate} is already recorded for {date}. Use that rate or leave "
+        "the rate empty."
+    ),
 }
 
 # The downloadable import templates (ADR 0106).
@@ -1857,6 +2200,9 @@ PAYMENTS: Final[dict[str, str]] = {
     "over_invoiced": "That would invoice more than the order total ({remaining} left to invoice).",
     "shipment_other_customer": "That shipment is for a different customer.",
     "shipment_other_order": "That shipment belongs to a different order.",
+    "order_other_customer": "That sales order is for a different customer.",
+    "order_other_currency": "That sales order is in {currency}.",
+    "customer_not_found": "Choose an existing customer.",
     "amount_precision": "{currency} amounts can't have that many decimal places.",
     "bank_account_invalid": "Choose one of your {currency} bank accounts.",
     "fx_incomplete": "Give the converted amount, its currency, the rate and the rate date together.",
@@ -1967,6 +2313,8 @@ PAYMENTS: Final[dict[str, str]] = {
 # Activity feed lines (domain events).
 PAYMENT_EVENTS: Final[dict[str, str]] = {
     "invoice.issued": "Invoice issued",
+    "invoice.imported": "Invoice imported as an opening balance",
+    "realisation.imported": "Realisation entry imported as an opening balance",
     "invoice.paid": "Invoice paid",
     "invoice.overdue": "Invoice overdue",
     "payment.recorded": "Payment recorded",
@@ -2680,6 +3028,10 @@ def all_strings() -> list[str]:
         *IMPORT_ROW_ERRORS.values(),
         *IMPORT_DUPLICATE_REASONS.values(),
         *IMPORT_TEMPLATES.values(),
+        *IMPORT_TEMPLATE_INTROS.values(),
+        *IMPORT_KIND_LABELS.values(),
+        *OPENING_STATE_CONFLICTS.values(),
+        *OPENING_BALANCES.values(),
         *INVOICE_STATUS_LABELS.values(),
         *PAYMENT_STATUS_LABELS.values(),
         *BUCKET_LABELS.values(),

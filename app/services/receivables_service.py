@@ -38,6 +38,7 @@ from app.schemas.payments import (
     InvoiceDetail,
     InvoiceGroup,
     InvoiceNoteRead,
+    InvoiceOpening,
     InvoiceRead,
     PatternRead,
     PaymentsSummary,
@@ -182,6 +183,138 @@ class ReceivablesService:
             payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS[event]},
         )
         if self._signals is not None and not draft:
+            await self._signals.tracks(invoice.shipment_id)
+        await self._r.invoices.refresh(invoice)
+        return await self.get(invoice.id)
+
+    async def open_balance(self, data: InvoiceOpening) -> InvoiceDetail:
+        """An invoice issued before the workspace started (an open-balance import, ADR 0114 §2):
+        numbered as it was, issued, with what was settled before (`total - outstanding`) already
+        settled. A named order must be this customer's, in this currency, invoiceable and not
+        over-invoiced; a named shipment this customer's (and the order's). Collection timers start
+        for an unpaid balance as on issue (steps already past are skipped)."""
+        if await self._r.invoices.ref_taken(data.ref):
+            raise ConflictError(
+                copy.OPENING_BALANCES["invoice_number_taken"].format(number=data.ref),
+                details={"code": "invoice_number_taken"},
+            )
+        customer = await self._l.parties.get_live(data.customer_id)
+        if customer is None:
+            raise UnprocessableError(
+                copy.PAYMENTS["customer_not_found"], details={"code": "customer_not_found"}
+            )
+        for amount in (data.total_amount, data.outstanding_amount):
+            if not fits_minor_unit(amount, data.currency):
+                raise UnprocessableError(
+                    copy.PAYMENTS["amount_precision"].format(currency=data.currency),
+                    details={"code": "amount_precision"},
+                )
+        so: SalesOrder | None = None
+        if data.sales_order_id is not None:
+            so = await self._l.sales_orders.get_one(data.sales_order_id, lock=True)
+            if so is None:
+                raise NotFoundError(copy.PAYMENTS["sales_order_not_found"])
+            if so.customer_id != data.customer_id:
+                raise ConflictError(
+                    copy.PAYMENTS["order_other_customer"],
+                    details={"code": "order_other_customer"},
+                )
+            if so.currency != data.currency:
+                raise ConflictError(
+                    copy.PAYMENTS["order_other_currency"].format(currency=so.currency),
+                    details={"code": "order_other_currency"},
+                )
+            self.invoiceable(InvoiceKind.COMMERCIAL, so)
+            await self.check_within_order(
+                InvoiceKind.COMMERCIAL, so, data.total_amount, exclude=uuid.UUID(int=0)
+            )
+        shipment_terms: int | None = None
+        if data.shipment_id is not None:
+            shipment = await self._l.shipments.get_live(data.shipment_id)
+            if shipment is None:
+                raise NotFoundError(copy.PAYMENTS["shipment_not_found"])
+            if shipment.customer_id != data.customer_id:
+                raise ConflictError(
+                    copy.PAYMENTS["shipment_other_customer"],
+                    details={"code": "shipment_other_customer"},
+                )
+            if so is not None and shipment.sales_order_id not in (None, so.id):
+                raise ConflictError(
+                    copy.PAYMENTS["shipment_other_order"],
+                    details={"code": "shipment_other_order"},
+                )
+            shipment_terms = shipment.payment_terms_days
+        terms: int | None = None
+        if data.due_date is not None:
+            due = data.due_date
+        else:
+            terms = next(
+                (
+                    t
+                    for t in (data.payment_terms_days, shipment_terms, customer.payment_terms_days)
+                    if t is not None
+                ),
+                0,
+            )
+            due = data.issue_date + timedelta(days=terms)
+        settled = data.total_amount - data.outstanding_amount
+        status = (
+            InvoiceStatus.OPEN
+            if settled == 0
+            else InvoiceStatus.PAID
+            if data.outstanding_amount == 0
+            else InvoiceStatus.PARTIALLY_PAID
+        )
+        invoice = await self._r.invoices.add(
+            Invoice(
+                tenant_id=self._ctx.tenant_id,
+                ref=data.ref,
+                kind=InvoiceKind.COMMERCIAL.value,
+                status=status.value,
+                trade_direction=so.trade_direction if so is not None else data.trade_direction,
+                sales_order_id=data.sales_order_id,
+                shipment_id=data.shipment_id,
+                customer_id=data.customer_id,
+                pi_number=so.pi_number if so is not None else None,
+                buyer_reference=data.buyer_reference
+                or (so.customer_po_number if so is not None else None),
+                currency=data.currency,
+                issue_date=data.issue_date,
+                due_date=due,
+                payment_terms_days=terms,
+                total_amount=data.total_amount,
+                settled_amount=settled,
+                credited_amount=Decimal(0),
+                debited_amount=Decimal(0),
+                outstanding_amount=data.outstanding_amount,
+                notes=data.notes,
+                finalized_at=clock.now(),
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        if data.outstanding_amount > 0:
+            await schedule_collection(self._ctx, self._l, invoice, await self._tenant())
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            summary=f"Invoice {invoice.ref} imported as an opening balance",
+            changes={
+                "total_amount": {"from": None, "to": format(data.total_amount, "f")},
+                "settled_before_import": {"from": None, "to": format(settled, "f")},
+                "outstanding_amount": {"from": None, "to": format(data.outstanding_amount, "f")},
+            },
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="invoice.imported",
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.imported"]},
+        )
+        if self._signals is not None:
             await self._signals.tracks(invoice.shipment_id)
         await self._r.invoices.refresh(invoice)
         return await self.get(invoice.id)

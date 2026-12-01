@@ -392,6 +392,10 @@ class SalesOrderLine(_PricedLine, Base):
         CheckConstraint(
             "cancelled_qty >= 0 AND cancelled_qty <= quantity", name="cancelled_qty_range"
         ),
+        CheckConstraint(
+            "opening_shipped_qty >= 0 AND cancelled_qty + opening_shipped_qty <= quantity",
+            name="opening_shipped_qty_range",
+        ),
     )
 
     sales_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -402,6 +406,11 @@ class SalesOrderLine(_PricedLine, Base):
     )
     # Cancelled or short-closed in the line's unit (SO-05, ADR 0088); the priced quantity stays.
     cancelled_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
+    # Shipped before the workspace started, on shipments that aren't in EximFlow (an imported
+    # open order, ADR 0114). Counts as shipped in fulfilment; set only by the import.
+    opening_shipped_qty: Mapped[Decimal] = mapped_column(
+        default=Decimal(0), server_default=text("0")
+    )
     # Documents (PI, CI, PL) are generated from catalogued products.
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True

@@ -12,13 +12,14 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, TradeDirection
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
-from app.core.payment_constants import CertificateMatch, RealisationStatus
+from app.core.payment_constants import CertificateMatch, InvoiceStatus, RealisationStatus
 from app.core.tenancy import TenantContext
 from app.models.payments import (
     Invoice,
@@ -32,8 +33,9 @@ from app.packs.base import RealisationFacts, RealisationScheme, StageRecorder
 from app.packs.registry import get_pack
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
-from app.schemas.payments import RealisationRead, StageRead, StageRecord
+from app.schemas.payments import RealisationOpening, RealisationRead, StageRead, StageRecord
 from app.services.payments.certificates import normalise_ref
+from app.services.payments.money import fits_minor_unit, fmt
 from app.services.payments.shipping_bills import (
     NoShippingBills,
     ShippingBillDirectory,
@@ -120,6 +122,149 @@ class RealisationService:
             )
             created.append(record.id)
         return created
+
+    async def open_balance(self, data: RealisationOpening) -> RealisationRead:
+        """A realisation entry whose payment came before the workspace started (an open-balance
+        import, ADR 0114 §3). No payment record: the payment's reference opens the timeline; the
+        pack's stages up to `stage` are recorded in order (the last with the reference and date
+        given), each marked as an opening balance. The deadline is the pack's for the invoice
+        date and currency. What an invoice's opening entries realise never exceeds what was
+        settled of it before the import."""
+        invoice = await self._r.invoices.get_one(data.invoice_id, lock=True)
+        if invoice is None:
+            raise NotFoundError(copy.PAYMENTS["invoice_not_found"])
+        if invoice.status in (InvoiceStatus.DRAFT.value, InvoiceStatus.CANCELLED.value):
+            raise ConflictError(
+                copy.OPENING_BALANCES["realisation_invoice_status"],
+                details={"code": "realisation_invoice_status"},
+            )
+        tenant = await self._tenant()
+        pack = pack_for(tenant)
+        scheme = pack.realisation_for(TradeDirection(invoice.trade_direction))
+        if scheme is None:
+            raise UnprocessableError(
+                copy.OPENING_BALANCES["realisation_not_tracked"].format(
+                    direction=invoice.trade_direction
+                ),
+                details={"code": "realisation_not_tracked"},
+            )
+        if not fits_minor_unit(data.amount, invoice.currency):
+            raise UnprocessableError(
+                copy.PAYMENTS["amount_precision"].format(currency=invoice.currency),
+                details={"code": "amount_precision"},
+            )
+        settled_before = invoice.settled_amount - await self._r.allocations.applied_to_invoice(
+            invoice.id
+        )
+        available = settled_before - await self._r.realisation.opening_total(invoice.id)
+        if data.amount > available:
+            raise ConflictError(
+                copy.OPENING_BALANCES["realisation_above_settled"].format(
+                    amount=fmt(max(available, Decimal(0)), invoice.currency),
+                    number=invoice.ref,
+                ),
+                details={"code": "realisation_above_settled", "available": format(available, "f")},
+            )
+        stage = scheme.stage(data.stage)
+        if stage is None:
+            raise UnprocessableError(
+                copy.OPENING_BALANCES["realisation_stage_unknown"].format(stage=data.stage),
+                details={"code": "stage_unknown", "stages": [s.code for s in scheme.stages]},
+            )
+        reached = scheme.index(stage.code)
+        if reached == len(scheme.stages) - 1:
+            raise ConflictError(
+                copy.OPENING_BALANCES["realisation_complete"],
+                details={"code": "realisation_complete"},
+            )
+        declaration_ref, declaration_date, declaration_id = await self._opening_declaration(
+            invoice, data
+        )
+        timeline = [
+            {
+                **self._entry(scheme.stages[0].code, data.realised_on, data.payment_reference),
+                "opening_balance": True,
+            }
+        ]
+        for step in scheme.stages[1 : reached + 1]:
+            last = step.code == stage.code
+            timeline.append(
+                {
+                    **self._entry(
+                        step.code,
+                        (data.stage_date or data.realised_on) if last else data.realised_on,
+                        data.stage_reference if last else None,
+                    ),
+                    "opening_balance": True,
+                }
+            )
+        months = scheme.deadline_months_for(invoice.issue_date, invoice.currency)
+        record = await self._r.realisation.add(
+            RealisationRecord(
+                tenant_id=self._ctx.tenant_id,
+                pack_code=pack.code,
+                invoice_id=invoice.id,
+                payment_id=None,
+                allocation_id=None,
+                shipment_id=invoice.shipment_id,
+                currency=invoice.currency,
+                amount=data.amount,
+                realised_on=data.realised_on,
+                current_stage=stage.code,
+                status=RealisationStatus.OPEN.value,
+                timeline=timeline,
+                deadline=add_months(invoice.issue_date, months) if months else None,
+                declaration_ref=declaration_ref,
+                declaration_date=declaration_date,
+                customs_declaration_id=declaration_id,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        if scheme.filing_draft is not None and any(
+            s.drafts_filing for s in scheme.stages[1 : reached + 1]
+        ):
+            record.filing_draft = scheme.filing_draft(
+                await self._facts(record, data.stage_reference)
+            )
+            await self._r.realisation.flush()
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=REALISATION,
+            subject_id=record.id,
+            summary=f"Realisation of {invoice.ref} imported as an opening balance ({stage.name})",
+            changes={
+                "amount": {"from": None, "to": format(data.amount, "f")},
+                "stage": {"from": None, "to": stage.code},
+            },
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="realisation.imported",
+            subject_type=REALISATION,
+            subject_id=record.id,
+            payload={
+                "stage": stage.code,
+                "label": copy.PAYMENT_EVENTS["realisation.imported"],
+            },
+        )
+        if self._signals is not None:
+            await self._signals.tracks(record.shipment_id)
+        await self._r.realisation.refresh(record)
+        return (await self._reads([record], tenant))[0]
+
+    async def _opening_declaration(
+        self, invoice: Invoice, data: RealisationOpening
+    ) -> tuple[str | None, date | None, uuid.UUID | None]:
+        """The declaration an opening entry names, linked to its customs record when exactly one
+        live export declaration has that number (and date); else the shipment's, as on a match."""
+        if data.declaration_ref is None:
+            return await self._declaration(invoice)
+        bill = single(await self._bills.find(data.declaration_ref, data.declaration_date))
+        if bill is not None:
+            return bill.number, bill.filed_on, bill.id
+        return data.declaration_ref, data.declaration_date, None
 
     async def _declaration(
         self, invoice: Invoice
@@ -344,9 +489,15 @@ class RealisationService:
 
     async def _facts(self, record: RealisationRecord, advice_ref: str | None) -> RealisationFacts:
         invoice = await self._r.invoices.get_one(record.invoice_id)
-        payment = await self._r.payments.get_one(record.payment_id)
         assert invoice is not None
-        assert payment is not None
+        if record.payment_id is None:
+            # An opening entry: the payment's reference is on its first timeline entry.
+            first = record.timeline[0] if record.timeline else {}
+            payment_reference = first.get("reference")
+        else:
+            payment = await self._r.payments.get_one(record.payment_id)
+            assert payment is not None
+            payment_reference = payment.bank_reference
         buyer = await self._l.parties.get_live(invoice.customer_id)
         return RealisationFacts(
             invoice_ref=invoice.ref or "",
@@ -355,7 +506,7 @@ class RealisationService:
             invoice_amount=invoice.total_amount,
             realised_amount=record.amount,
             realised_on=record.realised_on,
-            payment_reference=payment.bank_reference,
+            payment_reference=payment_reference,
             bank_advice_ref=advice_ref,
             declaration_ref=record.declaration_ref,
             declaration_date=record.declaration_date,

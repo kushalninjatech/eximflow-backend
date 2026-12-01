@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -24,6 +25,7 @@ XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV_MEDIA = "text/csv; charset=utf-8"
 # openpyxl stores naive datetimes; a fixed moment keeps the file byte-stable.
 FIXED_TIME = datetime(2026, 1, 1)  # noqa: DTZ001 - workbook metadata, not a business time
+ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 HEADER_FILL = PatternFill("solid", fgColor="FFE8EEF7")
 EXAMPLE_FONT = Font(italic=True, color="FF6B7280")
 
@@ -87,7 +89,7 @@ def render_xlsx(kind: ImportKind) -> RenderedTemplate:
 
     t = copy.IMPORT_TEMPLATES
     notes = wb.create_sheet(t["notes_sheet"])
-    notes.append([t["intro"]])
+    notes.append([copy.IMPORT_TEMPLATE_INTROS.get(kind.value, t["intro"])])
     notes.append([])
     notes.append([t["column"], t["required"], t["what_to_enter"], t["example"]])
     for cell in notes[3]:
@@ -107,7 +109,23 @@ def render_xlsx(kind: ImportKind) -> RenderedTemplate:
     wb.properties.modified = FIXED_TIME
     out = io.BytesIO()
     wb.save(out)
-    return RenderedTemplate(_filename(kind, ImportTemplateFormat.XLSX), XLSX_MEDIA, out.getvalue())
+    return RenderedTemplate(
+        _filename(kind, ImportTemplateFormat.XLSX), XLSX_MEDIA, _fixed_zip_times(out.getvalue())
+    )
+
+
+def _fixed_zip_times(data: bytes) -> bytes:
+    """openpyxl stamps each zip entry with the current second; rewrite them with one fixed time
+    so two renders straddling a second are still the same bytes."""
+    source = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            fixed = zipfile.ZipInfo(info.filename, date_time=ZIP_TIME)
+            fixed.compress_type = zipfile.ZIP_DEFLATED
+            fixed.external_attr = info.external_attr
+            target.writestr(fixed, source.read(info.filename))
+    return out.getvalue()
 
 
 def render(kind: ImportKind, fmt: ImportTemplateFormat) -> RenderedTemplate:
