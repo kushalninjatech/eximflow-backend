@@ -2799,6 +2799,7 @@ PERMISSION_LABELS: Final[dict[str, str]] = {
     "bank:verify": "Verify party bank accounts",
     "records:archived": "See and restore archived records",
     "documents:finalize": "Finalise documents",
+    "screening:decide": "Clear or confirm sanctions screening matches",
 }
 
 ACCESS: Final[dict[str, str]] = {
