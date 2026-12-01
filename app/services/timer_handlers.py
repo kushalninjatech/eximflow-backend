@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.core.ai_features import AIFeature
 from app.core.compose_constants import FollowUpTimer
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
@@ -21,6 +22,7 @@ from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import TrackingTimerKind
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.company import PaymentTermRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.memory import MemoryItemRepository
@@ -37,6 +39,7 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.unit_of_work import UnitOfWork
+from app.services.ai_feature_service import feature_enabled
 from app.services.approval_service import EXPIRY_TIMER, ApprovalService, ApprovalSettings
 from app.services.collections_service import CollectionsService
 from app.services.exception_planner_service import ExceptionPlannerService
@@ -88,6 +91,12 @@ class TimerHandlerRegistry:
         return frozenset(self._handlers)
 
 
+async def _on(uow: UnitOfWork, feature: AIFeature) -> bool:
+    """Is this AI feature on for the timer's workspace (ADR 0080)? Read in the timer's own
+    transaction; automations whose feature is off never propose."""
+    return await feature_enabled(uow.repo(AIFeatureSettingRepository), feature)
+
+
 async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Ask the coordinator to create the reminder task (it drops stale reminders)."""
     if job.dedupe_key is None:  # pragma: no cover - the coordinator always sets one
@@ -107,6 +116,9 @@ async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: Timer
         return
     # Follow-ups (ADR 0054): chase the forwarder about this cut-off, and look for required
     # documents nobody has sent yet. Idempotent: one follow-up per cut-off, one step per reminder.
+    # Turned off (ADR 0080): the reminder task above is all; people chase by hand.
+    if not await _on(uow, AIFeature.FOLLOW_UPS):
+        return
     follow_ups = follow_up_service(ctx, uow)
     await follow_ups.on_cutoff_reminder(
         job.subject_id,
@@ -128,12 +140,18 @@ def follow_up_service(ctx: TenantContext, uow: UnitOfWork) -> FollowUpService:
 
 
 async def handle_follow_up_step(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
-    """A follow-up's next step (or its snooze, or its quiet hours) is due."""
+    """A follow-up's next step (or its snooze, or its quiet hours) is due. Nothing is proposed
+    while Follow-ups is off (the follow-up waits; a person can stop it)."""
+    if not await _on(uow, AIFeature.FOLLOW_UPS):
+        log.info("follow_up_step_skipped_ai_off", follow_up_id=str(job.subject_id))
+        return
     await follow_up_service(ctx, uow).run_step(job.subject_id)
 
 
 async def handle_missing_documents(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Daily look for required documents a third party still owes (subject: the shipment)."""
+    if not await _on(uow, AIFeature.FOLLOW_UPS):
+        return
     await follow_up_service(ctx, uow).scan_missing_documents(job.subject_id)
 
 
@@ -194,13 +212,16 @@ async def handle_invoice_collection(ctx: TenantContext, uow: UnitOfWork, job: Ti
     )
     signals = ShipmentSignals(ShipmentCoordinator(ctx, uow.shipments), uow.payments.invoices)
     service = CollectionsService(ctx, uow.payments, uow.payment_lookups, approvals, signals)
-    await service.on_collection_timer(job.subject_id)
+    # Collections off (ADR 0080): the invoice is still flagged overdue; no reminder is drafted.
+    await service.on_collection_timer(job.subject_id, remind=await _on(uow, AIFeature.COLLECTIONS))
 
 
 async def handle_free_time(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Free time at destination is about to end (or ended): task + alert, unless the plan moved
     on (container picked up, new last free day) and this timer is stale (ADR 0056)."""
     if job.dedupe_key is None:  # pragma: no cover - always planned with a key
+        return
+    if not await _on(uow, AIFeature.LIVE_TRACKING):
         return
     unit = uow.tracking
     service = TrackingService(ctx, unit.tracking, unit.shipments)
@@ -210,6 +231,8 @@ async def handle_free_time(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -
 async def handle_exception_follow_up(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Check back on a chosen recovery option (ADR 0057)."""
     if job.dedupe_key is None or "exception_id" not in job.payload:  # pragma: no cover
+        return
+    if not await _on(uow, AIFeature.LIVE_TRACKING):
         return
     unit = uow.tracking
     planner = ExceptionPlannerService(

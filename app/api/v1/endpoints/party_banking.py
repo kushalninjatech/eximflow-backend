@@ -14,6 +14,7 @@ from app.api.deps import (
     get_party_summary_service,
     require,
 )
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser
@@ -33,10 +34,12 @@ router = APIRouter(prefix="/parties", tags=["parties"])
 READ = [Depends(require(Permission.MASTER_READ))]
 WRITE = [Depends(require(Permission.BANK_WRITE))]
 verifier = require(Permission.BANK_VERIFY)
+BANK_SCREENS = screens("PTY-03d", "PTY-06")
 
 
 @router.get(
     "/{party_id}/summary",
+    openapi_extra=screens("PTY-03a", "PTY-03g", "PTY-03h"),
     response_model=PartySummary,
     dependencies=READ,
     summary="Get a party's summary",
@@ -51,6 +54,7 @@ async def get_party_summary(
 
 @router.get(
     "/{party_id}/bank-accounts",
+    openapi_extra=BANK_SCREENS,
     response_model=list[PartyBankAccountRead],
     dependencies=READ,
     summary="List a party's bank accounts",
@@ -64,6 +68,7 @@ async def list_party_bank_accounts(
 
 @router.post(
     "/{party_id}/bank-accounts",
+    openapi_extra=BANK_SCREENS,
     response_model=PartyBankAccountRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
@@ -96,6 +101,7 @@ async def create_party_bank_account(
 
 @router.get(
     "/{party_id}/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     response_model=PartyBankAccountRead,
     dependencies=READ,
     summary="Get a party bank account",
@@ -113,6 +119,7 @@ async def get_party_bank_account(
 
 @router.patch(
     "/{party_id}/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     response_model=PartyBankAccountRead,
     dependencies=WRITE,
     summary="Change a party bank account",
@@ -135,6 +142,7 @@ async def update_party_bank_account(
 
 @router.delete(
     "/{party_id}/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
     summary="Archive a party bank account",
@@ -152,6 +160,7 @@ async def archive_party_bank_account(
 
 @router.post(
     "/{party_id}/bank-accounts/{bank_account_id}/verify",
+    openapi_extra=screens("PTY-07"),
     response_model=PartyBankAccountRead,
     summary="Verify a party bank account",
 )

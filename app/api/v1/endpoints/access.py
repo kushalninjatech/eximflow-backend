@@ -16,6 +16,7 @@ from app.api.deps import (
     require_any,
 )
 from app.api.ratelimits import sensitive_action_limit
+from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.access_constants import InvitationStatus
 from app.core.config import get_settings
@@ -40,6 +41,8 @@ from app.services.profile_service import ProfileService
 
 router = APIRouter()
 WS: list[str | Enum] = ["workspace"]
+INVITE_SCREENS = screens("ACC-03", "ONB-03", "SET-06")
+LIMIT_SCREENS = screens("QUO-07", "SET-08")
 
 members_manager = require(Permission.MEMBERS_MANAGE)
 MEMBER_WRITE = [Depends(members_manager), Depends(sensitive_action_limit("members"))]
@@ -47,7 +50,13 @@ MEMBER_WRITE = [Depends(members_manager), Depends(sensitive_action_limit("member
 # ---------------------------------------------------------------- me
 
 
-@router.patch("/me", response_model=ProfileRead, summary="Update my profile", tags=WS)
+@router.patch(
+    "/me",
+    response_model=ProfileRead,
+    summary="Update my profile",
+    tags=WS,
+    openapi_extra=screens("SH-07"),
+)
 async def update_me(
     body: MeUpdate, service: ProfileService = Depends(get_profile_service)
 ) -> ProfileRead:
@@ -55,7 +64,13 @@ async def update_me(
     return await service.update(body)
 
 
-@router.put("/me/signature", response_model=SignatureRead, summary="Upload my signature", tags=WS)
+@router.put(
+    "/me/signature",
+    response_model=SignatureRead,
+    summary="Upload my signature",
+    tags=WS,
+    openapi_extra=screens("SH-07"),
+)
 async def put_my_signature(
     file: Annotated[UploadFile, File(description="PNG or JPEG")],
     service: ProfileService = Depends(get_profile_service),
@@ -66,7 +81,11 @@ async def put_my_signature(
 
 
 @router.get(
-    "/me/workspaces", response_model=list[WorkspaceSummary], summary="List my workspaces", tags=WS
+    "/me/workspaces",
+    response_model=list[WorkspaceSummary],
+    summary="List my workspaces",
+    tags=WS,
+    openapi_extra=screens("ACC-05"),
 )
 async def list_my_workspaces(
     service: ProfileService = Depends(get_profile_service),
@@ -80,6 +99,7 @@ async def list_my_workspaces(
 
 @router.delete(
     "/workspace/members/{member_id}",
+    openapi_extra=screens("SET-06"),
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(sensitive_action_limit("members"))],
     summary="Remove a member",
@@ -97,6 +117,7 @@ async def remove_member(
 
 @router.get(
     "/workspace/invitations",
+    openapi_extra=INVITE_SCREENS,
     response_model=Page[InvitationRead],
     dependencies=[Depends(members_manager)],
     summary="List invitations",
@@ -113,6 +134,7 @@ async def list_invitations(
 
 @router.post(
     "/workspace/invitations",
+    openapi_extra=INVITE_SCREENS,
     response_model=InvitationRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(sensitive_action_limit("members"))],
@@ -142,6 +164,7 @@ async def create_invitation(
 
 @router.delete(
     "/workspace/invitations/{invitation_id}",
+    openapi_extra=INVITE_SCREENS,
     response_model=InvitationRead,
     dependencies=MEMBER_WRITE,
     summary="Revoke an invitation",
@@ -158,6 +181,7 @@ async def revoke_invitation(
 
 @router.get(
     "/roles",
+    openapi_extra=screens("SET-07"),
     response_model=list[RoleRead],
     dependencies=[Depends(require(Permission.TENANT_READ))],
     tags=["settings"],
@@ -169,6 +193,7 @@ async def list_roles(service: AccessService = Depends(get_access_service)) -> li
 
 @router.get(
     "/settings/approval-limits",
+    openapi_extra=LIMIT_SCREENS,
     response_model=ApprovalLimitsRead,
     dependencies=[Depends(require_any(Permission.SETTINGS_MANAGE, Permission.FINANCE_READ))],
     tags=["settings"],
@@ -184,6 +209,7 @@ async def get_approval_limits(
 
 @router.put(
     "/settings/approval-limits",
+    openapi_extra=LIMIT_SCREENS,
     response_model=ApprovalLimitsRead,
     # Money settings: owners only (settings:manage and finance:write together).
     dependencies=[

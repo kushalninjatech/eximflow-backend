@@ -341,7 +341,7 @@ async def test_bank_advice_email_becomes_a_payment_a_person_records(
         },
     )
     suggestion = await post(
-        client, ws, f"{API}/inbox/messages/{out.message_id}/payment-advice", code=200
+        client, ws, f"{API}/inbox/messages/{out.message_id}/suggest-payment", code=200
     )
     assert suggestion["warnings"] == []
     assert suggestion["payer_party_id"] == rec.customer_id

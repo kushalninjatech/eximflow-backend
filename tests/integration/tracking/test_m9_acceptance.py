@@ -7,10 +7,12 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.shipment_constants import ShipmentStage
 from app.core.tracking_constants import EmptyIndicator, EventClassifier, LocationRole
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.tracking.free_time import end_of_day
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.helpers import system_ctx
 from tests.integration.tracking.support import (
@@ -312,3 +314,36 @@ async def test_transshipment_dwell_alert(ws: Workspace) -> None:
     )
     assert "transshipment_delay" in r.alerts
     assert any("waiting at AEJEA for 6 days" in t for t in await _tasks(ws, s.id))
+
+
+async def test_live_tracking_off_stores_events_but_applies_nothing(ws: Workspace) -> None:
+    """ADR 0080: with Live tracking off the carrier's events are stored and shown, but no
+    milestone, stage, ETA, alert, task, buyer update or free-time timer comes from them."""
+    s = await seed_shipment(ws, at=T)
+    sub = await subscribe(ws, s.id, registry(), at=T)
+    await activate(ws, sub.id)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.LIVE_TRACKING)
+    before = await _shipment(ws, s.id)
+    pending = "SELECT count(*) FROM timers WHERE subject_id = :id AND status = 'pending'"
+    timers_before = (await rows(ws, pending, id=s.id))[0][0]
+
+    sailed_at = T + timedelta(days=5, hours=2)
+    r = await ingest(
+        ws,
+        sub.id,
+        [
+            event("DEPA", sailed_at),
+            event("ARRI", T + timedelta(days=29), role=D, cls=EST),
+            event("DISC", T + timedelta(days=29), role=D),
+        ],
+        at=T + timedelta(days=29, hours=1),
+    )
+    assert r.new_events == 3
+    assert (r.milestones, r.transitions, r.alerts, r.drafts) == (0, [], [], 0)
+    stored = await rows(ws, "SELECT count(*) FROM tracking_events WHERE shipment_id = :id", id=s.id)
+    assert stored[0][0] == 3
+    assert await _shipment(ws, s.id) == before
+    assert "SAILED" not in await _milestones(ws, s.id)
+    assert await _tasks(ws, s.id) == []
+    assert await _drafts(ws, s.id) == []
+    assert (await rows(ws, pending, id=s.id))[0][0] == timers_before  # no free-time timers

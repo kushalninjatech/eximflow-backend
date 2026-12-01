@@ -14,10 +14,12 @@ from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
+from app.core.ai_features import AIFeature
 from app.core.constants import TaskQueueName
 from app.core.intake_constants import INTAKE_TASK
 from app.core.logging import get_logger
 from app.db.session import SessionFactory
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.intake_service import IngestError, IntakeService
 from app.services.webhook_service import INGEST_TASK
 from app.workers.base import TenantTask
@@ -37,6 +39,7 @@ async def ingest_message_body(
     event_key: str,
     connection_id: str,
     queue: TaskQueue | None = None,
+    features: AIFeatureGate | None = None,
 ) -> dict[str, object]:
     ctx = tenancy.current()
     try:
@@ -46,7 +49,12 @@ async def ingest_message_body(
     except IngestError as exc:
         log.warning("ingest_skipped", reason=str(exc))
         return {"status": "skipped"}
-    if queue is not None and outcome.message_id is not None:
+    analyse = queue is not None and outcome.message_id is not None
+    if analyse and features is not None and not await features.enabled(ctx, AIFeature.SMART_INBOX):
+        # Smart inbox is off (ADR 0080): the message is stored and shown, just not analysed.
+        log.info("intake_not_queued_ai_off", message_id=str(outcome.message_id))
+        analyse = False
+    if analyse and queue is not None and outcome.message_id is not None:
         # Hook into the Smart inbox workflow (ADR 0049). Also on a duplicate: if a crash came
         # between the store and this enqueue, the redelivery still starts the analysis; the
         # workflow itself skips messages it has already analysed.
@@ -81,5 +89,6 @@ def ingest_message(
             event_key=event_key,
             connection_id=connection_id,
             queue=get_task_queue(),
+            features=AIFeatureGate.on(SessionFactory),
         )
     )

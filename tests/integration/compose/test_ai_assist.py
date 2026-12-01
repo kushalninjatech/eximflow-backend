@@ -47,7 +47,7 @@ def app(app: FastAPI, llm: FakeLLMProvider, monkeypatch: pytest.MonkeyPatch) -> 
         tracer=RecordingTracer(),
         health=ProviderHealth(failure_threshold=3, open_s=30),
     )
-    enabled = get_settings().model_copy(update={"compose_ai_assist": True})
+    enabled = get_settings().model_copy(update={"ai_document_drafting_enabled": True})
     monkeypatch.setattr(deps, "get_settings", lambda: enabled)
     app.dependency_overrides[deps.get_compose_assist] = lambda: ComposeAssistReader(router)
     return app

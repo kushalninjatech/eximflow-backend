@@ -26,6 +26,7 @@ from app.ai.schemas.message_intent import MessageIntent
 from app.clients.budget.fake import MemoryBudgetStore
 from app.clients.llm.base import LLMUsage
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import ModelTier
 from tests.ai.conftest import config, spec, task
 
@@ -103,6 +104,7 @@ def test_structured_task_needs_schema_and_chat_task_cannot_have_one() -> None:
     with pytest.raises(ValidationError, match="chat tasks"):
         TaskSpec(
             tier=ModelTier.FRONTIER,
+            feature=AIFeature.PURSER,
             mode="chat",
             prompt_version="v1",
             output_schema="x",

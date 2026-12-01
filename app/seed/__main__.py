@@ -41,6 +41,12 @@ async def seed_demo_workspaces(settings: Settings) -> list[DemoReport]:
     from app.seed.demo import seed_demo
 
     await seed_reference(settings)  # shipments check their ports against reference data
+    if settings.allows_fakes:
+        # The demo stores files; locally the bucket only exists once the app has started
+        # (lifespan). Cells provision it with infra, as in `app.main.lifespan`.
+        from app.clients.storage.factory import get_storage
+
+        await get_storage().ensure_bucket()
     engine = create_engine(settings)
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)

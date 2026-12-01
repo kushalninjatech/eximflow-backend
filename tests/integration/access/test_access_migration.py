@@ -11,6 +11,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -81,7 +82,12 @@ async def test_round_trip_maps_roles_and_restores_the_schema(
         await add_member(client, ws, role)
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = stack_settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0031")
+    # 0042's parent, whatever the chain is (branches are re-chained at merge).
+    script = ScriptDirectory.from_config(cfg).get_revision("0042")
+    assert script is not None
+    assert isinstance(script.down_revision, str)
+    parent = script.down_revision
+    await asyncio.to_thread(command.downgrade, cfg, parent)
     try:
         assert await roles(owner_engine, ws) == ["finance", "ops", "ops", "ops", "owner"]
         assert not await tables(owner_engine) & set(TABLES)

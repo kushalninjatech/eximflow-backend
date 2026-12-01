@@ -20,6 +20,7 @@ from app.api.deps import (
     require,
     require_any,
 )
+from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.http import etag_for, parse_if_match
@@ -54,12 +55,18 @@ BANK_SETTINGS = [Depends(require(Permission.FINANCE_WRITE))]
 TERMS_READ = [Depends(require(Permission.MASTER_READ))]
 TERMS_WRITE = [Depends(require_any(Permission.SETTINGS_MANAGE, Permission.FINANCE_WRITE))]
 Limit = Annotated[int | None, Query(ge=1, le=200)]
+# Screen ids (ADR 0081 §3), as in docs/product/API_PLAN.md.
+BRAND_SCREENS = screens("SET-02", "TPL-02")
+REGISTRATION_SCREENS = screens("ONB-01", "SET-03")
+BANK_SCREENS = screens("ONB-02", "SET-04")
+TERM_SCREENS = screens("QUO-02", "SET-10", "SO-02a")
 
 # ---------------------------------------------------------------- brand
 
 
 @router.get(
     "/workspace/brand",
+    openapi_extra=BRAND_SCREENS,
     response_model=BrandRead,
     dependencies=TENANT_READ,
     tags=["workspace"],
@@ -71,6 +78,7 @@ async def get_brand(service: CompanyService = Depends(get_company_service)) -> B
 
 @router.put(
     "/workspace/logo",
+    openapi_extra=BRAND_SCREENS,
     response_model=BrandImageRead,
     dependencies=SETTINGS,
     tags=["workspace"],
@@ -86,6 +94,7 @@ async def put_logo(
 
 @router.put(
     "/workspace/letterhead",
+    openapi_extra=BRAND_SCREENS,
     response_model=BrandImageRead,
     dependencies=SETTINGS,
     tags=["workspace"],
@@ -105,6 +114,7 @@ async def put_letterhead(
 
 @router.get(
     "/registration-types",
+    openapi_extra=REGISTRATION_SCREENS,
     response_model=RegistrationTypes,
     dependencies=TENANT_READ,
     tags=["registrations"],
@@ -119,6 +129,7 @@ async def list_registration_types(
 
 @router.get(
     "/registrations",
+    openapi_extra=REGISTRATION_SCREENS,
     response_model=Page[RegistrationRead],
     dependencies=TENANT_READ,
     tags=["registrations"],
@@ -145,6 +156,7 @@ async def list_registrations(
 
 @router.post(
     "/registrations",
+    openapi_extra=REGISTRATION_SCREENS,
     response_model=RegistrationRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=SETTINGS,
@@ -176,6 +188,7 @@ async def create_registration(
 
 @router.get(
     "/registrations/{registration_id}",
+    openapi_extra=REGISTRATION_SCREENS,
     response_model=RegistrationRead,
     dependencies=TENANT_READ,
     tags=["registrations"],
@@ -193,6 +206,7 @@ async def get_registration(
 
 @router.patch(
     "/registrations/{registration_id}",
+    openapi_extra=REGISTRATION_SCREENS,
     response_model=RegistrationRead,
     dependencies=SETTINGS,
     tags=["registrations"],
@@ -214,6 +228,7 @@ async def update_registration(
 
 @router.delete(
     "/registrations/{registration_id}",
+    openapi_extra=REGISTRATION_SCREENS,
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=SETTINGS,
     tags=["registrations"],
@@ -232,6 +247,7 @@ async def archive_registration(
 
 @router.get(
     "/bank-accounts",
+    openapi_extra=BANK_SCREENS,
     response_model=Page[CompanyBankAccountRead],
     dependencies=TENANT_READ,
     tags=["bank-accounts"],
@@ -252,6 +268,7 @@ async def list_bank_accounts(
 
 @router.post(
     "/bank-accounts",
+    openapi_extra=BANK_SCREENS,
     response_model=CompanyBankAccountRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=BANK_SETTINGS,
@@ -284,6 +301,7 @@ async def create_bank_account(
 
 @router.get(
     "/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     response_model=CompanyBankAccountRead,
     dependencies=TENANT_READ,
     tags=["bank-accounts"],
@@ -301,6 +319,7 @@ async def get_bank_account(
 
 @router.patch(
     "/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     response_model=CompanyBankAccountRead,
     dependencies=BANK_SETTINGS,
     tags=["bank-accounts"],
@@ -322,6 +341,7 @@ async def update_bank_account(
 
 @router.delete(
     "/bank-accounts/{bank_account_id}",
+    openapi_extra=BANK_SCREENS,
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=BANK_SETTINGS,
     tags=["bank-accounts"],
@@ -340,6 +360,7 @@ async def archive_bank_account(
 
 @router.get(
     "/payment-terms",
+    openapi_extra=TERM_SCREENS,
     response_model=Page[PaymentTermRead],
     dependencies=TERMS_READ,
     tags=["payment-terms"],
@@ -357,6 +378,7 @@ async def list_payment_terms(
 
 @router.post(
     "/payment-terms",
+    openapi_extra=TERM_SCREENS,
     response_model=PaymentTermRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=TERMS_WRITE,
@@ -386,6 +408,7 @@ async def create_payment_term(
 
 @router.get(
     "/payment-terms/{payment_term_id}",
+    openapi_extra=TERM_SCREENS,
     response_model=PaymentTermRead,
     dependencies=TERMS_READ,
     tags=["payment-terms"],
@@ -403,6 +426,7 @@ async def get_payment_term(
 
 @router.patch(
     "/payment-terms/{payment_term_id}",
+    openapi_extra=TERM_SCREENS,
     response_model=PaymentTermRead,
     dependencies=TERMS_WRITE,
     tags=["payment-terms"],
@@ -423,6 +447,7 @@ async def update_payment_term(
 
 @router.delete(
     "/payment-terms/{payment_term_id}",
+    openapi_extra=TERM_SCREENS,
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=TERMS_WRITE,
     tags=["payment-terms"],

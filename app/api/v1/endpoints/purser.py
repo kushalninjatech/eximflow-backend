@@ -11,7 +11,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.deps import get_purser_service, require
+from app.api.deps import get_purser_service, require, require_ai
+from app.api.screens import screens
+from app.core.ai_features import AIFeature
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser
 from app.schemas.purser import (
@@ -29,17 +31,25 @@ router = APIRouter(prefix="/purser", tags=["purser"])
 
 # Any member may use Purser; each tool checks the person's own permissions.
 MEMBER = require(Permission.TENANT_READ)
+# Asking needs Purser on (ADR 0080); history stays readable while it is off.
+PURSER_ON = [Depends(require_ai(AIFeature.PURSER))]
 Service = Annotated[PurserService, Depends(get_purser_service)]
 
 
-@router.post("/conversations", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/conversations",
+    response_model=ConversationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=PURSER_ON,
+    openapi_extra=screens("AI-01"),
+)
 async def create_conversation(
     body: ConversationCreate, service: Service, user: CurrentUser = Depends(MEMBER)
 ) -> ConversationRead:
     return await service.create_conversation(user, body)
 
 
-@router.get("/conversations", response_model=ConversationPage)
+@router.get("/conversations", response_model=ConversationPage, openapi_extra=screens("AI-01"))
 async def list_conversations(
     service: Service,
     user: CurrentUser = Depends(MEMBER),
@@ -49,14 +59,22 @@ async def list_conversations(
     return await service.list_conversations(user, cursor=cursor, limit=limit)
 
 
-@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=ConversationDetail,
+    openapi_extra=screens("AI-01"),
+)
 async def get_conversation(
     conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
 ) -> ConversationDetail:
     return await service.get_conversation(user, conversation_id)
 
 
-@router.get("/conversations/{conversation_id}/messages", response_model=PurserMessagePage)
+@router.get(
+    "/conversations/{conversation_id}/messages",
+    response_model=PurserMessagePage,
+    openapi_extra=screens("AI-01"),
+)
 async def list_messages(
     conversation_id: uuid.UUID,
     service: Service,
@@ -67,7 +85,12 @@ async def list_messages(
     return await service.messages(user, conversation_id, cursor=cursor, limit=limit)
 
 
-@router.post("/conversations/{conversation_id}/messages", response_model=PurserMessageRead)
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    response_model=PurserMessageRead,
+    dependencies=PURSER_ON,
+    openapi_extra=screens("AI-01"),
+)
 async def ask(
     conversation_id: uuid.UUID,
     body: AskRequest,

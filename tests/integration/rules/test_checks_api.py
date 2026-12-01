@@ -12,7 +12,7 @@ from tests.integration.conftest import Workspace
 from tests.integration.links_support import new_shipment
 from tests.integration.rules.helpers import create_lc, if_match, matrix, run_body
 
-RUN = "/api/v1/checks/run"
+RUN = "/api/v1/check-runs"
 DISC = "/api/v1/discrepancies"
 
 

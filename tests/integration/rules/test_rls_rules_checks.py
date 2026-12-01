@@ -54,7 +54,7 @@ async def _fill(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert r.status_code == 201, r.text
     assert (await client.post("/api/v1/check-rules/install-starter", headers=h)).status_code == 200
     r = await client.post(
-        "/api/v1/checks/run",
+        "/api/v1/check-runs",
         json=run_body(await new_shipment(client, ws), lc_id=lc["id"]),
         headers=h,
     )

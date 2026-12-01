@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from app.clients.embeddings.factory import get_embeddings
 from app.clients.vectors.factory import get_vector_store
 from app.core import clock, copy
+from app.core.ai_features import AIFeature
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.intake_constants import CommitmentStatus
@@ -26,8 +27,10 @@ from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.vectors import VectorRepository
 from app.repositories.activity import EventRepository
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.memory import MemoryItemRepository
 from app.repositories.unit_of_work import UnitOfWork
+from app.services.ai_feature_service import feature_enabled
 from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts
@@ -72,7 +75,9 @@ def make_commitment_check(
             return
         thread = await repos.lookup.thread(commitment.thread_id)
         party_id = thread.party_id if thread else None
-        if thread is None or party_id is None or thread.held:
+        # Follow-ups off (ADR 0080): nothing is chased on its own; a person sees it overdue.
+        chase = await feature_enabled(uow.repo(AIFeatureSettingRepository), AIFeature.FOLLOW_UPS)
+        if thread is None or party_id is None or thread.held or not chase:
             commitment.status = CommitmentStatus.OVERDUE.value
             await repos.commitments.flush()
             await events.append(
@@ -147,6 +152,9 @@ def make_product_index(
     build: Callable[[], ProductIndexService] = default_product_index,
 ) -> TimerHandler:
     async def handle(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+        if not await feature_enabled(uow.repo(AIFeatureSettingRepository), AIFeature.SMART_INBOX):
+            # The index serves Smart inbox linking only; catch up with scripts/rebuild_vectors.py.
+            return
         items = await uow.intake.lookup.products([job.subject_id])
         service = build()
         if items:

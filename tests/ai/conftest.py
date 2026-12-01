@@ -47,6 +47,7 @@ def spec(provider: str, **kw: Any) -> ModelSpec:
 def task(**kw: Any) -> TaskSpec:
     base: dict[str, Any] = {
         "tier": ModelTier.DECIDE,
+        "feature": "smart_inbox",
         "prompt_version": "v1",
         "output_schema": "message_intent.v1",
         "temperature": 0,

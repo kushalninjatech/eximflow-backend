@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from app.api.deps import get_operations_service, require
+from app.api.screens import screens
 from app.core.permissions import Permission
 from app.schemas.operations import OperationsSummary
 from app.services.operations_service import OperationsService
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/operations", tags=["operations"])
     "/summary",
     response_model=OperationsSummary,
     dependencies=[Depends(require(Permission.TRADE_READ))],
+    openapi_extra=screens("HOM-01", "HOM-02"),
 )
 async def operations_summary(
     service: Annotated[OperationsService, Depends(get_operations_service)],

@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_inbox_service, require
+from app.api.screens import screens
 from app.core.integration_constants import ThreadChannel
 from app.core.permissions import Permission
 from app.schemas.inbox import InboxFilter, MessageBody, ThreadDetail, ThreadLink, ThreadSummary
@@ -20,7 +21,12 @@ READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
 
 
-@router.get("/threads", response_model=Page[ThreadSummary], dependencies=READ)
+@router.get(
+    "/threads",
+    response_model=Page[ThreadSummary],
+    dependencies=READ,
+    openapi_extra=screens("INB-01", "INB-02", "INB-03"),
+)
 async def list_threads(
     filter: InboxFilter = InboxFilter.ALL,
     channel: ThreadChannel | None = None,
@@ -33,21 +39,36 @@ async def list_threads(
     )
 
 
-@router.get("/threads/{thread_id}", response_model=ThreadDetail, dependencies=READ)
+@router.get(
+    "/threads/{thread_id}",
+    response_model=ThreadDetail,
+    dependencies=READ,
+    openapi_extra=screens("INB-01", "INB-02", "INB-03"),
+)
 async def get_thread(
     thread_id: uuid.UUID, service: InboxService = Depends(get_inbox_service)
 ) -> ThreadDetail:
     return await service.get_thread(thread_id)
 
 
-@router.post("/threads/{thread_id}/link", response_model=ThreadSummary, dependencies=WRITE)
+@router.post(
+    "/threads/{thread_id}/link",
+    response_model=ThreadSummary,
+    dependencies=WRITE,
+    openapi_extra=screens("INB-01", "INB-02", "INB-03"),
+)
 async def link_thread(
     thread_id: uuid.UUID, body: ThreadLink, service: InboxService = Depends(get_inbox_service)
 ) -> ThreadSummary:
     return await service.link(thread_id, body)
 
 
-@router.get("/messages/{message_id}/body", response_model=MessageBody, dependencies=READ)
+@router.get(
+    "/messages/{message_id}/body",
+    response_model=MessageBody,
+    dependencies=READ,
+    openapi_extra=screens("INB-01", "INB-02", "INB-03"),
+)
 async def message_body(
     message_id: uuid.UUID, service: InboxService = Depends(get_inbox_service)
 ) -> MessageBody:

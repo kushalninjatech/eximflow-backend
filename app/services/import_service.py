@@ -91,6 +91,21 @@ class ColumnMapper(Protocol):
     ) -> MappingSuggestions: ...
 
 
+class NoColumnMapper:
+    """`ColumnMapper` while Import column mapping is off (ADR 0080): deterministic matches only;
+    the rest wait for a person to map them."""
+
+    async def suggest(
+        self,
+        ctx: TenantContext,
+        kind: ImportKind,
+        columns: Sequence[tuple[int, str, Sequence[str]]],
+        *,
+        ref: str,
+    ) -> MappingSuggestions:
+        return MappingSuggestions((), None, None, None)
+
+
 class ReaderColumnMapper:
     """`ColumnMapper` over the quarantined reader. Any non-success leaves the columns unmapped."""
 

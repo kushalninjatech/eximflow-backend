@@ -32,6 +32,7 @@ from app.db.session import SessionFactory, SessionMaker
 from app.db.vectors import VectorRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.document import DocumentRepositories
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_run_service import AIRunService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.intake_graph import IntakeGraph, IntakeOutcome, IntakeSettings
@@ -89,6 +90,7 @@ def build_intake_graph(sessions: SessionMaker = SessionFactory) -> IntakeGraph:
             approvals=approvals,
         ),
         settings=IntakeSettings(approvals=approvals),
+        features=AIFeatureGate.on(sessions),
     )
 
 

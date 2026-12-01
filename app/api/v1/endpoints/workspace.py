@@ -13,6 +13,7 @@ from app.api.deps import (
     require,
 )
 from app.api.ratelimits import sensitive_action_limit
+from app.api.screens import screens
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
 from app.schemas.data_rights import DataRequestRead, WorkspaceDeleteRequest
@@ -24,7 +25,7 @@ router = APIRouter(tags=["workspace"])
 members_manager = require(Permission.MEMBERS_MANAGE)
 
 
-@router.get("/me", response_model=MeRead)
+@router.get("/me", response_model=MeRead, openapi_extra=screens("ONB-01", "SET-02"))
 async def me(
     current: CurrentUser = Depends(get_current_user),
     service: TenantService = Depends(get_tenant_service),
@@ -33,7 +34,10 @@ async def me(
 
 
 @router.get(
-    "/workspace", response_model=TenantRead, dependencies=[Depends(require(Permission.TENANT_READ))]
+    "/workspace",
+    response_model=TenantRead,
+    dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("ONB-01", "SET-02"),
 )
 async def get_workspace(service: TenantService = Depends(get_tenant_service)) -> TenantRead:
     return await service.get()
@@ -43,6 +47,7 @@ async def get_workspace(service: TenantService = Depends(get_tenant_service)) ->
     "/workspace",
     response_model=TenantRead,
     dependencies=[Depends(require(Permission.SETTINGS_MANAGE))],
+    openapi_extra=screens("ONB-01", "SET-02"),
 )
 async def update_workspace(
     body: TenantUpdate, service: TenantService = Depends(get_tenant_service)
@@ -54,6 +59,7 @@ async def update_workspace(
     "/workspace/members",
     response_model=list[MemberRead],
     dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("SET-06"),
 )
 async def list_members(service: TenantService = Depends(get_tenant_service)) -> list[MemberRead]:
     return await service.members()
@@ -63,6 +69,7 @@ async def list_members(service: TenantService = Depends(get_tenant_service)) -> 
     "/workspace/members/{member_id}",
     response_model=MemberRead,
     dependencies=[Depends(sensitive_action_limit("members"))],
+    openapi_extra=screens("SET-06"),
 )
 async def update_member(
     member_id: uuid.UUID,
@@ -80,6 +87,7 @@ data_owner = [Depends(require(Permission.WORKSPACE_DATA)), Depends(sensitive_act
 
 @router.post(
     "/workspace/exports",
+    openapi_extra=screens("IMX-04"),
     response_model=DataRequestRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=data_owner,
@@ -105,6 +113,7 @@ async def create_workspace_export(
 
 @router.post(
     "/workspace/deletion-request",
+    openapi_extra=screens("SET-17"),
     response_model=DataRequestRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=data_owner,
@@ -122,6 +131,7 @@ async def request_workspace_deletion(
 
 @router.get(
     "/workspace/deletion-request",
+    openapi_extra=screens("SET-17"),
     response_model=DataRequestRead,
     dependencies=[Depends(require(Permission.WORKSPACE_DATA))],
     summary="Get the scheduled deletion",
@@ -136,6 +146,7 @@ async def get_workspace_deletion_request(
 
 @router.delete(
     "/workspace/deletion-request",
+    openapi_extra=screens("SET-17"),
     response_model=DataRequestRead,
     dependencies=data_owner,
     summary="Cancel the scheduled deletion",
@@ -150,6 +161,7 @@ async def cancel_workspace_deletion(
 
 @router.get(
     "/workspace/data-requests",
+    openapi_extra=screens("IMX-04"),
     response_model=list[DataRequestRead],
     dependencies=[Depends(require(Permission.WORKSPACE_DATA))],
 )
@@ -161,6 +173,7 @@ async def list_data_requests(
 
 @router.get(
     "/workspace/data-requests/{data_request_id}",
+    openapi_extra=screens("IMX-04"),
     response_model=DataRequestRead,
     dependencies=[Depends(require(Permission.WORKSPACE_DATA))],
 )

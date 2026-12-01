@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
+from app.core.ai_features import AIFeature, FeatureDecision
 from app.core.tenancy import TenantContext
 from app.schemas.ai_run import AIRunCreate, AIRunFinish, AIRunRef, LLMCallCreate
 
@@ -15,6 +16,14 @@ class AIRunRecorder(Protocol):
     async def record_call(self, ctx: TenantContext, call: LLMCallCreate) -> None: ...
 
     async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None: ...
+
+
+@runtime_checkable
+class FeatureGate(Protocol):
+    """The workspace's AI switches as the router sees them (ADR 0080). `AIRunService` implements
+    it; the router asks before every run and refuses a task whose feature is off."""
+
+    async def feature_decision(self, ctx: TenantContext, feature: AIFeature) -> FeatureDecision: ...
 
 
 class InMemoryRecorder:
