@@ -21,7 +21,7 @@ from app.core.access_constants import (
     REGISTRATION_REMINDER_DAYS,
     RegistrationStatus,
 )
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, TimerStatus
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -390,15 +390,25 @@ class CompanyService:
             due = reminder_due(reg.valid_to, offset, zone)
             if due <= now:
                 continue
-            await self._timers.schedule(
+            payload = {"offset": offset, "valid_to": reg.valid_to.isoformat()}
+            timer = await self._timers.schedule(
                 tenant_id=self._ctx.tenant_id,
                 kind=REGISTRATION_EXPIRY_TIMER,
                 subject_type=SUBJECT,
                 subject_id=reg.id,
                 due_at=due,
-                payload={"offset": offset, "valid_to": reg.valid_to.isoformat()},
+                payload=payload,
                 dedupe_key=reminder_key(reg.id, reg.valid_to, offset),
             )
+            if timer.status == TimerStatus.CANCELLED.value:
+                # The expiry date went back to one whose reminders were cancelled: re-arm them
+                # (a future reminder never fired, so no task exists for it yet).
+                timer.status = TimerStatus.PENDING.value
+                timer.due_at = due
+                timer.payload = payload
+                timer.attempts = 0
+                timer.last_error = None
+                await self._timers.flush()
             scheduled += 1
         if scheduled == 0:
             # Already past its last reminder (expired, or expiring today): remind now.

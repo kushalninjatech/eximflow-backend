@@ -288,6 +288,40 @@ async def test_expiry_reminders_raise_a_task_and_a_notification(
         assert (await service.fire_due(ctx, now=later)).fired == 0
 
 
+async def test_reverting_the_expiry_date_re_arms_its_reminders(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+
+    async def pending(reg_id: uuid.UUID) -> list[tuple[str, int]]:
+        async with tenant_session(ctx, ws.sessions) as s:
+            rows = (
+                await s.execute(
+                    select(Timer)
+                    .where(Timer.subject_id == reg_id, Timer.status == "pending")
+                    .order_by(Timer.due_at)
+                )
+            ).scalars()
+            return [(t.payload["valid_to"], t.payload["offset"]) for t in rows]
+
+    with clock.frozen_at(NOW):
+        r = await post(
+            client, ws, {"type_code": "LUT", "number": "AD2703190001234", "valid_to": "2027-06-30"}
+        )
+        assert r.status_code == 201, r.text
+        reg_id = uuid.UUID(r.json()["id"])
+        first = await pending(reg_id)
+        assert first == [("2027-06-30", n) for n in (60, 30, 7, 0)]
+        for version, valid_to in ((1, "2027-09-30"), (2, "2027-06-30")):
+            changed = await client.patch(
+                f"{REG}/{reg_id}",
+                json={"valid_to": valid_to},
+                headers=if_match(ws.headers(), version),
+            )
+            assert changed.status_code == 200, changed.text
+        assert await pending(reg_id) == first
+
+
 async def test_already_expired_registration_reminds_now(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
