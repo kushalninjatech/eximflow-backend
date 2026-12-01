@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable
 
 from app.core.ai_features import AIFeature, DeploymentSwitches, decide, disabled_error
+from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
+from app.db.session import SessionMaker, tenant_session
+from app.models.ai_feature import AIFeatureSetting
+
+
+async def turn_off(sessions: SessionMaker, tenant_id: uuid.UUID, *features: AIFeature) -> None:
+    """Integration tests: turn these features off for one workspace (as `PUT /ai/features/{key}`
+    would), for tests that drive services and timers without the API client."""
+    ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, sessions) as s:
+        s.add_all(
+            AIFeatureSetting(tenant_id=tenant_id, feature=f.value, enabled=False) for f in features
+        )
 
 
 def deployment(off: Iterable[AIFeature] = (), *, ai: bool = True) -> DeploymentSwitches:

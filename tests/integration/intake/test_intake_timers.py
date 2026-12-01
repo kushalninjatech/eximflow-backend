@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy import select
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
 from app.core.compose_constants import FollowUpKind, FollowUpStatus
 from app.core.intake_constants import (
@@ -24,6 +25,7 @@ from app.services.approval_service import ApprovalSettings
 from app.services.intake_timers import make_commitment_check, make_product_index
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import TimerHandlerRegistry
+from tests.ai_switches import turn_off
 from tests.intake_fixtures import classification
 from tests.integration.conftest import Workspace
 from tests.integration.intake.support import PDF, Env, make_env
@@ -168,6 +170,51 @@ async def test_held_conversation_is_only_marked_overdue(ws: Workspace) -> None:
     (commitment,) = await env.commitments()
     assert commitment.status == CommitmentStatus.OVERDUE.value
     assert await env.approvals() == []
+
+
+async def test_follow_ups_off_marks_a_missed_promise_overdue_without_a_chase(
+    ws: Workspace,
+) -> None:
+    """ADR 0080: with Follow-ups off the commitment is only marked overdue for a person to see;
+    nothing is drafted and no follow-up starts."""
+    env = await make_env(ws)
+    check_at = await promised(env)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.FOLLOW_UPS)
+    with clock.frozen_at(check_at):
+        report = await TimerDispatchService(ws.sessions, registry(env)).fire_due(
+            env.ctx, now=clock.now()
+        )
+    assert report.fired == 1
+    (commitment,) = await env.commitments()
+    assert commitment.status == CommitmentStatus.OVERDUE.value
+    assert await env.approvals() == []
+    async with tenant_session(env.ctx, ws.sessions) as s:
+        assert (await s.execute(select(FollowUp))).scalars().all() == []
+
+
+async def test_smart_inbox_off_leaves_products_unindexed(
+    ws: Workspace, client: httpx.AsyncClient
+) -> None:
+    """ADR 0080: the product index serves Smart inbox only; while it is off nothing is embedded
+    (catch up later with scripts/rebuild_vectors.py)."""
+    env = await make_env(ws)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.SMART_INBOX)
+    r = await client.post(
+        "/api/v1/products",
+        json={
+            "sku": "TOL-98",
+            "name": "Toluene technical grade",
+            "category": "chemicals",
+            "unit": "KGM",
+        },
+        headers=ws.headers(),
+    )
+    assert r.status_code == 201, r.text
+    report = await TimerDispatchService(ws.sessions, registry(env)).fire_due(
+        env.ctx, now=clock.now()
+    )
+    assert report.fired == 1  # the timer is consumed, not left to retry
+    assert await VectorRepository(env.vectors).count(env.ctx, VectorCollection.PRODUCTS) == 0
 
 
 async def test_products_are_indexed_on_create_and_removed_on_delete(
