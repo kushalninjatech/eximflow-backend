@@ -199,3 +199,8 @@ __all__ = [
     "ViewPreference",
     "WebhookEvent",
 ]
+
+# Bank details on document fields are encrypted at rest (ADR 0067): ORM events on these models.
+from app.db.field_encryption import install as _install_field_encryption
+
+_install_field_encryption()

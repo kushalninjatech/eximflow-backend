@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
+from app.clients.kms.factory import get_key_encryption_keys
 from app.clients.storage.factory import get_storage
 from app.clients.vectors.factory import close_vector_store, get_vector_store
 from app.core.config import Settings, get_settings
@@ -79,6 +80,8 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging()
     configure_tracing("api")
+    # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
+    get_key_encryption_keys()
 
     app = FastAPI(
         title="EximFlow API",

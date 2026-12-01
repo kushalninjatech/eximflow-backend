@@ -52,6 +52,9 @@ celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
 def _init_process(**_: Any) -> None:
     configure_logging()
     configure_tracing("worker")
+    from app.clients.kms.factory import get_key_encryption_keys
+
+    get_key_encryption_keys()  # fail fast without field encryption keys (ADR 0067)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
