@@ -15,6 +15,8 @@ from app.packs.base import (
     RealisationStage,
     StageRecorder,
 )
+from app.packs.in_.ebrc import EBRC_FORMAT
+from app.packs.in_.remittance import PERIODS
 from app.packs.incentives import (
     declaration_required,
     declared_value_matches,
@@ -85,8 +87,8 @@ REALISATION = RealisationScheme(
         RealisationStage("payment_received", "Payment received", StageRecorder.PAYMENT),
         RealisationStage(
             "bank_advice",
-            "FIRA / bank advice received",
-            reference_label="FIRA or advice number",
+            "IRM / FIRA / bank advice received",
+            reference_label="IRM, FIRA or advice number",
             drafts_filing=True,
         ),
         RealisationStage("ebrc_filed", "e-BRC filed", reference_label="Filing reference"),
@@ -94,8 +96,10 @@ REALISATION = RealisationScheme(
     ),
     filing_name="e-BRC",
     filing_draft=ebrc_draft,
-    # FEMA: export proceeds realised within nine months of export (RBI Master Direction on
-    # Export of Goods and Services). TODO(verify): RBI has varied this period; confirm current.
+    # FEMA: export proceeds realised within nine months of export; the effective-dated periods
+    # below (RBI notifications, ADR 0105) win whenever one applies.
     deadline_months=9,
+    periods=PERIODS,
+    certificate=EBRC_FORMAT,
     notes=("e-BRC data is drafted for you to check; it is never filed automatically.",),
 )

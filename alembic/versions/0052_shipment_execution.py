@@ -1,7 +1,7 @@
 """shipment execution (C2): roll-overs, VGM, packing list, transport documents, buyer document rules
 
 Revision ID: 0052
-Revises: 0051
+Revises: 0055
 Create Date: 2026-12-01
 
 ADRs 0090-0093.
@@ -45,7 +45,7 @@ RULES_SOURCE = ("shipment_doc_requirements", "rules_source")
 MANUAL = "manual"
 
 revision: str = "0052"
-down_revision: str | None = "0051"
+down_revision: str | None = "0055"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

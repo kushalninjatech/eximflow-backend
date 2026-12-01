@@ -36,7 +36,8 @@ class ShipmentSummaryRepository:
         self.db = db
 
     async def invoice_totals(self, shipment_id: uuid.UUID) -> builtins.list[InvoiceTotals]:
-        """Invoices of the shipment (not cancelled), one row per currency."""
+        """Issued invoices of the shipment (not drafts, not cancelled, ADR 0102), one row per
+        currency."""
         stmt = (
             select(
                 Invoice.currency,
@@ -47,7 +48,7 @@ class ShipmentSummaryRepository:
             )
             .where(
                 Invoice.shipment_id == shipment_id,
-                Invoice.status != InvoiceStatus.CANCELLED.value,
+                Invoice.status.not_in([InvoiceStatus.CANCELLED.value, InvoiceStatus.DRAFT.value]),
             )
             .group_by(Invoice.currency)
             .order_by(Invoice.currency)

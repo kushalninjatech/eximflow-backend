@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     comments,
     company,
     compose,
+    country_packs,
     customs,
     document_editor,
     document_templates,
@@ -47,6 +48,7 @@ from app.api.v1.endpoints import (
     products,
     purser,
     reference,
+    remittances,
     rule_packs,
     sales,
     search,
@@ -125,6 +127,9 @@ api_router.include_router(exports.router)
 api_router.include_router(search.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)
+for remittances_router in remittances.routers:
+    api_router.include_router(remittances_router)
+api_router.include_router(country_packs.router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
     composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]

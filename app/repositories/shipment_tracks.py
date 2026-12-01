@@ -17,13 +17,20 @@ from app.core.customs_constants import (
     CLEARED_DECLARATION_STATUSES,
     LIVE_DECLARATION_STATUSES,
 )
-from app.core.payment_constants import IncentiveStatus, InvoiceStatus, RealisationStatus
+from app.core.payment_constants import (
+    ISSUED_INVOICE_STATUSES,
+    SETTLED_INVOICE_STATUSES,
+    IncentiveStatus,
+    RealisationStatus,
+)
 from app.models.bank_submission import BankSubmission, BankSubmissionShipment
 from app.models.customs import CustomsDeclaration
 from app.models.payments import IncentiveClaim, Invoice, RealisationRecord
 from app.models.shipment import ShipmentTrackChange
 from app.repositories.base import BaseRepository
 
+_ISSUED = [s.value for s in ISSUED_INVOICE_STATUSES]
+_SETTLED = [s.value for s in SETTLED_INVOICE_STATUSES]
 # Incentive claims nobody needs to act on any more.
 CLOSED_CLAIMS = (
     IncentiveStatus.RECEIVED.value,
@@ -88,15 +95,17 @@ class TrackFactsRepository:
         self.db = db
 
     async def money(self, shipment_id: uuid.UUID) -> MoneyFacts:
+        """Issued invoices only (a draft isn't invoiced yet; ADR 0102), settled = paid or fully
+        credited; realisation records of undone matches don't count (ADR 0105)."""
         invoices = (
             await self.db.execute(
                 select(
                     func.count(Invoice.id),
                     func.count(Invoice.id).filter(Invoice.settled_amount > 0),
-                    func.count(Invoice.id).filter(Invoice.status == InvoiceStatus.PAID.value),
+                    func.count(Invoice.id).filter(Invoice.status.in_(_SETTLED)),
                 ).where(
                     Invoice.shipment_id == shipment_id,
-                    Invoice.status != InvoiceStatus.CANCELLED.value,
+                    Invoice.status.in_(_ISSUED),
                 )
             )
         ).one()
@@ -107,7 +116,10 @@ class TrackFactsRepository:
                     func.count(RealisationRecord.id).filter(
                         RealisationRecord.status == RealisationStatus.COMPLETE.value
                     ),
-                ).where(RealisationRecord.shipment_id == shipment_id)
+                ).where(
+                    RealisationRecord.shipment_id == shipment_id,
+                    RealisationRecord.status != RealisationStatus.CANCELLED.value,
+                )
             )
         ).one()
         claims = (

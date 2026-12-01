@@ -58,7 +58,7 @@ async def test_summary_of_a_booked_shipment(client: httpx.AsyncClient, ws: Works
 
 async def test_money_only_for_finance_read(client: httpx.AsyncClient, ws: Workspace) -> None:
     cust = await customer(client, ws)
-    so = await sales_order(client, ws, cust, payment_method="open_account")
+    so = await sales_order(client, ws, cust, qty="2000", payment_method="open_account")
     shipment = await call(
         client,
         ws,
@@ -69,8 +69,16 @@ async def test_money_only_for_finance_read(client: httpx.AsyncClient, ws: Worksp
     )
     sid = shipment["id"]
     await invoice(
-        client, ws, so["id"], shipment_id=sid, issue_date="2026-10-01", due_date="2026-11-01"
+        client,
+        ws,
+        so["id"],
+        shipment_id=sid,
+        amount="12450.00",
+        issue_date="2026-10-01",
+        due_date="2026-11-01",
     )
+    # A draft isn't invoiced yet (ADR 0102): it doesn't count.
+    await invoice(client, ws, so["id"], shipment_id=sid, draft=True, amount="100.00")
     owner = await call(client, ws, "GET", f"{URL}/{sid}/summary")
     money = owner["money"]
     assert money["invoices"] == 1

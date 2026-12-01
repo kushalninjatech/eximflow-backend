@@ -409,7 +409,8 @@ def test_closing_needs_all_four_tracks_complete() -> None:
     realising = dataclasses.replace(COMPLETE, realisation_required=True)
     with pytest.raises(GuardFailedError) as exc:
         decide(facts(realising), Track.SHIPMENT, ShipmentStatus.CLOSED)
-    assert exc.value.missing == (Requirement.complete(Track.MONEY),)
+    # The refusal also names what is still owed after shipment (ADR 0105).
+    assert exc.value.missing == (Requirement.complete(Track.MONEY), Requirement.REALISATION)
     assert decide(facts(COMPLETE), Track.SHIPMENT, ShipmentStatus.CLOSED)
 
 

@@ -10,12 +10,12 @@ import base64
 import binascii
 import json
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from app.core.exceptions import BadRequestError
 
-CursorValue = str | int | bool | datetime | uuid.UUID | Decimal | None
+CursorValue = str | int | bool | datetime | date | uuid.UUID | Decimal | None
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
@@ -33,6 +33,8 @@ def _tag(value: CursorValue) -> list[object]:
         if value.tzinfo is None:
             raise ValueError("cursor datetimes must be timezone-aware")
         return ["d", value.isoformat()]
+    if isinstance(value, date):  # after datetime: a datetime is also a date
+        return ["D", value.isoformat()]
     if isinstance(value, uuid.UUID):
         return ["u", str(value)]
     if isinstance(value, Decimal):
@@ -58,6 +60,8 @@ def _untag(item: object) -> CursorValue:
             if parsed.tzinfo is None:
                 raise ValueError("naive datetime in cursor")
             return parsed
+        case "D" if isinstance(raw, str):
+            return date.fromisoformat(raw)
         case "u" if isinstance(raw, str):
             return uuid.UUID(raw)
         case "m" if isinstance(raw, str):

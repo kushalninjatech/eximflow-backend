@@ -71,6 +71,7 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/files", settings.document_max_bytes + extra),
         BodyLimit.of(rf"{p}/imports", settings.import_max_bytes + extra),
         BodyLimit.of(rf"{p}/payments/statements", settings.statement_max_bytes + extra),
+        BodyLimit.of(rf"{p}/ebrcs/import", settings.statement_max_bytes + extra),
         # The customs broker's checklist (ADR 0098), a document like any other.
         BodyLimit.of(
             rf"{p}/shipments/[^/]+/customs-job/checklists", settings.document_max_bytes + extra
@@ -86,6 +87,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "files",
         "imports",
         "payments/statements",
+        # Realisation certificates (e-BRC) data from the issuer (ADR 0104).
+        "ebrcs/import",
         # Brand images and signatures (ADR 0078).
         "workspace/logo",
         "workspace/letterhead",

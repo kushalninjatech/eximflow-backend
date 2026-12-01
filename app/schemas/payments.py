@@ -26,15 +26,23 @@ from pydantic import (
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
+    CertificateMatch,
+    CertificateSource,
+    CertificateStatus,
     FxRateSource,
     IncentiveStatus,
     InvoiceKind,
+    InvoiceNoteKind,
+    InvoiceNoteStatus,
     InvoiceStatus,
+    InvoiceTransition,
     MatchKind,
     PaymentSource,
     PaymentStatus,
     RealisationStatus,
+    ReminderState,
     ReminderTone,
+    RemittanceStatus,
 )
 from app.packs.base import BlockerAction, StageRecorder
 from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
@@ -53,6 +61,7 @@ Ref120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 LongText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Money = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
 MoneyOrZero = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
 RateIn = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=8)]
@@ -95,6 +104,8 @@ class InvoiceCreate(StrictModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
     ) = None
     notes: Notes | None = None
+    # A draft has no number and isn't a receivable until finalised (ADR 0102).
+    draft: bool = False
 
     @model_validator(mode="after")
     def _dates(self) -> InvoiceCreate:
@@ -103,6 +114,92 @@ class InvoiceCreate(StrictModel):
         if self.due_date is not None and self.payment_terms_days is not None:
             raise ValueError("Give a due date or payment terms, not both.")
         return self
+
+
+class InvoiceUpdate(StrictModel):
+    """Edit a draft (PATCH: only the fields sent change). An issued invoice is locked."""
+
+    shipment_id: uuid.UUID | None = None
+    amount: Money | None = None
+    issue_date: date | None = None
+    due_date: date | None = None
+    payment_terms_days: Annotated[int, Field(ge=0, le=720)] | None = None
+    buyer_reference: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
+    ) = None
+    notes: Notes | None = None
+
+    @model_validator(mode="after")
+    def _terms(self) -> InvoiceUpdate:
+        if self.due_date is not None and self.payment_terms_days is not None:
+            raise ValueError("Give a due date or payment terms, not both.")
+        return self
+
+
+class InvoiceFinalize(StrictModel):
+    """Number and lock a draft. `issue_date` replaces the drafted one (the due date follows
+    when it was computed from payment terms)."""
+
+    issue_date: date | None = None
+
+
+class InvoiceTransitionRequest(StrictModel):
+    to: InvoiceTransition
+    reason: Reason
+
+
+class InvoiceNoteCreate(StrictModel):
+    kind: InvoiceNoteKind
+    amount: Money
+    reason: Reason
+    tax_amount: MoneyOrZero | None = None
+    note_date: date | None = None
+
+    @model_validator(mode="after")
+    def _tax(self) -> InvoiceNoteCreate:
+        if self.tax_amount is not None and self.tax_amount > self.amount:
+            raise ValueError("The tax part can't be more than the note's amount.")
+        return self
+
+
+class InvoiceNoteUpdate(StrictModel):
+    """Change an issued note (the invoice moves by the difference) or cancel it."""
+
+    amount: Money | None = None
+    tax_amount: MoneyOrZero | None = None
+    reason: Reason | None = None
+    note_date: date | None = None
+    status: InvoiceNoteStatus | None = None
+    cancel_reason: Reason | None = None
+
+    @model_validator(mode="after")
+    def _cancel(self) -> InvoiceNoteUpdate:
+        if self.status is InvoiceNoteStatus.CANCELLED and self.cancel_reason is None:
+            raise ValueError("Give a reason for cancelling the note.")
+        if self.cancel_reason is not None and self.status is not InvoiceNoteStatus.CANCELLED:
+            raise ValueError("A cancel reason goes with status cancelled.")
+        if self.status is InvoiceNoteStatus.ISSUED:
+            raise ValueError("A note is issued when it is created; it can only be cancelled.")
+        return self
+
+
+class InvoiceNoteRead(BaseModel):
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    kind: InvoiceNoteKind
+    kind_label: str
+    ref: str
+    status: InvoiceNoteStatus
+    status_label: str
+    note_date: date
+    currency: str
+    amount: Decimal4
+    tax_amount: Decimal4 | None
+    reason: str
+    cancel_reason: str | None
+    cancelled_at: datetime | None
+    created_at: datetime
+    version: int
 
 
 class PatternRead(BaseModel):
@@ -115,7 +212,8 @@ class PatternRead(BaseModel):
 
 class InvoiceRead(BaseModel):
     id: uuid.UUID
-    ref: str
+    # Null while a draft: the number is taken when it is finalised.
+    ref: str | None
     kind: InvoiceKind
     status: InvoiceStatus
     status_label: str
@@ -140,6 +238,12 @@ class InvoiceRead(BaseModel):
     settled_on: date | None
     created_at: datetime
     version: int
+    # Credit and debit notes (ADR 0102): total + debited - credited is what the buyer owes.
+    credited_amount: Decimal4 | None = None
+    debited_amount: Decimal4 | None = None
+    adjusted_total: Decimal4 | None = None
+    finalized_at: datetime | None = None
+    cancel_reason: str | None = None
 
 
 class AllocationRead(BaseModel):
@@ -157,6 +261,10 @@ class AllocationRead(BaseModel):
     method: AllocationMethod
     confidence: Decimal | None
     created_at: datetime
+    # Undone (ADR 0102): kept for the record; it no longer settles anything.
+    reversed_at: datetime | None = None
+    reversed_by: uuid.UUID | None = None
+    reversal_reason: str | None = None
 
 
 class ReminderRead(BaseModel):
@@ -174,6 +282,9 @@ class InvoiceDetail(InvoiceRead):
     reminders: list[ReminderRead]
     payment_pattern: PatternRead
     expected_payment_date: date | None
+    reversed_allocations: list[AllocationRead] = Field(default_factory=list)
+    # Credit and debit notes, oldest first (also `GET /invoices/{id}/notes`).
+    adjustments: list[InvoiceNoteRead] = Field(default_factory=list)
 
 
 class InvoiceGroup(BaseModel):
@@ -254,6 +365,7 @@ class PaymentRead(BaseModel):
 
 class PaymentDetail(PaymentRead):
     allocations: list[AllocationRead]
+    reversed_allocations: list[AllocationRead] = Field(default_factory=list)
 
 
 class SuggestionLineRead(BaseModel):
@@ -380,6 +492,97 @@ class FxRateRead(BaseModel):
     rate: Rate8
     source: FxRateSource
     created_at: datetime
+    version: int = 1
+    archived_at: datetime | None = None
+
+
+class FxRateUpdate(StrictModel):
+    """Correct a rate nobody has used yet (PATCH: only the fields sent change)."""
+
+    rate: RateIn | None = None
+    rate_date: date | None = None
+    source: FxRateSource | None = None
+
+
+# ---------------------------------------------------------------- ageing report (ADR 0103)
+
+
+class AgeingAmount(BaseModel):
+    bucket: AgeingBucket
+    label: str
+    amount: Decimal4 | None
+    count: int
+
+
+class AgeingCurrency(BaseModel):
+    """Open invoices in one currency: per bucket, in total, and the LC-secured part."""
+
+    currency: str
+    buckets: list[AgeingAmount]
+    total: Decimal4 | None
+    count: int
+    secured: Decimal4 | None
+    unsecured: Decimal4 | None
+
+
+class AgeingBase(BaseModel):
+    """The same figures in the base currency, at the rates listed; null while a rate is
+    missing."""
+
+    currency: str
+    buckets: list[AgeingAmount]
+    total: Decimal4 | None
+    secured: Decimal4 | None
+    unsecured: Decimal4 | None
+
+
+class AgeingRateUsed(BaseModel):
+    """1 `currency` = `rate` base currency, from the recorded rate (or its inverse)."""
+
+    currency: str
+    rate: Rate8
+    rate_date: date
+    source: FxRateSource
+    fx_rate_id: uuid.UUID
+    inverse: bool
+
+
+class AgeingGroup(BaseModel):
+    key: str
+    label: str
+    currencies: list[AgeingCurrency]
+    base: AgeingBase | None
+
+
+class AgeingReport(BaseModel):
+    as_of: date
+    time_zone: str
+    base_currency: str
+    amounts_visible: bool
+    group_by: str | None
+    buckets: list[LabelledCode]
+    totals: list[AgeingCurrency]
+    base: AgeingBase | None
+    rates: list[AgeingRateUsed]
+    missing_rates: list[str]
+    groups: list[AgeingGroup]
+    next_cursor: str | None = None
+
+
+# ---------------------------------------------------------------- reminders list (ADR 0103)
+
+
+class ReminderListItem(BaseModel):
+    invoice: InvoiceRead
+    state: ReminderState
+    state_label: str
+    days_overdue: int
+    reminders_count: int
+    last_reminder: ReminderRead | None
+    # The tone the next reminder would take today, and whether one can be drafted now.
+    next_tone: ReminderTone | None
+    next_tone_label: str | None
+    can_draft: bool
 
 
 # ---------------------------------------------------------------- summary
@@ -441,6 +644,7 @@ class RealisationRead(BaseModel):
     deadline_passed: bool
     declaration_ref: str | None
     declaration_date: date | None
+    customs_declaration_id: uuid.UUID | None = None
     filing_name: str | None
     # Drafted data for a person to file; EximFlow never files it.
     filing_draft: dict[str, str | None] | None
@@ -491,6 +695,8 @@ class IncentiveCreate(_IncentiveAmounts):
     shipment_id: uuid.UUID
     programme_code: ProgrammeCode
     invoice_id: uuid.UUID | None = None
+    # The shipping bill recorded in customs; its number, date and facts are used (ADR 0104).
+    customs_declaration_id: uuid.UUID | None = None
     declaration_ref: Ref | None = None
     declaration_date: date | None = None
     declaration_data: Facts = Field(default_factory=dict)
@@ -505,6 +711,7 @@ class IncentiveUpdate(StrictModel):
     """Only the fields sent change (PATCH)."""
 
     invoice_id: uuid.UUID | None = None
+    customs_declaration_id: uuid.UUID | None = None
     declaration_ref: Ref | None = None
     declaration_date: date | None = None
     declaration_data: Facts | None = None
@@ -540,6 +747,7 @@ class IncentiveRead(BaseModel):
     declaration_date: date | None
     declaration_data: dict[str, JsonValue]
     declaration_fields: list[str]
+    customs_declaration_id: uuid.UUID | None = None
     currency: str | None
     amounts_visible: bool
     expected_amount: Decimal4 | None
@@ -555,6 +763,180 @@ class IncentiveRead(BaseModel):
     notes: str | None
     created_at: datetime
     version: int
+
+
+# ---------------------------------------------------------------- inward remittances (ADR 0104)
+
+PurposeCodeIn = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(min_length=1, max_length=16),
+]
+BankCode = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(min_length=1, max_length=20),
+]
+
+
+class RemittanceCreate(StrictModel):
+    """Record an inward remittance message (India: an IRM) as the bank reported it."""
+
+    reference: Ref
+    remittance_date: date
+    currency: CurrencyCode
+    amount: Money
+    issue_date: date | None = None
+    purpose_code: PurposeCodeIn | None = None
+    remitter_name: Name | None = None
+    remitter_country: (
+        Annotated[
+            str,
+            BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+            StringConstraints(pattern=r"^[A-Z]{2}$"),
+        ]
+        | None
+    ) = None
+    bank_code: BankCode | None = None
+    branch_code: BankCode | None = None
+    payment_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
+    notes: Notes | None = None
+
+
+class RemittanceLine(StrictModel):
+    """Part of the remittance mapped to an invoice and/or a shipping bill (by its customs
+    declaration id, or its number, date and port)."""
+
+    amount: Money
+    invoice_id: uuid.UUID | None = None
+    customs_declaration_id: uuid.UUID | None = None
+    declaration_ref: Ref | None = None
+    declaration_date: date | None = None
+    port_code: (
+        Annotated[
+            str,
+            BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+            StringConstraints(pattern=r"^[A-Z0-9]{3,10}$"),
+        ]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def _target(self) -> RemittanceLine:
+        if (
+            self.invoice_id is None
+            and self.customs_declaration_id is None
+            and self.declaration_ref is None
+        ):
+            raise ValueError("Name an invoice or a shipping bill for each line.")
+        if self.declaration_ref is None and (
+            self.declaration_date is not None or self.port_code is not None
+        ):
+            raise ValueError("Give the shipping bill number with its date and port.")
+        return self
+
+
+class RemittanceAllocate(StrictModel):
+    lines: Annotated[list[RemittanceLine], Field(min_length=1, max_length=20)]
+
+
+class RemittanceAllocationRead(BaseModel):
+    id: uuid.UUID
+    remittance_id: uuid.UUID
+    amount: Decimal4
+    currency: str
+    invoice_id: uuid.UUID | None
+    invoice_ref: str | None
+    shipment_id: uuid.UUID | None
+    customs_declaration_id: uuid.UUID | None
+    declaration_ref: str | None
+    declaration_date: date | None
+    port_code: str | None
+    created_at: datetime
+    reversed_at: datetime | None
+    reversed_by: uuid.UUID | None
+    reversal_reason: str | None
+
+
+class RemittanceRead(BaseModel):
+    id: uuid.UUID
+    pack_code: str
+    scheme: str
+    reference_label: str
+    reference: str
+    issue_date: date | None
+    remittance_date: date
+    currency: str
+    amount: Decimal4
+    allocated_amount: Decimal4
+    available_amount: Decimal4
+    status: RemittanceStatus
+    status_label: str
+    purpose_code: str | None
+    purpose_label: str | None
+    # False when the pack says no certificate (e-BRC) can come from this purpose code.
+    certificate_eligible: bool
+    remitter_name: str | None
+    remitter_country: str | None
+    bank_code: str | None
+    branch_code: str | None
+    payment_id: uuid.UUID | None
+    customer_id: uuid.UUID | None
+    notes: str | None
+    created_at: datetime
+    version: int
+
+
+class RemittanceDetail(RemittanceRead):
+    allocations: list[RemittanceAllocationRead]
+    reversed_allocations: list[RemittanceAllocationRead]
+
+
+# ---------------------------------------------------------------- certificates (ADR 0104)
+
+
+class CertificateRead(BaseModel):
+    id: uuid.UUID
+    pack_code: str
+    name: str
+    number: str
+    issued_on: date
+    status: CertificateStatus
+    status_label: str
+    match_status: CertificateMatch
+    match_label: str
+    match_note: str | None
+    match_note_label: str | None
+    bill_ref: str | None
+    declaration_ref: str | None
+    declaration_date: date | None
+    port_code: str | None
+    currency: str
+    realised_amount: Decimal4
+    realised_on: date
+    utilisation: str | None
+    source: CertificateSource
+    realisation_ids: list[uuid.UUID]
+    created_at: datetime
+
+
+class CertificateIssueRead(BaseModel):
+    line_no: int
+    code: str
+    detail: str
+
+
+class CertificateImportResult(BaseModel):
+    format: str
+    name: str
+    rows: int
+    created: list[CertificateRead]
+    rematched: list[CertificateRead]
+    duplicates: int
+    matched: int
+    unmatched: int
+    issues: list[CertificateIssueRead]
 
 
 InvoicePage = Page[InvoiceRead]

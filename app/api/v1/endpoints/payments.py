@@ -25,9 +25,12 @@ from fastapi import (
 )
 
 from app.api.deps import (
+    get_ageing_report_service,
     get_collections_service,
+    get_current_user,
     get_idempotency_service,
     get_incentive_service,
+    get_invoice_lifecycle_service,
     get_payment_service,
     get_realisation_service,
     get_receivables_service,
@@ -41,27 +44,39 @@ from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
 from app.core.payment_constants import (
     AgeingBucket,
+    AgeingGroupBy,
+    FxRateSource,
     IncentiveStatus,
     InvoiceGroupBy,
     InvoiceStatus,
     PaymentStatus,
     RealisationStatus,
+    ReminderState,
 )
 from app.core.permissions import Permission
+from app.schemas.auth import CurrentUser
 from app.schemas.common import CurrencyCode
 from app.schemas.pagination import Page
 from app.schemas.payments import (
+    AgeingReport,
     AllocateRequest,
     AllocateResult,
     FxRateCreate,
     FxRateRead,
+    FxRateUpdate,
     IncentiveCreate,
     IncentiveRead,
     IncentiveUpdate,
     InvoiceBoard,
     InvoiceCreate,
     InvoiceDetail,
+    InvoiceFinalize,
+    InvoiceNoteCreate,
+    InvoiceNoteRead,
+    InvoiceNoteUpdate,
     InvoiceRead,
+    InvoiceTransitionRequest,
+    InvoiceUpdate,
     PaymentCreate,
     PaymentDetail,
     PaymentRead,
@@ -69,17 +84,21 @@ from app.schemas.payments import (
     PaymentSettingsUpdate,
     PaymentsSummary,
     RealisationRead,
+    ReminderListItem,
     ReminderOutcome,
     StageRecord,
     StatementImportResult,
     SuggestionList,
 )
+from app.services.ageing_report_service import AgeingReportService
 from app.services.collections_service import CollectionsService
 from app.services.idempotency_service import IdempotencyService
 from app.services.incentive_service import IncentiveService
+from app.services.invoice_lifecycle_service import InvoiceLifecycleService
 from app.services.payment_service import PaymentService
 from app.services.realisation_service import RealisationService
 from app.services.receivables_service import BOARD_PER_GROUP, ReceivablesService
+from app.services.record_support import ensure_can_see_archived
 
 STATUS_READ = [Depends(require_any(Permission.FINANCE_READ, Permission.TRADE_READ))]
 FINANCE_READ = [Depends(require(Permission.FINANCE_READ))]
@@ -94,6 +113,8 @@ invoices_router = APIRouter(prefix="/invoices", tags=["payments"])
 realisation_router = APIRouter(prefix="/realisations", tags=["payments"])
 incentives_router = APIRouter(prefix="/incentives", tags=["payments"])
 fx_router = APIRouter(prefix="/fx-rates", tags=["payments"])
+reminders_router = APIRouter(prefix="/reminders", tags=["payments"])
+Reason = Annotated[str | None, Query(min_length=1, max_length=500)]
 
 
 def _optional_version(if_match: str | None) -> int | None:
@@ -139,6 +160,30 @@ async def update_payment_settings(
     result = await service.update_settings(body, expected_version=_optional_version(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+@payments_router.get(
+    "/ageing",
+    response_model=AgeingReport,
+    dependencies=STATUS_READ,
+    # RCP-01/02 too: the plan's `GET /payments/{id}` row matches this path (as with /summary).
+    openapi_extra=screens("AGE-01", "RCP-01", "RCP-02", "RPT-06"),
+)
+async def payments_ageing(
+    group_by: AgeingGroupBy | None = None,
+    currency: CurrencyCode | None = None,
+    rate_source: FxRateSource | None = None,
+    cursor: str | None = None,
+    limit: Limit = None,
+    service: AgeingReportService = Depends(get_ageing_report_service),
+) -> AgeingReport:
+    """Open receivables by ageing bucket, per currency and in the base currency at the rates
+    listed (ADR 0103); `group_by=buyer` pages the buyers."""
+    if cursor is not None and group_by is None:
+        raise BadRequestError("Use cursor with group_by=buyer.")
+    return await service.report(
+        group_by=group_by, currency=currency, rate_source=rate_source, cursor=cursor, limit=limit
+    )
 
 
 # ---------------------------------------------------------------- invoices
@@ -225,6 +270,132 @@ async def get_invoice(
     service: ReceivablesService = Depends(get_receivables_service),
 ) -> InvoiceDetail:
     result = await service.get(invoice_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@invoices_router.patch(
+    "/{invoice_id}",
+    response_model=InvoiceDetail,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-02"),
+)
+async def update_invoice(
+    invoice_id: uuid.UUID,
+    body: InvoiceUpdate,
+    response: Response,
+    if_match: IfMatch = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> InvoiceDetail:
+    """Edit a draft invoice. Issued invoices are locked; correct them with a note."""
+    result = await service.update(invoice_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@invoices_router.post(
+    "/{invoice_id}/finalize",
+    response_model=InvoiceDetail,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-02"),
+)
+async def finalize_invoice(
+    invoice_id: uuid.UUID,
+    response: Response,
+    body: InvoiceFinalize | None = None,
+    if_match: IfMatch = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> InvoiceDetail:
+    """Number and lock a draft; it becomes a receivable and collections start."""
+    result = await service.finalize(
+        invoice_id, body or InvoiceFinalize(), expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@invoices_router.post(
+    "/{invoice_id}/transitions",
+    response_model=InvoiceDetail,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-02"),
+)
+async def transition_invoice(
+    invoice_id: uuid.UUID,
+    body: InvoiceTransitionRequest,
+    response: Response,
+    if_match: IfMatch = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> InvoiceDetail:
+    """Cancel an invoice with a reason (nothing matched to it, no live notes)."""
+    result = await service.transition(invoice_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@invoices_router.get(
+    "/{invoice_id}/notes",
+    response_model=Page[InvoiceNoteRead],
+    dependencies=FINANCE_READ,
+    openapi_extra=screens("INV-03"),
+)
+async def list_invoice_notes(
+    invoice_id: uuid.UUID,
+    cursor: str | None = None,
+    limit: Limit = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> Page[InvoiceNoteRead]:
+    return await service.list_notes(invoice_id, cursor=cursor, limit=limit)
+
+
+@invoices_router.post(
+    "/{invoice_id}/notes",
+    response_model=InvoiceNoteRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-03"),
+)
+async def create_invoice_note(
+    invoice_id: uuid.UUID,
+    body: InvoiceNoteCreate,
+    request: Request,
+    response: Response,
+    idempotency_key: IdemKey = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
+) -> InvoiceNoteRead:
+    """Issue a credit or debit note; the invoice's balance moves by exactly its amount."""
+    result = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.create_note(invoice_id, body),
+        model=InvoiceNoteRead,
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@invoices_router.patch(
+    "/{invoice_id}/notes/{note_id}",
+    response_model=InvoiceNoteRead,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-03"),
+)
+async def update_invoice_note(
+    invoice_id: uuid.UUID,
+    note_id: uuid.UUID,
+    body: InvoiceNoteUpdate,
+    response: Response,
+    if_match: IfMatch = None,
+    service: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> InvoiceNoteRead:
+    """Change a note's amount, tax part, reason or date, or cancel it with a reason."""
+    result = await service.update_note(
+        invoice_id, note_id, body, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(result.version)
     return result
 
@@ -357,6 +528,28 @@ async def allocate_payment(
     return result
 
 
+@payments_router.delete(
+    "/{payment_id}/allocations/{allocation_id}",
+    response_model=PaymentDetail,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("RCP-03"),
+)
+async def undo_allocation(
+    payment_id: uuid.UUID,
+    allocation_id: uuid.UUID,
+    response: Response,
+    reason: Reason = None,
+    if_match: IfMatch = None,
+    service: PaymentService = Depends(get_payment_service),
+) -> PaymentDetail:
+    """Undo a match (If-Match: the payment's ETag). It stays in the history as reversed."""
+    result = await service.undo_allocation(
+        payment_id, allocation_id, expected_version=parse_if_match(if_match), reason=reason
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
 # ---------------------------------------------------------------- FX rates
 
 
@@ -366,11 +559,16 @@ async def allocate_payment(
 async def list_fx_rates(
     base: CurrencyCode | None = None,
     quote: CurrencyCode | None = None,
+    include_archived: bool = False,
     cursor: str | None = None,
     limit: Limit = None,
+    current: CurrentUser = Depends(get_current_user),
     service: PaymentService = Depends(get_payment_service),
 ) -> Page[FxRateRead]:
-    return await service.list_rates(base=base, quote=quote, cursor=cursor, limit=limit)
+    ensure_can_see_archived(current.permissions, include_archived)
+    return await service.list_rates(
+        base=base, quote=quote, cursor=cursor, limit=limit, include_archived=include_archived
+    )
 
 
 @fx_router.post(
@@ -385,6 +583,71 @@ async def record_fx_rate(
 ) -> FxRateRead:
     """Record (or correct) the rate for a currency pair, day and source."""
     return await service.create_rate(body)
+
+
+@fx_router.patch(
+    "/{fx_rate_id}",
+    response_model=FxRateRead,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("FX-01"),
+)
+async def update_fx_rate(
+    fx_rate_id: uuid.UUID,
+    body: FxRateUpdate,
+    response: Response,
+    if_match: IfMatch = None,
+    service: PaymentService = Depends(get_payment_service),
+) -> FxRateRead:
+    """Correct a rate. Refused while a payment match used it (undo the match first)."""
+    result = await service.update_rate(fx_rate_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@fx_router.delete(
+    "/{fx_rate_id}",
+    response_model=FxRateRead,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("FX-01"),
+)
+async def archive_fx_rate(
+    fx_rate_id: uuid.UUID,
+    response: Response,
+    if_match: IfMatch = None,
+    service: PaymentService = Depends(get_payment_service),
+) -> FxRateRead:
+    """Archive a rate (records are never deleted). Refused while a payment match used it."""
+    result = await service.archive_rate(fx_rate_id, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+# ---------------------------------------------------------------- reminders (REM-01)
+
+
+@reminders_router.get(
+    "",
+    response_model=Page[ReminderListItem],
+    dependencies=STATUS_READ,
+    openapi_extra=screens("REM-01"),
+)
+async def list_reminders(
+    state: ReminderState | None = None,
+    customer_id: uuid.UUID | None = None,
+    due_within_days: Annotated[int, Query(ge=0, le=60)] = 7,
+    cursor: str | None = None,
+    limit: Limit = None,
+    service: CollectionsService = Depends(get_collections_service),
+) -> Page[ReminderListItem]:
+    """Overdue invoices and those due within `due_within_days`, most overdue first, with the
+    reminders drafted so far and the next one's tone."""
+    return await service.due_list(
+        state=state,
+        customer_id=customer_id,
+        due_within_days=due_within_days,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 # ---------------------------------------------------------------- realisation
@@ -509,4 +772,11 @@ async def update_incentive(
     return result
 
 
-routers = (payments_router, invoices_router, realisation_router, incentives_router, fx_router)
+routers = (
+    payments_router,
+    invoices_router,
+    realisation_router,
+    incentives_router,
+    fx_router,
+    reminders_router,
+)

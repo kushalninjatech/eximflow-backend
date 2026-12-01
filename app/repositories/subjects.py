@@ -43,7 +43,13 @@ from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
-from app.models.payments import Invoice, PaymentReceived
+from app.models.payments import (
+    Invoice,
+    InvoiceNote,
+    InwardRemittance,
+    PaymentReceived,
+    RealisationCertificate,
+)
 from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
@@ -136,6 +142,16 @@ def _kinds() -> dict[SubjectType, _Kind]:
             CompanyRegistration.number,
             CompanyRegistration.type_code,
             CompanyRegistration.archived_at,
+        ),
+        SubjectType.INVOICE_NOTE: _Kind(InvoiceNote, InvoiceNote.id, InvoiceNote.ref, None),
+        SubjectType.INWARD_REMITTANCE: _Kind(
+            InwardRemittance,
+            InwardRemittance.id,
+            InwardRemittance.reference,
+            InwardRemittance.remitter_name,
+        ),
+        SubjectType.REALISATION_CERTIFICATE: _Kind(
+            RealisationCertificate, RealisationCertificate.id, RealisationCertificate.number, None
         ),
         SubjectType.CUSTOMS_DECLARATION: _Kind(
             CustomsDeclaration,

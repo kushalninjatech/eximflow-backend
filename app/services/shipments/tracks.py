@@ -71,6 +71,8 @@ class Requirement:
     INVOICES_PAID = "invoices_paid"
     REALISATION = "realisation"
     INCENTIVE_CLAIMS = "incentive_claims"
+    # A realisation record still waits for its certificate (India: the e-BRC), ADR 0105.
+    REALISATION_CERTIFICATE = "realisation_certificate"
     # Facts recorded by the customs and bank modules (ADR 0101), shown as evidence.
     CUSTOMS_FILED = "customs:filed"
     CUSTOMS_CLEARED = "customs:cleared"
@@ -525,10 +527,30 @@ def _decide_status(facts: TrackFacts, to: str, reason: str | None) -> TrackMove:
     if target is ShipmentStatus.CLOSED:
         missing = tuple(Requirement.complete(t) for t, done in completion(s).items() if not done)
         if missing:
+            # Say what is still owed after shipment, not only which tracks are behind (ADR 0105).
+            missing = (*missing, *(o for o in obligations(facts) if o not in missing))
             raise GuardFailedError(
                 copy.guard_failed(Track.SHIPMENT.value, to, missing), missing=missing
             )
     return TrackMove(Track.SHIPMENT, current.value, to, TrackChangeSource.MANUAL, why)
+
+
+def obligations(facts: TrackFacts) -> tuple[str, ...]:
+    """Post-shipment obligations still open, from the recorded facts (ADR 0105): invoices not
+    settled, no realisation recorded, a realisation waiting for its certificate, an incentive
+    claim not credited or closed. Realisation counts only where the pack realises proceeds."""
+    s = facts.snapshot
+    out: list[str] = []
+    if s.is_export and facts.invoices > 0 and facts.invoices_paid < facts.invoices:
+        out.append(Requirement.INVOICES_PAID)
+    if s.realisation_required:
+        if facts.realisations == 0:
+            out.append(Requirement.REALISATION)
+        elif facts.realisations_complete < facts.realisations:
+            out.append(Requirement.REALISATION_CERTIFICATE)
+    if facts.incentive_claims_open > 0:
+        out.append(Requirement.INCENTIVE_CLAIMS)
+    return tuple(out)
 
 
 def options(facts: TrackFacts) -> tuple[TransitionOption, ...]:

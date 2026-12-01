@@ -208,14 +208,18 @@ class TimerRepository(BaseRepository[Timer]):
         due_at: datetime,
         payload: dict[str, Any] | None = None,
         dedupe_key: str | None = None,
+        rearm: bool = False,
     ) -> Timer:
         """Schedule a timer. With a dedupe key, re-scheduling moves the pending timer instead of
-        creating a second one."""
+        creating a second one; `rearm` also brings back a cancelled one (a reopened invoice gets
+        its reminders back). Fired timers stay fired."""
         if dedupe_key is not None:
             stmt = select(Timer).where(Timer.dedupe_key == dedupe_key)
             existing = (await self.db.execute(stmt)).scalar_one_or_none()
             if existing is not None:
-                if existing.status == TimerStatus.PENDING.value:
+                revive = rearm and existing.status == TimerStatus.CANCELLED.value
+                if existing.status == TimerStatus.PENDING.value or revive:
+                    existing.status = TimerStatus.PENDING.value
                     existing.due_at = due_at
                     existing.payload = payload or {}
                     await self.db.flush()

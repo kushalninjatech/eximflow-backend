@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.order_constants import PricingStatus, SalesOrderStatus
@@ -22,7 +22,6 @@ from app.core.payment_constants import (
     InvoiceKind,
     InvoiceStatus,
     ReminderTone,
-    TimerKind,
 )
 from app.core.tenancy import TenantContext
 from app.models.orders import SalesOrder
@@ -31,12 +30,14 @@ from app.models.tenant import Tenant
 from app.repositories.payments import InvoiceFilters, PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import (
+    AllocationRead,
     BucketTotal,
     CurrencyAmount,
     InvoiceBoard,
     InvoiceCreate,
     InvoiceDetail,
     InvoiceGroup,
+    InvoiceNoteRead,
     InvoiceRead,
     PatternRead,
     PaymentsSummary,
@@ -51,15 +52,15 @@ from app.services.payments.patterns import (
     expected_payment_date,
     payment_pattern,
 )
-from app.services.payments.reminders import TIMER_OFFSETS
 from app.services.payments_support import (
     INVOICE,
     ShipmentSignals,
     allocation_read,
     invoice_read,
     is_open,
-    local_morning,
+    note_read,
     pattern_read,
+    schedule_collection,
     tenant_today,
 )
 
@@ -113,7 +114,7 @@ class ReceivablesService:
             raise ConflictError(
                 copy.PAYMENTS["order_not_priced"], details={"code": "order_not_priced"}
             )
-        shipment_terms = await self._check_shipment(data.shipment_id, so)
+        shipment_terms = await self.check_shipment(data.shipment_id, so)
         amount = await self._amount(data, so, so.total_amount)
         tenant = await self._tenant()
         issue = data.issue_date or tenant_today(tenant)
@@ -132,12 +133,14 @@ class ReceivablesService:
             due = issue + timedelta(days=terms)
         if due < issue:
             raise UnprocessableError("The due date can't be before the issue date.")
+        draft = data.draft
         invoice = await self._r.invoices.add(
             Invoice(
                 tenant_id=self._ctx.tenant_id,
-                ref=await self._ref(data.kind, so),
+                # A draft is numbered when it is finalised (ADR 0102).
+                ref=None if draft else await self._ref(data.kind, so),
                 kind=data.kind.value,
-                status=InvoiceStatus.OPEN.value,
+                status=(InvoiceStatus.DRAFT if draft else InvoiceStatus.OPEN).value,
                 trade_direction=so.trade_direction,
                 sales_order_id=so.id,
                 shipment_id=data.shipment_id,
@@ -150,33 +153,40 @@ class ReceivablesService:
                 payment_terms_days=terms,
                 total_amount=amount,
                 settled_amount=Decimal(0),
+                credited_amount=Decimal(0),
+                debited_amount=Decimal(0),
                 outstanding_amount=amount,
                 notes=data.notes,
+                finalized_at=None if draft else clock.now(),
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
             )
         )
-        await self._schedule_collection(invoice, tenant)
+        event = "invoice.drafted" if draft else "invoice.issued"
+        if not draft:
+            await schedule_collection(self._ctx, self._l, invoice, tenant)
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
             subject_type=INVOICE,
             subject_id=invoice.id,
-            summary=f"Invoice {invoice.ref} issued from {so.ref}",
+            summary=f"Draft invoice for {so.ref}"
+            if draft
+            else f"Invoice {invoice.ref} issued from {so.ref}",
         )
         await self._l.events.append(
             self._ctx,
-            type="invoice.issued",
+            type=event,
             subject_type=INVOICE,
             subject_id=invoice.id,
-            payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.issued"]},
+            payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS[event]},
         )
-        if self._signals is not None:
+        if self._signals is not None and not draft:
             await self._signals.tracks(invoice.shipment_id)
         await self._r.invoices.refresh(invoice)
         return await self.get(invoice.id)
 
-    async def _check_shipment(self, shipment_id: uuid.UUID | None, so: SalesOrder) -> int | None:
+    async def check_shipment(self, shipment_id: uuid.UUID | None, so: SalesOrder) -> int | None:
         if shipment_id is None:
             return None
         shipment = await self._l.shipments.get_live(shipment_id)
@@ -221,27 +231,56 @@ class ReceivablesService:
         return amount
 
     async def _ref(self, kind: InvoiceKind, so: SalesOrder) -> str:
+        return await self.next_ref(kind, so)
+
+    async def next_ref(
+        self, kind: InvoiceKind, so: SalesOrder, *, exclude: uuid.UUID | None = None
+    ) -> str:
+        """The number an invoice takes when it is issued: the first proforma of an order
+        carries its PI number, everything else comes from the series."""
         if kind is InvoiceKind.PROFORMA:
-            if so.pi_number and await self._r.invoices.invoiced_total(so.id, kind) == 0:
+            issued = await self._r.invoices.invoiced_total(
+                so.id, kind, exclude=exclude, drafts=False
+            )
+            if so.pi_number and issued == 0:
                 return so.pi_number
             return await self._numbering.next("proforma")
         return await self._numbering.next("invoice")
 
-    async def _schedule_collection(self, invoice: Invoice, tenant: Tenant | None) -> None:
-        """One timer per reminder step (ADR 0044); steps already past are skipped."""
-        now_utc = local_morning(tenant, tenant_today(tenant))
-        for offset in TIMER_OFFSETS:
-            due_at = local_morning(tenant, invoice.due_date + timedelta(days=offset))
-            if due_at < now_utc:
-                continue
-            await self._l.timers.schedule(
-                tenant_id=self._ctx.tenant_id,
-                kind=TimerKind.INVOICE_COLLECTION.value,
-                subject_type=INVOICE,
-                subject_id=invoice.id,
-                due_at=due_at,
-                payload={"offset_days": offset},
-                dedupe_key=f"invoice:{invoice.id}:collection:{offset}",
+    def invoiceable(self, kind: InvoiceKind, so: SalesOrder) -> None:
+        """The order may be invoiced in this kind (status and pricing), else 409."""
+        allowed = _PROFORMA_FROM if kind is InvoiceKind.PROFORMA else _COMMERCIAL_FROM
+        if SalesOrderStatus(so.status) not in allowed:
+            raise ConflictError(
+                copy.PAYMENTS["order_not_invoiceable"], details={"code": "order_not_invoiceable"}
+            )
+        if so.pricing_status != PricingStatus.COMPLETE.value or so.total_amount is None:
+            raise ConflictError(
+                copy.PAYMENTS["order_not_priced"], details={"code": "order_not_priced"}
+            )
+
+    async def check_within_order(
+        self, kind: InvoiceKind, so: SalesOrder, amount: Decimal, *, exclude: uuid.UUID
+    ) -> None:
+        """`amount` on top of what else is invoiced (drafts included) stays within the order."""
+        assert so.total_amount is not None
+        if not fits_minor_unit(amount, so.currency):
+            raise UnprocessableError(
+                copy.PAYMENTS["amount_precision"].format(currency=so.currency),
+                details={"code": "amount_precision"},
+            )
+        others = (
+            Decimal(0)
+            if kind is InvoiceKind.PROFORMA
+            else await self._r.invoices.invoiced_total(so.id, kind, exclude=exclude)
+        )
+        remaining = so.total_amount - others
+        if amount > remaining:
+            raise ConflictError(
+                copy.PAYMENTS["over_invoiced"].format(
+                    remaining=f"{so.currency} {max(remaining, Decimal(0)):,.2f}"
+                ),
+                details={"code": "over_invoiced"},
             )
 
     # ================================================================ read
@@ -259,13 +298,18 @@ class ReceivablesService:
             today=today,
             visible=self._visible,
         )
-        allocations = []
+        allocations: builtins.list[AllocationRead] = []
+        reversed_: builtins.list[AllocationRead] = []
+        adjustments: builtins.list[InvoiceNoteRead] = []
         if self._visible:
             refs = await self._r.invoices.refs([invoice.id])
-            for a in await self._r.allocations.for_invoice(invoice.id):
-                payment = await self._r.payments.get(a.payment_id)
-                currency = payment.currency if payment is not None else invoice.currency
-                allocations.append(allocation_read(a, payment_currency=currency, invoices=refs))
+            for live, target in ((False, allocations), (True, reversed_)):
+                for a in await self._r.allocations.for_invoice(invoice.id, reversed_=live):
+                    payment = await self._r.payments.get(a.payment_id)
+                    currency = payment.currency if payment is not None else invoice.currency
+                    target.append(allocation_read(a, payment_currency=currency, invoices=refs))
+            notes, _ = await self._r.notes.for_invoice(invoice.id, cursor=None, limit=200)
+            adjustments = [note_read(n) for n in notes]
         reminders = [
             ReminderRead(
                 id=row.reminder.id,
@@ -287,6 +331,8 @@ class ReceivablesService:
             expected_payment_date=expected_payment_date(invoice.due_date, pattern)
             if is_open(invoice)
             else None,
+            reversed_allocations=reversed_,
+            adjustments=adjustments,
         )
 
     def _filters(

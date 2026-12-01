@@ -18,15 +18,27 @@ from app.core import clock, copy
 from app.core.constants import AuditAction, TradeDirection
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
-from app.core.payment_constants import RealisationStatus
+from app.core.payment_constants import CertificateMatch, RealisationStatus
 from app.core.tenancy import TenantContext
-from app.models.payments import Invoice, PaymentAllocation, PaymentReceived, RealisationRecord
+from app.models.payments import (
+    Invoice,
+    PaymentAllocation,
+    PaymentReceived,
+    RealisationCertificate,
+    RealisationRecord,
+)
 from app.models.tenant import Tenant
 from app.packs.base import RealisationFacts, RealisationScheme, StageRecorder
 from app.packs.registry import get_pack
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import RealisationRead, StageRead, StageRecord
+from app.services.payments.certificates import normalise_ref
+from app.services.payments.shipping_bills import (
+    NoShippingBills,
+    ShippingBillDirectory,
+    single,
+)
 from app.services.payments_support import (
     REALISATION,
     ShipmentSignals,
@@ -49,12 +61,14 @@ class RealisationService:
         *,
         amounts_visible: bool,
         signals: ShipmentSignals | None = None,
+        shipping_bills: ShippingBillDirectory | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._visible = amounts_visible
         self._signals = signals
+        self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -76,7 +90,8 @@ class RealisationService:
             if scheme is None:
                 continue
             first = scheme.stages[0]
-            declaration_ref, declaration_date = await self._declaration(invoice)
+            declaration_ref, declaration_date, declaration_id = await self._declaration(invoice)
+            months = scheme.deadline_months_for(invoice.issue_date, invoice.currency)
             record = await self._r.realisation.add(
                 RealisationRecord(
                     tenant_id=self._ctx.tenant_id,
@@ -95,11 +110,10 @@ class RealisationService:
                             first.code, payment.value_date, payment.bank_reference, auto=True
                         )
                     ],
-                    deadline=add_months(invoice.issue_date, scheme.deadline_months)
-                    if scheme.deadline_months
-                    else None,
+                    deadline=add_months(invoice.issue_date, months) if months else None,
                     declaration_ref=declaration_ref,
                     declaration_date=declaration_date,
+                    customs_declaration_id=declaration_id,
                     created_by=self._ctx.actor_id,
                     updated_by=self._ctx.actor_id,
                 )
@@ -107,14 +121,20 @@ class RealisationService:
             created.append(record.id)
         return created
 
-    async def _declaration(self, invoice: Invoice) -> tuple[str | None, date | None]:
-        """The customs declaration of the invoice's shipment, if an incentive claim recorded it."""
+    async def _declaration(
+        self, invoice: Invoice
+    ) -> tuple[str | None, date | None, uuid.UUID | None]:
+        """The export declaration of the invoice's shipment: the one recorded in customs (when the
+        shipment has exactly one), else the reference an incentive claim recorded."""
         if invoice.shipment_id is None:
-            return None, None
+            return None, None, None
+        bill = single(await self._bills.for_shipment(invoice.shipment_id))
+        if bill is not None:
+            return bill.number, bill.filed_on, bill.id
         for claim in await self._r.incentives.for_shipment(invoice.shipment_id):
             if claim.declaration_ref:
-                return claim.declaration_ref, claim.declaration_date
-        return None, None
+                return claim.declaration_ref, claim.declaration_date, claim.customs_declaration_id
+        return None, None, None
 
     def _entry(
         self, stage: str, occurred_on: date, reference: str | None, *, auto: bool = False
@@ -138,6 +158,11 @@ class RealisationService:
         if expected_version is not None:
             ensure_version(expected_version, record.version)
         scheme = _scheme(record)
+        if record.status == RealisationStatus.CANCELLED.value:
+            raise ConflictError(
+                copy.REALISATION_STATUS_LABELS["cancelled"],
+                details={"code": "realisation_cancelled"},
+            )
         if record.status == RealisationStatus.COMPLETE.value or scheme is None:
             raise ConflictError(
                 copy.PAYMENTS["realisation_complete"], details={"code": "realisation_complete"}
@@ -172,6 +197,7 @@ class RealisationService:
         if scheme.index(stage.code) == len(scheme.stages) - 1:
             record.status = RealisationStatus.COMPLETE.value
             record.completed_at = clock.now()
+            await self._link_waiting_certificate(record, scheme, stage.code, data.reference)
         record.version += 1
         record.updated_by = self._ctx.actor_id
         await self._r.realisation.flush()
@@ -203,6 +229,119 @@ class RealisationService:
         await self._r.realisation.refresh(record)
         return (await self._reads([record], tenant))[0]
 
+    async def _link_waiting_certificate(
+        self,
+        record: RealisationRecord,
+        scheme: RealisationScheme,
+        stage: str,
+        reference: str | None,
+    ) -> None:
+        """Recording the certificate stage by hand with the number of an imported certificate
+        that waits for a match links the two (the manual twin of matching, ADR 0104)."""
+        if reference is None or scheme.certificate is None:
+            return
+        if stage != scheme.certificate.completes_stage:
+            return
+        certificate = await self._r.certificates.waiting_by_number(reference)
+        if certificate is None or certificate.currency != record.currency:
+            return
+        record.certificate_id = certificate.id
+        certificate.match_status = CertificateMatch.MATCHED.value
+        certificate.match_note = None
+        certificate.updated_by = self._ctx.actor_id
+
+    # ================================================================ certificates (ADR 0104)
+
+    async def complete_from_certificate(
+        self, record: RealisationRecord, certificate: RealisationCertificate
+    ) -> None:
+        """The certificate proves every step still open on the record: record them (the last
+        with the certificate's number and date), fill the shipping bill if missing, complete."""
+        scheme = _scheme(record)
+        assert scheme is not None
+        assert scheme.certificate is not None
+        start = scheme.index(record.current_stage) + 1
+        entries: builtins.list[dict[str, Any]] = []
+        for stage in scheme.stages[start:]:
+            last = stage.code == scheme.certificate.completes_stage
+            entry = self._entry(
+                stage.code,
+                certificate.issued_on if last else certificate.realised_on,
+                certificate.number if last else None,
+            )
+            entry["proven_by"] = f"{scheme.certificate.name} {certificate.number}"
+            entries.append(entry)
+        if record.declaration_ref is None and certificate.declaration_ref is not None:
+            record.declaration_ref = certificate.declaration_ref
+            record.declaration_date = certificate.declaration_date
+        for stage in scheme.stages[start:]:
+            if stage.drafts_filing and scheme.filing_draft is not None:
+                record.filing_draft = scheme.filing_draft(await self._facts(record, None))
+        before = record.current_stage
+        record.timeline = [*record.timeline, *entries]
+        record.current_stage = scheme.stages[-1].code
+        record.status = RealisationStatus.COMPLETE.value
+        record.completed_at = clock.now()
+        record.certificate_id = certificate.id
+        record.version += 1
+        record.updated_by = self._ctx.actor_id
+        await self._r.realisation.flush()
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=REALISATION,
+            subject_id=record.id,
+            summary=f"Completed by {scheme.certificate.name} {certificate.number}",
+            changes={
+                "stage": {"from": before, "to": record.current_stage},
+                "certificate": {"from": None, "to": certificate.number},
+            },
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="realisation.certified",
+            subject_type=REALISATION,
+            subject_id=record.id,
+            payload={
+                "certificate": certificate.number,
+                "label": copy.PAYMENT_EVENTS["realisation.certified"],
+            },
+        )
+        if self._signals is not None:
+            await self._signals.tracks(record.shipment_id)
+
+    async def fill_declaration(
+        self,
+        invoice_id: uuid.UUID,
+        declaration_ref: str,
+        declaration_date: date | None,
+        declaration_id: uuid.UUID | None = None,
+    ) -> int:
+        """Name the shipping bill on the invoice's open realisation records that have none (an
+        inward remittance was mapped to both, ADR 0104), with its customs record when known.
+        Returns how many changed."""
+        changed = 0
+        for record in await self._r.realisation.open_for_invoice(invoice_id):
+            if record.declaration_ref is not None:
+                if (
+                    declaration_id is not None
+                    and record.customs_declaration_id is None
+                    and normalise_ref(record.declaration_ref) == normalise_ref(declaration_ref)
+                ):
+                    record.customs_declaration_id = declaration_id
+                    record.version += 1
+                    changed += 1
+                continue
+            record.declaration_ref = declaration_ref
+            record.declaration_date = declaration_date
+            record.customs_declaration_id = declaration_id
+            record.version += 1
+            record.updated_by = self._ctx.actor_id
+            changed += 1
+        if changed:
+            await self._r.realisation.flush()
+        return changed
+
     async def _facts(self, record: RealisationRecord, advice_ref: str | None) -> RealisationFacts:
         invoice = await self._r.invoices.get_one(record.invoice_id)
         payment = await self._r.payments.get_one(record.payment_id)
@@ -210,7 +349,7 @@ class RealisationService:
         assert payment is not None
         buyer = await self._l.parties.get_live(invoice.customer_id)
         return RealisationFacts(
-            invoice_ref=invoice.ref,
+            invoice_ref=invoice.ref or "",
             invoice_date=invoice.issue_date,
             invoice_currency=invoice.currency,
             invoice_amount=invoice.total_amount,
@@ -298,6 +437,7 @@ class RealisationService:
             deadline_passed=bool(r.deadline and r.deadline < today and not complete),
             declaration_ref=r.declaration_ref,
             declaration_date=r.declaration_date,
+            customs_declaration_id=r.customs_declaration_id,
             filing_name=scheme.filing_name if scheme else None,
             filing_draft=r.filing_draft if self._visible else None,
             version=r.version,
