@@ -183,6 +183,131 @@ ORDERS: Final[dict[str, str]] = {
     "validity_past": "The validity date has already passed. Choose a later date.",
 }
 
+# Cost sheets and the Incoterm ladder (app/services/costing.py, ADR 0086).
+COSTING: Final[dict[str, str]] = {
+    "not_finite": "Enter a real number.",
+    "no_lines": "Add at least one line to cost.",
+    "too_many": "A cost sheet can have up to 200 lines, 100 cost elements and 20 incentives.",
+    "unknown_currency": "{currency} isn't a currency we can cost in. Use an ISO 4217 code like USD.",
+    "quantity_not_positive": "Quantities must be more than zero.",
+    "negative_amount": "Costs can't be negative.",
+    "target_not_positive": "A target price must be more than zero.",
+    "margin_out_of_range": "The margin must be more than -100% and less than 100%.",
+    "margin_required": "Give a target margin, or a target price on every line.",
+    "target_incoterm_required": "Say which Incoterm the target prices are for.",
+    "duplicate_element": "{code} appears twice. Combine the amounts into one element.",
+    "element_line_unknown": "There is no line {line} on this cost sheet.",
+    "stage_only_other": "Only an 'other' cost can say where it arises.",
+    "percent_not_allowed": "{code} can't be a percentage. Enter an amount.",
+    "percent_needs_rate": "Give {code} as a percentage (rate) only.",
+    "percent_out_of_range": "Percentages must be at least 0 and less than 100.",
+    "amount_needs_amount": "Give {code} as an amount only.",
+    "amount_too_large": "That amount is too large.",
+    "per_unit_mixed_units": "The lines use different units, so {code} per unit must name its line.",
+    "cover_only_insurance": "Only a percentage insurance element has a cover.",
+    "cover_out_of_range": "Insurance cover must be between 100% and 200% of the price.",
+    "duplicate_incentive": "{code} appears twice.",
+    "fx_rate_not_positive": "The {base}/{quote} rate must be more than zero.",
+    "fx_rate_missing": "Add an exchange rate from {currency} to {to}, or record one under FX rates.",
+    "percentages_too_high": "The margin and percentages leave nothing to cover the costs at {incoterm}.",
+    "incentive_unknown": "{code} isn't an export incentive of your country pack.",
+    "incentive_needs_export": "Export incentives apply to export quotations only.",
+    "sheet_lines": "Cost each line of the quotation at most once, by its line id.",
+    "sheet_line_unknown": "Line {line} isn't on this quotation.",
+    "apply_needs_draft": "Only a draft quotation takes prices from its cost sheet.",
+}
+
+# Where a quotation line's cost came from when a cost sheet set it.
+COSTING_REF: Final = "Cost sheet"
+
+COST_ELEMENT_LABELS: Final[dict[str, str]] = {
+    "goods": "Goods",
+    "packing": "Packing and marking",
+    "inland_origin": "Inland freight to port",
+    "export_clearance": "Export clearance",
+    "origin_terminal": "Origin terminal and loading",
+    "main_freight": "Main freight",
+    "insurance": "Cargo insurance",
+    "destination_terminal": "Destination terminal",
+    "inland_destination": "Delivery to the named place",
+    "unloading": "Unloading at destination",
+    "import_clearance": "Import clearance",
+    "duties_taxes": "Import duties and taxes",
+    "finance": "Finance cost",
+    "commission": "Commission",
+    "bank_charges": "Bank charges",
+    "other": "Other cost",
+}
+
+# Sales (C1): pipeline, archive, margin approvals, buyer responses, amendments, line cancellation,
+# fulfilment (ADRs 0087-0089).
+SALES: Final[dict[str, str]] = {
+    "not_a_draft": "Only a draft {kind} can be archived. Cancel it instead, with a reason.",
+    "from_quotation": (
+        "This {kind} came from an accepted quotation. Cancel it instead, with a reason."
+    ),
+    "requirement_not_new": (
+        "Only an enquiry that hasn't been quoted can be archived. Mark it lost or cancel it instead."
+    ),
+    "archived": "This record is archived. Restore it first.",
+    "below_margin_floor": (
+        "The margin of {margin}% is below the workspace floor of {floor}%. "
+        "Ask an approver to approve it first."
+    ),
+    "margin_not_below_floor": "This quotation's margin isn't below the floor; no approval is needed.",
+    "margin_unknown": "Add a cost to every line so the margin can be checked.",
+    "margin_not_requested": "Request the approval before deciding on it.",
+    "margin_already": "This margin is already {status}.",
+    "margin_status": "Margin approval applies to draft and sent quotations only.",
+    "margin_self": "Someone other than the person who prepared or requested it must approve.",
+    "margin_no_limit": "Your role has no approval limit. Ask an owner or set limits in Settings.",
+    "margin_over_limit": "This quotation ({amount}) is above your approval limit ({limit}).",
+    "margin_needs_rate": "Record a {base}/{quote} exchange rate to compare with your approval limit.",
+    "margin_cannot_decide": "Your role can't approve margins.",
+    "margin_request_summary": "Margin approval for quotation {ref} r{revision}",
+    "counter_offer_ref": "Buyer's counter-offer on {ref}",
+    "response_needs_sent": "Record a buyer's response on a sent quotation.",
+    "response_lines": "Answer each quotation line at most once.",
+    "response_line_unknown": "Line {line} isn't on this quotation.",
+    "response_counter_needs": "A counter-offer needs a price or a quantity.",
+    "response_counter_only": "Only a counter-offer carries a price or quantity.",
+    "response_not_found": "That buyer response isn't on this quotation.",
+    "amend_status": "Only an open sales order can be amended.",
+    "amend_nothing": "Nothing to amend: the order already says that.",
+    "amend_line_unknown": "Line {line} isn't on this sales order.",
+    "amend_line_twice": "Line {line} appears twice.",
+    "amend_line_in_use": "Line {line} is on a shipment or purchase order and can't be removed.",
+    "amend_qty_below": "Line {line} can't go below {qty} {unit} (shipped, allocated or cancelled).",
+    "amend_product_in_use": "Line {line} is on a shipment or purchase order; its product can't change.",
+    "cancel_status": "Lines can be cancelled on open orders only.",
+    "line_not_found": "That line isn't on this sales order.",
+    "nothing_to_cancel": "Nothing is left to cancel on line {line}.",
+    "cancel_too_much": "Only {qty} {unit} of line {line} is open to cancel.",
+    "unit_mismatch": "Shipment quantities in {unit} can't be converted to {expected}.",
+    "ack_status": "Record the acknowledgement on an issued purchase order.",
+    "pi_document_failed": "The proforma invoice number is issued, but its document couldn't be drafted.",
+}
+
+PIPELINE_LABELS: Final[dict[str, str]] = {
+    "requirement": "Enquiries",
+    "quotation": "Quotations",
+    "sales_order": "Sales orders",
+}
+
+RESPONSE_LABELS: Final[dict[str, str]] = {
+    "accepted": "Accepted",
+    "rejected": "Rejected",
+    "counter": "Counter-offer",
+    "countered": "Counter-offer",
+    "mixed": "Mixed",
+}
+
+MARGIN_APPROVAL_LABELS: Final[dict[str, str]] = {
+    "requested": "Approval requested",
+    "approved": "Approved",
+    "rejected": "Rejected",
+}
+
 
 # Status tracks (ADR 0071): the track names, each track's states, the board phases.
 TRACK_LABELS: Final[dict[str, str]] = {
@@ -440,6 +565,8 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "SI": "Shipping instructions",
     "VGM": "Verified gross mass declaration",
     "LC_COVER": "LC presentation cover letter",
+    "QUOTATION": "Quotation",
+    "SUPPLIER_PO": "Purchase order to supplier",
     "BKG": "Booking confirmation",
     "BL_DRAFT": "Bill of lading (draft)",
     "BL": "Bill of lading",
@@ -1471,6 +1598,12 @@ COMPOSE: Final[dict[str, str]] = {
     "shipment_required": "A {name} is drafted for a shipment.",
     "shipment_not_found": "Shipment not found.",
     "sales_order_not_found": "Sales order not found.",
+    "quotation_not_found": "Quotation not found.",
+    "purchase_order_not_found": "Purchase order not found.",
+    "record_not_priced": "The {kind} isn't fully priced yet: {missing}.",
+    "record_no_lines": "Add lines to the {kind} first.",
+    "wrong_subject": "A {name} is drafted from its {subject}.",
+    "costs_hidden": "Your role can't see what we pay suppliers.",
     "no_lines": "Add the goods to the shipment first.",
     "no_pi_number": "Issue the proforma invoice number on the sales order first.",
     "not_priced": "The sales order isn't fully priced yet: {missing}.",
