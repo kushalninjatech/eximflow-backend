@@ -102,6 +102,13 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   provider is unavailable and runs are deferred. Tests script `FakeLLMProvider` instead.
 - `app/db/vectors.py`: `VectorRepository` for tenant-forced hybrid search on Qdrant (ADR 0005,
   0014).
+- **AI switches (ADR 0080).** `AI_ENABLED` and one `AI_<FEATURE>_ENABLED` per feature (smart inbox,
+  document reading, document check, document drafting, follow-ups, freight quotes, live tracking,
+  collections, Purser, memory, skills, import mapping) set what the deployment allows; a workspace
+  turns features off with `PUT /api/v1/ai/features/{key}` (`GET /api/v1/ai/features` shows each
+  feature's state and why). With a feature off its manual path keeps working, workers skip the AI
+  step, AI-only endpoints answer 409 `ai_feature_disabled`, and the router refuses the feature's
+  tasks before any model call.
 
 ## Documents
 
@@ -322,6 +329,12 @@ Conventions (ADR 0065, `app/api/openapi.py`): `operationId` is the endpoint func
 is `application/problem+json` with the `Problem` schema (statuses derived from each endpoint's
 dependencies, plus `default`), non-JSON bodies (HTML previews, Word/Excel exports, the SSE stream)
 have string schemas, and the export is byte-stable (sorted keys; `tests/api/test_openapi.py`).
+
+Paths follow one scheme (ADR 0081): sales routes under `/orders/…`, plural kebab-case collections,
+`{<resource>_id}` parameters, actions as `POST …/{id}/<verb>`. Every route the product's API plan
+maps carries `x-screens` (its screen ids). `make api-coverage` rewrites the statuses and totals of
+`docs/product/API_PLAN.md` from the live routes; CI (`make api-coverage-check`) fails when the plan
+claims a route that doesn't exist.
 ## Production hardening (M12)
 
 - Security baseline (headers, body limits, JSON-only bodies, CORS per environment, rate limits,
