@@ -1,0 +1,165 @@
+# Starter pack: baseline documents for any lane (ADR 0003 `_global`).
+# Starter content: review with your broker before relying on it; tenants copy and edit it.
+code: _global
+name: Global baseline
+jurisdiction: _global
+description: Documents almost every international shipment needs, whatever the lane.
+rules:
+  - rule_key: global.ci
+    name: Commercial invoice on every shipment
+    document_type_code: CI
+    provider: seller
+    needed_by_stage: docs
+    priority: 10
+    source_citation: Customs valuation and clearance practice; UCP 600 Art. 18 when under an LC
+  - rule_key: global.pl
+    name: Packing list on every shipment
+    document_type_code: PL
+    provider: seller
+    needed_by_stage: docs
+    priority: 10
+    source_citation: Carrier and customs practice
+  - rule_key: global.si.sea
+    name: "Sea: shipping instructions to the carrier"
+    document_type_code: SI
+    provider: seller
+    needed_by_stage: booking
+    conditions: {transport_modes: [sea, multimodal]}
+    source_citation: DCSA Shipping Instructions standard
+  - rule_key: global.vgm.sea
+    name: "Sea: verified gross mass per container"
+    document_type_code: VGM
+    provider: seller
+    needed_by_stage: booking
+    conditions: {transport_modes: [sea, multimodal]}
+    source_citation: SOLAS Chapter VI Regulation 2
+  - rule_key: global.bl.sea
+    name: "Sea: bill of lading"
+    document_type_code: BL
+    provider: carrier
+    needed_by_stage: at_sea
+    lead_time_days: 3
+    conditions: {transport_modes: [sea, multimodal]}
+    source_citation: Hague-Visby Rules; UCP 600 Art. 20 when under an LC
+  - rule_key: global.awb.air
+    name: "Air: air waybill"
+    document_type_code: AWB
+    provider: carrier
+    needed_by_stage: at_sea
+    conditions: {transport_modes: [air]}
+    source_citation: Montreal Convention 1999 Art. 4; UCP 600 Art. 23
+  - rule_key: global.cmr.road
+    name: "Road: CMR consignment note"
+    document_type_code: CMR
+    provider: carrier
+    needed_by_stage: at_sea
+    conditions: {transport_modes: [road]}
+    source_citation: CMR Convention 1956 Art. 4
+  - rule_key: global.cim.rail
+    name: "Rail: CIM consignment note"
+    document_type_code: CIM
+    provider: carrier
+    needed_by_stage: at_sea
+    conditions: {transport_modes: [rail]}
+    source_citation: COTIF Appendix B (CIM Uniform Rules) Art. 6
+  - rule_key: global.export_declaration
+    name: Export customs declaration at origin
+    document_type_code: EXPORT_DECL
+    provider: broker
+    needed_by_stage: customs
+    lead_time_days: 2
+    conditions: {trade_directions: [export]}
+    note: The origin country's pack names the declaration (shipping bill, EAD, EEI).
+    source_citation: WCO Revised Kyoto Convention, General Annex Ch. 3
+  - rule_key: global.import_declaration
+    name: Import customs declaration at destination
+    document_type_code: IMPORT_DECL
+    provider: broker
+    needed_by_stage: arrived
+    conditions: {trade_directions: [import]}
+    note: The destination country's pack names the declaration.
+    source_citation: WCO Revised Kyoto Convention, General Annex Ch. 3
+  - rule_key: global.coo_pref
+    name: Proof of preferential origin when an FTA preference is claimed
+    document_type_code: COO_PREF
+    provider: authority
+    needed_by_stage: docs
+    lead_time_days: 3
+    conditions: {preference_claimed: true}
+    note: Some agreements accept a statement on origin by a registered exporter instead of a certificate.
+    source_citation: Rules of origin chapter of the trade agreement concerned
+  - rule_key: global.ins.cif_cip
+    name: "CIF/CIP: insurance certificate"
+    document_type_code: INS
+    provider: insurer
+    needed_by_stage: docs
+    lead_time_days: 1
+    conditions: {incoterms: [CIF, CIP]}
+    note: The seller insures; at least 110% of the contract value (Incoterms 2020 A5).
+    source_citation: Incoterms 2020 CIF A5 / CIP A5
+  - rule_key: global.draft.lc
+    name: "LC: bill of exchange if the credit calls for drafts"
+    document_type_code: DRAFT
+    provider: seller
+    needed_by_stage: payment
+    level: conditional
+    conditions: {payment_methods: [lc_sight, lc_usance]}
+    note: Only when the LC (42C/42a) calls for drafts.
+    source_citation: UCP 600 Art. 6(c)
+  - rule_key: global.draft.collection
+    name: "Documentary collection: bill of exchange"
+    document_type_code: DRAFT
+    provider: seller
+    needed_by_stage: payment
+    conditions: {payment_methods: [da, dp]}
+    source_citation: URC 522 Art. 2
+  - rule_key: global.dgd
+    name: "Dangerous goods: DG declaration"
+    document_type_code: DGD
+    provider: seller
+    needed_by_stage: booking
+    lead_time_days: 1
+    conditions: {product_flags_any: [dangerous_goods]}
+    note: Carriers usually have an earlier DG cut-off. By air, the IATA shipper's declaration.
+    source_citation: IMDG Code 5.4.1; IATA DGR 8.1
+  - rule_key: global.sds
+    name: "Dangerous goods: safety data sheet"
+    document_type_code: SDS
+    provider: supplier
+    needed_by_stage: booking
+    lead_time_days: 3
+    conditions: {product_flags_any: [dangerous_goods]}
+    source_citation: GHS (UN) Annex 4
+  - rule_key: global.ispm15
+    name: "Wood packaging: ISPM 15 treatment"
+    document_type_code: FUMIG
+    provider: inspection_agency
+    needed_by_stage: booking
+    level: conditional
+    lead_time_days: 2
+    conditions: {packing_materials: [wood, mixed]}
+    note: The ISPM 15 mark on the wood is what most countries check; some also ask for the certificate.
+    source_citation: IPPC ISPM 15
+  - rule_key: global.phyto
+    name: "Plant-origin goods: phytosanitary certificate"
+    document_type_code: PHYTO
+    provider: authority
+    needed_by_stage: customs
+    level: conditional
+    lead_time_days: 4
+    conditions: {product_flags_any: [plant_origin]}
+    note: Required when the destination regulates the commodity; the destination pack says so.
+    source_citation: IPPC ISPM 12
+dependencies:
+  - {document_type_code: PL, depends_on_type_code: CI, kind: needs_data}
+  - {document_type_code: SI, depends_on_type_code: PL, kind: needs_data}
+  - {document_type_code: VGM, depends_on_type_code: PL, kind: needs_data}
+  - {document_type_code: BL, depends_on_type_code: SI, kind: needs_issued}
+  - {document_type_code: AWB, depends_on_type_code: CI, kind: needs_data}
+  - {document_type_code: EXPORT_DECL, depends_on_type_code: CI, kind: needs_data}
+  - {document_type_code: EXPORT_DECL, depends_on_type_code: PL, kind: needs_data}
+  - {document_type_code: COO, depends_on_type_code: CI, kind: needs_copy_attached}
+  - {document_type_code: COO_PREF, depends_on_type_code: CI, kind: needs_copy_attached}
+  - {document_type_code: INS, depends_on_type_code: CI, kind: needs_data}
+  - {document_type_code: DGD, depends_on_type_code: SDS, kind: needs_data}
+  - {document_type_code: DRAFT, depends_on_type_code: CI, kind: needs_data}

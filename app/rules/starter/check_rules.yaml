@@ -1,0 +1,236 @@
+# Starter cross-document check rules, generalised from docs/reference/schema_v0.sql section 12.
+# The first source in `sources` that has a value is the reference the others are compared to.
+rules:
+  - rule_key: consignee.consistent
+    name: Consignee consistent across documents
+    field_key: consignee.text
+    sources: [MASTER, CI, BL_DRAFT, BL, COO, INS]
+    operator: normalized_text
+    reference: UCP 600 Art. 14(d)
+  - rule_key: notify.consistent
+    name: Notify party consistent
+    field_key: notify.text
+    sources: [MASTER, BL_DRAFT, BL]
+    operator: normalized_text
+  - rule_key: notify.present
+    name: Notify party shown on the bill of lading
+    field_key: notify.text
+    sources: [MASTER, BL_DRAFT, BL]
+    operator: presence
+    params: {only_if_present_in: MASTER}
+  - rule_key: consignee.present
+    name: Consignee shown on the bill of lading
+    field_key: consignee.text
+    sources: [MASTER, BL_DRAFT, BL]
+    operator: presence
+    params: {only_if_present_in: MASTER}
+  - rule_key: weight.gross.consistent
+    name: Gross weight consistent
+    field_key: goods.gross_weight_kg
+    sources: [MASTER, PL, BL_DRAFT, BL, EXPORT_DECL, COO]
+    operator: numeric_tolerance
+    params: {tolerance_abs: "0.5"}
+  - rule_key: weight.net.consistent
+    name: Net weight consistent
+    field_key: goods.net_weight_kg
+    sources: [MASTER, PL, CI, EXPORT_DECL]
+    operator: numeric_tolerance
+    params: {tolerance_abs: "0.5"}
+    severity: warning
+  - rule_key: weight.gross_not_below_net
+    name: Gross weight is not below net weight
+    field_key: goods.gross_weight_kg
+    sources: [MASTER, PL, CI, BL_DRAFT, BL]
+    operator: consistency
+    params: {kind: gte, other_field: goods.net_weight_kg}
+  - rule_key: packages.consistent
+    name: Number of packages consistent
+    field_key: goods.packages_count
+    sources: [MASTER, PL, BL_DRAFT, BL, EXPORT_DECL]
+    operator: numeric_tolerance
+  - rule_key: containers.consistent
+    name: Container numbers consistent
+    field_key: container.numbers
+    sources: [MASTER, BOOKING, BL_DRAFT, BL, PL, VGM]
+    operator: as_set
+    params: {normalizer: container}
+  - rule_key: seals.consistent
+    name: Seal numbers consistent
+    field_key: container.seals
+    sources: [MASTER, BL_DRAFT, BL, PL]
+    operator: as_set
+  - rule_key: containers.count_vs_booking
+    name: Container count matches the booking
+    field_key: container.numbers
+    sources: [MASTER, BL_DRAFT, BL, PL]
+    operator: consistency
+    params: {kind: count_matches, other_field: container.equipment, other_source: BOOKING}
+  - rule_key: equipment.vs_booking
+    name: Container types and counts match the booking
+    field_key: container.equipment
+    sources: [BOOKING, MASTER, BL_DRAFT, BL]
+    operator: consistency
+    params: {kind: equipment_matches}
+  - rule_key: hs.consistent
+    name: HS code consistent
+    field_key: goods.hs_code
+    sources: [MASTER, CI, BL_DRAFT, BL, EXPORT_DECL, COO]
+    operator: exact
+    params: {normalizer: digits_only, prefix_match: true, min_prefix: 6}
+  - rule_key: pol.consistent
+    name: Port of loading consistent
+    field_key: transport.pol
+    sources: [MASTER, BOOKING, BL_DRAFT, BL, CI]
+    operator: exact
+    params: {normalizer: alnum_upper}
+  - rule_key: pod.consistent
+    name: Port of discharge consistent
+    field_key: transport.pod
+    sources: [MASTER, BOOKING, BL_DRAFT, BL, CI]
+    operator: exact
+    params: {normalizer: alnum_upper}
+  - rule_key: vessel.consistent
+    name: Vessel consistent with the booking
+    field_key: transport.vessel
+    sources: [BOOKING, BL_DRAFT, BL]
+    operator: normalized_text
+    severity: warning
+  - rule_key: currency.consistent
+    name: Invoice currency consistent
+    field_key: invoice.currency
+    sources: [MASTER, CI, INS]
+    operator: exact
+  - rule_key: invoice.amount.vs_declaration
+    name: Invoice amount matches the export declaration
+    field_key: invoice.amount
+    sources: [CI, EXPORT_DECL]
+    operator: numeric_tolerance
+    params: {tolerance_abs: "1"}
+    severity: warning
+  - rule_key: dg.un_number.consistent
+    name: UN number consistent
+    field_key: dg.un_number
+    sources: [MASTER, DGD, BL_DRAFT, BL, SDS]
+    operator: exact
+    params: {normalizer: digits_only}
+    reference: IMDG Code 5.4.1.4
+  - rule_key: dg.class.consistent
+    name: IMO class consistent
+    field_key: dg.class
+    sources: [MASTER, DGD, BL_DRAFT, BL]
+    operator: exact
+    reference: IMDG Code 5.4.1.4
+  - rule_key: schedule.etd_before_eta
+    name: Departure is before arrival
+    field_key: transport.etd
+    sources: [BOOKING, MASTER]
+    operator: date_order
+    params: {other_field: transport.eta, relation: "<="}
+    severity: warning
+  # ---- letter of credit (only when the shipment is under an LC)
+  - rule_key: lc.amount_within_tolerance
+    name: Invoice within the LC amount and tolerance
+    field_key: invoice.amount
+    sources: [CI]
+    operator: lc_term
+    params: {term: amount_within_tolerance}
+    only_when_lc: true
+    reference: UCP 600 Art. 18(b), 30
+  - rule_key: lc.currency
+    name: Invoice in the LC currency
+    field_key: invoice.currency
+    sources: [CI]
+    operator: lc_term
+    params: {term: currency}
+    only_when_lc: true
+    reference: UCP 600 Art. 18(a)(iii)
+  - rule_key: lc.goods_correspond
+    name: Invoice goods description corresponds with 45A
+    field_key: goods.description
+    sources: [CI]
+    operator: lc_term
+    params: {term: goods_correspond}
+    only_when_lc: true
+    reference: UCP 600 Art. 18(c); ISBP 821 C3
+  - rule_key: lc.latest_shipment
+    name: Shipped on board by the latest shipment date
+    field_key: transport.shipped_on_board_date
+    sources: [BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: latest_shipment}
+    only_when_lc: true
+    reference: UCP 600 Art. 20(a)(ii)
+  - rule_key: lc.port_of_loading
+    name: Port of loading as per the LC
+    field_key: transport.pol
+    sources: [BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: port_of_loading}
+    only_when_lc: true
+    reference: UCP 600 Art. 20(a)(iii)
+  - rule_key: lc.port_of_discharge
+    name: Port of discharge as per the LC
+    field_key: transport.pod
+    sources: [BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: port_of_discharge}
+    only_when_lc: true
+    reference: UCP 600 Art. 20(a)(iii)
+  - rule_key: lc.presentation_period
+    name: Presented within the presentation period
+    field_key: transport.shipped_on_board_date
+    sources: [BL]
+    operator: lc_term
+    params: {term: presentation_period}
+    only_when_lc: true
+    reference: UCP 600 Art. 14(c)
+  - rule_key: lc.expiry
+    name: Presented before the LC expires
+    field_key: presentation.date
+    sources: [PRESENTATION]
+    operator: lc_term
+    params: {term: expiry}
+    only_when_lc: true
+    reference: UCP 600 Art. 6(d)(i)
+  - rule_key: lc.clean_bl
+    name: Bill of lading is clean
+    field_key: transport.clean
+    sources: [BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: clean}
+    only_when_lc: true
+    reference: UCP 600 Art. 27
+  - rule_key: lc.partial_shipments
+    name: No partial shipment where the LC prohibits it
+    field_key: shipment.partial
+    sources: [CI, BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: partial_shipments}
+    only_when_lc: true
+    reference: UCP 600 Art. 31
+  - rule_key: lc.transhipment
+    name: No transhipment where the LC prohibits it
+    field_key: transport.transhipment
+    sources: [BL_DRAFT, BL]
+    operator: lc_term
+    params: {term: transhipment}
+    only_when_lc: true
+    severity: warning
+    reference: UCP 600 Art. 20(c)
+  - rule_key: lc.number_on_documents
+    name: LC number quoted correctly
+    field_key: lc.number
+    sources: [CI, BL_DRAFT, BL, PL, COO, INS]
+    operator: lc_term
+    params: {term: lc_number}
+    only_when_lc: true
+    severity: warning
+  - rule_key: lc.description_not_conflicting
+    name: Goods descriptions don't conflict across documents
+    field_key: goods.description
+    sources: [CI, PL, BL_DRAFT, BL, COO]
+    operator: fuzzy_text
+    params: {min_similarity: "0.6"}
+    only_when_lc: true
+    severity: warning
+    reference: UCP 600 Art. 14(d), (e)
