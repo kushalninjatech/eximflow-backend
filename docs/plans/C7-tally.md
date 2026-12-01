@@ -69,6 +69,10 @@ Lease response:
  "poll_after_s": 30}
 ```
 
+`company` is null while no company is mapped (names exports only, before sync is on): Tally's
+current company is used then. Every item carries `generation` (0, raised when a person presses
+Retry): the bridge re-sends an item it reported `in_doubt` only for a newer generation.
+
 Items (`op` selects the shape; the bridge refuses unknown ops):
 
 ```json
@@ -110,6 +114,7 @@ Result body:
   not running, company not open, timeout before sending) → retried with backoff, failed after 8;
   `in_doubt` (the bridge sent it but has no answer) → needs attention, never re-sent by itself.
 - The same result posted twice answers the same; a different result for a completed job is 409.
+  Items the bridge didn't report (it was stopping) go back to the queue at once.
 - An expired lease puts its items back to pending; the bridge's local job log (item id → outcome)
   answers a re-leased item without posting it again.
 
