@@ -72,6 +72,24 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `app/db/vectors.py`: `VectorRepository` for tenant-forced hybrid search on Qdrant (ADR 0005,
   0014).
 
+## Integrations, inbox and imports
+
+- `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,
+  triggers, tool execution) with a fake. Set `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` and
+  `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription at
+  `/api/v1/webhooks/composio` (ADR 0035).
+- `POST /api/v1/webhooks/composio` and `/webhooks/clerk`: signed (Standard Webhooks / Svix),
+  replay-protected by `webhook_events`. Composio events are stored and handed to the `ingest`
+  worker queue (`app/workers/ingest.py`), which normalises, stores bodies/attachments, runs the
+  deterministic security screen (ADR 0036) and records the message once per provider message id.
+- `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
+  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
+- `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
+  Onboarding import screens. Imports map columns deterministically first and use the
+  `import_column_mapping` reader for the rest (ADR 0037).
+- `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
+  `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
