@@ -65,36 +65,42 @@ async def filled(client: httpx.AsyncClient, ws: Workspace) -> Workspace:
     return ws
 
 
-@pytest.mark.parametrize("table", TABLES)
 async def test_other_tenant_cannot_see_change_or_delete(
-    filled: Workspace, other_ws: Workspace, table: str
+    filled: Workspace, other_ws: Workspace
 ) -> None:
-    async with tenant_session(ctx(filled), filled.sessions) as s:
-        assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() > 0
-    async with tenant_session(ctx(other_ws), other_ws.sessions) as s:
-        assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
-        updated = await s.execute(text(f"UPDATE {table} SET tenant_id = tenant_id"))
-        assert updated.rowcount == 0  # type: ignore[attr-defined]
-        if table not in {"rule_pack_versions", "doc_requirement_rules", "document_dependencies"}:
-            deleted = await s.execute(text(f"DELETE FROM {table}"))
-            assert deleted.rowcount == 0  # type: ignore[attr-defined]
-
-
-@pytest.mark.parametrize("table", TABLES)
-async def test_other_tenant_cannot_insert_rows_for_this_one(
-    filled: Workspace, other_ws: Workspace, table: str
-) -> None:
-    async with tenant_session(ctx(filled), filled.sessions) as s:
-        row = (
-            await s.execute(text(f"SELECT row_to_json(t) FROM {table} t ORDER BY id LIMIT 1"))
-        ).scalar_one()
-    row = {**row, "id": str(uuid.uuid4())}
-    with pytest.raises(DBAPIError, match="row-level security"):
+    for table in TABLES:
+        async with tenant_session(ctx(filled), filled.sessions) as s:
+            assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() > 0, table
         async with tenant_session(ctx(other_ws), other_ws.sessions) as s:
-            await s.execute(
-                text(f"INSERT INTO {table} SELECT * FROM json_populate_record(NULL::{table}, :j)"),
-                {"j": json.dumps(row)},
-            )
+            assert (await s.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
+            updated = await s.execute(text(f"UPDATE {table} SET tenant_id = tenant_id"))
+            assert updated.rowcount == 0, table  # type: ignore[attr-defined]
+            if table not in {
+                "rule_pack_versions",
+                "doc_requirement_rules",
+                "document_dependencies",
+            }:
+                deleted = await s.execute(text(f"DELETE FROM {table}"))
+                assert deleted.rowcount == 0, table  # type: ignore[attr-defined]
+
+
+async def test_other_tenant_cannot_insert_rows_for_this_one(
+    filled: Workspace, other_ws: Workspace
+) -> None:
+    for table in TABLES:
+        async with tenant_session(ctx(filled), filled.sessions) as s:
+            row = (
+                await s.execute(text(f"SELECT row_to_json(t) FROM {table} t ORDER BY id LIMIT 1"))
+            ).scalar_one()
+        row = {**row, "id": str(uuid.uuid4())}
+        with pytest.raises(DBAPIError, match="row-level security"):
+            async with tenant_session(ctx(other_ws), other_ws.sessions) as s:
+                await s.execute(
+                    text(
+                        f"INSERT INTO {table} SELECT * FROM json_populate_record(NULL::{table}, :j)"
+                    ),
+                    {"j": json.dumps(row)},
+                )
 
 
 async def test_api_reads_are_isolated(

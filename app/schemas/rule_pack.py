@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -18,7 +17,7 @@ from app.core.rules_constants import (
 )
 from app.rules.regions import is_valid_jurisdiction
 from app.rules.requirements import DependencySpec, RequiredDocument, RuleSpec, ShipmentFacts
-from app.schemas.common import DecimalIn, Name, StrictModel
+from app.schemas.common import Decimal4, DecimalIn, Name, StrictModel
 
 PackCode = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$")
@@ -161,7 +160,7 @@ class RuleSuggestionRead(BaseModel):
     proposed_rule: RuleSpec
     evidence: list[SuggestionEvidence]
     source: RuleSuggestionSource
-    confidence: Decimal | None
+    confidence: Decimal4 | None
     status: RuleSuggestionStatus
     decided_by: uuid.UUID | None
     decided_at: datetime | None
