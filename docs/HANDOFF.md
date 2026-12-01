@@ -1,6 +1,6 @@
 # EximFlow backend — handoff to a new machine / new Claude Code session
 
-*Written 2026-12-01 (IST afternoon) by the lead Claude Code session on the old Mac. Paste the "Prompt for the new chat" section into a new Claude Code session started in the new Mac's `eximflow-backend` clone. Everything else in this file is reference for that session.*
+*Written 2026-12-01, updated 16:55 IST after stopping Build 1 by the lead Claude Code session on the old Mac. Paste the "Prompt for the new chat" section into a new Claude Code session started in the new Mac's `eximflow-backend` clone. Everything else in this file is reference for that session.*
 
 ---
 
@@ -10,8 +10,8 @@
 >
 > Then:
 > 1. Set up the machine (section 5 of HANDOFF.md) and verify `EXIMFLOW_REQUIRE_DOCKER=1 make check` on `main`.
-> 2. Recover Build 1 (section 4): check which Build 1 branches were pushed complete, which are partial, and finish them — continue partial branches yourself or restart them with fresh agents using the prompts referenced in section 6, each in its own worktree.
-> 3. Merge wave C + Build 1 into `main` with the merge procedure (section 7), full Docker gate, push.
+> 2. Finish Build 1 (section 4): the four Build 1 branches were stopped mid-way and pushed; bring each up to date with `main`, finish it (fresh agents in their own worktrees, continuing from the existing commits), get each gate green.
+> 3. Merge Build 1 into `main` with the merge procedure (section 7), full Docker gate, push.
 > 4. Continue with Build 2 and Build 3 (section 3), same process.
 >
 > Work rules that came from the owner: always use a separate git worktree per piece of work (never edit `main` directly); use parallel agents for independent work; production-ready code only, tested properly at every layer (unit + Docker integration, tenant isolation, failure paths); verify third-party APIs against current docs before using them; push to GitHub over SSH; the owner has granted broad permissions but ask before adding paid services or new production infrastructure. Report progress concisely. The goal is the best back-office product in the import/export industry.
@@ -30,13 +30,13 @@ A multi-tenant SaaS that runs the trade back office of exporters, importers and 
 |---|---|---|---|
 | `main` | `2e67109`+ | Waves 0, A, B and C (everything up to M12: demo tenant & wiring, production hardening, `docs/product/`, this handoff). Wave C full Docker gate: 10,127 passed + 1 guard fix | yes |
 | `merge/wave-c` | = `main` | Integration branch used for wave C; Build 1 merges go into a new `merge/build-1` from `main` | yes |
-| `feat/status-tracks` | snapshot | Build 1 — D5 status tracks. **Agent had not committed yet at handoff** (work only in the old Mac's worktree) | snapshot (likely = base) |
-| `feat/record-framework` | snapshot | Build 1 — generic record framework + archive rename. In progress (1+ commits: models, migration 0041, deleted_at→archived_at) | snapshot |
-| `feat/access-company` | snapshot | Build 1 — access & company setup. In progress (1+ commits) | snapshot |
-| `feat/ai-toggles` | snapshot | Build 1 — AI switches, route renames, API coverage. In progress (3+ commits incl. ADR 0080/0081) | snapshot |
+| `feat/status-tracks` | `1965479` | Build 1 — D5 status tracks. Code + tests + ADRs 0071–0073 + migration 0040 committed; **final gate was running when stopped — not confirmed green** | yes |
+| `feat/record-framework` | `e5d9f42` | Build 1 — record framework + archive rename. 3 real commits + **1 WIP commit (11 files saved as-is when stopped, unreviewed)**; ADRs 0074–0076, migration 0041; gate not run on the WIP | yes |
+| `feat/access-company` | `925c153` | Build 1 — access & company setup. Code + tests + ADRs 0077–0079 + migration 0042 committed; **final gate was running when stopped — not confirmed green** | yes |
+| `feat/ai-toggles` | `00e8634` | Build 1 — AI switches, route renames, `scripts/api_coverage.py`, x-screens, ADRs 0080–0081, migration 0043, hard rule 12. **Final gate was running when stopped — not confirmed green** | yes |
 | `feat/demo-wiring`, `feat/hardening` | | Already merged into `merge/wave-c` | yes |
 
-The old Mac's session may push newer commits on the feat/* branches before shutdown. Always `git fetch --all` first and look at each branch's log.
+All four Build 1 agents were **stopped by the owner at 16:54 IST** for the machine move; their branches were pushed afterwards (above). Nothing else is pending on the old Mac. Always `git fetch --all` first.
 
 ### Modules built (all with Docker integration tests, RLS, audit/events)
 
@@ -97,19 +97,24 @@ Build sequence (each "build" = a wave of parallel agents, one worktree each, mer
 
 **Build 3 — C7 + P1/P2**: reports catalogue + report data + export jobs, import wizard kinds + invalid-row fixing + templates, Tally bridge endpoints (+ Windows bridge per BUILD_PROMPT §13), then P1 waves (imports/landed cost, stock/lots/QC, forward contracts, margin, licences AA/EPCG, claims/insurance, screening, share links, custom roles, playbooks, split/merge, inland trips) and P2 (portals, designer, bank facilities, supplier RFQs). Finish with a final handover document (setup, architecture map, module map, acceptance evidence per milestone, open items).
 
-## 4. What was running at handoff and how the move affects it
+## 4. State at handoff: Build 1 stopped mid-way
 
-On the old Mac, at handoff time:
-- 4 Build 1 agents (above) were mid-work in worktrees under `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-wt/{status-tracks,record-framework,access-company,ai-toggles}`.
-- The full Docker gate on `merge/wave-c` was running (log was in the old session's scratchpad).
+All four Build 1 agents were stopped on the old Mac (owner's decision) and their branches pushed. All four branch from `c89e059` (wave C merge), not from current `main` — merge `main` into each first (small: only docs + one test allowlist line differ).
 
-Effects of moving:
-- **Uncommitted work in those worktrees is lost** unless it was committed and pushed before the old Mac shut down. Snapshots of each feat/* branch were pushed at handoff; the old session may push newer commits.
-- `feat/status-tracks` had **no commits** at handoff → assume it must be (re)built from scratch on the new Mac.
-- Partial branches (record-framework, access-company, ai-toggles): inspect `git log merge/wave-c..origin/feat/<x>` and the diff; either continue them (new agent with the same prompt + "continue from the existing commits on this branch; read them first") or restart cleanly. Never merge a partial branch without its gate passing.
-- Wave C is already on `main` (gated). On the new Mac, verify `main` with the full gate once, then merge Build 1.
+| Branch | State when stopped | What the new session should do |
+|---|---|---|
+| `feat/status-tracks` @ `1965479` | Implementation, tests, ADRs 0071–0073 and migration 0040 committed; was running its final gate | `git merge main`, run `EXIMFLOW_REQUIRE_DOCKER=1 make check`, fix failures, then merge. It changes many modules (91 files): every reader of the old `stage`, the demo seed, tracking/payments/documents signals |
+| `feat/record-framework` @ `e5d9f42` | 3 commits of real work; the last commit is a **WIP snapshot of 11 uncommitted files** taken at stop time (unreviewed, may not compile) | Review the WIP commit first (`git show e5d9f42`), finish or revert it, then gate. Includes `deleted_at`→`archived_at` across all tables (migration 0041) — conflicts with the other branches' code that uses `deleted_at` are expected at merge |
+| `feat/access-company` @ `925c153` | Implementation, tests, ADRs 0077–0079, migration 0042 committed (incl. a round-trip fix); was running its final gate | Merge `main`, gate, fix, merge |
+| `feat/ai-toggles` @ `00e8634` | Implementation, tests, ADRs 0080–0081, migration 0043, CLAUDE.md hard rule 12, refreshed API_PLAN via `scripts/api_coverage.py`; was running its final gate | Merge `main`, gate, fix, merge. It renamed routes (ADR 0081): other branches' new routes must follow the scheme — rerun `make api-coverage` after merging everything |
 
-Old-Mac-only items (not in git):
+Merge order recommendation for Build 1: ai-toggles (route scheme) → access-company → record-framework (archive rename touches everyone) → status-tracks (biggest), each followed by static gates + hermetic tests; then one full Docker gate on the combination; re-chain migrations 0040–0043 onto `0031` (one head). Expect the same conflict classes as section 7. Re-run `make api-coverage` and commit the refreshed `docs/product/API_PLAN.md`.
+
+To continue a stopped branch with a fresh agent: give it the branch's worktree, tell it to read its own commits and ADRs first, "continue from the existing commits; don't redo work", plus its original scope (section 3 Build 1) and the standard ending (gate green, report per the brief).
+
+Old-Mac leftovers (not needed on the new Mac): testcontainers stacks and pytest processes from the stopped runs may still be running there; on the old Mac, stop them with `docker ps` (remove only `postgres:16.16-alpine`, `redis:7.4.12-alpine`, `qdrant/qdrant`, `rustfs/rustfs` containers NOT named `eximflow-*`) and close the terminals.
+
+Not in git (old Mac only):
 - `eximflow-claude-code-kit/` (original kit: CLAUDE.md, BUILD_PROMPT.md, schema_v0.sql) — all copied into this repo already (`CLAUDE.md`, `docs/BUILD_PROMPT.md`, `docs/reference/schema_v0.sql`).
 - `/Users/kushaldulani/Documents/projects/nt/eximflow/{brand,keyframes,film}` — brand assets and marketing video work, not used by the backend.
 - `/Users/kushaldulani/Documents/projects/nt/apollo/apollo-backend` — the style reference (ADR 0008). Clone it on the new Mac too and update its path in `docs/AGENT_BRIEF.md` if it differs.
@@ -143,8 +148,8 @@ Machine notes learned the hard way:
 
 - **Agent brief:** `docs/AGENT_BRIEF.md` — every agent reads it first (worktree-only work, layout, foundation building blocks, migration rule, tests, gate, report format, product standards).
 - **Agent prompts:** each agent gets: worktree path + branch, migration revision id + down_revision, reserved ADR numbers, docs/sections to read, a numbered build list, tests required, "finish with `EXIMFLOW_REQUIRE_DOCKER=1 make check` green and report per the brief". The Build 1 prompts are summarised in section 3; write Build 2 prompts the same way from API_PLAN sections (one agent per row group, its own tables).
-- **ADR numbering:** reserve a range per agent (next free after Build 1: **0082**).
-- **Migrations:** agents branch from the same parent and set `down_revision` to the current head; the lead re-chains at merge (edit `down_revision` / `Revises:` so `alembic heads` shows one head). Current chain on merge/wave-c: 0001→0002→0003→0004→0013→0010→0011→0014→0012→0015→0020→0021→0022→0023→0024→0025→0026→0031. Build 1 adds 0040–0043.
+- **ADR numbering:** reserve a range per agent (next free after Build 1: **0082**). Migration ids: next free **0044** (Build 2 can use 0050+ per agent).
+- **Migrations:** agents branch from the same parent and set `down_revision` to the current head; the lead re-chains at merge (edit `down_revision` / `Revises:` so `alembic heads` shows one head). Current chain on main: 0001→0002→0003→0004→0013→0010→0011→0014→0012→0015→0020→0021→0022→0023→0024→0025→0026→0031. Build 1 adds 0040–0043.
 - **Security flags:** twice the harness flagged an agent ("Security Test Removal", "Security Weaken"). Each time the lead audited the branch (no tests deleted/skipped, safety SQL intact; only a downgrade-only in-transaction FORCE RLS toggle in migrations 0023/0025/0026 — acceptable, documented). Keep auditing any flagged branch before merging.
 
 ## 7. Merge procedure (lead)
