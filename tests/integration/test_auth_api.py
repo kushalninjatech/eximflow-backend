@@ -79,7 +79,8 @@ async def test_each_role_gets_its_permissions(
 async def test_disabled_member_is_403(client: httpx.AsyncClient, ws: Workspace) -> None:
     headers = await ws.add_member(Role.OPS)
     members = (await client.get("/api/v1/workspace/members", headers=ws.headers())).json()
-    ops = next(m for m in members if m["role"] == "ops")
+    # Stored as `operations` (ADR 0077); `Role.OPS` is an alias of it.
+    ops = next(m for m in members if m["role"] == Role.OPERATIONS.value)
     r = await client.patch(
         f"/api/v1/workspace/members/{ops['membership_id']}",
         json={"status": "disabled"},
