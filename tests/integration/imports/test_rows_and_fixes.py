@@ -81,7 +81,8 @@ async def test_rows_list_with_per_field_errors_filters_and_pages(
         "hs_code": "0910.30",
         "is_dg": "no",
     }
-    assert (row["edited"], row["version"], row["entity_id"]) == ([], 1, None)
+    # Checking the row changed it (pending -> invalid): a new version.
+    assert (row["edited"], row["version"], row["entity_id"]) == ([], 2, None)
 
     valid = await rows(client, ws.headers(), mapped["id"], "valid")
     assert [r["row_number"] for r in valid] == [2, 6]
@@ -110,8 +111,8 @@ async def test_a_fix_is_validated_at_once_and_recorded(
     r = await fix(client, ws.headers(), import_id, invalid[3], {"unit": "kg"})
     assert r.status_code == 200, r.text
     fixed = r.json()
-    assert r.headers["etag"] == 'W/"2"'
-    assert (fixed["status"], fixed["version"], fixed["errors"]) == ("valid", 2, [])
+    assert r.headers["etag"] == 'W/"3"'
+    assert (fixed["status"], fixed["version"], fixed["errors"]) == ("valid", 3, [])
     assert fixed["edited"] == ["unit"]
     assert fixed["values"]["unit"] == "kg"
     assert fixed["cells"][2] == "bushels"
@@ -120,7 +121,7 @@ async def test_a_fix_is_validated_at_once_and_recorded(
     assert still["status"] == "invalid"
     assert still["errors"][0]["code"] == "hs.length"
     assert still["errors"][0]["column"] is None  # the value is the person's, not the cell's
-    assert still["version"] == 2
+    assert still["version"] == 3
 
     cleared = (await fix(client, ws.headers(), import_id, invalid[5], {"is_dg": None})).json()
     assert cleared["status"] == "valid"
@@ -158,7 +159,7 @@ async def test_fix_preconditions(
     assert (await fix(client, ws.headers(), import_id, row, {"unit": "kg"})).status_code == 200
     stale = await fix(client, ws.headers(), import_id, row, {"unit": "pcs"})
     assert stale.status_code == 412
-    assert stale.json()["details"]["current_version"] == 2
+    assert stale.json()["details"]["current_version"] == 3
 
     missing = await client.patch(
         f"{URL}/{import_id}/rows/99", json=body, headers={**ws.headers(), "If-Match": '"1"'}
@@ -167,7 +168,7 @@ async def test_fix_preconditions(
     assert missing.json()["detail"] == "Row 99 isn't in this import."
 
     wrong_kind = await fix(
-        client, ws.headers(), import_id, {**row, "version": 2}, {"legal_name": "Acme"}
+        client, ws.headers(), import_id, {**row, "version": 3}, {"legal_name": "Acme"}
     )
     assert wrong_kind.status_code == 422
     assert wrong_kind.json()["details"] == {"code": "field_not_allowed", "fields": ["legal_name"]}
@@ -272,7 +273,9 @@ async def test_mapping_again_keeps_fixes(
     after = by_number(await rows(client, ws.headers(), import_id))
     assert after[3]["status"] == "valid"
     assert after[3]["edited"] == ["unit"]
-    assert after[5]["status"] == "valid"
+    # Unchanged by the new mapping: same version. Changed (invalid -> valid): a new one.
+    assert after[3]["version"] == 3
+    assert (after[5]["status"], after[5]["version"]) == ("valid", 3)
 
 
 async def test_a_row_the_service_refuses_is_rolled_back_and_the_rest_go_on(

@@ -394,7 +394,8 @@ class ImportService:
         await importer.load()
         for row in await self._rows.for_import(import_id):
             values = effective_values(mapping, row.cells, row.edits)
-            _apply(row, importer.assess(values, row.row_number))
+            if _apply(row, importer.assess(values, row.row_number)):
+                row.version += 1
         await self._rows.flush()
         before = imp.mapping
         imp.mapping = {str(c): f.value for c, f in sorted(mapping.items())}
