@@ -10,9 +10,9 @@ ADRs 0082-0084.
   `price_lists`, `price_list_buyers`, `price_list_lines`, `price_list_breaks`.
 - New global reference table `tariff_lines` (app role SELECT only; rows come from
   `python -m app.seed reference`).
-- Record subjects gain `price_list` (comments, file links, interactions). The CHECKs are rebuilt
-  from the live constraint plus this value, so a parallel branch adding another subject in its own
-  migration keeps its value whichever runs first.
+- Record subjects gain `price_list` (comments, file links, interactions) and list exports gain
+  `price_lists`. The CHECKs are rebuilt from the live constraint plus the new value, so a parallel
+  branch adding another value in its own migration keeps it whichever runs first.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ NEW_TABLES = (
 )
 SUBJECT = "price_list"
 SUBJECT_TABLES = ("comments", "file_links", "interactions")
+EXPORT_RESOURCE = "price_lists"
 INCOTERMS = "'EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'"
 
 
@@ -469,6 +470,31 @@ def upgrade() -> None:
         values = _subject_values(table)
         if SUBJECT not in values:
             _subject_check(table, [*values, SUBJECT])
+    resources = _allowed("exports", "ck_exports_resource_valid")
+    if EXPORT_RESOURCE not in resources:
+        _check("exports", "ck_exports_resource_valid", "resource", [*resources, EXPORT_RESOURCE])
+
+
+def _allowed(table: str, name: str) -> list[str]:
+    """The values a live `IN (...)` CHECK allows, in order."""
+    definition = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = CAST(:table AS regclass) AND conname = :name"
+            ),
+            {"table": table, "name": name},
+        )
+        .scalar_one()
+    )
+    return re.findall(r"'([a-z_]+)'", str(definition))
+
+
+def _check(table: str, name: str, column: str, values: list[str]) -> None:
+    allowed = ", ".join(f"'{v}'" for v in values)
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT {name}")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column} IN ({allowed}))")
 
 
 def _subject_values(table: str) -> list[str]:
@@ -503,6 +529,13 @@ def _delete_unforced(table: str, where: str) -> None:
 
 
 def downgrade() -> None:
+    _delete_unforced("exports", f"resource = '{EXPORT_RESOURCE}'")
+    _check(
+        "exports",
+        "ck_exports_resource_valid",
+        "resource",
+        [v for v in _allowed("exports", "ck_exports_resource_valid") if v != EXPORT_RESOURCE],
+    )
     # What was recorded about price lists goes with them.
     for table in SUBJECT_TABLES:
         _delete_unforced(table, f"subject_type = '{SUBJECT}'")

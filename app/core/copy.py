@@ -2472,6 +2472,7 @@ EXPORT_RESOURCE_LABELS: Final[dict[str, str]] = {
     "quotations": "Quotations",
     "sales_orders": "Sales orders",
     "invoices": "Invoices",
+    "price_lists": "Price lists",
 }
 
 EXPORT_COLUMNS: Final[dict[str, str]] = {
@@ -2527,6 +2528,14 @@ EXPORT_COLUMNS: Final[dict[str, str]] = {
     "outstanding_amount": "Outstanding",
     "kind": "Kind",
     "created_at": "Created",
+    # Products and price lists (ADRs 0082, 0083).
+    "customs_description": "Customs description",
+    "technical_name": "Technical name",
+    "cas_number": "CAS number",
+    "grade": "Grade",
+    "valid_from": "Valid from",
+    "valid_to": "Valid to",
+    "countries": "Countries",
 }
 
 SEARCH: Final[dict[str, str]] = {
