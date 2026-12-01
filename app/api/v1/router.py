@@ -56,6 +56,8 @@ from app.api.v1.endpoints import (
     shipments,
     skills,
     stream,
+    tally,
+    tally_bridge,
     tasks,
     tracking,
     views,
@@ -106,7 +108,11 @@ api_router.include_router(ai_features.router)
 api_router.include_router(outbox.router)
 api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
+# Before integrations.router: `/integrations/tally/...` is its own resource, not a provider.
+api_router.include_router(tally.router)
 api_router.include_router(integrations.router)
+# The Windows Tally bridge's routes: its own key, no user token (ADR 0115).
+api_router.include_router(tally_bridge.router)
 api_router.include_router(inbox.router)
 api_router.include_router(inbox_actions.router)
 api_router.include_router(messages.router)

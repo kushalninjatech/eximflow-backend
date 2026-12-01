@@ -296,6 +296,10 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.bank_timers import register_bank_timers
 
     register_bank_timers(registry)
+    # Tally sync: a domain event's record reconciled into sync items (ADR 0116).
+    from app.services.tally.hooks import register_tally_timers
+
+    register_tally_timers(registry)
     return registry
 
 

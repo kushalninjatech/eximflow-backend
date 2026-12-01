@@ -35,6 +35,7 @@ from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.notification_rules import install as install_notifications
+from app.services.tally.hooks import install as install_tally_sync
 
 log = get_logger("startup")
 
@@ -110,6 +111,8 @@ def create_app() -> FastAPI:
     install_notifications()
     # Money records follow customs declarations in the same transaction (ADR 0104 amendment 2).
     install_customs_links()
+    # Tally sync work is queued from money and party events through a timer (ADR 0116).
+    install_tally_sync()
 
     app = FastAPI(
         title="EximFlow API",

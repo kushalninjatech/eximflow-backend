@@ -29,7 +29,7 @@ from app.ai.readers.payment_advice import PaymentAdviceReader
 from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
-from app.api.ratelimits import get_request_rate_limiter, record_auth_failure
+from app.api.ratelimits import client_ip, enforce, get_request_rate_limiter, record_auth_failure
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
@@ -47,7 +47,7 @@ from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
-from app.core import tenancy
+from app.core import copy, tenancy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.config import get_settings
@@ -192,6 +192,7 @@ from app.repositories.sales import SalesRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
+from app.repositories.tally import TallyRepositories
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
@@ -300,6 +301,13 @@ from app.services.shipping_instructions_service import ShippingInstructionsServi
 from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
+from app.services.tally.bridge import (
+    BridgeAuthenticator,
+    BridgeIdentity,
+    BridgeSettings,
+    TallyBridgeService,
+)
+from app.services.tally.service import TallyService
 from app.services.task_service import TaskService
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
@@ -311,6 +319,12 @@ from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
 
 _bearer = HTTPBearer(auto_error=False)
+# The Tally bridge's own key (ADR 0115): a separate scheme, accepted only on `/bridge/tally/*`.
+_bridge_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="TallyBridgeKey",
+    description="A Tally bridge key (`eftb_…`), created in Integrations → Tally.",
+)
 
 # ---------------------------------------------------------------- infrastructure
 
@@ -1584,6 +1598,91 @@ def get_integration_service(
         EventRepository(db),
         composio=composio,
         settings=get_settings(),
+    )
+
+
+# ---------------------------------------------------------------- Tally sync (ADR 0115-0118)
+
+
+def get_tally_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> TallyService:
+    return TallyService(
+        ctx,
+        TallyRepositories.on(db),
+        AuditRepository(db),
+        EventRepository(db),
+        offline_after_s=get_settings().tally_offline_after_s,
+    )
+
+
+async def get_bridge_identity(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bridge_bearer),
+    sessions: SessionMaker = Depends(get_session_factory),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+) -> BridgeIdentity:
+    """The bridge key on `/bridge/tally/*` (never a user's token). A refused key counts towards
+    the per-IP sign-in failure limit; a good one is limited per key (ADR 0066)."""
+    if credentials is None:
+        await record_auth_failure(request, limiter)
+        raise UnauthorizedError(copy.TALLY["key_unauthorized"])
+    try:
+        identity = await BridgeAuthenticator(sessions).authenticate(
+            credentials.credentials, ip=client_ip(request)
+        )
+    except UnauthorizedError:
+        await record_auth_failure(request, limiter)
+        raise
+    await enforce(
+        limiter,
+        f"tally-bridge:{identity.key_id}",
+        limit=get_settings().tally_bridge_requests_per_minute,
+        window_s=60,
+        fail_open=True,
+    )
+    return identity
+
+
+def get_bridge_context(
+    request: Request, identity: BridgeIdentity = Depends(get_bridge_identity)
+) -> TenantContext:
+    rid = getattr(request.state, "request_id", None)
+    return identity.context(rid if isinstance(rid, str) else None)
+
+
+async def get_bridge_db(
+    ctx: TenantContext = Depends(get_bridge_context),
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> AsyncIterator[AsyncSession]:
+    """The bridge request's tenant transaction (RLS-scoped to the key's workspace)."""
+    with tenancy.use(ctx):
+        async with tenant_session(ctx, sessions) as session:
+            yield session
+
+
+BRIDGE_DB = Depends(get_bridge_db, scope="function")
+
+
+def get_tally_bridge_service(
+    request: Request,
+    db: AsyncSession = BRIDGE_DB,
+    ctx: TenantContext = Depends(get_bridge_context),
+    identity: BridgeIdentity = Depends(get_bridge_identity),
+) -> TallyBridgeService:
+    settings = get_settings()
+    return TallyBridgeService(
+        ctx,
+        identity,
+        TallyRepositories.on(db),
+        AuditRepository(db),
+        EventRepository(db),
+        settings=BridgeSettings(
+            lease_s=settings.tally_lease_s,
+            max_items=settings.tally_lease_max_items,
+            poll_s=settings.tally_poll_s,
+        ),
+        ip=client_ip(request),
     )
 
 

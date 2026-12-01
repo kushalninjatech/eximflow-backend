@@ -1,0 +1,407 @@
+"""What the Windows Tally bridge calls (ADR 0115-0116): authenticate its key, register the
+machine, lease work and record per-item results.
+
+Authentication runs before any tenant is known: the key's public id finds its workspace through a
+SECURITY DEFINER lookup that returns a tenant id only; the token's hash is then compared inside
+that workspace's own transaction (RLS on). A revoked key, a key past its rotation overlap and a key
+of another workspace all look the same from outside: 401.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+from app.core import bridge_keys, clock, copy
+from app.core.constants import ActorType, AuditAction
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    UnauthorizedError,
+    UnprocessableError,
+)
+from app.core.logging import get_logger
+from app.core.tally_constants import (
+    BridgeKeyStatus,
+    ItemOutcome,
+    JobStatus,
+    SyncKind,
+    SyncStatus,
+)
+from app.core.tenancy import TenantContext
+from app.db.session import SessionMaker, system_session, tenant_session
+from app.models.tally import TallyBridge, TallyJob, TallySyncItem
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.tally import TallyBridgeKeyRepository, TallyRepositories
+from app.schemas.tally import (
+    BridgeItem,
+    BridgeRegister,
+    BridgeRegistered,
+    ItemStatus,
+    JobResult,
+    JobResultRead,
+    LeasedJob,
+    LeaseResponse,
+)
+from app.services.tally.engine import ResolvedError, TallySyncEngine, WaitForError
+from app.services.tally.outcomes import lease_expired
+from app.services.tally.vouchers import BuildProblemError
+
+log = get_logger("tally.bridge")
+
+SUBJECT = "tally_bridge"
+JOB_SUBJECT = "tally_job"
+# Re-register at least this often for the bridge's company list to be fresh.
+MASTERS_STALE = timedelta(hours=24)
+# Candidates looked at per lease, per item leased (some wait for others or need a mapping).
+CANDIDATE_FACTOR = 4
+
+
+@dataclass(frozen=True)
+class BridgeIdentity:
+    tenant_id: uuid.UUID
+    key_row_id: uuid.UUID
+    key_id: str
+    bridge_id: uuid.UUID | None
+
+    def context(self, request_id: str | None = None) -> TenantContext:
+        return TenantContext(
+            tenant_id=self.tenant_id, actor_type=ActorType.SYSTEM, request_id=request_id
+        )
+
+
+@dataclass(frozen=True)
+class BridgeSettings:
+    lease_s: int = 600
+    max_items: int = 25
+    poll_s: int = 30
+
+
+class BridgeAuthenticator:
+    """Turns a bearer token into a workspace and key, in short transactions of its own."""
+
+    def __init__(self, sessions: SessionMaker) -> None:
+        self._sessions = sessions
+
+    async def authenticate(self, token: str, *, ip: str | None) -> BridgeIdentity:
+        parsed = bridge_keys.parse(token)
+        if parsed is None:
+            raise UnauthorizedError(copy.TALLY["key_unauthorized"])
+        async with system_session(self._sessions) as s:
+            tenant_id = await TallyBridgeKeyRepository(s).tenant_for_key(parsed.key_id)
+        if tenant_id is None:
+            raise UnauthorizedError(copy.TALLY["key_unauthorized"])
+        ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+        now = clock.now()
+        async with tenant_session(ctx, self._sessions) as s:
+            keys = TallyBridgeKeyRepository(s)
+            key = await keys.by_key_id(parsed.key_id)
+            usable = (
+                key is not None
+                and key.status == BridgeKeyStatus.ACTIVE.value
+                and (key.expires_at is None or key.expires_at > now)
+                and bridge_keys.matches(parsed.token, key.secret_hash)
+            )
+            if not usable or key is None:
+                raise UnauthorizedError(copy.TALLY["key_unauthorized"])
+            await keys.touch(key, now=now, ip=ip)
+            return BridgeIdentity(tenant_id, key.id, key.key_id, key.bridge_id)
+
+
+def result_digest(result: JobResult) -> str:
+    body = json.dumps(result.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+class TallyBridgeService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        identity: BridgeIdentity,
+        repos: TallyRepositories,
+        audit: AuditRepository,
+        events: EventRepository,
+        *,
+        settings: BridgeSettings,
+        ip: str | None = None,
+    ) -> None:
+        self._ctx = ctx
+        self._id = identity
+        self._r = repos
+        self._audit = audit
+        self._events = events
+        self._settings = settings
+        self._ip = ip
+        self._engine = TallySyncEngine(ctx, repos)
+
+    # ============================================================ register
+
+    async def register(self, data: BridgeRegister) -> BridgeRegistered:
+        now = clock.now()
+        bridge = await self._r.bridges.by_machine(data.machine_name, lock=True)
+        companies = sorted(dict.fromkeys(data.companies))
+        changed = bridge is None
+        if bridge is None:
+            bridge = await self._r.bridges.add(
+                TallyBridge(
+                    tenant_id=self._ctx.tenant_id,
+                    machine_name=data.machine_name,
+                    bridge_version=data.bridge_version,
+                    tally_version=data.tally_version,
+                    companies=companies,
+                    registered_at=now,
+                    last_seen_at=now,
+                    last_ip=self._ip,
+                )
+            )
+        else:
+            changed = (bridge.bridge_version, bridge.tally_version, list(bridge.companies)) != (
+                data.bridge_version,
+                data.tally_version,
+                companies,
+            )
+            bridge.bridge_version = data.bridge_version
+            bridge.tally_version = data.tally_version
+            bridge.companies = companies
+            bridge.registered_at = now
+            bridge.last_seen_at = now
+            bridge.last_ip = self._ip
+        key = await self._r.keys.get_one(self._id.key_row_id, lock=True)
+        if key is not None and key.bridge_id != bridge.id:
+            key.bridge_id = bridge.id
+            changed = True
+        await self._r.bridges.flush()
+        if changed:
+            summary = copy.TALLY["bridge_registered"].format(machine=data.machine_name)
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=bridge.id,
+                summary=summary,
+                changes={
+                    "bridge_version": data.bridge_version,
+                    "tally_version": data.tally_version,
+                    "companies": companies,
+                    "key": f"eftb_{self._id.key_id}",
+                },
+            )
+            await self._events.append(
+                self._ctx,
+                type="tally.bridge_registered",
+                subject_type=SUBJECT,
+                subject_id=bridge.id,
+                payload={"machine_name": data.machine_name, "companies": companies},
+            )
+        settings = await self._r.settings.current()
+        enabled = bool(settings and settings.enabled and settings.company_name)
+        synced = settings.masters_synced_at if settings else None
+        if settings is not None and (synced is None or now - synced > MASTERS_STALE):
+            await self._engine.ensure_export()
+        return BridgeRegistered(
+            bridge_id=bridge.id,
+            machine_name=bridge.machine_name,
+            company=settings.company_name if settings else None,
+            sync_enabled=enabled,
+            poll_after_s=self._settings.poll_s,
+        )
+
+    async def _bridge(self) -> TallyBridge:
+        """The machine the key registered; a key must register before it leases."""
+        key = await self._r.keys.get_one(self._id.key_row_id)
+        bridge_id = key.bridge_id if key else None
+        bridge = await self._r.bridges.get(bridge_id) if bridge_id else None
+        if bridge is None:
+            raise ConflictError(
+                copy.TALLY["bridge_not_registered"], details={"code": "bridge_not_registered"}
+            )
+        await self._r.bridges.seen(bridge.id, now=clock.now(), ip=self._ip)
+        return bridge
+
+    # ============================================================ lease
+
+    async def expire_leases(self) -> int:
+        """Leases that ran out go back to the queue (or fail after every attempt)."""
+        now = clock.now()
+        count = 0
+        for job in await self._r.jobs.expired(now):
+            for item in await self._r.items.for_job(job.id, lock=True):
+                if item.status != SyncStatus.LEASED.value:
+                    continue
+                step = lease_expired(item.attempts, now)
+                item.status = step.status.value
+                item.error_code = step.error_code
+                item.error_message = step.error_message
+                if step.next_attempt_at is not None:
+                    item.next_attempt_at = step.next_attempt_at
+                count += 1
+            job.status = JobStatus.EXPIRED.value
+        await self._r.items.flush()
+        return count
+
+    async def lease(self, limit: int | None = None) -> LeaseResponse:
+        bridge = await self._bridge()
+        mapping = await self._engine.mapping()
+        if mapping is None:
+            return LeaseResponse(jobs=[], poll_after_s=self._settings.poll_s * 2)
+        await self.expire_leases()
+        now = clock.now()
+        size = min(limit or self._settings.max_items, self._settings.max_items)
+        candidates = await self._r.items.claim_candidates(now, limit=size * CANDIDATE_FACTOR)
+        batch: dict[uuid.UUID, TallySyncItem] = {}
+        built: list[BridgeItem] = []
+        for item in candidates:
+            if len(built) >= size:
+                break
+            try:
+                bridge_item = await self._engine.build(item, batch, mapping)
+            except WaitForError as wait:
+                item.depends_on_id = wait.item.id
+                continue
+            except ResolvedError as resolved:
+                item.status = resolved.status.value
+                item.error_code = resolved.code
+                item.error_message = resolved.message
+                if resolved.status is SyncStatus.SUCCEEDED:
+                    item.succeeded_at = now
+                continue
+            except BuildProblemError as problem:
+                item.status = SyncStatus.NEEDS_ATTENTION.value
+                item.error_code = problem.code
+                item.error_message = problem.message[:500]
+                continue
+            batch[item.id] = item
+            built.append(bridge_item)
+        if not built:
+            await self._r.items.flush()
+            waiting = await self._r.items.has_pending(now)
+            return LeaseResponse(jobs=[], poll_after_s=self._settings.poll_s if not waiting else 10)
+        expires = now + timedelta(seconds=self._settings.lease_s)
+        job = await self._r.jobs.add(
+            TallyJob(
+                tenant_id=self._ctx.tenant_id,
+                bridge_id=bridge.id,
+                key_id=self._id.key_row_id,
+                status=JobStatus.LEASED.value,
+                company_name=mapping.settings.company_name or "",
+                leased_at=now,
+                lease_expires_at=expires,
+                item_count=len(built),
+            )
+        )
+        for item in batch.values():
+            item.status = SyncStatus.LEASED.value
+            item.job_id = job.id
+            item.attempts += 1
+            item.last_attempt_at = now
+            item.error_code = None
+            item.error_message = None
+        await self._r.items.flush()
+        more = await self._r.items.has_pending(now)
+        return LeaseResponse(
+            jobs=[
+                LeasedJob(
+                    id=job.id,
+                    company=job.company_name,
+                    lease_expires_at=expires,
+                    items=built,
+                )
+            ],
+            poll_after_s=1 if more else self._settings.poll_s,
+        )
+
+    # ============================================================ results
+
+    async def report(self, job_id: uuid.UUID, result: JobResult) -> JobResultRead:
+        job = await self._r.jobs.get_one(job_id, lock=True)
+        if job is None or job.bridge_id != self._id.bridge_id:
+            raise NotFoundError(copy.TALLY["job_not_found"])
+        digest = result_digest(result)
+        if job.status == JobStatus.COMPLETED.value:
+            if job.result_digest == digest and job.result_summary is not None:
+                return JobResultRead.model_validate(job.result_summary)
+            raise ConflictError(
+                copy.TALLY["job_already_reported"], details={"code": "job_already_reported"}
+            )
+        items = {i.id: i for i in await self._r.items.for_job(job.id, lock=True)}
+        for r in result.items:
+            item = items.get(r.id)
+            if item is None:
+                raise UnprocessableError(
+                    copy.TALLY["item_not_in_job"].format(id=r.id),
+                    details={"code": "item_not_in_job", "item_id": str(r.id)},
+                )
+            export = item.kind == SyncKind.EXPORT_MASTERS.value
+            if (r.outcome is ItemOutcome.EXPORTED) != export and r.outcome in (
+                ItemOutcome.EXPORTED,
+                ItemOutcome.CREATED,
+                ItemOutcome.ALTERED,
+                ItemOutcome.CANCELLED,
+            ):
+                raise UnprocessableError(
+                    copy.TALLY["outcome_mismatch"].format(id=r.id, outcome=r.outcome.value),
+                    details={"code": "outcome_mismatch", "item_id": str(r.id)},
+                )
+            if r.outcome is ItemOutcome.EXPORTED and r.masters is None:
+                raise UnprocessableError(
+                    copy.TALLY["masters_missing"].format(id=r.id),
+                    details={"code": "masters_missing", "item_id": str(r.id)},
+                )
+        now = clock.now()
+        statuses: list[ItemStatus] = []
+        done = failed = 0
+        reported = {r.id for r in result.items}
+        for r in result.items:
+            item = items[r.id]
+            # Only the job that holds the item may settle it (an expired job's late answer still
+            # counts until the item was leased again).
+            if item.job_id == job.id and item.status in (
+                SyncStatus.LEASED.value,
+                SyncStatus.PENDING.value,
+            ):
+                await self._engine.apply_result(item, r, now=now)
+            if item.status == SyncStatus.SUCCEEDED.value:
+                done += 1
+            elif item.status != SyncStatus.PENDING.value:
+                failed += 1
+            statuses.append(ItemStatus(id=item.id, status=SyncStatus(item.status)))
+        released: list[uuid.UUID] = []
+        for item in items.values():
+            if item.id not in reported and item.status == SyncStatus.LEASED.value:
+                item.status = SyncStatus.PENDING.value
+                item.next_attempt_at = now
+                released.append(item.id)
+        summary = JobResultRead(job_id=job.id, items=statuses, released=released)
+        job.status = JobStatus.COMPLETED.value
+        job.completed_at = now
+        job.result_digest = digest
+        job.result_summary = summary.model_dump(mode="json")
+        await self._r.jobs.flush()
+        await self._r.bridges.seen(job.bridge_id, now=now, ip=self._ip)
+        text = copy.TALLY["job_reported"].format(done=done, failed=failed)
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=JOB_SUBJECT,
+            subject_id=job.id,
+            summary=text,
+            changes={"done": done, "failed": failed, "released": len(released)},
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.job_reported",
+            subject_type=JOB_SUBJECT,
+            subject_id=job.id,
+            payload={"done": done, "failed": failed, "released": len(released)},
+        )
+        log.info(
+            "tally_job_reported",
+            job_id=str(job.id),
+            done=done,
+            failed=failed,
+            released=len(released),
+        )
+        return summary

@@ -67,6 +67,9 @@ def _init_process(**_: Any) -> None:
     from app.services.customs_links import install as install_customs_links
 
     install_customs_links()  # money records follow customs declarations (ADR 0104)
+    from app.services.tally.hooks import install as install_tally_sync
+
+    install_tally_sync()  # Tally sync work from money and party events (ADR 0116)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

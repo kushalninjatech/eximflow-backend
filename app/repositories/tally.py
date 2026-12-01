@@ -1,0 +1,587 @@
+"""Tally sync storage (ADR 0115-0118). Tenant-scoped like every repository: RLS filters each query;
+the one cross-tenant read is the key lookup, through a SECURITY DEFINER function that returns a
+tenant id only."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import case, delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.payment_constants import InvoiceNoteStatus
+from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, SyncStatus
+from app.models.company import CompanyBankAccount
+from app.models.party import Contact, Party, PartyAddress
+from app.models.payments import (
+    FxRateRecord,
+    Invoice,
+    InvoiceNote,
+    PaymentAllocation,
+    PaymentReceived,
+)
+from app.models.reference import Country
+from app.models.tally import (
+    TallyBridge,
+    TallyBridgeKey,
+    TallyJob,
+    TallyMaster,
+    TallyPartyLedger,
+    TallySettings,
+    TallySyncItem,
+)
+from app.models.tenant import Tenant
+from app.repositories.base import BaseRepository
+
+# Lease order: masters and ledgers first (vouchers name them), the sales voucher before what
+# adjusts its bill, cancellations last.
+_PRIORITY = case(
+    (TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value, 0),
+    (TallySyncItem.kind == SyncKind.LEDGER.value, 0),
+    (TallySyncItem.kind == SyncKind.SALES_VOUCHER.value, 1),
+    (TallySyncItem.kind == SyncKind.DEBIT_NOTE_VOUCHER.value, 2),
+    (TallySyncItem.kind == SyncKind.CREDIT_NOTE_VOUCHER.value, 3),
+    (TallySyncItem.kind == SyncKind.RECEIPT_VOUCHER.value, 4),
+    else_=5,
+)
+
+
+class TallyBridgeKeyRepository(BaseRepository[TallyBridgeKey]):
+    model = TallyBridgeKey
+
+    async def tenant_for_key(self, key_id: str) -> uuid.UUID | None:
+        """Cross-tenant lookup (SECURITY DEFINER): the workspace of a usable key, nothing else."""
+        row = await self.db.execute(
+            text("SELECT tenant_for_tally_bridge_key(:key_id)"), {"key_id": key_id}
+        )
+        value = row.scalar_one_or_none()
+        return value if isinstance(value, uuid.UUID) else None
+
+    async def by_key_id(self, key_id: str) -> TallyBridgeKey | None:
+        stmt = select(TallyBridgeKey).where(TallyBridgeKey.key_id == key_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_one(self, key_id: uuid.UUID, *, lock: bool = False) -> TallyBridgeKey | None:
+        stmt = select(TallyBridgeKey).where(TallyBridgeKey.id == key_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[TallyBridgeKey], str | None]:
+        return await self.page(
+            select(TallyBridgeKey),
+            sort=[TallyBridgeKey.created_at, TallyBridgeKey.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    async def usable_count(self, now: datetime) -> int:
+        stmt = select(func.count()).where(
+            TallyBridgeKey.status == BridgeKeyStatus.ACTIVE.value,
+            (TallyBridgeKey.expires_at.is_(None)) | (TallyBridgeKey.expires_at > now),
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def touch(self, key: TallyBridgeKey, *, now: datetime, ip: str | None) -> None:
+        """Last seen, at most once a minute per key (a poll every few seconds needn't write)."""
+        recent = key.last_used_at is not None and now - key.last_used_at < timedelta(seconds=60)
+        if recent and key.last_used_ip == ip:
+            return
+        await self.db.execute(
+            update(TallyBridgeKey)
+            .where(TallyBridgeKey.id == key.id)
+            .values(last_used_at=now, last_used_ip=ip)
+            .execution_options(synchronize_session=False)
+        )
+
+
+class TallyBridgeRepository(BaseRepository[TallyBridge]):
+    model = TallyBridge
+
+    async def by_machine(self, machine_name: str, *, lock: bool = False) -> TallyBridge | None:
+        stmt = select(TallyBridge).where(TallyBridge.machine_name == machine_name)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def all(self) -> builtins.list[TallyBridge]:
+        stmt = select(TallyBridge).order_by(TallyBridge.last_seen_at.desc(), TallyBridge.id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def seen(self, bridge_id: uuid.UUID, *, now: datetime, ip: str | None) -> None:
+        await self.db.execute(
+            update(TallyBridge)
+            .where(TallyBridge.id == bridge_id, TallyBridge.last_seen_at < now)
+            .values(last_seen_at=now, last_ip=ip)
+            .execution_options(synchronize_session=False)
+        )
+
+
+class TallySettingsRepository(BaseRepository[TallySettings]):
+    model = TallySettings
+
+    async def current(self, *, lock: bool = False) -> TallySettings | None:
+        stmt = select(TallySettings)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+class TallyMasterRepository(BaseRepository[TallyMaster]):
+    model = TallyMaster
+
+    async def names(self, kind: str) -> builtins.list[TallyMaster]:
+        stmt = select(TallyMaster).where(TallyMaster.kind == kind).order_by(TallyMaster.name)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def exists(self, kind: str, name: str) -> bool:
+        stmt = select(TallyMaster.id).where(
+            TallyMaster.kind == kind, func.lower(TallyMaster.name) == name.lower()
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
+
+    async def count(self, kind: str) -> int:
+        stmt = select(func.count()).where(TallyMaster.kind == kind)
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def replace(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        kind: str,
+        rows: Sequence[tuple[str, str | None]],
+        now: datetime,
+    ) -> None:
+        """The names Tally sent replace the previous export of that kind (a cache, not records)."""
+        await self.db.execute(delete(TallyMaster).where(TallyMaster.kind == kind))
+        if rows:
+            await self.db.execute(
+                insert(TallyMaster)
+                .values(
+                    [
+                        {
+                            "id": uuid.uuid4(),
+                            "tenant_id": tenant_id,
+                            "kind": kind,
+                            "name": name,
+                            "parent": parent,
+                            "synced_at": now,
+                        }
+                        for name, parent in rows
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
+
+
+class TallyPartyLedgerRepository(BaseRepository[TallyPartyLedger]):
+    model = TallyPartyLedger
+
+    async def for_party(
+        self, party_id: uuid.UUID, *, lock: bool = False
+    ) -> TallyPartyLedger | None:
+        stmt = select(TallyPartyLedger).where(TallyPartyLedger.party_id == party_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def upsert(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        party_id: uuid.UUID,
+        ledger_name: str,
+        created_by_sync: bool,
+        synced_version: int,
+    ) -> None:
+        stmt = insert(TallyPartyLedger).values(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            party_id=party_id,
+            ledger_name=ledger_name,
+            created_by_sync=created_by_sync,
+            synced_version=synced_version,
+        )
+        await self.db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["tenant_id", "party_id"],
+                set_={
+                    "ledger_name": stmt.excluded.ledger_name,
+                    "created_by_sync": stmt.excluded.created_by_sync,
+                    "synced_version": func.greatest(
+                        TallyPartyLedger.synced_version, stmt.excluded.synced_version
+                    ),
+                    "updated_at": func.now(),
+                },
+            )
+        )
+
+
+class TallyJobRepository(BaseRepository[TallyJob]):
+    model = TallyJob
+
+    async def get_one(self, job_id: uuid.UUID, *, lock: bool = False) -> TallyJob | None:
+        stmt = select(TallyJob).where(TallyJob.id == job_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def expired(self, now: datetime, *, limit: int = 100) -> builtins.list[TallyJob]:
+        stmt = (
+            select(TallyJob)
+            .where(TallyJob.status == JobStatus.LEASED.value, TallyJob.lease_expires_at <= now)
+            .order_by(TallyJob.lease_expires_at, TallyJob.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+@dataclass(frozen=True)
+class SyncFilters:
+    status: str | None = None
+    kind: str | None = None
+    source_type: str | None = None
+    source_id: uuid.UUID | None = None
+
+
+class TallySyncItemRepository(BaseRepository[TallySyncItem]):
+    model = TallySyncItem
+
+    async def get_one(self, item_id: uuid.UUID, *, lock: bool = False) -> TallySyncItem | None:
+        stmt = select(TallySyncItem).where(TallySyncItem.id == item_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def by_key(self, key: str, *, lock: bool = False) -> TallySyncItem | None:
+        stmt = select(TallySyncItem).where(TallySyncItem.idempotency_key == key)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def ensure(self, values: dict[str, Any]) -> tuple[TallySyncItem, bool]:
+        """Insert once per idempotency key; (item, created)."""
+        stmt = (
+            insert(TallySyncItem)
+            .values(id=uuid.uuid4(), **values)
+            .on_conflict_do_nothing(index_elements=["tenant_id", "idempotency_key"])
+            .returning(TallySyncItem.id)
+        )
+        new_id = (await self.db.execute(stmt)).scalar_one_or_none()
+        if new_id is None:
+            existing = await self.by_key(str(values["idempotency_key"]), lock=True)
+            assert existing is not None
+            return existing, False
+        item = await self.db.get(TallySyncItem, new_id)
+        assert item is not None
+        return item, True
+
+    async def claim_candidates(self, now: datetime, *, limit: int) -> builtins.list[TallySyncItem]:
+        """Due pending items, locked for this lease; other bridges skip them."""
+        stmt = (
+            select(TallySyncItem)
+            .where(
+                TallySyncItem.status == SyncStatus.PENDING.value,
+                TallySyncItem.next_attempt_at <= now,
+            )
+            .order_by(_PRIORITY, TallySyncItem.created_at, TallySyncItem.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_job(
+        self, job_id: uuid.UUID, *, lock: bool = False
+    ) -> builtins.list[TallySyncItem]:
+        stmt = (
+            select(TallySyncItem)
+            .where(TallySyncItem.job_id == job_id)
+            .order_by(_PRIORITY, TallySyncItem.created_at, TallySyncItem.id)
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_source(
+        self, source_type: str, source_id: uuid.UUID, *, kind: str | None = None, lock: bool = False
+    ) -> builtins.list[TallySyncItem]:
+        stmt = select(TallySyncItem).where(
+            TallySyncItem.source_type == source_type, TallySyncItem.source_id == source_id
+        )
+        if kind is not None:
+            stmt = stmt.where(TallySyncItem.kind == kind)
+        stmt = stmt.order_by(TallySyncItem.created_at, TallySyncItem.id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def latest_ledger(self, party_id: uuid.UUID) -> TallySyncItem | None:
+        """The party's newest ledger item that isn't replaced."""
+        stmt = (
+            select(TallySyncItem)
+            .where(
+                TallySyncItem.kind == SyncKind.LEDGER.value,
+                TallySyncItem.source_id == party_id,
+                TallySyncItem.status != SyncStatus.SUPERSEDED.value,
+            )
+            .order_by(TallySyncItem.revision.desc(), TallySyncItem.created_at.desc())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def supersede_ledgers(self, party_id: uuid.UUID, *, below: int) -> int:
+        """Older ledger revisions of a party that no bridge has yet are replaced."""
+        stmt = (
+            update(TallySyncItem)
+            .where(
+                TallySyncItem.kind == SyncKind.LEDGER.value,
+                TallySyncItem.source_id == party_id,
+                TallySyncItem.revision < below,
+                TallySyncItem.status.in_(
+                    [
+                        SyncStatus.PENDING.value,
+                        SyncStatus.FAILED.value,
+                        SyncStatus.NEEDS_ATTENTION.value,
+                    ]
+                ),
+            )
+            .values(status=SyncStatus.SUPERSEDED.value, updated_at=func.now())
+            .returning(TallySyncItem.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self.db.execute(stmt)).all())
+
+    async def open_export(self) -> TallySyncItem | None:
+        stmt = (
+            select(TallySyncItem)
+            .where(
+                TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value,
+                TallySyncItem.status.in_([SyncStatus.PENDING.value, SyncStatus.LEASED.value]),
+            )
+            .order_by(TallySyncItem.created_at)
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def waiting_on(self, item_ids: Sequence[uuid.UUID]) -> builtins.list[TallySyncItem]:
+        """Pending items whose dependency is one of these."""
+        if not item_ids:
+            return []
+        stmt = select(TallySyncItem).where(
+            TallySyncItem.depends_on_id.in_(list(item_ids)),
+            TallySyncItem.status.in_([SyncStatus.PENDING.value, SyncStatus.NEEDS_ATTENTION.value]),
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def needing_mapping(self) -> builtins.list[TallySyncItem]:
+        stmt = select(TallySyncItem).where(
+            TallySyncItem.status == SyncStatus.NEEDS_ATTENTION.value,
+            TallySyncItem.error_code.in_(["mapping_missing", "rate_missing"]),
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def missing_fields(self) -> builtins.list[str]:
+        """Readable messages of items waiting for a mapping (distinct)."""
+        stmt = (
+            select(TallySyncItem.error_message)
+            .where(
+                TallySyncItem.status == SyncStatus.NEEDS_ATTENTION.value,
+                TallySyncItem.error_code == "mapping_missing",
+            )
+            .distinct()
+            .limit(20)
+        )
+        return [m for m in (await self.db.execute(stmt)).scalars() if m]
+
+    async def counts(self) -> dict[str, int]:
+        stmt = select(TallySyncItem.status, func.count()).group_by(TallySyncItem.status)
+        return {str(s): int(n) for s, n in (await self.db.execute(stmt)).all()}
+
+    async def last_success_at(self) -> datetime | None:
+        stmt = select(func.max(TallySyncItem.succeeded_at))
+        value = (await self.db.execute(stmt)).scalar_one_or_none()
+        return value if isinstance(value, datetime) else None
+
+    async def has_pending(self, now: datetime) -> bool:
+        stmt = select(TallySyncItem.id).where(
+            TallySyncItem.status == SyncStatus.PENDING.value,
+            TallySyncItem.next_attempt_at <= now,
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
+
+    async def search(
+        self, f: SyncFilters, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[TallySyncItem], str | None]:
+        stmt = select(TallySyncItem)
+        if f.status:
+            stmt = stmt.where(TallySyncItem.status == f.status)
+        if f.kind:
+            stmt = stmt.where(TallySyncItem.kind == f.kind)
+        if f.source_type:
+            stmt = stmt.where(TallySyncItem.source_type == f.source_type)
+        if f.source_id:
+            stmt = stmt.where(TallySyncItem.source_id == f.source_id)
+        return await self.page(
+            stmt,
+            sort=[TallySyncItem.created_at, TallySyncItem.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+
+# ================================================================ what vouchers are built from
+
+
+@dataclass(frozen=True)
+class PartyRow:
+    party: Party
+    address: PartyAddress | None
+    email: str | None
+    country_name: str | None
+
+
+class TallySourceRepository:
+    """Reads the records vouchers are built from (invoices, notes, payments, parties, rates)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def tenant(self, tenant_id: uuid.UUID) -> Tenant | None:
+        return await self.db.get(Tenant, tenant_id)
+
+    async def party(self, party_id: uuid.UUID) -> PartyRow | None:
+        party = await self.db.get(Party, party_id)
+        if party is None:
+            return None
+        address = (
+            await self.db.execute(
+                select(PartyAddress)
+                .where(PartyAddress.party_id == party_id, PartyAddress.archived_at.is_(None))
+                .order_by(
+                    PartyAddress.is_default.desc(),
+                    (PartyAddress.kind == "billing").desc(),
+                    PartyAddress.created_at,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        email = (
+            await self.db.execute(
+                select(Contact.email)
+                .where(
+                    Contact.party_id == party_id,
+                    Contact.archived_at.is_(None),
+                    Contact.email.is_not(None),
+                )
+                .order_by(Contact.is_primary.desc(), Contact.created_at)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        name = (
+            await self.db.execute(select(Country.name).where(Country.iso2 == party.country))
+        ).scalar_one_or_none()
+        return PartyRow(party, address, email, name)
+
+    async def existing_parties(self, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        if not ids:
+            return set()
+        stmt = select(Party.id).where(Party.id.in_(list(ids)))
+        return set((await self.db.execute(stmt)).scalars())
+
+    async def existing_bank_accounts(self, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        if not ids:
+            return set()
+        stmt = select(CompanyBankAccount.id).where(CompanyBankAccount.id.in_(list(ids)))
+        return set((await self.db.execute(stmt)).scalars())
+
+    async def invoice(self, invoice_id: uuid.UUID) -> Invoice | None:
+        return await self.db.get(Invoice, invoice_id)
+
+    async def note(self, note_id: uuid.UUID) -> InvoiceNote | None:
+        return await self.db.get(InvoiceNote, note_id)
+
+    async def payment(self, payment_id: uuid.UUID) -> PaymentReceived | None:
+        return await self.db.get(PaymentReceived, payment_id)
+
+    async def allocation(self, allocation_id: uuid.UUID) -> PaymentAllocation | None:
+        return await self.db.get(PaymentAllocation, allocation_id)
+
+    async def allocations_of_payment(
+        self, payment_id: uuid.UUID
+    ) -> builtins.list[PaymentAllocation]:
+        """Every allocation, live and reversed, oldest first."""
+        stmt = (
+            select(PaymentAllocation)
+            .where(PaymentAllocation.payment_id == payment_id)
+            .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def allocations_of_invoice(
+        self, invoice_id: uuid.UUID
+    ) -> builtins.list[PaymentAllocation]:
+        stmt = (
+            select(PaymentAllocation)
+            .where(PaymentAllocation.invoice_id == invoice_id)
+            .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def issued_notes(self, invoice_id: uuid.UUID) -> builtins.list[InvoiceNote]:
+        stmt = (
+            select(InvoiceNote)
+            .where(
+                InvoiceNote.invoice_id == invoice_id,
+                InvoiceNote.status == InvoiceNoteStatus.ISSUED.value,
+            )
+            .order_by(InvoiceNote.created_at, InvoiceNote.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def rates(
+        self, currencies: Sequence[str], *, on: date, max_age_days: int
+    ) -> builtins.list[FxRateRecord]:
+        stmt = select(FxRateRecord).where(
+            FxRateRecord.base.in_(list(currencies)),
+            FxRateRecord.quote.in_(list(currencies)),
+            FxRateRecord.rate_date <= on,
+            FxRateRecord.rate_date >= on - timedelta(days=max_age_days),
+            FxRateRecord.archived_at.is_(None),
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+@dataclass(frozen=True)
+class TallyRepositories:
+    keys: TallyBridgeKeyRepository
+    bridges: TallyBridgeRepository
+    settings: TallySettingsRepository
+    masters: TallyMasterRepository
+    party_ledgers: TallyPartyLedgerRepository
+    jobs: TallyJobRepository
+    items: TallySyncItemRepository
+    sources: TallySourceRepository
+
+    @classmethod
+    def on(cls, db: AsyncSession) -> TallyRepositories:
+        return cls(
+            keys=TallyBridgeKeyRepository(db),
+            bridges=TallyBridgeRepository(db),
+            settings=TallySettingsRepository(db),
+            masters=TallyMasterRepository(db),
+            party_ledgers=TallyPartyLedgerRepository(db),
+            jobs=TallyJobRepository(db),
+            items=TallySyncItemRepository(db),
+            sources=TallySourceRepository(db),
+        )
