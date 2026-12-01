@@ -236,6 +236,24 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
+## Customs, letters of credit and bank (C4, ADRs 0098-0101)
+
+- **Customs broker job** per shipment: `GET/PUT /api/v1/shipments/{id}/customs-job` (broker,
+  documents sent, charges; `If-Match: W/"0"` the first time), checklist versions as documents
+  (`POST …/customs-job/checklists`, file or an existing document) and
+  `POST …/checklists/{version_no}/decision` (approve, or return with corrections).
+- **Declarations**: `/api/v1/customs-declarations` (register, create, edit, cancel, events). The
+  core is generic; the country pack defines each type's fields, line fields, shapes and events
+  (`GET /api/v1/customs-declaration-types`; IN: shipping bill with IGST/LUT and line scheme flags,
+  LEO/EGM/OOC). We record what was filed, never file. Filing and clearance move the shipment's
+  regulatory track (ADR 0101).
+- **Letters of credit**: by hand or from MT700, `PATCH`, `POST …/transitions` (close, cancel,
+  expire), clause-by-clause scrutiny, links to sales orders and shipments, utilisation within the
+  UCP 600 art. 30 tolerance.
+- **Bank submissions**: `/api/v1/bank-submissions` (LC, D/P, D/A, direct), status transitions,
+  discrepancies and resolution, acceptance with a maturity timer (`bank_submission.maturity`).
+  Lodging the documents releases the documents track.
+
 ## Payments, collections, realisation and incentives
 
 - Receivables are `invoices` issued from sales orders (`POST /api/v1/invoices`; number series

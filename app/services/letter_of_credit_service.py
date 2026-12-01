@@ -538,7 +538,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["unlinked"].format(
-                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link.link_type]
+                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link.link_type].lower()
             ),
             changes={f"links.{link.link_type}": {"from": str(target), "to": None}},
         )
@@ -585,7 +585,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["linked"].format(
-                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link_type.value]
+                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link_type.value].lower()
             ),
             changes={f"links.{link_type.value}": {"from": None, "to": str(target)}},
         )
