@@ -189,6 +189,9 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     render_status: Mapped[str] = mapped_column(String(16), default=RenderStatus.PENDING)
     render_error: Mapped[str | None] = mapped_column(String(500), default=None)
     rendered_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Set when the workspace is deleted and this is a statutory record (ADR 0068): the document is
+    # kept, unlinked, until this date, then removed.
+    retain_until: Mapped[date | None] = mapped_column(default=None)
 
 
 class DocumentPage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

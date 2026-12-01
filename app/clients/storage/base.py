@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Protocol
 from urllib.parse import quote
 
 from app.core.tenancy import TenantContext
+
+
+def tenant_root(ctx: TenantContext) -> str:
+    return f"tenants/{ctx.tenant_id}/"
 
 
 def tenant_key(ctx: TenantContext, key: str) -> str:
@@ -23,6 +28,15 @@ class ObjectStorage(Protocol):
     async def put(self, ctx: TenantContext, key: str, data: bytes, content_type: str) -> None: ...
 
     async def get(self, ctx: TenantContext, key: str) -> bytes: ...
+
+    async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
+        """Keys under the tenant (relative to its root, as `put` takes them), optionally under
+        `prefix`. Used by workspace export and deletion (ADR 0068)."""
+        ...
+
+    async def delete(self, ctx: TenantContext, keys: Sequence[str]) -> None:
+        """Delete the tenant's objects at `keys`; missing keys are ignored."""
+        ...
 
     async def signed_url(
         self,

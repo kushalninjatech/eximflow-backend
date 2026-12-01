@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from app.clients.storage.base import content_disposition, tenant_key
+from app.clients.storage.base import content_disposition, tenant_key, tenant_root
 from app.core.config import Settings
 from app.core.tenancy import TenantContext
 
@@ -59,6 +60,32 @@ class S3Storage:
             self._client.get_object, Bucket=self._bucket, Key=tenant_key(ctx, key)
         )
         return await asyncio.to_thread(resp["Body"].read)
+
+    async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
+        root = tenant_root(ctx)
+        if prefix:
+            tenant_key(ctx, prefix)  # validates the prefix like a key
+
+        def _list() -> list[str]:
+            keys: list[str] = []
+            pages = self._client.get_paginator("list_objects_v2").paginate(
+                Bucket=self._bucket, Prefix=root + prefix
+            )
+            for page in pages:
+                keys.extend(obj["Key"][len(root) :] for obj in page.get("Contents", []))
+            return keys
+
+        return await asyncio.to_thread(_list)
+
+    async def delete(self, ctx: TenantContext, keys: Sequence[str]) -> None:
+        full = [tenant_key(ctx, k) for k in keys]
+        for start in range(0, len(full), 1000):  # DeleteObjects takes at most 1000 keys
+            batch = full[start : start + 1000]
+            await asyncio.to_thread(
+                self._client.delete_objects,
+                Bucket=self._bucket,
+                Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True},
+            )
 
     async def signed_url(
         self,

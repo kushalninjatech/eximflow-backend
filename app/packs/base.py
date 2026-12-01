@@ -197,6 +197,53 @@ class RealisationScheme:
         return next(n for n, s in enumerate(self.stages) if s.code == code)
 
 
+# ---------------------------------------------------------------------------------------------
+# Statutory record retention (ADR 0068): which documents a deleted workspace must keep, how long
+
+
+@dataclass(frozen=True, slots=True)
+class RecordRetention:
+    """Trade and accounting records the law of the tenant's country requires to be kept. When a
+    workspace is deleted, current documents of these types are kept (file + record, nothing else)
+    until `years` after they were issued (or received), then removed."""
+
+    years: int
+    document_types: frozenset[str]
+    basis: str  # the rule, in words, for the deletion screen and the audit
+    sources: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.years <= 30:
+            raise ValueError("retention years must be 0-30")
+
+    def retain_until(self, document_type: str, issued: date) -> date | None:
+        """The date until which a document must be kept, or None when it needn't be."""
+        if self.years == 0 or document_type not in self.document_types:
+            return None
+        try:
+            return issued.replace(year=issued.year + self.years)
+        except ValueError:  # 29 February
+            return issued.replace(year=issued.year + self.years, day=28)
+
+
+# Commercial, transport and customs records most jurisdictions require exporters and importers to
+# keep. Packs narrow or widen the list.
+TRADE_RECORD_TYPES = frozenset(
+    {
+        "CI",
+        "CUSTOMS_DEC",
+        "BL",
+        "SWB",
+        "AWB",
+        "CMR",
+        "COO",
+        "COO_PREF",
+        "FREIGHT_INV",
+        "PAYMENT_ADVICE",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class CountryPack:
     code: str  # ISO alpha-2, "EU", or "_global"
@@ -213,6 +260,8 @@ class CountryPack:
     member_state: str | None = None  # set when an EU member state resolves to the EU pack
     # Pack-defined realisation tracking; None when the jurisdiction has none (ADR 0045).
     realisation: RealisationScheme | None = None
+    # Statutory record retention; None falls back to the `_global` pack's rule (ADR 0068).
+    record_retention: RecordRetention | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:

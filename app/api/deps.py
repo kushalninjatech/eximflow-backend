@@ -61,6 +61,7 @@ from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.compose import ComposeRepositories
+from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
@@ -133,6 +134,7 @@ from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
@@ -395,6 +397,21 @@ def get_check_workflow_service(
     router = build_model_router(AIRunService(scope))
     return CheckWorkflowService(
         workflow_scope(sessions), NameEquivalenceReader(router), approvals=approval_settings()
+    )
+
+
+def get_data_rights_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    queue: TaskQueue = Depends(get_queue),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> DataRightsService:
+    return DataRightsService(
+        ctx,
+        DataRightsRepositories.on(db),
+        queue,
+        storage,
+        data_rights_settings(get_settings()),
     )
 
 

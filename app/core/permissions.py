@@ -27,6 +27,8 @@ class Permission(StrEnum):
     FINANCE_WRITE = "finance:write"
     INTEGRATIONS_MANAGE = "integrations:manage"
     SETTINGS_MANAGE = "settings:manage"
+    # Export or delete the whole workspace (ADR 0068): the owner only.
+    WORKSPACE_DATA = "workspace:data"
 
 
 _ALL = frozenset(Permission)
@@ -59,7 +61,7 @@ _VIEWER = frozenset({Permission.TENANT_READ, Permission.MASTER_READ, Permission.
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: _ALL,
     # Admins run the workspace but don't see money unless they also hold a finance role.
-    Role.ADMIN: _ALL - {Permission.FINANCE_WRITE},
+    Role.ADMIN: _ALL - {Permission.FINANCE_WRITE, Permission.WORKSPACE_DATA},
     Role.OPS: _OPS,
     Role.FINANCE: _FINANCE,
     Role.VIEWER: _VIEWER,

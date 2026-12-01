@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from app.core.constants import TradeDirection
 from app.packs.base import (
+    TRADE_RECORD_TYPES,
     ChecksumStatus,
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    RecordRetention,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -23,6 +25,19 @@ from app.packs.in_.payments import (
 from app.packs.in_.tax_ids import validate_gstin, validate_iec, validate_pan
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+
+# TODO(verify): legal review. CGST Act s.36 / CGST Rules r.56 (accounts and records kept until 72
+# months after the due date of the annual return) and Companies Act 2013 s.128(5) (books of account
+# for 8 years); 8 years covers both for trade documents.
+_RETENTION = RecordRetention(
+    years=8,
+    document_types=TRADE_RECORD_TYPES,
+    basis="Invoices, shipping bills, transport and bank records: 8 years (GST and Companies Act).",
+    sources=(
+        "https://cbic-gst.gov.in/gst-acts.html",
+        "https://www.mca.gov.in/content/mca/global/en/acts-rules/ebooks/acts.html",
+    ),
+)
 
 PACK = CountryPack(
     code="IN",
@@ -100,4 +115,5 @@ PACK = CountryPack(
         "https://www.dgft.gov.in/CP/?opt=iec-profile-management",
         "https://taxguru.in/dgft/rodtep-scheme-extended-december-31-2026-dta-aa-sez-eou-exports.html",
     ),
+    record_retention=_RETENTION,
 )
