@@ -176,8 +176,8 @@ async def test_scheduler_functions_return_only_tenant_ids_with_due_work(
 
     # The app role, outside any tenant, sees tenant ids only, through the functions.
     async with system_session(ws.sessions) as s:
-        timers = await TimerRepository(s).tenants_with_due(now=NOW, max_tenants=100)
-        outbox = await OutboxRepository(s).tenants_with_due(now=NOW, max_tenants=100)
+        timers = await TimerRepository(s).tenants_with_due(now=NOW, max_tenants=100_000)
+        outbox = await OutboxRepository(s).tenants_with_due(now=NOW, max_tenants=100_000)
         direct = (await s.execute(text("SELECT count(*) FROM timers"))).scalar_one()
     assert ws.tenant_id in timers
     assert other_ws.tenant_id not in timers

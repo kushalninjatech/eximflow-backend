@@ -52,6 +52,23 @@ celery_app.autodiscover_tasks(["app.workers"], related_name="tasks", force=True)
 def _init_process(**_: Any) -> None:
     configure_logging()
     configure_tracing("worker")
+    _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
     CeleryInstrumentor().instrument()
+
+
+def _ensure_vector_collections() -> None:
+    """Create missing vector collections (schema only, idempotent); writes also ensure lazily."""
+    import contextlib
+
+    from app.clients.vectors.factory import get_vector_store
+    from app.db.vectors import ensure_vector_collections
+    from app.workers.runner import run_async
+
+    with contextlib.suppress(Exception):
+        run_async(
+            ensure_vector_collections(
+                get_vector_store(), dense_size=get_settings().embedding_dimensions
+            )
+        )

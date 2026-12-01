@@ -9,6 +9,7 @@ truth: points carry ids of rows and enough payload to filter; indexing is driven
 from __future__ import annotations
 
 import uuid
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -69,13 +70,35 @@ async def ensure_vector_collections(store: VectorStore, *, dense_size: int) -> N
         )
 
 
+# Collections already ensured, per store (weakly held: test stores come and go).
+_ENSURED: weakref.WeakKeyDictionary[VectorStore, set[str]] = weakref.WeakKeyDictionary()
+
+
 class VectorRepository:
     def __init__(self, store: VectorStore) -> None:
         self._store = store
 
+    async def _ensure(self, collection: VectorCollection, dense_size: int) -> None:
+        """Create the collection on first write in this process (idempotent). A fresh cell must
+        not fail its first vector write because startup provisioning hasn't run yet."""
+        try:
+            done = _ENSURED.setdefault(self._store, set())
+        except TypeError:  # an unhashable store: ensure every time (still idempotent)
+            done = set()
+        if collection.value in done:
+            return
+        await self._store.ensure_collection(
+            collection.value,
+            dense_size=dense_size,
+            keyword_indexes=COLLECTIONS[collection].filter_keys,
+        )
+        done.add(collection.value)
+
     async def upsert(
         self, ctx: TenantContext, collection: VectorCollection, records: Sequence[VectorRecord]
     ) -> None:
+        if records:
+            await self._ensure(collection, len(records[0].dense))
         points = []
         for r in records:
             if TENANT_KEY in r.payload and r.payload[TENANT_KEY] != str(ctx.tenant_id):

@@ -171,19 +171,6 @@ async def reference_data(first_load: dict[str, UpsertResult]) -> None:
     against `ports` (ADR 0041)."""
 
 
-@pytest.fixture(scope="session", autouse=True)
-async def process_vector_collections() -> None:
-    """The process-wide (fake) vector store the default timer handlers use (products index):
-    collections exist, as `ensure_vector_collections` makes them at deploy time."""
-    from app.clients.vectors.factory import get_vector_store
-    from app.core.config import get_settings
-    from app.db.vectors import ensure_vector_collections
-
-    await ensure_vector_collections(
-        get_vector_store(), dense_size=get_settings().embedding_dimensions
-    )
-
-
 @pytest.fixture(scope="session")
 def app_sessions(app_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(app_engine, expire_on_commit=False, autoflush=False)
