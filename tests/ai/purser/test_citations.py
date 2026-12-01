@@ -36,7 +36,8 @@ def test_unknown_ids_are_removed_known_bare_ids_stay() -> None:
     ghost = uuid.uuid4()
     out = check_citations(f"Party {P1} and {ghost}.", CITABLE)
     assert str(P1) in out.text
-    assert str(ghost) not in out.text and UNVERIFIED in out.text
+    assert str(ghost) not in out.text
+    assert UNVERIFIED in out.text
 
 
 def test_uppercase_and_spacing_in_markers_normalise() -> None:

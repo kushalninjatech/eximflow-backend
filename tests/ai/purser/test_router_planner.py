@@ -41,13 +41,15 @@ def planner_task(**kw: object) -> TaskSpec:
 def cfg(tools_on: tuple[str, ...] = ("a-1",)):  # type: ignore[no-untyped-def]
     base = config(purser_planner=planner_task(), message_intent=task())
     models = {
-        name: spec(m.provider, supports_tools=name in tools_on)
-        for name, m in base.models.items()
+        name: spec(m.provider, supports_tools=name in tools_on) for name, m in base.models.items()
     }
     return base.model_copy(
         update={
             "models": models,
-            "tiers": {**base.tiers, ModelTier.FRONTIER: TierSpec(primary="a-1", fallbacks=("o-1", "g-1"))},
+            "tiers": {
+                **base.tiers,
+                ModelTier.FRONTIER: TierSpec(primary="a-1", fallbacks=("o-1", "g-1")),
+            },
         }
     )
 
@@ -56,15 +58,19 @@ async def _drain(stream):  # type: ignore[no-untyped-def]
     return [t async for t in stream]
 
 
-async def test_non_planner_tasks_cannot_take_tools(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
+async def test_non_planner_tasks_cannot_take_tools(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
     h = make_harness(cfg())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a planner task"):
         h.router.plan_turn(
             tenant_a, "message_intent", messages=[], tools=[TOOL], tools_enabled=True, meta=META
         )
 
 
-async def test_only_tool_capable_models_are_asked(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
+async def test_only_tool_capable_models_are_asked(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
     h = make_harness(cfg(tools_on=("g-1",)))
     h.g.push("purser_planner", FakeReply(output="hi", tool_calls=[("search_shipments", {})]))
     stream = h.router.plan_turn(
@@ -77,31 +83,48 @@ async def test_only_tool_capable_models_are_asked(make_harness: MakeHarness, ten
         prompt_vars=VARS,
     )
     assert await _drain(stream) == ["hi"]
-    assert stream.result is not None and stream.result.status is AIRunStatus.SUCCEEDED
+    assert stream.result is not None
+    assert stream.result.status is AIRunStatus.SUCCEEDED
     assert stream.result.model == "g-1"
     assert [c.name for c in stream.result.tool_calls] == ["search_shipments"]
-    assert h.a.calls == [] and h.o.calls == []
-    finished = list(h.recorder.finished.values())[0]
+    assert h.a.calls == []
+    assert h.o.calls == []
+    finished = next(iter(h.recorder.finished.values()))
     assert finished.output == {"tool_calls": [{"name": "search_shipments"}]}
 
 
-async def test_falls_back_before_the_first_token(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
+async def test_falls_back_before_the_first_token(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
     h = make_harness(cfg(tools_on=("a-1", "o-1")))
     h.a.push("purser_planner", ProviderUnavailableError("anthropic", "a-1", "down"))
     h.o.push("purser_planner", FakeReply(output="from o"))
     stream = h.router.plan_turn(
-        tenant_a, "purser_planner", messages=[LLMMessage.user("q")], tools=[TOOL],
-        tools_enabled=True, meta=META, prompt_vars=VARS,
+        tenant_a,
+        "purser_planner",
+        messages=[LLMMessage.user("q")],
+        tools=[TOOL],
+        tools_enabled=True,
+        meta=META,
+        prompt_vars=VARS,
     )
     assert await _drain(stream) == ["from o"]
-    assert stream.result is not None and stream.result.model == "o-1"
+    assert stream.result is not None
+    assert stream.result.model == "o-1"
 
 
-async def test_no_tool_capable_model_defers(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
+async def test_no_tool_capable_model_defers(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
     h = make_harness(cfg(tools_on=()))
     stream = h.router.plan_turn(
-        tenant_a, "purser_planner", messages=[LLMMessage.user("q")], tools=[TOOL],
-        tools_enabled=True, meta=META, prompt_vars=VARS,
+        tenant_a,
+        "purser_planner",
+        messages=[LLMMessage.user("q")],
+        tools=[TOOL],
+        tools_enabled=True,
+        meta=META,
+        prompt_vars=VARS,
     )
     await _drain(stream)
     assert stream.result is not None
@@ -112,26 +135,40 @@ async def test_no_tool_capable_model_defers(make_harness: MakeHarness, tenant_a:
 async def test_budget_exhausted_defers(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
     h = make_harness(cfg(), daily_budget=Decimal("0"))
     stream = h.router.plan_turn(
-        tenant_a, "purser_planner", messages=[LLMMessage.user("q")], tools=[TOOL],
-        tools_enabled=True, meta=META, prompt_vars=VARS,
+        tenant_a,
+        "purser_planner",
+        messages=[LLMMessage.user("q")],
+        tools=[TOOL],
+        tools_enabled=True,
+        meta=META,
+        prompt_vars=VARS,
     )
     await _drain(stream)
-    assert stream.result is not None and stream.result.reason == Reason.BUDGET_EXHAUSTED
+    assert stream.result is not None
+    assert stream.result.reason == Reason.BUDGET_EXHAUSTED
 
 
-async def test_tool_results_are_redacted_before_the_model(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
+async def test_tool_results_are_redacted_before_the_model(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
     h = make_harness(cfg())
     h.a.push("purser_planner", FakeReply(output="ok"))
     msg = LLMMessage("user", (ToolResultPart("c1", "IBAN DE89370400440532013000 for payment"),))
     stream = h.router.plan_turn(
-        tenant_a, "purser_planner", messages=[LLMMessage.user("q"), msg], tools=[TOOL],
-        tools_enabled=False, meta=META, prompt_vars=VARS,
+        tenant_a,
+        "purser_planner",
+        messages=[LLMMessage.user("q"), msg],
+        tools=[TOOL],
+        tools_enabled=False,
+        meta=META,
+        prompt_vars=VARS,
     )
     await _drain(stream)
     sent = h.a.calls[0].request.messages[1].parts[0]
     assert isinstance(sent, ToolResultPart)
     assert "DE89370400440532013000" not in sent.content
-    assert stream.result is not None and stream.result.redactions
+    assert stream.result is not None
+    assert stream.result.redactions
 
 
 def test_real_config_routes_the_planner_to_claude_only() -> None:

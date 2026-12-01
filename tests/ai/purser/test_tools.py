@@ -143,7 +143,7 @@ def test_outcome_render_wraps_untrusted_and_keeps_labels_trusted() -> None:
     assert data["records"] == [{"type": "message_thread", "id": str(rid), "label": "email 01 Dec"}]
     assert "draft_message" not in head
     assert rest.startswith('<<<UNTRUSTED_DATA id=abc123 source="email">>>')
-    assert "‹" in rest  # the forged boundary was defanged
+    assert "\u2039" in rest  # the forged boundary was defanged
     assert rest.rstrip().endswith("<<<END_UNTRUSTED_DATA id=abc123>>>")
 
 

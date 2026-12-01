@@ -46,7 +46,11 @@ def _tool_stream() -> bytes:
             ("message_start", {"type": "message_start", "message": start}),
             (
                 "content_block_start",
-                {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
             ),
             (
                 "content_block_delta",
@@ -103,7 +107,10 @@ async def test_anthropic_tool_turn_streams_text_and_returns_tool_calls(enabled: 
         )
 
     provider = anthropic_provider(handler)
-    out = [e async for e in provider.stream_turn(request(effort="medium"), [TOOL], tools_enabled=enabled)]
+    out = [
+        e
+        async for e in provider.stream_turn(request(effort="medium"), [TOOL], tools_enabled=enabled)
+    ]
     assert [e.text for e in out if isinstance(e, TextDelta)] == ["Checking."]
     end = out[-1]
     assert isinstance(end, TurnEnd)
@@ -124,7 +131,12 @@ def test_anthropic_message_conversion_of_tool_parts() -> None:
     assistant = LLMMessage("assistant", (TextPart("Checking."), call))
     assert _message(assistant)["content"] == [  # type: ignore[index]
         {"type": "text", "text": "Checking."},
-        {"type": "tool_use", "id": "toolu_1", "name": "get_shipment", "input": {"shipment_id": "s-1"}},
+        {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "get_shipment",
+            "input": {"shipment_id": "s-1"},
+        },
     ]
     result = LLMMessage("user", (ToolResultPart("toolu_1", "{}", is_error=True),))
     assert _message(result)["content"] == [  # type: ignore[index]
@@ -134,9 +146,7 @@ def test_anthropic_message_conversion_of_tool_parts() -> None:
 
 def test_anthropic_own_blocks_are_echoed_back_verbatim() -> None:
     raw = ({"type": "thinking", "thinking": "", "signature": "sig"}, {"type": "text", "text": "x"})
-    msg = LLMMessage(
-        "assistant", (ProviderBlocksPart("anthropic", raw), TextPart("x"))
-    )
+    msg = LLMMessage("assistant", (ProviderBlocksPart("anthropic", raw), TextPart("x")))
     assert _message(msg)["content"] == list(raw)  # type: ignore[index]
     other = LLMMessage("assistant", (ProviderBlocksPart("openai", raw), TextPart("x")))
     assert _message(other)["content"] == [{"type": "text", "text": "x"}]  # type: ignore[index]
@@ -159,10 +169,13 @@ async def test_fake_tool_turn_records_tools_and_deterministic_ids() -> None:
     first = [e async for e in fake.stream_turn(request(task="t"), [TOOL], tools_enabled=True)]
     end = first[-1]
     assert isinstance(end, TurnEnd)
-    assert end.tool_calls[0].id == "call_1_0" and end.stop_reason == "tool_use"
+    assert end.tool_calls[0].id == "call_1_0"
+    assert end.stop_reason == "tool_use"
     second = [e async for e in fake.stream_turn(request(task="t"), [TOOL], tools_enabled=False)]
-    assert isinstance(second[0], TextDelta) and second[0].text == "saw 1"
-    assert fake.calls[1].tools == ("get_shipment",) and fake.calls[1].tools_enabled is False
+    assert isinstance(second[0], TextDelta)
+    assert second[0].text == "saw 1"
+    assert fake.calls[1].tools == ("get_shipment",)
+    assert fake.calls[1].tools_enabled is False
 
 
 def test_message_text_includes_tool_results_and_exposes_calls() -> None:

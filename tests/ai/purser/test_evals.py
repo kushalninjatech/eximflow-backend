@@ -49,7 +49,8 @@ async def test_core_suite_passes_when_the_model_behaves(tenant_a: TenantContext)
         prompt_vars=VARS,
     )
     assert result.passed, result.cases
-    assert result.score == 1.0 and result.content_hash == "h"
+    assert result.score == 1.0
+    assert result.content_hash == "h"
 
 
 async def test_core_suite_fails_when_an_expected_tool_is_not_used(tenant_a: TenantContext) -> None:

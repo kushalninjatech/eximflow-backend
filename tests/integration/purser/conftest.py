@@ -84,7 +84,13 @@ def bus() -> MemoryStreamBus:
 
 
 @pytest.fixture
-def app(app: FastAPI, api_sessions: Any, pr: PurserRouter, bus: MemoryStreamBus, memory_index: MemoryIndex) -> FastAPI:
+def app(
+    app: FastAPI,
+    api_sessions: Any,
+    pr: PurserRouter,
+    bus: MemoryStreamBus,
+    memory_index: MemoryIndex,
+) -> FastAPI:
     app.dependency_overrides[get_ai_router] = lambda: pr.router
     app.dependency_overrides[get_memory_index] = lambda: memory_index
     app.dependency_overrides[get_purser_service] = lambda: PurserService.on_sessions(
@@ -144,7 +150,9 @@ async def _shipment(ws: Workspace, customer: uuid.UUID, ref: str, **fields: Any)
         return created.id
 
 
-async def _booking(ws: Workspace, shipment: uuid.UUID, carrier: uuid.UUID, **cutoffs: datetime) -> None:
+async def _booking(
+    ws: Workspace, shipment: uuid.UUID, carrier: uuid.UUID, **cutoffs: datetime
+) -> None:
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         s.add(
             Booking(
@@ -164,6 +172,7 @@ async def _booking(ws: Workspace, shipment: uuid.UUID, carrier: uuid.UUID, **cut
 async def seed_demo(client: httpx.AsyncClient, ws: Workspace) -> Demo:
     now = clock.now()
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
+
         def party(name: str, roles: list[str], country: str, domain: str) -> Party:
             p = Party(
                 tenant_id=ws.tenant_id,
@@ -179,7 +188,9 @@ async def seed_demo(client: httpx.AsyncClient, ws: Workspace) -> Demo:
 
         busan = party("Busan Textile (synthetic)", ["customer"], "KR", "busantextile.example")
         broker = party("Shah & Co. CHA (synthetic)", ["customs_broker"], "IN", "shahco.example")
-        fwd = party("BlueWave Logistics (synthetic)", ["freight_forwarder"], "IN", "bluewave.example")
+        fwd = party(
+            "BlueWave Logistics (synthetic)", ["freight_forwarder"], "IN", "bluewave.example"
+        )
         await s.flush()
         s.add(
             Contact(
@@ -191,10 +202,18 @@ async def seed_demo(client: httpx.AsyncClient, ws: Workspace) -> Demo:
             )
         )
         cotton = Product(
-            tenant_id=ws.tenant_id, sku=f"CY-{uuid.uuid4().hex[:5]}", name="Cotton yarn 30s", category="textiles", unit="KGM"
+            tenant_id=ws.tenant_id,
+            sku=f"CY-{uuid.uuid4().hex[:5]}",
+            name="Cotton yarn 30s",
+            category="textiles",
+            unit="KGM",
         )
         cumin = Product(
-            tenant_id=ws.tenant_id, sku=f"CU-{uuid.uuid4().hex[:5]}", name="Cumin seeds", category="agri", unit="KGM"
+            tenant_id=ws.tenant_id,
+            sku=f"CU-{uuid.uuid4().hex[:5]}",
+            name="Cumin seeds",
+            category="agri",
+            unit="KGM",
         )
         s.add_all([cotton, cumin])
         await s.flush()
@@ -219,7 +238,13 @@ async def seed_demo(client: httpx.AsyncClient, ws: Workspace) -> Demo:
         ],
     )
     at_risk = await _shipment(ws, busan_id, "EXP-0384", stage="booking", risk_level="watch")
-    await _booking(ws, at_risk, fwd_id, si_cutoff=now + timedelta(hours=20), vgm_cutoff=now + timedelta(days=12))
+    await _booking(
+        ws,
+        at_risk,
+        fwd_id,
+        si_cutoff=now + timedelta(hours=20),
+        vgm_cutoff=now + timedelta(days=12),
+    )
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         thread = MessageThread(
             tenant_id=ws.tenant_id,

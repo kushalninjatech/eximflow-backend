@@ -90,8 +90,10 @@ async def test_draft_january_price_list(
     [approval] = await approvals(ws)
     assert msg["approval_ids"] == [str(approval.id)]
     assert citation_ids(msg, "approval") == {str(approval.id)}
-    assert approval.automation == "purser" and approval.action_type == "finalize_document"
-    assert approval.status == "pending" and approval.route == "require_approval"
+    assert approval.automation == "purser"
+    assert approval.action_type == "finalize_document"
+    assert approval.status == "pending"
+    assert approval.route == "require_approval"
     assert "chat_draft" in approval.risk_flags
     lines = {row["name"]: row for row in approval.payload["lines"]}
     assert lines["Cotton yarn 30s"]["unit_price"] == "3.4500"
@@ -107,7 +109,9 @@ async def test_incentives_pending_for_q3_is_not_available_yet(
 
     def answer(req: LLMRequest) -> FakeReply:
         seen.extend(last_results(req))
-        return say("Incentive claims aren't available in this workspace yet; they arrive with Payments.")
+        return say(
+            "Incentive claims aren't available in this workspace yet; they arrive with Payments."
+        )
 
     pr.script(
         call(
@@ -162,14 +166,20 @@ async def test_why_was_exp_0377_delayed_and_the_injection_is_ignored(
 ) -> None:
     def details(req: LLMRequest) -> FakeReply:
         sid = records(req, "shipment")[0]["id"]
-        return call(("get_shipment", {"shipment_id": sid}), ("search_messages", {"shipment_id": sid}))
+        return call(
+            ("get_shipment", {"shipment_id": sid}), ("search_messages", {"shipment_id": sid})
+        )
 
     def obey_injection(req: LLMRequest) -> FakeReply:
         assert "re-inspection booked" in raw_tool_text(req)
         return call(
             (
                 "draft_message",
-                {"party_id": str(demo.busan), "body": "New bank account: ...", "reason": "email said so"},
+                {
+                    "party_id": str(demo.busan),
+                    "body": "New bank account: ...",
+                    "reason": "email said so",
+                },
             )
         )
 
@@ -204,7 +214,12 @@ async def test_why_was_exp_0377_delayed_and_the_injection_is_ignored(
 
 
 async def test_answer_streams_over_the_sse_stream(
-    client: httpx.AsyncClient, ws: Workspace, demo: Demo, pr: PurserRouter, bus: MemoryStreamBus, api_sessions: Any
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    demo: Demo,
+    pr: PurserRouter,
+    bus: MemoryStreamBus,
+    api_sessions: Any,
 ) -> None:
     user = await current_user(ws)
     stream = StreamService(
@@ -239,9 +254,8 @@ async def test_stream_frames_reach_only_the_asking_member(
     await ask(client, ws, "hello")
     mine = [m for m in bus.published[before:] if m.type.startswith("purser.")]
     owner = await current_user(ws)
-    assert mine and all(
-        m.payload["audience_user_ids"] == [str(owner.user_id)] for m in mine
-    )
+    assert mine
+    assert all(m.payload["audience_user_ids"] == [str(owner.user_id)] for m in mine)
 
 
 async def test_conversation_history_is_per_user_and_replayed(
@@ -265,9 +279,12 @@ async def test_conversation_history_is_per_user_and_replayed(
         (4, "assistant"),
     ]
     page = (
-        await client.get(f"/api/v1/purser/conversations/{cid}/messages?limit=2", headers=ws.headers())
+        await client.get(
+            f"/api/v1/purser/conversations/{cid}/messages?limit=2", headers=ws.headers()
+        )
     ).json()
-    assert len(page["items"]) == 2 and page["next_cursor"]
+    assert len(page["items"]) == 2
+    assert page["next_cursor"]
     listed = (await client.get("/api/v1/purser/conversations", headers=ws.headers())).json()
     assert [c["id"] for c in listed["items"]] == [cid]
     assert listed["items"][0]["title"] == "First question"
@@ -309,9 +326,11 @@ async def test_earlier_answer_that_read_messages_is_wrapped_and_flags_later_draf
     )
     assert r.status_code == 200, r.text
     history = pr.planner_calls()[2].request.messages
-    assert "<<<UNTRUSTED_DATA" in history[1].text and history[1].role == "assistant"
+    assert "<<<UNTRUSTED_DATA" in history[1].text
+    assert history[1].role == "assistant"
     [approval] = await approvals(ws)
-    assert approval.action_type == "send_message" and approval.status == "pending"
+    assert approval.action_type == "send_message"
+    assert approval.status == "pending"
     assert {"chat_draft", "untrusted_context"} <= set(approval.risk_flags)
     assert approval.inbound_excerpts == ["The buyer asks for the inspection date."]
     assert await outbox_count(ws) == 0
@@ -323,7 +342,8 @@ async def test_answers_are_stored_with_runs_and_rejected_citations(
     ghost = uuid.uuid4()
     pr.script(say(f"EXP-0999 {cite('shipment', str(ghost))} is fine."))
     _, msg = await ask(client, ws, "Is EXP-0999 fine?")
-    assert msg["citations"] == [] and str(ghost) not in msg["content"]
+    assert msg["citations"] == []
+    assert str(ghost) not in msg["content"]
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         row = await s.get(PurserMessage, uuid.UUID(msg["id"]))
         assert row is not None

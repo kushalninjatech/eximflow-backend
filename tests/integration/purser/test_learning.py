@@ -21,7 +21,9 @@ from tests.integration.purser.conftest import Demo, ask, system_ctx
 from tests.purser_support import PurserRouter, call, say
 
 
-async def edited_draft(client: httpx.AsyncClient, ws: Workspace, demo: Demo, pr: PurserRouter, n: int) -> None:
+async def edited_draft(
+    client: httpx.AsyncClient, ws: Workspace, demo: Demo, pr: PurserRouter, n: int
+) -> None:
     pr.script(
         call(
             (
@@ -58,16 +60,20 @@ async def test_three_similar_corrections_propose_exactly_one_memory_with_evidenc
     for n in range(2):
         await edited_draft(client, ws, demo, pr, n)
     report = await run_memory_jobs(ws.sessions, ws.tenant_id, index=None)
-    assert report.learning.memories_proposed == 0 and await memories(ws) == []
+    assert report.learning.memories_proposed == 0
+    assert await memories(ws) == []
 
     await edited_draft(client, ws, demo, pr, 2)
     report = await run_memory_jobs(ws.sessions, ws.tenant_id, index=None)
     assert report.learning.memories_proposed == 1
     [item] = await memories(ws)
-    assert item.status == "proposed" and item.source == "learning"
-    assert item.scope == "party" and item.scope_id == demo.busan
+    assert item.status == "proposed"
+    assert item.source == "learning"
+    assert item.scope == "party"
+    assert item.scope_id == demo.busan
     assert "from 3 of your corrections" not in item.text  # text edits name the change
-    assert "“Sir,” to “Mr Kim,”" in item.text and "3 of your corrections" in item.text
+    assert "“Sir,” to “Mr Kim,”" in item.text
+    assert "3 of your corrections" in item.text
     assert len(item.provenance) == 3
     assert {p["kind"] for p in item.provenance} == {"approval_edit"}
     assert item.structured["count"] == 3
@@ -117,9 +123,7 @@ async def add_bl_correction(ws: Workspace, demo: Demo, value: str) -> None:
         )
 
 
-async def test_repeated_field_corrections_learn_the_notify_party(
-    ws: Workspace, demo: Demo
-) -> None:
+async def test_repeated_field_corrections_learn_the_notify_party(ws: Workspace, demo: Demo) -> None:
     for _ in range(3):
         await add_bl_correction(ws, demo, "Shah & Co. CHA (synthetic)")
     report = await run_memory_jobs(ws.sessions, ws.tenant_id, index=None)
@@ -181,13 +185,16 @@ async def test_repeated_discrepancy_fixes_propose_one_rule_suggestion(
     assert again.learning.rule_suggestions_proposed == 0
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         [sug] = list((await s.execute(select(RuleSuggestion))).scalars())
-    assert sug.source == "feedback" and sug.status == "proposed"
+    assert sug.source == "feedback"
+    assert sug.status == "proposed"
     assert sug.proposed_rule["rule_key"] == "learned.consignee.match.kr"
     assert sug.proposed_rule["document_type_code"] == "BL_DRAFT"
     assert len(sug.evidence) == 3
 
 
-async def test_nightly_scan_fans_out_one_task_per_active_tenant(ws: Workspace, other_ws: Workspace) -> None:
+async def test_nightly_scan_fans_out_one_task_per_active_tenant(
+    ws: Workspace, other_ws: Workspace
+) -> None:
     queue = FakeTaskQueue()
     count = await fan_out_memory_jobs(ws.sessions, queue)
     assert count >= 2

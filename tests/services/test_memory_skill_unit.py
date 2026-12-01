@@ -24,7 +24,9 @@ from app.services.skill_service import content_hash, validate_version
 PARTY = uuid.uuid4()
 
 
-def item(text: str, *, field: str | None = None, value: str | None = None, **kw: object) -> MemoryItem:
+def item(
+    text: str, *, field: str | None = None, value: str | None = None, **kw: object
+) -> MemoryItem:
     structured = {"field": field, "value": value} if field else {}
     base: dict[str, object] = {
         "scope": "party",
@@ -53,8 +55,10 @@ def test_structured_same_value_is_a_duplicate_different_value_a_contradiction() 
     a = item("Notify party: Shah", field="notify", value="Shah")
     b = item("Use Shah as notify", field="notify", value="Shah")
     c = item("Notify party: Coastal", field="notify", value="Coastal")
-    assert same_fact(a, b) and not contradicts(a, b)
-    assert contradicts(a, c) and not same_fact(a, c)
+    assert same_fact(a, b)
+    assert not contradicts(a, b)
+    assert contradicts(a, c)
+    assert not same_fact(a, c)
     assert not contradicts(a, item("unrelated"))
 
 
@@ -64,7 +68,7 @@ def test_scope_refs() -> None:
     assert scope_ref("party", PARTY, None) == str(PARTY)
 
 
-@pytest.mark.parametrize("count,expected", [(3, "0.6"), (4, "0.7"), (9, "0.8")])
+@pytest.mark.parametrize(("count", "expected"), [(3, "0.6"), (4, "0.7"), (9, "0.8")])
 def test_confidence_grows_with_repetition(count: int, expected: str) -> None:
     assert decimal_confidence(count) == Decimal(expected)
 
@@ -86,7 +90,13 @@ def test_scope_shape_is_enforced(payload: dict[str, object]) -> None:
 def test_a_proposal_needs_provenance() -> None:
     with pytest.raises(ValidationError):
         MemoryProposal.model_validate(
-            {"scope": "tenant", "kind": "fact", "text": "hello world", "source": "manual", "provenance": []}
+            {
+                "scope": "tenant",
+                "kind": "fact",
+                "text": "hello world",
+                "source": "manual",
+                "provenance": [],
+            }
         )
 
 

@@ -77,9 +77,7 @@ def tool_results(request: LLMRequest) -> list[dict[str, Any]]:
 def last_results(request: LLMRequest) -> list[dict[str, Any]]:
     last = request.messages[-1]
     return [
-        json.loads(p.content.split("\n", 1)[0])
-        for p in last.parts
-        if isinstance(p, ToolResultPart)
+        json.loads(p.content.split("\n", 1)[0]) for p in last.parts if isinstance(p, ToolResultPart)
     ]
 
 

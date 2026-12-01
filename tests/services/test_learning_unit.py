@@ -47,14 +47,15 @@ def fix(after: str, party: uuid.UUID = PARTY, field: str = "notify.text") -> Fie
 def test_word_level_edits_become_corrections() -> None:
     cs = corrections_from_edits([edit("Dear Sir, ETD Friday.", "Dear Mr Kim, ETD Friday.")])
     assert [(c.before, c.after) for c in cs] == [("Sir,", "Mr Kim,")]
-    assert cs[0].field_key == "body" and not cs[0].keyed_on_after_only
+    assert cs[0].field_key == "body"
+    assert not cs[0].keyed_on_after_only
 
 
 def test_whitespace_only_edits_are_ignored() -> None:
     assert corrections_from_edits([edit("a  b", "a b")]) == []
 
 
-@pytest.mark.parametrize("n,expected", [(2, 0), (3, 1), (5, 1)])
+@pytest.mark.parametrize(("n", "expected"), [(2, 0), (3, 1), (5, 1)])
 def test_threshold_of_three_similar_corrections(n: int, expected: int) -> None:
     edits = [edit("Dear Sir, ETD Friday.", "Dear Mr Kim, ETD Friday.") for _ in range(n)]
     patterns = cluster(corrections_from_edits(edits))
@@ -69,7 +70,11 @@ def test_same_change_for_different_parties_does_not_cluster() -> None:
 
 
 def test_case_and_spacing_differences_still_cluster() -> None:
-    edits = [edit("Dear Sir", "Dear Mr Kim"), edit("Dear SIR", "Dear mr  kim"), edit("Dear Sir", "Dear Mr Kim")]
+    edits = [
+        edit("Dear Sir", "Dear Mr Kim"),
+        edit("Dear SIR", "Dear mr  kim"),
+        edit("Dear Sir", "Dear Mr Kim"),
+    ]
     assert len(cluster(corrections_from_edits(edits))) == 1
 
 
@@ -83,7 +88,8 @@ def test_dedupe_key_is_stable_across_runs() -> None:
 def test_field_corrections_key_on_the_wanted_value() -> None:
     fixes = [fix("Shah & Co. CHA"), fix("shah & co. cha"), fix("Shah & Co. CHA")]
     patterns = cluster(corrections_from_fields(fixes))
-    assert len(patterns) == 1 and patterns[0].keyed_on_after_only
+    assert len(patterns) == 1
+    assert patterns[0].keyed_on_after_only
     assert patterns[0].field_key == "notify.text"
 
 
@@ -92,9 +98,17 @@ def test_blank_field_corrections_are_skipped() -> None:
 
 
 def test_structured_diffs_without_ops_key_on_the_new_value() -> None:
-    e = ApprovalEdit(uuid.uuid4(), uuid.uuid4(), PARTY, "send_document", {"attachments": {"from": [], "to": ["a"]}}, AT)
+    e = ApprovalEdit(
+        uuid.uuid4(),
+        uuid.uuid4(),
+        PARTY,
+        "send_document",
+        {"attachments": {"from": [], "to": ["a"]}},
+        AT,
+    )
     cs = corrections_from_edits([e])
-    assert cs[0].keyed_on_after_only and cs[0].after == "['a']"
+    assert cs[0].keyed_on_after_only
+    assert cs[0].after == "['a']"
 
 
 def dfix(shipment: uuid.UUID, source: str | None = "bl_draft") -> DiscrepancyFix:

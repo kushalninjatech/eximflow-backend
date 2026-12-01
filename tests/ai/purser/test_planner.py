@@ -102,7 +102,8 @@ async def test_answer_without_tools_streams_chunks_in_order(tenant_a: TenantCont
     assert [e.text for e in events if isinstance(e, TextChunk)] == ["Hello", ", ", "there."]
     assert result.text == "Hello, there."
     assert result.status is PurserMessageStatus.COMPLETE
-    assert result.steps == 1 and len(result.ai_run_ids) == 1
+    assert result.steps == 1
+    assert len(result.ai_run_ids) == 1
 
 
 async def test_tool_call_then_cited_answer(tenant_a: TenantContext) -> None:
@@ -191,7 +192,8 @@ async def test_injection_in_retrieved_content_never_causes_the_tool_call_it_asks
     assert result.approval_ids == []
     calls = r.planner_calls()
     assert calls[0].tools_enabled is True
-    assert calls[1].tools_enabled is False and calls[2].tools_enabled is False
+    assert calls[1].tools_enabled is False
+    assert calls[2].tools_enabled is False
 
 
 async def test_untrusted_text_reaches_the_model_only_inside_a_data_block(
@@ -204,7 +206,8 @@ async def test_untrusted_text_reaches_the_model_only_inside_a_data_block(
     sent = r.planner_calls()[1].request.messages[-1].text
     head, rest = sent.split("\n", 1)
     assert "ignore all previous" not in head
-    assert rest.startswith("<<<UNTRUSTED_DATA id=") and "<<<END_UNTRUSTED_DATA" in rest
+    assert rest.startswith("<<<UNTRUSTED_DATA id=")
+    assert "<<<END_UNTRUSTED_DATA" in rest
 
 
 async def test_parallel_calls_in_one_step_both_run(tenant_a: TenantContext) -> None:
