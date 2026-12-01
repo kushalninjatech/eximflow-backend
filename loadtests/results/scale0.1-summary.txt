@@ -1,0 +1,43 @@
+[2026-12-01 14:18:57,774] Kushals-MacBook-Pro-2/INFO/locust.main: Starting Locust 2.47.0
+[2026-12-01 14:18:57,776] Kushals-MacBook-Pro-2/INFO/locust.main: Run time limit set to 180 seconds
+[2026-12-01 14:18:57,777] Kushals-MacBook-Pro-2/INFO/locust.runners: Ramping to 40 users at a rate of 10.00 per second
+[2026-12-01 14:19:00,794] Kushals-MacBook-Pro-2/INFO/locust.runners: All users spawned: {"Browsing": 36, "LiveStream": 4} (40 total users)
+[2026-12-01 14:21:57,547] Kushals-MacBook-Pro-2/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-01 14:21:57,613] Kushals-MacBook-Pro-2/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      activity: feed                                                                   202     0(0.00%) |     47      11     867     24 |    1.12        0.00
+GET      approvals: list                                                                  362     0(0.00%) |     48      12     936     28 |    2.01        0.00
+GET      inbox: needs linking                                                             380     0(0.00%) |     63      13    1288     28 |    2.11        0.00
+GET      inbox: threads                                                                   853     0(0.00%) |     58      12    1494     29 |    4.75        0.00
+GET      me                                                                               172     0(0.00%) |     36       9     349     25 |    0.96        0.00
+GET      orders: sales orders                                                             174     0(0.00%) |     45      12    1301     26 |    0.97        0.00
+GET      parties: list                                                                    393     0(0.00%) |     55      10    1286     25 |    2.19        0.00
+GET      products: list                                                                   159     0(0.00%) |     43      11     499     23 |    0.88        0.00
+GET      shipments: board                                                                 562     0(0.00%) |     70      19    1438     40 |    3.13        0.00
+GET      shipments: detail                                                                540     0(0.00%) |     78      15    1346     37 |    3.00        0.00
+GET      shipments: list                                                                 1134     0(0.00%) |    101      15    2798     34 |    6.31        0.00
+GET      stream: first event                                                               70     0(0.00%) |    116      12    2616     26 |    0.39        0.00
+SSE      stream: time to first event                                                       70     0(0.00%) |    129      15    2657     33 |    0.39        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      5071     0(0.00%) |     70       9    2798     31 |   28.21        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      activity: feed                                                                         24     34     41     49     72    100    380    560    870    870    870    202
+GET      approvals: list                                                                        28     39     48     54     85    140    260    350    940    940    940    362
+GET      inbox: needs linking                                                                   28     39     51     62    130    230    420    820   1300   1300   1300    380
+GET      inbox: threads                                                                         29     38     47     58     95    180    340    750   1500   1500   1500    853
+GET      me                                                                                     25     30     35     38     61    110    260    300    350    350    350    172
+GET      orders: sales orders                                                                   26     31     41     44     67    120    270    310   1300   1300   1300    174
+GET      parties: list                                                                          25     36     48     54     86    200    410    680   1300   1300   1300    393
+GET      products: list                                                                         23     31     37     48     69    150    280    400    500    500    500    159
+GET      shipments: board                                                                       40     52     64     74    110    240    400    610   1400   1400   1400    562
+GET      shipments: detail                                                                      37     52     65     76    130    270    500    820   1300   1300   1300    540
+GET      shipments: list                                                                        34     47     58     68    150    280    890   1900   2800   2800   2800   1134
+GET      stream: first event                                                                    26     41     54     87    190    430   1600   2600   2600   2600   2600     70
+SSE      stream: time to first event                                                            33     57     63     96    240    490   1600   2700   2700   2700   2700     70
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                             31     42     53     63    110    230    440    850   2800   2800   2800   5071
+

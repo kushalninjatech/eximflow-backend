@@ -14,12 +14,12 @@ beat:
 	uv run celery -A app.workers.celery_app beat -S redbeat.RedBeatScheduler
 
 lint:
-	uv run ruff check app tests scripts alembic evals
-	uv run ruff format --check app tests scripts alembic evals
+	uv run ruff check app tests scripts alembic evals loadtests
+	uv run ruff format --check app tests scripts alembic evals loadtests
 
 fmt:
-	uv run ruff format app tests scripts alembic evals
-	uv run ruff check --fix app tests scripts alembic evals
+	uv run ruff format app tests scripts alembic evals loadtests
+	uv run ruff check --fix app tests scripts alembic evals loadtests
 
 typecheck:  ## strict, part of the gate
 	uv run mypy

@@ -147,6 +147,12 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
         Index("ix_documents_sales_order", "tenant_id", "sales_order_id"),
         Index("ix_documents_purchase_order", "tenant_id", "purchase_order_id"),
         Index("ix_documents_sha256", "tenant_id", "sha256"),
+        # Lookups and FK checks by received_via_message_id (M12 load test, migration 0031).
+        Index(
+            "ix_documents_received_via_message_id",
+            "received_via_message_id",
+            postgresql_where=text("received_via_message_id IS NOT NULL"),
+        ),
     )
 
     lineage_id: Mapped[uuid.UUID]

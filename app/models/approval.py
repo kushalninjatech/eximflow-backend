@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -77,6 +78,12 @@ def _quoted(values: frozenset[ActionType] | frozenset[RecipientClass]) -> str:
 class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "approvals"
     __table_args__ = (
+        # Lookups and FK checks by subject_shipment_id (M12 load test, migration 0031).
+        Index(
+            "ix_approvals_subject_shipment_id",
+            "subject_shipment_id",
+            postgresql_where=text("subject_shipment_id IS NOT NULL"),
+        ),
         UniqueConstraint("tenant_id", "dedupe_key"),
         enum_check("status", ApprovalStatus),
         enum_check("action_type", ActionType),

@@ -93,6 +93,12 @@ class TrackingEvent(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
 
     __tablename__ = "tracking_events"
     __table_args__ = (
+        # Lookups and FK checks by container_id (M12 load test, migration 0031).
+        Index(
+            "ix_tracking_events_container_id",
+            "container_id",
+            postgresql_where=text("container_id IS NOT NULL"),
+        ),
         enum_check("provider", TrackingProviderName),
         enum_check("event_type", DcsaEventType),
         enum_check("classifier", EventClassifier),

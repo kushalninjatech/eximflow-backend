@@ -25,3 +25,5 @@ openapi.json
 *.tfvars
 !*.tfvars.example
 backend.tf
+loadtests/.tenants.json
+loadtests/results/*.csv

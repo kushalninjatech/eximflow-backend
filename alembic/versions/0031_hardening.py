@@ -112,8 +112,17 @@ OPS_FUNCTIONS = (
 )
 OPS_SIGNATURES = ("ops_outbox_status_counts()", "ops_timer_lag_seconds(timestamptz)")
 
-# Load test (docs/plans/M12-hardening.md): list endpoints sort by these columns per tenant.
-LIST_INDEXES: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+# Load test (docs/plans/M12-hardening.md): foreign keys that reads filter on and that every parent
+# delete checks (no index meant a scan of the whole child table per parent row).
+LIST_INDEXES: tuple[tuple[str, str, str], ...] = (
+    ("ix_message_threads_shipment_id", "message_threads", "shipment_id"),
+    ("ix_message_threads_party_id", "message_threads", "party_id"),
+    ("ix_message_threads_order_id", "message_threads", "order_id"),
+    ("ix_approvals_subject_shipment_id", "approvals", "subject_shipment_id"),
+    ("ix_documents_received_via_message_id", "documents", "received_via_message_id"),
+    ("ix_message_attachments_document_id", "message_attachments", "document_id"),
+    ("ix_tracking_events_container_id", "tracking_events", "container_id"),
+)
 
 
 def upgrade() -> None:
@@ -203,8 +212,8 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION {sig} TO {APP_ROLE}")
 
-    for name, table, columns in LIST_INDEXES:
-        op.create_index(name, table, list(columns))
+    for name, table, column in LIST_INDEXES:
+        op.create_index(name, table, [column], postgresql_where=sa.text(f"{column} IS NOT NULL"))
 
 
 def downgrade() -> None:

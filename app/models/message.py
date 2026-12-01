@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,6 +45,20 @@ class MessageThread(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         Index("ix_message_threads_recent", "tenant_id", "last_message_at", "id"),
         Index("ix_message_threads_link_status", "tenant_id", "link_status"),
         Index("ix_message_threads_risk", "risk_flags", postgresql_using="gin"),
+        # Lookups and FK checks by shipment_id (M12 load test, migration 0031).
+        Index(
+            "ix_message_threads_shipment_id",
+            "shipment_id",
+            postgresql_where=text("shipment_id IS NOT NULL"),
+        ),
+        # Lookups and FK checks by party_id (M12 load test, migration 0031).
+        Index(
+            "ix_message_threads_party_id", "party_id", postgresql_where=text("party_id IS NOT NULL")
+        ),
+        # Lookups and FK checks by order_id (M12 load test, migration 0031).
+        Index(
+            "ix_message_threads_order_id", "order_id", postgresql_where=text("order_id IS NOT NULL")
+        ),
     )
 
     channel: Mapped[str] = mapped_column(String(16))
@@ -148,7 +162,15 @@ class MessageKey(UUIDPrimaryKeyMixin, TenantMixin, Base):
 
 class MessageAttachment(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     __tablename__ = "message_attachments"
-    __table_args__ = (Index("ix_message_attachments_message", "message_id"),)
+    __table_args__ = (
+        Index("ix_message_attachments_message", "message_id"),
+        # Lookups and FK checks by document_id (M12 load test, migration 0031).
+        Index(
+            "ix_message_attachments_document_id",
+            "document_id",
+            postgresql_where=text("document_id IS NOT NULL"),
+        ),
+    )
 
     # No foreign key into the partitioned `messages` (it would need created_at too, ADR 0015).
     message_id: Mapped[uuid.UUID]
