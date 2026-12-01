@@ -76,7 +76,7 @@ rules:
     field_key: goods.hs_code
     sources: [MASTER, CI, BL_DRAFT, BL, EXPORT_DECL, COO]
     operator: exact
-    params: {normalizer: digits_only, prefix_match: true, min_prefix: 6}
+    params: {normalizer: hs_code, prefix_match: true, min_prefix: 6}
   - rule_key: pol.consistent
     name: Port of loading consistent
     field_key: transport.pol
@@ -112,13 +112,14 @@ rules:
     field_key: dg.un_number
     sources: [MASTER, DGD, BL_DRAFT, BL, SDS]
     operator: exact
-    params: {normalizer: digits_only}
+    params: {normalizer: un_number}
     reference: IMDG Code 5.4.1.4
   - rule_key: dg.class.consistent
     name: IMO class consistent
     field_key: dg.class
     sources: [MASTER, DGD, BL_DRAFT, BL]
     operator: exact
+    params: {normalizer: hazard_class}
     reference: IMDG Code 5.4.1.4
   - rule_key: schedule.etd_before_eta
     name: Departure is before arrival

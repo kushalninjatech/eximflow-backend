@@ -8,40 +8,11 @@ from __future__ import annotations
 from typing import Final
 
 from app.core.rules_constants import GLOBAL_JURISDICTION
+from app.packs.registry import EU_MEMBER_STATES
 
 REGIONS: Final[dict[str, frozenset[str]]] = {
-    # EU customs union, 27 member states (Union Customs Code).
-    "EU": frozenset(
-        {
-            "AT",
-            "BE",
-            "BG",
-            "HR",
-            "CY",
-            "CZ",
-            "DK",
-            "EE",
-            "FI",
-            "FR",
-            "DE",
-            "GR",
-            "HU",
-            "IE",
-            "IT",
-            "LV",
-            "LT",
-            "LU",
-            "MT",
-            "NL",
-            "PL",
-            "PT",
-            "RO",
-            "SK",
-            "SI",
-            "ES",
-            "SE",
-        }
-    ),
+    # EU customs union member states, from the EU country pack (ADR 0012).
+    "EU": EU_MEMBER_STATES,
     # Gulf Cooperation Council: unified customs law.
     "GCC": frozenset({"AE", "SA", "KW", "QA", "BH", "OM"}),
     "ASEAN": frozenset({"BN", "KH", "ID", "LA", "MY", "MM", "PH", "SG", "TH", "VN"}),

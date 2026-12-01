@@ -11,6 +11,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from app.core.text import ascii_fold
+from app.validators.container import normalize_container_number
+from app.validators.dg import normalize_hazard_class, normalize_un_number
+from app.validators.hs import normalize_hs_code
 
 # Multi-word forms first; values are the canonical token sequence.
 _LEGAL_FORMS: tuple[tuple[str, str], ...] = (
@@ -200,8 +203,23 @@ def parse_bool(value: object) -> bool | None:
 
 
 def container_id(value: str) -> str:
-    """'MSCU 123456-5' -> 'MSCU1234565'."""
-    return alnum_upper(value)
+    """'MSCU 123456-5' -> 'MSCU1234565' (ISO 6346 normalisation from app.validators)."""
+    return normalize_container_number(value.strip())
+
+
+def hs_code(value: str) -> str:
+    """'5205.23.10' -> '52052310' (app.validators.hs)."""
+    return normalize_hs_code(value.strip())
+
+
+def un_number(value: str) -> str | None:
+    """'UN 1090' / '1090' -> 'UN1090'; None when it isn't a UN number (app.validators.dg)."""
+    return normalize_un_number(value).value
+
+
+def hazard_class(value: str) -> str | None:
+    """'Class 3' -> '3' (app.validators.dg)."""
+    return normalize_hazard_class(value).value
 
 
 def as_list(value: object) -> list[str] | None:

@@ -90,7 +90,18 @@ class CheckInput(BaseModel):
 
 # ---------------------------------------------------------------- operator params
 
-TextNormalizer = Literal["trim", "upper", "upper_strip_space", "alnum_upper", "digits_only", "date"]
+TextNormalizer = Literal[
+    "trim",
+    "upper",
+    "upper_strip_space",
+    "alnum_upper",
+    "digits_only",
+    "date",
+    "hs_code",
+    "un_number",
+    "hazard_class",
+    "container",
+]
 
 
 class _Params(BaseModel):

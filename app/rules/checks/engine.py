@@ -41,6 +41,7 @@ from app.rules.checks.model import (
     source_type,
 )
 from app.rules.lc.terms import LCTerms
+from app.validators.dates import check_shipment_within_lc, presentation_deadline
 
 _SEVERITY_RANK = {Severity.BLOCKING: 0, Severity.WARNING: 1, Severity.INFO: 2}
 _STOPWORDS = frozenset({"A", "AN", "AND", "AS", "FOR", "IN", "OF", "PER", "THE", "TO", "WITH"})
@@ -207,6 +208,10 @@ def _normalizer(name: str) -> Callable[[object], object | None]:
         "alnum_upper": text(n.alnum_upper),
         "digits_only": text(n.digits_only),
         "date": n.parse_date,
+        "hs_code": text(n.hs_code),
+        "un_number": lambda v: n.un_number(display(v)) if v is not None else None,
+        "hazard_class": lambda v: n.hazard_class(display(v)) if v is not None else None,
+        "container": text(n.container_id),
     }
     return table[name]
 
@@ -638,7 +643,7 @@ def _lc_term(rule: CheckRuleSpec, inp: CheckInput, emit: _Emit, lc: LCTerms, as_
             shipped = n.parse_date(sv.value)
             if shipped is None:
                 emit.unreadable(src, sv, "a date")
-            elif shipped > lc.latest_shipment_date:
+            elif not check_shipment_within_lc(shipped, lc.latest_shipment_date).ok:
                 emit(
                     subject=src,
                     sources=[lc_ev(lc.latest_shipment_date.isoformat()), subject_ev],
@@ -666,9 +671,11 @@ def _lc_term(rule: CheckRuleSpec, inp: CheckInput, emit: _Emit, lc: LCTerms, as_
             if shipped is None:
                 emit.unreadable(src, sv, "a date")
                 continue
-            deadline = shipped + timedelta(days=lc.presentation_days)
-            if lc.expiry_date is not None:
-                deadline = min(deadline, lc.expiry_date)
+            deadline = (
+                presentation_deadline(shipped, lc.expiry_date, lc.presentation_days)
+                if lc.expiry_date is not None
+                else shipped + timedelta(days=lc.presentation_days)
+            )
             presented = _first_of_type(inp, "presentation.date", "PRESENTATION")
             when = n.parse_date(presented[1].value) if presented else as_of
             if when is not None and when > deadline:

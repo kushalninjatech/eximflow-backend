@@ -151,6 +151,12 @@ def test_sources_not_in_the_rule_are_ignored() -> None:
         ("digits_only", "5205.23", "5205.24", True),
         ("date", "2026-11-12", "12 NOV 2026", False),
         ("date", "2026-11-12", "13 NOV 2026", True),
+        ("hs_code", "5205.23.10", "52052310", False),
+        ("un_number", "UN 1090", "1090", False),
+        ("un_number", "UN1090", "un-1093", True),
+        ("hazard_class", "Class 3", "3", False),
+        ("hazard_class", "2.1", "2.2", True),
+        ("container", "mscu 123456-5", "MSCU1234565", False),
     ],
 )
 def test_exact_normalizers(normalizer: str, a: str, b: str, differs: bool) -> None:
@@ -660,3 +666,11 @@ def test_every_operator_has_an_implementation() -> None:
     from app.rules.checks.engine import _OPERATORS
 
     assert set(_OPERATORS) | {CheckOperator.LC_TERM} == set(CheckOperator)
+
+
+def test_validator_backed_normalizer_reports_unreadable() -> None:
+    [f] = run(
+        rule("exact", params={"normalizer": "un_number"}),
+        {"x.value": {"MASTER": "1090", "CI": "n/a"}},
+    )
+    assert (f.severity, f.subject_source) == (Severity.INFO, "CI")
