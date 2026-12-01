@@ -6,7 +6,11 @@ import uuid
 from typing import Any
 
 import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.repositories.reference import ReferenceSeedRepository
+from app.seed.reference import DATASETS, read_rows
 from tests.integration.conftest import Workspace
 
 API = "/api/v1"
@@ -135,3 +139,16 @@ async def save_lines(
 
 async def lookup(client: httpx.AsyncClient, ws: Workspace, **params: Any) -> dict[str, Any]:
     return await ok(await client.get(f"{LISTS}/lookup", params=params, headers=ws.headers()))
+
+
+async def ensure_tariff_lines(owner_sessions: async_sessionmaker[AsyncSession]) -> None:
+    """Reload the tariff reference rows when they are missing. Migration round-trip tests in the
+    same session downgrade the shared database below 0050 and upgrade it again, which recreates
+    `tariff_lines` empty; reference rows are seed data, not migration data (ADR 0017)."""
+    async with owner_sessions() as s, s.begin():
+        if (await s.execute(text("SELECT count(*) FROM tariff_lines"))).scalar_one():
+            return
+        dataset = next(d for d in DATASETS if d.table == "tariff_lines")
+        await ReferenceSeedRepository(s).upsert(
+            dataset.model, [r.to_record() for r in read_rows(dataset)]
+        )

@@ -6,8 +6,17 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from tests.integration.products.support import ensure_tariff_lines
 
 P = "/api/v1/reference/tariff"
+
+
+@pytest.fixture(autouse=True)
+async def tariff_lines(owner_sessions: async_sessionmaker[AsyncSession]) -> None:
+    await ensure_tariff_lines(owner_sessions)
 
 
 async def _get(c: httpx.AsyncClient, path: str, **params: Any) -> Any:
