@@ -160,6 +160,8 @@ class Settings(BaseSettings):
 
     # AI budgets and rate limits, per tenant (ADR 0013). Budget store: redis | memory.
     ai_budget_store: str = "redis"
+    # Single-flight locks for desk turns (ADR 0211): redis | memory (development/test only).
+    lock_store: str = "redis"
     ai_daily_budget_usd: Decimal = Decimal("25")
     ai_requests_per_minute: int = 120
     ai_circuit_failure_threshold: int = 3

@@ -67,6 +67,9 @@ def _init_process(**_: Any) -> None:
     from app.services.customs_links import install as install_customs_links
 
     install_customs_links()  # money records follow customs declarations (ADR 0104)
+    from app.services.desk_events import install as install_desk_events
+
+    install_desk_events()  # desk cases open and wake on domain events (ADR 0211)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
