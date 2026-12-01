@@ -29,6 +29,7 @@ from app.repositories.letter_of_credit import (
     LetterOfCreditRepository,
 )
 from app.repositories.party import ContactRepository
+from app.repositories.product import ProductDGRepository
 from app.repositories.shipment import ShipmentRepositories
 
 
@@ -175,6 +176,7 @@ class WorkflowRepositories:
     documents: DocumentRepositories
     shipments: ShipmentRepositories
     contacts: ContactRepository
+    product_dg: ProductDGRepository
     approvals: ApprovalRepositories
     check_rules: CheckRuleRepository
     check_runs: CheckRunRepository
@@ -191,6 +193,7 @@ class WorkflowRepositories:
             documents=DocumentRepositories.for_session(db),
             shipments=ShipmentRepositories.from_session(db),
             contacts=ContactRepository(db),
+            product_dg=ProductDGRepository(db),
             approvals=ApprovalRepositories.on(db),
             check_rules=CheckRuleRepository(db),
             check_runs=CheckRunRepository(db),

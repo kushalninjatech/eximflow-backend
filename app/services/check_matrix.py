@@ -19,6 +19,7 @@ from pydantic import JsonValue
 
 from app.core.document_constants import OTHER_DOCUMENT_TYPE
 from app.models.document import Document, DocumentField
+from app.models.product import ProductDGInfo
 from app.models.shipment import Booking, Container, Shipment, ShipmentLine
 from app.rules.checks.model import FieldData
 from app.validators.units import IncompatibleUnitsError, convert, normalize_unit
@@ -88,6 +89,7 @@ def add_master(
     containers: Sequence[Container],
     *,
     shipper_name: str | None = None,
+    dg: ProductDGInfo | None = None,
 ) -> None:
     src = "MASTER"
     b.put("consignee.text", src, shipment.consignee_text, evidence_ref="shipments.consignee_text")
@@ -108,6 +110,9 @@ def add_master(
             b.put("goods.net_weight_kg", src, _plain(net), evidence_ref="shipment_lines")
         if all(p is not None for p in packages):
             b.put("goods.packages_count", src, sum(p for p in packages if p is not None))
+    if dg is not None:
+        b.put("dg.un_number", src, dg.un_number, evidence_ref="product_dg_info.un_number")
+        b.put("dg.class", src, dg.imdg_class, evidence_ref="product_dg_info.imdg_class")
     numbers = [c.container_number for c in containers if c.container_number]
     b.put("container.numbers", src, numbers, evidence_ref="containers.container_number")
     seals = [s for c in containers for s in c.seal_numbers]
@@ -134,8 +139,9 @@ def add_booking(b: MatrixBuilder, booking: Booking | None, containers: Sequence[
 
 
 def matrix_value(f: DocumentField) -> FieldData | None:
-    """The comparable form of a stored field: the normalised value where it is a scalar or list,
-    the amount of a money value, the number of a quantity, else the text as printed."""
+    """The comparable form of a stored field: the normalised value where it is a code, number,
+    date or list, the amount of a money value, the number of a quantity, else the text as
+    printed."""
     n: JsonValue = f.normalized
     if isinstance(n, dict):
         inner = n.get("value", n.get("amount"))
@@ -144,6 +150,10 @@ def matrix_value(f: DocumentField) -> FieldData | None:
         return f.value_text
     if isinstance(n, list):
         return [str(x) for x in n]
+    if isinstance(n, str) and any(c.isspace() for c in n):
+        # Multi-word text (names, addresses, descriptions): the check engine's own text
+        # normaliser compares legal forms; the stored form has already lost "B.V." vs "B V".
+        return f.value_text
     if isinstance(n, bool | int | str):
         return n
     return f.value_text

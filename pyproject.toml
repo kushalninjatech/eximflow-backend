@@ -66,12 +66,12 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app"]
+packages = ["app", "evals"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["app", "tests", "scripts"]
+src = ["app", "tests", "scripts", "evals"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT", "TID", "T20", "BLE"]
@@ -79,7 +79,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "DTZ", "RUF", "SIM",
 ignore = ["S101", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "tests"]
+known-first-party = ["app", "tests", "evals"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's DI idiom puts Depends()/Query() calls in parameter defaults on purpose.
@@ -90,6 +90,7 @@ extend-immutable-calls = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S608", "S311"]  # S311: seeded RNGs generate synthetic test data
+"evals/**" = ["S311"]  # seeded RNGs generate the synthetic golden set
 "alembic/**" = ["S608"]
 "scripts/**" = ["T20"]
 # Generated ISO/SWIFT tables keep the official names verbatim (e.g. "Pa’anga").

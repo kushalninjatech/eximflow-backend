@@ -104,6 +104,8 @@ class _Ports:
                 if shipment.shipper_id
                 else None
             )
+            first_product = lines[0].product_id if lines else None
+            dg = await r.product_dg.for_product(first_product) if first_product else None
             docs = await r.extraction.shipment_documents.current_for_shipment(shipment.id)
             types = await r.extraction.runs.latest_types(d.id for d in docs)
             keys = source_keys(docs, types)
@@ -115,6 +117,7 @@ class _Ports:
                 lines,
                 containers,
                 shipper_name=shipper.legal_name if shipper else None,
+                dg=dg,
             )
             add_booking(b, booking, containers)
             for doc in docs:

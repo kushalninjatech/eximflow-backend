@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from pydantic import JsonValue
@@ -81,7 +82,25 @@ _PARSING = frozenset(
 )
 
 
+_SWIFT_DATE = re.compile(r"^\s*(\d{2})(\d{2})(\d{2})\s*$")
+
+
+def _swift_date(value: str) -> str | None:
+    """SWIFT MT7xx dates are YYMMDD (31C, 31D, 44C): unambiguous, so read them for `lc.*`."""
+    match = _SWIFT_DATE.match(value)
+    if match is None:
+        return None
+    try:
+        return date(2000 + int(match[1]), int(match[2]), int(match[3])).isoformat()
+    except ValueError:
+        return None
+
+
 def _normalize(spec: FieldSpec, value: str) -> JsonValue:
+    if spec.normalizer is FieldNormalizer.ISO_DATE and spec.key.startswith("lc."):
+        swift = _swift_date(value)
+        if swift is not None:
+            return swift
     normalized = normalize(spec.normalizer, spec.data_type, value)
     if spec.normalizer is FieldNormalizer.PORT_TO_UNLOCODE and normalized is None:
         # "Nhava Sheva (INNSA)": the code printed in brackets is a deterministic lookup key.
