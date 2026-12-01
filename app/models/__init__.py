@@ -2,6 +2,7 @@
 
 from app.models.ai_run import AIRun, LLMCall
 from app.models.audit import AuditLog, DomainEvent
+from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.document import (
     CanonicalField,
     Document,
@@ -11,6 +12,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
 from app.models.membership import Membership
 from app.models.numbering import NumberingSeries
 from app.models.orders import (
@@ -39,6 +41,13 @@ from app.models.reference import (
     Port,
     Unit,
 )
+from app.models.rule_pack import (
+    DocRequirementRule,
+    DocumentDependency,
+    RulePack,
+    RulePackVersion,
+    RuleSuggestion,
+)
 from app.models.shipment import (
     Booking,
     Container,
@@ -58,13 +67,18 @@ __all__ = [
     "AuthIdentity",
     "Booking",
     "CanonicalField",
+    "CheckRule",
+    "CheckRun",
     "Contact",
     "Container",
     "ContainerContent",
     "ContainerType",
     "Country",
     "Currency",
+    "Discrepancy",
+    "DocRequirementRule",
     "Document",
+    "DocumentDependency",
     "DocumentField",
     "DocumentPage",
     "DocumentType",
@@ -77,7 +91,11 @@ __all__ = [
     "IdempotencyRecord",
     "ImdgClass",
     "Incoterm",
+    "LCAmendment",
+    "LCCondition",
+    "LCRequiredDocument",
     "LLMCall",
+    "LetterOfCredit",
     "Membership",
     "Milestone",
     "NumberingSeries",
@@ -94,6 +112,9 @@ __all__ = [
     "QuotationLine",
     "Requirement",
     "RequirementLine",
+    "RulePack",
+    "RulePackVersion",
+    "RuleSuggestion",
     "SalesOrder",
     "SalesOrderLine",
     "SavedView",

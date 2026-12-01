@@ -1,0 +1,54 @@
+# Starter pack: United States. Destination-side rules incl. engineering goods.
+code: US
+name: United States
+jurisdiction: US
+description: Import-side documents for the United States, with engineering-goods specifics.
+rules:
+  - rule_key: us.isf
+    name: "Sea: importer security filing (10+2) 24 hours before loading"
+    document_type_code: ISF
+    side: destination
+    provider: buyer
+    needed_by_stage: booking
+    conditions: {transport_modes: [sea, multimodal]}
+    note: Filed by the US importer; the seller supplies manufacturer, stuffing location and consolidator.
+    source_citation: 19 CFR Part 149
+  - rule_key: us.ci.content
+    name: Commercial invoice with the content US customs requires
+    document_type_code: CI
+    side: destination
+    provider: seller
+    needed_by_stage: docs
+    priority: 50
+    note: In English; shows the manufacturer, a detailed description, quantities, unit and total values.
+    source_citation: 19 CFR 141.86
+  - rule_key: us.steel.mill_cert
+    name: "Steel and aluminium articles: mill certificate with melt-and-pour country"
+    document_type_code: MILL_CERT
+    side: destination
+    provider: supplier
+    needed_by_stage: docs
+    conditions: {hs_prefixes: ["72-73", "76"]}
+    note: Needed to declare the country of melt and pour (steel) or smelt and cast (aluminium).
+    source_citation: Proclamations 9704 and 9705 (Section 232) and CBP guidance
+  - rule_key: us.engineering.coo
+    name: "Engineering goods: certificate of origin for the importer's origin declaration"
+    document_type_code: COO
+    side: destination
+    provider: authority
+    needed_by_stage: docs
+    level: conditional
+    conditions: {product_categories: [engineering]}
+    note: Supports the country-of-origin declaration and marking under 19 USC 1304.
+    source_citation: 19 USC 1304; 19 CFR Part 134
+  - rule_key: us.ispm15
+    name: "Wood packaging: ISPM 15 mark required at entry"
+    document_type_code: FUMIG
+    side: destination
+    provider: inspection_agency
+    needed_by_stage: booking
+    priority: 50
+    conditions: {packing_materials: [wood, mixed]}
+    source_citation: 7 CFR 319.40-3
+dependencies:
+  - {document_type_code: ISF, depends_on_type_code: PL, kind: needs_data}

@@ -49,6 +49,8 @@ app/
                   DG, Incoterms, dates, arithmetic, units, phone/email (ADR 0010)
   packs/          country packs: _global, IN, AE, EU, US, CA, MX, CN, VN, ID, TH, BD, KR, JP,
                   ZA, KE, NG, EG, MA (ADR 0003, 0012; docs/reference/country-packs.md)
+  rules/          pure rule engines: required documents from rule packs, cross-document checks,
+                  SWIFT MT700/MT707 parsing; starter packs and check rules as YAML (ADR 0032-0034)
 alembic/          migrations (owner role)
 tests/            mirrors app/; tests/integration/ needs Docker
 scripts/          export_openapi.py, gen_reference_tables.py, …

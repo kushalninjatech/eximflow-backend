@@ -1,0 +1,35 @@
+# Starter pack: Republic of Korea. Destination-side textile rules.
+code: KR
+name: Republic of Korea
+jurisdiction: KR
+description: Import-side documents for Korea, with textile specifics.
+rules:
+  - rule_key: kr.fta.origin
+    name: "FTA preference: origin certificate at import declaration"
+    document_type_code: COO_PREF
+    side: destination
+    provider: authority
+    needed_by_stage: docs
+    priority: 50
+    conditions: {preference_claimed: true}
+    note: Korea Customs Service asks for the origin certificate when the preference is claimed at import.
+    source_citation: Act on Special Cases of the Customs Act for the Implementation of Free Trade Agreements Art. 8
+  - rule_key: kr.textiles.coo
+    name: "Textiles: non-preferential certificate of origin"
+    document_type_code: COO
+    side: destination
+    provider: authority
+    needed_by_stage: docs
+    level: conditional
+    conditions: {hs_prefixes: ["50-63"], preference_claimed: false}
+    note: Korea checks origin marking on textiles; buyers usually ask for a chamber CoO.
+    source_citation: Foreign Trade Act Art. 33 (origin marking)
+  - rule_key: kr.textiles.kc
+    name: "Children's textiles: KC safety confirmation"
+    document_type_code: KC_CERT
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    conditions: {hs_prefixes: ["50-63"], product_flags_any: [childrens_product]}
+    source_citation: Special Act on the Safety of Children's Products Art. 17
+dependencies: []

@@ -1,0 +1,62 @@
+# Starter pack: Gulf Cooperation Council (unified customs law). Destination-side food and spice rules.
+code: GCC
+name: Gulf Cooperation Council
+jurisdiction: GCC
+description: Import-side documents for the GCC states, with food and spice specifics.
+rules:
+  - rule_key: gcc.coo
+    name: Certificate of origin certified by a chamber of commerce
+    document_type_code: COO
+    side: destination
+    provider: authority
+    needed_by_stage: docs
+    lead_time_days: 2
+    note: Some member states also ask for consular legalisation; check with the buyer.
+    source_citation: GCC Common Customs Law and its Rules of Implementation (origin documents)
+  - rule_key: gcc.ci.attested
+    name: Commercial invoice attested by a chamber of commerce
+    document_type_code: CI
+    side: destination
+    provider: seller
+    needed_by_stage: docs
+    priority: 50
+    note: Invoice must show origin, values and be attested by a chamber of commerce.
+    source_citation: GCC Common Customs Law and its Rules of Implementation (invoice requirements)
+  - rule_key: gcc.spices.phyto
+    name: "Spices: phytosanitary certificate"
+    document_type_code: PHYTO
+    side: destination
+    provider: authority
+    needed_by_stage: customs
+    lead_time_days: 4
+    priority: 50
+    conditions: {hs_prefixes: ["0904-0910"]}
+    source_citation: GCC Guide for Control on Imported Foods; IPPC ISPM 12
+  - rule_key: gcc.spices.coa
+    name: "Spices: certificate of analysis (aflatoxin, pesticide residues)"
+    document_type_code: COA
+    side: destination
+    provider: inspection_agency
+    needed_by_stage: docs
+    lead_time_days: 5
+    conditions: {hs_prefixes: ["0904-0910"]}
+    source_citation: GSO 2481 (pesticide residues); GSO 193 (aflatoxins)
+  - rule_key: gcc.food.health
+    name: "Food: health certificate from the exporting country's authority"
+    document_type_code: HEALTH
+    side: destination
+    provider: authority
+    needed_by_stage: customs
+    lead_time_days: 5
+    conditions: {product_flags_any: [food, animal_origin]}
+    source_citation: GCC Guide for Control on Imported Foods
+  - rule_key: gcc.halal
+    name: "Animal-origin food: halal certificate"
+    document_type_code: HALAL
+    side: destination
+    provider: inspection_agency
+    needed_by_stage: docs
+    conditions: {product_flags_any: [animal_origin]}
+    source_citation: GSO 2055-1 (halal food requirements)
+dependencies:
+  - {document_type_code: PHYTO, depends_on_type_code: CI, kind: needs_data}

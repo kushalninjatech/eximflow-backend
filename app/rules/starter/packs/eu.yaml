@@ -1,0 +1,83 @@
+# Starter pack: European Union (customs union). Destination-side rules apply to goods entering the EU.
+code: EU
+name: European Union
+jurisdiction: EU
+description: Import-side documents for the EU customs union, plus chemical and pharma specifics.
+rules:
+  - rule_key: eu.ens
+    name: Entry summary declaration (ICS2) before loading
+    document_type_code: ENS
+    side: destination
+    provider: carrier
+    needed_by_stage: booking
+    conditions: {transport_modes: [sea, multimodal]}
+    note: For deep-sea containers the carrier files at least 24 hours before loading.
+    source_citation: Regulation (EU) No 952/2013 (UCC) Art. 127; Delegated Regulation (EU) 2015/2446 Art. 105
+  - rule_key: eu.sds.reach
+    name: "DG chemicals: safety data sheet in the REACH format"
+    document_type_code: SDS
+    side: destination
+    provider: supplier
+    needed_by_stage: booking
+    priority: 50
+    conditions: {product_categories: [chemicals], product_flags_any: [dangerous_goods]}
+    note: SDS must follow REACH Annex II and be in an official language of the member state.
+    source_citation: Regulation (EC) No 1907/2006 (REACH) Art. 31 and Annex II
+  - rule_key: eu.reach.confirmation
+    name: "Chemicals: REACH registration confirmation from the EU importer or only representative"
+    document_type_code: REACH_CONF
+    side: destination
+    provider: buyer
+    needed_by_stage: planning
+    lead_time_days: 14
+    conditions: {product_categories: [chemicals]}
+    note: Substances over 1 tonne a year need registration by the EU importer or a non-EU manufacturer's only representative.
+    source_citation: Regulation (EC) No 1907/2006 (REACH) Art. 6 and Art. 8
+  - rule_key: eu.api.written_confirmation
+    name: "Pharma API: written confirmation from the exporting country's authority"
+    document_type_code: API_WC
+    side: destination
+    provider: authority
+    needed_by_stage: planning
+    lead_time_days: 30
+    conditions: {product_flags_any: [pharma_api]}
+    note: Confirms GMP equivalent to the EU's at the manufacturing site, unless the country is on the EU equivalence list.
+    source_citation: Directive 2001/83/EC Art. 46b(2)(b)
+  - rule_key: eu.api.coa
+    name: "Pharma API: certificate of analysis per batch"
+    document_type_code: COA
+    side: destination
+    provider: supplier
+    needed_by_stage: docs
+    conditions: {product_flags_any: [pharma_api]}
+    source_citation: EudraLex Volume 4 Part II (GMP for active substances) 11.4
+  - rule_key: eu.api.gmp
+    name: "Pharma API: GMP certificate of the manufacturing site"
+    document_type_code: GMP_CERT
+    side: destination
+    provider: supplier
+    needed_by_stage: planning
+    level: conditional
+    conditions: {product_flags_any: [pharma_api]}
+    note: Usually requested by the EU importer's qualified person.
+    source_citation: Directive 2001/83/EC Art. 46b
+  - rule_key: eu.organic.coi
+    name: "Organic goods: certificate of inspection in TRACES"
+    document_type_code: ORGANIC_COI
+    side: destination
+    provider: authority
+    needed_by_stage: customs
+    conditions: {product_flags_any: [organic]}
+    source_citation: Regulation (EU) 2018/848 Art. 45; Delegated Regulation (EU) 2021/2306
+  - rule_key: eu.phyto
+    name: "Plant-origin goods: phytosanitary certificate for regulated plant products"
+    document_type_code: PHYTO
+    side: destination
+    provider: authority
+    needed_by_stage: customs
+    level: conditional
+    conditions: {product_flags_any: [plant_origin]}
+    note: Required for the plant products listed in Implementing Regulation (EU) 2019/2072 Annex XI.
+    source_citation: Regulation (EU) 2016/2031 Art. 72
+dependencies:
+  - {document_type_code: ENS, depends_on_type_code: SI, kind: needs_data}

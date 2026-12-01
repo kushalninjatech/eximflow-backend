@@ -4,12 +4,15 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     activity,
+    checks,
     documents,
     health,
+    letters_of_credit,
     orders,
     parties,
     products,
     reference,
+    rule_packs,
     shipments,
     views,
     workspace,
@@ -27,3 +30,6 @@ api_router.include_router(documents.router)
 api_router.include_router(shipments.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
+api_router.include_router(rule_packs.router)
+api_router.include_router(checks.router)
+api_router.include_router(letters_of_credit.router)

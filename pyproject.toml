@@ -181,3 +181,13 @@ name = "Validators are jurisdiction-free: they never import country packs"
 type = "forbidden"
 source_modules = ["app.validators"]
 forbidden_modules = ["app.packs"]
+
+[[tool.importlinter.contracts]]
+name = "Rule engines are pure: no app layers, DB, web framework or vendor SDKs (ADR 0032)"
+type = "forbidden"
+source_modules = ["app.rules"]
+forbidden_modules = [
+  "app.api", "app.services", "app.repositories", "app.models", "app.db", "app.clients",
+  "app.workers", "app.ai", "sqlalchemy", "fastapi", "starlette", "httpx", "boto3",
+  "qdrant_client", "celery", "redis", "anthropic", "openai", "google", "composio", "langfuse",
+]
