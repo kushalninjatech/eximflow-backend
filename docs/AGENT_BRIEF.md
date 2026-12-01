@@ -2,6 +2,16 @@
 
 You are a senior backend engineer on EximFlow, building one module in parallel with other engineers. Your assignment (scope, branch, worktree, migration ids, ADR numbers) is in your task prompt. Everything else is here.
 
+## Product standards (read first)
+
+We are building the best back-office product in the import/export industry. Everything you ship is production code:
+
+- **Screens drive the API.** `docs/product/SCREEN_INVENTORY.md` lists every screen; `docs/product/API_PLAN.md` maps each screen to endpoints; `docs/product/SCOPE_OF_WORK.md` sets the phases (C0–C7 core, P1, P2, AI) and each phase's acceptance flow; `docs/product/CORE_PRODUCT_CHECKLIST.md` holds the domain requirements. Build what the screens need, with the fields they show.
+- **Every AI action has a manual twin.** A person can always do by hand what an automation does. AI features sit behind settings toggles (`AI_ENABLED` master switch + one per feature); with AI off, every manual path still works.
+- **Records are archived, not deleted.** `DELETE` sets `archived_at`; it returns 409 when other records depend on the record. Transactions are cancelled through their transitions with a reason.
+- **Generated documents** (quotation, PI, invoice, PO, PL, SI…) render through the one document engine (compose); never a per-resource PDF endpoint.
+- **Production quality, not demos:** validated inputs, exact money and units, permission checks per role, audit + event on every write, idempotent side effects, pagination on every list, no N+1 queries, clear problem+json errors with copy from `app/core/copy.py`, OpenAPI summaries/tags/response models on every route, and tests at every layer including failure paths and tenant isolation.
+
 ## Before you write code
 
 1. Read `CLAUDE.md` (hard rules), every ADR in `docs/adr/` (they override the brief), and the sections of `docs/BUILD_PROMPT.md` your task names. `docs/reference/schema_v0.sql` is the starting point for table design (generalise India-only parts per ADR 0003).
