@@ -340,8 +340,9 @@ then the `If-Match` version (412).
   `GET /comments/{id}/revisions`; interactions `GET/POST /interactions`; history
   `GET /audit?subject_type=&subject_id=` with field-level `diffs`.
 - Notifications are produced from domain events by a rules table in the same transaction, pushed
-  live on `/stream` to the recipient only, emailed through the outbox (`MAILER_PROVIDER`), with a
-  daily digest: `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`,
+  live on `/stream` to the recipient only, emailed through the outbox (`MAILER_PROVIDER`; the
+  dispatcher re-checks at send time that the recipient is still an active member with that
+  address), with a daily digest: `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`,
   `GET/PUT /me/notification-preferences`.
 - Exports `POST /exports` (CSV/XLSX, background job, `EXPORT_MAX_ROWS`), `GET /exports/{id}` (signed
   link), `GET /exports`, `GET /exports/resources`.

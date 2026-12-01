@@ -6,6 +6,9 @@ Per tenant, in three short steps so no transaction is held across a network call
    undo window, plus items whose dispatch lease expired because a worker died). For each, re-check
    the recipients against master data and re-run the content scanner, hold it for quiet hours or
    the per-recipient rate limit, or mark it `dispatching` with a lease and a new attempt number.
+   A notification email to a member (no approval of its own) is re-checked against membership
+   data first (`notification_delivery`) and refused for good if the member left, changed their
+   email or can no longer see the record.
 2. send (no transaction): through `MessagingSender`, keyed by the item's idempotency key.
 3. record (one transaction per item): `sent` + provider message id, or retry with exponential
    backoff + jitter, or `failed` after the last attempt. Only the attempt that owns the lease
@@ -46,6 +49,7 @@ from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories, approval_repositories
 from app.repositories.reliability import OutboxRepository
 from app.services.approval_service import contact_address, link_domains
+from app.services.notification_delivery import is_member_email, recipient_problem
 from app.services.outbox_handlers import ActionHandlerRegistry, action_registry
 
 log = get_logger("outbox")
@@ -188,6 +192,12 @@ class OutboxDispatcher:
             report.claimed = len(items)
             for item in items:
                 prepared: _Ready | _ReadyAction | None
+                if is_member_email(item):
+                    # No approval to lean on: re-check the member right before sending.
+                    problem = await recipient_problem(repos, item)
+                    if problem is not None:
+                        await self._fail(ctx, repos, item, problem, report)
+                        continue
                 if item.kind != MESSAGE_OUTBOX_KIND and item.kind in self._actions:
                     prepared = await self._prepare_action(repos, item, now)
                 else:

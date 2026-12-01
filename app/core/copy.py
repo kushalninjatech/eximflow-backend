@@ -917,6 +917,10 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "quiet_hours": "Waiting for the recipient's working hours.",
     "rate_limited": "Waiting: many messages to this recipient recently.",
     "recipient_changed": "Not sent: the recipient's contact details changed after approval.",
+    # Notification emails to members, re-checked when sent (ADR 0076, amendment 1).
+    "member_inactive": "Not sent: the person is no longer an active member of this workspace.",
+    "member_email_changed": "Not sent: the person's email address changed after this was queued.",
+    "member_no_access": "Not sent: the person can no longer see this kind of record.",
     "blocked": "Not sent: the outbound check found a problem.",
     "no_handler": "Not sent: nothing can carry out this kind of action yet.",
     "refused": "Not done: the conditions changed after approval.",

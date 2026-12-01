@@ -17,7 +17,12 @@ from app.core.config import get_settings
 from app.core.constants import AuditAction
 from app.core.exceptions import NotFoundError
 from app.core.http import ensure_version
-from app.core.record_constants import NOTIFICATION_EMAIL_KIND, NotificationKind, RecordTimer
+from app.core.record_constants import (
+    DIGEST_EMAIL_SUBJECT,
+    NOTIFICATION_EMAIL_KIND,
+    NotificationKind,
+    RecordTimer,
+)
 from app.core.tenancy import TenantContext
 from app.models.notification import NotificationPreference
 from app.repositories.activity import AuditRepository
@@ -36,7 +41,7 @@ from app.schemas.notification import (
 from app.services.notification_prefs import channels_for
 
 PREFERENCES_SUBJECT = "notification_preferences"
-DIGEST_SUBJECT = "user"
+DIGEST_SUBJECT = DIGEST_EMAIL_SUBJECT
 DIGEST_MAX_ITEMS = 50
 
 

@@ -53,3 +53,23 @@
 - A burst of events that match rules costs one savepoint and a few queries each; events without a
   rule cost a dict lookup.
 - Starting resources: parties, products, shipments, quotations, sales orders, invoices.
+
+## Amendment 1 (2026-12-01): notification emails are re-checked when sent
+
+Notification emails carry no approval (§5), so hard rule 2 rests on their recipient being one of
+the workspace's own members. That was true when the item was queued; it may not be when it is
+sent (a member removed, an address changed, a role moved, or a row written by mistake). Defence in
+depth, at send time:
+
+1. The dispatcher, in the claim transaction under the tenant's RLS, re-resolves the recipient of
+   every `notification.email` item from our own rows, never from the payload: the notification's
+   `recipient_id` (`subject_type = notification`), or the member of a daily digest
+   (`subject_type = user`). Anything else names no recipient.
+2. It refuses the item when that person is not an active member (membership active, user active),
+   when the payload's `to` is not exactly their current email, or when the notification is about a
+   kind of record their role can no longer read (`app/services/notification_delivery.py`).
+3. A refused item is `failed` for good (not retried) with `member_inactive`,
+   `member_email_changed` or `member_no_access`, an audit entry on the outbox item and an
+   `outbox.failed` event, like any other outbox failure. The in-app notification is untouched.
+
+The mailer client stays without database access; the check lives where the data is.

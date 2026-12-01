@@ -22,7 +22,11 @@ from app.core import copy
 from app.core.config import get_settings
 from app.core.constants import ActorType, Role
 from app.core.permissions import ROLE_PERMISSIONS, Permission
-from app.core.record_constants import NOTIFICATION_EMAIL_KIND, NotificationKind
+from app.core.record_constants import (
+    NOTIFICATION_EMAIL_KIND,
+    NOTIFICATION_EMAIL_SUBJECT,
+    NotificationKind,
+)
 from app.core.subjects import SubjectType, spec_for
 from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
@@ -385,7 +389,7 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
                     },
                     idempotency_key=f"notification:{row.id}",
                     now=row.created_at,
-                    subject_type="notification",
+                    subject_type=NOTIFICATION_EMAIL_SUBJECT,
                     subject_id=row.id,
                 )
             if in_app:

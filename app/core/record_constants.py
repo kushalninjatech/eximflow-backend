@@ -83,6 +83,10 @@ class RecordTimer(StrEnum):
 
 # Outbox kind for notification emails to the workspace's own members (ADR 0076).
 NOTIFICATION_EMAIL_KIND = "notification.email"
+# What a `notification.email` outbox item is about: one notification (its `recipient_id` is the
+# member), or a member's daily digest (the member's user id).
+NOTIFICATION_EMAIL_SUBJECT = "notification"
+DIGEST_EMAIL_SUBJECT = "user"
 EXPORT_TASK = "eximflow.exports.run"
 
 COMMENT_MAX_CHARS = 10_000
