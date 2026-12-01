@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from openpyxl import Workbook
@@ -29,7 +29,7 @@ def test_reads_xlsx_with_blank_leading_rows_and_types() -> None:
         [
             [],
             ["Company", "Days", "Since", None],
-            ["Acme", 30, datetime(2026, 1, 5), None],
+            ["Acme", 30, datetime(2026, 1, 5, tzinfo=UTC).replace(tzinfo=None), None],
             [None, None, None, None],
             ["Beta", 45.5, None, None],
         ]

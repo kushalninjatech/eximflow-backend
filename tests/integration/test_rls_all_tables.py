@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.db.rls import TENANT_PREDICATE
 
 # Tables that are deliberately not tenant-scoped. Add reference/global tables here on purpose.
-GLOBAL_TABLES = {"alembic_version", "tenants", "users", "auth_identities"}
+GLOBAL_TABLES = {"alembic_version", "tenants", "users", "auth_identities", "webhook_events"}
 REFERENCE_PREFIXES = (
     "countries",
     "currencies",

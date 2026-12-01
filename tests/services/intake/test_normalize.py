@@ -35,7 +35,12 @@ def gmail_event(**overrides: Any) -> dict[str, Any]:
         "message_text": "Please find attached the BL draft.",
         "message_timestamp": "2026-11-30T09:15:00Z",
         "attachment_list": [
-            {"filename": "BL draft.pdf", "mimeType": "application/pdf", "attachmentId": "att-1", "size": 1024}
+            {
+                "filename": "BL draft.pdf",
+                "mimeType": "application/pdf",
+                "attachmentId": "att-1",
+                "size": 1024,
+            }
         ],
         "payload": {
             "headers": [
@@ -47,7 +52,10 @@ def gmail_event(**overrides: Any) -> dict[str, Any]:
             "mimeType": "multipart/alternative",
             "parts": [
                 {"mimeType": "text/plain", "body": {"data": b64("plain")}},
-                {"mimeType": "text/html", "body": {"data": b64("<p>Please find <b>attached</b></p>")}},
+                {
+                    "mimeType": "text/html",
+                    "body": {"data": b64("<p>Please find <b>attached</b></p>")},
+                },
             ],
         },
     }
@@ -104,7 +112,11 @@ def test_forwarded_email_keeps_the_original_sender() -> None:
 def test_outlook_event_without_body_needs_a_fetch() -> None:
     msg = normalize(
         IntegrationProvider.OUTLOOK,
-        {"event_type": "created", "id": "AAMk-1", "outlook_message": {"subject": "Booking 8812345"}},
+        {
+            "event_type": "created",
+            "id": "AAMk-1",
+            "outlook_message": {"subject": "Booking 8812345"},
+        },
     )
     assert msg.provider_message_id == "AAMk-1"
     assert msg.needs_fetch is True
@@ -119,10 +131,19 @@ def test_outlook_full_graph_message() -> None:
         "toRecipients": [{"emailAddress": {"address": "ops@meridian.example"}}],
         "ccRecipients": [],
         "receivedDateTime": "2026-11-30T10:00:00Z",
-        "body": {"contentType": "html", "content": "<div>Booking No. 8812345</div><script>x</script>"},
+        "body": {
+            "contentType": "html",
+            "content": "<div>Booking No. 8812345</div><script>x</script>",
+        },
         "internetMessageId": "<m@line.example>",
         "attachments": [
-            {"id": "a1", "name": "conf.pdf", "contentType": "application/pdf", "size": 3, "contentBytes": "YWJj"}
+            {
+                "id": "a1",
+                "name": "conf.pdf",
+                "contentType": "application/pdf",
+                "size": 3,
+                "contentBytes": "YWJj",
+            }
         ],
     }
     msg = normalize(IntegrationProvider.OUTLOOK, graph)
@@ -167,7 +188,12 @@ def test_whatsapp_document_message() -> None:
         wa_message(
             type="document",
             text=None,
-            document={"filename": "invoice.pdf", "mime_type": "application/pdf", "id": "media-9", "caption": "Invoice"},
+            document={
+                "filename": "invoice.pdf",
+                "mime_type": "application/pdf",
+                "id": "media-9",
+                "caption": "Invoice",
+            },
         ),
     )
     assert msg.text == "Invoice"

@@ -50,7 +50,10 @@ def test_one_of_several_signatures_may_match() -> None:
 @pytest.mark.parametrize(
     ("mutate", "reason"),
     [
-        (lambda h: SignedWebhook(h.message_id, h.timestamp, h.signature, h.body + b" "), "mismatch"),
+        (
+            lambda h: SignedWebhook(h.message_id, h.timestamp, h.signature, h.body + b" "),
+            "mismatch",
+        ),
         (lambda h: SignedWebhook("msg_2", h.timestamp, h.signature, h.body), "mismatch"),
         (lambda h: SignedWebhook(h.message_id, h.timestamp, "v1,bm9wZQ==", h.body), "mismatch"),
         (lambda h: SignedWebhook(h.message_id, h.timestamp, h.signature[3:], h.body), "no v1"),

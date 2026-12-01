@@ -12,15 +12,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts.make_parties_fixture import EXPECTED, HEADERS, build
 
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader, column_listing
 from app.clients.llm.base import LLMRequest, TextPart
 from app.core.integration_constants import ImportField, ImportKind
 from app.core.tenancy import TenantContext
+from app.schemas.imports import ColumnProposal
 from app.services.import_service import ReaderColumnMapper, propose_mapping, summary_message
 from app.services.imports.tabular import read_table
-from app.schemas.imports import ColumnProposal
-from scripts.make_parties_fixture import EXPECTED, HEADERS, build
 from tests.ai.conftest import MakeHarness, config, task
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "parties_2026.xlsx"
@@ -42,7 +42,9 @@ def careful_model(request: LLMRequest) -> dict[str, Any]:
     text = "\n".join(p.text for m in request.messages for p in m.parts if isinstance(p, TextPart))
     columns = []
     for index, header in LINE.findall(text):
-        known = MODEL_KNOWLEDGE.get(header.strip().lower(), {"field": "ignore", "confidence": 0.3, "ambiguous": True})
+        known = MODEL_KNOWLEDGE.get(
+            header.strip().lower(), {"field": "ignore", "confidence": 0.3, "ambiguous": True}
+        )
         columns.append(
             {
                 "column": int(index),
@@ -85,7 +87,11 @@ def table() -> Any:
 def test_fixture_matches_the_generator(table: Any, tmp_path: Path) -> None:
     assert table.headers == tuple(HEADERS)
     regenerated = read_table(
-        "x.xlsx", build(tmp_path / "x.xlsx").read_bytes(), max_bytes=5 << 20, max_rows=50, max_columns=60
+        "x.xlsx",
+        build(tmp_path / "x.xlsx").read_bytes(),
+        max_bytes=5 << 20,
+        max_rows=50,
+        max_columns=60,
     )
     assert regenerated.rows == table.rows
 
@@ -97,7 +103,9 @@ async def test_parties_2026_mapping_accuracy(
     h.a.default = careful_model
     mapper = ReaderColumnMapper(ImportColumnMappingReader(h.router))
 
-    proposals, run_id = await propose_mapping(tenant_a, table, ImportKind.PARTIES, mapper, ref="sha256:x")
+    proposals, run_id = await propose_mapping(
+        tenant_a, table, ImportKind.PARTIES, mapper, ref="sha256:x"
+    )
     reads = [
         ColumnProposal(
             column=p.column,
@@ -120,7 +128,9 @@ async def test_parties_2026_mapping_accuracy(
     # Deterministic matching does most of the work; the model only saw what was left.
     assert sum(1 for p in proposals if p.source == "synonym" and not p.ambiguous) >= 10
     (call,) = h.a.calls
-    sent = "\n".join(p.text for m in call.request.messages for p in m.parts if isinstance(p, TextPart))
+    sent = "\n".join(
+        p.text for m in call.request.messages for p in m.parts if isinstance(p, TextPart)
+    )
     assert sorted(int(i) for i, _ in LINE.findall(sent)) == [10, 11]
     assert run_id is not None
     credit = reads[HEADERS.index("Credit Allowed (Days)")]

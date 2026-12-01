@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 import string
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -55,7 +55,9 @@ EXPECTED: list[str | None] = [
 ]
 
 
-def _valid(country: str, type_code: str, candidates: itertools.product[tuple[str, ...]], build: object) -> str:
+def _valid(
+    country: str, type_code: str, candidates: itertools.product[tuple[str, ...]], build: object
+) -> str:
     pack = get_pack(country)
     tax_type = pack.tax_id_type(type_code)
     assert tax_type is not None
@@ -84,7 +86,7 @@ def rows() -> list[list[object]]:
     return [
         [
             "Rhein Chemie Synthetic GmbH", "Rhein Chemie", "Customer", "Germany",
-            synthetic_vat_de("13669597"), "Anna Keller", "anna.keller@rhein-chemie.example",
+            synthetic_vat_de("81234567"), "Anna Keller", "anna.keller@rhein-chemie.example",
             "+49 30 12345678", "Industriestrasse 12", "Hamburg", 60, "Same as consignee",
         ],
         [
@@ -125,7 +127,7 @@ def rows() -> list[list[object]]:
         # Same tax id as the first row with a different spelling: a duplicate within the file.
         [
             "Rhein-Chemie Synthetic GmbH", "", "Customer", "DE",
-            synthetic_vat_de("13669597"), "", "", "", "", "", 60, "",
+            synthetic_vat_de("81234567"), "", "", "", "", "", 60, "",
         ],
         # No country: reported as a row error.
         [
@@ -145,8 +147,10 @@ def build(path: Path = OUT) -> Path:
         ws.append(row)
     # Fixed workbook metadata so regenerating gives a stable file.
     wb.properties.creator = "EximFlow synthetic data"
-    wb.properties.created = datetime(2026, 1, 1)
-    wb.properties.modified = datetime(2026, 1, 1)
+    # openpyxl stores naive datetimes; a fixed UTC moment keeps the file stable.
+    fixed = datetime(2026, 1, 1, tzinfo=UTC).replace(tzinfo=None)
+    wb.properties.created = fixed
+    wb.properties.modified = fixed
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path

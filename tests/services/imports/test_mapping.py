@@ -144,7 +144,9 @@ def test_values_map_an_unknown_header() -> None:
     assert p.examples == ("a@x.example", "b@y.example")
 
 
-def proposal(column: int, header: str, field: ImportField | None, conf: float, **kw: object) -> Proposal:
+def proposal(
+    column: int, header: str, field: ImportField | None, conf: float, **kw: object
+) -> Proposal:
     return Proposal(column, header, field, conf, kw.pop("source", "synonym"), **kw)  # type: ignore[arg-type]
 
 
@@ -180,13 +182,24 @@ def test_low_confidence_ai_answer_is_ambiguous() -> None:
 
 def test_ai_cannot_clear_a_deterministic_ambiguity_without_strong_agreement() -> None:
     notify = proposal(
-        0, "Notify", F.LEGAL_NAME, 0.4, ambiguous=True, alternatives=(F.LEGAL_NAME, F.CONTACT_NAME, F.EMAIL)
+        0,
+        "Notify",
+        F.LEGAL_NAME,
+        0.4,
+        ambiguous=True,
+        alternatives=(F.LEGAL_NAME, F.CONTACT_NAME, F.EMAIL),
     )
-    weak = merge_ai([notify], [AISuggestion(0, F.LEGAL_NAME, 0.8, False)], P, model="m", prompt_version="v1")
+    weak = merge_ai(
+        [notify], [AISuggestion(0, F.LEGAL_NAME, 0.8, False)], P, model="m", prompt_version="v1"
+    )
     assert weak[0].ambiguous
-    outside = merge_ai([notify], [AISuggestion(0, F.NOTES, 0.99, False)], P, model="m", prompt_version="v1")
+    outside = merge_ai(
+        [notify], [AISuggestion(0, F.NOTES, 0.99, False)], P, model="m", prompt_version="v1"
+    )
     assert outside[0].ambiguous
-    strong = merge_ai([notify], [AISuggestion(0, F.EMAIL, 0.95, False)], P, model="m", prompt_version="v1")
+    strong = merge_ai(
+        [notify], [AISuggestion(0, F.EMAIL, 0.95, False)], P, model="m", prompt_version="v1"
+    )
     assert (strong[0].field, strong[0].ambiguous, strong[0].source) == (F.EMAIL, False, "ai")
 
 

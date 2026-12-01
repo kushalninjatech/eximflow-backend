@@ -97,7 +97,13 @@ def test_skeleton_maps_confusables_and_separators() -> None:
 
 @pytest.mark.parametrize(
     ("a", "b", "d"),
-    [("abc", "abc", 0), ("abc", "abd", 1), ("abc", "acb", 1), ("abc", "", 3), ("kitten", "sitting", 3)],
+    [
+        ("abc", "abc", 0),
+        ("abc", "abd", 1),
+        ("abc", "acb", 1),
+        ("abc", "", 3),
+        ("kitten", "sitting", 3),
+    ],
 )
 def test_edit_distance(a: str, b: str, d: int) -> None:
     assert edit_distance(a, b) == d
@@ -237,7 +243,8 @@ def test_risky_attachments(filename: str, mime: str | None, hold: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    "filename", ["invoice.pdf", "packing list.xlsx", "BL draft.docx", "photo.jpg", "data.csv", "README"]
+    "filename",
+    ["invoice.pdf", "packing list.xlsx", "BL draft.docx", "photo.jpg", "data.csv", "README"],
 )
 def test_normal_documents_pass(filename: str) -> None:
     assert classify_attachment(AttachmentInfo(filename, "application/pdf")) is None
@@ -307,7 +314,9 @@ def test_urgency_alone_is_flagged_but_not_held() -> None:
 
 def test_archive_alone_is_flagged_but_not_held() -> None:
     result = screen(
-        ScreenInput(sender_address=None, subject=None, text="", attachments=[AttachmentInfo("a.zip")])
+        ScreenInput(
+            sender_address=None, subject=None, text="", attachments=[AttachmentInfo("a.zip")]
+        )
     )
     assert result.flags == [RiskFlag.RISKY_ATTACHMENT]
     assert result.hold is False

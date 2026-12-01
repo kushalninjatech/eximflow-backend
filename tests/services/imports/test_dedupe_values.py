@@ -51,8 +51,15 @@ EXISTING = [
 ]
 
 
-def candidate(name: str, country: str = "DE", tax: list[str] | None = None, domains: list[str | None] | None = None) -> PartyKey:
-    return party_key(id=None, legal_name=name, country=country, tax_values=tax or [], domains=domains or [])
+def candidate(
+    name: str,
+    country: str = "DE",
+    tax: list[str] | None = None,
+    domains: list[str | None] | None = None,
+) -> PartyKey:
+    return party_key(
+        id=None, legal_name=name, country=country, tax_values=tax or [], domains=domains or []
+    )
 
 
 def test_same_tax_id_despite_formatting() -> None:
@@ -68,12 +75,20 @@ def test_same_business_email_domain() -> None:
 
 
 def test_free_mail_domain_never_matches() -> None:
-    assert find_party_duplicate(candidate("New Co", country="AE", domains=["x@gmail.com"]), EXISTING) is None
+    assert (
+        find_party_duplicate(candidate("New Co", country="AE", domains=["x@gmail.com"]), EXISTING)
+        is None
+    )
 
 
 @pytest.mark.parametrize(
     "name",
-    ["Rhein-Chemie Synthetic GmbH", "RHEIN CHEMIE SYNTHETIC", "Rhein Chemie Synthetic G.m.b.H.", "Rhein Chemie Synthetc GmbH"],
+    [
+        "Rhein-Chemie Synthetic GmbH",
+        "RHEIN CHEMIE SYNTHETIC",
+        "Rhein Chemie Synthetic G.m.b.H.",
+        "Rhein Chemie Synthetc GmbH",
+    ],
 )
 def test_fuzzy_name_matches_in_the_same_country(name: str) -> None:
     dup = find_party_duplicate(candidate(name), EXISTING)
@@ -104,7 +119,10 @@ def test_product_duplicates() -> None:
     same = find_product_duplicate(ProductKey(None, "NEW", "Cumin Seeds 99%", "09093100"), existing)
     assert same is not None
     assert same[1] == "same product (CUM-01)"
-    assert find_product_duplicate(ProductKey(None, "NEW", "Cumin seeds 99%", "091030"), existing) is None
+    assert (
+        find_product_duplicate(ProductKey(None, "NEW", "Cumin seeds 99%", "091030"), existing)
+        is None
+    )
 
 
 # ---------------------------------------------------------------- values
@@ -112,7 +130,15 @@ def test_product_duplicates() -> None:
 
 @pytest.mark.parametrize(
     ("value", "code"),
-    [("Germany", "DE"), ("germany", "DE"), ("DE", "DE"), ("deu", "DE"), ("UAE", "AE"), ("USA", "US"), ("Atlantis", None)],
+    [
+        ("Germany", "DE"),
+        ("germany", "DE"),
+        ("DE", "DE"),
+        ("deu", "DE"),
+        ("UAE", "AE"),
+        ("USA", "US"),
+        ("Atlantis", None),
+    ],
 )
 def test_parse_country(value: str, code: str | None) -> None:
     assert parse_country(value) == code
@@ -173,7 +199,20 @@ PARTY_MAP = {
 def test_build_party_with_contact_and_address() -> None:
     row = build_party(
         PARTY_MAP,
-        ("Acme Synthetic", "India", "Ravi@Acme.example", "98200 12345", "Ravi", "Plot 7", "Pune", "Supplier", "45 days", "27AAPFU0939F1ZV", "inr", "x"),
+        (
+            "Acme Synthetic",
+            "India",
+            "Ravi@Acme.example",
+            "98200 12345",
+            "Ravi",
+            "Plot 7",
+            "Pune",
+            "Supplier",
+            "45 days",
+            "27AAPFU0939F1ZV",
+            "inr",
+            "x",
+        ),
     )
     assert row.errors == []
     assert row.party is not None
@@ -228,7 +267,18 @@ PRODUCT_MAP = {
 def test_build_product() -> None:
     row = build_product(
         PRODUCT_MAP,
-        ("CUM 01", "Cumin seeds", "kg", "0909.31", "spices", "no", "India", "25,5 kg", "Bold", "25 kg bags"),
+        (
+            "CUM 01",
+            "Cumin seeds",
+            "kg",
+            "0909.31",
+            "spices",
+            "no",
+            "India",
+            "25,5 kg",
+            "Bold",
+            "25 kg bags",
+        ),
     )
     assert row.errors == []
     assert row.product is not None
