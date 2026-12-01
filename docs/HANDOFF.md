@@ -4,6 +4,18 @@
 
 ---
 
+## Status update — Build 1 merged (2026-12-01, new Mac)
+
+Build 1 is on `main` (merge branch `merge/build-1`). This section overrides §2–§5 where they differ.
+
+- **Merged:** `fix/seed-resume` (fresh-machine fixes), `feat/ai-toggles`, `feat/record-framework`, `feat/access-company`, `feat/status-tracks`, `feat/party-subrecord-get`. Each feature branch first merged the integration branch into itself (its own agent resolved the conflicts and re-ran the full gate); the lead then fast-forwarded. This "rolling integration" replaced the lead-resolves-everything procedure of §7 and is the process to keep.
+- **Migration chain:** `… 0026 → 0031 → 0043 → 0041 → 0042 → 0040` (head `0040`). Next free migration ids: Build 2 uses `0050`–`0059`. Next free ADR: **0082**.
+- **Fresh-machine fixes (all on main):** `python -m app.seed demo` creates the local bucket and resumes an interrupted run; a blank optional secret in `.env` (`KEY=`, as `.env.example` ships them) means "not configured"; `make run/worker/test` set the Pango library path on macOS themselves (macOS strips `DYLD_*` from `make`/`sh`, so passing it from outside never worked — the gate now runs the real-PDF tests).
+- **Audited during merge:** record-framework's notification emails are an internal outbox action kind (to member addresses from master data, no approval); the dispatcher re-checks at send time that the recipient is still an active member with the same email and read access (ADR 0076 amendment 1). Access-company fixed full bank account numbers being stored in plaintext in `idempotency_keys` (any environment that ran an earlier build with real data must purge that table).
+- **Next:** Build 2 (§3) — six agents plus a seventh for the import wizard's invalid-row fixing and templates (C0 per SCOPE_OF_WORK; the remaining import kinds stay in Build 3). Billing (`/billing`) waits for the owner to choose a provider.
+
+---
+
 ## Prompt for the new chat
 
 > You are the lead engineer continuing EximFlow's backend (repo `git@github.com:kushalninjatech/eximflow-backend.git`). A previous Claude Code session on another Mac built most of it with parallel agents in git worktrees. Read `docs/HANDOFF.md` (this file) completely first, then `CLAUDE.md`, `docs/AGENT_BRIEF.md`, every ADR in `docs/adr/`, `docs/product/SCOPE_OF_WORK.md`, `docs/product/API_PLAN.md` and `docs/BUILD_PROMPT.md` (amendments at the top override the rest; ADRs override the brief).
