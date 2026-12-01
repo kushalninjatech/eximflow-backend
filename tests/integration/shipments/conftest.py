@@ -36,7 +36,7 @@ async def make_party(
     return str(r.json()["id"])
 
 
-def shipment_body(customer_id: str, **overrides: Any) -> dict[str, Any]:
+def shipment_body(customer_id: str, /, **overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
         "customer_id": customer_id,
         "destination_country": "DE",

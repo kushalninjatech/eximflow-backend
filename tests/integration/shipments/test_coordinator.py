@@ -1,0 +1,184 @@
+"""ShipmentCoordinator on real Postgres: concurrent proposals never lose an update and each one
+bumps the version by exactly one (ADR 0002, BUILD_PROMPT §16 "two concurrent proposals")."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import text
+
+from app.core import clock
+from app.core.exceptions import ConflictError, NotFoundError, PreconditionFailedError
+from app.core.shipment_constants import MilestoneCode, ShipmentStage
+from app.db.session import tenant_session
+from app.schemas.shipment import MilestoneRecord, ShipmentLineCreate, TaskCreate
+from app.services.shipments.proposals import (
+    LineAdded,
+    MilestoneRecorded,
+    RiskRefreshRequested,
+    RiskSignalsUpdated,
+    TaskAdded,
+    TransitionRequested,
+)
+from tests.integration.conftest import Workspace
+from tests.integration.shipments.helpers import apply, create_shipment, system_ctx
+
+N = 20
+
+
+async def _count(ws: Workspace, sql: str, **params: object) -> int:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        return int((await s.execute(text(sql), params)).scalar_one())
+
+
+async def test_concurrent_proposals_never_lose_an_update(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+
+    async def task(i: int) -> int:
+        result = await apply(ws, sid, TaskAdded(task=TaskCreate(title=f"Synthetic task {i}")))
+        assert result.changed
+        return result.shipment.version
+
+    versions = await asyncio.gather(*(task(i) for i in range(N)))
+    # Each proposal saw a distinct version: +1 each, no gaps, no repeats.
+    assert sorted(versions) == list(range(2, N + 2))
+    assert await _count(ws, "SELECT version FROM shipments WHERE id = :id", id=sid) == N + 1
+    assert await _count(ws, "SELECT count(*) FROM tasks WHERE shipment_id = :id", id=sid) == N
+    events = await _count(
+        ws,
+        "SELECT count(*) FROM domain_events WHERE subject_id = :id AND type = 'shipment.task_added'",
+        id=sid,
+    )
+    assert events == N
+
+
+async def test_concurrent_mixed_proposals_keep_line_numbers_unique(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+    now = clock.now()
+    line = ShipmentLineCreate.model_validate(
+        {"description": "Synthetic", "quantity": "1", "quantity_unit": "KGM"}
+    )
+    proposals = (
+        [LineAdded(line=line) for _ in range(8)]
+        + [
+            MilestoneRecorded(
+                milestone=MilestoneRecord(code=code, actual_at=now - timedelta(hours=1))
+            )
+            for code in (MilestoneCode.CARGO_READY, MilestoneCode.STUFFED, MilestoneCode.GATE_IN)
+        ]
+        + [RiskSignalsUpdated(open_blocking_discrepancies=n) for n in (1, 2)]
+    )
+    results = await asyncio.gather(*(apply(ws, sid, p) for p in proposals))
+    assert sorted(r.shipment.version for r in results) == list(range(2, len(proposals) + 2))
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        numbers = sorted(
+            r[0]
+            for r in await s.execute(
+                text("SELECT line_no FROM shipment_lines WHERE shipment_id = :id"), {"id": sid}
+            )
+        )
+    assert numbers == list(range(1, 9))
+
+
+async def test_two_writers_with_the_same_if_match_one_wins(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+    outcomes = await asyncio.gather(
+        apply(ws, sid, TaskAdded(task=TaskCreate(title="A")), expected_version=1),
+        apply(ws, sid, TaskAdded(task=TaskCreate(title="B")), expected_version=1),
+        return_exceptions=True,
+    )
+    wins = [o for o in outcomes if not isinstance(o, BaseException)]
+    losses = [o for o in outcomes if isinstance(o, PreconditionFailedError)]
+    assert len(wins) == 1
+    assert len(losses) == 1
+    assert losses[0].details == {"current_version": 2}
+
+
+async def test_concurrent_transitions_apply_once(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+    outcomes = await asyncio.gather(
+        *(
+            apply(ws, sid, TransitionRequested(to=ShipmentStage.ON_HOLD, reason=f"r{i}"))
+            for i in range(5)
+        ),
+        return_exceptions=True,
+    )
+    ok = [o for o in outcomes if not isinstance(o, BaseException)]
+    refused = [o for o in outcomes if isinstance(o, ConflictError)]
+    assert len(ok) == 1
+    assert len(refused) == 4  # on_hold -> on_hold is illegal once the first one committed
+    assert ok[0].shipment.stage is ShipmentStage.ON_HOLD
+
+
+async def test_no_op_proposals_do_not_bump_the_version(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    sid = shipment.id
+    first = await apply(ws, sid, RiskSignalsUpdated(payment_overdue=False))
+    assert not first.changed
+    assert first.shipment.version == 1
+    refresh = await apply(ws, sid, RiskRefreshRequested())
+    assert not refresh.changed
+    added = await apply(
+        ws, sid, TaskAdded(task=TaskCreate(title="once"), dedupe_key="synthetic:once")
+    )
+    again = await apply(
+        ws, sid, TaskAdded(task=TaskCreate(title="once"), dedupe_key="synthetic:once")
+    )
+    assert added.changed and not again.changed
+    assert again.subject_id == added.subject_id
+    assert again.shipment.version == 2
+
+
+async def test_risk_signals_drive_risk(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    result = await apply(ws, shipment.id, RiskSignalsUpdated(open_blocking_discrepancies=3))
+    assert result.shipment.risk_level == "blocking"
+    assert result.shipment.risk_reasons[0].message == "3 blocking document mismatch(es) open"
+    result = await apply(
+        ws, shipment.id, RiskSignalsUpdated(open_blocking_discrepancies=0, payment_overdue=True)
+    )
+    assert [r.code for r in result.shipment.risk_reasons] == ["payment_overdue"]
+
+
+async def test_risk_refresh_notices_time_passing(ws: Workspace) -> None:
+    now = clock.now()
+    shipment = await create_shipment(ws, etd=now + timedelta(days=8))
+    assert shipment.risk_level == "on_track"
+    with clock.frozen_at(now + timedelta(days=2)):
+        result = await apply(ws, shipment.id, RiskRefreshRequested())
+    assert result.changed
+    assert result.shipment.risk_level == "watch"
+    assert result.shipment.version == 2
+    events = await _count(
+        ws,
+        "SELECT count(*) FROM domain_events WHERE subject_id = :id"
+        " AND type = 'shipment.risk_changed'",
+        id=shipment.id,
+    )
+    assert events == 1
+
+
+async def test_unknown_or_deleted_shipment_is_not_found(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET deleted_at = now() WHERE id = :id"), {"id": shipment.id}
+        )
+    with pytest.raises(NotFoundError):
+        await apply(ws, shipment.id, RiskRefreshRequested())
+
+
+async def test_closed_shipments_accept_only_signals(ws: Workspace) -> None:
+    shipment = await create_shipment(ws)
+    await apply(ws, shipment.id, TransitionRequested(to=ShipmentStage.CANCELLED, reason="x"))
+    with pytest.raises(ConflictError):
+        await apply(ws, shipment.id, TaskAdded(task=TaskCreate(title="x")))
+    result = await apply(ws, shipment.id, RiskSignalsUpdated(payment_overdue=True))
+    assert result.changed
+    assert result.shipment.risk_level == "on_track"  # terminal shipments carry no risk
