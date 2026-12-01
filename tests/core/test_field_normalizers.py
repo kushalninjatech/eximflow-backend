@@ -68,7 +68,12 @@ def test_parse_date_rejects_ambiguous_or_invalid(raw: str) -> None:
 @pytest.mark.parametrize(
     ("normalizer", "data_type", "raw", "expected"),
     [
-        (N.UPPER_STRIP_PUNCT, T.TEXT, "Rhein Chemie Synthetic GmbH.", "RHEIN CHEMIE SYNTHETIC GMBH"),
+        (
+            N.UPPER_STRIP_PUNCT,
+            T.TEXT,
+            "Rhein Chemie Synthetic GmbH.",
+            "RHEIN CHEMIE SYNTHETIC GMBH",
+        ),
         (N.UPPER_STRIP_PUNCT, T.TEXT, "  Müller & Co., KG ", "MÜLLER CO KG"),
         (N.UPPER_STRIP_SPACE, T.CODE, "inv / 26 - 0042", "INV/26-0042"),
         (N.UPPER_COLLAPSE_WS, T.TEXT, "sodium\n bicarbonate", "SODIUM BICARBONATE"),
@@ -114,9 +119,7 @@ def test_parse_date_rejects_ambiguous_or_invalid(raw: str) -> None:
         (None, T.ADDRESS, "a\nb", "A B"),
     ],
 )
-def test_normalize(
-    normalizer: N | None, data_type: T, raw: str, expected: JsonValue
-) -> None:
+def test_normalize(normalizer: N | None, data_type: T, raw: str, expected: JsonValue) -> None:
     assert normalize(normalizer, data_type, raw) == expected
 
 

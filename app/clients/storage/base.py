@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Protocol
+from urllib.parse import quote
 
 from app.core.tenancy import TenantContext
 
@@ -23,4 +24,21 @@ class ObjectStorage(Protocol):
 
     async def get(self, ctx: TenantContext, key: str) -> bytes: ...
 
-    async def signed_url(self, ctx: TenantContext, key: str, expires: timedelta) -> str: ...
+    async def signed_url(
+        self,
+        ctx: TenantContext,
+        key: str,
+        expires: timedelta,
+        *,
+        download_name: str | None = None,
+    ) -> str:
+        """A short-lived GET URL. With `download_name`, the response is an attachment with that
+        filename (`content_disposition`)."""
+        ...
+
+
+def content_disposition(filename: str) -> str:
+    """RFC 6266 attachment header: an ASCII fallback plus the UTF-8 name (RFC 5987)."""
+    cleaned = "".join(c for c in filename if c.isprintable() and c not in "\\/\r\n") or "file"
+    ascii_name = "".join(c if c.isascii() and c not in '"%;' else "_" for c in cleaned)
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(cleaned, safe='')}"

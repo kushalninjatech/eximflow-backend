@@ -48,13 +48,16 @@ def texts(words: list[WordBox], indices: tuple[int, ...]) -> list[str]:
         ("MSCU 123456 7", ["MSCU", "123456", "7"]),
         ("MSCU1234567", ["MSCU", "123456", "7"]),
         ("ML-998877", ["ML-998877"]),
-        ("ML–998877", ["ML-998877"]),  # en dash in the quote
+        ("ML\u2013998877", ["ML-998877"]),  # en dash in the quote
         ('Freight "PREPAID"', ["Freight", "“PREPAID”"]),  # typographic quotes on the page
         ("GmbH, Hamburg, Germany", ["GmbH,", "Hamburg,", "Germany"]),  # across a line break
         ("transshipment not allowed", ["trans-", "shipment", "not", "allowed"]),  # hyphenation
         ("trans- shipment", ["trans-", "shipment"]),  # quote copied with its hyphen
         ("trans-\nshipment not", ["trans-", "shipment", "not"]),
-        ("Meridian Synthetic Exports Pvt. Ltd.", ["Meridian", "Synthetic", "Exports", "Pvt.", "Ltd."]),
+        (
+            "Meridian Synthetic Exports Pvt. Ltd.",
+            ["Meridian", "Synthetic", "Exports", "Pvt.", "Ltd."],
+        ),
         ("  Hamburg  ", ["Hamburg,"]),
     ],
 )
@@ -96,8 +99,10 @@ def test_bbox_covers_all_matched_words_and_boxes_are_per_line() -> None:
     assert match.bbox == first.union(second)
     for i in match.word_indices:
         w = BL[i]
-        assert match.bbox.x0 <= w.x0 and w.x1 <= match.bbox.x1
-        assert match.bbox.y0 <= w.y0 and w.y1 <= match.bbox.y1
+        assert match.bbox.x0 <= w.x0
+        assert w.x1 <= match.bbox.x1
+        assert match.bbox.y0 <= w.y0
+        assert w.y1 <= match.bbox.y1
 
 
 def test_single_word_box_is_that_word() -> None:
@@ -111,7 +116,8 @@ def test_single_word_box_is_that_word() -> None:
 
 def test_trailing_punctuation_on_the_page_still_counts_as_aligned() -> None:
     match = find_evidence("Rhein Chemie Synthetic GmbH", BL)
-    assert match is not None and match.aligned
+    assert match is not None
+    assert match.aligned
 
 
 def test_partial_word_match_is_flagged_not_aligned() -> None:
@@ -154,7 +160,7 @@ def test_hyphen_inside_a_line_is_not_removed() -> None:
     ("raw", "expected"),
     [
         ("GmbH", "gmbh"),
-        ("ＭＳＣＵ", "mscu"),  # full-width letters
+        ("\uff2d\uff33\uff23\uff35", "mscu"),  # full-width letters
         ("Straße", "strasse"),
         ("a­b", "ab"),
         ("x—y", "x-y"),

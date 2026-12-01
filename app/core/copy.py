@@ -39,5 +39,52 @@ REFERENCE: Final[dict[str, str]] = {
 }
 
 
+FIELD_GROUPS: Final[dict[str, str]] = {
+    "parties": "Parties",
+    "references": "References",
+    "commercial": "Commercial terms",
+    "goods": "Goods",
+    "lines": "Goods lines",
+    "transport": "Transport",
+    "equipment": "Containers",
+    "dangerous_goods": "Dangerous goods",
+    "certificate": "Certificate",
+    "insurance": "Insurance",
+    "letter_of_credit": "Letter of credit",
+    "payment": "Payment",
+    "customs": "Customs",
+}
+
+DOCUMENTS: Final[dict[str, str]] = {
+    "not_found": "Document not found.",
+    "empty_file": "The file is empty.",
+    "too_large": "The file is larger than {limit_mb} MB. Split it or compress it and try again.",
+    "unsupported_type": "Upload a PDF, PNG, JPEG or TIFF file.",
+    "rejected": "This file was blocked by the virus scan.",
+    "unknown_type": "We don't know the document type {code}.",
+    "newer_version_exists": "A newer version of this document exists. Upload against that one.",
+    "subject_mismatch": "A new version must stay on the same shipment or order as the one it replaces.",
+    "page_not_found": "This page doesn't exist.",
+    "page_not_ready": "This page isn't ready yet. Try again in a moment.",
+    "field_unknown": "There's no field called {key}.",
+    "field_not_found": "This field hasn't been read from the document.",
+    "row_required": "Say which row of the table this value belongs to.",
+    "row_not_allowed": "This field isn't part of a table, so it has no rows.",
+    "render_failed": "We couldn't prepare the pages of this file.",
+    "uploaded": "Uploaded {name}",
+    "uploaded_version": "Uploaded version {version} of {name}",
+    "corrected": "Corrected {label}",
+    "confirmed": "Confirmed {label}",
+    "read_fields": "Read {count} fields from {name}",
+}
+
+
 def all_strings() -> list[str]:
-    return [*AUTOMATION_NAMES.values(), *LABELS.values(), *HEALTH.values(), *REFERENCE.values()]
+    return [
+        *AUTOMATION_NAMES.values(),
+        *LABELS.values(),
+        *HEALTH.values(),
+        *REFERENCE.values(),
+        *FIELD_GROUPS.values(),
+        *DOCUMENTS.values(),
+    ]

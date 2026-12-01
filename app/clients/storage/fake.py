@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from urllib.parse import quote
 
-from app.clients.storage.base import tenant_key
+from app.clients.storage.base import content_disposition, tenant_key
 from app.core.exceptions import NotFoundError
 from app.core.tenancy import TenantContext
 
@@ -28,5 +29,15 @@ class FakeStorage:
         except KeyError:
             raise NotFoundError("object not found") from None
 
-    async def signed_url(self, ctx: TenantContext, key: str, expires: timedelta) -> str:
-        return f"fake://{tenant_key(ctx, key)}?expires={int(expires.total_seconds())}"
+    async def signed_url(
+        self,
+        ctx: TenantContext,
+        key: str,
+        expires: timedelta,
+        *,
+        download_name: str | None = None,
+    ) -> str:
+        url = f"fake://{tenant_key(ctx, key)}?expires={int(expires.total_seconds())}"
+        if download_name is not None:
+            url += "&download=" + quote(content_disposition(download_name), safe="")
+        return url

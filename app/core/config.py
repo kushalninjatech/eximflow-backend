@@ -58,6 +58,18 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr = SecretStr("rustfsadmin")
     s3_secret_key: SecretStr = SecretStr("rustfsadmin")
 
+    # Documents (ADRs 0029, 0030). Renderer: pdfium | fake. Virus scanner: none | fake.
+    document_max_bytes: int = 25 * 1024 * 1024
+    document_max_pages: int = 300
+    document_render_dpi: int = 150
+    # Longest side of a rendered page image, whatever the page size.
+    document_render_max_px: int = 5000
+    document_signed_url_ttl_s: int = 300
+    # How long the render task waits for the upload's transaction to become visible.
+    document_render_wait_s: float = 10.0
+    document_renderer: str = "pdfium"
+    virus_scanner: str = "none"
+
     # Auth: fake (development/test only) | clerk | oidc. Clerk is OIDC with Clerk's claim layout.
     auth_provider: str = "fake"
     auth_issuer: str | None = (

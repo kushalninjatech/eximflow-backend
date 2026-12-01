@@ -1318,7 +1318,7 @@ def upgrade() -> None:
         sa.Column("field_key", sa.String(length=80), nullable=False),
         sa.Column("row_index", sa.Integer(), nullable=True),
         sa.Column("kind", sa.String(length=16), nullable=False),
-        sa.Column("previous_status", sa.String(length=16), nullable=False),
+        sa.Column("previous_status", sa.String(length=16), nullable=True),
         sa.Column("previous_value", sa.Text(), nullable=True),
         sa.Column(
             "previous_normalized",
@@ -1355,7 +1355,7 @@ def upgrade() -> None:
             "kind IN ('confirm', 'correct')", name=op.f("ck_field_corrections_kind_valid")
         ),
         sa.CheckConstraint(
-            "previous_status IN ('auto_accepted', 'needs_review', 'confirmed', 'corrected')",
+            "previous_status IS NULL OR previous_status IN ('auto_accepted', 'needs_review', 'confirmed', 'corrected')",
             name=op.f("ck_field_corrections_previous_status_valid"),
         ),
         sa.ForeignKeyConstraint(

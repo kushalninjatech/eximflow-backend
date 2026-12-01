@@ -47,7 +47,7 @@ def _strip_punct(value: str) -> str:
 
 # ---------------------------------------------------------------- numbers
 
-_NUMBER = re.compile(r"[-+]?\d(?:[\d.,'   ]*\d)?")
+_NUMBER = re.compile(r"[-+]?\d(?:[\d.,'\u00a0\u202f ]*\d)?")
 _GROUPED_COMMA = re.compile(r"^\d{1,3}(?:,\d{3})+$")
 _GROUPED_DOT = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
 
@@ -60,7 +60,7 @@ def parse_decimal(value: str) -> Decimal:
     match = _NUMBER.search(unicodedata.normalize("NFKC", value))
     if match is None:
         raise NormalizationError("Enter a number.")
-    raw = re.sub(r"['   ]", "", match.group())
+    raw = re.sub(r"['\u00a0\u202f ]", "", match.group())
     sign = ""
     if raw[0] in "+-":
         sign, raw = ("-" if raw[0] == "-" else ""), raw[1:]
@@ -103,17 +103,31 @@ def _after_number(value: str) -> str:
 _KG_UNITS: dict[str, Decimal] = {
     **dict.fromkeys(("", "kg", "kgs", "kgm", "kilo", "kilos", "kilogram", "kilograms"), Decimal(1)),
     **dict.fromkeys(("g", "gr", "grs", "gram", "grams", "grm"), Decimal("0.001")),
-    **dict.fromkeys(("t", "mt", "tne", "tonne", "tonnes", "metric ton", "metric tons"), Decimal(1000)),
+    **dict.fromkeys(
+        ("t", "mt", "tne", "tonne", "tonnes", "metric ton", "metric tons"), Decimal(1000)
+    ),
     **dict.fromkeys(("lb", "lbs", "lbr", "pound", "pounds"), Decimal("0.45359237")),
 }
 _CBM_UNITS: dict[str, Decimal] = {
     **dict.fromkeys(
-        ("", "cbm", "m3", "m³", "mtq", "cu m", "cu.m", "cu. m", "cubic meter", "cubic meters",
-         "cubic metre", "cubic metres"),
+        (
+            "",
+            "cbm",
+            "m3",
+            "m\u00b3",
+            "mtq",
+            "cu m",
+            "cu.m",
+            "cu. m",
+            "cubic meter",
+            "cubic meters",
+            "cubic metre",
+            "cubic metres",
+        ),
         Decimal(1),
     ),
     **dict.fromkeys(
-        ("cft", "ft3", "ft³", "cu ft", "cu.ft", "cu. ft", "cubic feet", "cubic foot"),
+        ("cft", "ft3", "ft\u00b3", "cu ft", "cu.ft", "cu. ft", "cubic feet", "cubic foot"),
         Decimal("0.028316846592"),
     ),
     **dict.fromkeys(("l", "ltr", "ltrs", "litre", "litres", "liter", "liters"), Decimal("0.001")),
@@ -189,7 +203,14 @@ def parse_date(value: str) -> str:
 
 # ---------------------------------------------------------------- codes
 
-_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR", "₩": "KRW", "₺": "TRY", "₫": "VND"}
+_CURRENCY_SYMBOLS = {
+    "\u20ac": "EUR",
+    "\u00a3": "GBP",
+    "\u20b9": "INR",
+    "\u20a9": "KRW",
+    "\u20ba": "TRY",
+    "\u20ab": "VND",
+}
 _CURRENCY = re.compile(r"\b([A-Z]{3})\b")
 _CONTAINER = re.compile(r"([A-Z]{4})\s?(\d{6})\s?-?\s?(\d)")
 _UNLOCODE = re.compile(r"^[A-Z]{2}[A-Z2-9]{3}$")
@@ -203,7 +224,7 @@ def _currency(value: str) -> str | None:
     match = _CURRENCY.search(text)
     if match:
         return match.group(1)
-    if any(s in text for s in "$¥"):
+    if any(s in text for s in "$\u00a5"):
         return None  # shared by several currencies: resolve from context, not here
     raise NormalizationError("Enter a 3-letter currency code like USD.")
 

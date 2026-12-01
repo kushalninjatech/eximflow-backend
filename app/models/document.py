@@ -237,9 +237,7 @@ class DocumentField(
     field_key: Mapped[str] = mapped_column(String(80), ForeignKey("canonical_fields.key"))
     row_index: Mapped[int | None] = mapped_column(Integer, default=None)
     value_text: Mapped[str | None] = mapped_column(Text, default=None)
-    normalized: Mapped[Any] = mapped_column(
-        JSONB(none_as_null=True), nullable=True, default=None
-    )
+    normalized: Mapped[Any] = mapped_column(JSONB(none_as_null=True), nullable=True, default=None)
     status: Mapped[str] = mapped_column(String(16))
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), default=None)
     model: Mapped[str | None] = mapped_column(String(100), default=None)
@@ -288,21 +286,20 @@ class FieldCorrection(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     __tablename__ = "field_corrections"
     __table_args__ = (
         enum_check("kind", FieldFeedbackKind),
-        enum_check("previous_status", FieldStatus),
+        enum_check("previous_status", FieldStatus, nullable=True),
         Index("ix_field_corrections_document", "tenant_id", "document_id"),
         Index("ix_field_corrections_key", "tenant_id", "field_key"),
     )
 
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("documents.id", ondelete="CASCADE")
-    )
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     document_field_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("document_fields.id", ondelete="CASCADE"), index=True
     )
     field_key: Mapped[str] = mapped_column(String(80))
     row_index: Mapped[int | None] = mapped_column(Integer, default=None)
     kind: Mapped[str] = mapped_column(String(16))
-    previous_status: Mapped[str] = mapped_column(String(16))
+    # None when the reviewer added a value the AI hadn't found.
+    previous_status: Mapped[str | None] = mapped_column(String(16), default=None)
     previous_value: Mapped[str | None] = mapped_column(Text, default=None)
     previous_normalized: Mapped[Any] = mapped_column(
         JSONB(none_as_null=True), nullable=True, default=None

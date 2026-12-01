@@ -1,0 +1,381 @@
+"""Document storage, versions and reads (ADR 0030).
+
+- Files are content-addressed: stored once per tenant under `documents/sha256/<aa>/<sha256>`.
+- Uploading the file that is already the current document for the same subject and type (or the
+  same unattached file of the same type) returns that document: nothing new is stored.
+- Otherwise a new row is written. If a current document already exists for the same subject and
+  type (or `replaces_document_id` names one), the new row is its next version and the old one
+  stops being current. The subject is the shipment, else the sales order, else the purchase
+  order. Uploads of type OTHER never supersede anything automatically.
+- Writers of one (subject, type) are serialised with a transaction-scoped advisory lock.
+- Rendering is queued in the same request (`ingest` queue); the task waits for this transaction
+  to become visible, so a rolled-back upload renders nothing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+from app.clients.queue.base import TaskQueue
+from app.clients.scanning.base import VirusScanner
+from app.clients.storage.base import ObjectStorage
+from app.core import clock, copy
+from app.core.constants import AuditAction, TaskQueueName
+from app.core.document_constants import (
+    OTHER_DOCUMENT_TYPE,
+    DocumentSource,
+    DocumentStatus,
+    RenderStatus,
+)
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    FileRejectedError,
+    NotFoundError,
+    PayloadTooLargeError,
+    UnsupportedMediaTypeError,
+    ValidationFailedError,
+)
+from app.core.files import safe_filename, sha256_hex, sniff_mime
+from app.core.ids import new_id
+from app.core.logging import get_logger
+from app.core.tenancy import TenantContext
+from app.models.document import Document, DocumentType
+from app.repositories.document import DocumentRepositories
+from app.schemas.document import (
+    CanonicalFieldRead,
+    DocumentDetail,
+    DocumentPageRead,
+    DocumentRead,
+    DocumentTypeRead,
+    DocumentUploadMeta,
+    DocumentUploadResult,
+    DocumentVersionRef,
+    SignedUrlRead,
+    UploadedFile,
+)
+from app.schemas.pagination import Page
+
+log = get_logger("documents")
+
+SUBJECT = "document"
+RENDER_TASK = "eximflow.documents.render"
+_EXTENSIONS = {
+    "application/pdf": ".pdf",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/tiff": ".tif",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentSettings:
+    max_bytes: int
+    signed_url_ttl: timedelta
+    api_prefix: str = "/api/v1"
+
+
+def object_key(sha256: str) -> str:
+    return f"documents/sha256/{sha256[:2]}/{sha256}"
+
+
+def _subject(meta: DocumentUploadMeta) -> tuple[str, uuid.UUID] | None:
+    for name, value in (
+        ("shipment", meta.shipment_id),
+        ("sales_order", meta.sales_order_id),
+        ("purchase_order", meta.purchase_order_id),
+    ):
+        if value is not None:
+            return name, value
+    return None
+
+
+class DocumentService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: DocumentRepositories,
+        storage: ObjectStorage,
+        scanner: VirusScanner,
+        queue: TaskQueue,
+        settings: DocumentSettings,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._storage = storage
+        self._scanner = scanner
+        self._queue = queue
+        self._settings = settings
+
+    # ---------------------------------------------------------------- registry
+
+    async def list_types(self) -> list[DocumentTypeRead]:
+        return [DocumentTypeRead.model_validate(t) for t in await self._r.types.list_active()]
+
+    async def list_canonical_fields(self) -> list[CanonicalFieldRead]:
+        return [CanonicalFieldRead.model_validate(f) for f in await self._r.fields_registry.all()]
+
+    # ---------------------------------------------------------------- upload
+
+    async def upload(self, meta: DocumentUploadMeta, file: UploadedFile) -> DocumentUploadResult:
+        data = file.data
+        if not data:
+            raise BadRequestError(copy.DOCUMENTS["empty_file"])
+        if len(data) > self._settings.max_bytes:
+            raise PayloadTooLargeError(
+                copy.DOCUMENTS["too_large"].format(limit_mb=self._settings.max_bytes // 2**20)
+            )
+        mime = sniff_mime(data)
+        if mime is None:
+            raise UnsupportedMediaTypeError(
+                copy.DOCUMENTS["unsupported_type"],
+                context={"declared": file.content_type},
+            )
+        filename = safe_filename(file.filename, fallback="document" + _EXTENSIONS[mime])
+        sha = sha256_hex(data)
+        scan = await self._scanner.scan(data, filename)
+        if not scan.clean:
+            log.warning(
+                "upload_blocked_by_scan",
+                tenant_id=str(self._ctx.tenant_id),
+                sha256=sha,
+                signature=scan.signature,
+            )
+            raise FileRejectedError(copy.DOCUMENTS["rejected"])
+
+        previous, existing = await self._find_lineage(meta, sha)
+        if existing is not None:
+            return DocumentUploadResult(
+                document=DocumentRead.model_validate(existing), created=False
+            )
+        type_code = previous.document_type_code if previous else await self._type_code(meta)
+
+        key = object_key(sha)
+        if not await self._r.documents.sha_exists(sha):
+            await self._storage.put(self._ctx, key, data, mime)
+
+        doc_id = new_id()
+        if previous is not None:
+            previous.is_current = False
+            previous.updated_by = self._ctx.actor_id
+            await self._r.documents.flush()
+        received = meta.source is DocumentSource.RECEIVED
+        doc = await self._r.documents.add(
+            Document(
+                id=doc_id,
+                tenant_id=self._ctx.tenant_id,
+                lineage_id=previous.lineage_id if previous else doc_id,
+                version=previous.version + 1 if previous else 1,
+                is_current=True,
+                supersedes_id=previous.id if previous else None,
+                document_type_code=type_code,
+                source=meta.source.value,
+                status=(DocumentStatus.IN_REVIEW if received else DocumentStatus.DRAFT).value,
+                shipment_id=previous.shipment_id if previous else meta.shipment_id,
+                sales_order_id=previous.sales_order_id if previous else meta.sales_order_id,
+                purchase_order_id=previous.purchase_order_id
+                if previous
+                else meta.purchase_order_id,
+                doc_number=meta.doc_number or None,
+                issued_on=meta.issued_on,
+                received_at=clock.now() if received else None,
+                received_via_message_id=meta.received_via_message_id,
+                storage_key=key,
+                sha256=sha,
+                mime_type=mime,
+                size_bytes=len(data),
+                original_filename=filename,
+                render_status=RenderStatus.PENDING.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._r.documents.refresh(doc)
+        read = DocumentRead.model_validate(doc)
+        summary = (
+            copy.DOCUMENTS["uploaded_version"].format(version=doc.version, name=filename)
+            if previous
+            else copy.DOCUMENTS["uploaded"].format(name=filename)
+        )
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            summary=summary[:500],
+            changes={"supersedes_id": {"from": None, "to": str(previous.id)}} if previous else None,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="document.version_added" if previous else "document.uploaded",
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            payload={
+                "document_type_code": type_code,
+                "version": doc.version,
+                "lineage_id": str(doc.lineage_id),
+                "shipment_id": str(doc.shipment_id) if doc.shipment_id else None,
+            },
+        )
+        await self._enqueue_render(doc.id)
+        return DocumentUploadResult(document=read, created=True)
+
+    async def _type_code(self, meta: DocumentUploadMeta) -> str:
+        code = meta.document_type_code or OTHER_DOCUMENT_TYPE
+        doc_type: DocumentType | None = await self._r.types.get_by_code(code)
+        if doc_type is None or not doc_type.is_active:
+            raise ValidationFailedError(
+                copy.DOCUMENTS["unknown_type"].format(code=code),
+                details={"field": "document_type_code"},
+            )
+        return doc_type.code
+
+    async def _find_lineage(
+        self, meta: DocumentUploadMeta, sha: str
+    ) -> tuple[Document | None, Document | None]:
+        """(the document the upload supersedes, an existing identical document to return)."""
+        tenant = self._ctx.tenant_id
+        if meta.replaces_document_id is not None:
+            previous = await self._r.documents.get_doc(meta.replaces_document_id, lock=True)
+            if previous is None:
+                raise NotFoundError(copy.DOCUMENTS["not_found"])
+            if not previous.is_current:
+                raise ConflictError(copy.DOCUMENTS["newer_version_exists"])
+            self._check_same_subject(meta, previous)
+            await self._r.documents.lock_key(f"{tenant}:lineage:{previous.lineage_id}")
+            return (None, previous) if previous.sha256 == sha else (previous, None)
+
+        code = await self._type_code(meta)
+        subject = _subject(meta)
+        if subject is not None and code != OTHER_DOCUMENT_TYPE:
+            name, subject_id = subject
+            await self._r.documents.lock_key(f"{tenant}:{name}:{subject_id}:{code}")
+            previous = await self._r.documents.current_for_subject(
+                subject=name, subject_id=subject_id, type_code=code
+            )
+            if previous is not None and previous.sha256 == sha:
+                return None, previous
+            return previous, None
+        if subject is None:
+            await self._r.documents.lock_key(f"{tenant}:unattached:{code}:{sha}")
+            existing = await self._r.documents.current_unattached(type_code=code, sha256=sha)
+            return None, existing
+        return None, None
+
+    @staticmethod
+    def _check_same_subject(meta: DocumentUploadMeta, previous: Document) -> None:
+        if meta.document_type_code and meta.document_type_code != previous.document_type_code:
+            raise ValidationFailedError(
+                copy.DOCUMENTS["subject_mismatch"], details={"field": "document_type_code"}
+            )
+        for field, value in (
+            ("shipment_id", meta.shipment_id),
+            ("sales_order_id", meta.sales_order_id),
+            ("purchase_order_id", meta.purchase_order_id),
+        ):
+            if value is not None and value != getattr(previous, field):
+                raise ValidationFailedError(
+                    copy.DOCUMENTS["subject_mismatch"], details={"field": field}
+                )
+
+    async def _enqueue_render(self, document_id: uuid.UUID) -> None:
+        await self._queue.enqueue(
+            RENDER_TASK,
+            self._ctx,
+            {"document_id": str(document_id)},
+            queue=TaskQueueName.INGEST,
+        )
+
+    # ---------------------------------------------------------------- reads
+
+    async def list(
+        self,
+        *,
+        shipment_id: uuid.UUID | None = None,
+        sales_order_id: uuid.UUID | None = None,
+        purchase_order_id: uuid.UUID | None = None,
+        document_type_code: str | None = None,
+        status: DocumentStatus | None = None,
+        include_superseded: bool = False,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Page[DocumentRead]:
+        rows, next_cursor = await self._r.documents.search(
+            shipment_id=shipment_id,
+            sales_order_id=sales_order_id,
+            purchase_order_id=purchase_order_id,
+            type_code=document_type_code,
+            status=status.value if status else None,
+            include_superseded=include_superseded,
+            cursor=cursor,
+            limit=limit,
+        )
+        return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
+
+    async def get(self, document_id: uuid.UUID) -> DocumentDetail:
+        doc = await self._require(document_id)
+        versions = await self._r.documents.versions(doc.lineage_id)
+        pages = await self._r.pages.for_document(doc.id)
+        current = next((v.id for v in versions if v.is_current), None)
+        base = f"{self._settings.api_prefix}/documents/{doc.id}/pages"
+        return DocumentDetail.model_validate(
+            {
+                **DocumentRead.model_validate(doc).model_dump(),
+                "current_version_id": current,
+                "versions": [DocumentVersionRef.model_validate(v) for v in versions],
+                "pages": [
+                    DocumentPageRead(
+                        page_number=p.page_number,
+                        width_px=p.width_px,
+                        height_px=p.height_px,
+                        has_text_layer=p.has_text_layer,
+                        image_url=f"{base}/{p.page_number}.png",
+                    )
+                    for p in pages
+                ],
+            }
+        )
+
+    async def download_url(self, document_id: uuid.UUID) -> SignedUrlRead:
+        doc = await self._require(document_id)
+        ttl = self._settings.signed_url_ttl
+        url = await self._storage.signed_url(
+            self._ctx, doc.storage_key, ttl, download_name=doc.original_filename
+        )
+        return SignedUrlRead(url=url, expires_at=clock.now() + ttl)
+
+    async def page_image_url(self, document_id: uuid.UUID, page_number: int) -> SignedUrlRead:
+        doc = await self._require(document_id)
+        page = await self._r.pages.get_page(doc.id, page_number)
+        if page is None:
+            waiting = doc.render_status in (RenderStatus.PENDING, RenderStatus.RENDERING)
+            raise NotFoundError(
+                copy.DOCUMENTS["page_not_ready" if waiting else "page_not_found"],
+                context={"document_id": str(document_id), "page": page_number},
+            )
+        ttl = self._settings.signed_url_ttl
+        url = await self._storage.signed_url(self._ctx, page.image_key, ttl)
+        return SignedUrlRead(url=url, expires_at=clock.now() + ttl)
+
+    async def request_render(self, document_id: uuid.UUID) -> DocumentRead:
+        """Queue rendering again for a document whose pages are missing (failed, or the queue was
+        down). A document already rendered or rendering is left as it is."""
+        doc = await self._require(document_id, lock=True)
+        if doc.render_status in (RenderStatus.PENDING, RenderStatus.FAILED):
+            doc.render_status = RenderStatus.PENDING.value
+            doc.render_error = None
+            doc.updated_by = self._ctx.actor_id
+            await self._r.documents.flush()
+            await self._r.documents.refresh(doc)
+            await self._enqueue_render(doc.id)
+        return DocumentRead.model_validate(doc)
+
+    async def _require(self, document_id: uuid.UUID, *, lock: bool = False) -> Document:
+        doc = await self._r.documents.get_doc(document_id, lock=lock)
+        if doc is None:
+            raise NotFoundError(
+                copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
+            )
+        return doc
