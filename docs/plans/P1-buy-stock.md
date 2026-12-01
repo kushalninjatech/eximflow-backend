@@ -71,3 +71,19 @@ If-Match, Idempotency-Key, archive/409s, migration CHECK composition, timers, re
 PO lines, reversal guards, allocations and FEFO. E2E: AI-off acceptance flow (import PO from a
 foreign supplier → partial receipt with a rejection → lots with expiry → allocation to a sales
 order → bill matched 3-way within tolerance; a second bill flagged).
+
+## Acceptance (AI off)
+
+`tests/integration/e2e/test_buy_stock_acceptance.py`, every step by hand over the API with the
+workspace's AI switched off (`PUT /ai/features/all {enabled: false}`); no `ai_runs` row is written:
+
+1. Import PO from a CN supplier, FOB Ningbo, USD: origin CN / destination IN, manual duty
+   estimate; requirements list `IMPORT_DECL` (rule packs) and IN's bill of entry.
+2. Partial receipt counted in 25 kg bags: 26 received, 24 accepted, 2 rejected with a reason →
+   650 / 600 / 50 kg on the PO line, `partially_received`, balance 400 kg.
+3. The lot: batch, manufacture and expiry dates, origin CN, 600 kg on hand.
+4. FEFO suggestion with a minimum shelf life picks the lot; 500 kg allocated to a sales-order line
+   (available 100 kg).
+5. Bill 1 (600 kg at 2.51 vs 2.50, 1% price tolerance): `within_tolerance`, approved, payable
+   1,506.00 USD outstanding.
+6. Bill 2 (400 kg): `mismatch` (`qty_over_received`), refused approval without a reason.
