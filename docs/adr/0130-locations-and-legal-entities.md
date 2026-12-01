@@ -134,6 +134,8 @@ purchase orders `ship_to_location_id`. A location must be live and belong to the
 - A restricted member sees fewer rows everywhere through the same ORM filter; a module that reads
   entity-scoped tables with `text()` must filter by hand.
 - Group figures are in the workspace base currency; per-entity figures in the entity's.
-- Compose still prints the workspace company as the seller for every entity; printing the
-  document's entity (name, address, registrations, bank account) is the documents team's next step
-  (`LegalEntityRepository.get` + `entity_id` on the record are in place).
+- Generated documents print the legal entity of their record: the company profile for the
+  default entity, the entity's own name and address for the others, that entity's printable
+  registrations and its default bank account of the document's currency, and they are numbered in
+  its series. Printing a bill-from location's address and registrations (a GSTIN per state) is
+  the documents team's next step (`ship_from_location_id`/`bill_from_location_id` are in place).
