@@ -8,12 +8,16 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.15.0",
     "asyncpg>=0.32.0",
     "boto3>=1.44.15",
     "celery-redbeat>=2.4.2",
     "celery[redis]>=5.7.0",
     "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
     "httpx>=0.29.0",
+    "langfuse>=5.2.0",
+    "openai>=3.61.0",
     "opentelemetry-api>=1.45.2",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",
     "opentelemetry-instrumentation-celery>=0.66b2",
@@ -23,6 +27,7 @@ dependencies = [
     "opentelemetry-sdk>=1.45.2",
     "pydantic>=2",
     "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.4",
     "qdrant-client>=1.20.0",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2",
@@ -44,6 +49,7 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
     "testcontainers[postgres,redis]>=4.15.0",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -135,5 +141,12 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "Client interfaces stay vendor-free"
 type = "forbidden"
-source_modules = ["app.clients.base", "app.clients.storage.base", "app.clients.vectors.base", "app.clients.auth.base", "app.clients.queue.base"]
-forbidden_modules = ["boto3", "qdrant_client", "celery", "redis", "sqlalchemy"]
+source_modules = [
+  "app.clients.base", "app.clients.storage.base", "app.clients.vectors.base", "app.clients.auth.base",
+  "app.clients.queue.base", "app.clients.llm.base", "app.clients.llm.schema",
+  "app.clients.embeddings.base", "app.clients.budget.base", "app.clients.llmtrace.base",
+]
+forbidden_modules = [
+  "boto3", "qdrant_client", "celery", "redis", "sqlalchemy", "anthropic", "openai", "google",
+  "langfuse", "httpx",
+]
