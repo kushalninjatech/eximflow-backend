@@ -245,7 +245,9 @@ async def test_products_import_from_csv(
 @pytest.mark.parametrize(
     ("data", "name", "fragment"),
     [
-        (b"x" * (6 * 1024 * 1024), "big.csv", "too large"),
+        # Just over IMPORT_MAX_BYTES: refused by the endpoint. Far larger bodies stop at the
+        # request size limit with 413 (ADR 0066, tests/core/test_http_security.py).
+        (b"x" * (5 * 1024 * 1024 + 1), "big.csv", "too large"),
         (b"%PDF-1.7", "doc.pdf", "Excel (.xlsx) or CSV"),
         (b"Company\n", "empty.csv", "no rows"),
         (b"PK\x03\x04junk", "bad.xlsx", "couldn't read"),
