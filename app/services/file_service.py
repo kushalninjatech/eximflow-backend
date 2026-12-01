@@ -15,10 +15,10 @@ from datetime import datetime
 from typing import Protocol
 
 from app.core import clock, copy
+from app.core.access_policy import cost_documents_visible
 from app.core.constants import AuditAction
 from app.core.document_constants import DocumentStatus
 from app.core.exceptions import ConflictError, NotFoundError
-from app.core.permissions import can_see_costs
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.file_link import FileLink
@@ -113,7 +113,7 @@ class FileService:
             subject_id,
             cursor=cursor,
             limit=limit,
-            hide_cost=not can_see_costs(self._access.permissions),
+            hide_cost=not cost_documents_visible(self._access.policy),
         )
         return Page(
             items=[_read(r.document, r.link, subject_type, subject_id) for r in rows],

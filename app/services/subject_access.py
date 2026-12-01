@@ -14,8 +14,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.core import copy
+from app.core.access_policy import AccessPolicy, cost_documents_visible
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
-from app.core.permissions import Permission, can_see_costs
+from app.core.permissions import Permission
 from app.core.subjects import SubjectType, readable_types, spec_for
 from app.repositories.subjects import SubjectRepository, SubjectRow
 
@@ -45,13 +46,25 @@ def _subject(row: SubjectRow) -> Subject:
 
 
 class SubjectAccess:
-    def __init__(self, permissions: frozenset[Permission], subjects: SubjectRepository) -> None:
+    def __init__(
+        self,
+        permissions: frozenset[Permission],
+        subjects: SubjectRepository,
+        *,
+        policy: AccessPolicy | None = None,
+    ) -> None:
         self._permissions = permissions
         self._subjects = subjects
+        # The caller's field policy (ADR 0145); fixed-role callers get their permissions' own.
+        self._policy = policy if policy is not None else AccessPolicy.build(permissions)
 
     @property
     def permissions(self) -> frozenset[Permission]:
         return self._permissions
+
+    @property
+    def policy(self) -> AccessPolicy:
+        return self._policy
 
     def can(self, subject_type: SubjectType, *, write: bool = False) -> bool:
         spec = spec_for(subject_type)
@@ -101,8 +114,8 @@ class SubjectAccess:
         return row
 
     async def _hidden_documents(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
-        """Documents this caller may not read because they show supplier costs (ADR 0025)."""
-        if can_see_costs(self._permissions):
+        """Documents this caller may not read because they show supplier costs (ADR 0025, 0145)."""
+        if cost_documents_visible(self._policy):
             return set()
         return await self._subjects.cost_bearing_documents(ids)
 

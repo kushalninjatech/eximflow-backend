@@ -24,7 +24,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationFailedEr
 from app.core.http import ensure_version
 from app.core.integration_constants import MessageDirection, ThreadChannel
 from app.core.message_constants import MessageChannel
-from app.core.permissions import Permission, permissions_for
+from app.core.permissions import Permission
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.message import MessageThread
@@ -102,7 +102,7 @@ class InboxActionsService:
             name = None
             if data.assigned_to is not None:
                 member = (await self._members.by_ids([data.assigned_to])).get(data.assigned_to)
-                if member is None or Permission.TRADE_READ not in permissions_for(member.role):
+                if member is None or Permission.TRADE_READ not in member.permissions:
                     raise ValidationFailedError(
                         copy.INBOX_ACTIONS["assignee_not_member"],
                         details={"code": "assignee_not_member", "field": "assigned_to"},

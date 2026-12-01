@@ -19,9 +19,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.core import copy
+from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
-from app.core.constants import ActorType, Role
-from app.core.permissions import ROLE_PERMISSIONS, Permission
+from app.core.constants import ActorType
+from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
     NOTIFICATION_EMAIL_SUBJECT,
@@ -33,6 +34,7 @@ from app.models.audit import DomainEvent
 from app.models.notification import Notification
 from app.repositories import event_hooks
 from app.repositories.activity import EventRepository
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.event_hooks import HookScope
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.records import (
@@ -79,8 +81,8 @@ class RuleContext:
         return row.ref or row.title or copy.RECORDS["untitled"]
 
     async def roles_with(self, permission: Permission) -> list[Member]:
-        roles = [r for r in Role if permission in ROLE_PERMISSIONS[r]]
-        return await self.members.with_roles(roles)
+        """Members whose access grants `permission` (fixed or custom role, ADR 0145)."""
+        return await self.members.with_permission(permission)
 
 
 Rule = Callable[[RuleContext, DomainEvent], Awaitable[list[Draft]]]
@@ -359,7 +361,7 @@ def render(kind: NotificationKind, params: dict[str, str]) -> tuple[str, str | N
 
 
 def _may_read(member: Member, draft: Draft) -> bool:
-    permissions = ROLE_PERMISSIONS[member.role]
+    permissions = member.permissions
     if draft.requires is not None and draft.requires not in permissions:
         return False
     try:
@@ -375,6 +377,15 @@ def _actor_name(ctx_actor: Member | None, event: DomainEvent) -> str:
     if ctx_actor is not None:
         return ctx_actor.full_name
     return copy.NOTIFICATION_ACTOR_FALLBACK
+
+
+async def _cost_bearing(scope: HookScope, drafts: Sequence[Draft]) -> set[uuid.UUID]:
+    ids = [
+        d.subject_id
+        for d in drafts
+        if d.subject_id is not None and d.subject_type == SubjectType.DOCUMENT.value
+    ]
+    return await scope.repo(CostDocumentRepository).cost_bearing(ids) if ids else set()
 
 
 async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
@@ -396,12 +407,16 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
     email_on = get_settings().mailer_provider != "none"
     actor = members.get(event.actor_id) if event.actor_id else None
     created = 0
+    costly = await _cost_bearing(scope, drafts)
     for draft in drafts:
         params = {**draft.params, "actor": _actor_name(actor, event)}
         title, body = render(draft.kind, params)
         for recipient in dict.fromkeys(draft.recipients):
             member = members.get(recipient)
             if member is None or recipient == event.actor_id or not _may_read(member, draft):
+                continue
+            if draft.subject_id in costly and not cost_documents_visible(member.policy):
+                # A note on a supplier-cost document reaches only who may open it (ADR 0145).
                 continue
             in_app, email = channels_for(prefs.get(recipient), draft.kind)
             email = email and email_on

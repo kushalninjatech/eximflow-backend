@@ -22,8 +22,10 @@ from app.api.deps import (
     get_sales_order_service,
     require,
     require_any,
+    require_field,
 )
 from app.api.screens import screens
+from app.core.access_policy import FieldClass, SensitiveResource
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.rules_constants import TransportMode
@@ -54,8 +56,11 @@ costing_router = APIRouter(prefix="/costing", tags=["costing"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
-# Who may see costs and margins (`can_see_costs`, ADR 0025).
-COSTS = [Depends(require_any(Permission.TRADE_WRITE, Permission.FINANCE_READ))]
+# Who may see costs and margins (the caller's field policy, ADR 0025 and 0145).
+COSTS = [
+    Depends(require_field(FieldClass.COST, SensitiveResource.COST_SHEET)),
+    Depends(require_field(FieldClass.MARGIN, SensitiveResource.COST_SHEET)),
+]
 # Asking for, approving or rejecting a margin approval; the service checks which.
 MARGIN = [Depends(require_any(Permission.TRADE_WRITE, Permission.APPROVALS_DECIDE))]
 

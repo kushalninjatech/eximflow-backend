@@ -22,7 +22,12 @@ from app.core.customs_constants import (
     DeclarationStatus,
 )
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
@@ -66,8 +71,12 @@ class CustomsJobService:
         documents: DocumentService,
         audit: AuditRepository,
         events: EventRepository,
+        *,
+        costs_visible: bool = True,
     ) -> None:
         self._ctx = ctx
+        # Broker charges are what we pay (ADR 0025): hidden by the caller's field policy (0145).
+        self._costs_visible = costs_visible
         self._jobs = jobs
         self._charges = charges
         self._checklists = checklists
@@ -90,6 +99,10 @@ class CustomsJobService:
         job = await self._jobs.for_shipment(shipment.id, lock=True)
         ensure_version(expected_version, job.version if job is not None else 0)
         await self._check_broker(data.broker_id)
+        if data.charges and not self._costs_visible:
+            raise PermissionDeniedError(
+                copy.PLATFORM_ACCESS["cost_write_hidden"], details={"code": "costs_hidden"}
+            )
         names = await self._lookup.documents([d.document_id for d in data.documents_sent])
         missing = [str(d.document_id) for d in data.documents_sent if d.document_id not in names]
         if missing:
@@ -119,22 +132,9 @@ class CustomsJobService:
             job.notes = data.notes
             job.version += 1
             job.updated_by = self._ctx.actor_id
-        await self._charges.replace(
-            job.id,
-            [
-                CustomsJobCharge(
-                    tenant_id=self._ctx.tenant_id,
-                    job_id=job.id,
-                    position=n,
-                    description=c.description,
-                    currency=c.currency,
-                    amount=c.amount,
-                    tax_amount=c.tax_amount,
-                    invoice_ref=c.invoice_ref,
-                )
-                for n, c in enumerate(data.charges, start=1)
-            ],
-        )
+        if self._costs_visible:
+            # Only a caller who sees the charges replaces them; for others they stay as they are.
+            await self._replace_charges(job.id, data)
         await self._jobs.flush()
         await self._jobs.refresh(job)
         after = await self._snapshot(job)
@@ -150,6 +150,24 @@ class CustomsJobService:
                 payload={"job_id": str(job.id), "created": created},
             )
         return await self._read(shipment, job)
+
+    async def _replace_charges(self, job_id: uuid.UUID, data: CustomsJobUpdate) -> None:
+        await self._charges.replace(
+            job_id,
+            [
+                CustomsJobCharge(
+                    tenant_id=self._ctx.tenant_id,
+                    job_id=job_id,
+                    position=n,
+                    description=c.description,
+                    currency=c.currency,
+                    amount=c.amount,
+                    tax_amount=c.tax_amount,
+                    invoice_ref=c.invoice_ref,
+                )
+                for n, c in enumerate(data.charges, start=1)
+            ],
+        )
 
     # ---------------------------------------------------------------- checklists
 
@@ -396,11 +414,14 @@ class CustomsJobService:
                 )
                 for doc_id, d in zip(doc_ids, job.documents_sent, strict=True)
             ],
-            charges=[ChargeRead.model_validate(c) for c in charges],
+            charges=[ChargeRead.model_validate(c) for c in charges] if self._costs_visible else [],
             charge_totals=[
                 MoneyTotal(currency=cur, amount=v[0], tax_amount=v[1])
                 for cur, v in sorted(totals.items())
-            ],
+            ]
+            if self._costs_visible
+            else [],
+            costs_visible=self._costs_visible,
             notes=job.notes,
             checklists=reads,
             checklist_status=reads[-1].status if reads else None,

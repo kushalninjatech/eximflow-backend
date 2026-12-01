@@ -183,6 +183,9 @@ class CustomsJobRead(BaseModel):
     documents_sent: list[DocumentSentRead]
     charges: list[ChargeRead]
     charge_totals: list[MoneyTotal]
+    # False when the caller's role hides costs: `charges` and `charge_totals` are then empty
+    # because they are hidden, not because there are none (ADR 0145).
+    costs_visible: bool = True
     notes: str | None
     checklists: list[ChecklistRead]
     checklist_status: ChecklistStatus | None

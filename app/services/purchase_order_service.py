@@ -8,6 +8,7 @@ import builtins
 import uuid
 
 from app.core import copy
+from app.core.access_policy import FieldClass, SensitiveResource
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError
@@ -31,7 +32,7 @@ from app.services.order_states import (
     PURCHASE_ORDER_TRANSITIONS,
     ensure_transition,
 )
-from app.services.order_support import BOARD_PER_GROUP, OrderBase, today
+from app.services.order_support import BOARD_PER_GROUP, OrderBase, costs_hidden_error, today
 
 SUBJECT = "purchase_order"
 # Header fields that stay editable after the order is issued (PO-04).
@@ -64,6 +65,8 @@ def build_lines(data: builtins.list[PurchaseOrderLineIn]) -> builtins.list[Purch
 
 
 class PurchaseOrderService(OrderBase):
+    RESOURCE = SensitiveResource.PURCHASE_ORDER
+
     async def list(
         self,
         *,
@@ -96,6 +99,9 @@ class PurchaseOrderService(OrderBase):
         show_empty: bool = False,
         per_group: int = BOARD_PER_GROUP,
     ) -> Board[PurchaseOrderRead]:
+        if group_by is PurchaseOrderGroupBy.SUPPLIER and not self._sees(FieldClass.SUPPLIER):
+            # Grouping by supplier would show who they are (ADR 0145).
+            raise costs_hidden_error()
         filters = ListFilters(
             statuses=tuple(s.value for s in statuses) if statuses else None,
             party_id=supplier_id,
@@ -110,7 +116,7 @@ class PurchaseOrderService(OrderBase):
             show_empty=show_empty,
             per_group=per_group,
             empty_label=copy.ORDERS["no_supplier"],
-            totals_visible=self._costs_visible,
+            totals_visible=self._sees(FieldClass.COST),
             to_reads=self._reads,
         )
 
@@ -118,6 +124,7 @@ class PurchaseOrderService(OrderBase):
         return await self.purchase_order_detail(await self._require(purchase_order_id))
 
     async def create(self, data: PurchaseOrderCreate) -> PurchaseOrderDetail:
+        self._ensure_purchase_orders_writable()
         await self._party(data.supplier_id, PartyRole.SUPPLIER)
         if data.sales_order_id is not None:
             so = await self._r.sales_orders.get_one(data.sales_order_id)
@@ -153,6 +160,8 @@ class PurchaseOrderService(OrderBase):
         self._ensure_live(po)
         ensure_version(expected_version, po.version)
         if set(data.model_fields_set) - OPERATIONAL_FIELDS:
+            # Prices and the supplier are what a hidden-cost caller can't see: not theirs to set.
+            self._ensure_purchase_orders_writable()
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_PRICES_EDITABLE)
         else:
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_OPEN)

@@ -10,6 +10,12 @@ from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
+from app.core.access_policy import (
+    AccessPolicy,
+    FieldClass,
+    SensitiveResource,
+    hidden_keys,
+)
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -174,16 +180,17 @@ def build_lines(
     ]
 
 
-def _redact(data: dict[str, Any]) -> dict[str, Any]:
+def _redact(data: dict[str, Any], keys: frozenset[str] = COST_KEYS) -> dict[str, Any]:
+    """Drop the hidden keys (`lines.3.unit_cost` style paths too) from a version's changes."""
     out: dict[str, Any] = {}
     for key, value in data.items():
         leaf = key.rsplit(".", 1)[-1]
-        if leaf in COST_KEYS:
+        if leaf in keys:
             continue
         if isinstance(value, dict):
-            out[key] = _redact(value)
+            out[key] = _redact(value, keys)
         elif isinstance(value, list):
-            out[key] = [_redact(v) if isinstance(v, dict) else v for v in value]
+            out[key] = [_redact(v, keys) if isinstance(v, dict) else v for v in value]
         else:
             out[key] = value
     return out
@@ -199,9 +206,14 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
+        super().__init__(
+            ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter, policy=policy
+        )
         self._rule_packs = rule_packs
+
+    RESOURCE = SensitiveResource.SALES_ORDER
 
     # ------------------------------------------------------------ reads
 
@@ -255,6 +267,7 @@ class SalesOrderService(OrderBase):
     # ------------------------------------------------------------ writes
 
     async def create(self, data: SalesOrderCreate) -> SalesOrderDetail:
+        self._ensure_may_write_costs(SensitiveResource.SALES_ORDER, data.lines)
         await self._party(data.customer_id, PartyRole.CUSTOMER)
         await self._products(ln.product_id for ln in data.lines)
         await self._suppliers(ln.supplier_id for ln in data.lines)
@@ -301,6 +314,8 @@ class SalesOrderService(OrderBase):
             setattr(so, field, value)
         lines = await self._r.sales_order_lines.for_parent(so.id)
         if data.lines is not None:
+            self._ensure_may_write_costs(SensitiveResource.SALES_ORDER, data.lines)
+            self._ensure_lines_replaceable(SensitiveResource.SALES_ORDER, lines)
             await self._products(ln.product_id for ln in data.lines)
             await self._suppliers(ln.supplier_id for ln in data.lines)
             lines = await self._r.sales_order_lines.replace(
@@ -389,6 +404,7 @@ class SalesOrderService(OrderBase):
     ) -> PurchaseOrderSplit:
         so = await self._require(sales_order_id, lock=True)
         self._ensure_live(so)
+        self._ensure_purchase_orders_writable()
         if SalesOrderStatus(so.status) not in PURCHASABLE:
             raise ConflictError(
                 copy.ORDERS["purchase_needs_confirmed"], details={"status": so.status}
@@ -612,10 +628,13 @@ class SalesOrderService(OrderBase):
         lines: builtins.list[SalesOrderLine],
         wanted: builtins.list[SalesOrderAmendLine],
     ) -> builtins.list[SalesOrderLine]:
+        self._ensure_may_write_costs(SensitiveResource.SALES_ORDER, wanted)
         await self._products(ln.product_id for ln in wanted)
         await self._suppliers(ln.supplier_id for ln in wanted)
         self._check_line_currency(so.currency, wanted)
         existing = {ln.id: ln for ln in lines}
+        keep_cost = not self._sees(FieldClass.COST, SensitiveResource.SALES_ORDER)
+        keep_supplier = not self._sees(FieldClass.SUPPLIER, SensitiveResource.SALES_ORDER)
         allocated, unconverted = self._allocated(
             lines, await self._sales.queries.shipment_lines(list(existing))
         )
@@ -667,10 +686,17 @@ class SalesOrderService(OrderBase):
                         "minimum": format(floor, "f"),
                     },
                 )
+            # Costs and suppliers the caller can't see are kept as they are (ADR 0145).
+            kept_cost = (line.unit_cost, line.cost_source, line.cost_source_ref)
+            kept_supplier = line.supplier_id
             if item.unit_cost != line.unit_cost:
                 line.cost_source = CostSource.MANUAL.value if item.unit_cost is not None else None
                 line.cost_source_ref = None
             self._set_line(line, item)
+            if keep_cost:
+                line.unit_cost, line.cost_source, line.cost_source_ref = kept_cost
+            if keep_supplier:
+                line.supplier_id = kept_supplier
             out.append(line)
         for line_id, line in existing.items():
             if line_id in seen:
@@ -703,7 +729,7 @@ class SalesOrderService(OrderBase):
     async def versions(self, sales_order_id: uuid.UUID) -> SalesOrderVersions:
         so = await self._require(sales_order_id)
         rows = await self._sales.versions.for_order(so.id)
-        visible = self._costs_visible
+        hidden = hidden_keys(self._policy, SensitiveResource.SALES_ORDER)
         return SalesOrderVersions(
             sales_order_id=so.id,
             ref=so.ref,
@@ -712,8 +738,8 @@ class SalesOrderService(OrderBase):
                 SalesOrderVersionRead(
                     version_no=r.version_no,
                     reason=r.reason,
-                    changes=r.changes if visible else _redact(r.changes),
-                    snapshot=r.snapshot if visible else _redact(r.snapshot),
+                    changes=_redact(r.changes, hidden) if hidden else r.changes,
+                    snapshot=_redact(r.snapshot, hidden) if hidden else r.snapshot,
                     created_at=r.created_at,
                     created_by=r.created_by,
                 )

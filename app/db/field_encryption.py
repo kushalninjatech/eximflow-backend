@@ -297,4 +297,12 @@ def install() -> None:
     register(
         PartyBankAccount, EncryptedColumns("party_bank_accounts", BANK_SECRET_COLUMNS, (), always)
     )
+
+    # Webhook signing secrets (ADR 0147): we sign with them, so they are kept, encrypted.
+    from app.models.platform_access import WebhookSubscription
+
+    register(
+        WebhookSubscription,
+        EncryptedColumns("webhook_subscriptions", ("secret", "previous_secret"), (), always),
+    )
     _installed = True

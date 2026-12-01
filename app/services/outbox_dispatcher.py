@@ -36,6 +36,7 @@ from app.clients.channels.base import SendError
 from app.clients.messaging.base import MessagingError, MessagingSender, OutboundMessage
 from app.clients.ratelimit.base import RateLimiter, RateLimiterUnavailableError
 from app.core import clock, copy
+from app.core.access_policy import cost_documents_visible
 from app.core.approval_constants import MESSAGE_OUTBOX_KIND, RecipientClass
 from app.core.autonomy import classify_recipient
 from app.core.constants import ActorType, AuditAction, Channel
@@ -43,7 +44,6 @@ from app.core.delivery import backoff_delay, quiet_hours_end
 from app.core.exceptions import ConflictError
 from app.core.logging import get_logger
 from app.core.outbound_scanner import ScanContext, scan_outbound
-from app.core.permissions import can_see_costs, permissions_for
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session
 from app.models.outbox import OutboxItem
@@ -432,7 +432,7 @@ class OutboxDispatcher:
         if not costly:
             return False
         member = (await MemberDirectory(repos.session).by_ids([decider])).get(decider)
-        return member is None or not can_see_costs(permissions_for(member.role))
+        return member is None or not cost_documents_visible(member.policy)
 
     async def _run_action(
         self,
