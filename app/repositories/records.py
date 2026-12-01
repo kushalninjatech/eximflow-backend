@@ -16,7 +16,9 @@ from datetime import UTC, datetime
 from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import copy
 from app.core.constants import MembershipStatus, Role
+from app.core.exceptions import BadRequestError
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.shipment_constants import OPEN_TASK_STATUSES
 from app.core.subjects import SubjectType
@@ -92,8 +94,7 @@ class TaskRecordRepository(BaseRepository[Task]):
         if cursor is not None:
             after = decode_cursor(cursor, arity=2)
             if not isinstance(after[0], datetime) or not isinstance(after[1], uuid.UUID):
-                _check_cursor_types(after, [Task.due_at, Task.id])
-                raise AssertionError  # pragma: no cover - the check above raises
+                raise BadRequestError(copy.REFERENCE["bad_cursor"])
             stmt = stmt.where(tuple_(due, Task.id) > tuple_(literal(after[0]), literal(after[1])))
         rows = list((await self.db.execute(stmt.order_by(due, Task.id).limit(size + 1))).scalars())
         if len(rows) <= size:

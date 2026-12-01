@@ -222,11 +222,14 @@ TASKS_UP = [
     "ALTER TABLE tasks ADD COLUMN archived_at TIMESTAMP WITH TIME ZONE",
     "ALTER TABLE tasks ADD COLUMN version INTEGER DEFAULT 1 NOT NULL",
     "ALTER TABLE tasks ALTER COLUMN version DROP DEFAULT",
+    # The owner backfills every tenant's rows: RLS is forced, so lift it for these statements.
+    "ALTER TABLE tasks NO FORCE ROW LEVEL SECURITY",
     # Every existing task was written by the shipment coordinator; a stray one keeps its subject.
     "UPDATE tasks SET record_type = 'shipment', record_id = shipment_id"
     " WHERE shipment_id IS NOT NULL",
     "UPDATE tasks SET record_type = subject_type, record_id = subject_id"
     " WHERE record_id IS NULL AND subject_id IS NOT NULL",
+    "ALTER TABLE tasks FORCE ROW LEVEL SECURITY",
     "ALTER TABLE tasks ALTER COLUMN record_type SET NOT NULL",
     "ALTER TABLE tasks ALTER COLUMN record_id SET NOT NULL",
     "ALTER TABLE tasks ADD CONSTRAINT ck_tasks_priority_valid"

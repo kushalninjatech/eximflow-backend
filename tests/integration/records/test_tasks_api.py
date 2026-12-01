@@ -338,3 +338,11 @@ async def test_reminders_must_be_in_the_future(client: httpx.AsyncClient, ws: Wo
         headers=ws.headers(),
     )
     assert r.status_code == 400
+
+
+async def test_a_forged_cursor_is_a_bad_request(client: httpx.AsyncClient, ws: Workspace) -> None:
+    from app.core.pagination import encode_cursor
+
+    for cursor in ("garbage", encode_cursor((None, None)), encode_cursor(("x", 1))):
+        r = await client.get(URL, params={"cursor": cursor}, headers=ws.headers())
+        assert r.status_code == 400, cursor
