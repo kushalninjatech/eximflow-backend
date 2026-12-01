@@ -66,3 +66,19 @@ sandboxed HTML renderer + WeasyPrint for documents.
 
 P1 reports (LC, sales, margin, freight, licences), scheduled emails (`/report-schedules`), charts,
 Purser tools over reports (left: the catalogue is a plain service call when Purser needs it).
+
+## Acceptance (evidence)
+
+| Check | Evidence |
+|---|---|
+| The owner runs order book, export register, receivables ageing and realisation pending with filters and grouping, AI off, on data created through the API | `tests/integration/e2e/test_c7_reports.py` |
+| Each exported to XLSX by the export job, stored in RustFS, downloaded through the signed link, cells checked (numbers with currency formats, dates as dates, totals) | same test; `tests/integration/reports/test_report_exports.py` |
+| A viewer gets no cost or amount columns in JSON or files | same tests; `test_order_book.py::test_cost_columns_only_for_roles_that_see_costs` |
+| Exact subtotals and totals per currency/unit; base totals blank while a rate is missing | `test_order_book.py`, `test_money_reports.py` |
+| Cursor pages cover every row once (NULLs last, both directions), bound to their query | `test_order_book.py::test_keyset_pages_cover_every_row_once`, `test_registers.py` |
+| No N+1: statement count constant as rows grow, every report | `test_report_isolation.py::test_statement_count_does_not_grow_with_rows` |
+| Tenant isolation of every report | `test_report_isolation.py::test_every_report_sees_only_its_workspace` |
+| SQL mirrors the pack's realisation deadline and the ageing base conversion | `test_report_sql.py` |
+| Migration composes with parallel CHECK changes and downgrades only its own values | `test_migration_0058.py` |
+| p95 < 300 ms on demo-sized data | Measured in-process on the test Postgres (60 orders × 3 lines, 60 shipments, 60 invoices, 25 requests per report, page of 50): p95 order book 82 ms (118 ms grouped), shipment register 86 ms, pending documents 27 ms, ageing 36 ms, realisation 57 ms, incentives 46 ms, export register 64 ms. Staging at full scale: TODO(verify) |
+| Gate | `EXIMFLOW_REQUIRE_DOCKER=1 make check`: ruff, mypy --strict, import contracts (7 kept), 13,172 passed |
