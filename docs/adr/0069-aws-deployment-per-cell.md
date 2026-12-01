@@ -106,7 +106,7 @@ One bucket per cell: `eximflow-<cell>-documents-<account id>`.
 - Lifecycle: abort incomplete multipart uploads after 7 days, and move current objects to Standard-IA after 90 days.
 - CORS is limited to the web app origin for signed URLs.
 - Object keys start with `tenant_id` (ADR 0003), so per-tenant export and delete are prefix operations. Statutory retention for some documents (BUILD_PROMPT §12) may later need S3 Object Lock on a separate bucket (open question 5).
-- **Required app change:** `app/clients/storage/s3.py` always passes `S3_ACCESS_KEY` / `S3_SECRET_KEY` (defaults `rustfsadmin`). In a cell, the S3 client must use the ECS task role through boto3's default credential chain. Make the keys optional (`None` means the default chain) before the first deploy. `S3_ENDPOINT_URL` is set to the regional endpoint so the local default (`http://localhost:9000`) never leaks into a cell.
+- **Credentials:** leave `S3_ACCESS_KEY` / `S3_SECRET_KEY` empty in a cell: `app/clients/storage/s3.py` then uses boto3's default credential chain (the ECS task role); explicit keys are only for RustFS locally. `S3_ENDPOINT_URL` is set to the regional endpoint so the local default (`http://localhost:9000`) never leaks into a cell.
 
 ### 8. Load balancer, TLS, autoscaling
 
@@ -121,7 +121,7 @@ One bucket per cell: `eximflow-<cell>-documents-<account id>`.
 - **api:** target tracking on `ECSServiceAverageCPUUtilization` at 60 % and on `ALBRequestCountPerTarget` (start at 300, `TODO(verify)` after the M12 load test). Minimum 2 tasks.
 - **workers, per queue group:** target tracking on a custom metric `EximFlow/Celery BacklogPerTask` with dimensions `Cell` and `QueueGroup`. Its value is (sum of `LLEN` over the group's queues) ÷ max(running tasks, 1). Targets: general 20, ai-fast 10, ai-heavy 2. Scale-out cooldown is 60 s and scale-in cooldown is 600 s.
   - Publisher, recommended: a small scheduled Lambda (every minute) in the cell VPC. It reads `LLEN` from Redis db 1 and `runningCount` from ECS `DescribeServices`, and writes the metric. It keeps working when the workers themselves are down.
-  - Alternative: export the OTel gauge `eximflow.celery.queue_depth` (per queue) through the ADOT sidecar as CloudWatch EMF, and compute backlog per task with metric math. `TODO(verify)`: the gauge does not exist in the app yet, and target tracking on metric math needs checking in the Terraform provider version we pin.
+  - Alternative: export the OTel gauge `eximflow.celery.queue_depth` (per queue) through the ADOT sidecar as CloudWatch EMF, and compute backlog per task with metric math. The gauge exists (`app/core/metrics.py`, collected every 30 s by `eximflow.ops.collect_metrics`). `TODO(verify)`: target tracking on metric math in the Terraform provider version we pin.
   - `TODO(verify)`: Celery's Redis transport splits a queue into priority sub-lists (`<queue>`, `<queue>\x06\x163`, …), so the publisher must sum all of them.
 - **ai_heavy** is a separate service with its own size and target, so a burst of document analysis never starves `ai_fast` (BUILD_PROMPT §3.1). It may scale to zero (`ai_heavy_min_tasks = 0`) if the owner accepts a cold start of 1 to 2 minutes on the first job.
 - **beat:** fixed at exactly 1 task, never autoscaled.

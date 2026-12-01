@@ -19,15 +19,25 @@ if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
 
 
+def static_credentials(settings: Settings) -> dict[str, str]:
+    """Explicit keys when both are set (RustFS locally); otherwise boto3's default chain (the ECS
+    task role in a cell, ADR 0069), so no long-lived key needs to exist there."""
+    key = settings.s3_access_key.get_secret_value() if settings.s3_access_key else ""
+    secret = settings.s3_secret_key.get_secret_value() if settings.s3_secret_key else ""
+    if key and secret:
+        return {"aws_access_key_id": key, "aws_secret_access_key": secret}
+    return {}
+
+
 class S3Storage:
     def __init__(self, settings: Settings) -> None:
         self._bucket = settings.s3_bucket
         self._client: S3Client = boto3.client(
             "s3",
-            endpoint_url=settings.s3_endpoint_url,
+            endpoint_url=settings.s3_endpoint_url or None,
             region_name=settings.s3_region,
-            aws_access_key_id=settings.s3_access_key.get_secret_value(),
-            aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
+            aws_access_key_id=static_credentials(settings).get("aws_access_key_id"),
+            aws_secret_access_key=static_credentials(settings).get("aws_secret_access_key"),
             config=Config(
                 signature_version="s3v4",
                 s3={"addressing_style": "path"},

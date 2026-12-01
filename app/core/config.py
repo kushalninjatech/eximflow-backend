@@ -55,8 +55,9 @@ class Settings(BaseSettings):
     s3_endpoint_url: str | None = "http://localhost:9000"
     s3_region: str = "us-east-1"
     s3_bucket: str = "eximflow-local"
-    s3_access_key: SecretStr = SecretStr("rustfsadmin")
-    s3_secret_key: SecretStr = SecretStr("rustfsadmin")
+    # Empty in a cell: the task role's credentials are used (ADR 0069).
+    s3_access_key: SecretStr | None = SecretStr("rustfsadmin")
+    s3_secret_key: SecretStr | None = SecretStr("rustfsadmin")
 
     # Documents (ADRs 0029, 0030). Renderer: pdfium | fake. Virus scanner: none | fake.
     document_max_bytes: int = 25 * 1024 * 1024

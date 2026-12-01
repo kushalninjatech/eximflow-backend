@@ -105,3 +105,18 @@ def test_factories_refuse_unknown_and_fakes_in_production(
     with pytest.raises(ConfigError):
         factory()  # type: ignore[operator]
     factory.cache_clear()  # type: ignore[attr-defined]
+
+
+def test_s3_uses_the_default_credential_chain_without_static_keys() -> None:
+    from pydantic import SecretStr
+
+    from app.clients.storage.s3 import static_credentials
+    from app.core.config import Settings
+
+    base = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert static_credentials(base) == {
+        "aws_access_key_id": "rustfsadmin",
+        "aws_secret_access_key": "rustfsadmin",
+    }
+    cell = base.model_copy(update={"s3_access_key": SecretStr(""), "s3_secret_key": None})
+    assert static_credentials(cell) == {}
