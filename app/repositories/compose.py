@@ -24,6 +24,7 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
+from app.models.product import Product
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
@@ -218,6 +219,13 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         stmt = select(SalesOrderLine).where(SalesOrderLine.id.in_(list(ids)))
         return {row.id: row for row in (await self.db.execute(stmt)).scalars()}
 
+    async def products(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Product]:
+        """Live products by id, in one query (the loader's lines; no N+1)."""
+        if not ids:
+            return {}
+        stmt = select(Product).where(Product.id.in_(list(set(ids))), Product.archived_at.is_(None))
+        return {row.id: row for row in (await self.db.execute(stmt)).scalars()}
+
     async def letter_of_credit(self, lc_id: uuid.UUID) -> LetterOfCredit | None:
         return await self.db.get(LetterOfCredit, lc_id)
 
@@ -260,6 +268,17 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             .order_by(Document.document_type_code, Document.created_at, Document.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def generated_by_documents(
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, GeneratedDocument]:
+        """The generated rows behind documents, in one query."""
+        if not document_ids:
+            return {}
+        stmt = select(GeneratedDocument).where(
+            GeneratedDocument.document_id.in_(list(document_ids))
+        )
+        return {row.document_id: row for row in (await self.db.execute(stmt)).scalars()}
 
     async def accepted_fields(self, document_ids: Sequence[uuid.UUID]) -> list[DocumentField]:
         """Fields people (or calibrated auto-accept) vouched for, on other current documents."""

@@ -2203,6 +2203,27 @@ COMPOSE: Final[dict[str, str]] = {
     "ai_unavailable": "AI suggestion unavailable; drafted from your records only.",
 }
 
+# The consistency view (DOC-09, ADR 0125): column names and the fields FIELD_LABELS lacks.
+CONSISTENCY: Final[dict[str, dict[str, str]]] = {
+    "columns": {
+        "MASTER": "Shipment record",
+        "BOOKING": "Booking",
+        "LC": "Letter of credit",
+        "EXPORT_DECL": "Export declaration",
+        "BL_DRAFT": "Bill of lading (draft)",
+        "SWB": "Sea waybill",
+    },
+    "fields": {
+        "buyer.name": "buyer",
+        "booking.number": "booking number",
+        "transport.awb_number": "air waybill number",
+        "transport.bl_issue_date": "BL issue date",
+        "customs.declaration_number": "declaration number",
+        "customs.declaration_date": "declaration date",
+        "customs.value": "declared value",
+    },
+}
+
 FOLLOW_UPS: Final[dict[str, str]] = {
     "not_found": "Follow-up not found.",
     "not_open": "This follow-up is already {status}.",

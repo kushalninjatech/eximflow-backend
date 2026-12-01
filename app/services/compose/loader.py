@@ -27,6 +27,7 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party, PartyAddress
+from app.models.product import Product
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
@@ -663,7 +664,8 @@ class SnapshotLoader:
         currency = (
             next(iter(currencies), None) or shipment.value_currency or (so.currency if so else None)
         )
-        lines = [await self._shipment_line(row, so_lines) for row in rows]
+        products = await r.lookups.products([row.product_id for row in rows if row.product_id])
+        lines = [await self._shipment_line(row, so_lines, products) for row in rows]
         containers = await self._containers(await r.shipments.containers.for_shipment(shipment.id))
         booking_row = await r.shipments.bookings.current_for(shipment.id)
         booking = (
@@ -732,6 +734,15 @@ class SnapshotLoader:
         )
         return Loaded(master, shipment, so, buyer_party, buyer_party.language)
 
+    async def matrix_master(self, shipment: Shipment) -> MasterSnapshot | None:
+        """The shipment's master data as documents print it, for comparing documents with it
+        (the consistency view, ADR 0125); None while it can't be drafted from (no goods yet,
+        goods in several currencies)."""
+        try:
+            return (await self.shipment(shipment, ComposeDocType.COO, ())).master
+        except ConflictError:
+            return None
+
     @staticmethod
     def _require(
         doc_type: ComposeDocType,
@@ -765,11 +776,12 @@ class SnapshotLoader:
             raise ConflictError(copy.COMPOSE["unvalued_lines"])
 
     async def _shipment_line(
-        self, row: ShipmentLine, so_lines: dict[uuid.UUID, SalesOrderLine]
+        self,
+        row: ShipmentLine,
+        so_lines: dict[uuid.UUID, SalesOrderLine],
+        products: dict[uuid.UUID, Product],
     ) -> LineSnap:
-        product = (
-            await self._r.shipments.products.get_live(row.product_id) if row.product_id else None
-        )
+        product = products.get(row.product_id) if row.product_id else None
         dg = None
         if product is not None and product.is_dg:
             info = await self._r.product_dg.for_product(product.id)
