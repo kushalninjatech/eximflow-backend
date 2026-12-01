@@ -12,7 +12,8 @@ ADR 0212 (AG1.2, implements ADR 0210 §6).
 - `shadow_runs` (tenant RLS, range-partitioned by month with a DEFAULT partition, like
   `messages`): what a job would have done in shadow mode. `ensure_shadow_partitions(from, months)`
   is a SECURITY DEFINER function the maintenance task calls (ADR 0042).
-- `shadow_matches` (tenant RLS): one verdict per compared run, deleted with its run.
+- `shadow_matches` (tenant RLS): one verdict per compared run, deleted with its run by retention
+  (no foreign key: one into a partitioned table becomes a constraint per partition).
 - `ai_job_metrics_daily` (tenant RLS): counts and rates per day, job, action and recipient class.
 - `purge_shadow_runs(before, max)`: SECURITY DEFINER, owned by the scheduler role (BYPASSRLS),
   deletes runs older than the retention window (matches go with them) and returns a count only.
@@ -159,7 +160,7 @@ $fn$
 """
 
 # Owned by the scheduler role (BYPASSRLS): retention deletes across tenants and returns a count
-# only, never row contents (ADR 0009 §6). Matches go with their runs (FK ON DELETE CASCADE).
+# only, never row contents (ADR 0009 §6). A run's match goes with it (same statement).
 PURGE_SHADOW_RUNS = """
 CREATE FUNCTION purge_shadow_runs(p_before timestamptz, p_max integer)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
@@ -167,13 +168,19 @@ SET search_path = public, pg_temp AS $fn$
 DECLARE
   n integer;
 BEGIN
-  DELETE FROM shadow_runs WHERE (id, created_at) IN (
-    SELECT id, created_at FROM shadow_runs
-    WHERE created_at < p_before
-    ORDER BY created_at
-    LIMIT greatest(p_max, 0)
-  );
-  GET DIAGNOSTICS n = ROW_COUNT;
+  WITH gone AS (
+    DELETE FROM shadow_runs WHERE (id, created_at) IN (
+      SELECT id, created_at FROM shadow_runs
+      WHERE created_at < p_before
+      ORDER BY created_at
+      LIMIT greatest(p_max, 0)
+    )
+    RETURNING id
+  ), matches AS (
+    -- A data-modifying WITH runs once whether or not the main query reads it.
+    DELETE FROM shadow_matches WHERE shadow_run_id IN (SELECT id FROM gone) RETURNING 1
+  )
+  SELECT count(*) INTO n FROM gone;
   RETURN n;
 END
 $fn$
@@ -301,12 +308,6 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "fields_matched >= 0 AND fields_scored >= fields_matched",
             name=op.f("ck_shadow_matches_field_counts"),
-        ),
-        sa.ForeignKeyConstraint(
-            ["shadow_run_id", "run_created_at"],
-            ["shadow_runs.id", "shadow_runs.created_at"],
-            name="fk_shadow_matches_shadow_run_id_shadow_runs",
-            ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_shadow_matches")),
         sa.UniqueConstraint("tenant_id", "shadow_run_id", name="uq_shadow_matches_run"),

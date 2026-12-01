@@ -4,8 +4,9 @@ people did, and the daily accuracy metrics.
 - `shadow_runs` (monthly partitions, append-mostly): one row per job output produced in `shadow`
   mode. It is never shown as a suggestion and never becomes a record, an approval or an outbox
   item. Kept `SHADOW_RETENTION_DAYS` (180).
-- `shadow_matches`: one verdict per compared run (per-field scores, critical error). Deleted with
-  its run.
+- `shadow_matches`: one verdict per compared run (per-field scores, critical error). Retention
+  deletes it with its run. (No foreign key: a key into a partitioned table becomes one constraint
+  per partition, which partition maintenance and `alembic check` would have to know about.)
 - `ai_job_metrics_daily`: counts and rates per day, job, action type and recipient class. Counts
   only, no record data; kept as accuracy history.
 """
@@ -19,7 +20,6 @@ from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
-    ForeignKeyConstraint,
     Index,
     Numeric,
     String,
@@ -80,12 +80,6 @@ class ShadowMatch(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     __table_args__ = (
         enum_check("job", ShadowJob),
         enum_check("verdict", Verdict),
-        ForeignKeyConstraint(
-            ["shadow_run_id", "run_created_at"],
-            ["shadow_runs.id", "shadow_runs.created_at"],
-            ondelete="CASCADE",
-            name="fk_shadow_matches_shadow_run_id_shadow_runs",
-        ),
         UniqueConstraint("tenant_id", "shadow_run_id", name="uq_shadow_matches_run"),
         CheckConstraint(
             "fields_matched >= 0 AND fields_scored >= fields_matched", name="field_counts"
@@ -94,8 +88,8 @@ class ShadowMatch(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         Index("ix_shadow_matches_critical", "tenant_id", "action_type", "recipient_class", "id"),
     )
 
+    # The run (`shadow_runs.id`, `created_at`): `run_created_at` is also the day its metrics go to.
     shadow_run_id: Mapped[uuid.UUID]
-    # The run's `created_at`: the day its metrics belong to, and half of the run's key.
     run_created_at: Mapped[datetime]
     job: Mapped[str] = mapped_column(String(40))
     action_type: Mapped[str | None] = mapped_column(String(40), default=None)
