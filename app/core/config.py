@@ -6,10 +6,14 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import AppEnv
+from app.core.integration_constants import (
+    COMPOSIO_TOOLKIT_VERSION_PATTERN,
+    DEFAULT_COMPOSIO_TOOLKIT_VERSIONS,
+)
 
 if TYPE_CHECKING:
     from app.core.ai_features import DeploymentSwitches
@@ -187,6 +191,11 @@ class Settings(BaseSettings):
     composio_auth_configs: dict[str, str] = Field(default_factory=dict)
     # Where Composio sends the person after they connect (the web app's Integrations screen).
     composio_callback_url: str | None = None
+    # Pinned toolkit versions (ADR 0108), JSON `{"gmail": "20261120_00", ...}`. Toolkits left out
+    # keep the default pin; "latest" is refused (the SDK won't execute it without a dangerous flag).
+    composio_toolkit_versions: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_COMPOSIO_TOOLKIT_VERSIONS)
+    )
     # Max age of a signed webhook (Composio and Clerk/Svix), seconds.
     webhook_tolerance_s: int = 300
 
@@ -305,6 +314,19 @@ class Settings(BaseSettings):
                 if blank and field.annotation == SecretStr | None:
                     data[name] = None
         return data
+
+    @field_validator("composio_toolkit_versions", mode="after")
+    @classmethod
+    def _pinned_toolkit_versions(cls, value: dict[str, str]) -> dict[str, str]:
+        pins = dict(DEFAULT_COMPOSIO_TOOLKIT_VERSIONS)
+        for toolkit, version in value.items():
+            if not COMPOSIO_TOOLKIT_VERSION_PATTERN.match(version):
+                raise ValueError(
+                    f"Composio toolkit {toolkit!r}: pin a dated version like 20261120_00, "
+                    f"not {version!r}"
+                )
+            pins[toolkit.lower()] = version
+        return pins
 
     @property
     def is_prod(self) -> bool:

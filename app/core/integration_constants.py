@@ -6,7 +6,9 @@ mirrored by a CHECK constraint (ADR 0006); migration 0015 freezes copies of the 
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
+from typing import Final
 
 
 class IntegrationProvider(StrEnum):
@@ -15,6 +17,18 @@ class IntegrationProvider(StrEnum):
     GMAIL = "gmail"
     OUTLOOK = "outlook"
     WHATSAPP = "whatsapp"
+
+
+# Composio toolkit versions we built and tested against (ADR 0108). Executing a tool without a
+# pinned version is refused by the SDK (`ToolVersionRequiredError`, composio 0.34.0) and "latest"
+# would let Composio change argument shapes under us. Read from each toolkit page on
+# docs.composio.dev on 2026-12-01; override per toolkit with `COMPOSIO_TOOLKIT_VERSIONS` (JSON).
+DEFAULT_COMPOSIO_TOOLKIT_VERSIONS: Final[dict[str, str]] = {
+    IntegrationProvider.GMAIL.value: "20261120_00",
+    IntegrationProvider.OUTLOOK.value: "20261120_00",
+    IntegrationProvider.WHATSAPP.value: "20261116_00",
+}
+COMPOSIO_TOOLKIT_VERSION_PATTERN: Final = re.compile(r"^\d{8}_\d{2}$")
 
 
 class ConnectionStatus(StrEnum):

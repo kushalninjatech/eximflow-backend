@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -11,7 +12,10 @@ from app.clients.composio.base import (
     AccountState,
     ComposioRejectedError,
     ConnectionLink,
+    RemoteFile,
+    StagedFile,
     ToolResult,
+    toolkit_of,
 )
 from app.core.ids import new_id
 
@@ -24,6 +28,14 @@ class FakeCall:
 
 
 @dataclass
+class FakeStaged:
+    tool_slug: str
+    toolkit: str
+    file: StagedFile
+    content: bytes
+
+
+@dataclass
 class FakeComposioClient:
     accounts: dict[str, AccountState] = field(default_factory=dict)
     users: dict[str, str] = field(default_factory=dict)  # account id -> user id
@@ -32,6 +44,12 @@ class FakeComposioClient:
     deleted: list[str] = field(default_factory=list)
     # Scripted tool results per slug; default is a success with an id.
     results: dict[str, deque[ToolResult | Exception]] = field(default_factory=dict)
+    # Files uploaded with `stage_file`, and failures to raise from the next uploads.
+    staged: list[FakeStaged] = field(default_factory=list)
+    stage_failures: deque[Exception] = field(default_factory=deque)
+    # Files tools "return" (s3url -> bytes) for `download_file`, and every url fetched.
+    remote_files: dict[str, bytes | Exception] = field(default_factory=dict)
+    downloads: list[str] = field(default_factory=list)
 
     async def create_connect_link(
         self, *, user_id: str, auth_config_id: str, callback_url: str | None
@@ -85,3 +103,38 @@ class FakeComposioClient:
                 raise item
             return item
         return ToolResult(successful=True, data={"id": f"msg_{len(self.executed)}"})
+
+    async def stage_file(
+        self, *, tool_slug: str, filename: str, mimetype: str, content: bytes
+    ) -> StagedFile:
+        toolkit = toolkit_of(tool_slug)
+        if toolkit is None:
+            raise ComposioRejectedError(f"no pinned toolkit version for {tool_slug}")
+        if "/" not in mimetype:
+            raise ComposioRejectedError("mimetype must contain '/'")
+        if self.stage_failures:
+            raise self.stage_failures.popleft()
+        digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
+        staged = StagedFile(
+            name=filename,
+            mimetype=mimetype,
+            s3key=f"projects/fake/requests/{toolkit}/{tool_slug}/{digest}-{len(self.staged)}",
+        )
+        self.staged.append(FakeStaged(tool_slug, toolkit, staged, content))
+        return staged
+
+    def serve(self, url: str, content: bytes | Exception) -> RemoteFile:
+        """Test helper: a file a tool result points at."""
+        self.remote_files[url] = content
+        return RemoteFile(s3url=url)
+
+    async def download_file(self, file: RemoteFile, *, max_bytes: int) -> bytes:
+        self.downloads.append(file.s3url)
+        content = self.remote_files.get(file.s3url)
+        if content is None:
+            raise ComposioRejectedError("download 404")
+        if isinstance(content, Exception):
+            raise content
+        if len(content) > max_bytes:
+            raise ComposioRejectedError("file too large")
+        return content
