@@ -63,6 +63,21 @@ variable "cors_origins" {
   default     = ["https://app.eximflow.online"]
 }
 
+variable "ai_allowed_regions" {
+  description = <<-EOT
+    AI_ALLOWED_REGIONS (ADR 0013 amendment 1): where this cell lets AI providers process data,
+    matched against each model's `allowed_regions` in tasks.yaml. No default: every cell decides.
+    ["global"] admits today's providers (global endpoints); ["in"] admits none until an in-region
+    model entry exists, so AI degrades to the manual path.
+  EOT
+  type        = list(string)
+
+  validation {
+    condition     = length(var.ai_allowed_regions) > 0 && alltrue([for r in var.ai_allowed_regions : can(regex("^[a-z][a-z0-9-]{1,31}$", r))])
+    error_message = "List at least one region such as \"in\", \"eu\" or \"global\"."
+  }
+}
+
 # --- Data stores ---
 
 variable "db_instance_class" {

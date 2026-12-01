@@ -63,6 +63,7 @@ locals {
     AUTH_ISSUER              = var.auth_issuer
     AUTH_JWKS_URL            = var.auth_jwks_url
     CORS_ORIGINS             = jsonencode(var.cors_origins)
+    AI_ALLOWED_REGIONS       = jsonencode(var.ai_allowed_regions)
     MESSAGING_PROVIDER       = "composio"
     LLM_TRACING              = var.llm_tracing
     LANGFUSE_BASE_URL        = var.langfuse_base_url

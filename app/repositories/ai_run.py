@@ -11,6 +11,7 @@ from datetime import date
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.constants import AIRunStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.ai_run import AIRun, LLMCall
@@ -33,14 +34,16 @@ class AIRunRepository(BaseRepository[AIRun]):
         result = await self.db.execute(select(AIRun).where(AIRun.id == run_id))
         return result.scalar_one_or_none()
 
-    async def finish(self, ref: AIRunRef, data: AIRunFinish) -> bool:
+    async def finish(self, ref: AIRunRef, data: AIRunFinish, *, only_running: bool = False) -> bool:
+        """Write the outcome. `only_running` makes it a claim: rows already finished stay as they
+        are and False comes back (a second collector of the same batch)."""
         values = data.model_dump()
         values["status"] = data.status.value
+        stmt = update(AIRun).where(AIRun.id == ref.id, AIRun.created_at == ref.created_at)
+        if only_running:
+            stmt = stmt.where(AIRun.status == AIRunStatus.RUNNING.value)
         result = await self.db.execute(
-            update(AIRun)
-            .where(AIRun.id == ref.id, AIRun.created_at == ref.created_at)
-            .values(**values)
-            .execution_options(synchronize_session=False)
+            stmt.values(**values).execution_options(synchronize_session=False)
         )
         return bool(getattr(result, "rowcount", 0))
 
