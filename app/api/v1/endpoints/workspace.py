@@ -13,6 +13,7 @@ from app.api.deps import (
     require,
 )
 from app.api.ratelimits import sensitive_action_limit
+from app.api.screens import screens
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
 from app.schemas.data_rights import DataRequestRead, WorkspaceDeleteRequest
@@ -24,7 +25,7 @@ router = APIRouter(tags=["workspace"])
 members_manager = require(Permission.MEMBERS_MANAGE)
 
 
-@router.get("/me", response_model=MeRead)
+@router.get("/me", response_model=MeRead, openapi_extra=screens("ONB-01", "SET-02"))
 async def me(
     current: CurrentUser = Depends(get_current_user),
     service: TenantService = Depends(get_tenant_service),
@@ -33,7 +34,10 @@ async def me(
 
 
 @router.get(
-    "/workspace", response_model=TenantRead, dependencies=[Depends(require(Permission.TENANT_READ))]
+    "/workspace",
+    response_model=TenantRead,
+    dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("ONB-01", "SET-02"),
 )
 async def get_workspace(service: TenantService = Depends(get_tenant_service)) -> TenantRead:
     return await service.get()
@@ -43,6 +47,7 @@ async def get_workspace(service: TenantService = Depends(get_tenant_service)) ->
     "/workspace",
     response_model=TenantRead,
     dependencies=[Depends(require(Permission.SETTINGS_MANAGE))],
+    openapi_extra=screens("ONB-01", "SET-02"),
 )
 async def update_workspace(
     body: TenantUpdate, service: TenantService = Depends(get_tenant_service)
@@ -54,6 +59,7 @@ async def update_workspace(
     "/workspace/members",
     response_model=list[MemberRead],
     dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("SET-06"),
 )
 async def list_members(service: TenantService = Depends(get_tenant_service)) -> list[MemberRead]:
     return await service.members()
@@ -63,6 +69,7 @@ async def list_members(service: TenantService = Depends(get_tenant_service)) -> 
     "/workspace/members/{membership_id}",
     response_model=MemberRead,
     dependencies=[Depends(sensitive_action_limit("members"))],
+    openapi_extra=screens("SET-06"),
 )
 async def update_member(
     membership_id: uuid.UUID,

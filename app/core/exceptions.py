@@ -101,6 +101,20 @@ class ConflictError(AppError):
     error_class = ErrorClass.CONFLICT
 
 
+class AIFeatureDisabledError(ConflictError):
+    """The AI feature this request needs is turned off (ADR 0080). `details.code` is
+    `ai_feature_disabled`, with the feature key and the reason it is off."""
+
+    def __init__(self, feature: str, reason: str, message: str) -> None:
+        super().__init__(
+            message,
+            context={"feature": feature, "reason": reason},
+            details={"code": "ai_feature_disabled", "feature": feature, "reason": reason},
+        )
+        self.feature = feature
+        self.reason = reason
+
+
 class PreconditionFailedError(AppError):
     """`If-Match` did not match the current version (optimistic concurrency)."""
 

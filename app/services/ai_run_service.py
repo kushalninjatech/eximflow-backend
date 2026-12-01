@@ -2,7 +2,8 @@
 
 Each write is its own short tenant transaction, so the record of a call survives whatever happens
 to the caller's transaction (a failed workflow still shows what it spent). Implements the router's
-`AIRunRecorder` protocol.
+`AIRunRecorder` protocol, and the router's
+`FeatureGate` (the workspace's AI switches, ADR 0080).
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import date
 
+from app.core.ai_features import AIFeature, FeatureDecision, decide
+from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.tenancy import TenantContext
 from app.repositories.ai_run import AIRunRepositories
@@ -44,6 +47,16 @@ class AIRunService:
         async with self._scope(ctx) as repos:
             if not await repos.runs.finish(ref, finish):
                 raise NotFoundError("AI run not found", context={"run_id": str(ref.id)})
+
+    async def feature_decision(self, ctx: TenantContext, feature: AIFeature) -> FeatureDecision:
+        """The router's backstop (ADR 0080): is this AI feature on for the workspace? No query
+        when the deployment has it off."""
+        switches = get_settings().ai_switches
+        if not switches.allows(feature):
+            return decide(feature, switches, {})
+        async with self._scope(ctx) as repos:
+            stored = await repos.features.switches() if repos.features is not None else {}
+        return decide(feature, switches, stored)
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
         async with self._scope(ctx) as repos:

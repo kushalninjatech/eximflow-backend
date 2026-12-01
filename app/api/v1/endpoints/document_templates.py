@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, Query, Response, status
 from fastapi.responses import HTMLResponse
 
 from app.api.deps import get_document_template_service, require
+from app.api.screens import screens
 from app.api.v1.endpoints.compose import html_response
 from app.core.compose_constants import ComposeDocType
 from app.core.http import etag_for, parse_if_match
@@ -34,7 +35,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=DocumentTemplatePage)
+@router.get("", response_model=DocumentTemplatePage, openapi_extra=screens("TPL-01", "TPL-02"))
 async def list_templates(
     type: ComposeDocType | None = None,
     cursor: str | None = None,
@@ -44,7 +45,9 @@ async def list_templates(
     return await service.search(document_type_code=type, cursor=cursor, limit=limit)
 
 
-@router.get("/builtin", response_model=list[BuiltinTemplateRead])
+@router.get(
+    "/builtin", response_model=list[BuiltinTemplateRead], openapi_extra=screens("TPL-01", "TPL-02")
+)
 async def list_builtin_templates(
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> list[BuiltinTemplateRead]:
@@ -53,7 +56,10 @@ async def list_builtin_templates(
 
 
 @router.post(
-    "/preview", response_class=HTMLResponse, responses={200: {"content": {"text/html": {}}}}
+    "/preview",
+    response_class=HTMLResponse,
+    responses={200: {"content": {"text/html": {}}}},
+    openapi_extra=screens("TPL-01", "TPL-02"),
 )
 async def preview_template(
     data: TemplatePreviewRequest,
@@ -62,7 +68,12 @@ async def preview_template(
     return html_response(service.preview(data))
 
 
-@router.post("", response_model=DocumentTemplateRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=DocumentTemplateRead,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=screens("TPL-01", "TPL-02"),
+)
 async def create_template(
     data: DocumentTemplateCreate,
     response: Response,
@@ -73,37 +84,51 @@ async def create_template(
     return created
 
 
-@router.get("/{template_id}", response_model=DocumentTemplateRead)
+@router.get(
+    "/{document_template_id}",
+    response_model=DocumentTemplateRead,
+    openapi_extra=screens("TPL-01", "TPL-02"),
+)
 async def get_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     response: Response,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> DocumentTemplateRead:
-    found = await service.get(template_id)
+    found = await service.get(document_template_id)
     response.headers["ETag"] = etag_for(found.version)
     return found
 
 
-@router.patch("/{template_id}", response_model=DocumentTemplateRead)
+@router.patch(
+    "/{document_template_id}",
+    response_model=DocumentTemplateRead,
+    openapi_extra=screens("TPL-01", "TPL-02"),
+)
 async def update_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     data: DocumentTemplateUpdate,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> DocumentTemplateRead:
-    updated = await service.update(template_id, data, expected_version=parse_if_match(if_match))
+    updated = await service.update(
+        document_template_id, data, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(updated.version)
     return updated
 
 
-@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{document_template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=screens("TPL-01", "TPL-02"),
+)
 async def delete_template(
-    template_id: uuid.UUID,
+    document_template_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: DocumentTemplateService = Depends(get_document_template_service),
 ) -> Response:
-    await service.delete(template_id, expected_version=parse_if_match(if_match))
+    await service.delete(document_template_id, expected_version=parse_if_match(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

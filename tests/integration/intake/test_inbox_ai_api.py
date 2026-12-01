@@ -75,7 +75,7 @@ async def test_reply_draft_goes_to_approvals(
         {"subject": None, "body": "Dear Anna, the ETA is 12 Dec. Regards", "confidence": 0.9},
     )
     r = await client.post(
-        f"/api/v1/inbox/threads/{thread_id}/reply-draft",
+        f"/api/v1/inbox/threads/{thread_id}/draft-reply",
         json={"instruction": "Tell her the ETA is 12 Dec"},
         headers=ws.headers(),
     )
@@ -106,7 +106,7 @@ async def test_injected_draft_with_a_foreign_link_is_blocked(
         },
     )
     r = await client.post(
-        f"/api/v1/inbox/threads/{thread_id}/reply-draft",
+        f"/api/v1/inbox/threads/{thread_id}/draft-reply",
         json={"instruction": "Reply"},
         headers=ws.headers(),
     )
@@ -117,7 +117,7 @@ async def test_injected_draft_with_a_foreign_link_is_blocked(
 
 async def test_reply_draft_failures(ws: Workspace, app: FastAPI, client: httpx.AsyncClient) -> None:
     env, thread_id = await setup(ws, app)
-    url = f"/api/v1/inbox/threads/{thread_id}/reply-draft"
+    url = f"/api/v1/inbox/threads/{thread_id}/draft-reply"
     # A model that obeys an injection adds fields: no draft at all.
     bad = json.dumps({"body": "ok", "confidence": 0.9, "send_to": "x@evil.example"})
     for fake in (env.harness.a, env.harness.o, env.harness.g):
@@ -134,7 +134,7 @@ async def test_reply_draft_failures(ws: Workspace, app: FastAPI, client: httpx.A
     assert (
         await client.post(url, json={"instruction": ""}, headers=ws.headers())
     ).status_code == 422
-    missing = f"/api/v1/inbox/threads/{uuid.uuid4()}/reply-draft"
+    missing = f"/api/v1/inbox/threads/{uuid.uuid4()}/draft-reply"
     assert (
         await client.post(missing, json={"instruction": "x"}, headers=ws.headers())
     ).status_code == 404
@@ -152,7 +152,7 @@ async def test_held_or_unknown_threads_get_no_draft(
     for outcome in (held, unknown):
         thread = await env.thread_of(outcome.message_id)
         r = await client.post(
-            f"/api/v1/inbox/threads/{thread.id}/reply-draft",
+            f"/api/v1/inbox/threads/{thread.id}/draft-reply",
             json={"instruction": "Reply"},
             headers=ws.headers(),
         )

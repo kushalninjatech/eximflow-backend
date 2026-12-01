@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import AppEnv
+
+if TYPE_CHECKING:
+    from app.core.ai_features import DeploymentSwitches
 
 
 class Settings(BaseSettings):
@@ -83,9 +87,6 @@ class Settings(BaseSettings):
     # Document drafting (ADR 0052, 0053). PDF renderer: weasyprint | html (HTML-only fake,
     # development/test). WeasyPrint needs Pango >= 1.44 installed on the host.
     pdf_renderer: str = "weasyprint"
-    # The optional AI assist (template variant + goods description as per LC 45A). Off by default;
-    # a request must also ask for it.
-    compose_ai_assist: bool = False
     # Largest logo inlined into a letterhead.
     compose_logo_max_bytes: int = 512 * 1024
 
@@ -106,6 +107,28 @@ class Settings(BaseSettings):
     auth_leeway_s: int = 10
     # Clerk webhooks (Svix) signing secret, for user/org provisioning.
     auth_webhook_secret: SecretStr | None = None
+
+    # AI feature switches (ADR 0080). AI_ENABLED turns every AI feature off for the deployment;
+    # each feature has its own switch. A workspace can turn a feature off (`PUT /ai/features/{key}`)
+    # but never on beyond these. With a feature off its manual path keeps working.
+    ai_enabled: bool = True
+    ai_smart_inbox_enabled: bool = True
+    ai_document_reading_enabled: bool = True
+    ai_document_check_enabled: bool = True
+    # "Draft with AI" in document drafting (template variant, LC 45A wording): off by default
+    # (ADR 0053), and a request must also ask for it. COMPOSE_AI_ASSIST is the older name.
+    ai_document_drafting_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("ai_document_drafting_enabled", "compose_ai_assist"),
+    )
+    ai_follow_ups_enabled: bool = True
+    ai_freight_quotes_enabled: bool = True
+    ai_live_tracking_enabled: bool = True
+    ai_collections_enabled: bool = True
+    ai_purser_enabled: bool = True
+    ai_memory_enabled: bool = True
+    ai_skills_enabled: bool = True
+    ai_import_mapping_enabled: bool = True
 
     # LLM providers (ADR 0004, 0013). A provider without a key is simply unavailable: the router
     # skips its models and degrades. `fake` (development/test only) scripts every provider.
@@ -256,6 +279,19 @@ class Settings(BaseSettings):
     data_export_retention_days: int = 7
     workspace_delete_grace_days: int = Field(default=14, ge=0, le=90)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_secrets_are_unset(cls, data: object) -> object:
+        """`KEY=` (how `.env.example` ships every optional secret) means "not configured", not an
+        empty secret: factories then pick the local fake or the default credential chain."""
+        if isinstance(data, dict):
+            for name, field in cls.model_fields.items():
+                value = data.get(name)
+                blank = isinstance(value, str) and not value.strip()
+                if blank and field.annotation == SecretStr | None:
+                    data[name] = None
+        return data
+
     @property
     def is_prod(self) -> bool:
         return self.app_env is AppEnv.PRODUCTION
@@ -263,6 +299,16 @@ class Settings(BaseSettings):
     @property
     def hsts_enabled(self) -> bool:
         return self.is_prod if self.hsts is None else self.hsts
+
+    @property
+    def ai_switches(self) -> DeploymentSwitches:
+        """The deployment side of every AI feature switch (ADR 0080)."""
+        from app.core.ai_features import AIFeature, DeploymentSwitches
+
+        return DeploymentSwitches(
+            ai_enabled=self.ai_enabled,
+            features={f: bool(getattr(self, f"ai_{f.value}_enabled")) for f in AIFeature},
+        )
 
     @property
     def allows_fakes(self) -> bool:

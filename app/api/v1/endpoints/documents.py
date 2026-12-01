@@ -27,6 +27,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
 from app.api.deps import get_document_field_service, get_document_service, require
+from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.document_constants import DocumentSource, DocumentStatus
@@ -61,7 +62,12 @@ RowIndex = Annotated[int | None, Query(ge=0, le=10_000, description="Table row, 
 # ---------------------------------------------------------------- registry
 
 
-@registry_router.get("/document-types", response_model=list[DocumentTypeRead], dependencies=READ)
+@registry_router.get(
+    "/document-types",
+    response_model=list[DocumentTypeRead],
+    dependencies=READ,
+    openapi_extra=screens("DOC-02", "DOC-03"),
+)
 async def list_document_types(
     service: DocumentService = Depends(get_document_service),
 ) -> list[DocumentTypeRead]:
@@ -69,7 +75,10 @@ async def list_document_types(
 
 
 @registry_router.get(
-    "/canonical-fields", response_model=list[CanonicalFieldRead], dependencies=READ
+    "/canonical-fields",
+    response_model=list[CanonicalFieldRead],
+    dependencies=READ,
+    openapi_extra=screens("DOC-02", "DOC-03"),
 )
 async def list_canonical_fields(
     service: DocumentService = Depends(get_document_service),
@@ -86,6 +95,7 @@ async def list_canonical_fields(
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
     responses={200: {"model": DocumentRead, "description": "The same file was already here"}},
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05", "PTY-03i", "W-07"),
 )
 async def upload_document(
     response: Response,
@@ -124,7 +134,12 @@ async def upload_document(
     return result.document
 
 
-@router.get("", response_model=Page[DocumentRead], dependencies=READ)
+@router.get(
+    "",
+    response_model=Page[DocumentRead],
+    dependencies=READ,
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
+)
 async def list_documents(
     shipment_id: uuid.UUID | None = None,
     sales_order_id: uuid.UUID | None = None,
@@ -148,14 +163,24 @@ async def list_documents(
     )
 
 
-@router.get("/{document_id}", response_model=DocumentDetail, dependencies=READ)
+@router.get(
+    "/{document_id}",
+    response_model=DocumentDetail,
+    dependencies=READ,
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
+)
 async def get_document(
     document_id: uuid.UUID, service: DocumentService = Depends(get_document_service)
 ) -> DocumentDetail:
     return await service.get(document_id)
 
 
-@router.get("/{document_id}/download", response_model=SignedUrlRead, dependencies=READ)
+@router.get(
+    "/{document_id}/download",
+    response_model=SignedUrlRead,
+    dependencies=READ,
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
+)
 async def download_document(
     document_id: uuid.UUID,
     response: Response,
@@ -171,6 +196,7 @@ async def download_document(
     status_code=status.HTTP_307_TEMPORARY_REDIRECT,
     dependencies=READ,
     responses={307: {"description": "Redirect to a short-lived signed URL of the page image"}},
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
 )
 async def get_page_image(
     document_id: uuid.UUID,
@@ -190,6 +216,7 @@ async def get_page_image(
     response_model=DocumentRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=WRITE,
+    openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
 )
 async def render_document(
     document_id: uuid.UUID, service: DocumentService = Depends(get_document_service)
@@ -197,7 +224,12 @@ async def render_document(
     return await service.request_render(document_id)
 
 
-@router.post("/{document_id}/review", response_model=DocumentRead, dependencies=WRITE)
+@router.post(
+    "/{document_id}/review",
+    response_model=DocumentRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-05"),
+)
 async def review_document(
     document_id: uuid.UUID,
     body: DocumentReview,
@@ -210,14 +242,24 @@ async def review_document(
 # ---------------------------------------------------------------- fields (Document review)
 
 
-@router.get("/{document_id}/fields", response_model=DocumentFieldsRead, dependencies=READ)
+@router.get(
+    "/{document_id}/fields",
+    response_model=DocumentFieldsRead,
+    dependencies=READ,
+    openapi_extra=screens("DOC-05"),
+)
 async def get_document_fields(
     document_id: uuid.UUID, service: DocumentFieldService = Depends(get_document_field_service)
 ) -> DocumentFieldsRead:
     return await service.get_fields(document_id)
 
 
-@router.patch("/{document_id}/fields/{field_key}", response_model=FieldRead, dependencies=WRITE)
+@router.patch(
+    "/{document_id}/fields/{field_key}",
+    response_model=FieldRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-05"),
+)
 async def correct_document_field(
     document_id: uuid.UUID,
     field_key: FieldKeyPath,
@@ -238,7 +280,10 @@ async def correct_document_field(
 
 
 @router.post(
-    "/{document_id}/fields/{field_key}/confirm", response_model=FieldRead, dependencies=WRITE
+    "/{document_id}/fields/{field_key}/confirm",
+    response_model=FieldRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-05"),
 )
 async def confirm_document_field(
     document_id: uuid.UUID,

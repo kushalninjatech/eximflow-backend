@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 
 from app.clients.embeddings.fake import FakeEmbeddings
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import Role
 from app.core.exceptions import BadRequestError
 from app.core.purser_constants import MemoryKind, MemoryScope, MemorySource
@@ -27,7 +28,9 @@ from app.repositories.party import PartyRepository
 from app.repositories.product import ProductRepository
 from app.schemas.memory import MemoryProposal, MemoryRead, ProvenanceEntry
 from app.services.memory_index import MemoryIndex
+from app.services.memory_jobs import run_memory_jobs
 from app.services.memory_service import MemoryService
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.purser.conftest import DIMS, Demo, ask, current_user, system_ctx
 from tests.purser_support import PurserRouter, call, cite, say
@@ -309,6 +312,31 @@ async def test_confirmed_memories_are_indexed_and_retrieved_by_meaning(
     assert [m.id for m in found] == [b.id]
     assert [m.id for m in scoped] == [a.id]
     assert all(r is not None for r in rows)
+
+
+async def test_memory_off_confirms_by_hand_without_embedding_then_catches_up(
+    client: httpx.AsyncClient, ws: Workspace, demo: Demo, memory_index: MemoryIndex, qdrant: Any
+) -> None:
+    """ADR 0080: with Memory and learning off a person still confirms a fact (the manual twin),
+    but it is not sent to the embedding model; the nightly job indexes it once the feature is on."""
+    item = await propose(ws, proposal(demo.busan))
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.MEMORY)
+    r = await client.post(f"/api/v1/memory/{item.id}/confirm", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "confirmed"
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        assert (await s.get(MemoryItem, item.id)).indexed_at is None  # type: ignore[union-attr]
+    repo = VectorRepository(qdrant)
+    assert await repo.count(system_ctx(ws), VectorCollection.MEMORIES) == 0
+    assert (await run_memory_jobs(ws.sessions, ws.tenant_id, index=memory_index)).skipped
+
+    on = await client.put(
+        "/api/v1/ai/features/memory", json={"enabled": True}, headers=ws.headers()
+    )
+    assert on.status_code == 200, on.text
+    report = await run_memory_jobs(ws.sessions, ws.tenant_id, index=memory_index)
+    assert report.consolidation.reindexed == 1
+    assert await repo.count(system_ctx(ws), VectorCollection.MEMORIES) == 1
 
 
 async def test_memories_in_qdrant_are_isolated_per_tenant(

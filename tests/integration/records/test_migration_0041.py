@@ -9,13 +9,21 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.integration.test_migrations import empty_db
+from tests.integration.test_migrations import ROOT, empty_db
 
 __all__ = ["empty_db"]
+
+# Migration 0041's parent: the data below is written in the schema just before it.
+PARENT = (
+    ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    .get_revision("0041")
+    .down_revision
+)
 
 TENANT = uuid.uuid4()
 PARTY = uuid.uuid4()
@@ -37,7 +45,7 @@ def test_upgrade_moves_archive_marks_and_backfills_task_records(empty_db: Config
     dsn = empty_db.attributes["dsn"]
     assert isinstance(dsn, SecretStr)
     url = dsn.get_secret_value()
-    command.upgrade(empty_db, "0031")
+    command.upgrade(empty_db, PARENT)
     asyncio.run(
         _run(
             url,
@@ -69,7 +77,7 @@ def test_upgrade_moves_archive_marks_and_backfills_task_records(empty_db: Config
         )
     )
     assert tuple(task) == ("party", PARTY, "normal", 1)
-    command.downgrade(empty_db, "0031")
+    command.downgrade(empty_db, PARENT)
     [(deleted,)] = asyncio.run(_run(url, "SELECT deleted_at IS NOT NULL FROM parties"))
     assert deleted is True
     command.upgrade(empty_db, "head")

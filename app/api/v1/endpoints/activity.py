@@ -13,6 +13,7 @@ from app.api.deps import (
     get_numbering_service,
     require,
 )
+from app.api.screens import screens
 from app.core.http import parse_if_match
 from app.core.permissions import Permission
 from app.schemas.activity import (
@@ -37,6 +38,7 @@ Limit = Annotated[int | None, Query(ge=1, le=200)]
     response_model=Page[AuditEntryRead],
     dependencies=[Depends(get_current_user)],
     summary="History: field-level changes, of one record or (audit:read) of the workspace",
+    openapi_extra=screens("W-06"),
 )
 async def audit_log(
     subject_type: Annotated[str | None, Query(max_length=64)] = None,
@@ -59,6 +61,7 @@ async def audit_log(
     "/activity",
     response_model=Page[EventRead],
     dependencies=[Depends(require(Permission.TRADE_READ))],
+    openapi_extra=screens("HOM-01", "HOM-03"),
 )
 async def activity_feed(
     subject_type: str | None = None,
@@ -76,6 +79,7 @@ async def activity_feed(
     "/numbering-series",
     response_model=list[NumberingSeriesRead],
     dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("SET-09"),
 )
 async def list_numbering_series(
     service: NumberingService = Depends(get_numbering_service),
@@ -87,6 +91,7 @@ async def list_numbering_series(
     "/numbering-series/{key}",
     response_model=NumberingSeriesRead,
     dependencies=[Depends(require(Permission.SETTINGS_MANAGE))],
+    openapi_extra=screens("SET-09"),
 )
 async def put_numbering_series(
     key: SeriesKey,
@@ -102,6 +107,7 @@ async def put_numbering_series(
     "/numbering-series/{key}/preview",
     response_model=NumberPreview,
     dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("SET-09"),
 )
 async def preview_number(
     key: SeriesKey, service: NumberingService = Depends(get_numbering_service)

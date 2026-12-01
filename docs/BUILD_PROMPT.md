@@ -26,6 +26,9 @@
 | M7–M12 | Purser, Orders, Tracking & freight, Payments & realisation, Memory & learning, Hardening | unchanged |
 | P1… | Country packs after `IN`: `AE`, `EU`, `US`, `CA`, `MX`, `CN`/`VN`/`ID`/`TH`/`BD`/`KR`/`JP`, `ZA`/`KE`/`NG`/`EG`/`MA`; can run in parallel with M6+ | new |
 
+6. **Every AI action has a manual twin** (CORE_PRODUCT_CHECKLIST §8 D7, ADR 0080; CLAUDE.md hard rule 12). The AI layer stays built but every AI feature can be switched off, by the deployment (`AI_ENABLED`, `AI_<FEATURE>_ENABLED`) or by the workspace (`GET/PUT /ai/features`). With a feature off its manual path keeps working, no model is called and no automation proposes. This replaces D6 ("pause the AI milestones"): phases C0–C7 are accepted with AI switched off.
+7. **One API path scheme** (ADR 0081): sales routes under `/orders/…`, plural kebab-case collections, `{<resource>_id}` parameters, actions as `POST …/{id}/<verb>`; `docs/product/API_PLAN.md` statuses are kept current by `make api-coverage`.
+
 ---
 
 ## 0. Your role and how to work

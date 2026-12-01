@@ -566,7 +566,9 @@ class MeridianSeeder:
                 **self.charges(lane.incoterm),
             },
         )
-        so = await self.api.post(f"orders/sales-orders/{so['id']}/proforma", expect=(200, 201))
+        so = await self.api.post(
+            f"orders/sales-orders/{so['id']}/issue-proforma", expect=(200, 201)
+        )
         so = await self.api.post(f"orders/sales-orders/{so['id']}/transitions", {"to": "confirmed"})
         self.bump("sales_orders")
         return dict(so)
@@ -578,7 +580,8 @@ class MeridianSeeder:
         for spec in SHIPMENTS:
             found = existing.get(spec.ref)
             if found is not None:
-                self.shipments[spec.number] = found
+                # The list row is a summary; later steps need the detail (current booking).
+                self.shipments[spec.number] = await self.api.get(f"shipments/{found['id']}")
                 continue
             await self.set_next("shipment", spec.number)
             self.shipments[spec.number] = await self._shipment(spec)
@@ -611,7 +614,7 @@ class MeridianSeeder:
         order = self.orders.get(spec.number)
         if order is not None:
             shipment = await self.api.post(
-                f"sales-orders/{order['id']}/shipments",
+                f"orders/sales-orders/{order['id']}/shipments",
                 {"pol": lane.pol, "pod": lane.pod, "origin_country": "IN"},
             )
             shipment = await self.api.patch(

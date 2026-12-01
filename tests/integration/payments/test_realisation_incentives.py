@@ -11,9 +11,11 @@ import pytest
 from sqlalchemy import text
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.payments.support import (
     API,
@@ -219,6 +221,38 @@ async def test_rodtep_blockers_draft_a_correction_to_the_broker(
     assert [c["id"] for c in listed["items"]] == [claim["id"]]
     # The realisation record picks up the shipping bill from the claim.
     assert ok(await client.get(f"{INCENTIVES}/{claim['id']}", headers=ws.headers()))["version"] == 3
+
+
+async def test_collections_off_shows_blockers_without_drafting_to_the_broker(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """ADR 0080: with Collections off the blockers are still computed (pack rules) and shown,
+    but no amendment request is drafted to the broker; a person contacts them."""
+    made = await _paid_shipment(client, ws)
+    broker = await party(client, ws, "Shah & Co Synthetic CHA", ["customs_broker"], country="IN")
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.COLLECTIONS)
+    claim = await post(
+        client,
+        INCENTIVES,
+        {
+            "shipment_id": made["shipment"]["id"],
+            "programme_code": "rodtep",
+            "declaration_ref": "SB-1234568",
+            "declaration_date": "2026-11-20",
+            "declaration_data": {"invoice_value": "12000.00", "invoice_currency": "USD"},
+            "currency": "INR",
+            "expected_amount": "18500.00",
+            "broker_party_id": broker,
+        },
+        ws.headers(),
+    )
+    assert claim["status"] == "blocked"
+    assert {b["code"] for b in claim["blockers"]} == {
+        "rodtep_declaration_missing",
+        "value_mismatch",
+    }
+    assert claim["amendment_approval_id"] is None
+    assert "request_amendment" not in await _action_types(ws)
 
 
 async def test_incentive_validation(client: httpx.AsyncClient, ws: Workspace) -> None:

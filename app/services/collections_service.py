@@ -66,8 +66,9 @@ class CollectionsService:
         assert outcome is not None  # strict drafting raises instead of returning None
         return outcome
 
-    async def on_collection_timer(self, invoice_id: uuid.UUID) -> None:
-        """Timer handler body (idempotent): flag the shipment overdue, draft the next reminder."""
+    async def on_collection_timer(self, invoice_id: uuid.UUID, *, remind: bool = True) -> None:
+        """Timer handler body (idempotent): flag the shipment overdue, draft the next reminder
+        (`remind=False` while Collections is turned off, ADR 0080)."""
         invoice = await self._r.invoices.get_one(invoice_id, lock=True)
         if invoice is None or not is_open(invoice):
             return
@@ -83,7 +84,7 @@ class CollectionsService:
                 payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.overdue"]},
             )
         settings = await current_settings(self._ctx, self._r.settings)
-        if settings.reminders_enabled:
+        if remind and settings.reminders_enabled:
             await self._draft(invoice, strict=False)
 
     async def _draft(self, invoice: Invoice, *, strict: bool) -> ReminderOutcome | None:

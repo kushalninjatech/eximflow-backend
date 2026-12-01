@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import TimerStatus
 from app.core.shipment_constants import CutoffKind, MilestoneCode, ShipmentStage, TimerKind
 from app.core.tenancy import TenantContext
@@ -27,6 +28,7 @@ from app.services.shipments.proposals import (
 )
 from app.services.timer_dispatch_service import FIRE_TASK, FireReport, TimerDispatchService
 from app.services.timer_handlers import TimerHandlerRegistry, TimerJob, default_registry
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.helpers import apply, create_shipment, system_ctx
 
@@ -95,6 +97,27 @@ async def _timers(ws: Workspace, sid: uuid.UUID) -> list[tuple[datetime, str]]:
             {"id": sid},
         )
         return [(r[0], r[1]) for r in rows]
+
+
+async def _follow_ups(ws: Workspace) -> list[str]:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        return sorted((await s.execute(text("SELECT kind FROM follow_ups"))).scalars())
+
+
+async def test_follow_ups_off_keeps_the_reminder_task_but_starts_no_chase(ws: Workspace) -> None:
+    """ADR 0080: the reminder task is deterministic and always lands; the forwarder chase
+    (Follow-ups) starts only while the feature is on, and nothing is back-filled."""
+    sid = await _setup(ws)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.FOLLOW_UPS)
+    assert (await _fire(ws, SI_AT - timedelta(hours=48))).fired == 1
+    assert len(await _reminder_tasks(ws, sid)) == 1
+    assert await _follow_ups(ws) == []  # neither the cut-off chase nor missing documents
+
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        await s.execute(text("UPDATE ai_feature_settings SET enabled = true"))
+    assert (await _fire(ws, SI_AT - timedelta(hours=24))).fired == 1
+    assert len(await _reminder_tasks(ws, sid)) == 2
+    assert (await _follow_ups(ws)).count("cutoff") == 1  # this reminder's chase only
 
 
 async def test_reminders_fire_at_exactly_t48_t24_t6_and_never_twice(ws: Workspace) -> None:

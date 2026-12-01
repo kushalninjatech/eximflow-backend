@@ -48,6 +48,7 @@ make run                # uvicorn app.main:app --reload  → /api/v1/healthz, /a
 make worker / make beat # Celery worker (all queues) / RedBeat scheduler
 make check              # the gate: ruff + mypy --strict + import boundaries + pytest
 make openapi            # write openapi.json for the client repos
+make api-coverage       # refresh docs/product/API_PLAN.md statuses from the live routes (ADR 0081)
 uv run pytest evals -m eval   # LLM evals against golden sets (costs money; from M1)
 ```
 
@@ -64,6 +65,7 @@ uv run pytest evals -m eval   # LLM evals against golden sets (costs money; from
 9. **Nothing jurisdiction-specific in the core.** Tax ids, customs declarations, incentives, tariff digits, fiscal years and government workflows belong to a country pack. Government filings are always drafted, never automatic.
 10. **No real customer data in the repo, fixtures, prompts or logs.** Use the synthetic generator in `evals/synth`.
 11. **Verify library APIs before using them.** LangGraph, Composio, Langfuse, provider SDKs and Jev change often; read the current docs (web search or context7) and pin versions. Never invent an endpoint; if something can't be verified, build it behind an interface with a fake adapter and a `TODO(verify)` note.
+12. **Every AI action has a manual twin.** A person can always do by hand what an AI feature or automation does, from the same screens, with AI switched off. Every AI feature sits behind a switch (`AI_ENABLED` + `AI_<FEATURE>_ENABLED`, and the workspace's own switches via `/ai/features`, ADR 0080): with a feature off no model is called, no automation proposes, AI-only endpoints answer 409 `ai_feature_disabled`, and the manual path keeps working. A new AI task names its feature in `tasks.yaml`; a new AI endpoint depends on `require_ai`.
 
 ## Working agreement
 

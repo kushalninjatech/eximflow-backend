@@ -38,6 +38,20 @@ jobs:
           name: openapi
           path: openapi.json
 
+  # The product's API plan must not claim routes the API doesn't have (ADR 0081). Builds the
+  # OpenAPI in-process; no database or services needed.
+  api-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: API plan vs live routes
+        run: make api-coverage-check
+
   # Known vulnerabilities in the locked dependency set (ADR 0066). Bandit-equivalent checks run in
   # the Lint step: ruff's `S` (flake8-bandit) rules are selected for app/.
   audit:

@@ -525,6 +525,22 @@ class ExtractionRunner:
         await self._finish(ctx, run_id, final)
         return final.status
 
+    async def skip(self, ctx: TenantContext, run_id: uuid.UUID, *, reason: str) -> bool:
+        """Close a queued run without reading (Document reading turned off, ADR 0080). The
+        document stays stored and shown; a person enters its fields by hand."""
+        async with self._scope(ctx) as r:
+            run = await r.extraction.runs.get_for_update(run_id)
+            if run is None or run.status not in {
+                *(s.value for s in ACTIVE_EXTRACTION_STATUSES),
+                ExtractionStatus.DEFERRED.value,
+            }:
+                return False
+            run.status = ExtractionStatus.SKIPPED.value
+            run.reason = reason[:200]
+            run.finished_at = clock.now()
+            await r.extraction.runs.flush()
+            return True
+
     async def _claim(
         self, ctx: TenantContext, run_id: uuid.UUID
     ) -> tuple[ExtractionState, str | None, FieldRegistry] | None:

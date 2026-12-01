@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from app.seed.demo import DemoClient, DemoReport, DemoWorld, seed_demo
+from app.seed.demo import DemoClient, DemoReport, DemoWorld, MeridianSeeder, seed_demo
 from app.seed.demo_data import (
     DEMO_ORG,
     EU_ORG,
@@ -183,6 +183,23 @@ async def test_seeding_again_changes_nothing(demo: list[DemoReport], demo_world:
     assert [r.tenant_id for r in again] == [r.tenant_id for r in demo]
     api = demo_world.client(DEMO_ORG)
     assert len(await shipments(api)) == len(SHIPMENTS)
+
+
+async def test_an_interrupted_run_resumes_with_shipment_details(
+    demo: list[DemoReport], demo_world: DemoWorld
+) -> None:
+    # A resumed run finds the shipments it made before; later steps read their detail
+    # (current booking), not the list summary.
+    seeder = MeridianSeeder(demo_world)
+    seeder.tenant_id = demo[0].tenant_id
+    seeder.c = demo_world.client(DEMO_ORG)
+    try:
+        await seeder._shipments()
+    finally:
+        await seeder.api.http.aclose()
+    assert set(seeder.shipments) == {spec.number for spec in SHIPMENTS}
+    assert all("current_booking" in ship for ship in seeder.shipments.values())
+    assert len(await shipments(demo_world.client(DEMO_ORG))) == len(SHIPMENTS)
 
 
 async def test_eu_importer_is_isolated(api: DemoClient, eu: DemoClient) -> None:

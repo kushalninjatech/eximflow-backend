@@ -116,7 +116,7 @@ async def test_upload_read_check_and_draft_the_bl_correction(
     assert [t.payload["shipment_id"] for t in queue.enqueued if t.task == CHECK_TASK] == [sid] * 3
 
     use_check_service(app, ws, scripted.providers)
-    r = await client.post(f"/api/v1/shipments/{sid}/check", headers=ws.headers())
+    r = await client.post(f"/api/v1/shipments/{sid}/ai-check", headers=ws.headers())
     assert r.status_code == 200, r.text
     result = r.json()
     blocking = {
@@ -140,5 +140,5 @@ async def test_upload_read_check_and_draft_the_bl_correction(
     assert approval["payload"]["attachments"] == [documents["BL_DRAFT"]]
 
     # Re-running finds the same discrepancy and proposes nothing new (dedupe key).
-    r = await client.post(f"/api/v1/shipments/{sid}/check", headers=ws.headers())
+    r = await client.post(f"/api/v1/shipments/{sid}/ai-check", headers=ws.headers())
     assert r.json()["corrections"][0]["approval_id"] == correction["approval_id"]

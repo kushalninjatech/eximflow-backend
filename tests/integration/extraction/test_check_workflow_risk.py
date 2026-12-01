@@ -65,7 +65,7 @@ async def test_check_workflow_sets_and_clears_blocking_risk(
     bl = wrong.files["BL_DRAFT"]
     await read_bl(client, ws, storage, queue, scripted, sid, bl, bl.pdf)
 
-    r = await client.post(f"/api/v1/shipments/{sid}/check", headers=ws.headers())
+    r = await client.post(f"/api/v1/shipments/{sid}/ai-check", headers=ws.headers())
     assert r.status_code == 200, r.text
     detail = (await client.get(f"/api/v1/shipments/{sid}", headers=ws.headers())).json()
     assert detail["open_blocking_discrepancies"] >= 1
@@ -73,7 +73,7 @@ async def test_check_workflow_sets_and_clears_blocking_risk(
 
     fixed = right.files["BL_DRAFT"]
     await read_bl(client, ws, storage, queue, scripted, sid, fixed, fixed.pdf)
-    r = await client.post(f"/api/v1/shipments/{sid}/check", headers=ws.headers())
+    r = await client.post(f"/api/v1/shipments/{sid}/ai-check", headers=ws.headers())
     assert r.status_code == 200, r.text
     still = [
         d

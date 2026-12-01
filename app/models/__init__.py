@@ -1,5 +1,6 @@
 """Every model is imported here so `Base.metadata` is complete (Alembic, tests)."""
 
+from app.models.ai_feature import AIFeatureSetting
 from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
@@ -98,6 +99,7 @@ from app.models.user import AuthIdentity, User
 from app.models.view import SavedView, ViewPreference
 
 __all__ = [
+    "AIFeatureSetting",
     "AIRun",
     "Approval",
     "AuditLog",

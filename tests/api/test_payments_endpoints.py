@@ -138,7 +138,7 @@ async def test_role_matrix(
     assert (await client.get(f"{API}/payments/summary")).status_code == summary
     assert (await client.get(f"{API}/payments")).status_code == payments
     assert (await client.get(f"{API}/fx-rates")).status_code == payments
-    assert (await client.get(f"{API}/realisation")).status_code == 200
+    assert (await client.get(f"{API}/realisations")).status_code == 200
     assert (await client.get(f"{API}/incentives")).status_code == 200
 
 

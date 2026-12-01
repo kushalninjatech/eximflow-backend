@@ -1,0 +1,161 @@
+"""`AIFeatureService` and `AIFeatureGate` with in-memory repositories (ADR 0080)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from app.core.ai_features import AIFeature, FeatureReason
+from app.core.exceptions import AIFeatureDisabledError, ConflictError, NotFoundError
+from app.core.tenancy import TenantContext
+from app.models.ai_feature import AIFeatureSetting
+from app.services.ai_feature_service import AIFeatureGate, AIFeatureService, feature_enabled
+from tests.ai_switches import deployment
+
+
+class FakeRepo:
+    def __init__(self) -> None:
+        self.rows: dict[str, AIFeatureSetting] = {}
+        self.queries = 0
+
+    async def switches(self) -> dict[str, bool]:
+        self.queries += 1
+        return {k: r.enabled for k, r in self.rows.items()}
+
+    async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
+        return self.rows.get(key)
+
+    async def list(self, *, limit: int = 50, offset: int = 0) -> list[AIFeatureSetting]:
+        return list(self.rows.values())
+
+    async def add(self, obj: AIFeatureSetting) -> AIFeatureSetting:
+        obj.id = uuid.uuid4()
+        obj.updated_at = datetime(2026, 12, 1, tzinfo=UTC)
+        self.rows[obj.feature] = obj
+        return obj
+
+    async def flush(self) -> None:
+        return None
+
+    async def refresh(self, obj: AIFeatureSetting) -> None:
+        return None
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = []
+
+    async def record(self, ctx: TenantContext, **kw: Any) -> None:
+        self.items.append(kw)
+
+    async def append(self, ctx: TenantContext, **kw: Any) -> None:
+        self.items.append(kw)
+
+
+def service(
+    tenant_a: TenantContext, repo: FakeRepo, **kw: Any
+) -> tuple[AIFeatureService, Recorder, Recorder]:
+    audit, events = Recorder(), Recorder()
+    svc = AIFeatureService(tenant_a, repo, audit, events, **kw)  # type: ignore[arg-type]
+    return svc, audit, events
+
+
+async def test_overview_defaults_every_feature_on(tenant_a: TenantContext) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    view = await svc.overview()
+    assert view.enabled
+    assert view.reason is FeatureReason.ON
+    assert [f.key for f in view.features] == list(AIFeature)
+    assert all(f.enabled and f.can_enable and f.manual for f in view.features)
+
+
+async def test_turning_a_feature_off_is_audited_once_and_takes_effect(
+    tenant_a: TenantContext,
+) -> None:
+    repo = FakeRepo()
+    svc, audit, events = service(tenant_a, repo, deployment=deployment())
+    view = await svc.set("purser", False)
+    purser = next(f for f in view.features if f.key is AIFeature.PURSER)
+    assert not purser.enabled
+    assert purser.reason is FeatureReason.FEATURE_OFF_FOR_WORKSPACE
+    assert purser.can_enable
+    assert not await svc.enabled(AIFeature.PURSER)
+    assert await svc.enabled(AIFeature.SMART_INBOX)
+    assert len(audit.items) == 1
+    assert audit.items[0]["changes"] == {"enabled": {"from": True, "to": False}}
+    assert events.items[0]["type"] == "ai_feature.changed"
+    # Setting the same value again changes nothing and records nothing.
+    await svc.set("purser", False)
+    assert len(audit.items) == 1
+    with pytest.raises(AIFeatureDisabledError):
+        await svc.require(AIFeature.PURSER)
+    await svc.set("purser", True)
+    assert await svc.enabled(AIFeature.PURSER)
+    assert len(audit.items) == 2
+
+
+async def test_the_workspace_master_switch_turns_everything_off(tenant_a: TenantContext) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    view = await svc.set("all", False)
+    assert not view.enabled
+    assert view.reason is FeatureReason.AI_OFF_FOR_WORKSPACE
+    assert all(f.reason is FeatureReason.AI_OFF_FOR_WORKSPACE for f in view.features)
+
+
+async def test_cannot_turn_on_beyond_the_deployment(tenant_a: TenantContext) -> None:
+    svc, _audit, _ = service(
+        tenant_a, FakeRepo(), deployment=deployment(off={AIFeature.FREIGHT_QUOTES})
+    )
+    with pytest.raises(ConflictError) as caught:
+        await svc.set("freight_quotes", True)
+    assert caught.value.details is not None
+    assert caught.value.details["code"] == "ai_feature_unavailable"
+    # Turning off is always allowed.
+    await svc.set("freight_quotes", False)
+    view = await svc.overview()
+    fq = next(f for f in view.features if f.key is AIFeature.FREIGHT_QUOTES)
+    assert fq.reason is FeatureReason.FEATURE_OFF_FOR_DEPLOYMENT
+    assert not fq.can_enable
+    with pytest.raises(ConflictError):
+        await service(tenant_a, FakeRepo(), deployment=deployment(ai=False))[0].set("all", True)
+
+
+async def test_unknown_key_is_not_found(tenant_a: TenantContext) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    with pytest.raises(NotFoundError):
+        await svc.set("telepathy", False)
+
+
+async def test_deployment_off_needs_no_query(tenant_a: TenantContext) -> None:
+    repo = FakeRepo()
+    svc, _, _ = service(tenant_a, repo, deployment=deployment(ai=False))
+    assert not await svc.enabled(AIFeature.SMART_INBOX)
+    assert repo.queries == 0
+    assert not await feature_enabled(repo, AIFeature.SMART_INBOX, deployment(ai=False))  # type: ignore[arg-type]
+    assert repo.queries == 0
+
+
+async def test_gate_reads_the_workspace_in_its_own_scope(tenant_a: TenantContext) -> None:
+    repo = FakeRepo()
+    repo.rows["memory"] = AIFeatureSetting(feature="memory", enabled=False)
+    opened: list[TenantContext] = []
+
+    @asynccontextmanager
+    async def scope(ctx: TenantContext) -> AsyncIterator[FakeRepo]:
+        opened.append(ctx)
+        yield repo
+
+    gate = AIFeatureGate(scope, deployment=deployment())  # type: ignore[arg-type]
+    assert not await gate.enabled(tenant_a, AIFeature.MEMORY)
+    assert await gate.enabled(tenant_a, AIFeature.SKILLS)
+    assert opened == [tenant_a, tenant_a]
+    with pytest.raises(AIFeatureDisabledError):
+        await gate.require(tenant_a, AIFeature.MEMORY)
+    off = AIFeatureGate(scope, deployment=deployment(off={AIFeature.SKILLS}))  # type: ignore[arg-type]
+    assert not await off.enabled(tenant_a, AIFeature.SKILLS)
+    assert len(opened) == 3  # no scope opened for a deployment-level "off"

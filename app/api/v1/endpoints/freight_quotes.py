@@ -12,8 +12,11 @@ from app.api.deps import (
     get_freight_quote_service,
     get_idempotency_service,
     require,
+    require_ai,
     require_cost_access,
 )
+from app.api.screens import screens
+from app.core.ai_features import AIFeature
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.tracking_constants import FreightQuoteStatus
@@ -41,7 +44,7 @@ Service = Annotated[FreightQuoteService, Depends(get_freight_quote_service)]
 IfMatch = Annotated[str | None, Header()]
 
 
-@router.get("", response_model=FreightQuotePage, dependencies=READ)
+@router.get("", response_model=FreightQuotePage, dependencies=READ, openapi_extra=screens("SHP-19"))
 async def list_quotes(
     service: Service,
     shipment_id: uuid.UUID | None = None,
@@ -65,7 +68,11 @@ async def list_quotes(
 
 
 @router.post(
-    "", response_model=FreightQuoteRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE
+    "",
+    response_model=FreightQuoteRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def create_quote(
     body: FreightQuoteCreate,
@@ -93,83 +100,113 @@ async def create_quote(
     response_model=FreightRequestResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def request_quotes(body: FreightQuoteRequest, service: Service) -> FreightRequestResult:
     return await service.request_quotes(body)
 
 
-@router.post("/compare", response_model=FreightComparison, dependencies=READ)
+@router.post(
+    "/compare", response_model=FreightComparison, dependencies=READ, openapi_extra=screens("SHP-19")
+)
 async def compare_quotes(body: FreightCompareRequest, service: Service) -> FreightComparison:
     return await service.compare(body)
 
 
-@router.get("/{quote_id}", response_model=FreightQuoteRead, dependencies=READ)
-async def get_quote(quote_id: uuid.UUID, response: Response, service: Service) -> FreightQuoteRead:
-    quote = await service.get(quote_id)
+@router.get(
+    "/{freight_quote_id}",
+    response_model=FreightQuoteRead,
+    dependencies=READ,
+    openapi_extra=screens("SHP-19"),
+)
+async def get_quote(
+    freight_quote_id: uuid.UUID, response: Response, service: Service
+) -> FreightQuoteRead:
+    quote = await service.get(freight_quote_id)
     response.headers["ETag"] = etag_for(quote.version)
     return quote
 
 
-@router.put("/{quote_id}", response_model=FreightQuoteRead, dependencies=WRITE)
+@router.put(
+    "/{freight_quote_id}",
+    response_model=FreightQuoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
+)
 async def replace_quote(
-    quote_id: uuid.UUID,
+    freight_quote_id: uuid.UUID,
     body: FreightQuoteCreate,
     response: Response,
     service: Service,
     if_match: IfMatch = None,
 ) -> FreightQuoteRead:
-    quote = await service.replace(quote_id, body, expected_version=parse_if_match(if_match))
-    response.headers["ETag"] = etag_for(quote.version)
-    return quote
-
-
-@router.post("/{quote_id}/confirm", response_model=FreightQuoteRead, dependencies=WRITE)
-async def confirm_quote(
-    quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
-) -> FreightQuoteRead:
-    quote = await service.confirm(quote_id, expected_version=parse_if_match(if_match))
-    response.headers["ETag"] = etag_for(quote.version)
-    return quote
-
-
-@router.post("/{quote_id}/parse-reply", response_model=FreightQuoteRead, dependencies=WRITE)
-async def parse_reply(
-    quote_id: uuid.UUID, body: FreightReplyParse, response: Response, service: Service
-) -> FreightQuoteRead:
-    quote = await service.parse_reply(quote_id, body.message_id)
+    quote = await service.replace(freight_quote_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(quote.version)
     return quote
 
 
 @router.post(
-    "/{quote_id}/select",
+    "/{freight_quote_id}/confirm",
+    response_model=FreightQuoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
+)
+async def confirm_quote(
+    freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
+) -> FreightQuoteRead:
+    quote = await service.confirm(freight_quote_id, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(quote.version)
+    return quote
+
+
+@router.post(
+    "/{freight_quote_id}/parse-reply",
+    response_model=FreightQuoteRead,
+    dependencies=[*WRITE, Depends(require_ai(AIFeature.FREIGHT_QUOTES))],
+    openapi_extra=screens("SHP-19"),
+)
+async def parse_reply(
+    freight_quote_id: uuid.UUID, body: FreightReplyParse, response: Response, service: Service
+) -> FreightQuoteRead:
+    """Read a forwarder's reply into the quote (AI). The manual twin is `PUT /freight-quotes/{id}`."""
+    quote = await service.parse_reply(freight_quote_id, body.message_id)
+    response.headers["ETag"] = etag_for(quote.version)
+    return quote
+
+
+@router.post(
+    "/{freight_quote_id}/select",
     response_model=QuoteSelectionResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
 async def select_quote(
-    quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
+    freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
 ) -> QuoteSelectionResult:
     """Choose this quote: a decision with its landed cost waits in Approvals; once approved the
     quote is marked chosen and the booking request is drafted (ADR 0063)."""
     result = await service.propose_selection(
-        quote_id, expected_version=parse_if_match(if_match) if if_match is not None else None
+        freight_quote_id,
+        expected_version=parse_if_match(if_match) if if_match is not None else None,
     )
     response.headers["ETag"] = etag_for(result.quote.version)
     return result
 
 
 @router.post(
-    "/{quote_id}/booking-request",
+    "/{freight_quote_id}/request-booking",
     response_model=BookingRequestResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-19"),
 )
-async def booking_request(
-    quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
+async def request_booking(
+    freight_quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
 ) -> BookingRequestResult:
     result = await service.booking_request(
-        quote_id, expected_version=parse_if_match(if_match) if if_match is not None else None
+        freight_quote_id,
+        expected_version=parse_if_match(if_match) if if_match is not None else None,
     )
     response.headers["ETag"] = etag_for(result.quote.version)
     return result

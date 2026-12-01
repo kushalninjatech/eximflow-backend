@@ -99,7 +99,8 @@ class GenerateRequest(StrictModel):
     template_id: uuid.UUID | None = None
     # The document date; today (UTC) when omitted.
     doc_date: date | None = None
-    # Ask the AI to pick the template variant and quote LC 45A (needs COMPOSE_AI_ASSIST=true).
+    # Ask the AI to pick the template variant and quote LC 45A (needs Document drafting's AI
+    # turned on, ADR 0080; ignored otherwise).
     ai_assist: bool = False
 
     @model_validator(mode="after")

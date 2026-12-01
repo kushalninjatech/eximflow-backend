@@ -2,7 +2,7 @@
 records are archived, not deleted
 
 Revision ID: 0041
-Revises: 0031
+Revises: 0043
 Create Date: 2026-12-01
 
 ADRs 0074-0076.
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0041"
-down_revision: str | None = "0031"
+down_revision: str | None = "0043"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

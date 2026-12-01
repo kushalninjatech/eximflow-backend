@@ -112,7 +112,7 @@ async def test_advice_becomes_a_suggested_payment_and_nothing_is_recorded(
     message_id = await advice_message(env, rec.customer_id, ref)
     fake_llm.push(TASK, extraction(ref))
     r = await client.post(
-        f"/api/v1/inbox/messages/{message_id}/payment-advice", headers=ws.headers()
+        f"/api/v1/inbox/messages/{message_id}/suggest-payment", headers=ws.headers()
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -173,7 +173,7 @@ async def test_missing_evidence_and_unknown_payer_are_warned(
         ),
     )
     r = await client.post(
-        f"/api/v1/inbox/messages/{out.message_id}/payment-advice", headers=ws.headers()
+        f"/api/v1/inbox/messages/{out.message_id}/suggest-payment", headers=ws.headers()
     )
     assert r.status_code == 200, r.text
     codes = {w["code"] for w in r.json()["warnings"]}
@@ -198,7 +198,7 @@ async def test_not_an_advice_suggests_no_payment(
         },
     )
     r = await client.post(
-        f"/api/v1/inbox/messages/{out.message_id}/payment-advice", headers=ws.headers()
+        f"/api/v1/inbox/messages/{out.message_id}/suggest-payment", headers=ws.headers()
     )
     assert r.status_code == 200, r.text
     assert r.json()["payment"] is None
@@ -211,7 +211,7 @@ async def test_held_conversation_gets_nothing(
     rec = await receivable(client, ws)
     message_id = await advice_message(env, rec.customer_id, rec.invoice["ref"], held=True)
     r = await client.post(
-        f"/api/v1/inbox/messages/{message_id}/payment-advice", headers=ws.headers()
+        f"/api/v1/inbox/messages/{message_id}/suggest-payment", headers=ws.headers()
     )
     assert r.status_code == 409
     assert r.json()["details"]["code"] == "held"
@@ -221,7 +221,7 @@ async def test_finance_only_and_tenant_scoped(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, env: Env
 ) -> None:
     out = await env.ingest("Payment advice")
-    url = f"/api/v1/inbox/messages/{out.message_id}/payment-advice"
+    url = f"/api/v1/inbox/messages/{out.message_id}/suggest-payment"
     ops = await ws.add_member(Role.OPS)
     assert (await client.post(url, headers=ops)).status_code == 403
     assert (await client.post(url, headers=other_ws.headers())).status_code == 404

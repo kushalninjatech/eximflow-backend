@@ -67,12 +67,15 @@ class IncentiveService:
         approvals: ApprovalService,
         *,
         amounts_visible: bool,
+        draft_amendments: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._approvals = approvals
         self._visible = amounts_visible
+        # Collections automations (ADR 0080): off, blockers are shown but no request is drafted.
+        self._draft_amendments = draft_amendments
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -311,7 +314,7 @@ class IncentiveService:
         if blockers and [b.code for b in blockers] != list(previous):
             await self._event(claim, "incentive.blocked")
         amend = [b for b in blockers if b.action is BlockerAction.AMEND_DECLARATION]
-        if amend and claim.broker_party_id is not None:
+        if amend and claim.broker_party_id is not None and self._draft_amendments:
             await self._request_amendment(claim, program, shipment, amend)
 
     async def _request_amendment(

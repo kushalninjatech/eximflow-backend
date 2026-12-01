@@ -208,9 +208,11 @@ class CheckWorkflowService:
         shipment_id: uuid.UUID,
         *,
         trigger: CheckRunTrigger = CheckRunTrigger.MANUAL,
+        ai: bool = True,
     ) -> CheckWorkflowRead:
+        """`ai=False`: only the deterministic check (the AI review is turned off, ADR 0080)."""
         graph = CheckGraph(ctx, _Ports(ctx, self._scope, self._approvals), self._equivalence)
-        state = await graph.run(CheckState(shipment_id=shipment_id, trigger=trigger))
+        state = await graph.run(CheckState(shipment_id=shipment_id, trigger=trigger, ai_review=ai))
         if not state.found or state.run is None:
             raise NotFoundError(
                 copy.CHECK_WORKFLOW["shipment_not_found"],
