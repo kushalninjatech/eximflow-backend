@@ -24,7 +24,13 @@ down_revision: str | None = "0015"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-TENANT_TABLES = ("purser_conversations", "purser_messages", "memory_items", "skills", "skill_versions")
+TENANT_TABLES = (
+    "purser_conversations",
+    "purser_messages",
+    "memory_items",
+    "skills",
+    "skill_versions",
+)
 
 _ACTIONS_OLD = (
     "'send_message', 'send_reminder', 'send_document', 'send_buyer_update', 'request_amendment', "
@@ -80,10 +86,16 @@ def _timestamps() -> list[sa.Column[object]]:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
         sa.Column(
-            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.Column(
-            "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
     ]
 
