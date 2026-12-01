@@ -32,7 +32,8 @@ LEGAL_FORMS = frozenset(
 
 
 def normalize_name(name: str) -> str:
-    text = ascii_fold(name).casefold().replace("&", " and ")
+    # Dots go first so "G.m.b.H." and "S.A." collapse to their legal-form words.
+    text = ascii_fold(name).casefold().replace("&", " and ").replace(".", "")
     text = re.sub(r"[^a-z0-9]+", " ", text)
     tokens = [t for t in text.split() if t not in LEGAL_FORMS]
     return " ".join(tokens)

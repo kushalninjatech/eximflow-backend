@@ -29,7 +29,7 @@ class FoundReference:
     source: str  # "subject" | "body"
 
 
-_SEP = r"\s*(?:no\.?|nr\.?|num\.?|number|#|ref(?:erence)?\.?|id)?\s*[:#.\-]?\s*"
+_SEP = r"\s*(?:(?:number|num|nr|no|ref(?:erence)?|id)(?![A-Za-z])\.?|#)?\s*[:#.\-]?\s*"
 # A keyword must end at a word boundary ("BL" not in "BLUE"); "P.O." ends in a dot.
 _END = r"(?![A-Za-z])"
 _VALUE = r"([A-Z0-9][A-Z0-9/\-]{2,24})"
@@ -95,7 +95,9 @@ def _iter_text(text: str, source: str) -> Iterator[FoundReference]:
         if is_valid_container(number):
             containers.add(number)
             yield FoundReference(ReferenceKind.CONTAINER, number, source)
+    series_spans: list[tuple[int, int]] = []
     for m in _SERIES.finditer(upper):
+        series_spans.append(m.span())
         prefix, rest = m.group(1), m.group(2)
         kind = _SERIES_KIND.get(prefix, ReferenceKind.INTERNAL)
         yield FoundReference(kind, f"{prefix}{m.group(0)[len(prefix)]}{rest}", source)
@@ -104,6 +106,8 @@ def _iter_text(text: str, source: str) -> Iterator[FoundReference]:
             value = _clean(m.group(1))
             if not any(c.isdigit() for c in value) or value in _STOPWORDS or value in containers:
                 continue
+            if any(a <= m.start(1) < b for a, b in series_spans):
+                continue  # "PO-4471" is already the series reference
             yield FoundReference(kind, value, source)
     for m in _CARRIER_BL.finditer(upper):
         value = m.group(1)

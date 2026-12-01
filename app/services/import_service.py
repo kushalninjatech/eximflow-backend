@@ -160,6 +160,23 @@ def summary_message(proposal: Sequence[ColumnProposal]) -> str:
     return text
 
 
+async def propose_mapping(
+    ctx: TenantContext, table: Table, kind: ImportKind, mapper: ColumnMapper, *, ref: str
+) -> tuple[list[Proposal], uuid.UUID | None]:
+    """Deterministic matching first; only weak, unmapped or ambiguous columns go to the AI."""
+    samples = {i: table.column(i)[:SAMPLE_VALUES] for i in range(len(table.headers))}
+    proposal = resolve_conflicts(deterministic_proposal(table.headers, samples, kind))
+    pending = [p for p in proposal if p.needs_ai]
+    if not pending:
+        return proposal, None
+    columns = [(p.column, p.header, samples[p.column][:3]) for p in pending]
+    result = await mapper.suggest(ctx, kind, columns, ref=ref)
+    merged = merge_ai(
+        proposal, result.suggestions, kind, model=result.model, prompt_version=result.prompt_version
+    )
+    return merged, result.run_id
+
+
 def _safe_filename(name: str) -> str:
     base = name.replace("\\", "/").rsplit("/", 1)[-1]
     return re.sub(r"[^A-Za-z0-9._-]+", "_", base)[:120] or "upload"
@@ -242,7 +259,9 @@ class ImportService:
         file_key = f"imports/{digest[:2]}/{digest}/{safe_name}"
         await self._storage.put(self._ctx, file_key, data, "application/octet-stream")
 
-        proposal, run_id = await self._propose(table, kind, ref=f"sha256:{digest}")
+        proposal, run_id = await propose_mapping(
+            self._ctx, table, kind, self._mapper, ref=f"sha256:{digest}"
+        )
         imp = await self._imports.add(
             Import(
                 tenant_id=self._ctx.tenant_id,
@@ -290,25 +309,6 @@ class ImportService:
             payload={"kind": kind.value, "rows": len(table.rows), "message": read.message},
         )
         return read
-
-    async def _propose(
-        self, table: Table, kind: ImportKind, *, ref: str
-    ) -> tuple[builtins.list[Proposal], uuid.UUID | None]:
-        samples = {i: table.column(i)[:SAMPLE_VALUES] for i in range(len(table.headers))}
-        proposal = resolve_conflicts(deterministic_proposal(table.headers, samples, kind))
-        pending = [p for p in proposal if p.needs_ai]
-        if not pending:
-            return proposal, None
-        columns = [(p.column, p.header, samples[p.column][:3]) for p in pending]
-        result = await self._mapper.suggest(self._ctx, kind, columns, ref=ref)
-        merged = merge_ai(
-            proposal,
-            result.suggestions,
-            kind,
-            model=result.model,
-            prompt_version=result.prompt_version,
-        )
-        return merged, result.run_id
 
     # ---------------------------------------------------------------- confirm + import
 
