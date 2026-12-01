@@ -26,6 +26,7 @@ from app.core.order_constants import (
     SalesOrderStatus,
 )
 from app.models.orders import Quotation, QuotationLine
+from app.repositories.company import ApprovalLimitSettingsRepository
 from app.repositories.orders import ListFilters
 from app.schemas.orders import (
     AcceptResult,
@@ -173,6 +174,7 @@ class QuotationService(OrderBase):
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines"})
+        await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
         if header["valid_until"] is None:
             header["valid_until"] = today() + timedelta(days=DEFAULT_VALIDITY_DAYS)
         quotation, _ = await self._insert_quotation(
@@ -204,6 +206,7 @@ class QuotationService(OrderBase):
         changes = data.model_dump(exclude_unset=True, exclude={"lines"})
         if changes.get("customer_id") is not None:
             await self._party(changes["customer_id"], PartyRole.CUSTOMER)
+        await self._payment_term(changes, customer_id=None, default_from_party=False)
         for field, value in changes.items():
             setattr(quotation, field, value)
         lines = await self._r.quotation_lines.for_parent(quotation.id)
@@ -280,11 +283,31 @@ class QuotationService(OrderBase):
             raise ConflictError(copy.ORDERS["expiry_needs_date"])
         if quotation.valid_until < today():
             raise ConflictError(copy.ORDERS["validity_past"])
+        await self._check_margin_floor(quotation)
         quotation.status = QuotationStatus.SENT.value
         quotation.sent_at = clock.now()
         await self._expire_timer(quotation)
         await self._advance_requirement(
             quotation.requirement_id, RequirementStatus.QUOTED, why=f"quotation {quotation.ref}"
+        )
+
+    async def _check_margin_floor(self, quotation: Quotation) -> None:
+        """A quotation whose known margin is below the workspace's floor isn't sent (SET-08).
+        TODO(C1, QUO-07): route it to an approver instead of refusing."""
+        limits = await ApprovalLimitSettingsRepository(self._r.quotations.db).current()
+        floor = limits.margin_floor_pct if limits is not None else None
+        margin = quotation.margin_pct
+        if floor is None or margin is None or margin >= floor:
+            return
+        raise ConflictError(
+            copy.ACCESS["below_margin_floor"].format(
+                margin=format(margin.normalize(), "f"), floor=format(floor.normalize(), "f")
+            ),
+            details={
+                "code": "below_margin_floor",
+                "margin_pct": format(margin, "f"),
+                "floor_pct": format(floor, "f"),
+            },
         )
 
     async def expire(self, quotation_id: uuid.UUID) -> QuotationDetail | None:
@@ -342,6 +365,8 @@ class QuotationService(OrderBase):
                 incoterm=old.incoterm,
                 incoterm_place=old.incoterm_place,
                 payment_terms=old.payment_terms,
+                payment_term_id=old.payment_term_id,
+                payment_term_snapshot=old.payment_term_snapshot,
                 notes=old.notes,
                 freight_amount=old.freight_amount,
                 insurance_amount=old.insurance_amount,

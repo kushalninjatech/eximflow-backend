@@ -21,6 +21,7 @@ from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import TrackingTimerKind
+from app.repositories.company import PaymentTermRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
@@ -174,6 +175,7 @@ def order_repositories(uow: UnitOfWork) -> OrderRepositories:
         audit=uow.audit,
         events=uow.events,
         timers=uow.timers,
+        payment_terms=uow.repo(PaymentTermRepository),
     )
 
 

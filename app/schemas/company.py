@@ -53,8 +53,8 @@ class Signatory(BaseModel):
     id: uuid.UUID
     name: str
     designation: str
-    membership_id: uuid.UUID | None
-    is_default: bool
+    membership_id: uuid.UUID | None = None
+    is_default: bool = False
     has_signature: bool = False
 
 

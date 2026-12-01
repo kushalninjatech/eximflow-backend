@@ -216,6 +216,8 @@ class PaymentCreate(StrictModel):
     fx_rate_date: date | None = None
     source: PaymentSource = PaymentSource.MANUAL
     source_document_id: uuid.UUID | None = None
+    # Our account it landed in; default: the default account of `currency` (ADR 0078).
+    bank_account_id: uuid.UUID | None = None
 
     @field_validator("source")
     @classmethod
@@ -247,6 +249,7 @@ class PaymentRead(BaseModel):
     status_label: str
     created_at: datetime
     version: int
+    bank_account_id: uuid.UUID | None = None
 
 
 class PaymentDetail(PaymentRead):

@@ -39,14 +39,15 @@ async def create(client: httpx.AsyncClient, ws: Workspace, **overrides: Any) -> 
 
 async def test_create_returns_201_with_etag(client: httpx.AsyncClient, ws: Workspace) -> None:
     r = await client.post(
-        URL, json=party(tax_ids=[{"type": "VAT", "value": "DE000000000"}]), headers=ws.headers()
+        URL, json=party(tax_ids=[{"type": "VAT", "value": "DE 987 654 328"}]), headers=ws.headers()
     )
     assert r.status_code == 201
     body = r.json()
     assert r.headers["etag"] == 'W/"1"'
     assert body["version"] == 1
     assert body["roles"] == ["customer"]
-    assert body["tax_ids"] == [{"type": "VAT", "value": "DE000000000"}]
+    # Validated and normalised by the DE pack (ADR 0078).
+    assert body["tax_ids"] == [{"type": "VAT", "value": "DE987654328"}]
     assert body["is_active"] is True
     uuid.UUID(body["id"])
 

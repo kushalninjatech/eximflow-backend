@@ -75,7 +75,16 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
 
 def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
     p = re.escape(settings.api_v1_prefix)
-    return [re.compile(rf"{p}/{path}") for path in ("documents", "imports", "payments/statements")]
+    paths = (
+        "documents",
+        "imports",
+        "payments/statements",
+        # Brand images and signatures (ADR 0078).
+        "workspace/logo",
+        "workspace/letterhead",
+        "me/signature",
+    )
+    return [re.compile(rf"{p}/{path}") for path in paths]
 
 
 def create_app() -> FastAPI:

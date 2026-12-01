@@ -49,6 +49,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.schemas.company import PaymentTermSnapshot
 from app.validators.iso import validate_currency
 
 # ---------------------------------------------------------------- field types
@@ -335,6 +336,8 @@ class QuotationCreate(_Charges):
     insurance_cover_pct: CoverPct = Decimal(110)
     valid_until: date | None = None
     payment_terms: Terms | None = None
+    # From the payment terms catalogue; the document keeps a snapshot (ADR 0078).
+    payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[QuotationLineIn], Field(min_length=1, max_length=200)]
 
@@ -348,6 +351,8 @@ class QuotationUpdate(_Charges):
     insurance_cover_pct: CoverPct | None = None
     valid_until: date | None = None
     payment_terms: Terms | None = None
+    # From the payment terms catalogue; the document keeps a snapshot (ADR 0078).
+    payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[QuotationLineIn], Field(min_length=1, max_length=200)] | None = None
 
@@ -381,6 +386,8 @@ class QuotationLineRead(_CostedLineRead):
 
 
 class QuotationRead(_PricedRead):
+    payment_term_id: uuid.UUID | None = None
+    payment_term_snapshot: PaymentTermSnapshot | None = None
     revision: int
     status: QuotationStatus
     requirement_id: uuid.UUID | None
@@ -460,6 +467,8 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
     incoterm_place: ShortText | None = None
     insurance_cover_pct: CoverPct = Decimal(110)
     payment_terms: Terms | None = None
+    # From the payment terms catalogue; the document keeps a snapshot (ADR 0078).
+    payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=200)]
 
@@ -470,6 +479,8 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
     incoterm_place: ShortText | None = None
     insurance_cover_pct: CoverPct | None = None
     payment_terms: Terms | None = None
+    # From the payment terms catalogue; the document keeps a snapshot (ADR 0078).
+    payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=200)] | None = None
 
@@ -487,6 +498,8 @@ class SalesOrderLineRead(_CostedLineRead):
 
 
 class SalesOrderRead(_PricedRead):
+    payment_term_id: uuid.UUID | None = None
+    payment_term_snapshot: PaymentTermSnapshot | None = None
     status: SalesOrderStatus
     customer_id: uuid.UUID
     customer_name: str | None = None

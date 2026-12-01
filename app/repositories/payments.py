@@ -45,6 +45,7 @@ from app.models.payments import (
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
+from app.repositories.company import CompanyBankAccountRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.orders import SalesOrderRepository
 from app.repositories.party import ContactRepository, PartyRepository
@@ -610,6 +611,8 @@ class PaymentLookups:
     timers: TimerRepository
     audit: AuditRepository
     events: EventRepository
+    # Our own accounts: a payment lands in the default account of its currency (ADR 0078).
+    bank_accounts: CompanyBankAccountRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PaymentLookups:
@@ -622,4 +625,5 @@ class PaymentLookups:
             timers=TimerRepository(session),
             audit=AuditRepository(session),
             events=EventRepository(session),
+            bank_accounts=CompanyBankAccountRepository(session),
         )

@@ -11,6 +11,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.company import PaymentTermRepository
 from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import TenantRepository
 from app.repositories.memory import MemoryItemRepository
@@ -58,6 +59,7 @@ def order_repositories(db: DbSession) -> OrderRepositories:
         audit=AuditRepository(db),
         events=EventRepository(db),
         timers=TimerRepository(db),
+        payment_terms=PaymentTermRepository(db),
     )
 
 

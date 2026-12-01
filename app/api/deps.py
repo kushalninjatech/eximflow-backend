@@ -622,6 +622,7 @@ def _order_repositories(db: AsyncSession) -> OrderRepositories:
         audit=AuditRepository(db),
         events=EventRepository(db),
         timers=TimerRepository(db),
+        payment_terms=PaymentTermRepository(db),
     )
 
 

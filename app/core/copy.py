@@ -1127,6 +1127,7 @@ PAYMENTS: Final[dict[str, str]] = {
     "shipment_other_customer": "That shipment is for a different customer.",
     "shipment_other_order": "That shipment belongs to a different order.",
     "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "bank_account_invalid": "Choose one of your {currency} bank accounts.",
     "fx_incomplete": "Give the converted amount, its currency, the rate and the rate date together.",
     "fx_inconsistent": "The converted amount doesn't match the amount times the rate.",
     "duplicate_payment": "This payment is already recorded (same bank reference, amount and date).",

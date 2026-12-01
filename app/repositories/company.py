@@ -183,6 +183,14 @@ class PaymentTermRepository(BaseRepository[PaymentTerm]):
             stmt, sort=[PaymentTerm.name, PaymentTerm.id], cursor=cursor, limit=limit
         )
 
+    async def default_for_party(self, party_id: uuid.UUID) -> uuid.UUID | None:
+        stmt = (
+            select(Party.payment_term_id)
+            .join(PaymentTerm, PaymentTerm.id == Party.payment_term_id)
+            .where(Party.id == party_id, PaymentTerm.archived_at.is_(None))
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def parties_using(self, term_id: uuid.UUID) -> int:
         stmt = select(func.count(Party.id)).where(
             Party.payment_term_id == term_id, Party.deleted_at.is_(None)

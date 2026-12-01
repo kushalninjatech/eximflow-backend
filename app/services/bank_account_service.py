@@ -442,6 +442,7 @@ class BankAccountService:
         row.version += 1
         row.updated_by = current.user_id
         await self._party_accounts.flush()
+        await self._party_accounts.refresh(row)
         await self._log_party(
             row,
             AuditAction.APPROVE,

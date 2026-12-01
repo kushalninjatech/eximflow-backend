@@ -106,7 +106,15 @@ class TenantService:
                     copy.COMPANY["signatory_member_unknown"].format(name=row["name"]),
                     details={"code": "signatory_member_unknown"},
                 )
-            out.append({**row, "id": row.get("id") or str(new_id())})
+            out.append(
+                {
+                    "id": row.get("id") or str(new_id()),
+                    "name": row["name"],
+                    "designation": row["designation"],
+                    "membership_id": row.get("membership_id"),
+                    "is_default": bool(row.get("is_default", False)),
+                }
+            )
         return out
 
     async def _read(self, tenant: Tenant) -> TenantRead:

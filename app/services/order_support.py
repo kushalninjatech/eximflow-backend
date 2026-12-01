@@ -36,6 +36,7 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.company import PaymentTermRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.orders import (
     GroupStat,
@@ -70,6 +71,7 @@ from app.schemas.orders import (
 )
 from app.services.numbering_service import NumberingService
 from app.services.order_states import REQUIREMENT_TRANSITIONS, can_transition, label
+from app.services.payment_term_service import PaymentTermSnapshots
 from app.services.pricing import (
     DEFAULT_COVER_PCT,
     IncompletePricingError,
@@ -106,6 +108,8 @@ class OrderRepositories:
     audit: AuditRepository
     events: EventRepository
     timers: TimerRepository
+    # Payment terms catalogue (ADR 0078); None where no transaction takes terms.
+    payment_terms: PaymentTermRepository | None = None
 
 
 class _HasLineInputs(Protocol):
@@ -191,6 +195,25 @@ class OrderBase:
         obj.updated_by = self._ctx.actor_id
 
     # ------------------------------------------------------------ master data
+
+    async def _payment_term(
+        self, values: dict[str, Any], *, customer_id: uuid.UUID | None, default_from_party: bool
+    ) -> None:
+        """Snapshot the payment term a quotation or order points at (ADR 0078). On create, a
+        customer's default term applies when the person set neither a term nor wording."""
+        terms = self._r.payment_terms
+        if terms is None:
+            return
+        if (
+            default_from_party
+            and customer_id is not None
+            and values.get("payment_term_id") is None
+            and not values.get("payment_terms")
+        ):
+            default = await terms.default_for_party(customer_id)
+            if default is not None:
+                values["payment_term_id"] = default
+        await PaymentTermSnapshots(terms).apply(values)
 
     async def _party(self, party_id: uuid.UUID, role: PartyRole) -> PartyRef:
         found = (await self._r.lookups.parties([party_id])).get(party_id)
@@ -635,6 +658,9 @@ class OrderBase:
                 incoterm=q.incoterm,
                 incoterm_place=q.incoterm_place,
                 payment_terms=q.payment_terms,
+                # The order keeps the quotation's snapshot: what the buyer accepted.
+                payment_term_id=q.payment_term_id,
+                payment_term_snapshot=q.payment_term_snapshot,
                 freight_amount=q.freight_amount,
                 insurance_amount=q.insurance_amount,
                 insurance_rate_pct=q.insurance_rate_pct,

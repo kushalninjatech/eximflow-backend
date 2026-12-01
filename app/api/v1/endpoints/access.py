@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from enum import Enum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile, status
@@ -37,7 +38,8 @@ from app.services.access_service import AccessService
 from app.services.idempotency_service import IdempotencyService
 from app.services.profile_service import ProfileService
 
-router = APIRouter(tags=["workspace"])
+router = APIRouter()
+WS: list[str | Enum] = ["workspace"]
 
 members_manager = require(Permission.MEMBERS_MANAGE)
 MEMBER_WRITE = [Depends(members_manager), Depends(sensitive_action_limit("members"))]
@@ -45,7 +47,7 @@ MEMBER_WRITE = [Depends(members_manager), Depends(sensitive_action_limit("member
 # ---------------------------------------------------------------- me
 
 
-@router.patch("/me", response_model=ProfileRead, summary="Update my profile")
+@router.patch("/me", response_model=ProfileRead, summary="Update my profile", tags=WS)
 async def update_me(
     body: MeUpdate, service: ProfileService = Depends(get_profile_service)
 ) -> ProfileRead:
@@ -53,7 +55,7 @@ async def update_me(
     return await service.update(body)
 
 
-@router.put("/me/signature", response_model=SignatureRead, summary="Upload my signature")
+@router.put("/me/signature", response_model=SignatureRead, summary="Upload my signature", tags=WS)
 async def put_my_signature(
     file: Annotated[UploadFile, File(description="PNG or JPEG")],
     service: ProfileService = Depends(get_profile_service),
@@ -63,7 +65,9 @@ async def put_my_signature(
     return await service.put_signature(data)
 
 
-@router.get("/me/workspaces", response_model=list[WorkspaceSummary], summary="List my workspaces")
+@router.get(
+    "/me/workspaces", response_model=list[WorkspaceSummary], summary="List my workspaces", tags=WS
+)
 async def list_my_workspaces(
     service: ProfileService = Depends(get_profile_service),
 ) -> list[WorkspaceSummary]:
@@ -79,6 +83,7 @@ async def list_my_workspaces(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(sensitive_action_limit("members"))],
     summary="Remove a member",
+    tags=WS,
 )
 async def remove_member(
     membership_id: uuid.UUID,
@@ -95,6 +100,7 @@ async def remove_member(
     response_model=Page[InvitationRead],
     dependencies=[Depends(members_manager)],
     summary="List invitations",
+    tags=WS,
 )
 async def list_invitations(
     status_: Annotated[list[InvitationStatus] | None, Query(alias="status")] = None,
@@ -111,6 +117,7 @@ async def list_invitations(
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(sensitive_action_limit("members"))],
     summary="Invite someone",
+    tags=WS,
 )
 async def create_invitation(
     body: InvitationCreate,
@@ -138,6 +145,7 @@ async def create_invitation(
     response_model=InvitationRead,
     dependencies=MEMBER_WRITE,
     summary="Revoke an invitation",
+    tags=WS,
 )
 async def revoke_invitation(
     invitation_id: uuid.UUID, service: AccessService = Depends(get_access_service)
