@@ -33,6 +33,10 @@ HEALTH: Final[dict[str, str]] = {
     "degraded": "Some systems are not responding",
 }
 
+REFERENCE: Final[dict[str, str]] = {
+    "port_not_found": "We couldn't find a port with that UN/LOCODE.",
+}
+
 
 def all_strings() -> list[str]:
-    return [*AUTOMATION_NAMES.values(), *LABELS.values(), *HEALTH.values()]
+    return [*AUTOMATION_NAMES.values(), *LABELS.values(), *HEALTH.values(), *REFERENCE.values()]
