@@ -1974,6 +1974,7 @@ ACCESS: Final[dict[str, str]] = {
     "owner_invite_owner_only": "Only an owner can invite another owner.",
     "invited": "Invited {email} as {role}",
     "invitation_revoked": "Revoked the invitation for {email}",
+    "invitation_lapsed": "Invitation for {email} closed ({status}) before inviting again",
     "invitation_accepted": "{email} joined as {role}",
     "member_not_found": "Member not found.",
     "last_owner": "A workspace needs at least one owner.",

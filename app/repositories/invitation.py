@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import builtins
 import uuid
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, case, literal, select
 
 from app.core.access_constants import OPEN_INVITATION_STATUSES, InvitationStatus
+from app.core.constants import OutboxStatus
 from app.models.invitation import Invitation
 from app.models.outbox import OutboxItem
 from app.repositories.base import BaseRepository
@@ -34,12 +36,16 @@ class InvitationRepository(BaseRepository[Invitation]):
         self,
         *,
         statuses: builtins.list[InvitationStatus] | None,
+        now: datetime,
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[Invitation], str | None]:
+        """Filter on the status people see (`shown_status`), not the stored one."""
         stmt = select(Invitation)
         if statuses:
-            stmt = stmt.where(Invitation.status.in_([s.value for s in statuses]))
+            stmt = stmt.outerjoin(OutboxItem, OutboxItem.id == Invitation.outbox_item_id).where(
+                shown_status(now).in_([s.value for s in statuses])
+            )
         return await self.page(
             stmt,
             sort=[Invitation.created_at, Invitation.id],
@@ -62,3 +68,16 @@ class InvitationRepository(BaseRepository[Invitation]):
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+def shown_status(now: datetime) -> ColumnElement[str]:
+    """SQL twin of `access_service._status` (needs the outer join to the invitation's outbox
+    item): an open invitation reads `failed` when its delivery failed, `expired` past its date,
+    `sent` once the provider has it; closed ones read their stored status."""
+    return case(
+        (Invitation.status.not_in(_OPEN), Invitation.status),
+        (OutboxItem.status == OutboxStatus.FAILED.value, literal(InvitationStatus.FAILED.value)),
+        (Invitation.expires_at <= now, literal(InvitationStatus.EXPIRED.value)),
+        (OutboxItem.status == OutboxStatus.SENT.value, literal(InvitationStatus.SENT.value)),
+        else_=Invitation.status,
+    )

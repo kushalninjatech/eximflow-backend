@@ -161,6 +161,72 @@ async def test_expired_invitation_reads_expired_and_gives_no_role(
     assert (await client.get(f"{API}/me", headers=ws.headers(subject))).json()["role"] == "viewer"
 
 
+async def _statuses(client: httpx.AsyncClient, ws: Workspace, status: str) -> list[str]:
+    r = await client.get(INV, params={"status": status}, headers=ws.headers())
+    assert r.status_code == 200, r.text
+    return [i["id"] for i in r.json()["items"]]
+
+
+async def test_an_expired_invitation_can_be_sent_again(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    address = email()
+    old = (await invite(client, ws, address, "finance")).json()
+    with clock.frozen_at(clock.now() + timedelta(days=8)):
+        again = await invite(client, ws, address, "finance")
+        assert again.status_code == 201, again.text
+        new = again.json()
+        assert new["status"] == "pending"
+        assert await _statuses(client, ws, "expired") == [old["id"]]
+        assert await _statuses(client, ws, "pending") == [new["id"]]
+        # Only the new one is open: a third invite is refused.
+        assert (await invite(client, ws, address)).json()["details"]["code"] == "invitation_open"
+        subject = await clerk_joins(ws, email=address)
+    me = await client.get(f"{API}/me", headers=ws.headers(subject))
+    assert me.json()["role"] == "finance"
+    assert len([i for i in await outbox(ws) if i.kind == "auth.invitation.create"]) == 2
+
+
+async def test_an_undeliverable_invitation_can_be_sent_again(
+    client: httpx.AsyncClient, ws: Workspace, directory: Directory
+) -> None:
+    from app.clients.auth.base import DirectoryError
+
+    address = email()
+    old = (await invite(client, ws, address)).json()
+    directory.fake.fail_next = DirectoryError("clerk refused: duplicate_record", retryable=False)
+    await directory.dispatch()
+    assert await _statuses(client, ws, "failed") == [old["id"]]
+    again = await invite(client, ws, address)
+    assert again.status_code == 201, again.text
+    await directory.dispatch()
+    assert await _statuses(client, ws, "sent") == [again.json()["id"]]
+    assert await _statuses(client, ws, "failed") == [old["id"]]
+    assert await _statuses(client, ws, "pending") == []
+
+
+async def test_status_filter_reads_the_shown_status(
+    client: httpx.AsyncClient, ws: Workspace, directory: Directory
+) -> None:
+    sent = (await invite(client, ws, email())).json()
+    await directory.dispatch()
+    pending = (await invite(client, ws, email())).json()
+    revoked = (await invite(client, ws, email())).json()
+    assert (await client.delete(f"{INV}/{revoked['id']}", headers=ws.headers())).status_code == 200
+    assert await _statuses(client, ws, "sent") == [sent["id"]]
+    assert await _statuses(client, ws, "pending") == [pending["id"]]
+    assert await _statuses(client, ws, "revoked") == [revoked["id"]]
+    both = await client.get(
+        INV, params=[("status", "pending"), ("status", "sent")], headers=ws.headers()
+    )
+    assert {i["id"] for i in both.json()["items"]} == {sent["id"], pending["id"]}
+    with clock.frozen_at(clock.now() + timedelta(days=8)):
+        assert set(await _statuses(client, ws, "expired")) == {sent["id"], pending["id"]}
+        assert await _statuses(client, ws, "sent") == []
+    bad = await client.get(INV, params={"status": "bogus"}, headers=ws.headers())
+    assert bad.status_code == 422
+
+
 async def test_invitations_need_members_manage(client: httpx.AsyncClient, ws: Workspace) -> None:
     for role in (Role.SALES, Role.OPERATIONS, Role.PURCHASING, Role.FINANCE, Role.VIEWER):
         m = await add_member(client, ws, role)

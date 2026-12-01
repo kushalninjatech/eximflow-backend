@@ -96,13 +96,13 @@ class AccessService:
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[InvitationRead]:
+        now = clock.now()
         rows, next_cursor = await self._invitations.search(
-            statuses=statuses, cursor=cursor, limit=limit
+            statuses=statuses, now=now, cursor=cursor, limit=limit
         )
         items = await self._invitations.outbox_items(
             [r.outbox_item_id for r in rows if r.outbox_item_id is not None]
         )
-        now = clock.now()
         return Page(
             items=[
                 _invitation_read(r, items.get(r.outbox_item_id) if r.outbox_item_id else None, now)
@@ -122,12 +122,8 @@ class AccessService:
                 copy.ACCESS["already_member"].format(email=data.email),
                 details={"code": "already_member"},
             )
-        if await self._invitations.open_for_email(data.email) is not None:
-            raise ConflictError(
-                copy.ACCESS["invitation_open"].format(email=data.email),
-                details={"code": "invitation_open"},
-            )
         now = clock.now()
+        await self._close_lapsed_invitation(data.email, now)
         invitation = await self._invitations.add(
             Invitation(
                 tenant_id=self._ctx.tenant_id,
@@ -174,6 +170,35 @@ class AccessService:
             },
         )
         return _invitation_read(invitation, item, now)
+
+    async def _close_lapsed_invitation(self, email: str, now: datetime) -> None:
+        """One open invitation per address: refuse while it is live; one that expired or could
+        not be delivered is closed (its shown status stored) so the address can be invited
+        again (a "resend")."""
+        existing = await self._invitations.open_for_email(email, lock=True)
+        if existing is None:
+            return
+        item = (
+            await self._outbox.get(existing.outbox_item_id)
+            if existing.outbox_item_id is not None
+            else None
+        )
+        shown = _status(existing, item, now)
+        if shown in OPEN_INVITATION_STATUSES:
+            raise ConflictError(
+                copy.ACCESS["invitation_open"].format(email=email),
+                details={"code": "invitation_open"},
+            )
+        existing.status = shown.value
+        existing.updated_by = self._ctx.actor_id
+        await self._invitations.flush()
+        await self._log(
+            AuditAction.UPDATE,
+            existing.id,
+            copy.ACCESS["invitation_lapsed"].format(email=existing.email, status=shown.value),
+            f"invitation.{shown.value}",
+            {"status": shown.value},
+        )
 
     async def revoke(self, invitation_id: uuid.UUID) -> InvitationRead:
         invitation = await self._invitations.get_locked(invitation_id)
