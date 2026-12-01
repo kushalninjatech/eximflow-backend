@@ -206,3 +206,25 @@ async def test_other_workspace_sees_nothing(
     url = f"{URL}/{w['id']}/bookings/{w['booking']['id']}/rollover"
     r = await client.post(url, json=rollover(), headers=other_ws.headers())
     assert r.status_code == 404
+
+
+async def test_one_proposal_one_version_one_audit_entry(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await booked(client, ws)
+    sid, b = w["id"], w["booking"]
+    before = (await call(client, ws, "GET", f"{URL}/{sid}"))["version"]
+    r = await client.post(
+        f"{URL}/{sid}/bookings/{b['id']}/rollover",
+        json=rollover(),
+        headers={**ws.headers(), "If-Match": f'W/"{before}"'},
+    )
+    assert r.status_code == 200, r.text
+    assert r.headers["etag"] == f'W/"{before + 1}"'
+    audit = await call(client, ws, "GET", f"/api/v1/audit?subject_type=shipment&subject_id={sid}")
+    rolled = [e for e in audit["items"] if "rolled" in e["summary"].lower()]
+    assert len(rolled) == 1
+    assert rolled[0]["changes"]["booking.vessel_name"] == {
+        "from": "SYNTHETIC STAR",
+        "to": "SYNTHETIC BLUE",
+    }

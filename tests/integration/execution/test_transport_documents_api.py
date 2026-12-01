@@ -174,3 +174,49 @@ async def test_transport_document_guards(
     b = await client.post(url, json={"number": "SYN-2"}, headers=key)
     assert a.status_code == b.status_code == 201
     assert a.json()["id"] == b.json()["id"]
+
+
+async def test_corrections_on_a_draft(client: httpx.AsyncClient, ws: Workspace) -> None:
+    w = await booked(client, ws)
+    sid = w["id"]
+    url = f"{URL}/{sid}/{TD}"
+    awb = await call(client, ws, "POST", url, {"document_type_code": "AWB"}, code=201)
+    bl = await call(client, ws, "POST", url, {"number": "SYN-9"}, code=201)
+    one = f"{url}/{bl['id']}"
+    r = await client.patch(f"{url}/{awb['id']}", json={"bl_form": "order"}, headers=ws.headers())
+    assert r.status_code == 400
+    r = await client.patch(
+        one, json={"booking_id": "01936f1e-0000-7000-8000-000000000000"}, headers=ws.headers()
+    )
+    assert r.status_code == 404
+    r = await client.patch(f"{url}/{awb['id']}", json={"number": "SYN-9"}, headers=ws.headers())
+    assert r.status_code == 200  # an AWB may share a BL's number
+    other_bl = await call(client, ws, "POST", url, {"number": "SYN-10"}, code=201)
+    r = await client.patch(
+        f"{url}/{other_bl['id']}", json={"number": "SYN-9"}, headers=ws.headers()
+    )
+    assert r.status_code == 409
+    changed = await call(
+        client,
+        ws,
+        "PATCH",
+        one,
+        {
+            "booking_id": w["booking"]["id"],
+            "level": "house",
+            "freight_terms": "collect",
+            "bl_form": "sea_waybill",
+            "amendment_notes": "Consignee to read TO ORDER",
+        },
+    )
+    assert (changed["level"], changed["bl_form"]) == ("house", "sea_waybill")
+    same = await call(client, ws, "PATCH", one, {"level": "house"})
+    assert same["updated_at"] == changed["updated_at"]
+    await call(client, ws, "POST", f"{one}/approve-draft")
+    await call(client, ws, "POST", f"{one}/issue", {"issue_date": "2026-12-05"})
+    r = await client.post(
+        f"{one}/release",
+        json={"method": "originals_couriered", "released_at": "2099-01-01T00:00:00Z"},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 400

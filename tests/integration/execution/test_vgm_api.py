@@ -264,3 +264,66 @@ async def test_idempotent_declaration(client: httpx.AsyncClient, ws: Workspace) 
     assert one.json()["declaration"]["id"] == two.json()["declaration"]["id"]
     assert two.headers["etag"] == one.headers["etag"]
     assert len(await vgm_documents(ws, sid)) == 1
+
+
+async def test_an_unsent_vgm_goes_with_its_container(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await booked(client, ws)
+    sid = w["id"]
+    a = await container(client, ws, sid, NUM_A)
+    await call(client, ws, "POST", f"{URL}/{sid}/containers/{a['id']}/vgm", method_1(), code=201)
+    r = await client.delete(f"{URL}/{sid}/containers/{a['id']}", headers=ws.headers())
+    assert r.status_code == 204, r.text
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        current = (
+            await s.execute(
+                text(
+                    "SELECT is_current, superseded_at FROM vgm_declarations WHERE container_id = :c"
+                ),
+                {"c": a["id"]},
+            )
+        ).one()
+    assert current[0] is False
+    assert current[1] is not None
+    # Its number can be declared again on a new container.
+    again = await container(client, ws, sid, NUM_A)
+    await call(
+        client, ws, "POST", f"{URL}/{sid}/containers/{again['id']}/vgm", method_1(), code=201
+    )
+
+
+async def test_vgm_submitted_after_a_planned_one(client: httpx.AsyncClient, ws: Workspace) -> None:
+    w = await booked(client, ws)
+    sid = w["id"]
+    a = await container(client, ws, sid, NUM_A)
+    await call(
+        client,
+        ws,
+        "POST",
+        f"{URL}/{sid}/milestones",
+        {"code": "VGM_SUBMITTED", "planned_at": iso(T0)},
+    )
+    await call(
+        client,
+        ws,
+        "POST",
+        f"{URL}/{sid}/containers/{a['id']}/vgm",
+        method_1(submitted_at=iso(T0)),
+        code=201,
+    )
+    milestones = await call(client, ws, "GET", f"{URL}/{sid}/milestones")
+    vgm = next(m for m in milestones if m["code"] == "VGM_SUBMITTED")
+    assert vgm["actual_at"] is not None
+    assert vgm["revisions"][0]["source"] == "system"
+    # Already done: declaring again doesn't record it twice.
+    await call(
+        client,
+        ws,
+        "POST",
+        f"{URL}/{sid}/containers/{a['id']}/vgm",
+        method_1(submitted_at=iso(T0), verified_gross_mass="12700"),
+        code=201,
+    )
+    milestones = await call(client, ws, "GET", f"{URL}/{sid}/milestones")
+    assert len(next(m for m in milestones if m["code"] == "VGM_SUBMITTED")["revisions"]) == 1
