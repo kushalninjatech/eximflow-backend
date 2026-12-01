@@ -33,6 +33,12 @@ test:  ## integration tests (tests/integration) skip without Docker; CI requires
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
+image:  ## build the production image (docker/entrypoint.sh api|worker|beat|migrate)
+	docker build -t eximflow-backend:local .
+
+up-app:  ## local stack + migrate + api/worker/beat from the image (compose profile `app`)
+	docker compose --profile app up -d --build
+
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check image up-app

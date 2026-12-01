@@ -1,6 +1,49 @@
-# Local stack. `docker compose up -d` starts the core; observability (Langfuse v4,
-# OTel collector) is added with the first LLM milestone after checking its docs.
+# Local stack. `docker compose up -d` starts the core (postgres, redis, qdrant, rustfs).
+# `docker compose --profile app up -d --build` also builds the image and runs the app against it:
+# a one-off `migrate`, then `api` (http://localhost:8000/api/v1/readyz), `worker` (every queue
+# except ai_heavy), `worker-ai-heavy` and `beat`.
+#
+# Host ports can be moved when several checkouts run a stack at once, e.g.
+#   POSTGRES_PORT=55433 REDIS_PORT=56380 API_PORT=8001 docker compose -p eximflow-b --profile app up
+# Langfuse self-hosting is a proposal (ADR 0070), not part of this file.
 name: eximflow
+
+x-app: &app
+  image: eximflow-backend:local
+  build:
+    context: .
+    args:
+      WITH_TESSERACT: "${WITH_TESSERACT:-0}"
+  profiles: ["app"]
+  restart: unless-stopped
+  environment: &app-env
+    APP_ENV: "${APP_ENV:-development}"
+    LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    CELL_ID: local-compose
+    REGION: local
+    POSTGRES_DSN: postgresql+asyncpg://eximflow_app:eximflow_app@postgres:5432/eximflow
+    POSTGRES_MIGRATE_DSN: postgresql+asyncpg://eximflow_owner:eximflow_owner@postgres:5432/eximflow
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+    QDRANT_URL: http://qdrant:6333
+    S3_ENDPOINT_URL: http://rustfs:9000
+    S3_BUCKET: eximflow-local
+    CORS_ORIGINS: '["http://localhost:3000"]'
+    # Local runs have no provider keys: fakes where the app allows them (development/test only).
+    AUTH_PROVIDER: "${AUTH_PROVIDER:-fake}"
+    LLM_PROVIDER_MODE: "${LLM_PROVIDER_MODE:-fake}"
+    EMBEDDING_PROVIDER: "${EMBEDDING_PROVIDER:-fake}"
+    COMPOSIO_PROVIDER: "${COMPOSIO_PROVIDER:-fake}"
+    TRACKING_PROVIDER: "${TRACKING_PROVIDER:-fake}"
+    OCR_PROVIDER: "${OCR_PROVIDER:-none}"
+    FIELD_ENCRYPTION_KEYS: "${FIELD_ENCRYPTION_KEYS:-}"
+    OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+  depends_on: &app-deps
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    qdrant: {condition: service_started}
+    rustfs: {condition: service_started}
+    migrate: {condition: service_completed_successfully}
 
 services:
   postgres:
@@ -9,7 +52,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: eximflow
-    ports: ["55432:5432"]  # 5432 is often taken by a local Postgres
+    ports: ["${POSTGRES_PORT:-55432}:5432"]  # 5432 is often taken by a local Postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
@@ -21,7 +64,7 @@ services:
 
   redis:
     image: redis:7.4.12-alpine
-    ports: ["56379:6379"]  # 6379 is often taken by a local Redis
+    ports: ["${REDIS_PORT:-56379}:6379"]  # 6379 is often taken by a local Redis
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -30,16 +73,72 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.2
-    ports: ["6333:6333", "6334:6334"]
+    ports: ["${QDRANT_PORT:-6333}:6333", "${QDRANT_GRPC_PORT:-6334}:6334"]
     volumes:
       - qdrant:/qdrant/storage
 
   # S3-compatible object storage (MinIO no longer publishes images; ADR 0007).
   rustfs:
     image: rustfs/rustfs:1.0.7
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["${RUSTFS_PORT:-9000}:9000", "${RUSTFS_CONSOLE_PORT:-9001}:9001"]
     volumes:
       - rustfs:/data
+
+  # ------------------------------------------------------------ app profile
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app
+    command: ["api"]
+    environment:
+      <<: *app-env
+      EXIMFLOW_ROLE: api
+      WEB_CONCURRENCY: "${WEB_CONCURRENCY:-2}"
+    ports: ["${API_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/eximflow-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *app-env
+      EXIMFLOW_ROLE: worker
+      CELERY_QUEUES: default,ingest,ai_fast,integrations
+      CELERY_CONCURRENCY: "4"
+    healthcheck: &worker-health
+      test: ["CMD", "python", "/usr/local/bin/eximflow-healthcheck", "--deep"]
+      interval: 30s
+      timeout: 25s
+      start_period: 30s
+      retries: 3
+
+  worker-ai-heavy:
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *app-env
+      EXIMFLOW_ROLE: worker
+      CELERY_QUEUES: ai_heavy
+      CELERY_CONCURRENCY: "2"
+    healthcheck: *worker-health
+
+  beat:
+    <<: *app
+    command: ["beat"]
+    environment:
+      <<: *app-env
+      EXIMFLOW_ROLE: beat
 
 volumes:
   pgdata:

@@ -1,0 +1,14 @@
+# Only what the image needs: app/, alembic/, pyproject.toml, uv.lock, README.md, alembic.ini, docker/
+*
+!app/
+!alembic/
+!docker/
+!pyproject.toml
+!uv.lock
+!README.md
+!alembic.ini
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store
+.env
+.env.*
