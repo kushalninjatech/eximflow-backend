@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 
 from sqlalchemy import func, select
@@ -190,11 +189,17 @@ async def test_attachments_are_fetched_content_addressed_and_screened(ws: Worksp
     storage = FakeStorage()
     composio = FakeComposioClient()
     pdf = b"%PDF-1.7 synthetic"
+    url = "https://s3.composio.example/gmail/a1?sig=x"
+    # GMAIL_GET_ATTACHMENT returns a file object to download (ADR 0108), not the bytes.
     composio.push(
         Tools.GMAIL_GET_ATTACHMENT,
-        ToolResult(successful=True, data={"data": base64.b64encode(pdf).decode()}),
+        ToolResult(
+            successful=True,
+            data={"file": {"name": "BL draft.pdf", "mimetype": "application/pdf", "s3url": url}},
+        ),
         ToolResult(successful=False, data={}, error="nope"),
     )
+    composio.serve(url, pdf)
     conn_id, account = await make_connection(ws)
     data = gmail_data(
         attachments=[
@@ -229,6 +234,100 @@ async def test_attachments_are_fetched_content_addressed_and_screened(ws: Worksp
     assert stored["invoice.pdf.exe"].storage_key is None
     assert stored["invoice.pdf.exe"].risk_reason == "document name hiding a program"
     assert [c.arguments["attachment_id"] for c in composio.executed] == ["a1", "a2"]
+    assert composio.downloads == [url]
+
+
+async def test_whatsapp_media_is_fetched_by_media_url_and_stored(ws: Workspace) -> None:
+    storage = FakeStorage()
+    composio = FakeComposioClient()
+    pdf = b"%PDF-1.7 synthetic packing list"
+    media_url = "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=77"
+    file_url = "https://s3.composio.example/whatsapp/77?sig=x"
+    composio.push(
+        Tools.WHATSAPP_GET_MEDIA_INFO, ToolResult(successful=True, data={"url": media_url})
+    )
+    composio.push(
+        Tools.WHATSAPP_DOWNLOAD_MEDIA,
+        ToolResult(successful=True, data={"name": "PL.pdf", "s3url": file_url}),
+    )
+    composio.serve(file_url, pdf)
+    conn_id, account = await make_connection(ws, provider=IntegrationProvider.WHATSAPP, ref="pn-1")
+    data = {
+        "messages": [
+            {
+                "from": "919820012345",
+                "id": "wamid.media1",
+                "type": "document",
+                "document": {
+                    "id": "media-77",
+                    "filename": "PL-0418.pdf",
+                    "mime_type": "application/pdf",
+                    "caption": "Packing list for PO 4411",
+                },
+            }
+        ]
+    }
+    await intake(ws, storage, composio).ingest(
+        ctx_of(ws),
+        normalize(IntegrationProvider.WHATSAPP, data),
+        connection_id=conn_id,
+        account_id=account,
+    )
+    async with tenant_session(ctx_of(ws), ws.sessions) as s:
+        [att] = (await s.execute(select(MessageAttachment))).scalars().all()
+    assert att.filename == "PL-0418.pdf"
+    assert att.storage_key is not None
+    assert storage.objects[tenant_key(ctx_of(ws), att.storage_key)][0] == pdf
+    assert composio.executed[1].arguments == {"media_url": media_url}
+
+
+async def test_outlook_attachments_are_listed_and_downloaded(ws: Workspace) -> None:
+    storage = FakeStorage()
+    composio = FakeComposioClient()
+    pdf = b"%PDF-1.7 synthetic booking"
+    file_url = "https://s3.composio.example/outlook/att-1?sig=x"
+    composio.push(
+        Tools.OUTLOOK_GET_MESSAGE,
+        ToolResult(
+            successful=True,
+            data={
+                "id": "AAMk-2",
+                "conversationId": "conv-2",
+                "subject": "Booking confirmation",
+                "hasAttachments": True,
+                "from": {"emailAddress": {"address": "booking@line-synthetic.example"}},
+                "body": {"contentType": "text", "content": "Booking attached"},
+            },
+        ),
+    )
+    composio.push(
+        Tools.OUTLOOK_LIST_ATTACHMENTS,
+        ToolResult(
+            successful=True,
+            data={
+                "response_data": {
+                    "value": [
+                        {"id": "att-1", "name": "booking.pdf", "contentType": "application/pdf"}
+                    ]
+                }
+            },
+        ),
+    )
+    composio.push(
+        Tools.OUTLOOK_DOWNLOAD_ATTACHMENT,
+        ToolResult(successful=True, data={"file": {"s3url": file_url}}),
+    )
+    composio.serve(file_url, pdf)
+    conn_id, account = await make_connection(ws, provider=IntegrationProvider.OUTLOOK)
+    event = normalize(IntegrationProvider.OUTLOOK, {"id": "AAMk-2", "event_type": "created"})
+    await intake(ws, storage, composio).ingest(
+        ctx_of(ws), event, connection_id=conn_id, account_id=account
+    )
+    async with tenant_session(ctx_of(ws), ws.sessions) as s:
+        [att] = (await s.execute(select(MessageAttachment))).scalars().all()
+    assert (att.filename, att.size_bytes) == ("booking.pdf", len(pdf))
+    assert att.storage_key is not None
+    assert storage.objects[tenant_key(ctx_of(ws), att.storage_key)][0] == pdf
 
 
 async def test_outlook_event_fetches_the_full_message(ws: Workspace) -> None:

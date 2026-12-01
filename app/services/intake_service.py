@@ -5,7 +5,13 @@ Runs in the `ingest` worker, inside the tenant's context:
 1. Load the stored webhook event and normalise the provider payload (fetching the full message
    when the event carries only an id, e.g. Outlook).
 2. Fetch attachment bytes (bounded), store bodies and attachments in object storage under the
-   tenant prefix; attachments are content-addressed by sha256.
+   tenant prefix; attachments are content-addressed by sha256. Composio hands files back as a
+   file object (`{name, mimetype, s3url}`) that the port downloads with a timeout and a size cap
+   (ADR 0108): Gmail `GMAIL_GET_ATTACHMENT`; WhatsApp `WHATSAPP_GET_MEDIA_INFO` (a short-lived
+   media URL) then `WHATSAPP_DOWNLOAD_MEDIA`; Outlook lists them with
+   `OUTLOOK_LIST_OUTLOOK_ATTACHMENTS` (the message itself leaves them out) and fetches each with
+   `OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT`. The bytes, names and types are untrusted: stored under
+   their hash, screened, never opened here.
 3. In one tenant transaction: claim the (provider, provider message id) key - a replay stops here
    and changes nothing; find or create the thread; run the deterministic security screen against
    the tenant's party domains; extract candidate references; write the message and attachments;
@@ -28,7 +34,13 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from app.clients.composio.base import ComposioClient, ComposioRejectedError, Tools
+from app.clients.composio.base import (
+    ComposioClient,
+    ComposioRejectedError,
+    ToolResult,
+    Tools,
+    find_remote_file,
+)
 from app.clients.storage.base import ObjectStorage
 from app.core import clock
 from app.core.constants import AuditAction
@@ -116,8 +128,8 @@ def _message_prefix(provider: str, provider_message_id: str) -> str:
 
 
 def _decode_file(data: Mapping[str, Any]) -> bytes | None:
-    """Bytes from a Composio file result. TODO(verify): the shape of `GMAIL_GET_ATTACHMENT` /
-    `WHATSAPP_DOWNLOAD_MEDIA` results; we accept base64 under `data`, `content` or `file`."""
+    """Bytes inlined as base64 under `data`, `content` or `file` (older tool results; current
+    ones return a file object to download, see `find_remote_file`)."""
     for key in ("data", "content", "file", "content_bytes"):
         value = data.get(key)
         if isinstance(value, dict):
@@ -134,6 +146,34 @@ def _decode_file(data: Mapping[str, Any]) -> bytes | None:
             if decoded:
                 return decoded
     return None
+
+
+def _response(result: ToolResult) -> Mapping[str, Any]:
+    """A tool's payload, under `response_data` when the tool nests it there."""
+    nested = result.data.get("response_data")
+    return nested if isinstance(nested, dict) else result.data
+
+
+def _outlook_attachment_refs(result: ToolResult) -> tuple[AttachmentRef, ...]:
+    """`OUTLOOK_LIST_OUTLOOK_ATTACHMENTS` (minimal): metadata under `response_data.value`."""
+    items = _response(result).get("value")
+    refs: list[AttachmentRef] = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        attachment_id, name = item.get("id"), item.get("name")
+        if not isinstance(attachment_id, str) or not isinstance(name, str) or not name:
+            continue
+        size, mime = item.get("size"), item.get("contentType")
+        refs.append(
+            AttachmentRef(
+                filename=name[:255],
+                mime_type=mime if isinstance(mime, str) else None,
+                size=size if isinstance(size, int) else None,
+                provider_ref=attachment_id,
+            )
+        )
+    return tuple(refs[:MAX_ATTACHMENTS])
 
 
 class IntakeService:
@@ -198,10 +238,18 @@ class IntakeService:
         )
         if not result.successful:
             return msg
-        body: Mapping[str, Any] = result.data
-        nested = body.get("response_data")
-        full = normalize_outlook(nested if isinstance(nested, dict) else body)
-        return replace(full, needs_fetch=False)
+        body = _response(result)
+        full = replace(normalize_outlook(body), needs_fetch=False)
+        if full.attachments or body.get("hasAttachments") is not True:
+            return full
+        listed = await self._composio.execute(
+            Tools.OUTLOOK_LIST_ATTACHMENTS,
+            account_id=account_id,
+            arguments={"message_id": full.provider_message_id, "response_detail": "minimal"},
+        )
+        if not listed.successful:
+            return full
+        return replace(full, attachments=_outlook_attachment_refs(listed))
 
     async def _fetch_attachment(
         self, msg: NormalizedMessage, ref: AttachmentRef, account_id: str | None
@@ -210,23 +258,49 @@ class IntakeService:
             return ref.content
         if ref.provider_ref is None or account_id is None:
             return None
-        if msg.provider is IntegrationProvider.GMAIL:
-            slug = Tools.GMAIL_GET_ATTACHMENT
-            args: dict[str, Any] = {
-                "message_id": msg.provider_message_id,
-                "attachment_id": ref.provider_ref,
-                "file_name": ref.filename,
-            }
-        elif msg.provider is IntegrationProvider.WHATSAPP:
-            slug = Tools.WHATSAPP_DOWNLOAD_MEDIA
-            args = {"media_id": ref.provider_ref}  # TODO(verify): argument name
-        else:
-            return None  # Outlook attachments arrive inline (contentBytes) in the full message
+        # A refused fetch (gone, too large, blocked address) leaves the attachment listed but
+        # not downloaded; an unavailable provider fails the task, which Celery retries.
         try:
-            result = await self._composio.execute(slug, account_id=account_id, arguments=args)
+            match msg.provider:
+                case IntegrationProvider.GMAIL:
+                    slug = Tools.GMAIL_GET_ATTACHMENT
+                case IntegrationProvider.OUTLOOK:
+                    slug = Tools.OUTLOOK_DOWNLOAD_ATTACHMENT
+                case IntegrationProvider.WHATSAPP:
+                    return await self._whatsapp_media(ref.provider_ref, account_id)
+            result = await self._composio.execute(
+                slug,
+                account_id=account_id,
+                arguments={
+                    "message_id": msg.provider_message_id,
+                    "attachment_id": ref.provider_ref,
+                    "file_name": ref.filename,
+                },
+            )
+            return await self._file_bytes(result)
         except ComposioRejectedError:
             return None
-        return _decode_file(result.data) if result.successful else None
+
+    async def _whatsapp_media(self, media_id: str, account_id: str) -> bytes | None:
+        """Media id -> short-lived media URL (5 minutes) -> the file."""
+        info = await self._composio.execute(
+            Tools.WHATSAPP_GET_MEDIA_INFO, account_id=account_id, arguments={"media_id": media_id}
+        )
+        url = _response(info).get("url") if info.successful else None
+        if not isinstance(url, str) or not url.startswith("https://"):
+            return None
+        result = await self._composio.execute(
+            Tools.WHATSAPP_DOWNLOAD_MEDIA, account_id=account_id, arguments={"media_url": url}
+        )
+        return await self._file_bytes(result)
+
+    async def _file_bytes(self, result: ToolResult) -> bytes | None:
+        if not result.successful:
+            return None
+        file = find_remote_file(result.data)
+        if file is None:
+            return _decode_file(result.data)
+        return await self._composio.download_file(file, max_bytes=MAX_ATTACHMENT_BYTES)
 
     # ---------------------------------------------------------------- storage
 

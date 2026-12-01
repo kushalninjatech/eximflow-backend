@@ -62,7 +62,11 @@ class Tools:
     # to (comma-separated), subject, body, is_html, cc_emails[], bcc_emails[], attachment,
     # save_to_sent_items; Microsoft Graph answers 202 without a message id
     OUTLOOK_SEND_EMAIL = "OUTLOOK_SEND_EMAIL"
-    OUTLOOK_GET_MESSAGE = "OUTLOOK_GET_MESSAGE"  # message_id
+    OUTLOOK_GET_MESSAGE = "OUTLOOK_GET_MESSAGE"  # message_id (attachments are not included)
+    # message_id, response_detail -> data.response_data.value [{id, name, size, contentType}]
+    OUTLOOK_LIST_ATTACHMENTS = "OUTLOOK_LIST_OUTLOOK_ATTACHMENTS"
+    # message_id, attachment_id, file_name -> a downloadable file {name, mimetype, s3url}
+    OUTLOOK_DOWNLOAD_ATTACHMENT = "OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT"
     WHATSAPP_SEND_MESSAGE = "WHATSAPP_SEND_MESSAGE"  # phone_number_id, to_number, text
     # phone_number_id, to_number, template_name, language_code, components[]
     WHATSAPP_SEND_TEMPLATE = "WHATSAPP_SEND_TEMPLATE_MESSAGE"
