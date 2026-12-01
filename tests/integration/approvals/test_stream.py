@@ -105,7 +105,7 @@ async def test_replay_after_last_event_id(ws: Workspace, other_ws: Workspace) ->
     second = await append(ws, "a.second")
     third = await append(ws, "a.third")
     await append(other_ws, "other.tenant")
-    service = StreamService(ws.sessions, bus(), settings=StreamSettings(replay_skew_s=0))
+    service = StreamService(ws.sessions, bus(), settings=StreamSettings(replay_skew_s=60))
     user = await actor(ws)
     replayed, truncated = await service.replay(user, first)
     ids = [m.id for m in replayed]
@@ -120,7 +120,7 @@ async def test_replay_is_capped_and_signals_reset(ws: Workspace) -> None:
     for _ in range(3):
         await append(ws)
     service = StreamService(
-        ws.sessions, bus(), settings=StreamSettings(replay_limit=2, replay_skew_s=0)
+        ws.sessions, bus(), settings=StreamSettings(replay_limit=2, replay_skew_s=60)
     )
     replayed, truncated = await service.replay(await actor(ws), first)
     assert truncated
@@ -133,7 +133,7 @@ async def test_stream_endpoint_replays_then_forwards_live(
     settings = get_settings()
     monkeypatch.setattr(settings, "sse_max_connection_s", 0.6)
     monkeypatch.setattr(settings, "sse_heartbeat_s", 0.2)
-    monkeypatch.setattr(settings, "sse_replay_skew_s", 0.0)
+    monkeypatch.setattr(settings, "sse_replay_skew_s", 60.0)
     first = await append(ws, "seen.before")
     missed = await append(ws, "missed.while.away")
 
@@ -163,7 +163,7 @@ async def test_stream_query_param_resume_and_auth(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(get_settings(), "sse_max_connection_s", 0.1)
-    monkeypatch.setattr(get_settings(), "sse_replay_skew_s", 0.0)
+    monkeypatch.setattr(get_settings(), "sse_replay_skew_s", 60.0)
     assert (await client.get("/api/v1/stream")).status_code == 401
     first = await append(ws)
     nxt = await append(ws)
