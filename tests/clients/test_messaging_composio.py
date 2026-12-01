@@ -295,3 +295,56 @@ def test_factory_with_the_fake_sender_has_only_the_auth_action_senders() -> None
 def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> None:
     settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="fake")
     assert set(build_action_senders(settings)) == {"notification.email", *AUTH_KINDS}
+
+
+# ---------------------------------------------------------------- a person's own sends (ADR 0096)
+
+
+async def test_whatsapp_outside_the_window_sends_the_approved_template() -> None:
+    sender, fake, _ = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    fake.push(
+        Tools.WHATSAPP_SEND_TEMPLATE,
+        ToolResult(successful=True, data={"messages": [{"id": "wamid.2"}]}),
+    )
+    msg = message(
+        Channel.WHATSAPP, whatsapp_template_name="shipment_booked", whatsapp_language="en"
+    )
+    receipt = await sender.send(msg, idempotency_key="k")
+    assert receipt.provider_message_id == "wamid.2"
+    [call] = fake.executed
+    assert call.slug == Tools.WHATSAPP_SEND_TEMPLATE
+    assert call.arguments["template_name"] == "shipment_booked"
+    assert call.arguments["language_code"] == "en"
+    assert "text" not in call.arguments
+
+
+async def test_a_template_with_variables_fails_visibly_until_verified() -> None:
+    sender, fake, keys = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    msg = message(
+        Channel.WHATSAPP,
+        whatsapp_template_name="shipment_booked",
+        whatsapp_language="en",
+        whatsapp_parameters=("EXP-0418",),
+    )
+    with pytest.raises(MessagingError) as err:
+        await sender.send(msg, idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("template_parameters_unsupported", False)
+    assert fake.executed == []
+    assert keys.records == {}
+
+
+async def test_a_reply_stays_in_its_gmail_thread_on_the_same_account() -> None:
+    sender, fake, _ = rig()
+    msg = message(reply_connection_id=CONN, reply_thread_id="18c1f0a")
+    await sender.send(msg, idempotency_key="k")
+    [call] = fake.executed
+    assert call.slug == Tools.GMAIL_REPLY_TO_THREAD
+    assert call.arguments["thread_id"] == "18c1f0a"
+
+
+async def test_a_reply_from_another_account_is_a_new_email() -> None:
+    sender, fake, _ = rig()
+    msg = message(reply_connection_id=uuid.uuid4(), reply_thread_id="18c1f0a")
+    await sender.send(msg, idempotency_key="k")
+    [call] = fake.executed
+    assert call.slug == Tools.GMAIL_SEND_EMAIL

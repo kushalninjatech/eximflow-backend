@@ -9,12 +9,15 @@ from datetime import timedelta
 import httpx
 from sqlalchemy import select, update
 
+from app.clients.messaging.fake import FakeMessagingSender
+from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.message import MessageThread
 from app.models.outbox import OutboxItem
+from app.services.outbox_dispatcher import OutboxDispatcher
 from tests.integration.conftest import Workspace
 from tests.integration.messages.support import API, buyer, ok, shipment, system, thread
 from tests.synthetic_documents import pdf
@@ -137,6 +140,16 @@ async def test_reply_by_hand_goes_to_the_party_contact_inside_the_thread(
         )
     )
     assert [e["direction"] for e in log["items"]] == ["outbound", "inbound"]
+    # The dispatcher carries the conversation along to the sender.
+    sender = FakeMessagingSender()
+    with clock.frozen_at(clock.now() + timedelta(minutes=2)):
+        report = await OutboxDispatcher.on_sessions(
+            ws.sessions, sender, MemoryRateLimiter()
+        ).dispatch_tenant(ws.tenant_id)
+    assert report.sent == 1
+    [delivered] = sender.delivered.values()
+    assert delivered.reply_thread_id == t.external_thread_id
+    assert delivered.to == (anna["email"],)
 
 
 async def test_reply_refusals(client: httpx.AsyncClient, ws: Workspace) -> None:

@@ -420,3 +420,41 @@ async def test_editor_reads_are_isolated_between_workspaces(
         assert r.status_code == 404, path
     r = await client.post(f"{DOCS}/{gen['document_id']}/finalize", headers=other_ws.headers())
     assert r.status_code == 404
+
+
+async def test_archiving_a_draft_closes_its_pending_finalize_approval(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    gen = await generate(client, ws, "PL", shipment_id=w.shipment["id"])
+    r = await client.delete(f"{DOCS}/{gen['document_id']}", headers=ws.headers())
+    assert r.status_code == 204, r.text
+    approval = await get(client, ws, f"/api/v1/approvals/{gen['approval_id']}")
+    assert approval["status"] == "cancelled"
+    assert approval["outbox_item_id"] is None
+    # A new packing list starts a new document with a new number.
+    again = await generate(client, ws, "PL", shipment_id=w.shipment["id"])
+    assert again["document_id"] != gen["document_id"]
+    assert again["doc_number"] != gen["doc_number"]
+
+
+async def test_finalising_through_approvals_locks_the_document_too(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from app.clients.messaging.fake import FakeMessagingSender
+    from app.clients.ratelimit.fake import MemoryRateLimiter
+    from app.services.outbox_dispatcher import OutboxDispatcher
+
+    w = await world(client, ws)
+    gen = await generate(client, ws, "PL", shipment_id=w.shipment["id"])
+    r = await client.post(
+        f"/api/v1/approvals/{gen['approval_id']}/approve", json={}, headers=ws.headers()
+    )
+    assert r.status_code == 200, r.text
+    await OutboxDispatcher.on_sessions(
+        ws.sessions, FakeMessagingSender(), MemoryRateLimiter()
+    ).dispatch_tenant(ws.tenant_id)
+    doc = await get(client, ws, f"{DOCS}/{gen['document_id']}")
+    assert doc["status"] == "issued"
+    assert doc["locked_at"] is not None
+    assert doc["locked_by"] == str(ws.owner_id)
