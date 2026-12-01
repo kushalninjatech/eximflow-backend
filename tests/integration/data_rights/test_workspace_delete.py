@@ -23,8 +23,7 @@ from app.db.vectors import VectorCollection, VectorRepository
 from tests.integration.conftest import Workspace
 from tests.integration.data_rights.conftest import counts, ctx_of, jobs_for, seed
 
-DELETE = "/api/v1/workspace/delete"
-CANCEL = "/api/v1/workspace/delete/cancel"
+DELETION = "/api/v1/workspace/deletion-request"
 
 
 async def _name(client: httpx.AsyncClient, ws: Workspace) -> str:
@@ -34,7 +33,7 @@ async def _name(client: httpx.AsyncClient, ws: Workspace) -> str:
 
 async def _schedule(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
     r = await client.post(
-        DELETE, json={"confirm_name": await _name(client, ws)}, headers=ws.headers()
+        DELETION, json={"confirm_name": await _name(client, ws)}, headers=ws.headers()
     )
     assert r.status_code == 202, r.text
     body: dict[str, Any] = r.json()
@@ -51,7 +50,7 @@ async def test_deletion_needs_the_exact_workspace_name(
 ) -> None:
     name = await _name(client, ws)
     for wrong in (name.upper(), name + " ", "delete", ""):
-        r = await client.post(DELETE, json={"confirm_name": wrong}, headers=ws.headers())
+        r = await client.post(DELETION, json={"confirm_name": wrong}, headers=ws.headers())
         assert r.status_code == 422, wrong
 
 
@@ -59,8 +58,59 @@ async def test_deletion_is_owner_only(client: httpx.AsyncClient, ws: Workspace) 
     name = await _name(client, ws)
     for role in (Role.ADMIN, Role.OPS, Role.FINANCE, Role.VIEWER):
         headers = await ws.add_member(role)
-        r = await client.post(DELETE, json={"confirm_name": name}, headers=headers)
+        r = await client.post(DELETION, json={"confirm_name": name}, headers=headers)
         assert r.status_code == 403, role
+
+
+async def test_the_deletion_request_reads_404_until_scheduled_then_shows_it(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    missing = await client.get(DELETION, headers=ws.headers())
+    assert missing.status_code == 404
+    assert missing.headers["content-type"].startswith("application/problem+json")
+    assert (await client.delete(DELETION, headers=ws.headers())).status_code == 404
+    body = await _schedule(client, ws)
+    r = await client.get(DELETION, headers=ws.headers())
+    assert r.status_code == 200, r.text
+    read = r.json()
+    assert read["id"] == body["id"]
+    assert read["kind"] == "delete"
+    assert read["status"] == "scheduled"
+    assert read["retention_basis"] == body["retention_basis"]
+
+
+async def test_reading_and_cancelling_the_deletion_are_owner_only(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await _schedule(client, ws)
+    for role in (Role.ADMIN, Role.OPS, Role.FINANCE, Role.VIEWER):
+        headers = await ws.add_member(role)
+        assert (await client.get(DELETION, headers=headers)).status_code == 403, role
+        assert (await client.delete(DELETION, headers=headers)).status_code == 403, role
+    assert (await client.get(DELETION, headers=ws.headers())).json()["status"] == "scheduled"
+
+
+async def test_a_deletion_that_has_started_cannot_be_cancelled(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    body = await _schedule(client, ws)
+    async with tenant_session(ctx_of(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE tenant_data_requests SET status = 'running' WHERE id = :id"),
+            {"id": body["id"]},
+        )
+    r = await client.delete(DELETION, headers=ws.headers())
+    assert r.status_code == 409, r.text
+    assert (await client.get(DELETION, headers=ws.headers())).json()["status"] == "running"
+
+
+async def test_the_deletion_request_is_per_workspace(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    await _schedule(client, ws)
+    assert (await client.get(DELETION, headers=other_ws.headers())).status_code == 404
+    assert (await client.delete(DELETION, headers=other_ws.headers())).status_code == 404
+    assert (await client.get(DELETION, headers=ws.headers())).status_code == 200
 
 
 async def test_deletion_is_scheduled_after_the_grace_period_with_a_timer(
@@ -81,7 +131,7 @@ async def test_deletion_is_scheduled_after_the_grace_period_with_a_timer(
     assert timer.kind == DataRightsTimer.PURGE.value
     assert timer.status == "pending"
     again = await client.post(
-        DELETE, json={"confirm_name": await _name(client, ws)}, headers=ws.headers()
+        DELETION, json={"confirm_name": await _name(client, ws)}, headers=ws.headers()
     )
     assert again.status_code == 409
 
@@ -90,10 +140,12 @@ async def test_a_scheduled_deletion_can_be_cancelled(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, vectors: VectorRepository
 ) -> None:
     body = await _schedule(client, ws)
-    r = await client.post(CANCEL, headers=ws.headers())
+    r = await client.delete(DELETION, headers=ws.headers())
     assert r.status_code == 200
     assert r.json()["status"] == "cancelled"
-    assert (await client.post(CANCEL, headers=ws.headers())).status_code == 409
+    # Cancelled: the resource is gone.
+    assert (await client.delete(DELETION, headers=ws.headers())).status_code == 404
+    assert (await client.get(DELETION, headers=ws.headers())).status_code == 404
     async with tenant_session(ctx_of(ws), ws.sessions) as s:
         status = (
             await s.execute(

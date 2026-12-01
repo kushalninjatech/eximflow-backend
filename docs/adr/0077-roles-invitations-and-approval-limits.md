@@ -38,5 +38,31 @@
    `user_workspaces(user_id)` SECURITY DEFINER function owned by the scheduler role (returns tenant
    ids, roles and statuses only), like the due-work functions (ADR 0009 §6).
 
-`TODO(verify)`: Clerk's `expires_in_days` on create, `DELETE /organizations/{id}/memberships/
-{user_id}` and whether `requesting_user_id` is optional on revoke (see `app/clients/auth/clerk.py`).
+Clerk Backend API calls (checked against clerk.com/docs on 2026-12-01, `app/clients/auth/clerk.py`):
+create invitation with `expires_in_days` (1-365; we send `INVITATION_EXPIRY_DAYS`, 1-30), revoke
+with an optional `requesting_user_id`, and `DELETE /organizations/{id}/memberships/{user_id}` to
+remove a member.
+
+## Amendment A1 (2026-12-01): workspace data-rights paths (ADR 0081)
+
+ADR 0081 left the workspace routes to this work. No aliases; the old paths answer 404.
+
+| Before | After |
+|---|---|
+| `POST /workspace/export` | `POST /workspace/exports` → 202 + the request (`queued`), `Location: /api/v1/workspace/data-requests/{data_request_id}` (`create_workspace_export`) |
+| `POST /workspace/delete {confirm_name}` | `POST /workspace/deletion-request {confirm_name}` → 202 + the request (`scheduled`, `scheduled_for`, `retention_basis`); 409 when one is open (`request_workspace_deletion`) |
+| — | `GET /workspace/deletion-request` → the open deletion request (scheduled or running) with `retention_basis`; 404 when none (`get_workspace_deletion_request`) |
+| `POST /workspace/delete/cancel` | `DELETE /workspace/deletion-request` → 200 + the request, now `cancelled`; 404 when none is open, 409 once the purge is running (`cancel_workspace_deletion`) |
+| `/workspace/members/{membership_id}` | `/workspace/members/{member_id}` (PATCH, DELETE; same id) |
+| `/workspace/data-requests/{request_id}` | `/workspace/data-requests/{data_request_id}` |
+
+The deletion request is a singleton sub-resource of the workspace (at most one open, partial
+unique index from ADR 0068), so it has no id in its path; its row id still appears in
+`GET /workspace/data-requests`. All of them stay owner-only (`workspace:data`).
+
+The new routes of this work follow the same scheme: `/bank-accounts/{bank_account_id}`,
+`/parties/{party_id}/bank-accounts/{bank_account_id}` (+ `POST …/verify`),
+`/payment-terms/{payment_term_id}`, `/registrations/{registration_id}`,
+`/workspace/invitations/{invitation_id}`, and the registration type catalogue is its own
+collection, `GET /registration-types` (not `/registrations/types`, which shared a path segment
+with `{registration_id}`).

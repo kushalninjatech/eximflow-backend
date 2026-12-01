@@ -112,7 +112,7 @@ async def test_logo_and_letterhead(client: httpx.AsyncClient, ws: Workspace) -> 
 async def test_indian_registrations_are_validated_by_the_pack(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    types = (await client.get(f"{REG}/types", headers=ws.headers())).json()
+    types = (await client.get(f"{API}/registration-types", headers=ws.headers())).json()
     assert types["pack"] == "IN"
     assert "AD_CODE" in [t["code"] for t in types["types"]]
     iec = await post(client, ws, {"type_code": "iec", "number": IEC.lower()})

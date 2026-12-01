@@ -104,7 +104,7 @@ async def put_letterhead(
 
 
 @router.get(
-    "/registrations/types",
+    "/registration-types",
     response_model=RegistrationTypes,
     dependencies=TENANT_READ,
     tags=["registrations"],
@@ -275,62 +275,64 @@ async def create_bank_account(
         status=status.HTTP_201_CREATED,
         call=lambda: service.create_company(body),
         model=CompanyBankAccountRead,
+        # Bank details never rest in the idempotency store (ADR 0079).
+        reload=service.get_company,
     )
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.get(
-    "/bank-accounts/{account_id}",
+    "/bank-accounts/{bank_account_id}",
     response_model=CompanyBankAccountRead,
     dependencies=TENANT_READ,
     tags=["bank-accounts"],
     summary="Get a company bank account",
 )
 async def get_bank_account(
-    account_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     response: Response,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> CompanyBankAccountRead:
-    account = await service.get_company(account_id)
+    account = await service.get_company(bank_account_id)
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.patch(
-    "/bank-accounts/{account_id}",
+    "/bank-accounts/{bank_account_id}",
     response_model=CompanyBankAccountRead,
     dependencies=BANK_SETTINGS,
     tags=["bank-accounts"],
     summary="Update a company bank account",
 )
 async def update_bank_account(
-    account_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     body: CompanyBankAccountUpdate,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> CompanyBankAccountRead:
     account = await service.update_company(
-        account_id, body, expected_version=parse_if_match(if_match)
+        bank_account_id, body, expected_version=parse_if_match(if_match)
     )
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.delete(
-    "/bank-accounts/{account_id}",
+    "/bank-accounts/{bank_account_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=BANK_SETTINGS,
     tags=["bank-accounts"],
     summary="Archive a company bank account",
 )
 async def archive_bank_account(
-    account_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> None:
-    await service.archive_company(account_id, expected_version=parse_if_match(if_match))
+    await service.archive_company(bank_account_id, expected_version=parse_if_match(if_match))
 
 
 # ---------------------------------------------------------------- payment terms
@@ -383,53 +385,53 @@ async def create_payment_term(
 
 
 @router.get(
-    "/payment-terms/{term_id}",
+    "/payment-terms/{payment_term_id}",
     response_model=PaymentTermRead,
     dependencies=TERMS_READ,
     tags=["payment-terms"],
     summary="Get a payment term",
 )
 async def get_payment_term(
-    term_id: uuid.UUID,
+    payment_term_id: uuid.UUID,
     response: Response,
     service: PaymentTermService = Depends(get_payment_term_service),
 ) -> PaymentTermRead:
-    term = await service.get(term_id)
+    term = await service.get(payment_term_id)
     response.headers["ETag"] = etag_for(term.version)
     return term
 
 
 @router.patch(
-    "/payment-terms/{term_id}",
+    "/payment-terms/{payment_term_id}",
     response_model=PaymentTermRead,
     dependencies=TERMS_WRITE,
     tags=["payment-terms"],
     summary="Update a payment term",
 )
 async def update_payment_term(
-    term_id: uuid.UUID,
+    payment_term_id: uuid.UUID,
     body: PaymentTermUpdate,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
     service: PaymentTermService = Depends(get_payment_term_service),
 ) -> PaymentTermRead:
     """Quotations and orders keep the snapshot they took; this changes new ones only."""
-    term = await service.update(term_id, body, expected_version=parse_if_match(if_match))
+    term = await service.update(payment_term_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(term.version)
     return term
 
 
 @router.delete(
-    "/payment-terms/{term_id}",
+    "/payment-terms/{payment_term_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=TERMS_WRITE,
     tags=["payment-terms"],
     summary="Archive a payment term",
 )
 async def archive_payment_term(
-    term_id: uuid.UUID,
+    payment_term_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: PaymentTermService = Depends(get_payment_term_service),
 ) -> None:
     """409 while parties use it as their default."""
-    await service.archive(term_id, expected_version=parse_if_match(if_match))
+    await service.archive(payment_term_id, expected_version=parse_if_match(if_match))

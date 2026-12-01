@@ -24,7 +24,7 @@ from app.repositories.data_rights import tenant_tables
 from tests.integration.conftest import Workspace
 from tests.integration.data_rights.conftest import ctx_of, jobs_for, seed
 
-EXPORT = "/api/v1/workspace/export"
+EXPORT = "/api/v1/workspace/exports"
 REQUESTS = "/api/v1/workspace/data-requests"
 
 
@@ -35,6 +35,7 @@ async def _export(
     assert r.status_code == 202, r.text
     request = r.json()
     assert request["status"] == "queued"
+    assert r.headers["location"] == f"{REQUESTS}/{request['id']}"
     status = await jobs_for(ws, storage, vectors).export(ctx_of(ws), uuid.UUID(request["id"]))
     assert status == "ready"
     r = await client.get(f"{REQUESTS}/{request['id']}", headers=ws.headers())

@@ -1,21 +1,20 @@
 """Clerk Backend API adapter for organization invitations and memberships (ADR 0077).
 
-Checked on 2026-12-01 against clerk.com/docs (guides/organizations/add-members/invitations,
-reference/backend/organization/*):
+Checked on 2026-12-01 against clerk.com/docs (reference/backend/organization/
+create-organization-invitation, revoke-organization-invitation, delete-organization-membership;
+guides/how-clerk-works/system-limits):
 
 - Base `https://api.clerk.com/v1`, header `Authorization: Bearer <secret key>`, JSON bodies.
-- `POST /organizations/{organization_id}/invitations` with `email_address`, `role`
-  (e.g. `org:member`), `inviter_user_id`, optional `redirect_url` and `public_metadata` (copied to
-  the membership after sign-up). Returns the `OrganizationInvitation` (`id`, `email_address`,
-  `role`, `status` pending | accepted | revoked | expired). Rate limit 250/hour per instance; 429
-  carries `Retry-After`.
-- `POST /organizations/{organization_id}/invitations/{invitation_id}/revoke` with
-  `requesting_user_id`.
+- `POST /organizations/{organization_id}/invitations`: `email_address` and `role` required;
+  optional `inviter_user_id`, `expires_in_days` (1-365, default 30), `redirect_url`,
+  `public_metadata` (copied to the membership after sign-up) and `private_metadata`. Returns the
+  `OrganizationInvitation` (`id`, `email_address`, `role`, `status` pending | accepted | revoked |
+  expired). Rate limit 250 requests/hour per instance; a 429 carries `Retry-After`.
+- `POST /organizations/{organization_id}/invitations/{invitation_id}/revoke`: optional
+  `requesting_user_id` (who revokes).
+- `DELETE /organizations/{organization_id}/memberships/{user_id}` removes a member.
 
-TODO(verify): `expires_in_days` on create; `DELETE /organizations/{organization_id}/memberships/
-{user_id}` for removing a member (the documented SDK call is `deleteOrganizationMembership`); and
-whether `requesting_user_id` may be omitted on revoke. Clerk roles are always `org:member`: our
-roles never travel to Clerk (ADR 0009 §2).
+Clerk roles are always `org:member`: our roles never travel to Clerk (ADR 0009 §2).
 """
 
 from __future__ import annotations
@@ -84,7 +83,7 @@ class ClerkOrganizationDirectory:
         if request.redirect_url:
             body["redirect_url"] = request.redirect_url
         if request.expires_in_days:
-            body["expires_in_days"] = request.expires_in_days  # TODO(verify)
+            body["expires_in_days"] = request.expires_in_days
         data = await self._call(
             "POST", f"/organizations/{request.org_external_id}/invitations", body
         )
@@ -108,7 +107,7 @@ class ClerkOrganizationDirectory:
         )
 
     async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
-        await self._call(  # TODO(verify): endpoint shape
+        await self._call(
             "DELETE",
             f"/organizations/{org_external_id}/memberships/{user_subject}",
             missing_ok=True,

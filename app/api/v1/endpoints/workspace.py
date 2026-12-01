@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.api.deps import (
     get_current_user,
@@ -60,17 +60,17 @@ async def list_members(service: TenantService = Depends(get_tenant_service)) -> 
 
 
 @router.patch(
-    "/workspace/members/{membership_id}",
+    "/workspace/members/{member_id}",
     response_model=MemberRead,
     dependencies=[Depends(sensitive_action_limit("members"))],
 )
 async def update_member(
-    membership_id: uuid.UUID,
+    member_id: uuid.UUID,
     body: MemberUpdate,
     current: CurrentUser = Depends(members_manager),
     service: TenantService = Depends(get_tenant_service),
 ) -> MemberRead:
-    return await service.update_member(current, membership_id, body)
+    return await service.update_member(current, member_id, body)
 
 
 # ---------------------------------------------------------------- data rights (ADR 0068)
@@ -79,38 +79,72 @@ data_owner = [Depends(require(Permission.WORKSPACE_DATA)), Depends(sensitive_act
 
 
 @router.post(
-    "/workspace/export",
+    "/workspace/exports",
     response_model=DataRequestRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=data_owner,
+    summary="Export the workspace",
 )
-async def export_workspace(
+async def create_workspace_export(
+    request: Request,
+    response: Response,
     service: DataRightsService = Depends(get_data_rights_service),
 ) -> DataRequestRead:
-    """Start an export of every record and file in the workspace (owner only). Poll the request;
-    when it is `ready` it carries a short-lived download link."""
-    return await service.request_export()
+    """Start an export of every record and file in the workspace (owner only). Poll the request
+    (`Location`); when it is `ready` it carries a short-lived download link."""
+    export = await service.request_export()
+    response.headers["Location"] = str(
+        request.app.url_path_for("get_data_request", data_request_id=str(export.id))
+    )
+    return export
+
+
+# The workspace's deletion request: one resource, created to schedule deletion after the grace
+# period, read while it is open, deleted to cancel it (ADR 0077 amendment, ADR 0081).
 
 
 @router.post(
-    "/workspace/delete",
+    "/workspace/deletion-request",
     response_model=DataRequestRead,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=data_owner,
+    summary="Request deletion of the workspace",
 )
-async def delete_workspace(
+async def request_workspace_deletion(
     body: WorkspaceDeleteRequest,
     service: DataRightsService = Depends(get_data_rights_service),
 ) -> DataRequestRead:
     """Schedule deletion of the workspace after the grace period (owner only; type the workspace
-    name to confirm). Statutory documents are kept until their retention date."""
+    name to confirm). Statutory documents are kept until their retention date. 409 when a
+    deletion is already scheduled."""
     return await service.request_delete(body)
 
 
-@router.post("/workspace/delete/cancel", response_model=DataRequestRead, dependencies=data_owner)
-async def cancel_workspace_delete(
+@router.get(
+    "/workspace/deletion-request",
+    response_model=DataRequestRead,
+    dependencies=[Depends(require(Permission.WORKSPACE_DATA))],
+    summary="Get the scheduled deletion",
+)
+async def get_workspace_deletion_request(
     service: DataRightsService = Depends(get_data_rights_service),
 ) -> DataRequestRead:
+    """The open deletion request (scheduled or running) with what the law requires us to keep;
+    404 when none is scheduled."""
+    return await service.current_delete()
+
+
+@router.delete(
+    "/workspace/deletion-request",
+    response_model=DataRequestRead,
+    dependencies=data_owner,
+    summary="Cancel the scheduled deletion",
+)
+async def cancel_workspace_deletion(
+    service: DataRightsService = Depends(get_data_rights_service),
+) -> DataRequestRead:
+    """Cancels a deletion still in its grace period (the request comes back `cancelled`); 404
+    when none is scheduled, 409 once it has started."""
     return await service.cancel_delete()
 
 
@@ -126,11 +160,11 @@ async def list_data_requests(
 
 
 @router.get(
-    "/workspace/data-requests/{request_id}",
+    "/workspace/data-requests/{data_request_id}",
     response_model=DataRequestRead,
     dependencies=[Depends(require(Permission.WORKSPACE_DATA))],
 )
 async def get_data_request(
-    request_id: uuid.UUID, service: DataRightsService = Depends(get_data_rights_service)
+    data_request_id: uuid.UUID, service: DataRightsService = Depends(get_data_rights_service)
 ) -> DataRequestRead:
-    return await service.get(request_id)
+    return await service.get(data_request_id)

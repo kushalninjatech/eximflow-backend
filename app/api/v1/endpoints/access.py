@@ -79,20 +79,20 @@ async def list_my_workspaces(
 
 
 @router.delete(
-    "/workspace/members/{membership_id}",
+    "/workspace/members/{member_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(sensitive_action_limit("members"))],
     summary="Remove a member",
     tags=WS,
 )
 async def remove_member(
-    membership_id: uuid.UUID,
+    member_id: uuid.UUID,
     current: CurrentUser = Depends(members_manager),
     service: AccessService = Depends(get_access_service),
 ) -> None:
     """Access ends at once; sign-in membership is removed through the outbox. Never the last
     owner, never yourself."""
-    await service.remove_member(current, membership_id)
+    await service.remove_member(current, member_id)
 
 
 @router.get(

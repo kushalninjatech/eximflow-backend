@@ -4,9 +4,9 @@ ADR 0068. Only the workspace **owner** can do either (`workspace:data`); both ar
 
 ## Export
 
-- The owner calls `POST /api/v1/workspace/export` (the Settings screen does). A `queued` request
+- The owner calls `POST /api/v1/workspace/exports` (the Settings screen does). A `queued` request
   is created and `eximflow.data_rights.run` (phase `export`) runs on the `default` queue.
-- `GET /api/v1/workspace/data-requests/{id}`: `running` → `ready` with `download_url` (signed,
+- `GET /api/v1/workspace/data-requests/{data_request_id}` (the `Location` of the export): `running` → `ready` with `download_url` (signed,
   15 min, `DATA_EXPORT_URL_TTL_S`). The archive is deleted after 7 days
   (`DATA_EXPORT_RETENTION_DAYS`, timer `workspace.export_expire`) → `expired`.
 - Archive: `manifest.json`, `workspace.json`, `members.json`, `tables/<table>.jsonl` (every tenant
@@ -23,9 +23,11 @@ Support cases:
 
 ## Deletion
 
-1. The owner calls `POST /api/v1/workspace/delete {"confirm_name": "<exact workspace name>"}`.
-   The request is `scheduled` for now + 14 days (`WORKSPACE_DELETE_GRACE_DAYS`); the response shows
-   the retention rule of their country. `POST /api/v1/workspace/delete/cancel` undoes it until then.
+1. The owner calls `POST /api/v1/workspace/deletion-request {"confirm_name": "<exact workspace
+   name>"}`. The request is `scheduled` for now + 14 days (`WORKSPACE_DELETE_GRACE_DAYS`); the
+   response shows the retention rule of their country. `GET /api/v1/workspace/deletion-request`
+   shows it while it is open (404 when none); `DELETE /api/v1/workspace/deletion-request` undoes it
+   until the date (409 once the purge has started).
 2. At the date, timer `workspace.purge` enqueues phase `purge`, which:
    keeps current statutory documents (country pack `record_retention`: IN 8 years, default 7) with
    `retain_until`, unlinked; deletes every other row of the tenant in every tenant table; turns the

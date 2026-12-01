@@ -87,37 +87,39 @@ async def create_party_bank_account(
         status=status.HTTP_201_CREATED,
         call=lambda: service.create_party_account(party_id, body),
         model=PartyBankAccountRead,
+        # Bank details never rest in the idempotency store (ADR 0079).
+        reload=lambda bank_account_id: service.get_party_account(party_id, bank_account_id),
     )
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.get(
-    "/{party_id}/bank-accounts/{bank_id}",
+    "/{party_id}/bank-accounts/{bank_account_id}",
     response_model=PartyBankAccountRead,
     dependencies=READ,
     summary="Get a party bank account",
 )
 async def get_party_bank_account(
     party_id: uuid.UUID,
-    bank_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     response: Response,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> PartyBankAccountRead:
-    account = await service.get_party_account(party_id, bank_id)
+    account = await service.get_party_account(party_id, bank_account_id)
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.patch(
-    "/{party_id}/bank-accounts/{bank_id}",
+    "/{party_id}/bank-accounts/{bank_account_id}",
     response_model=PartyBankAccountRead,
     dependencies=WRITE,
     summary="Change a party bank account",
 )
 async def update_party_bank_account(
     party_id: uuid.UUID,
-    bank_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     body: PartyBankAccountUpdate,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
@@ -125,37 +127,37 @@ async def update_party_bank_account(
 ) -> PartyBankAccountRead:
     """Any change to the details resets verification."""
     account = await service.update_party_account(
-        party_id, bank_id, body, expected_version=parse_if_match(if_match)
+        party_id, bank_account_id, body, expected_version=parse_if_match(if_match)
     )
     response.headers["ETag"] = etag_for(account.version)
     return account
 
 
 @router.delete(
-    "/{party_id}/bank-accounts/{bank_id}",
+    "/{party_id}/bank-accounts/{bank_account_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
     summary="Archive a party bank account",
 )
 async def archive_party_bank_account(
     party_id: uuid.UUID,
-    bank_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     if_match: Annotated[str | None, Header()] = None,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> None:
     await service.archive_party_account(
-        party_id, bank_id, expected_version=parse_if_match(if_match)
+        party_id, bank_account_id, expected_version=parse_if_match(if_match)
     )
 
 
 @router.post(
-    "/{party_id}/bank-accounts/{bank_id}/verify",
+    "/{party_id}/bank-accounts/{bank_account_id}/verify",
     response_model=PartyBankAccountRead,
     summary="Verify a party bank account",
 )
 async def verify_party_bank_account(
     party_id: uuid.UUID,
-    bank_id: uuid.UUID,
+    bank_account_id: uuid.UUID,
     body: BankVerify,
     response: Response,
     current: CurrentUser = Depends(verifier),
@@ -163,6 +165,6 @@ async def verify_party_bank_account(
 ) -> PartyBankAccountRead:
     """By someone other than whoever entered or last changed the details, after confirming them
     through a channel from master data (a call back, not the message that brought them)."""
-    account = await service.verify_party_account(current, party_id, bank_id, body)
+    account = await service.verify_party_account(current, party_id, bank_account_id, body)
     response.headers["ETag"] = etag_for(account.version)
     return account

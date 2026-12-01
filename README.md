@@ -328,6 +328,7 @@ have string schemas, and the export is byte-stable (sorted keys; `tests/api/test
   log redaction): ADR 0066; OWASP ASVS L2 checklist: `docs/security/ASVS-L2.md`.
 - Bank details are encrypted at rest (envelope encryption, `FIELD_ENCRYPTION_*`): ADR 0067.
 - Workspace export and deletion (owner only, statutory retention per country pack):
-  `POST /api/v1/workspace/export`, `POST /api/v1/workspace/delete`, ADR 0068.
+  `POST /api/v1/workspace/exports`, `POST|GET|DELETE /api/v1/workspace/deletion-request`,
+  ADR 0068 (paths: ADR 0077 amendment).
 - Metrics (OTel) and runbooks: `app/core/metrics.py`, `docs/runbooks/`.
 - Deployment (proposed): ADR 0069, `deploy/`; Langfuse self-hosting (proposed): ADR 0070.

@@ -196,9 +196,18 @@ class DataRightsService:
         await self._r.flush()
         return _read(row, retention_basis=await self._retention_basis())
 
+    async def current_delete(self) -> DataRequestRead:
+        """The workspace's open deletion request (scheduled or running); 404 when there is none."""
+        row = await self._r.requests.active(DataRequestKind.DELETE)
+        if row is None:
+            raise NotFoundError(copy.DATA_RIGHTS["delete_not_scheduled"])
+        return _read(row, retention_basis=await self._retention_basis())
+
     async def cancel_delete(self) -> DataRequestRead:
         row = await self._r.requests.active(DataRequestKind.DELETE)
-        if row is None or row.status != DataRequestStatus.SCHEDULED:
+        if row is None:
+            raise NotFoundError(copy.DATA_RIGHTS["delete_not_scheduled"])
+        if row.status != DataRequestStatus.SCHEDULED:
             raise ConflictError(copy.DATA_RIGHTS["nothing_to_cancel"])
         row.status = DataRequestStatus.CANCELLED.value
         row.finished_at = clock.now()

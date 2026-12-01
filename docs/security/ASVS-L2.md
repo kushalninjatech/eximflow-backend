@@ -127,7 +127,7 @@ No server-side sessions or cookies: every request carries a short-lived Clerk JW
 | 8.1.1 | Sensitive data not cached by clients/proxies | Met | `Cache-Control: no-store` on every response unless an endpoint sets a policy (public reference data only) (`SecurityHeadersMiddleware`). |
 | 8.2.x | Client-side storage | N/A here | Frontend repo. |
 | 8.3.1 | Sensitive data in body/headers, not URLs | Met | Tokens in `Authorization`; SSE supports `Last-Event-ID` header; signed file URLs are short-lived and scrubbed from logs. |
-| 8.3.2 | Users can export and delete their data | Met | `POST /workspace/export`, `POST /workspace/delete` with statutory retention (ADR 0068, `tests/integration/data_rights/`). |
+| 8.3.2 | Users can export and delete their data | Met | `POST /workspace/exports`, `POST /workspace/deletion-request` with statutory retention (ADR 0068, `tests/integration/data_rights/`). |
 | 8.3.4 | Sensitive data identified with a retention policy | Met | Statutory record retention per country pack (`RecordRetention`), export archives expire after 7 days. |
 | 8.3.6 | Sensitive data overwritten/removed after use | Partial | Export archives deleted by timer; temp files are spooled and closed. Backups keep deleted data up to 35 days (documented). |
 | 8.3.5 | Access to sensitive data audited | Met | Bank details masked for people without `finance:read` (ADR 0031); changes audited without values. |
