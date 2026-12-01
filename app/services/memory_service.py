@@ -156,6 +156,7 @@ class MemoryService:
             )
         )
         await self._record(item, AuditAction.CREATE, "memory.proposed", "proposed")
+        await self._items.refresh(item)
         return MemoryRead.model_validate(item)
 
     async def exists(self, dedupe_key: str) -> bool:
@@ -238,6 +239,7 @@ class MemoryService:
             # Indexed now; a failure is logged and the nightly consolidation retries. A point
             # whose confirmation rolls back is harmless: every hit is re-checked in Postgres.
             await self._index_now([item])
+        await self._items.refresh(item)
         return item
 
     # ---------------------------------------------------------------- read
