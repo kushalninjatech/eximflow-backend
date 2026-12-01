@@ -2,6 +2,10 @@
 
 Preferences are personal: a member reads and writes only their own. The team default and team
 saved views are changed only by members who manage workspace settings (admins, owners).
+
+Report pages (`report:<key>`, ADR 0111) keep a report's filters and grouping: they are checked
+against the report's catalogue as the writer sees it, and team ones as every member sees it (no
+cost or receivable-amount filters or groupings), so a shared view opens for everyone.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from app.core.constants import AuditAction
 from app.core.diff import changes_between
 from app.core.exceptions import NotFoundError, PermissionDeniedError, UnauthorizedError
 from app.core.http import ensure_version
+from app.core.reports import report_of_page
 from app.core.shipment_constants import SavedViewScope, ViewLayout, ViewPage
 from app.core.tenancy import TenantContext
 from app.models.view import SavedView, ViewPreference
@@ -27,6 +32,7 @@ from app.schemas.view import (
     ViewPreferenceRead,
     ViewPreferenceWrite,
 )
+from app.services.report_service import ReportService
 
 # What a page looks like before anyone has chosen anything.
 DEFAULT_GROUP_BY: dict[ViewPage, str | None] = {
@@ -59,12 +65,24 @@ class ViewService:
         audit: AuditRepository,
         *,
         can_manage_team: bool,
+        reports: ReportService | None = None,
     ) -> None:
         self._ctx = ctx
         self._prefs = preferences
         self._saved = saved
         self._audit = audit
         self._can_manage_team = can_manage_team
+        self._reports = reports
+
+    async def _check_report(
+        self, page: ViewPage | str, filters: dict[str, Any], group_by: str | None, *, team: bool
+    ) -> None:
+        key = report_of_page(str(page.value if isinstance(page, ViewPage) else page))
+        if key is None:
+            return
+        if self._reports is None:  # pragma: no cover - wiring error
+            raise RuntimeError("the report service is not wired")
+        await self._reports.check_view(key, filters=filters, group_by=group_by, shared=team)
 
     @property
     def _user(self) -> uuid.UUID:
@@ -85,6 +103,7 @@ class ViewService:
         return await self.get_team_default(page)
 
     async def put_preference(self, page: ViewPage, data: ViewPreferenceWrite) -> ViewPreferenceRead:
+        await self._check_report(page, data.filters, data.group_by, team=False)
         pref = await self._prefs.for_user(self._user, page.value, lock=True)
         pref = await self._write(pref, page, data, user_id=self._user)
         return _read(pref, "user")
@@ -113,6 +132,7 @@ class ViewService:
         self, page: ViewPage, data: ViewPreferenceWrite
     ) -> ViewPreferenceRead:
         self._require_team_manager()
+        await self._check_report(page, data.filters, data.group_by, team=True)
         pref = await self._prefs.team_default(page.value, lock=True)
         pref = await self._write(pref, page, data, user_id=None)
         await self._audit.record(
@@ -163,6 +183,7 @@ class ViewService:
         team = data.scope is SavedViewScope.TEAM
         if team:
             self._require_team_manager()
+        await self._check_report(data.page, data.filters, data.group_by, team=team)
         view = await self._saved.add(
             SavedView(
                 tenant_id=self._ctx.tenant_id,
@@ -181,8 +202,15 @@ class ViewService:
     ) -> SavedViewRead:
         view = await self._writable(view_id)
         ensure_version(expected_version, view.version)
+        changes = data.model_dump(mode="json", exclude_unset=True)
+        await self._check_report(
+            view.page,
+            changes.get("filters", view.filters),
+            changes.get("group_by", view.group_by),
+            team=view.scope == SavedViewScope.TEAM.value,
+        )
         before = _fields(view)
-        for key, value in data.model_dump(mode="json", exclude_unset=True).items():
+        for key, value in changes.items():
             setattr(view, key, value)
         view.version += 1
         await self._saved.flush()

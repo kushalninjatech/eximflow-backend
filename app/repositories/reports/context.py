@@ -1,0 +1,130 @@
+"""What a report's SQL needs from outside the database (ADR 0109): the tenant's today, time zone
+and base currency, the report rate per currency (ADR 0103), and the realisation periods of the
+workspace's pack (ADR 0105). Built by the service; the SQL helpers here turn it into expressions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Date, Integer, Numeric, String, and_, case, cast, func, literal, null
+from sqlalchemy.sql.elements import ColumnElement
+
+
+@dataclass(frozen=True, slots=True)
+class BaseRate:
+    """1 unit of a currency = `rate` units of the base currency, recorded on `rate_date`."""
+
+    rate: Decimal
+    rate_date: date
+
+
+@dataclass(frozen=True, slots=True)
+class DeadlinePeriod:
+    """A realisation period (mirrors `app.packs.base.RealisationPeriod`)."""
+
+    months: int
+    effective_from: date | None = None
+    effective_to: date | None = None
+    currency: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReportSqlContext:
+    today: date
+    now: datetime
+    time_zone: str
+    base_currency: str
+    base_digits: int
+    rates: Mapping[str, BaseRate] = field(default_factory=dict)
+    periods: tuple[DeadlinePeriod, ...] = ()
+    default_months: int | None = None
+
+
+# ---------------------------------------------------------------- expressions
+
+
+def money_round(value: Any, digits: Any) -> ColumnElement[Any]:
+    """Half away from zero (half up for the positive amounts reports show), like `round_money`."""
+    return func.round(cast(value, Numeric), digits)
+
+
+def rate_of(ctx: ReportSqlContext, currency: Any) -> ColumnElement[Any]:
+    """The report rate to the base currency (1 for the base itself; NULL without a rate)."""
+    whens = [(currency == code, literal(r.rate, Numeric(18, 8))) for code, r in ctx.rates.items()]
+    return case(
+        (currency == ctx.base_currency, literal(Decimal(1), Numeric(18, 8))),
+        *whens,
+        else_=null(),
+    )
+
+
+def rate_date_of(ctx: ReportSqlContext, currency: Any) -> ColumnElement[Any]:
+    whens = [(currency == code, literal(r.rate_date, Date)) for code, r in ctx.rates.items()]
+    if not whens:
+        return cast(null(), Date)
+    return case(*whens, else_=cast(null(), Date))
+
+
+def to_base(ctx: ReportSqlContext, amount: Any, currency: Any) -> ColumnElement[Any]:
+    """`amount` in the base currency, rounded once (`ageing.to_base`); NULL without a rate."""
+    return case(
+        (currency == ctx.base_currency, cast(amount, Numeric)),
+        else_=money_round(amount * rate_of(ctx, currency), ctx.base_digits),
+    )
+
+
+def _applies(p: DeadlinePeriod, on: Any, currency: Any) -> ColumnElement[bool]:
+    conds: list[ColumnElement[bool]] = []
+    if p.currency is not None:
+        conds.append(currency == p.currency)
+    if p.effective_from is not None:
+        conds.append(on >= p.effective_from)
+    if p.effective_to is not None:
+        conds.append(on <= p.effective_to)
+    return and_(*conds) if conds else literal(True)
+
+
+def deadline_months(ctx: ReportSqlContext, on: Any, currency: Any) -> ColumnElement[Any]:
+    """`RealisationScheme.deadline_months_for(on, currency)` as SQL: the first applicable
+    currency-specific period, else the first applicable general one, else the default."""
+    ordered = [p for p in ctx.periods if p.currency is not None] + [
+        p for p in ctx.periods if p.currency is None
+    ]
+    default = (
+        literal(ctx.default_months, Integer)
+        if ctx.default_months is not None
+        else cast(null(), Integer)
+    )
+    if not ordered:
+        return default
+    return case(
+        *((_applies(p, on, currency), literal(p.months, Integer)) for p in ordered), else_=default
+    )
+
+
+def add_months(on: Any, months: Any) -> ColumnElement[Any]:
+    """`payments_support.add_months` (the day clamped to the month's end) as SQL."""
+    return cast(on + func.make_interval(0, months), Date)
+
+
+def local_date(ctx: ReportSqlContext, at: Any) -> ColumnElement[Any]:
+    """A timestamptz as a date in the workspace's time zone."""
+    return cast(func.timezone(ctx.time_zone, at), Date)
+
+
+def month_of(value: Any) -> ColumnElement[Any]:
+    return cast(func.to_char(value, "YYYY-MM"), String)
+
+
+def local_month(ctx: ReportSqlContext, at: Any) -> ColumnElement[Any]:
+    return month_of(func.timezone(ctx.time_zone, at))
+
+
+def days_between(later: Any, earlier: Any) -> ColumnElement[Any]:
+    """Whole days (`date - date` is an integer in Postgres)."""
+    return cast(later - earlier, Integer)

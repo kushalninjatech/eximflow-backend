@@ -49,6 +49,7 @@ from app.api.v1.endpoints import (
     purser,
     reference,
     remittances,
+    reports,
     rule_packs,
     sales,
     search,
@@ -124,6 +125,7 @@ api_router.include_router(files.links_router)
 api_router.include_router(interactions.router)
 api_router.include_router(notifications.router)
 api_router.include_router(exports.router)
+api_router.include_router(reports.router)
 api_router.include_router(search.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)

@@ -1,4 +1,4 @@
-"""List exports (IMX-01, IMX-03, ADR 0076).
+"""List and report exports (IMX-01, IMX-03, RPT-02; ADR 0076, 0111).
 
 `POST /exports` checks the resource's permission, its columns and filters and the row limit, then
 stores a queued job and starts it once the request commits. The job (a Celery task) streams rows
@@ -9,8 +9,15 @@ signed link once ready.
 
 Resources are pluggable: `register(ExportSpec(...))` adds one; each names its permission, its
 columns (key, label, how to read the cell) and which filters it accepts. Cost and margin fields
-are never exportable (ADR 0025). Text cells that a spreadsheet would run as a formula are
-neutralised.
+are never exportable from lists (ADR 0025). Text cells that a spreadsheet would run as a formula
+are neutralised.
+
+Reports (`{report, filters, group_by, sort, format}`, ADR 0111) use the same job: the request is
+validated by the report service as the requester sees the report (hidden cost or amount columns
+can't be asked for), the job walks the report engine with the requester's *current* role (a
+column they may no longer see is left out of the file) and writes typed XLSX, CSV or a PDF through
+the document engine's renderer; the download link is refused while the export holds a column the
+caller may not see.
 """
 
 from __future__ import annotations
@@ -30,14 +37,15 @@ from typing import IO, Any
 
 from openpyxl import Workbook
 
+from app.clients.pdf.base import PdfRenderer
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.config import Settings
-from app.core.constants import AuditAction, TaskQueueName
+from app.core.constants import AuditAction, MembershipStatus, Role, TaskQueueName
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
 from app.core.logging import get_logger
-from app.core.permissions import Permission
+from app.core.permissions import Permission, can_see_costs, permissions_for
 from app.core.record_constants import (
     EXPORT_TASK,
     ExportFormat,
@@ -45,6 +53,8 @@ from app.core.record_constants import (
     ExportStatus,
     RecordTimer,
 )
+from app.core.report_constants import REPORT_EXPORT_BATCH, REPORT_PDF_MAX_ROWS, ReportKey
+from app.core.reports import CATALOGUE, Visibility
 from app.core.tenancy import TenantContext
 from app.models.export import ExportJob
 from app.repositories.activity import AuditRepository, EventRepository
@@ -57,6 +67,8 @@ from app.schemas.export import (
     ExportResourceRead,
 )
 from app.schemas.pagination import Page
+from app.services.report_service import PreparedReport, ReportService
+from app.services.reports.files import ReportFileBuilder, ReportLayout
 
 log = get_logger("exports")
 
@@ -65,6 +77,7 @@ STORAGE_PREFIX = "exports/"
 _MIME = {
     ExportFormat.CSV: "text/csv",
     ExportFormat.XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ExportFormat.PDF: "application/pdf",
 }
 # A cell starting with one of these is run as a formula by spreadsheet apps (CSV injection).
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -372,14 +385,32 @@ def _query(filters: dict[str, Any]) -> ExportQuery:
     )
 
 
+def _label(resource: ExportResource, report: str | None) -> str:
+    if report is not None:
+        return copy.REPORT_TITLES.get(report, copy.EXPORT_RESOURCE_LABELS["report"])
+    return copy.EXPORT_RESOURCE_LABELS[resource.value]
+
+
 def _read(row: ExportJob, **extra: Any) -> ExportRead:
     read = ExportRead.model_validate(row)
-    return read.model_copy(
-        update={"resource_label": copy.EXPORT_RESOURCE_LABELS[read.resource.value], **extra}
-    )
+    return read.model_copy(update={"resource_label": _label(read.resource, row.report), **extra})
+
+
+def _hidden_columns(job: ExportJob, vis: Visibility) -> builtins.list[str]:
+    """Columns of a report export that `vis` may not see (sensitivity from the catalogue)."""
+    if job.report is None:
+        return []
+    report = CATALOGUE[ReportKey(job.report)]
+    return [c.key for c in report.columns if c.key in job.columns and not vis.allows(c.sensitivity)]
 
 
 # ---------------------------------------------------------------- API
+
+
+def _visibility(permissions: frozenset[Permission]) -> Visibility:
+    return Visibility(
+        costs=can_see_costs(permissions), amounts=Permission.FINANCE_READ in permissions
+    )
 
 
 @dataclass(frozen=True)
@@ -409,6 +440,7 @@ class ExportService:
         queue: TaskQueue,
         storage: ObjectStorage,
         settings: ExportSettings,
+        reports: ReportService | None = None,
     ) -> None:
         self._ctx = ctx
         self._permissions = permissions
@@ -418,6 +450,7 @@ class ExportService:
         self._queue = queue
         self._storage = storage
         self._settings = settings
+        self._reports = reports
 
     def resources(self) -> builtins.list[ExportResourceRead]:
         return [
@@ -435,6 +468,9 @@ class ExportService:
         ]
 
     async def create(self, data: ExportCreate) -> ExportRead:
+        if data.report is not None:
+            return await self._create_report(data, data.report)
+        assert data.resource is not None
         spec = REGISTRY[data.resource]
         if spec.permission not in self._permissions:
             raise PermissionDeniedError(
@@ -447,7 +483,7 @@ class ExportService:
                 copy.EXPORTS["unknown_column"].format(columns=", ".join(unknown)),
                 details={"field": "columns", "unknown": unknown},
             )
-        filters = data.filters.model_dump(mode="json", exclude_defaults=True)
+        filters = data.list_filters().model_dump(mode="json", exclude_defaults=True)
         stray = sorted(set(filters) - spec.filters)
         if stray:
             raise ValidationFailedError(
@@ -472,8 +508,62 @@ class ExportService:
                 updated_by=self._ctx.actor_id,
             )
         )
+        return await self._queued(job)
+
+    async def _create_report(self, data: ExportCreate, key: ReportKey) -> ExportRead:
+        """A report export: validated as the requester sees the report (ADR 0111)."""
+        if self._reports is None:  # pragma: no cover - wiring error
+            raise RuntimeError("the report service is not wired")
+        prep = await self._reports.prepare(
+            key.value, filters=data.filters, group_by=data.group_by, sort=data.sort
+        )
+        shown = [c.key for c in prep.report.columns]
+        columns = data.columns or shown
+        unknown = [c for c in columns if c not in shown]
+        if unknown:
+            hidden = [c for c in unknown if CATALOGUE[key].column(c) is not None]
+            message = copy.REPORTS["columns_hidden"] if hidden else copy.EXPORTS["unknown_column"]
+            raise ValidationFailedError(
+                message.format(columns=", ".join(unknown)),
+                details={"field": "columns", "unknown": unknown},
+            )
+        rows = await self._reports.count(prep)
+        limit = (
+            min(self._settings.max_rows, REPORT_PDF_MAX_ROWS)
+            if data.format is ExportFormat.PDF
+            else self._settings.max_rows
+        )
+        if rows > limit:
+            template = (
+                copy.REPORTS["pdf_too_many_rows"]
+                if data.format is ExportFormat.PDF
+                else copy.EXPORTS["too_many_rows"]
+            )
+            raise ValidationFailedError(
+                template.format(rows=rows, limit=limit),
+                details={"code": "too_many_rows", "rows": rows, "limit": limit},
+            )
+        request = prep.request
+        job = await self._exports.add(
+            ExportJob(
+                tenant_id=self._ctx.tenant_id,
+                resource=ExportResource.REPORT.value,
+                report=key.value,
+                format=data.format.value,
+                filters=request.filters_json(),
+                columns=list(dict.fromkeys(columns)),
+                group_by=request.group.key if request.group is not None else None,
+                sort=str(request.sort),
+                status=ExportStatus.QUEUED.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        return await self._queued(job)
+
+    async def _queued(self, job: ExportJob) -> ExportRead:
         await self._exports.refresh(job)
-        label = copy.EXPORT_RESOURCE_LABELS[data.resource.value]
+        label = _label(ExportResource(job.resource), job.report)
         await self._audit.record(
             self._ctx,
             action=AuditAction.CREATE,
@@ -482,7 +572,7 @@ class ExportService:
             summary=copy.RECORD_EVENT_LINES["export.requested"].format(resource_label=label),
             changes={
                 "columns": {"from": None, "to": job.columns},
-                "filters": {"from": None, "to": filters},
+                "filters": {"from": None, "to": job.filters},
             },
         )
         await self._events.append(
@@ -490,7 +580,12 @@ class ExportService:
             type="export.requested",
             subject_type=SUBJECT,
             subject_id=job.id,
-            payload={"resource": job.resource, "resource_label": label, "format": job.format},
+            payload={
+                "resource": job.resource,
+                "report": job.report,
+                "resource_label": label,
+                "format": job.format,
+            },
         )
         ctx, export_id = self._ctx, str(job.id)
 
@@ -506,6 +601,12 @@ class ExportService:
         job = await self._visible(export_id)
         if job.status != ExportStatus.READY.value or job.storage_key is None:
             return _read(job)
+        hidden = _hidden_columns(job, _visibility(self._permissions))
+        if hidden:
+            raise PermissionDeniedError(
+                copy.REPORTS["export_hidden"],
+                details={"code": "costs_hidden", "columns": hidden},
+            )
         ttl = self._settings.signed_url_ttl
         url = await self._storage.signed_url(
             self._ctx, job.storage_key, ttl, download_name=job.file_name
@@ -531,20 +632,68 @@ class ExportService:
 # ---------------------------------------------------------------- the job
 
 
+def _layout(prep: PreparedReport, columns: builtins.list[Any], totals: Any) -> ReportLayout:
+    generated = clock.now().astimezone(prep.zone)
+    return ReportLayout(
+        title=prep.report.title,
+        columns=columns,
+        group=prep.request.group,
+        base_currency=prep.base_currency,
+        zone=prep.zone,
+        about=prep.about(totals, generated=generated),
+        notes=prep.notes(totals),
+        meta_line=prep.meta_line(generated=generated),
+    )
+
+
 @dataclass
 class _Result:
     rows: int = 0
     payload: bytes = b""
     columns: list[str] = field(default_factory=list)
+    mime_type: str = ""
+    extension: str = ""
+    # Report columns the requester may no longer see: left out of the file.
+    dropped: list[str] = field(default_factory=list)
+
+
+class ExportRefusedError(Exception):
+    """The requester may no longer run this export (left the workspace, lost access)."""
+
+
+@dataclass(frozen=True)
+class _ReportJob:
+    key: ReportKey
+    filters: dict[str, Any]
+    columns: list[str]
+    group_by: str | None
+    sort: str | None
+    requested_by: uuid.UUID | None
+
+
+async def _requester_permissions(
+    u: ExportUnit, requested_by: uuid.UUID | None
+) -> frozenset[Permission]:
+    """The requester's permissions now (not when they asked): a report file never holds what
+    their current role may not see (ADR 0111)."""
+    member = await u.memberships.get_by_user(requested_by) if requested_by else None
+    if member is None or member.status != MembershipStatus.ACTIVE.value:
+        raise ExportRefusedError("member_inactive")
+    return permissions_for(Role(member.role))
 
 
 class ExportJobs:
     def __init__(
-        self, scope: ExportScope, storage: ObjectStorage, settings: ExportSettings
+        self,
+        scope: ExportScope,
+        storage: ObjectStorage,
+        settings: ExportSettings,
+        pdf: PdfRenderer | None = None,
     ) -> None:
         self._scope = scope
         self._storage = storage
         self._settings = settings
+        self._pdf = pdf
 
     async def run(self, ctx: TenantContext, export_id: uuid.UUID) -> str:
         async with self._scope(ctx) as u:
@@ -558,19 +707,39 @@ class ExportJobs:
             resource, fmt = ExportResource(job.resource), ExportFormat(job.format)
             filters, columns = dict(job.filters), list(job.columns)
             requested_by = job.created_by
+            report = (
+                _ReportJob(
+                    ReportKey(job.report),
+                    filters,
+                    columns,
+                    job.group_by,
+                    job.sort,
+                    requested_by,
+                )
+                if job.report is not None
+                else None
+            )
+        label = _label(resource, report.key.value if report else None)
         try:
-            result = await self._write(ctx, resource, fmt, filters, columns)
+            if report is not None:
+                result = await self._write_report(ctx, fmt, report)
+            else:
+                result = await self._write(ctx, resource, fmt, filters, columns)
             stamp = clock.now().strftime("%Y%m%d-%H%M")
-            file_name = f"{resource.value}-{stamp}.{fmt.value}"
-            key = f"{STORAGE_PREFIX}{export_id}.{fmt.value}"
-            await self._storage.put(ctx, key, result.payload, _MIME[fmt])
+            name = report.key.value if report is not None else resource.value
+            file_name = f"{name}-{stamp}{result.extension}"
+            key = f"{STORAGE_PREFIX}{export_id}{result.extension}"
+            await self._storage.put(ctx, key, result.payload, result.mime_type)
+        except ExportRefusedError as exc:
+            log.warning("export_refused", export_id=str(export_id), reason=str(exc))
+            await self._fail(ctx, export_id, requested_by, label, copy.REPORTS["export_refused"])
+            return ExportStatus.FAILED.value
         except Exception as exc:
             log.error("export_failed", export_id=str(export_id), error_type=type(exc).__name__)
-            await self._fail(ctx, export_id, requested_by, resource)
+            await self._fail(ctx, export_id, requested_by, label, copy.EXPORTS["failed"])
             raise
         now = clock.now()
         expires = now + self._settings.ttl
-        label = copy.EXPORT_RESOURCE_LABELS[resource.value]
         async with self._scope(ctx) as u:
             job = await u.exports.get_for_update(export_id)
             assert job is not None
@@ -599,6 +768,11 @@ class ExportJobs:
                     "status": {"from": "running", "to": "ready"},
                     "row_count": {"from": None, "to": result.rows},
                     "sha256": {"from": None, "to": hashlib.sha256(result.payload).hexdigest()},
+                    **(
+                        {"columns_left_out": {"from": None, "to": result.dropped}}
+                        if result.dropped
+                        else {}
+                    ),
                 },
             )
             await u.events.append(
@@ -608,6 +782,7 @@ class ExportJobs:
                 subject_id=export_id,
                 payload={
                     "resource": resource.value,
+                    "report": report.key.value if report is not None else None,
                     "resource_label": label,
                     "rows": result.rows,
                     "requested_by": str(requested_by) if requested_by else None,
@@ -643,30 +818,76 @@ class ExportJobs:
             spool.seek(0)
             # TODO(verify): multipart upload through the storage port for very large files.
             result.payload = spool.read()
+        result.mime_type = _MIME[fmt]
+        result.extension = f".{fmt.value}"
         return result
+
+    async def _write_report(
+        self, ctx: TenantContext, fmt: ExportFormat, job: _ReportJob
+    ) -> _Result:
+        """Walk the report with the requester's current visibility into a typed file."""
+        limit = self._settings.max_rows
+        if fmt is ExportFormat.PDF:
+            limit = min(limit, REPORT_PDF_MAX_ROWS)
+        with tempfile.SpooledTemporaryFile(max_size=8 * 2**20) as spool:
+            async with self._scope(ctx) as u:
+                permissions = await _requester_permissions(u, job.requested_by)
+                service = ReportService(ctx, permissions, u.reports, u.tenants)
+                try:
+                    prep = await service.prepare(
+                        job.key.value, filters=job.filters, group_by=job.group_by, sort=job.sort
+                    )
+                except (ValidationFailedError, PermissionDeniedError, NotFoundError) as exc:
+                    raise ExportRefusedError(type(exc).__name__) from exc
+                shown = {c.key: c for c in prep.report.columns}
+                chosen = [shown[k] for k in job.columns if k in shown]
+                dropped = [k for k in job.columns if k not in shown]
+                totals = await service.all_totals(prep)
+                builder = ReportFileBuilder(
+                    fmt,
+                    _layout(prep, chosen, totals),
+                    spool,
+                    group_totals={g.key: g.aggregate for g in totals.groups},
+                    group_labels={
+                        g.key: prep.group_label(g.label) or copy.REPORTS["none"]
+                        for g in totals.groups
+                    },
+                )
+                async for batch in service.stream(prep, batch=REPORT_EXPORT_BATCH, max_rows=limit):
+                    builder.add(batch)
+            rendered = await builder.finish(totals.total, self._pdf)
+        return _Result(
+            rows=builder.rows_written,
+            payload=rendered.data,
+            columns=[c.key for c in chosen],
+            mime_type=rendered.mime_type,
+            extension=rendered.extension,
+            dropped=dropped,
+        )
 
     async def _fail(
         self,
         ctx: TenantContext,
         export_id: uuid.UUID,
         requested_by: uuid.UUID | None,
-        resource: ExportResource,
+        label: str,
+        error: str,
     ) -> None:
         async with self._scope(ctx) as u:
             job = await u.exports.get_for_update(export_id)
             if job is None:
                 return
             job.status = ExportStatus.FAILED.value
-            job.error = copy.EXPORTS["failed"]
+            job.error = error
             job.finished_at = clock.now()
-            label = copy.EXPORT_RESOURCE_LABELS[resource.value]
             await u.events.append(
                 ctx,
                 type="export.failed",
                 subject_type=SUBJECT,
                 subject_id=export_id,
                 payload={
-                    "resource": resource.value,
+                    "resource": job.resource,
+                    "report": job.report,
                     "resource_label": label,
                     "audience_user_ids": [str(requested_by)] if requested_by else [],
                 },

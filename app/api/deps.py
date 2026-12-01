@@ -181,6 +181,7 @@ from app.repositories.reference import (
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository, OutboxRepository, TimerRepository
+from app.repositories.reports import ReportRepository
 from app.repositories.rule_pack import (
     DocRequirementRuleRepository,
     DocumentDependencyRepository,
@@ -284,6 +285,7 @@ from app.services.recovery_wording import (
 )
 from app.services.reference_service import ReferenceRepositories, ReferenceService
 from app.services.remittance_service import RemittanceService
+from app.services.report_service import ReportService
 from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
@@ -647,12 +649,21 @@ def get_file_service(
     )
 
 
+def get_report_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ReportService:
+    return ReportService(ctx, current.permissions, ReportRepository(db), TenantRepository(db))
+
+
 def get_export_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
     queue: TaskQueue = Depends(get_queue),
     storage: ObjectStorage = Depends(get_object_storage),
+    reports: ReportService = Depends(get_report_service),
 ) -> ExportService:
     return ExportService(
         ctx,
@@ -663,6 +674,7 @@ def get_export_service(
         queue,
         storage,
         export_settings(get_settings()),
+        reports,
     )
 
 
@@ -951,6 +963,7 @@ def get_view_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    reports: ReportService = Depends(get_report_service),
 ) -> ViewService:
     return ViewService(
         ctx,
@@ -958,6 +971,7 @@ def get_view_service(
         SavedViewRepository(db),
         AuditRepository(db),
         can_manage_team=Permission.SETTINGS_MANAGE in current.permissions,
+        reports=reports,
     )
 
 

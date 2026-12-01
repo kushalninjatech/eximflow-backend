@@ -1,4 +1,4 @@
-"""List exports (IMX-01, IMX-03)."""
+"""List and report exports (IMX-01, IMX-03, RPT-02; ADR 0076, 0111)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,23 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
 
 from app.core.record_constants import ExportFormat, ExportResource, ExportStatus
+from app.core.report_constants import ReportKey
 from app.schemas.common import CountryCode, StrictModel
 
 ColumnKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+GroupKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+SortKey = Annotated[str, StringConstraints(pattern=r"^-?[a-z][a-z0-9_]{0,38}$")]
 
 
 class ExportFilters(StrictModel):
@@ -33,11 +44,37 @@ class ExportFilters(StrictModel):
 
 
 class ExportCreate(StrictModel):
-    resource: ExportResource
+    """A list (`resource`) or a report (`report`, with its `group_by` and `sort`). A list's
+    filters are its screen's (`ExportFilters`); a report's are its catalogue filters."""
+
+    resource: ExportResource | None = None
+    report: ReportKey | None = None
     format: ExportFormat = ExportFormat.CSV
-    filters: ExportFilters = Field(default_factory=ExportFilters)
-    # Column keys in the order wanted; omitted: the resource's default columns.
+    filters: dict[str, JsonValue] = Field(default_factory=dict)
+    # Column keys in the order wanted; omitted: the list's default columns (every column of a
+    # report the requester may see).
     columns: Annotated[list[ColumnKey], Field(min_length=1, max_length=60)] | None = None
+    group_by: GroupKey | None = None
+    sort: SortKey | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> ExportCreate:
+        if self.report is not None:
+            if self.resource not in (None, ExportResource.REPORT):
+                raise ValueError("Give either a list (resource) or a report, not both.")
+            self.resource = ExportResource.REPORT
+            return self
+        if self.resource is None or self.resource is ExportResource.REPORT:
+            raise ValueError("Name the list (resource) or the report to export.")
+        if self.format is ExportFormat.PDF:
+            raise ValueError("PDF is available for reports; export lists as CSV or XLSX.")
+        if self.group_by is not None or self.sort is not None:
+            raise ValueError("group_by and sort apply to reports.")
+        ExportFilters.model_validate(self.filters)
+        return self
+
+    def list_filters(self) -> ExportFilters:
+        return ExportFilters.model_validate(self.filters)
 
 
 class ExportRead(BaseModel):
@@ -46,6 +83,9 @@ class ExportRead(BaseModel):
     id: uuid.UUID
     resource: ExportResource
     resource_label: str = ""
+    report: ReportKey | None = None
+    group_by: str | None = None
+    sort: str | None = None
     format: ExportFormat
     filters: dict[str, object]
     columns: list[str]
