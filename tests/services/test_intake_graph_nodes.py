@@ -26,6 +26,7 @@ from app.services.intake.signals import SignalHit
 from app.services.intake_graph import (
     END,
     IntakeGraph,
+    IntakeOutcome,
     _Att,
     _Msg,
     _State,
@@ -279,3 +280,35 @@ async def test_runner_stops_at_end(tenant_a: TenantContext) -> None:
     assert calls == ["load"]
     assert outcome.skipped
     assert outcome.status is None
+
+
+async def test_a_failing_requirement_analysis_does_not_fail_intake(
+    tenant_a: TenantContext,
+) -> None:
+    h = intake_harness()
+    seen: list[uuid.UUID] = []
+
+    class Exploding:
+        async def analyse(self, ctx: TenantContext, requirement_id: uuid.UUID) -> object:
+            seen.append(requirement_id)
+            raise RuntimeError("boom")
+
+    g = IntakeGraph(
+        cast(SessionMaker, None),
+        storage=FakeStorage(),
+        translator=TranslationReader(h.router),
+        classifier=IntakeClassifyReader(h.router),
+        requirements=Exploding(),
+    )
+    requirement_id = uuid.uuid4()
+
+    async def load(st: _State) -> str:
+        st.outcome = IntakeOutcome(
+            st.message_id, AnalysisStatus.COMPLETED, requirement_id=requirement_id
+        )
+        return END
+
+    g._nodes["load"] = load
+    outcome = await g.run(tenant_a, uuid.uuid4())
+    assert seen == [requirement_id]
+    assert outcome.status is AnalysisStatus.COMPLETED

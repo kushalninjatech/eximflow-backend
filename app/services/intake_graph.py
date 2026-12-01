@@ -133,7 +133,6 @@ class IntakeSettings:
     approvals: ApprovalSettings = field(default_factory=ApprovalSettings)
     # Below this combined intent confidence the card is "needs review" and nothing is proposed.
     min_intent_confidence: float = 0.5
-    max_attempts: int = 5
 
 
 @dataclass(frozen=True)
@@ -330,7 +329,8 @@ class IntakeGraph:
         if outcome.requirement_id is not None and self._requirements is not None:
             try:
                 await self._requirements.analyse(ctx, outcome.requirement_id)
-            except AppError as exc:  # the card is written; the analysis can be re-run by hand
+            except Exception as exc:  # noqa: BLE001 - the card is committed; a failed analysis
+                # must not fail (and re-queue) intake. It can be re-run from the Orders screen.
                 log.warning("requirement_analysis_failed", error=type(exc).__name__)
         return outcome
 
