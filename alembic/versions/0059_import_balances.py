@@ -14,9 +14,9 @@ ADR 0112, 0113, 0114.
   `opening_settled_amount` (ADR 0114), zero for every existing row.
 - `realisation_records.payment_id` / `allocation_id` become nullable together (an opening entry).
 
-Downgrade removes exactly what this adds. It deletes the imports of the six kinds and the
-track-history rows written as opening balances (their CHECK values go away), and refuses while an
-opening realisation entry exists (there is no payment to give it back).
+Downgrade removes exactly what this adds, with the data that only exists through it: the
+imports of the six kinds, the track-history rows written as opening balances, the opening amounts
+and the opening realisation entries (they have no payment record to go back to).
 """
 
 from __future__ import annotations
@@ -194,18 +194,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE realisation_records NO FORCE ROW LEVEL SECURITY")
-    count = (
-        op.get_bind()
-        .execute(sa.text("SELECT count(*) FROM realisation_records WHERE payment_id IS NULL"))
-        .scalar_one()
+    # Opening entries have no payment to give back: they go, like the other opening data.
+    _unforced(
+        "realisation_records",
+        "DELETE FROM realisation_records WHERE payment_id IS NULL OR allocation_id IS NULL",
     )
-    op.execute("ALTER TABLE realisation_records FORCE ROW LEVEL SECURITY")
-    if count:
-        raise RuntimeError(
-            f"{count} opening realisation entries exist; they have no payment to go back to. "
-            "Remove them before downgrading below 0059."
-        )
     op.drop_constraint(
         op.f("ck_realisation_records_payment_with_allocation"), "realisation_records", "check"
     )
