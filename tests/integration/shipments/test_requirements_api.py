@@ -313,7 +313,7 @@ async def test_shipment_from_a_confirmed_sales_order(
 ) -> None:
     so_id, customer = await confirmed_order(client, ws)
     r = await client.post(
-        f"/api/v1/sales-orders/{so_id}/shipments",
+        f"/api/v1/orders/sales-orders/{so_id}/shipments",
         json={"pol": "INNSA", "pod": "DEHAM", "origin_country": "IN"},
         headers={**ws.headers(), "Idempotency-Key": "ship-1"},
     )
@@ -335,7 +335,7 @@ async def test_shipment_from_a_confirmed_sales_order(
     assert all(ln["sales_order_line_id"] for ln in lines)
     assert codes(await requirements(client, ws, s["id"]))
     again = await client.post(
-        f"/api/v1/sales-orders/{so_id}/shipments",
+        f"/api/v1/orders/sales-orders/{so_id}/shipments",
         json={"pol": "INNSA", "pod": "DEHAM", "origin_country": "IN"},
         headers={**ws.headers(), "Idempotency-Key": "ship-1"},
     )
@@ -346,10 +346,12 @@ async def test_draft_or_unknown_orders_cannot_be_shipped(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     draft = await new_sales_order(client, ws)
-    r = await client.post(f"/api/v1/sales-orders/{draft}/shipments", json={}, headers=ws.headers())
+    r = await client.post(
+        f"/api/v1/orders/sales-orders/{draft}/shipments", json={}, headers=ws.headers()
+    )
     assert r.status_code == 422
     assert r.json()["details"]["code"] == "sales_order_not_confirmed"
     r = await client.post(
-        f"/api/v1/sales-orders/{uuid.uuid4()}/shipments", json={}, headers=ws.headers()
+        f"/api/v1/orders/sales-orders/{uuid.uuid4()}/shipments", json={}, headers=ws.headers()
     )
     assert r.status_code == 404

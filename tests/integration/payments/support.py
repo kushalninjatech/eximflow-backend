@@ -15,7 +15,7 @@ from tests.integration.conftest import Workspace
 API = "/api/v1"
 INVOICES = f"{API}/invoices"
 PAYMENTS = f"{API}/payments"
-REALISATION = f"{API}/realisation"
+REALISATION = f"{API}/realisations"
 INCENTIVES = f"{API}/incentives"
 FX = f"{API}/fx-rates"
 SO = f"{API}/orders/sales-orders"
@@ -119,7 +119,7 @@ async def sales_order(
     so = await post(client, SO, body, ws.headers())
     if status == "draft":
         return so
-    so = await post(client, f"{SO}/{so['id']}/proforma", {}, ws.headers(), code=200)
+    so = await post(client, f"{SO}/{so['id']}/issue-proforma", {}, ws.headers(), code=200)
     if status == "pi_issued":
         return so
     return await post(

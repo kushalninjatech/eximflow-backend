@@ -154,7 +154,7 @@ async def test_costs_are_hidden_from_viewers(client: httpx.AsyncClient, ws: Work
     assert (await client.get(f"{FQ}/{q['id']}", headers=viewer)).status_code == 403
     assert (await client.get(f"{FQ}/{q['id']}", headers=finance)).status_code == 200
     # Finance can read costs but doesn't run trade.
-    r = await client.post(f"{FQ}/{q['id']}/booking-request", headers=finance)
+    r = await client.post(f"{FQ}/{q['id']}/request-booking", headers=finance)
     assert r.status_code == 403
 
 
@@ -348,7 +348,7 @@ async def test_parse_reply_reads_a_quote_with_evidence(
     ).json()
     assert compare["recommended_quote_id"] is None
     assert compare["quotes"][0]["excluded"] == "needs_review"
-    blocked = await client.post(f"{FQ}/{q['id']}/booking-request", headers=ws.headers())
+    blocked = await client.post(f"{FQ}/{q['id']}/request-booking", headers=ws.headers())
     assert blocked.status_code == 409
     assert (await client.post(f"{FQ}/{q['id']}/confirm", headers=ws.headers())).status_code == 428
     ok = await client.post(
@@ -370,10 +370,10 @@ async def test_booking_request_is_a_draft_and_happens_once(
 ) -> None:
     q = await _create(client, ws)
     stale = await client.post(
-        f"{FQ}/{q['id']}/booking-request", headers={**ws.headers(), "If-Match": 'W/"7"'}
+        f"{FQ}/{q['id']}/request-booking", headers={**ws.headers(), "If-Match": 'W/"7"'}
     )
     assert stale.status_code == 412
-    r = await client.post(f"{FQ}/{q['id']}/booking-request", headers=ws.headers())
+    r = await client.post(f"{FQ}/{q['id']}/request-booking", headers=ws.headers())
     assert r.status_code == 201, r.text
     result = r.json()
     assert result["route"] == "require_approval"
@@ -386,7 +386,7 @@ async def test_booking_request_is_a_draft_and_happens_once(
     )
     assert "2485.50 USD" in approval[0] or "2485.5000 USD" in approval[0]
     assert approval[1] == "pending"
-    again = await client.post(f"{FQ}/{q['id']}/booking-request", headers=ws.headers())
+    again = await client.post(f"{FQ}/{q['id']}/request-booking", headers=ws.headers())
     assert again.status_code == 409
     put = await client.put(
         f"{FQ}/{q['id']}",
@@ -400,7 +400,7 @@ async def test_expired_quotes_cant_be_booked_and_replace_needs_if_match(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     q = await _create(client, ws, valid_until=(T0 - timedelta(days=2)).date().isoformat())
-    r = await client.post(f"{FQ}/{q['id']}/booking-request", headers=ws.headers())
+    r = await client.post(f"{FQ}/{q['id']}/request-booking", headers=ws.headers())
     assert r.status_code == 409
     body = quote_body(q["provider_party_id"], ocean="1700")
     assert (await client.put(f"{FQ}/{q['id']}", json=body, headers=ws.headers())).status_code == 428

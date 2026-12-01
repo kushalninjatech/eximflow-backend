@@ -26,6 +26,7 @@ from pydantic import JsonValue, ValidationError
 from app.clients.tracking.base import ProviderEvent, TrackingSnapshot
 from app.clients.tracking.factory import TrackingProviders
 from app.core import clock, copy
+from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType, AutomationKey
 from app.core.constants import AuditAction, Channel, TimerStatus, TradeDirection
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
@@ -56,6 +57,7 @@ from app.core.tracking_constants import (
 from app.models.party import Contact
 from app.models.shipment import Booking, Shipment
 from app.models.tracking import TrackingEvent, TrackingSubscription, VesselPositionRow
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.tracking import TrackingRepositories
 from app.schemas.approval import ProposalCreate
@@ -70,6 +72,7 @@ from app.schemas.tracking import (
     TrackingSubscriptionRead,
     VesselPositionRead,
 )
+from app.services.ai_feature_service import feature_enabled
 from app.services.approval_service import ApprovalService
 from app.services.shipments.coordinator import DEAD_BOOKING_STATUSES, ShipmentCoordinator
 from app.services.shipments.proposals import (
@@ -211,8 +214,11 @@ class TrackingService:
         providers: TrackingProviders | None = None,
         settings: TrackingSettings | None = None,
         exceptions: AlertExceptionHook | None = None,
+        features: AIFeatureSettingRepository | None = None,
     ) -> None:
         self._ctx = ctx
+        # Live tracking automations (ADR 0080): read on ingest; None means always on (tests).
+        self._features = features
         self._r = repos
         self._s = shipments
         self._approvals = approvals
@@ -407,6 +413,12 @@ class TrackingService:
             sub.last_event_at = now
         await self._r.subscriptions.flush()
         if not new_keys and not lfds_changed:
+            return report
+        if self._features is not None and not await feature_enabled(
+            self._features, AIFeature.LIVE_TRACKING
+        ):
+            # Turned off: the events are stored and shown on the shipment; nothing is applied,
+            # alerted or drafted. A person records milestones and dates by hand.
             return report
         if shipment.status in TERMINAL_STATUSES:
             return report

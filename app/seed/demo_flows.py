@@ -500,7 +500,7 @@ class DemoFlows:
         self.ai.document = None
         # Document check across the shipment's documents: HS code and consignee mismatches,
         # a correction request to BlueWave waiting in Approvals.
-        await self.api.post(f"shipments/{sid}/check", expect=(200,))
+        await self.api.post(f"shipments/{sid}/ai-check", expect=(200,))
         self.s.bump("documents_read")
 
     def _queued_runs(self) -> list[uuid.UUID]:
@@ -815,7 +815,7 @@ class DemoFlows:
         received. Recorded here by hand, as finance would, then the shipment is closed."""
         for spec in [s for s in SHIPMENTS if s.progress == "closed"]:
             sid = self.shipment(spec.number)["id"]
-            records = await self.api.get("realisation", shipment_id=sid, user="finance")
+            records = await self.api.get("realisations", shipment_id=sid, user="finance")
             for record in records["items"]:
                 for stage, ref in (
                     ("bank_advice", f"FIRA{spec.number}01"),
@@ -825,7 +825,7 @@ class DemoFlows:
                     if record["status"] == "complete":
                         break
                     record = await self.api.post(
-                        f"realisation/{record['id']}/stages",
+                        f"realisations/{record['id']}/stages",
                         {"stage": stage, "reference": ref},
                         user="finance",
                     )

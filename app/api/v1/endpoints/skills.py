@@ -7,7 +7,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.api.deps import get_skill_service, require
+from app.api.deps import get_skill_service, require, require_ai
+from app.core.ai_features import AIFeature
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser
 from app.schemas.skill import (
@@ -61,7 +62,8 @@ async def add_version(
 @router.post(
     "/{skill_id}/versions/{version_no}/evaluate",
     response_model=SkillVersionRead,
-    dependencies=[Depends(MANAGE)],
+    # Evaluation asks models (ADR 0062): needs Skills on (ADR 0080).
+    dependencies=[Depends(MANAGE), Depends(require_ai(AIFeature.SKILLS))],
 )
 async def evaluate_version(
     skill_id: uuid.UUID, version_no: int, service: Service

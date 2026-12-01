@@ -1,9 +1,9 @@
 """Migration 0040 (ADR 0071): every existing stage maps to the four tracks, the status and the
 phase; saved views move from `stage` to `phase`; the downgrade maps back to the same stages.
 
-Runs on its own fresh database (like `tests/integration/test_migrations.py`): upgrade to 0031,
-seed shipments in every old stage as the superuser (RLS is FORCEd), upgrade to 0040 and check,
-downgrade to 0031 and check again.
+Runs on its own fresh database (like `tests/integration/test_migrations.py`): upgrade to 0040's
+parent, seed shipments in every old stage as the superuser (RLS is FORCEd), upgrade to 0040 and
+check, downgrade to the parent and check again.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -224,7 +225,10 @@ def _seed(dsn: str) -> dict[str, uuid.UUID]:
 
 def test_upgrade_maps_every_stage_and_downgrade_maps_back(db: tuple[Config, str]) -> None:
     cfg, dsn = db
-    command.upgrade(cfg, "0031")
+    # The revision before 0040 (the lead re-chains parallel migrations at merge).
+    parent = ScriptDirectory.from_config(cfg).get_revision("0040").down_revision
+    assert isinstance(parent, str)
+    command.upgrade(cfg, parent)
     ids = _seed(dsn)
     before = {
         str(r[0]): (r[1], r[2]) for r in run(dsn, "SELECT id, stage, previous_stage FROM shipments")
@@ -274,7 +278,7 @@ def test_upgrade_maps_every_stage_and_downgrade_maps_back(db: tuple[Config, str]
     assert prefs["orders"] == ("stage", {"stage": ["draft"]})  # other pages untouched
     assert run(dsn, "SELECT count(*) FROM shipment_track_changes")[0][0] == 0
 
-    command.downgrade(cfg, "0031")
+    command.downgrade(cfg, parent)
     after = {
         str(r[0]): (r[1], r[2]) for r in run(dsn, "SELECT id, stage, previous_stage FROM shipments")
     }

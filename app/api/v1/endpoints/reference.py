@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Response
 
 from app.api.deps import get_reference_service
+from app.api.screens import screens
 from app.core.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from app.core.reference_constants import HsLevel, PortFunction, UnitKind
 from app.schemas.pagination import Page
@@ -105,7 +106,7 @@ async def list_imdg_classes(service: Service) -> list[ImdgClassRead]:
     return await service.imdg_classes()
 
 
-@router.get("/hs", response_model=Page[HsEntryRead])
+@router.get("/hs", response_model=Page[HsEntryRead], openapi_extra=screens("PRD-05"))
 async def search_hs(
     service: Service,
     q: Search = None,

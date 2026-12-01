@@ -9,13 +9,16 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import get_tracking_sync_service
+from app.api.screens import screens
 from app.schemas.integration import WebhookReceipt
 from app.services.tracking_sync_service import TrackingSyncService
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 
-@router.post("/tracking/{provider}", response_model=WebhookReceipt)
+@router.post(
+    "/tracking/{provider}", response_model=WebhookReceipt, openapi_extra=screens("SHP-03h")
+)
 async def tracking_webhook(
     provider: str,
     request: Request,

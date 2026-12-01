@@ -6,9 +6,10 @@
 
 ## Decision
 
-1. **Migration 0040** (revision `0040`, down `0031`) maps every shipment's stage (for one on hold,
-   the stage it left) onto the tracks, conservatively — under-stating is safe because the
-   coordinator derives forward from the facts on the next proposal, over-stating is not:
+1. **Migration 0040** (revision `0040`, down `0043` after the Build 1 re-chain) maps every
+   shipment's stage (for one on hold, the stage it left) onto the tracks, conservatively —
+   under-stating is safe because the coordinator derives forward from the facts on the next
+   proposal, over-stating is not:
 
    | stage | ops | documents | regulatory |
    |---|---|---|---|

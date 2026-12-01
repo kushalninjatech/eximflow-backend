@@ -52,4 +52,5 @@ def build_tracking_service(
         exceptions=ExceptionPlannerService(
             ctx, unit, approvals=approvals, writer=TemplateRecoveryWriter()
         ),
+        features=unit.features,
     )

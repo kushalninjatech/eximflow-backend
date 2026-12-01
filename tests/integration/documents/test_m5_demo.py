@@ -139,7 +139,7 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     shipment = await post(
         client,
         ws,
-        f"/api/v1/sales-orders/{so_id}/shipments",
+        f"/api/v1/orders/sales-orders/{so_id}/shipments",
         {"pol": "INNSA", "pod": "DEHAM", "origin_country": "IN"},
         201,
     )
@@ -205,7 +205,7 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     )
 
     # ---------------------------------------------------------------- check -> discrepancy
-    run = await post(client, ws, f"/api/v1/shipments/{sid}/checks", None, 200)
+    run = await post(client, ws, f"/api/v1/shipments/{sid}/check-runs", None, 200)
     [finding] = [d for d in run["discrepancies"] if d["field_key"] == "goods.hs_code"]
     assert finding["severity"] == "blocking"
     assert finding["subject_source"] == "BL_DRAFT"
@@ -218,7 +218,7 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     outcome = await post(
         client,
         ws,
-        f"/api/v1/discrepancies/{finding['id']}/correction-request",
+        f"/api/v1/discrepancies/{finding['id']}/request-correction",
         {"recipient_party_id": forwarder["id"], "recipient_contact_ids": [contact["id"]]},
         201,
     )
@@ -287,7 +287,7 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
     assert bl2["version"] == 2
     await render(ws, storage, bl2["id"])
     await extract(ws, bl2["id"], [item("goods.hs_code", "5205.23", "HS code 5205.23")])
-    rerun = await post(client, ws, f"/api/v1/shipments/{sid}/checks", None, 200)
+    rerun = await post(client, ws, f"/api/v1/shipments/{sid}/check-runs", None, 200)
     assert finding["id"] in rerun["fixed_discrepancy_ids"]
     detail = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
     assert detail["open_blocking_discrepancies"] == 0

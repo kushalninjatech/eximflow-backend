@@ -277,7 +277,7 @@ async def test_rfq_email_to_realisation_across_every_module(
     shipment = await post(
         client,
         ws,
-        f"{API}/sales-orders/{so['id']}/shipments",
+        f"{API}/orders/sales-orders/{so['id']}/shipments",
         {"pol": m.pol.locode, "pod": m.pod.locode, "origin_country": m.pol.country},
     )
     sid = shipment["id"]
@@ -408,7 +408,7 @@ async def test_rfq_email_to_realisation_across_every_module(
 
     # ---------------------------------------------------------------- Document check
     use_check_service(app, ws, scripted.providers)
-    checked = await post(client, ws, f"{SHIP}/{sid}/check", None, code=200)
+    checked = await post(client, ws, f"{SHIP}/{sid}/ai-check", None, code=200)
     blocking = {
         (d["rule_key"], d["subject_source"])
         for d in checked["check_run"]["discrepancies"]
@@ -475,7 +475,7 @@ async def test_rfq_email_to_realisation_across_every_module(
     [run_id] = [x for x in queued_runs(queue) if x not in before]
     scripted.current = clean
     assert await runner.run(ai_ctx(ws), run_id) is ExtractionStatus.SUCCEEDED
-    rechecked = await post(client, ws, f"{SHIP}/{sid}/check", None, code=200)
+    rechecked = await post(client, ws, f"{SHIP}/{sid}/ai-check", None, code=200)
     still = {
         (d["rule_key"], d["subject_source"])
         for d in rechecked["check_run"]["discrepancies"]
@@ -597,14 +597,14 @@ async def test_rfq_email_to_realisation_across_every_module(
 
     # ---------------------------------------------------------------- realisation (IN pack)
     [record_id] = allocated["realisation_ids"]
-    realisation = await get(client, ws, f"{API}/realisation")
+    realisation = await get(client, ws, f"{API}/realisations")
     [rec] = [x for x in realisation["items"] if x["id"] == record_id]
     assert rec["pack_code"] == "IN"
     assert rec["current_stage"] == "payment_received"
     rec = await post(
         client,
         ws,
-        f"{API}/realisation/{record_id}/stages",
+        f"{API}/realisations/{record_id}/stages",
         {
             "stage": "bank_advice",
             "reference": "FIRA-SYN-0078",
@@ -620,7 +620,7 @@ async def test_rfq_email_to_realisation_across_every_module(
         rec = await post(
             client,
             ws,
-            f"{API}/realisation/{record_id}/stages",
+            f"{API}/realisations/{record_id}/stages",
             {"stage": stage, "reference": ref},
             code=200,
             headers=if_match(ws.headers(), rec["version"]),

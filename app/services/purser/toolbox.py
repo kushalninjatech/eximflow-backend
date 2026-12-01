@@ -121,6 +121,8 @@ class PurserToolbox:
     memory_index: MemoryIndex | None = None
     # None: a workspace without these modules; the tools answer "not available".
     sources: ModuleDataSource | None = None
+    # Memory and learning switch (ADR 0080): off, no learned fact is read into an answer.
+    use_memory: bool = True
 
     @classmethod
     def on_sessions(
@@ -131,6 +133,7 @@ class PurserToolbox:
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
         sources: ModuleDataSource | None = None,
+        use_memory: bool = True,
     ) -> PurserToolbox:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[PurserToolRepositories]:
             return purser_tool_repositories(ctx, sessions)
@@ -141,6 +144,7 @@ class PurserToolbox:
             approval_settings=approval_settings or ApprovalSettings(),
             memory_index=memory_index,
             sources=sources,
+            use_memory=use_memory,
         )
 
     @property
@@ -360,12 +364,14 @@ class PurserToolbox:
             if party is None:
                 raise NotFoundError(copy.PURSER["not_found"])
             contacts = await r.lookups.contacts(party.id)
-            memories = [
-                m
-                for m in await self._memory(r).retrieve(
+            learned = (
+                await self._memory(r).retrieve(
                     self.tc.question, [("party", party.id, None)], limit=10
                 )
-            ]
+                if self.use_memory
+                else []
+            )
+            memories = [m for m in learned]
         name = party.display_name or party.legal_name
         data: dict[str, JsonValue] = {
             "id": str(party.id),

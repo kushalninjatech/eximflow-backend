@@ -407,5 +407,5 @@ The approvals and integrations branches are already built. Merge them in C0, the
 | D3 | Accounting | No general ledger. Tally (then Zoho) voucher sync |
 | D4 | Templates | P0: a fixed, high-quality template per document with tenant letterhead and field overrides. P1: per-buyer variants. P2: designer |
 | D5 | Shipment status | Replace the single stage line with parallel tracks (ops / documents / money / regulatory), recorded in a new ADR that amends ADR 0002 |
-| D6 | AI milestones | Pause M2, M3, M7 and M11 until C3. Keep the AI core and validators as they are |
-| D7 | Build brief | Amend BUILD_PROMPT §16 to the C0–C7 order, and add "every AI action has a manual twin" to the hard rules |
+| D6 | AI milestones | **Decided (owner):** the AI layer stays built; every AI feature can be turned on or off per deployment and per workspace, and C0–C7 are accepted with AI off (ADR 0080, `GET/PUT /ai/features`). Replaces "pause M2, M3, M7 and M11 until C3" |
+| D7 | Build brief | "Every AI action has a manual twin" is hard rule 12 and BUILD_PROMPT amendment 6 (done). The C0–C7 order for §16 is still to amend |

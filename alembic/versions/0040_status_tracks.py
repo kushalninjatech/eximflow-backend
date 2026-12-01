@@ -1,7 +1,7 @@
 """status tracks: the shipment's single stage becomes four parallel tracks plus a status
 
 Revision ID: 0040
-Revises: 0031
+Revises: 0043
 Create Date: 2026-12-01
 
 Written by hand (ADR 0071-0073, amending ADR 0002 and 0020).
@@ -49,7 +49,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0040"
-down_revision: str | None = "0031"
+down_revision: str | None = "0043"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

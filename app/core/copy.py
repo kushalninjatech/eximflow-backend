@@ -21,6 +21,63 @@ AUTOMATION_NAMES: Final[dict[str, str]] = {
     "purser": "Purser",
 }
 
+# AI feature switches (ADR 0080): name, what it does, and what a person does by hand when it is off.
+AI_FEATURE_NAMES: Final[dict[str, str]] = {
+    "all": "AI",
+    **AUTOMATION_NAMES,
+    "memory": "Memory and learning",
+    "skills": "Skills",
+    "import_mapping": "Import column mapping",
+}
+
+AI_FEATURE_DESCRIPTIONS: Final[dict[str, str]] = {
+    "all": "Every AI feature in this workspace.",
+    "smart_inbox": "Sorts incoming email and WhatsApp, links it to records and reads enquiries.",
+    "document_reading": "Reads uploaded documents and fills in their key fields.",
+    "document_check": "Explains name and address differences and drafts correction requests.",
+    "document_drafting": "Suggests a template and LC wording when you ask for help drafting.",
+    "follow_ups": "Chases missing documents and promises on a schedule.",
+    "freight_quotes": "Reads a forwarder's reply into a freight quote.",
+    "live_tracking": "Updates shipments from carrier tracking and drafts buyer updates.",
+    "collections": "Drafts payment reminders and reads payment advice.",
+    "purser": "Answers questions and prepares actions in chat.",
+    "memory": "Learns from your corrections and uses what it learned.",
+    "skills": "Step-by-step procedures Purser follows.",
+    "import_mapping": "Matches spreadsheet columns to fields when you import data.",
+}
+
+AI_FEATURE_MANUAL: Final[dict[str, str]] = {
+    "all": "Everything AI does can be done by hand from the same screens.",
+    "smart_inbox": "Messages still arrive in the inbox. Link them to records and reply by hand.",
+    "document_reading": "Documents are still stored and shown. Enter or confirm their fields by hand.",
+    "document_check": "Run the Document check and request corrections from each mismatch by hand.",
+    "document_drafting": "Generate documents from templates and edit them by hand.",
+    "follow_ups": "Send reminders yourself from the record or the inbox.",
+    "freight_quotes": "Enter the quote's charges by hand and compare quotes as usual.",
+    "live_tracking": "Tracking events are still shown. Record milestones and dates by hand.",
+    "collections": "Draft a reminder from the invoice and record payments by hand.",
+    "purser": "Use the screens directly.",
+    "memory": "Nothing new is learned and learned facts are not used by AI.",
+    "skills": "Purser works without skills; skills can't be tested.",
+    "import_mapping": "Match each column to a field by hand before importing.",
+}
+
+AI_FEATURE_REASONS: Final[dict[str, str]] = {
+    "on": "On",
+    "ai_off_for_deployment": "AI is turned off for this installation.",
+    "feature_off_for_deployment": "This feature is turned off for this installation.",
+    "ai_off_for_workspace": "AI is turned off for this workspace.",
+    "feature_off_for_workspace": "Turned off for this workspace.",
+}
+
+AI_FEATURE_ERRORS: Final[dict[str, str]] = {
+    "disabled": "{name} is turned off. {manual}",
+    "unavailable": "{name} can't be turned on here: {reason}",
+    "unknown": "There is no AI feature called {key}.",
+    "turned_on": "{name} turned on",
+    "turned_off": "{name} turned off",
+}
+
 LABELS: Final[dict[str, str]] = {
     "suggested_by_ai": "Suggested by AI",
     "read_by_ai": "Read by AI",
