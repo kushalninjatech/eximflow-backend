@@ -16,15 +16,40 @@ class InvoiceKind(StrEnum):
 
 
 class InvoiceStatus(StrEnum):
-    """`overdue` is not a status: it depends on today, so it is computed (ageing bucket)."""
+    """`overdue` is not a status: it depends on today, so it is computed (ageing bucket).
 
+    `draft` has no number and isn't a receivable yet; `credited` is settled by credit notes alone
+    (nothing paid), ADR 0102."""
+
+    DRAFT = "draft"
     OPEN = "open"
     PARTIALLY_PAID = "partially_paid"
     PAID = "paid"
+    CREDITED = "credited"
     CANCELLED = "cancelled"
 
 
 OPEN_INVOICE_STATUSES = frozenset({InvoiceStatus.OPEN, InvoiceStatus.PARTIALLY_PAID})
+# Nothing more to collect: settled by money (and notes) or by credit notes alone.
+SETTLED_INVOICE_STATUSES = frozenset({InvoiceStatus.PAID, InvoiceStatus.CREDITED})
+# Issued invoices: numbered, receivables (open or settled), not cancelled.
+ISSUED_INVOICE_STATUSES = OPEN_INVOICE_STATUSES | SETTLED_INVOICE_STATUSES
+
+
+class InvoiceTransition(StrEnum):
+    """Moves a person asks for with `POST /invoices/{id}/transitions` (ADR 0102)."""
+
+    CANCELLED = "cancelled"
+
+
+class InvoiceNoteKind(StrEnum):
+    CREDIT = "credit"
+    DEBIT = "debit"
+
+
+class InvoiceNoteStatus(StrEnum):
+    ISSUED = "issued"
+    CANCELLED = "cancelled"
 
 
 class PaymentSource(StrEnum):
@@ -108,6 +133,8 @@ class MatchReason(StrEnum):
 class RealisationStatus(StrEnum):
     OPEN = "open"
     COMPLETE = "complete"
+    # The allocation that started it was undone (ADR 0102); kept for the record, never counted.
+    CANCELLED = "cancelled"
 
 
 class IncentiveStatus(StrEnum):
@@ -129,6 +156,47 @@ OPEN_INCENTIVE_STATUSES = frozenset(
         IncentiveStatus.SANCTIONED,
     }
 )
+
+
+class AgeingGroupBy(StrEnum):
+    BUYER = "buyer"
+
+
+class ReminderState(StrEnum):
+    """Rows of the reminders list (REM-01): due soon, or past due."""
+
+    DUE = "due"
+    OVERDUE = "overdue"
+
+
+class RemittanceStatus(StrEnum):
+    """How much of an inward remittance is mapped to invoices or shipping bills (ADR 0104)."""
+
+    UNALLOCATED = "unallocated"
+    PARTIALLY_ALLOCATED = "partially_allocated"
+    ALLOCATED = "allocated"
+
+
+class CertificateStatus(StrEnum):
+    """A realisation certificate as its issuer reports it (e-BRC: active or cancelled)."""
+
+    ACTIVE = "active"
+    CANCELLED = "cancelled"
+
+
+class CertificateMatch(StrEnum):
+    """Whether an imported certificate was matched to realisation records (ADR 0104)."""
+
+    MATCHED = "matched"
+    UNMATCHED = "unmatched"
+    AMBIGUOUS = "ambiguous"
+    # Cancelled by the issuer: stored, never matched.
+    SKIPPED = "skipped"
+
+
+class CertificateSource(StrEnum):
+    IMPORT = "import"
+    MANUAL = "manual"
 
 
 class TimerKind(StrEnum):
