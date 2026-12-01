@@ -66,6 +66,8 @@ class ConsistencyCell(BaseModel):
     raw: CellValue = None
     document_id: uuid.UUID | None = None
     evidence_ref: str | None = None
+    # A received document's value: its review status (`needs_review` = not confirmed yet).
+    field_status: str | None = None
     status: CellStatus
     severity: Severity | None = None
     flags: list[ConsistencyFlag] = Field(default_factory=list)

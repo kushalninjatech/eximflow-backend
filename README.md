@@ -208,6 +208,15 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   HTML drafts instead.
 - `/api/v1/document-templates` (admins): workspace templates with letterhead and logo; built-in
   defaults at `/document-templates/builtin`. Templates are test-rendered before they are saved.
+- The core set also covers the bill of exchange and bank covering letter (ADR 0095), the
+  beneficiary certificate (`BC`: what the LC's 46A/47A or the buyer's requirements ask to certify,
+  in the credit's words) and the shipment advice (`SHIPPING_ADVICE`), with declarations from the
+  exporter's country pack (India: the GST export endorsement). Built-in templates print every word
+  from a label catalog (`app/services/compose/catalogs/<language>.yaml`); `language` on generate
+  picks it, the buyer's language is the default when available (ADR 0124).
+- `GET /api/v1/shipments/{id}/consistency` (DOC-09): invoice, packing list, BL, LC and export
+  declaration side by side, field by field, with every mismatch the document check finds and the
+  recorded discrepancy to decide; computed live, nothing stored (ADR 0125).
 - Follow-ups (ADR 0054): cut-off reminders, required documents nobody has sent and commitments
   found by intake open a chase that climbs reminder -> firmer -> notify owner -> suggest a call,
   picks the contact, channel and language from master data and confirmed memory, respects quiet

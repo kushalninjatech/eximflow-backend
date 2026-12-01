@@ -60,7 +60,7 @@ from app.schemas.consistency import (
     ConsistencyRow,
     ConsistencySummary,
 )
-from app.services.check_service import check_rule_spec
+from app.services.check_service import check_rule_spec, without_presence_on
 from app.services.compose.context import ComposeContext, MasterSnapshot
 from app.services.compose.loader import SnapshotLoader
 from app.services.compose.matrix import (
@@ -135,6 +135,8 @@ class _Column:
     record_ref: str | None = None
     # A document's own source of values (the engine includes it even when it carries none).
     is_document: bool = False
+    # Received documents: each value's review status (auto_accepted, needs_review, ...).
+    field_status: dict[str, str] = field(default_factory=dict)
 
     def fill(self, values: Mapping[str, FieldData | None], evidence: str) -> None:
         """Add values this column doesn't have yet (a document's own fields win)."""
@@ -155,6 +157,25 @@ class _Column:
 
 def _iso(value: date | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+@dataclass(frozen=True)
+class ShipmentMatrix:
+    """What a document check run takes: the field matrix, the document sources in it, the LC."""
+
+    fields: dict[str, dict[str, SourceValue]]
+    documents: list[str]
+    lc_id: uuid.UUID | None
+    # Columns that are records without their document (no presence findings about them).
+    record_only: frozenset[str] = frozenset()
+
+
+def _record_only(columns: Iterable[_Column]) -> frozenset[str]:
+    return frozenset(
+        c.source
+        for c in columns
+        if c.kind in ("transport_document", "customs_declaration") and c.document_id is None
+    )
 
 
 def _json_value(value: FieldData | None) -> CellValue:
@@ -197,6 +218,13 @@ def master_columns(
         doc_type=ComposeDocType.COO, doc_number="-", doc_date=clock.now().date(), master=master
     )
     values = master_values(ctx)
+    # The consignee and notify party count as master data only where the shipment names them
+    # (text or party): a buyer's address standing in for an unnamed consignee is no reason to
+    # demand one on the bill of lading (the document check's glue matrix did the same).
+    if not (shipment.consignee_text or shipment.consignee_id):
+        values.pop("consignee.text", None)
+    if not (shipment.notify_text or shipment.notify_party_id):
+        values.pop("notify.text", None)
     if master.incoterm:
         values["incoterm"] = master.incoterm
     values["shipper.name"] = master.seller.name
@@ -294,30 +322,23 @@ class ConsistencyService:
         self._costs_visible = costs_visible
 
     async def view(self, shipment_id: uuid.UUID) -> ConsistencyRead:
-        shipment = await self._r.shipments.shipments.get_live(shipment_id)
-        if shipment is None:
-            raise NotFoundError(copy.SHIPMENT["not_found"])
-        columns = await self._columns(shipment)
-        lc = await self._r.lookups.letter_of_credit(shipment.lc_id) if shipment.lc_id else None
-        if lc is not None:
-            col = _Column("LC", "letter_of_credit", _source_label("LC"), record_id=lc.id)
-            col.record_ref = lc.lc_number
-            for key, value in lc_values(lc).items():
-                if value is not None and value != "":
-                    col.values[key] = value
-                    col.evidence[key] = f"lc:{LC_TAGS[key]}"
-            columns.append(col)
+        shipment = await self._shipment(shipment_id)
+        columns, lc = await self._gather(shipment, costs_visible=self._costs_visible)
         matrix = build_matrix(c.source_value() for c in columns)
         documents = [c.source for c in columns if c.is_document]
         check_input = CheckInput(fields=matrix, documents=documents)
         rules_source, specs = await self._specs()
         as_of = clock.now().date()
-        findings = run_checks(check_input, specs, lc=terms_of(lc) if lc else None, as_of=as_of)
+        findings = without_presence_on(
+            run_checks(check_input, specs, lc=terms_of(lc) if lc else None, as_of=as_of),
+            _record_only(columns),
+        )
         recorded = await self._r.discrepancies.for_shipment(shipment.id)
         latest = await self._r.check_runs.latest_for_shipment(shipment.id)
         raw = json.dumps(check_input.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
         out_columns = self._column_reads(columns)
-        rows, summary = _rows(out_columns, matrix, findings, recorded)
+        statuses = {c.source: c.field_status for c in columns}
+        rows, summary = _rows(out_columns, matrix, findings, recorded, statuses)
         return ConsistencyRead(
             shipment_id=shipment.id,
             shipment_ref=shipment.ref,
@@ -333,9 +354,42 @@ class ConsistencyService:
             summary=summary,
         )
 
+    async def matrix(self, shipment_id: uuid.UUID) -> ShipmentMatrix:
+        """The field matrix a document check run records its findings from: the same one the
+        view shows, every document included (checks are about the paperwork, not who looks)."""
+        shipment = await self._shipment(shipment_id)
+        columns, lc = await self._gather(shipment, costs_visible=True)
+        return ShipmentMatrix(
+            fields=build_matrix(c.source_value() for c in columns),
+            documents=[c.source for c in columns if c.is_document],
+            lc_id=lc.id if lc else None,
+            record_only=_record_only(columns),
+        )
+
+    async def _shipment(self, shipment_id: uuid.UUID) -> Shipment:
+        shipment = await self._r.shipments.shipments.get_live(shipment_id)
+        if shipment is None:
+            raise NotFoundError(copy.SHIPMENT["not_found"])
+        return shipment
+
+    async def _gather(
+        self, shipment: Shipment, *, costs_visible: bool
+    ) -> tuple[list[_Column], LetterOfCredit | None]:
+        columns = await self._columns(shipment, costs_visible=costs_visible)
+        lc = await self._r.lookups.letter_of_credit(shipment.lc_id) if shipment.lc_id else None
+        if lc is not None:
+            col = _Column("LC", "letter_of_credit", _source_label("LC"), record_id=lc.id)
+            col.record_ref = lc.lc_number
+            for key, value in lc_values(lc).items():
+                if value is not None and value != "":
+                    col.values[key] = value
+                    col.evidence[key] = f"lc:{LC_TAGS[key]}"
+            columns.append(col)
+        return columns, lc
+
     # ---------------------------------------------------------------- sources
 
-    async def _columns(self, shipment: Shipment) -> list[_Column]:
+    async def _columns(self, shipment: Shipment, *, costs_visible: bool) -> list[_Column]:
         master = await SnapshotLoader(self._r, self._ctx.tenant_id).matrix_master(shipment)
         master_vals, booking_vals = master_columns(master, shipment)
         if not booking_vals:
@@ -356,29 +410,34 @@ class ConsistencyService:
         ]
         for col in columns:
             col.evidence = {k: f"{col.source.lower()}:{k}" for k in col.values}
-        by_document = await self._document_columns(shipment, master.currency if master else None)
+        by_document = await self._document_columns(
+            shipment, master.currency if master else None, costs_visible=costs_visible
+        )
         columns += list(by_document.values())
         await self._transport_columns(shipment, columns, by_document)
         await self._declaration_columns(shipment, columns)
         return columns
 
     async def _document_columns(
-        self, shipment: Shipment, currency: str | None
+        self, shipment: Shipment, currency: str | None, *, costs_visible: bool
     ) -> dict[uuid.UUID, _Column]:
         docs = [
             d
             for d in await self._r.lookups.current_documents(shipment.id)
             if d.document_type_code != OTHER_DOCUMENT_TYPE and d.archived_at is None
         ]
-        if not self._costs_visible:
+        if not costs_visible:
             hidden = await self._costs.cost_bearing(d.id for d in docs)
             docs = [d for d in docs if d.id not in hidden]
         generated = await self._r.lookups.generated_by_documents([d.id for d in docs])
-        fields = await self._r.lookups.accepted_fields(
+        # Every stored value, those still waiting for review included: nothing slips through
+        # while it waits (ADR 0047); the cell says which ones a person hasn't confirmed.
+        fields = await self._r.lookups.document_fields(
             [d.id for d in docs if d.id not in generated]
         )
         received: dict[uuid.UUID, dict[str, FieldData]] = defaultdict(dict)
         evidence: dict[uuid.UUID, dict[str, str]] = defaultdict(dict)
+        status: dict[uuid.UUID, dict[str, str]] = defaultdict(dict)
         for f in fields:
             if f.row_index is not None:
                 continue
@@ -386,6 +445,7 @@ class ConsistencyService:
             if value is not None and f.field_key not in received[f.document_id]:
                 received[f.document_id][f.field_key] = value
                 evidence[f.document_id][f.field_key] = f"field:{f.id} status:{f.status}"
+                status[f.document_id][f.field_key] = f.status
         counts: dict[str, int] = {}
         out: dict[uuid.UUID, _Column] = {}
         for doc in docs:
@@ -402,6 +462,7 @@ class ConsistencyService:
             else:
                 col.values = received[doc.id]
                 col.evidence = evidence[doc.id]
+                col.field_status = status[doc.id]
             out[doc.id] = col
         return out
 
@@ -555,6 +616,7 @@ def _rows(
     matrix: Mapping[str, Mapping[str, SourceValue]],
     findings: Sequence[Finding],
     recorded: Sequence[Discrepancy],
+    field_status: Mapping[str, Mapping[str, str]] | None = None,
 ) -> tuple[list[ConsistencyRow], ConsistencySummary]:
     by_fingerprint, by_rule = _decisions(recorded)
     flags: dict[tuple[str, str], list[ConsistencyFlag]] = defaultdict(list)
@@ -635,6 +697,9 @@ def _rows(
                     status=status,
                     severity=subject[0].severity if subject else None,
                     flags=cell_flags,
+                    field_status=(field_status or {}).get(col.source, {}).get(key)
+                    if has_value
+                    else None,
                 )
             )
         severities = [c.severity for c in cells if c.severity is not None]

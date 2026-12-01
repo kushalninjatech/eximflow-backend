@@ -1960,6 +1960,7 @@ def get_shipment_check_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     checks: CheckService = Depends(get_check_service),
+    consistency: ConsistencyService = Depends(get_consistency_service),
 ) -> ShipmentCheckService:
     repos = ShipmentRepositories.from_session(db)
     return ShipmentCheckService(
@@ -1970,6 +1971,7 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        consistency,
     )
 
 

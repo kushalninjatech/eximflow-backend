@@ -7,12 +7,14 @@ import uuid
 from typing import Any
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.permissions import Role
 from tests.integration.compose.support import generate, post, world
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import SO, master
 from tests.integration.sales.support import confirmed_order
+from tests.integration.test_query_counts import counting
 from tests.synthetic_documents import pdf
 
 API = "/api/v1"
@@ -323,3 +325,39 @@ async def test_a_shipment_without_goods_still_shows_its_documents(
     pol = cell(data, "transport.pol", "BL_DRAFT")
     assert (pol["value"], pol["status"]) == ("INMUN", "mismatch")
     assert [f["rule_key"] for f in pol["flags"]] == ["pol.consistent"]
+
+
+async def test_the_view_runs_the_same_queries_however_many_lines_and_documents(
+    client: httpx.AsyncClient, ws: Workspace, api_engine: AsyncEngine
+) -> None:
+    w = await world(client, ws, lc_amount="25000,00")
+    sid = w.shipment["id"]
+    await generate(client, ws, "CI", shipment_id=sid)
+    bl = await upload(client, ws, sid, "BL_DRAFT")
+    await enter(client, ws, bl["id"], "transport.pol", "INNSA")
+    await view(client, ws, sid)  # warm caches (catalogs, rules)
+    with counting(api_engine) as few:
+        await view(client, ws, sid)
+    for n in range(4):
+        await post(
+            client,
+            ws,
+            f"{API}/shipments/{sid}/lines",
+            {
+                "product_id": w.product,
+                "description": f"Acetone lot {n}",
+                "hs_code": "2914.11",
+                "quantity": "10",
+                "quantity_unit": "KGM",
+                "value_amount": "12.50",
+                "value_currency": "USD",
+            },
+        )
+    for doc_type in ("COA", "INSP", "PHYTO"):
+        doc = await upload(client, ws, sid, doc_type)
+        await enter(client, ws, doc["id"], "goods.gross_weight_kg", "17250.5")
+    await generate(client, ws, "PL", shipment_id=sid)
+    with counting(api_engine) as many:
+        data = await view(client, ws, sid)
+    assert {"COA", "INSP", "PHYTO", "PL"} <= {c["source"] for c in data["columns"]}
+    assert len(many) == len(few), (len(few), len(many))

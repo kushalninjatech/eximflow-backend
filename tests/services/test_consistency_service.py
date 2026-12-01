@@ -51,7 +51,16 @@ def ns(**kw: Any) -> Any:
 
 def test_master_columns_match_what_documents_print() -> None:
     master = sample_master()
-    shipment = cast(Shipment, ns(incoterm="CIF"))
+    shipment = cast(
+        Shipment,
+        ns(
+            incoterm="CIF",
+            consignee_text="X",
+            consignee_id=None,
+            notify_text=None,
+            notify_party_id=uuid.uuid4(),
+        ),
+    )
     values, booking = master_columns(master, shipment)
     assert values["consignee.text"] == "TO THE ORDER OF SYNTHETIC BANK AG\nHAMBURG"
     assert values["incoterm"] == "CIF"
@@ -65,6 +74,22 @@ def test_master_columns_match_what_documents_print() -> None:
         "booking.number": "BKG-SYN-1",
         "transport.eta": "2027-01-05",
     }
+
+
+def test_an_unnamed_consignee_is_not_master_data() -> None:
+    shipment = cast(
+        Shipment,
+        ns(
+            incoterm="CIF",
+            consignee_text=None,
+            consignee_id=None,
+            notify_text=None,
+            notify_party_id=None,
+        ),
+    )
+    values, _ = master_columns(sample_master(), shipment)
+    assert "consignee.text" not in values
+    assert "notify.text" not in values
 
 
 def test_master_columns_without_goods_use_the_shipment_row() -> None:
@@ -295,3 +320,31 @@ def test_recorded_discrepancies_give_their_id_and_decision() -> None:
     assert (flag.discrepancy_id, flag.decision) == (recorded.id, "accepted")
     assert summary.unrecorded == 0
     assert summary.open_discrepancies == 0
+
+
+def test_records_without_their_document_raise_no_presence_findings() -> None:
+    from app.services.check_service import without_presence_on
+    from app.services.consistency_service import _Column, _record_only
+
+    columns = [
+        _Column("BL_DRAFT", "transport_document", "BL"),
+        _Column("EXPORT_DECL", "customs_declaration", "SB"),
+        _Column("BL", "transport_document", "BL", document_id=uuid.uuid4()),
+        _Column("CI", "document", "CI", document_id=uuid.uuid4()),
+    ]
+    assert _record_only(columns) == {"BL_DRAFT", "EXPORT_DECL"}
+    sources = [
+        Source("MASTER", {"consignee.text": "TO ORDER", "goods.gross_weight_kg": Decimal("10")}),
+        Source("BL_DRAFT", {"transport.bl_number": "X1", "goods.gross_weight_kg": Decimal("11")}),
+    ]
+    matrix = build_matrix(sources)
+    findings = run_checks(
+        CheckInput(fields=matrix, documents=["BL_DRAFT"]),
+        list(starter_check_rules()),
+        lc=None,
+        as_of=date(2026, 12, 1),
+    )
+    assert {f.rule_key for f in findings} >= {"consignee.present", "weight.gross.consistent"}
+    kept = without_presence_on(findings, {"BL_DRAFT"})
+    assert {f.rule_key for f in kept} == {"weight.gross.consistent"}
+    assert without_presence_on(findings, set()) == findings

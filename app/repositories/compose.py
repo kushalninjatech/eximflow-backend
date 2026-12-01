@@ -280,6 +280,17 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         )
         return {row.document_id: row for row in (await self.db.execute(stmt)).scalars()}
 
+    async def document_fields(self, document_ids: Sequence[uuid.UUID]) -> list[DocumentField]:
+        """Every stored field of these documents, whatever its review status."""
+        if not document_ids:
+            return []
+        stmt = (
+            select(DocumentField)
+            .where(DocumentField.document_id.in_(list(document_ids)))
+            .order_by(DocumentField.document_id, DocumentField.field_key, DocumentField.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
     async def accepted_fields(self, document_ids: Sequence[uuid.UUID]) -> list[DocumentField]:
         """Fields people (or calibrated auto-accept) vouched for, on other current documents."""
         if not document_ids:
