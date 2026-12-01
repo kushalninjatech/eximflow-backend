@@ -319,8 +319,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in reversed(TENANT_TABLES):
         op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
-    op.execute("DELETE FROM approvals WHERE action_type IN ('confirm_memory', 'adopt_rule')")
-    op.execute(
-        "DELETE FROM autonomy_policies WHERE action_type IN ('confirm_memory', 'adopt_rule')"
-    )
+    # FORCE RLS applies to the owner too: lift it for this cross-tenant cleanup only.
+    for table in ("approvals", "autonomy_policies"):
+        op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
+        op.execute(f"DELETE FROM {table} WHERE action_type IN ('confirm_memory', 'adopt_rule')")
+        op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     _approval_checks(_ACTIONS_OLD, _NEVER_OLD)
