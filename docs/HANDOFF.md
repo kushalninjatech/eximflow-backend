@@ -9,7 +9,7 @@
 > You are the lead engineer continuing EximFlow's backend (repo `git@github.com:kushalninjatech/eximflow-backend.git`). A previous Claude Code session on another Mac built most of it with parallel agents in git worktrees. Read `docs/HANDOFF.md` (this file) completely first, then `CLAUDE.md`, `docs/AGENT_BRIEF.md`, every ADR in `docs/adr/`, `docs/product/SCOPE_OF_WORK.md`, `docs/product/API_PLAN.md` and `docs/BUILD_PROMPT.md` (amendments at the top override the rest; ADRs override the brief).
 >
 > Then:
-> 1. Set up the machine (section 5 of HANDOFF.md) and verify `EXIMFLOW_REQUIRE_DOCKER=1 make check` on `merge/wave-c`.
+> 1. Set up the machine (section 5 of HANDOFF.md) and verify `EXIMFLOW_REQUIRE_DOCKER=1 make check` on `main`.
 > 2. Recover Build 1 (section 4): check which Build 1 branches were pushed complete, which are partial, and finish them — continue partial branches yourself or restart them with fresh agents using the prompts referenced in section 6, each in its own worktree.
 > 3. Merge wave C + Build 1 into `main` with the merge procedure (section 7), full Docker gate, push.
 > 4. Continue with Build 2 and Build 3 (section 3), same process.
@@ -28,8 +28,8 @@ A multi-tenant SaaS that runs the trade back office of exporters, importers and 
 
 | Ref | Commit | Contents | Pushed? |
 |---|---|---|---|
-| `main` | `10bd2c8` | Waves 0, A, B (everything up to M11). Full Docker gate passed (9,829/9,830 then the one fix) | yes |
-| `merge/wave-c` | `c89e059` + this HANDOFF commit | main + wave C (demo tenant & wiring, production hardening) + `docs/product/` + brief standards. **Its full gate was still running at handoff** — re-run it | pushed at handoff |
+| `main` | `2e67109`+ | Waves 0, A, B and C (everything up to M12: demo tenant & wiring, production hardening, `docs/product/`, this handoff). Wave C full Docker gate: 10,127 passed + 1 guard fix | yes |
+| `merge/wave-c` | = `main` | Integration branch used for wave C; Build 1 merges go into a new `merge/build-1` from `main` | yes |
 | `feat/status-tracks` | snapshot | Build 1 — D5 status tracks. **Agent had not committed yet at handoff** (work only in the old Mac's worktree) | snapshot (likely = base) |
 | `feat/record-framework` | snapshot | Build 1 — generic record framework + archive rename. In progress (1+ commits: models, migration 0041, deleted_at→archived_at) | snapshot |
 | `feat/access-company` | snapshot | Build 1 — access & company setup. In progress (1+ commits) | snapshot |
@@ -107,7 +107,7 @@ Effects of moving:
 - **Uncommitted work in those worktrees is lost** unless it was committed and pushed before the old Mac shut down. Snapshots of each feat/* branch were pushed at handoff; the old session may push newer commits.
 - `feat/status-tracks` had **no commits** at handoff → assume it must be (re)built from scratch on the new Mac.
 - Partial branches (record-framework, access-company, ai-toggles): inspect `git log merge/wave-c..origin/feat/<x>` and the diff; either continue them (new agent with the same prompt + "continue from the existing commits on this branch; read them first") or restart cleanly. Never merge a partial branch without its gate passing.
-- Re-run the `merge/wave-c` gate on the new Mac before merging it to main.
+- Wave C is already on `main` (gated). On the new Mac, verify `main` with the full gate once, then merge Build 1.
 
 Old-Mac-only items (not in git):
 - `eximflow-claude-code-kit/` (original kit: CLAUDE.md, BUILD_PROMPT.md, schema_v0.sql) — all copied into this repo already (`CLAUDE.md`, `docs/BUILD_PROMPT.md`, `docs/reference/schema_v0.sql`).
@@ -122,7 +122,7 @@ Old-Mac-only items (not in git):
 brew install pango tesseract
 git clone git@github.com:kushalninjatech/eximflow-backend.git && cd eximflow-backend
 git fetch --all
-git checkout merge/wave-c            # most recent integrated state
+git checkout main                    # most recent integrated, gated state
 uv sync
 cp .env.example .env
 make up && make migrate && uv run python -m app.seed reference && uv run python -m app.seed demo
