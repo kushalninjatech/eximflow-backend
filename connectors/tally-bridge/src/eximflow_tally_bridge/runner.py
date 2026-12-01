@@ -127,6 +127,7 @@ class Bridge:
         self._clock = clock
         self._registered_at: datetime | None = None
         self._pruned_at: datetime | None = None
+        self._stop: asyncio.Event | None = None
 
     @classmethod
     def from_config(cls, config: BridgeConfig) -> Bridge:
@@ -187,6 +188,8 @@ class Bridge:
             log.warning("lease_jobs_unreadable count=%d", lease.skipped)
         for job in lease.jobs:
             outcomes = await self.process_job(job)
+            if not outcomes:
+                continue
             report.items += len(outcomes)
             report.outcomes.update(o.outcome for o in outcomes)
             try:
@@ -205,7 +208,20 @@ class Bridge:
         return report
 
     async def process_job(self, job: Job) -> list[ItemOutcome]:
-        return [await self._process(job, item) for item in job.items]
+        """Carry out the items in order. When the service is stopping, the items not started yet
+        are left out of the report; EximFlow leases them again once the lease runs out."""
+        outcomes: list[ItemOutcome] = []
+        for item in job.items:
+            if self._stop is not None and self._stop.is_set():
+                log.info(
+                    "stopping job=%s done=%d left=%d",
+                    job.id,
+                    len(outcomes),
+                    len(job.items) - len(outcomes),
+                )
+                break
+            outcomes.append(await self._process(job, item))
+        return outcomes
 
     async def _process(self, job: Job, item: JobItem) -> ItemOutcome:
         if item.problem is not None or item.body is None:
@@ -314,6 +330,7 @@ class Bridge:
         backoff = backoff or Backoff(
             base_s=min(self._config.poll_interval_s, 30.0), cap_s=self._config.max_backoff_s
         )
+        self._stop = stop
         while not stop.is_set():
             delay: float
             try:

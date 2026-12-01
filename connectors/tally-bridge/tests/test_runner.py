@@ -427,3 +427,23 @@ def test_from_config_builds_real_clients(config: BridgeConfig) -> None:
     bridge = Bridge.from_config(config)
     assert config.job_log_path.exists()
     asyncio.run(bridge.aclose())
+
+
+async def test_stopping_finishes_the_current_item_and_reports_it(
+    config: BridgeConfig, job_log: JobLog, fake_tally: FakeTallyServer
+) -> None:
+    api = FakeApi(contract("lease_sales.json"))
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def responder(request: str) -> str:
+        loop.call_soon_threadsafe(stop.set)  # the service manager asks to stop mid-job
+        return import_response()
+
+    fake_tally.set_responder(responder)
+    bridge = make_bridge(config, api, fake_tally.url, job_log)
+    await asyncio.wait_for(bridge.run_forever(stop), 10)
+    assert len(fake_tally.requests) == 1
+    assert [i["id"] for i in api.reported_items()] == [LEDGER_ITEM]
+    assert job_log.lookup(VOUCHER_ITEM) is None  # never started: leased again later
+    await bridge.aclose()

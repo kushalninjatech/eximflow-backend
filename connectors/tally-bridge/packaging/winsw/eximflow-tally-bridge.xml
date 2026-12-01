@@ -1,0 +1,40 @@
+<!--
+  Sample WinSW (https://github.com/winsw/winsw, MIT licence) configuration that runs the bridge as
+  a Windows service. Rename WinSW-x64.exe to eximflow-tally-bridge-service.exe, put it next to this
+  file (renamed eximflow-tally-bridge-service.xml) and eximflow-tally-bridge.exe, then from an
+  administrator prompt:
+
+    eximflow-tally-bridge-service.exe install
+    eximflow-tally-bridge-service.exe start
+
+  Check the element names against the WinSW release you ship (written for WinSW 2.x).
+-->
+<service>
+  <id>EximFlowTallyBridge</id>
+  <name>EximFlow Tally Bridge</name>
+  <description>Syncs EximFlow ledgers and vouchers into Tally Prime on this computer.</description>
+  <executable>%BASE%\eximflow-tally-bridge.exe</executable>
+  <arguments>--config "%ProgramData%\EximFlow\TallyBridge\bridge.conf" run</arguments>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <!-- On stop (Ctrl+C) the bridge finishes the item it is sending, reports and exits. If it is
+       killed mid-send, that item is reported "in doubt" on the next start, never sent twice. -->
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="restart" delay="300 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <!-- The bridge writes its own rotating log under %ProgramData%\EximFlow\TallyBridge\logs;
+       this keeps WinSW's wrapper log small. -->
+  <log mode="roll-by-size">
+    <sizeThreshold>1024</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <!-- Run as a dedicated low-privilege account that can read the settings and key files and
+       write the data folder; it needs no other rights. Example:
+  <serviceaccount>
+    <username>.\eximflow-bridge</username>
+    <password>…</password>
+    <allowservicelogon>true</allowservicelogon>
+  </serviceaccount>
+  -->
+</service>

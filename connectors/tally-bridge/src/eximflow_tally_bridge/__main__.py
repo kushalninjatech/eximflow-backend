@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import signal
 import sys
 from collections.abc import Sequence
@@ -42,10 +41,20 @@ async def _run(config: BridgeConfig) -> int:
     bridge = Bridge.from_config(config)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        # Windows has no loop signal handlers; Ctrl+C there arrives as KeyboardInterrupt.
-        with contextlib.suppress(NotImplementedError, RuntimeError):
+
+    def request_stop(*_: object) -> None:
+        loop.call_soon_threadsafe(stop.set)
+
+    # Ctrl+C, the service manager's stop (WinSW sends Ctrl+C) or SIGTERM: finish the item being
+    # sent, report, exit. Windows has no loop signal handlers, so plain handlers are used there.
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
             loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):
+            signal.signal(sig, request_stop)
     try:
         await bridge.run_forever(stop)
     finally:
