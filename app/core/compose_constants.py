@@ -21,7 +21,11 @@ class ComposeDocType(StrEnum):
     COO = "COO"  # certificate of origin application data sheet
     DGD = "DGD"  # dangerous goods declaration data
     INS = "INS"  # insurance declaration
-    LC_COVER = "LC_COVER"  # LC presentation cover letter
+    # The covering letter to our bank: a presentation under an LC, or a collection instruction
+    # (D/P, D/A, CAD) — one concept, one type (ADR 0095).
+    LC_COVER = "LC_COVER"
+    # Bill of exchange / draft (the registry's `DRAFT` type, ADR 0095).
+    DRAFT = "DRAFT"
     QUOTATION = "QUOTATION"  # our offer to a buyer (migration 0051, ADR 0089)
     SUPPLIER_PO = "SUPPLIER_PO"  # our purchase order to a supplier (migration 0051, ADR 0089)
 

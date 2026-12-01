@@ -88,3 +88,32 @@ async def test_hs_search_maps_entries() -> None:
         "parent_code": "09",
         "description": "Ginger, saffron and spices",
     }
+
+
+async def test_tariff_without_a_repository_is_empty() -> None:
+    service, _ = fake_service()
+    page = await service.tariff("IN", q="2914")
+    assert (page.items, page.next_cursor) == ([], None)
+
+
+async def test_tariff_normalises_and_maps_rows() -> None:
+    from app.models.reference import TariffLine
+    from app.services.reference_service import ReferenceRepositories, ReferenceService
+    from tests.services.fake_reference import FakeList
+
+    line = TariffLine(
+        country="IN",
+        code="29141100",
+        schedule="ITC-HS",
+        hs6="291411",
+        description="Acetone",
+        unit="KGM",
+        edition="test",
+    )
+    fake = FakeList([line])
+    _, fakes = fake_service()
+    repos = ReferenceRepositories(**{k: v for k, v in fakes.items()}, tariff=fake)  # type: ignore[arg-type]
+    page = await ReferenceService(repos).tariff("in", q="  Acétone ", limit=5)
+    assert fake.calls == [{"country": "IN", "q": "Acetone", "cursor": None, "limit": 5}]
+    (item,) = page.items
+    assert (item.formatted, item.description, item.hs6) == ("2914.11.00", "Acetone", "291411")

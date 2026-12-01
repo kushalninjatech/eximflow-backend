@@ -35,13 +35,16 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.subjects import SubjectType
 from app.core.tracking_constants import TrackingRefType
 from app.db.base import Base
+from app.models.bank_submission import BankSubmission
 from app.models.company import CompanyRegistration
+from app.models.customs import CustomsDeclaration
 from app.models.document import Document
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice, PaymentReceived
+from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
 from app.models.task import Task
@@ -131,6 +134,18 @@ def _kinds() -> dict[SubjectType, _Kind]:
             CompanyRegistration.number,
             CompanyRegistration.type_code,
             CompanyRegistration.archived_at,
+        ),
+        SubjectType.CUSTOMS_DECLARATION: _Kind(
+            CustomsDeclaration,
+            CustomsDeclaration.id,
+            CustomsDeclaration.number,
+            CustomsDeclaration.type_code,
+        ),
+        SubjectType.BANK_SUBMISSION: _Kind(
+            BankSubmission, BankSubmission.id, BankSubmission.ref, BankSubmission.bank_reference
+        ),
+        SubjectType.PRICE_LIST: _Kind(
+            PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
         ),
     }
 
@@ -351,6 +366,17 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         ],
         SubjectType.PAYMENT: [
             _own(SubjectType.PAYMENT, "bank_reference", PaymentReceived.bank_reference)
+        ],
+        SubjectType.CUSTOMS_DECLARATION: [
+            _own(SubjectType.CUSTOMS_DECLARATION, "declaration_number", CustomsDeclaration.number)
+        ],
+        SubjectType.BANK_SUBMISSION: [
+            _own(SubjectType.BANK_SUBMISSION, "ref", BankSubmission.ref),
+            _own(SubjectType.BANK_SUBMISSION, "bank_reference", BankSubmission.bank_reference),
+        ],
+        SubjectType.PRICE_LIST: [
+            _own(SubjectType.PRICE_LIST, "ref", PriceList.ref),
+            _own(SubjectType.PRICE_LIST, "name", PriceList.name),
         ],
     }
     return sources

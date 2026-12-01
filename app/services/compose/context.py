@@ -130,6 +130,9 @@ class LCSnap(_Frozen):
     lc_number: str
     issue_date: date | None = None
     issuing_bank: str | None = None
+    # 42C drafts at / 42a drawee (bill of exchange, ADR 0095).
+    draft_terms: str | None = None
+    drawee: str | None = None
     applicant: str | None = None
     beneficiary: str | None = None
     currency: str
@@ -178,6 +181,31 @@ class SignatorySnap(_Frozen):
     designation: str
     # Whose uploaded signature prints (a member of the workspace), when there is one.
     membership_id: uuid.UUID | None = None
+
+
+class BillSnap(_Frozen):
+    """What a bill of exchange and the bank covering letter print about the drawing (ADR 0095),
+    derived from the LC (42C drafts at, 42a drawee) or the payment terms, and the company's
+    bank. A person may change these values through the document's data."""
+
+    tenor: str
+    drawee_lines: list[str] = Field(default_factory=list)
+    # "THE ORDER OF <our bank>" or "OURSELVES".
+    payee: str
+    drawn_under: str | None = None
+    # D/P, D/A, CAD or LC: how the bank releases the documents.
+    collection_terms: str | None = None
+    instructions: list[str] = Field(default_factory=list)
+
+
+class EnclosureSnap(_Frozen):
+    """A document sent to the bank with the covering letter."""
+
+    type_code: str
+    name: str
+    number: str | None = None
+    originals: int = Field(default=1, ge=0, le=10)
+    copies: int = Field(default=2, ge=0, le=20)
 
 
 class MasterSnapshot(_Frozen):
@@ -231,6 +259,9 @@ class MasterSnapshot(_Frozen):
     # Company setup (ADR 0078): the account buyers pay into and who signs.
     bank: BankSnap | None = None
     signatory: SignatorySnap | None = None
+    # Bill of exchange and bank covering letter (ADR 0095).
+    bill: BillSnap | None = None
+    enclosures: list[EnclosureSnap] = Field(default_factory=list)
 
 
 class ComposeContext(_Frozen):
@@ -465,6 +496,31 @@ def build_view(
             "packages": str(packages) if packages is not None else "",
             "container_count": str(len(m.containers)),
         },
+        "bill": (
+            {
+                "tenor": m.bill.tenor,
+                "drawee": list(m.bill.drawee_lines),
+                "payee": m.bill.payee,
+                "drawn_under": m.bill.drawn_under or "",
+                "collection_terms": m.bill.collection_terms or "",
+                "instructions": list(m.bill.instructions),
+                "amount_words": fmt.amount_in_words(total, cur)
+                if total is not None and cur
+                else "",
+            }
+            if m.bill
+            else None
+        ),
+        "enclosures": [
+            {
+                "type": e.type_code,
+                "name": e.name,
+                "number": e.number or "",
+                "originals": str(e.originals),
+                "copies": str(e.copies),
+            }
+            for e in m.enclosures
+        ],
         "lc": (
             {
                 "number": lc.lc_number,

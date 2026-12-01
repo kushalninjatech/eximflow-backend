@@ -60,6 +60,7 @@ from app.schemas.document import (
     UploadedFile,
 )
 from app.schemas.pagination import Page
+from app.services.document_guards import ensure_writable
 
 log = get_logger("documents")
 
@@ -121,6 +122,10 @@ class DocumentService:
         self._queue = queue
         self._settings = settings
         self._shipment_facts = shipment_facts
+
+    async def shipment_facts_changed(self, shipment_id: uuid.UUID | None) -> None:
+        """Tell the shipment its documents changed (a document finalised elsewhere)."""
+        await self._shipment_changed(shipment_id)
 
     async def _shipment_changed(self, shipment_id: uuid.UUID | None) -> None:
         if self._shipment_facts is not None and shipment_id is not None:
@@ -339,6 +344,111 @@ class DocumentService:
         await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=DocumentRead.model_validate(doc), created=True)
 
+    async def store_revision(
+        self, previous: Document, data: GeneratedFile, *, reason: str
+    ) -> DocumentRead:
+        """The next version of a finalised generated document (ADR 0095): always a new row, even
+        when the bytes are the same, so the finalised version stays exactly as it was issued.
+        The caller holds the previous version's row lock."""
+        if not data.data:
+            raise BadRequestError(copy.DOCUMENTS["empty_file"])
+        tenant = self._ctx.tenant_id
+        await self._r.documents.lock_key(f"{tenant}:lineage:{previous.lineage_id}")
+        sha = sha256_hex(data.data)
+        key = object_key(sha)
+        if not await self._r.documents.sha_exists(sha):
+            await self._storage.put(self._ctx, key, data.data, data.mime_type)
+        previous.is_current = False
+        previous.updated_by = self._ctx.actor_id
+        await self._r.documents.flush()
+        is_pdf = data.mime_type == "application/pdf"
+        doc = await self._r.documents.add(
+            Document(
+                id=new_id(),
+                tenant_id=tenant,
+                lineage_id=previous.lineage_id,
+                version=previous.version + 1,
+                is_current=True,
+                supersedes_id=previous.id,
+                document_type_code=previous.document_type_code,
+                source=DocumentSource.GENERATED.value,
+                status=DocumentStatus.DRAFT.value,
+                shipment_id=previous.shipment_id,
+                sales_order_id=previous.sales_order_id,
+                purchase_order_id=previous.purchase_order_id,
+                doc_number=data.doc_number,
+                issued_on=None,
+                issuer_party_id=previous.issuer_party_id,
+                issuer_name=previous.issuer_name,
+                revision_reason=reason,
+                storage_key=key,
+                sha256=sha,
+                mime_type=data.mime_type,
+                size_bytes=len(data.data),
+                original_filename=safe_filename(data.filename, fallback="document.pdf"),
+                render_status=(RenderStatus.PENDING if is_pdf else RenderStatus.FAILED).value,
+                render_error=None if is_pdf else copy.COMPOSE["html_only"],
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._r.documents.refresh(doc)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            summary=copy.COMPOSE["stored"].format(name=doc.original_filename, version=doc.version)[
+                :500
+            ],
+            changes={
+                "supersedes_id": {"from": None, "to": str(previous.id)},
+                "revision_reason": {"from": None, "to": reason},
+            },
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="document.revised",
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            payload={
+                "document_type_code": doc.document_type_code,
+                "version": doc.version,
+                "lineage_id": str(doc.lineage_id),
+                "supersedes_id": str(previous.id),
+                "shipment_id": str(doc.shipment_id) if doc.shipment_id else None,
+            },
+        )
+        if is_pdf:
+            await self._enqueue_render(doc.id)
+        await self._shipment_changed(doc.shipment_id)
+        return DocumentRead.model_validate(doc)
+
+    async def replace_generated_file(self, doc: Document, data: GeneratedFile) -> None:
+        """A draft's file after its data changed (ADR 0095): the same version, new bytes. Its
+        pages are rendered again. Only for drafts nobody finalised (the caller checks)."""
+        sha = sha256_hex(data.data)
+        if sha == doc.sha256:
+            return
+        key = object_key(sha)
+        if not await self._r.documents.sha_exists(sha):
+            await self._storage.put(self._ctx, key, data.data, data.mime_type)
+        is_pdf = data.mime_type == "application/pdf"
+        doc.storage_key = key
+        doc.sha256 = sha
+        doc.mime_type = data.mime_type
+        doc.size_bytes = len(data.data)
+        doc.page_count = None
+        doc.has_text_layer = None
+        doc.rendered_at = None
+        doc.render_status = (RenderStatus.PENDING if is_pdf else RenderStatus.FAILED).value
+        doc.render_error = None if is_pdf else copy.COMPOSE["html_only"]
+        doc.row_version += 1
+        doc.updated_by = self._ctx.actor_id
+        await self._r.documents.flush()
+        if is_pdf:
+            await self._enqueue_render(doc.id)
+
     async def _type_code(self, meta: DocumentUploadMeta) -> str:
         code = meta.document_type_code or OTHER_DOCUMENT_TYPE
         doc_type: DocumentType | None = await self._r.types.get_by_code(code)
@@ -493,6 +603,7 @@ class DocumentService:
         """Approve a document or send it back (ADR 0041). Internal: nothing leaves the company.
         The shipment's required-document status follows from the documents."""
         doc = await self._require(document_id, lock=True)
+        ensure_writable(doc)
         if not doc.is_current:
             raise ConflictError(copy.DOCUMENTS["review_not_current"])
         approve = data.decision == "approve"

@@ -91,10 +91,24 @@ class _Recipient(BaseModel):
     addresses: list[str]
 
 
+class _WhatsAppTemplate(BaseModel):
+    name: str
+    language: str
+    parameters: list[str] = []
+
+
+class _InThread(BaseModel):
+    connection_id: uuid.UUID | None = None
+    external_thread_id: str | None = None
+
+
 class _Message(BaseModel):
     subject: str | None = None
     body: str
     attachments: list[uuid.UUID] = []
+    # A person's own send (ADR 0096): an approved WhatsApp template, the conversation it answers.
+    whatsapp_template: _WhatsAppTemplate | None = None
+    in_thread: _InThread | None = None
 
 
 class MessageEnvelope(BaseModel):
@@ -372,6 +386,8 @@ class OutboxDispatcher:
             self._note(report, item.id, "deferred")
             return None
         attempt = await repos.outbox.begin_attempt(item, lease_until=now + self._settings.lease)
+        template = envelope.message.whatsapp_template
+        thread = envelope.message.in_thread
         return _Ready(
             item_id=item.id,
             attempt=attempt,
@@ -384,6 +400,11 @@ class OutboxDispatcher:
                 subject=envelope.message.subject,
                 body=envelope.message.body,
                 attachments=tuple(envelope.message.attachments),
+                whatsapp_template_name=template.name if template else None,
+                whatsapp_language=template.language if template else None,
+                whatsapp_parameters=tuple(template.parameters) if template else (),
+                reply_connection_id=thread.connection_id if thread else None,
+                reply_thread_id=thread.external_thread_id if thread else None,
             ),
         )
 

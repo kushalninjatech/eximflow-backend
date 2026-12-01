@@ -36,6 +36,12 @@ class SubjectType(StrEnum):
     # A company registration (IEC, LUT, AD code...): its renewal tasks, certificate files and
     # notes live on it (SET-03, ADR 0078 amendment A1).
     COMPANY_REGISTRATION = "company_registration"
+    # Customs declarations (shipping bill, bill of entry...) and bills lodged with a bank (C4,
+    # ADRs 0098, 0100).
+    CUSTOMS_DECLARATION = "customs_declaration"
+    BANK_SUBMISSION = "bank_submission"
+    # A price list (PRL-02): its notes, files and review tasks live on it (ADR 0083).
+    PRICE_LIST = "price_list"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +74,9 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(
             SubjectType.COMPANY_REGISTRATION, Permission.TENANT_READ, Permission.SETTINGS_MANAGE
         ),
+        SubjectSpec(SubjectType.CUSTOMS_DECLARATION, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.BANK_SUBMISSION, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.PRICE_LIST, Permission.MASTER_READ, Permission.MASTER_WRITE),
     )
 }
 

@@ -53,6 +53,7 @@ def test_data_stays_lean() -> None:
         ("hs_sections", 21),
         ("hs_chapters", 96),
         ("hs_headings", 1200),
+        ("tariff_lines", 30),
     ],
 )
 def test_row_counts(table: str, minimum: int) -> None:
@@ -155,3 +156,28 @@ def test_read_all_checks_cross_file_references(tmp_path: Path) -> None:
     path.write_text("\n".join(lines) + "\n")
     with pytest.raises(SeedDataError, match=r"countries.default_currency .*INR"):
         read_all(tmp_path)
+
+
+def test_tariff_lines_are_accepted_by_their_pack_and_paraphrased() -> None:
+    from app.packs.registry import get_pack
+    from app.seed.reference import TariffLineRow
+
+    rows = [r for r in DATA["tariff_lines"] if isinstance(r, TariffLineRow)]
+    assert rows
+    for row in rows:
+        assert get_pack(row.country).validate_tariff_code(row.code).ok
+        assert row.to_record()["hs6"] == row.code[:6]
+        assert len(row.description) <= 80
+
+
+def test_a_tariff_code_the_pack_refuses_fails_the_file(tmp_path: Path) -> None:
+    from app.models.reference import TariffLine
+    from app.seed.reference import TariffLineRow
+
+    bad = tmp_path / "tariff_lines.csv"
+    bad.write_text(
+        "country,code,schedule,description,unit,edition\nIN,291411,ITC-HS,Acetone,KGM,test\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SeedDataError, match="IN pack refuses"):
+        read_rows(Dataset("tariff_lines.csv", TariffLine, TariffLineRow), tmp_path)

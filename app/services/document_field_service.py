@@ -64,6 +64,7 @@ from app.schemas.document import (
     FieldRef,
     FieldSummary,
 )
+from app.services.document_guards import ensure_writable
 from app.services.document_render_service import words_from_json
 
 SUBJECT = "document"
@@ -277,6 +278,7 @@ class DocumentFieldService:
         expected_version: int | None,
     ) -> FieldRead:
         doc = await self._require_document(document_id)
+        ensure_writable(doc)
         registry = await self._registry(field_key, row_index)
         value = body.value.strip() if body.value is not None and body.value.strip() else None
         normalized = self._normalize(registry, value)
@@ -346,6 +348,7 @@ class DocumentFieldService:
         expected_version: int,
     ) -> FieldRead:
         doc = await self._require_document(document_id)
+        ensure_writable(doc)
         registry = await self._registry(field_key, row_index)
         field = await self._r.fields.get_field(doc.id, field_key, row_index, lock=True)
         if field is None:

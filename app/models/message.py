@@ -59,6 +59,13 @@ class MessageThread(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         Index(
             "ix_message_threads_order_id", "order_id", postgresql_where=text("order_id IS NOT NULL")
         ),
+        # "Mine" in the inbox (migration 0053).
+        Index(
+            "ix_message_threads_assigned_to",
+            "tenant_id",
+            "assigned_to",
+            postgresql_where=text("assigned_to IS NOT NULL"),
+        ),
     )
 
     channel: Mapped[str] = mapped_column(String(16))
@@ -97,6 +104,15 @@ class MessageThread(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     message_count: Mapped[int] = mapped_column(default=0)
     last_message_at: Mapped[datetime | None] = mapped_column(default=None)
     last_message_preview: Mapped[str | None] = mapped_column(String(300), default=None)
+    # Inbox by hand (ADR 0097): the member who handles it, read and archived state (shared by
+    # the team), and the ETag of `PATCH /inbox/threads/{id}`. A newer message brings an archived
+    # conversation back and makes it unread.
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    assigned_at: Mapped[datetime | None] = mapped_column(default=None)
+    read_at: Mapped[datetime | None] = mapped_column(default=None)
+    read_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    archived_at: Mapped[datetime | None] = mapped_column(default=None)
+    version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
 
 
 class Message(TenantMixin, Base):

@@ -98,6 +98,13 @@ async def handle_finalize(
     if doc is not None:
         doc.status = DocumentStatus.ISSUED.value
         doc.issued_on = gen.doc_date
+        # Issued means finalised (ADR 0095): read-only from now on, whoever approved it (a person,
+        # or the policy that allowed it: then `locked_by` stays empty).
+        if doc.locked_at is None:
+            approval = await repos.approvals.get(item.approval_id) if item.approval_id else None
+            doc.locked_at = now
+            doc.locked_by = approval.decided_by if approval else None
+            doc.row_version += 1
     await compose.generated.flush()
     name = doc_name(gen.document_type_code)
     line = copy.COMPOSE["issued"].format(name=name, number=gen.doc_number)

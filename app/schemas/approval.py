@@ -155,6 +155,71 @@ class ProposalCreate(StrictModel):
         return self
 
 
+class WhatsAppTemplateRef(StrictModel):
+    """A template approved by WhatsApp (Meta) for messages outside the 24-hour window."""
+
+    name: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,512}$")]
+    language: Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")]
+    # Body variables in order ({{1}}, {{2}}...), already filled from master data.
+    parameters: Annotated[
+        list[Annotated[str, StringConstraints(max_length=1024)]], Field(max_length=20)
+    ] = Field(default_factory=list)
+
+
+class ThreadHint(StrictModel):
+    """Reply inside the conversation it answers: the connected account it arrived on and the
+    provider's thread id (identifiers from the provider, never recipients)."""
+
+    connection_id: uuid.UUID | None = None
+    external_thread_id: Annotated[str, StringConstraints(max_length=255)] | None = None
+
+
+class PersonSendCreate(StrictModel):
+    """A message a person wrote and sends themselves (composer, inbox reply; ADR 0096).
+
+    Like a proposal, recipients are a party and its contacts from master data only, and the
+    payload may never carry an address."""
+
+    action_type: ActionType
+    summary: Text300
+    subject_type: Annotated[str, StringConstraints(max_length=64)] | None = None
+    subject_id: uuid.UUID | None = None
+    channel: Channel
+    recipient_party_id: uuid.UUID
+    recipient_contact_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=10)]
+    payload: dict[str, JsonValue]
+    reasoning: Reasoning
+    # Untrusted inbound text a reply answers, for the content scanner (kept truncated).
+    inbound_excerpts: Annotated[
+        list[Annotated[str, StringConstraints(max_length=4000)]], Field(max_length=5)
+    ] = Field(default_factory=list)
+    dedupe_key: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> PersonSendCreate:
+        if not action_spec(self.action_type).sends_message:
+            raise ValueError("only messages can be sent by a person")
+        if self.channel not in MESSAGE_CHANNELS:
+            raise ValueError("a message needs an email or WhatsApp channel")
+        if len(set(self.recipient_contact_ids)) != len(self.recipient_contact_ids):
+            raise ValueError("recipient contacts must be distinct")
+        found = _address_keys(self.payload)
+        if found:
+            raise ValueError(
+                "payload must not carry addresses or bank details; recipients come from master "
+                f"data (found: {', '.join(sorted(found))})"
+            )
+        extra = {
+            k: v for k, v in self.payload.items() if k not in ("whatsapp_template", "in_thread")
+        }
+        MessagePayload.model_validate(extra)
+        if self.payload.get("whatsapp_template") is not None:
+            WhatsAppTemplateRef.model_validate(self.payload["whatsapp_template"])
+        if self.payload.get("in_thread") is not None:
+            ThreadHint.model_validate(self.payload["in_thread"])
+        return self
+
+
 class MessageEdits(StrictModel):
     """What a person may change while approving a message. Recipients are not editable here."""
 
@@ -197,8 +262,10 @@ class FindingRead(BaseModel):
 
 class ApprovalRead(BaseModel):
     id: uuid.UUID
-    automation: AutomationKey
+    # None for a message a person sent themselves (`sent_by_person`, ADR 0096).
+    automation: AutomationKey | None
     automation_name: str
+    sent_by_person: bool = False
     action_type: ActionType
     action_label: str
     summary: str
@@ -251,6 +318,15 @@ class ProposalOutcome(BaseModel):
     outbox_item_id: uuid.UUID | None = None
     # For automatic actions: until when the undo button works.
     undo_until: datetime | None = None
+
+
+class PersonSendOutcome(BaseModel):
+    """The approval recorded for a person's own send and the outbox item that delivers it."""
+
+    approval: ApprovalRead
+    outbox_item_id: uuid.UUID
+    # Until when `POST /outbox/{id}/undo` cancels it (the undo window, or the scheduled time).
+    undo_until: datetime
 
 
 class OutboxItemRead(BaseModel):

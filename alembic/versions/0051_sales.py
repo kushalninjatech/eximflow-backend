@@ -2,7 +2,7 @@
 line cancellations, PO acknowledgement, quotation and supplier-PO documents
 
 Revision ID: 0051
-Revises: 0040
+Revises: 0053
 Create Date: 2026-12-01
 
 ADRs 0086-0089.
@@ -16,7 +16,9 @@ ADRs 0086-0089.
   `quotation_response_lines`, `sales_order_versions`, `sales_order_line_cancellations`.
 - Compose: document types `QUOTATION` and `SUPPLIER_PO` (global registry), their subjects
   (`documents.quotation_id`, `generated_documents.quotation_id/purchase_order_id`) and the type
-  CHECKs of `generated_documents` and `document_templates`.
+  CHECKs of `generated_documents` and `document_templates`. Those CHECK value lists are extended
+  from what the database allows *now* (other modules add types in parallel migrations, e.g.
+  `DRAFT` in 0053); the downgrade removes only the two values added here.
 
 The downgrade removes generated documents and templates of the two new types (their files stay:
 the `documents` rows are retyped `OTHER`). Rows of every tenant must go, and the owner is subject
@@ -26,19 +28,22 @@ in migrations 0023/0025/0026.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0051"
-down_revision: str | None = "0040"
+down_revision: str | None = "0053"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-OLD_TYPES = ("PI", "CI", "PL", "SI", "VGM", "COO", "DGD", "INS", "LC_COVER")
+# Document types this migration adds to the type CHECKs other modules extend too.
 NEW_TYPES = ("QUOTATION", "SUPPLIER_PO")
+TYPE_CHECKS = ("generated_documents", "document_templates")
 HEADERS = ("requirements", "quotations", "sales_orders", "purchase_orders")
 TABLES = (
     "quotation_cost_sheets",
@@ -262,13 +267,28 @@ ON CONFLICT (code) DO NOTHING
 """
 
 
-def _type_checks(types: Sequence[str]) -> None:
-    for table in ("generated_documents", "document_templates"):
-        op.execute(f"ALTER TABLE {table} DROP CONSTRAINT ck_{table}_document_type_code_valid")
-        op.execute(
-            f"ALTER TABLE {table} ADD CONSTRAINT ck_{table}_document_type_code_valid "
-            f"CHECK (document_type_code IN ({_in(types)}))"
+def _live_types(table: str) -> tuple[str, ...]:
+    """The document types the table's CHECK allows today (whatever migrations ran before)."""
+    definition = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
+            ),
+            {"name": f"ck_{table}_document_type_code_valid", "table": table},
         )
+        .scalar_one()
+    )
+    return tuple(dict.fromkeys(re.findall(r"'([^']+)'", str(definition))))
+
+
+def _set_types(table: str, types: Sequence[str]) -> None:
+    name = f"ck_{table}_document_type_code_valid"
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}")
+    op.execute(
+        f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK (document_type_code IN ({_in(types)}))"
+    )
 
 
 def upgrade() -> None:
@@ -279,7 +299,9 @@ def upgrade() -> None:
     for table in TABLES:
         for stmt in tenant_rls_sql(table):
             op.execute(stmt)
-    _type_checks((*OLD_TYPES, *NEW_TYPES))
+    for table in TYPE_CHECKS:
+        live = _live_types(table)
+        _set_types(table, (*live, *(t for t in NEW_TYPES if t not in live)))
     op.execute(DOCUMENT_TYPES)
 
 
@@ -298,7 +320,8 @@ def downgrade() -> None:
     )
     for table in touched:
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
-    _type_checks(OLD_TYPES)
+    for table in TYPE_CHECKS:
+        _set_types(table, tuple(t for t in _live_types(table) if t not in NEW_TYPES))
     op.execute(f"DELETE FROM document_types WHERE code IN ({_in(NEW_TYPES)})")
     op.execute("ALTER TABLE generated_documents DROP CONSTRAINT ck_generated_documents_has_subject")
     op.execute(

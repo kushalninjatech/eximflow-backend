@@ -9,10 +9,12 @@ from decimal import Decimal
 from app.core.compose_constants import ComposeDocType
 from app.services.compose.context import (
     AddressSnap,
+    BillSnap,
     BookingSnap,
     ComposeContext,
     ContainerSnap,
     DGSnap,
+    EnclosureSnap,
     LCSnap,
     LineSnap,
     MasterSnapshot,
@@ -191,6 +193,25 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 "cargo_ready_date": date(2026, 12, 20),
                 "incoterm": "FCA",
                 "incoterm_place": "Vapi",
+            }
+        )
+    elif doc_type in (ComposeDocType.DRAFT, ComposeDocType.LC_COVER):
+        master = master.model_copy(
+            update={
+                "bill": BillSnap(
+                    tenor="AT SIGHT",
+                    drawee_lines=["SYNTHETIC BANK AG", "HAMBURG"],
+                    payee="THE ORDER OF SYNTHETIC EXPORT BANK",
+                    drawn_under="DRAWN UNDER DOCUMENTARY CREDIT NO. SYNLC0001",
+                    collection_terms="LC",
+                    instructions=["Please credit the proceeds to our account with you."],
+                ),
+                "enclosures": [
+                    EnclosureSnap(
+                        type_code="DRAFT", name="Bill of exchange", originals=2, copies=0
+                    ),
+                    EnclosureSnap(type_code="CI", name="Commercial invoice", number="INV-1"),
+                ],
             }
         )
     goods = master.lc.goods_description if master.lc else None

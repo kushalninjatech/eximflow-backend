@@ -335,4 +335,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "task.reminder",
         "notification.digest",
         "export.expire",
+        # Accepted bank bills reaching maturity (ADR 0100).
+        "bank_submission.maturity",
     }

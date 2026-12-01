@@ -44,6 +44,8 @@ class ExportResource(StrEnum):
     QUOTATIONS = "quotations"
     SALES_ORDERS = "sales_orders"
     INVOICES = "invoices"
+    # Price lists (PRL-01, ADR 0083).
+    PRICE_LISTS = "price_lists"
 
 
 class ExportFormat(StrEnum):

@@ -113,3 +113,72 @@ def address_lines(
     city_line = " ".join(p for p in (postal_code, city) if p)
     lines = [line1, line2 or "", city_line, region or "", country_name(country_code).upper()]
     return [line.strip() for line in lines if line and line.strip()]
+
+
+_ONES = [
+    "ZERO",
+    "ONE",
+    "TWO",
+    "THREE",
+    "FOUR",
+    "FIVE",
+    "SIX",
+    "SEVEN",
+    "EIGHT",
+    "NINE",
+    "TEN",
+    "ELEVEN",
+    "TWELVE",
+    "THIRTEEN",
+    "FOURTEEN",
+    "FIFTEEN",
+    "SIXTEEN",
+    "SEVENTEEN",
+    "EIGHTEEN",
+    "NINETEEN",
+]
+_TENS = ["_", "_", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY"]
+_SCALES = ((10**12, "TRILLION"), (10**9, "BILLION"), (10**6, "MILLION"), (1000, "THOUSAND"))
+
+
+def _below_thousand(n: int) -> list[str]:
+    words: list[str] = []
+    hundreds, rest = divmod(n, 100)
+    if hundreds:
+        words += [_ONES[hundreds], "HUNDRED"]
+    if rest:
+        if rest < 20:
+            words.append(_ONES[rest])
+        else:
+            tens, ones = divmod(rest, 10)
+            words.append(_TENS[tens] + (f"-{_ONES[ones]}" if ones else ""))
+    return words
+
+
+def integer_in_words(n: int) -> str:
+    """`12345` -> `TWELVE THOUSAND THREE HUNDRED FORTY-FIVE` (international scale)."""
+    if n < 0:
+        raise ValueError("amounts in words are never negative")
+    if n == 0:
+        return _ONES[0]
+    words: list[str] = []
+    for size, name in _SCALES:
+        count, n = divmod(n, size)
+        if count:
+            words += [integer_in_words(count), name]
+    words += _below_thousand(n)
+    return " ".join(words)
+
+
+def amount_in_words(amount: Decimal, currency: str) -> str:
+    """How banks write an amount on a bill of exchange: `USD TWENTY THOUSAND AND 50/100 ONLY`.
+    Rounded like every printed amount (half up, the currency's minor unit); currencies without a
+    minor unit print no fraction."""
+    rounded = round_money(amount, currency)
+    digits = currency_digits(currency)
+    whole = int(rounded)
+    text = f"{currency} {integer_in_words(whole)}"
+    if digits:
+        fraction = int((rounded - whole).scaleb(digits))
+        text += f" AND {fraction:0{digits}d}/{10**digits}"
+    return f"{text} ONLY"

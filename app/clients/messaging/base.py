@@ -31,6 +31,15 @@ class OutboundMessage(BaseModel):
     body: str
     # Document ids in our storage; the adapter fetches and attaches them.
     attachments: tuple[uuid.UUID, ...] = ()
+    # WhatsApp outside the 24-hour window: a template approved by WhatsApp (ADR 0096). The body
+    # is then what the template says, kept for the record.
+    whatsapp_template_name: str | None = None
+    whatsapp_language: str | None = None
+    whatsapp_parameters: tuple[str, ...] = ()
+    # A reply inside an existing conversation: the account it arrived on and the provider's
+    # thread id (Gmail threadId). Hints only: recipients are always `to`.
+    reply_connection_id: uuid.UUID | None = None
+    reply_thread_id: str | None = None
 
 
 class SendReceipt(BaseModel):

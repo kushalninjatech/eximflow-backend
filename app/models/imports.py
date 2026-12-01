@@ -1,4 +1,4 @@
-"""Excel/CSV imports of parties and products with AI column mapping (BUILD_PROMPT §13)."""
+"""Excel/CSV imports of master data with AI column mapping (BUILD_PROMPT §13, ADR 0037, 0106)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from app.db.base import (
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
+    VersionMixin,
     enum_check,
 )
 
@@ -43,7 +44,7 @@ class Import(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base)
     completed_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
-class ImportRow(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+class ImportRow(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "import_rows"
     __table_args__ = (
         UniqueConstraint("import_id", "row_number"),
@@ -55,9 +56,16 @@ class ImportRow(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     )
     # 1-based spreadsheet row number (the header row is row 1), as the person sees it.
     row_number: Mapped[int]
+    # As uploaded; never changed (a person's fixes go to `edits`).
     cells: Mapped[list[str | None]] = mapped_column(JSONB, default=list)
+    # {"<field>": "<value>"}: what a person typed when fixing the row; overrides the mapped cell
+    # ("" clears it). ADR 0106.
+    edits: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict)
     status: Mapped[str] = mapped_column(String(16), default=ImportRowStatus.PENDING)
-    errors: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # [{"field": "<field> | null", "code": "...", "message": "..."}]
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     # The record created from this row, or the existing record it duplicates.
     entity_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The record that one belongs to, for sub-records: a contact's party (ADR 0107).
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     duplicate_reason: Mapped[str | None] = mapped_column(String(200), default=None)

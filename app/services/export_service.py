@@ -158,7 +158,18 @@ register(
             "unit",
             "origin_country",
             "is_dg",
-            optional=("id", "description", "net_weight_per_unit", "weight_unit", "created_at"),
+            optional=(
+                "id",
+                "description",
+                "net_weight_per_unit",
+                "weight_unit",
+                "created_at",
+                # PRD-03a (ADR 0082).
+                "customs_description",
+                "technical_name",
+                "cas_number",
+                "grade",
+            ),
         ),
         frozenset({"q", "category", "is_dg", "created_from", "created_to"}),
     )
@@ -251,6 +262,27 @@ register(
             ),
         ),
         frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
+    )
+)
+
+
+register(
+    ExportSpec(
+        ExportResource.PRICE_LISTS,
+        Permission.MASTER_READ,
+        (
+            Column("ref", _attr("ref")),
+            *_cols(
+                "name",
+                "status",
+                "currency",
+                "incoterm",
+                "valid_from",
+                "valid_to",
+                optional=("id", "incoterm_place", "countries", "created_at"),
+            ),
+        ),
+        frozenset({"q", "status", "created_from", "created_to"}),
     )
 )
 
