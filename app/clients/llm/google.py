@@ -21,6 +21,9 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app.clients.llm.base import (
+    BatchItem,
+    BatchPoll,
+    BatchSubmission,
     ImagePart,
     LLMMessage,
     LLMProviderError,
@@ -38,6 +41,7 @@ from app.clients.llm.base import (
     ToolSpec,
     TurnEvent,
     parse_output,
+    unsupported_batch,
     unsupported_turn,
 )
 from app.clients.llm.schema import strict_json_schema
@@ -138,6 +142,18 @@ class GoogleProvider:
     ) -> AsyncIterator[TurnEvent]:
         # TODO(verify): tool use on this provider for Purser (ADR 0058); Claude only for now.
         return unsupported_turn(self.name, request.model)
+
+    async def submit_batch(
+        self, items: Sequence[BatchItem], output_type: type[BaseModel]
+    ) -> BatchSubmission:
+        # TODO(verify): Gemini batch mode (google-genai `client.aio.batches`) before routing
+        # batch tasks here; Gemini models carry no `batch_price_factor` until then.
+        raise unsupported_batch(self.name, items[0].request.model if items else "")
+
+    async def collect_batch[T: BaseModel](
+        self, batch_id: str, model: str, output_type: type[T]
+    ) -> BatchPoll[T]:
+        raise unsupported_batch(self.name, model)
 
     async def close(self) -> None:
         await self._client.aio.aclose()

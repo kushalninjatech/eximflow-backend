@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus, ModelTier
+from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus, RunMode, RunTier
 
 
 class AIRunRef(BaseModel):
@@ -36,7 +36,7 @@ class AIRunCreate(BaseModel):
     workflow: str = Field(max_length=100)
     node: str = Field(max_length=100)
     task: str = Field(max_length=100)
-    tier: ModelTier
+    tier: RunTier
     prompt_id: str
     prompt_version: str
     prompt_hash: str
@@ -100,6 +100,11 @@ class AIRunRead(TokenTotals):
     error: str | None
     trace_id: str
     shipment_id: uuid.UUID | None
+
+    @property
+    def mode(self) -> RunMode:
+        """`batch` or `transcribe` when the router recorded one, else `sync`."""
+        return RunMode(str(self.input_refs.get("mode", RunMode.SYNC.value)))
 
 
 class LLMCallRead(TokenTotals):

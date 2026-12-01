@@ -37,6 +37,9 @@ from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
 from app.clients.llm.base import (
+    BatchItem,
+    BatchPoll,
+    BatchSubmission,
     ImagePart,
     LLMRequest,
     LLMUsage,
@@ -48,6 +51,7 @@ from app.clients.llm.base import (
     ToolSpec,
     TurnEvent,
     parse_output,
+    unsupported_batch,
     unsupported_turn,
 )
 
@@ -129,6 +133,17 @@ class JevProvider:
     ) -> AsyncIterator[TurnEvent]:
         # TODO(verify): tool use on this provider for Purser (ADR 0058); Claude only for now.
         return unsupported_turn(self.name, request.model)
+
+    async def submit_batch(
+        self, items: Sequence[BatchItem], output_type: type[BaseModel]
+    ) -> BatchSubmission:
+        # Jev publishes no batch API; batch tasks never route here (no `batch_price_factor`).
+        raise unsupported_batch(self.name, items[0].request.model if items else "")
+
+    async def collect_batch[T: BaseModel](
+        self, batch_id: str, model: str, output_type: type[T]
+    ) -> BatchPoll[T]:
+        raise unsupported_batch(self.name, model)
 
     async def close(self) -> None:
         await self._client.aclose()

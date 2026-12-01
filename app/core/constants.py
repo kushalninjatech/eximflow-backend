@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Final, Literal
 
 
 class AppEnv(StrEnum):
@@ -246,3 +247,17 @@ class ModelTier(StrEnum):
     DECIDE = "decide"
     FAST = "fast"
     FRONTIER = "frontier"
+
+
+# `ai_runs.tier` of a speech-to-text run (`transcribe` tasks have no quality tier).
+SPEECH_TIER: Final = "speech"
+type RunTier = ModelTier | Literal["speech"]
+
+
+class RunMode(StrEnum):
+    """How a router run reached its provider (ADR 0013 amendment). Kept in
+    `ai_runs.input_refs["mode"]` for batch and transcribe runs; a run without it is `sync`."""
+
+    SYNC = "sync"
+    BATCH = "batch"
+    TRANSCRIBE = "transcribe"

@@ -11,6 +11,7 @@ from app.ai.router.router import ModelRouter
 from app.clients.budget.factory import get_budget_store
 from app.clients.llm.factory import get_llm_providers
 from app.clients.llmtrace.factory import get_llm_tracer
+from app.clients.speech.factory import get_speech_providers
 from app.core.config import get_settings
 
 _health: ProviderHealth | None = None
@@ -39,4 +40,6 @@ def build_model_router(recorder: AIRunRecorder) -> ModelRouter:
         tracer=get_llm_tracer(),
         health=_health,
         features=recorder if isinstance(recorder, FeatureGate) else None,
+        speech=get_speech_providers(),
+        allowed_regions=settings.ai_allowed_regions,
     )
