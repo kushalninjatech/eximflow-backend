@@ -126,9 +126,13 @@ def _decode_file(data: Mapping[str, Any]) -> bytes | None:
                 return nested
         if isinstance(value, str) and value:
             try:
-                return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_")
+                decoded = base64.b64decode(
+                    value + "=" * (-len(value) % 4), altchars=b"-_", validate=True
+                )
             except (binascii.Error, ValueError):
                 continue
+            if decoded:
+                return decoded
     return None
 
 

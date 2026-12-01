@@ -68,8 +68,10 @@ def _countries() -> dict[str, str]:
     with (REFERENCE_DIR / "countries.csv").open(encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
             iso2 = row["iso2"].upper()
-            for key in (row["iso2"], row["iso3"], row["name"]):
-                out[_key(key)] = iso2
+            # "The Netherlands" / "Bolivia (Plurinational State of)" are also known by short names.
+            short = re.sub(r"^the\s+", "", row["name"].split("(")[0].split(",")[0], flags=re.I)
+            for key in (row["iso2"], row["iso3"], row["name"], short):
+                out.setdefault(_key(key), iso2)
     out |= {
         _key(k): v
         for k, v in {
@@ -78,6 +80,8 @@ def _countries() -> dict[str, str]:
             "Dubai": "AE", "Holland": "NL", "Korea": "KR", "South Korea": "KR",
             "Russia": "RU", "Vietnam": "VN", "Turkey": "TR", "Turkiye": "TR", "Iran": "IR",
             "Deutschland": "DE", "Espana": "ES", "Bharat": "IN", "China PRC": "CN",
+            "The Netherlands": "NL", "Czech Republic": "CZ", "Ivory Coast": "CI",
+            "Saudi": "SA", "KSA": "SA", "Hong Kong": "HK", "Taiwan": "TW",
         }.items()
     }  # fmt: skip
     return out
