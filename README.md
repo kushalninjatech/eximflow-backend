@@ -101,6 +101,27 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - Document review: `GET /documents/{id}/fields` (grouped, with evidence and confidence),
   `PATCH /documents/{id}/fields/{key}` and `POST .../confirm` with `If-Match`; every review writes a
   `field_corrections` row and an audit entry.
+## Document reading and Document check
+
+- After rendering, each received document is read by the `ExtractionGraph` (worker queue
+  `ai_heavy`, ADR 0046). It identifies the type (title features first, then a decide-tier
+  reader), takes text from the PDF text layer or OCR (`app/clients/ocr/`, Tesseract optional,
+  ADR 0048), reads every field with a verbatim quote, boxes the quote on the page (never
+  invented), validates it, asks a second model family for high-stakes or failed fields, scores it
+  and writes it through `write_extracted`. Without a calibrated threshold, every value needs review.
+- `POST /documents/{id}/extract` re-runs a reading. `GET /documents/{id}/extraction` shows the run
+  with every field's signals. Admins manage thresholds per field type under
+  `/extraction/thresholds` (`PUT`/`DELETE` with `If-Match`; `POST .../calibrate` fits them at 99.5%
+  precision).
+- The `CheckGraph` (ADR 0047) builds the shipment's field matrix and runs the deterministic checks.
+  It adds "AI analysis" to name, address and description findings, which explains them and never
+  decides them. It drafts BL and booking correction requests into Approvals for the forwarder in
+  master data. `POST /shipments/{id}/check` runs it now.
+- Evals: `evals/synth` generates the synthetic golden set
+  (`uv run python -m evals.synth.generate --out .scratch/golden`), and `evals/suites` score
+  extraction and checks. The deterministic variant runs in `make check`;
+  `uv run pytest evals -m eval` runs real models (costs money, needs keys).
+
 ## Approvals, outbox and live stream
 
 - `ApprovalService.propose(...)` (`app/services/approval_service.py`) is how every automation asks to
