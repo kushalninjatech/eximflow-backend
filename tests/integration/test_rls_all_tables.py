@@ -26,6 +26,9 @@ REFERENCE_PREFIXES = (
     "imdg_classes",
     "hs_",
     "tariff_",
+    # Product registries, app role read-only (ADR 0031)
+    "document_types",
+    "canonical_fields",
 )
 
 

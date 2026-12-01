@@ -10,7 +10,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from app.clients.storage.base import tenant_key
+from app.clients.storage.base import content_disposition, tenant_key
 from app.core.config import Settings
 from app.core.tenancy import TenantContext
 
@@ -60,10 +60,20 @@ class S3Storage:
         )
         return await asyncio.to_thread(resp["Body"].read)
 
-    async def signed_url(self, ctx: TenantContext, key: str, expires: timedelta) -> str:
+    async def signed_url(
+        self,
+        ctx: TenantContext,
+        key: str,
+        expires: timedelta,
+        *,
+        download_name: str | None = None,
+    ) -> str:
+        params: dict[str, str] = {"Bucket": self._bucket, "Key": tenant_key(ctx, key)}
+        if download_name is not None:
+            params["ResponseContentDisposition"] = content_disposition(download_name)
         return await asyncio.to_thread(
             self._client.generate_presigned_url,
             "get_object",
-            Params={"Bucket": self._bucket, "Key": tenant_key(ctx, key)},
+            Params=params,
             ExpiresIn=int(expires.total_seconds()),
         )

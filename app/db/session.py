@@ -34,7 +34,8 @@ def create_engine(settings: Settings, *, migrate: bool = False) -> AsyncEngine:
     connect_args: dict[str, Any] = {
         "server_settings": {
             "timezone": "UTC",
-            "statement_timeout": str(settings.db_statement_timeout_ms),
+            # Migrations may legitimately run long (backfills, index builds): no timeout there.
+            "statement_timeout": "0" if migrate else str(settings.db_statement_timeout_ms),
             "application_name": f"eximflow-{settings.cell_id}",
         }
     }

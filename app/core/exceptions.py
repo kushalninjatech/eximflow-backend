@@ -32,6 +32,9 @@ _TITLES: dict[ErrorClass, str] = {
     ErrorClass.CONFLICT: "Conflict",
     ErrorClass.PRECONDITION_FAILED: "The record changed since you loaded it",
     ErrorClass.PRECONDITION_REQUIRED: "Reload the record before changing it",
+    ErrorClass.PAYLOAD_TOO_LARGE: "The file is too large",
+    ErrorClass.UNSUPPORTED_MEDIA_TYPE: "This kind of file isn't supported",
+    ErrorClass.FILE_REJECTED: "The file was rejected",
     ErrorClass.HTTP: "Request failed",
 }
 
@@ -100,6 +103,30 @@ class PreconditionRequiredError(AppError):
 
     http_status = status.HTTP_428_PRECONDITION_REQUIRED
     error_class = ErrorClass.PRECONDITION_REQUIRED
+
+
+class ValidationFailedError(AppError):
+    """Input that passed schema validation but not a business rule (a date that isn't a date)."""
+
+    http_status = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_class = ErrorClass.VALIDATION
+
+
+class PayloadTooLargeError(AppError):
+    http_status = status.HTTP_413_CONTENT_TOO_LARGE
+    error_class = ErrorClass.PAYLOAD_TOO_LARGE
+
+
+class UnsupportedMediaTypeError(AppError):
+    http_status = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    error_class = ErrorClass.UNSUPPORTED_MEDIA_TYPE
+
+
+class FileRejectedError(AppError):
+    """The virus scan (or another safety check) refused the file."""
+
+    http_status = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_class = ErrorClass.FILE_REJECTED
 
 
 class ConfigError(AppError):

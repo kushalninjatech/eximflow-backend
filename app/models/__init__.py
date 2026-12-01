@@ -2,6 +2,15 @@
 
 from app.models.ai_run import AIRun, LLMCall
 from app.models.audit import AuditLog, DomainEvent
+from app.models.document import (
+    CanonicalField,
+    Document,
+    DocumentField,
+    DocumentPage,
+    DocumentType,
+    FieldCorrection,
+    FieldEvidence,
+)
 from app.models.membership import Membership
 from app.models.numbering import NumberingSeries
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
@@ -27,11 +36,18 @@ __all__ = [
     "AIRun",
     "AuditLog",
     "AuthIdentity",
+    "CanonicalField",
     "Contact",
     "ContainerType",
     "Country",
     "Currency",
+    "Document",
+    "DocumentField",
+    "DocumentPage",
+    "DocumentType",
     "DomainEvent",
+    "FieldCorrection",
+    "FieldEvidence",
     "HsChapter",
     "HsHeading",
     "HsSection",

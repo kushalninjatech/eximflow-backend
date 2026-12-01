@@ -10,6 +10,7 @@ never a 2xx for a write that didn't happen.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,6 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
+from app.clients.queue.base import TaskQueue
+from app.clients.queue.factory import get_task_queue
+from app.clients.scanning.base import VirusScanner
+from app.clients.scanning.factory import get_virus_scanner
+from app.clients.storage.base import ObjectStorage
 from app.clients.storage.factory import get_storage
 from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
@@ -29,6 +35,7 @@ from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.document import DocumentRepositories
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
@@ -49,6 +56,8 @@ from app.repositories.reliability import IdempotencyRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
 from app.services.auth_service import AuthService
+from app.services.document_field_service import DocumentFieldService
+from app.services.document_service import DocumentService, DocumentSettings
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.numbering_service import NumberingService
@@ -69,6 +78,20 @@ def get_session_factory() -> SessionMaker:
 
 def get_auth() -> AuthProvider:
     return get_auth_provider()
+
+
+def get_object_storage() -> ObjectStorage:
+    """Overridden in tests (fake storage, or RustFS from the test stack)."""
+    return get_storage()
+
+
+def get_upload_scanner() -> VirusScanner:
+    return get_virus_scanner()
+
+
+def get_queue() -> TaskQueue:
+    """Overridden in tests with the fake queue."""
+    return get_task_queue()
 
 
 # ---------------------------------------------------------------- identity
@@ -152,6 +175,43 @@ def get_product_service(
         ProductDGRepository(db),
         AuditRepository(db),
         EventRepository(db),
+    )
+
+
+def get_document_repositories(db: AsyncSession = DB) -> DocumentRepositories:
+    return DocumentRepositories.for_session(db)
+
+
+def get_document_service(
+    repos: DocumentRepositories = Depends(get_document_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    storage: ObjectStorage = Depends(get_object_storage),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+    queue: TaskQueue = Depends(get_queue),
+) -> DocumentService:
+    settings = get_settings()
+    return DocumentService(
+        ctx,
+        repos,
+        storage,
+        scanner,
+        queue,
+        DocumentSettings(
+            max_bytes=settings.document_max_bytes,
+            signed_url_ttl=timedelta(seconds=settings.document_signed_url_ttl_s),
+            api_prefix=settings.api_v1_prefix,
+        ),
+    )
+
+
+def get_document_field_service(
+    repos: DocumentRepositories = Depends(get_document_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> DocumentFieldService:
+    # Bank details on documents are shown in full only to people with finance access.
+    return DocumentFieldService(
+        ctx, repos, reveal_sensitive=Permission.FINANCE_READ in current.permissions
     )
 
 
