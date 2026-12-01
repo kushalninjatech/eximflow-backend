@@ -19,6 +19,13 @@ from app.repositories.compose import ComposeLookupRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.party import ContactRepository
 from app.repositories.reliability import TimerRepository
+from app.repositories.rule_pack import (
+    DocRequirementRuleRepository,
+    DocumentDependencyRepository,
+    RulePackRepository,
+    RulePackVersionRepository,
+    RuleSuggestionRepository,
+)
 from app.repositories.shipment import ShipmentRepositories
 
 
@@ -114,10 +121,20 @@ class FollowUpRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    rule_packs: RulePackRepository
+    rule_pack_versions: RulePackVersionRepository
+    rules: DocRequirementRuleRepository
+    dependencies: DocumentDependencyRepository
+    suggestions: RuleSuggestionRepository
 
     @classmethod
     def on(cls, db: AsyncSession) -> FollowUpRepositories:
         return cls(
+            rule_packs=RulePackRepository(db),
+            rule_pack_versions=RulePackVersionRepository(db),
+            rules=DocRequirementRuleRepository(db),
+            dependencies=DocumentDependencyRepository(db),
+            suggestions=RuleSuggestionRepository(db),
             follow_ups=FollowUpRepository(db),
             steps=FollowUpStepRepository(db),
             shipments=ShipmentRepositories.from_session(db),

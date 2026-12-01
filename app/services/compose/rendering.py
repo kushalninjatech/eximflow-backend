@@ -18,7 +18,8 @@ from importlib import resources
 from typing import Any
 
 from jinja2 import DictLoader, StrictUndefined, TemplateError, TemplateSyntaxError, UndefinedError
-from jinja2.sandbox import ImmutableSandboxedEnvironment, SecurityError
+from jinja2.exceptions import SecurityError
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from app.core.compose_constants import ComposeDocType
 
@@ -139,7 +140,9 @@ def render(source: str, view: Mapping[str, Any]) -> str:
             "The template tried something that isn't allowed.", kind="security"
         ) from exc
     except UndefinedError as exc:
-        raise TemplateRenderError(f"Unknown value in template: {exc.message}", kind="undefined") from exc
+        raise TemplateRenderError(
+            f"Unknown value in template: {exc.message}", kind="undefined"
+        ) from exc
     except TemplateSyntaxError as exc:
         raise TemplateRenderError(
             f"Template syntax error: {exc.message}", line=exc.lineno, kind="syntax"

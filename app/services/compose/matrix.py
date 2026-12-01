@@ -8,6 +8,7 @@ and fields people or calibrated auto-accept vouched for on received documents).
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -109,10 +110,8 @@ def document_values(printed: Mapping[str, str], currency: str | None) -> Values:
     text("invoice.currency", "invoice.currency")
     amount_currency = printed.get("invoice.currency") or currency
     if printed.get("invoice.amount") and amount_currency:
-        try:
+        with contextlib.suppress(fmt.FormatError):
             out["invoice.amount"] = fmt.parse_money(printed["invoice.amount"], amount_currency)
-        except fmt.FormatError:
-            pass
     number("totals.net_weight_kg", "goods.net_weight_kg")
     number("totals.gross_weight_kg", "goods.gross_weight_kg")
     if printed.get("totals.packages", "").isdigit():
@@ -161,4 +160,3 @@ def build_matrix(sources: Iterable[Source]) -> dict[str, dict[str, SourceValue]]
                 evidence_ref=source.evidence.get(key, f"{source.key.lower()}:{key}")[:500],
             )
     return matrix
-

@@ -1,0 +1,744 @@
+"""Document drafting ("Document drafting", BUILD_PROMPT §8.5; ADRs 0052, 0053).
+
+`generate` runs one short, explicit workflow:
+
+1. load a master-data snapshot (never message text) and pick the template (tenant or built-in);
+2. optionally (off by default) ask the AI assist for a template variant and an LC 45A quote,
+   accepted only if the quote is found verbatim in 45A;
+3. allocate the document number (a new version keeps its number; a PI prints the order's PI number);
+4. render Jinja2 in a sandbox, check every shared field against master data byte for byte, convert
+   to PDF;
+5. store the file through `DocumentService` (source=generated, versioned);
+6. run the document check on the shipment's field matrix (`CheckService.run`), or the pure engine
+   for a sales-order document;
+7. propose "finalize document" through `ApprovalService.propose`. A blocking discrepancy flags the
+   approval and the approval guard refuses it until the discrepancy is fixed or accepted.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import uuid
+from dataclasses import dataclass
+
+from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
+from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
+from app.clients.storage.base import ObjectStorage
+from app.core import clock, copy
+from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
+from app.core.compose_constants import (
+    AGREEMENT_TYPES,
+    OFFICE_EXPORT_TYPES,
+    ComposeDocType,
+    ExportFormat,
+    GeneratedStatus,
+)
+from app.core.constants import AuditAction
+from app.core.document_constants import DocumentStatus
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+    UpstreamUnavailableError,
+)
+from app.core.logging import get_logger
+from app.core.rules_constants import CheckRunTrigger, Severity
+from app.core.tenancy import TenantContext
+from app.models.compose import DocumentTemplate, GeneratedDocument
+from app.repositories.compose import ComposeRepositories
+from app.rules.checks.engine import run_checks
+from app.rules.checks.model import CheckInput, FieldData, Finding
+from app.schemas.approval import ProposalCreate, Reasoning
+from app.schemas.check import CheckRunRequest
+from app.schemas.compose import (
+    FindingSummary,
+    GeneratedDocumentPage,
+    GeneratedDocumentRead,
+    GeneratedExport,
+    GenerateRequest,
+    finding_summaries,
+)
+from app.schemas.document import GeneratedFile
+from app.services.approval_service import ApprovalService
+from app.services.check_service import CheckService
+from app.services.compose import exports
+from app.services.compose.agreement import check_agreement, extract_fields, first_values
+from app.services.compose.context import ComposeContext, build_view, shared_fields
+from app.services.compose.finalize import blocking_rules, doc_name
+from app.services.compose.loader import Loaded, SnapshotLoader
+from app.services.compose.matrix import (
+    Source,
+    booking_values,
+    build_matrix,
+    document_values,
+    master_values,
+    stored_field_value,
+)
+from app.services.compose.rendering import (
+    BuiltinTemplate,
+    TemplateRenderError,
+    builtin,
+    render,
+)
+from app.services.document_service import DocumentService
+from app.services.numbering_service import NumberingService
+from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.proposals import RiskSignalsUpdated
+
+log = get_logger("compose")
+
+SUBJECT = "generated_document"
+WORKFLOW = "compose"
+BLOCKING_FLAG = "blocking_discrepancy"
+SERIES: dict[ComposeDocType, str] = {
+    ComposeDocType.CI: "invoice",
+    ComposeDocType.PL: "packing_list",
+    ComposeDocType.SI: "shipping_instructions",
+    ComposeDocType.VGM: "vgm_declaration",
+    ComposeDocType.COO: "coo_application",
+    ComposeDocType.DGD: "dg_declaration",
+    ComposeDocType.INS: "insurance_declaration",
+    ComposeDocType.LC_COVER: "lc_presentation",
+}
+# Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
+LC_DESCRIPTION_TYPES = frozenset(
+    {ComposeDocType.CI, ComposeDocType.SI, ComposeDocType.INS, ComposeDocType.COO}
+)
+_UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+@dataclass(frozen=True)
+class ComposeSettings:
+    ai_assist_enabled: bool = False
+    logo_max_bytes: int = 512 * 1024
+
+
+@dataclass(frozen=True)
+class ResolvedTemplate:
+    source: str
+    ref: str
+    variant: str
+    locale: str
+    template_id: uuid.UUID | None
+    letterhead_lines: tuple[str, ...]
+    logo_document_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class AssistOutcome:
+    variant: str | None = None
+    goods_description: str | None = None
+    explanation: str | None = None
+    ai_run_id: uuid.UUID | None = None
+
+
+def context_sha256(ctx: ComposeContext) -> str:
+    raw = json.dumps(ctx.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def safe_name(doc_type: ComposeDocType, number: str, extension: str) -> str:
+    stem = _UNSAFE_FILENAME.sub("-", number).strip("-") or "document"
+    return f"{doc_type.value}-{stem}{extension}"[:200]
+
+
+def _builtin_resolved(t: BuiltinTemplate) -> ResolvedTemplate:
+    return ResolvedTemplate(
+        source=t.source,
+        ref=t.ref,
+        variant=t.variant,
+        locale=t.locale,
+        template_id=None,
+        letterhead_lines=(),
+        logo_document_id=None,
+    )
+
+
+def _tenant_resolved(t: DocumentTemplate) -> ResolvedTemplate:
+    return ResolvedTemplate(
+        source=t.source,
+        ref=f"tenant:{t.id}@{t.version}",
+        variant=t.variant,
+        locale=t.locale,
+        template_id=t.id,
+        letterhead_lines=tuple(t.letterhead_lines),
+        logo_document_id=t.logo_document_id,
+    )
+
+
+def _summaries(findings: list[Finding], doc_type: str) -> list[dict[str, object]]:
+    return [
+        FindingSummary(
+            rule_key=f.rule_key,
+            rule_name=f.rule_name,
+            field_key=f.field_key,
+            severity=f.severity,
+            subject_source=f.subject_source,
+            explanation=f.explanation,
+            suggested_fix=f.suggested_fix,
+        ).model_dump(mode="json")
+        for f in findings
+        if f.subject_source is not None and f.subject_source.split("#", 1)[0] == doc_type
+    ]
+
+
+class ComposeService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: ComposeRepositories,
+        *,
+        documents: DocumentService,
+        checks: CheckService,
+        approvals: ApprovalService,
+        numbering: NumberingService,
+        pdf: PdfRenderer,
+        storage: ObjectStorage,
+        assist: ComposeAssistReader | None = None,
+        settings: ComposeSettings | None = None,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._documents = documents
+        self._checks = checks
+        self._approvals = approvals
+        self._numbering = numbering
+        self._pdf = pdf
+        self._storage = storage
+        self._assist = assist
+        self._settings = settings or ComposeSettings()
+
+    # ================================================================ generate
+
+    async def generate(self, req: GenerateRequest) -> GeneratedDocumentRead:
+        doc_type = req.type
+        explicit = await self._explicit_template(req.template_id, doc_type)
+        letterhead = tuple(explicit.letterhead_lines) if explicit else ()
+        loader = SnapshotLoader(self._r, self._ctx.tenant_id)
+        loaded = await loader.for_request(
+            doc_type,
+            shipment_id=req.shipment_id,
+            sales_order_id=req.sales_order_id,
+            letterhead_lines=letterhead,
+        )
+        assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
+        template = explicit or await self._pick_template(doc_type, loaded, assist.variant)
+        if explicit is None and template.letterhead_lines:
+            loaded = await loader.for_request(
+                doc_type,
+                shipment_id=req.shipment_id,
+                sales_order_id=req.sales_order_id,
+                letterhead_lines=template.letterhead_lines,
+            )
+        shipment = loaded.shipment
+        number = await self._number(doc_type, loaded)
+        lc = loaded.master.lc
+        goods = None
+        if doc_type in LC_DESCRIPTION_TYPES and lc is not None and lc.goods_description:
+            goods = assist.goods_description or lc.goods_description
+        ctx = ComposeContext(
+            doc_type=doc_type,
+            doc_number=number,
+            doc_date=req.doc_date or clock.now().date(),
+            master=loaded.master,
+            goods_description=goods,
+        )
+        html = await self._render(template, ctx)
+
+        rendered = await self._to_file(html)
+        stored = await self._documents.store_generated(
+            GeneratedFile(
+                document_type_code=doc_type.value,
+                data=rendered.data,
+                mime_type=rendered.mime_type,
+                filename=safe_name(doc_type, number, rendered.extension),
+                doc_number=number,
+                shipment_id=shipment.id if shipment else None,
+                sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
+            )
+        )
+        document = stored.document
+        if not stored.created:
+            existing = await self._r.generated.by_document(document.id)
+            if existing is not None:
+                return await self._read(existing)
+
+        await self._supersede(document.lineage_id, keep=document.id)
+        printed = first_values(extract_fields(html))
+        gen = await self._r.generated.add(
+            GeneratedDocument(
+                tenant_id=self._ctx.tenant_id,
+                document_id=document.id,
+                lineage_id=document.lineage_id,
+                document_type_code=doc_type.value,
+                shipment_id=shipment.id if shipment else None,
+                sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
+                doc_number=number,
+                doc_date=ctx.doc_date,
+                status=GeneratedStatus.PROPOSED.value,
+                template_id=template.template_id,
+                template_ref=template.ref,
+                variant=template.variant,
+                locale=template.locale,
+                context=ctx.model_dump(mode="json"),
+                context_sha256=context_sha256(ctx),
+                html=html,
+                fields=printed,
+                blocking_count=0,
+                findings=[],
+                ai_run_id=assist.ai_run_id,
+                ai_explanation=assist.explanation,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._check(gen, ctx, printed)
+        await self._propose(gen)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=gen.id,
+            summary=copy.COMPOSE["stored"].format(
+                name=f"{doc_name(gen.document_type_code)} {number}", version=document.version
+            )[:500],
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="document.drafted",
+            subject_type="document",
+            subject_id=gen.document_id,
+            payload={
+                "generated_document_id": str(gen.id),
+                "document_type_code": gen.document_type_code,
+                "doc_number": number,
+                "status": gen.status,
+                "blocking": gen.blocking_count,
+                "shipment_id": str(gen.shipment_id) if gen.shipment_id else None,
+            },
+        )
+        return await self._read(gen)
+
+    async def preview(self, req: GenerateRequest) -> str:
+        """The HTML exactly as `generate` would render it, with nothing stored, numbered or
+        proposed (the number shows as a placeholder unless the document already has one)."""
+        doc_type = req.type
+        explicit = await self._explicit_template(req.template_id, doc_type)
+        loader = SnapshotLoader(self._r, self._ctx.tenant_id)
+        loaded = await loader.for_request(
+            doc_type,
+            shipment_id=req.shipment_id,
+            sales_order_id=req.sales_order_id,
+            letterhead_lines=explicit.letterhead_lines if explicit else (),
+        )
+        template = explicit or await self._pick_template(doc_type, loaded, None)
+        if explicit is None and template.letterhead_lines:
+            loaded = await loader.for_request(
+                doc_type,
+                shipment_id=req.shipment_id,
+                sales_order_id=req.sales_order_id,
+                letterhead_lines=template.letterhead_lines,
+            )
+        number = await self._existing_number(doc_type, loaded) or "DRAFT"
+        lc = loaded.master.lc
+        goods = (
+            lc.goods_description
+            if doc_type in LC_DESCRIPTION_TYPES and lc is not None and lc.goods_description
+            else None
+        )
+        ctx = ComposeContext(
+            doc_type=doc_type,
+            doc_number=number,
+            doc_date=req.doc_date or clock.now().date(),
+            master=loaded.master,
+            goods_description=goods,
+        )
+        return await self._render(template, ctx)
+
+    # ================================================================ reads
+
+    async def get(self, generated_id: uuid.UUID) -> GeneratedDocumentRead:
+        return await self._read(await self._require(generated_id))
+
+    async def html(self, generated_id: uuid.UUID) -> str:
+        return (await self._require(generated_id)).html
+
+    async def search(
+        self,
+        *,
+        shipment_id: uuid.UUID | None = None,
+        sales_order_id: uuid.UUID | None = None,
+        document_type_code: ComposeDocType | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> GeneratedDocumentPage:
+        rows, next_cursor = await self._r.generated.search(
+            shipment_id=shipment_id,
+            sales_order_id=sales_order_id,
+            document_type_code=document_type_code.value if document_type_code else None,
+            cursor=cursor,
+            limit=limit,
+        )
+        return GeneratedDocumentPage(
+            items=[await self._read(r) for r in rows], next_cursor=next_cursor
+        )
+
+    async def export(self, generated_id: uuid.UUID, fmt: ExportFormat) -> GeneratedExport:
+        gen = await self._require(generated_id)
+        doc_type = ComposeDocType(gen.document_type_code)
+        if doc_type not in OFFICE_EXPORT_TYPES:
+            raise ConflictError(copy.COMPOSE["no_export"].format(format=fmt.value.upper()))
+        ctx = ComposeContext.model_validate(gen.context)
+        if fmt is ExportFormat.DOCX:
+            data, media = exports.to_docx(ctx), exports.DOCX_MIME
+        else:
+            data, media = exports.to_xlsx(ctx), exports.XLSX_MIME
+        return GeneratedExport(
+            format=fmt,
+            filename=safe_name(doc_type, gen.doc_number, f".{fmt.value}"),
+            media_type=media,
+            data=data,
+        )
+
+    # ================================================================ steps
+
+    async def _explicit_template(
+        self, template_id: uuid.UUID | None, doc_type: ComposeDocType
+    ) -> ResolvedTemplate | None:
+        if template_id is None:
+            return None
+        row = await self._r.templates.get_live(template_id)
+        if row is None:
+            raise NotFoundError(copy.COMPOSE["template_not_found"])
+        if row.document_type_code != doc_type.value:
+            raise UnprocessableError(
+                copy.COMPOSE["template_wrong_type"].format(
+                    template_type=doc_name(row.document_type_code), doc_type=doc_name(doc_type)
+                )
+            )
+        if not row.is_active:
+            raise ConflictError(copy.COMPOSE["template_inactive"])
+        return _tenant_resolved(row)
+
+    async def _pick_template(
+        self, doc_type: ComposeDocType, loaded: Loaded, variant: str | None
+    ) -> ResolvedTemplate:
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        locale = (loaded.locale_hint or (tenant.locale if tenant else "en") or "en")[:2].lower()
+        candidates = await self._r.templates.candidates(doc_type.value, locale)
+        if variant:
+            chosen = [c for c in candidates if c.variant == variant]
+            if chosen:
+                return _tenant_resolved(chosen[0])
+        if candidates:
+            return _tenant_resolved(candidates[0])
+        return _builtin_resolved(builtin(doc_type))
+
+    async def _variants(self, doc_type: ComposeDocType) -> list[str]:
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        rows = await self._r.templates.candidates(doc_type.value, tenant.locale if tenant else "en")
+        return sorted({"standard", *(r.variant for r in rows)})
+
+    async def _run_assist(self, req: GenerateRequest, loaded: Loaded) -> AssistOutcome:
+        """Optional and off by default. Model output is used only after deterministic checks."""
+        if not self._settings.ai_assist_enabled or self._assist is None:
+            return AssistOutcome()
+        lc = loaded.master.lc
+        variants = await self._variants(req.type)
+        result = await self._assist.read(
+            self._ctx,
+            assist_input(
+                doc_type=req.type.value,
+                variants=variants,
+                lc_goods_description=lc.goods_description if lc else None,
+                order_lines=[line.description for line in loaded.master.lines],
+                lc_ref=f"lc:{lc.lc_number}" if lc else None,
+            ),
+            workflow=WORKFLOW,
+            node="assist",
+            shipment_id=loaded.shipment.id if loaded.shipment else None,
+        )
+        if not result.ok or result.output is None:
+            return AssistOutcome(
+                explanation=copy.COMPOSE["ai_unavailable"], ai_run_id=result.run.id
+            )
+        out = result.output
+        quote = verified_quote(out.goods_description_quote, lc.goods_description if lc else None)
+        notes = [out.explanation]
+        if out.goods_description_quote and quote is None:
+            notes.append(copy.COMPOSE["ai_quote_rejected"])
+        elif quote is not None:
+            notes.append(copy.COMPOSE["ai_quote_used"])
+        notes.extend(out.conflicts)
+        return AssistOutcome(
+            variant=out.variant if out.variant in variants else None,
+            goods_description=quote,
+            explanation=" ".join(n for n in notes if n)[:2000],
+            ai_run_id=result.run.id,
+        )
+
+    async def _existing_number(self, doc_type: ComposeDocType, loaded: Loaded) -> str | None:
+        if doc_type is ComposeDocType.PI:
+            return loaded.master.pi_number
+        if loaded.shipment is None:
+            return None
+        current = await self._r.documents.documents.current_for_subject(
+            subject="shipment", subject_id=loaded.shipment.id, type_code=doc_type.value
+        )
+        if current is not None and current.source == "generated" and current.doc_number:
+            return current.doc_number
+        return None
+
+    async def _number(self, doc_type: ComposeDocType, loaded: Loaded) -> str:
+        """A new version keeps the document's number; a PI prints the order's PI number."""
+        existing = await self._existing_number(doc_type, loaded)
+        if existing:
+            return existing
+        return await self._numbering.next(SERIES[doc_type])
+
+    async def _logo(self, document_id: uuid.UUID | None) -> str | None:
+        if document_id is None:
+            return None
+        doc = await self._r.documents.documents.get_doc(document_id)
+        if (
+            doc is None
+            or doc.mime_type not in ("image/png", "image/jpeg")
+            or doc.size_bytes > self._settings.logo_max_bytes
+        ):
+            return None
+        data = await self._storage.get(self._ctx, doc.storage_key)
+        return f"data:{doc.mime_type};base64,{base64.b64encode(data).decode()}"
+
+    async def _render(self, template: ResolvedTemplate, ctx: ComposeContext) -> str:
+        view = build_view(ctx, logo_data_uri=await self._logo(template.logo_document_id))
+        try:
+            html = render(template.source, view)
+        except TemplateRenderError as exc:
+            raise UnprocessableError(
+                copy.COMPOSE["template_invalid"].format(reason=exc.message),
+                details={"kind": exc.kind, "line": exc.line},
+            ) from exc
+        if ctx.doc_type in AGREEMENT_TYPES:
+            problems = check_agreement(shared_fields(ctx, view), html)
+            if problems:
+                keys = sorted({p.key for p in problems})
+                raise ConflictError(
+                    copy.COMPOSE["template_disagrees"].format(keys=", ".join(keys[:10])),
+                    details={"fields": keys},
+                )
+        return html
+
+    async def _to_file(self, html: str) -> RenderedFile:
+        try:
+            return await self._pdf.render(html)
+        except PdfRenderError as exc:
+            log.warning("pdf_render_failed", tenant_id=str(self._ctx.tenant_id), error=str(exc))
+            raise UpstreamUnavailableError(copy.COMPOSE["pdf_failed"]) from exc
+
+    async def _supersede(self, lineage_id: uuid.UUID, *, keep: uuid.UUID) -> None:
+        for row in await self._r.generated.latest_in_lineage(lineage_id):
+            if row.document_id != keep and row.status in (
+                GeneratedStatus.PROPOSED,
+                GeneratedStatus.BLOCKED,
+            ):
+                row.status = GeneratedStatus.SUPERSEDED.value
+                row.updated_by = self._ctx.actor_id
+        await self._r.generated.flush()
+
+    # ---------------------------------------------------------------- document check
+
+    async def _check(
+        self, gen: GeneratedDocument, ctx: ComposeContext, printed: dict[str, str]
+    ) -> None:
+        currency = ctx.master.currency
+        this = Source(
+            key=gen.document_type_code,
+            values=document_values(printed, currency),
+            document_id=gen.document_id,
+        )
+        base = [
+            Source(key="MASTER", values=master_values(ctx)),
+            Source(key="BOOKING", values=booking_values(ctx)),
+            this,
+        ]
+        if gen.shipment_id is None:
+            _, specs, _ = await self._checks.specs()
+            findings = run_checks(
+                CheckInput(fields=build_matrix(base)), specs, lc=None, as_of=gen.doc_date
+            )
+            relevant = _summaries(findings, gen.document_type_code)
+            gen.findings = relevant
+            gen.blocking_count = sum(
+                1
+                for f in findings
+                if f.severity is Severity.BLOCKING
+                and f.subject_source is not None
+                and f.subject_source.split("#", 1)[0] == gen.document_type_code
+            )
+            await self._r.generated.flush()
+            return
+        sources = [*base, *await self._other_sources(gen)]
+        run = await self._checks.run(
+            CheckRunRequest(
+                shipment_id=gen.shipment_id,
+                fields=build_matrix(sources),
+                documents=[s.key for s in sources if s.key not in ("MASTER", "BOOKING")],
+                lc_id=await self._lc_id(gen.shipment_id) if ctx.master.lc else None,
+                as_of=gen.doc_date,
+                trigger=CheckRunTrigger.DOCUMENT_RECEIVED,
+            )
+        )
+        gen.check_run_id = run.id
+        gen.findings = [
+            FindingSummary(
+                rule_key=d.rule_key,
+                rule_name=d.rule_name,
+                field_key=d.field_key,
+                severity=d.severity,
+                subject_source=d.subject_source,
+                explanation=d.explanation,
+                suggested_fix=d.suggested_fix,
+            ).model_dump(mode="json")
+            for d in run.discrepancies
+            if d.subject_source and d.subject_source.split("#", 1)[0] == gen.document_type_code
+        ]
+        gen.blocking_count = len(await blocking_rules(self._r, gen))
+        await self._r.generated.flush()
+        open_blocking = await self._r.lookups.count_open_blocking(gen.shipment_id)
+        await ShipmentCoordinator(self._ctx, self._r.shipments).apply(
+            gen.shipment_id, RiskSignalsUpdated(open_blocking_discrepancies=open_blocking)
+        )
+
+    async def _lc_id(self, shipment_id: uuid.UUID) -> uuid.UUID | None:
+        shipment = await self._r.shipments.shipments.get_live(shipment_id)
+        return shipment.lc_id if shipment else None
+
+    async def _other_sources(self, gen: GeneratedDocument) -> list[Source]:
+        """The shipment's other current documents: generated ones by what they printed, received
+        ones by the fields a person (or calibrated auto-accept) vouched for."""
+        assert gen.shipment_id is not None
+        docs = [
+            d
+            for d in await self._r.lookups.current_documents(gen.shipment_id)
+            if d.id != gen.document_id and d.document_type_code != "OTHER"
+        ]
+        counts: dict[str, int] = {gen.document_type_code: 1}
+        out: list[Source] = []
+        received: list[tuple[str, uuid.UUID]] = []
+        for doc in docs:
+            n = counts[doc.document_type_code] = counts.get(doc.document_type_code, 0) + 1
+            key = doc.document_type_code if n == 1 else f"{doc.document_type_code}#{n}"
+            other = await self._r.generated.by_document(doc.id)
+            if other is not None:
+                currency = (other.context.get("master") or {}).get("currency")
+                out.append(
+                    Source(
+                        key=key,
+                        values=document_values(other.fields, currency),
+                        document_id=doc.id,
+                    )
+                )
+            else:
+                received.append((key, doc.id))
+        fields = await self._r.lookups.accepted_fields([doc_id for _, doc_id in received])
+        for key, doc_id in received:
+            values: dict[str, FieldData] = {}
+            for f in fields:
+                if f.document_id != doc_id or f.row_index is not None:
+                    continue
+                value = stored_field_value(f.normalized, f.value_text)
+                if value is not None:
+                    values[f.field_key] = value
+            if values:
+                out.append(Source(key=key, values=values, document_id=doc_id))
+        return out
+
+    # ---------------------------------------------------------------- approval
+
+    async def _propose(self, gen: GeneratedDocument) -> None:
+        name = doc_name(gen.document_type_code)
+        rules = await blocking_rules(self._r, gen)
+        reasoning = (
+            copy.COMPOSE["reasoning_blocked"].format(count=len(rules), rules="; ".join(rules))
+            if rules
+            else copy.COMPOSE["reasoning"]
+        )
+        if gen.ai_explanation:
+            reasoning = f"{reasoning} {gen.ai_explanation}"
+        outcome = await self._approvals.propose(
+            ProposalCreate(
+                automation=AutomationKey.DOCUMENT_DRAFTING,
+                action_type=ActionType.FINALIZE_DOCUMENT,
+                summary=copy.COMPOSE["summary"].format(name=name, number=gen.doc_number)[:300],
+                subject_type="document",
+                subject_id=gen.document_id,
+                payload={
+                    "document_id": str(gen.document_id),
+                    "generated_document_id": str(gen.id),
+                    "document_type_code": gen.document_type_code,
+                    "doc_number": gen.doc_number,
+                    "blocking_rules": rules,
+                },
+                reasoning=Reasoning(
+                    trigger=copy.COMPOSE["trigger"].format(name=name, number=gen.doc_number),
+                    reasoning=reasoning[:2000],
+                    if_approved=copy.COMPOSE["if_approved"],
+                ),
+                risk_flags=[BLOCKING_FLAG] if rules else [],
+                ai_run_id=gen.ai_run_id,
+                dedupe_key=f"compose:finalize:{gen.document_id}",
+            )
+        )
+        gen.approval_id = outcome.approval.id
+        gen.status = (GeneratedStatus.BLOCKED if rules else GeneratedStatus.PROPOSED).value
+        doc = await self._r.documents.documents.get_doc(gen.document_id, lock=True)
+        if doc is not None:
+            doc.status = (DocumentStatus.DISCREPANCY if rules else DocumentStatus.IN_REVIEW).value
+        await self._r.generated.flush()
+
+    # ---------------------------------------------------------------- helpers
+
+    async def _require(self, generated_id: uuid.UUID) -> GeneratedDocument:
+        row = await self._r.generated.get(generated_id)
+        if row is None:
+            raise NotFoundError(copy.COMPOSE["generated_not_found"])
+        return row
+
+    async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:
+        doc = await self._r.documents.documents.get_doc(gen.document_id)
+        assert doc is not None
+        approval = (
+            await self._r.approvals.approvals.get(gen.approval_id) if gen.approval_id else None
+        )
+        return GeneratedDocumentRead(
+            id=gen.id,
+            document_id=gen.document_id,
+            lineage_id=gen.lineage_id,
+            document_version=doc.version,
+            document_type_code=ComposeDocType(gen.document_type_code),
+            document_type_name=doc_name(gen.document_type_code),
+            shipment_id=gen.shipment_id,
+            sales_order_id=gen.sales_order_id,
+            doc_number=gen.doc_number,
+            doc_date=gen.doc_date,
+            status=GeneratedStatus(gen.status),
+            template_id=gen.template_id,
+            template_ref=gen.template_ref,
+            variant=gen.variant,
+            locale=gen.locale,
+            mime_type=doc.mime_type,
+            filename=doc.original_filename,
+            context_sha256=gen.context_sha256,
+            check_run_id=gen.check_run_id,
+            blocking_count=gen.blocking_count,
+            findings=finding_summaries(list(gen.findings)),
+            approval_id=gen.approval_id,
+            approval_status=ApprovalStatus(approval.status) if approval else None,
+            ai_run_id=gen.ai_run_id,
+            ai_explanation=gen.ai_explanation,
+            issued_at=gen.issued_at,
+            created_at=gen.created_at,
+        )

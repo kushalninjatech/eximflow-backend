@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from docx import Document as new_docx
+import docx
 from openpyxl import Workbook
 
 from app.core.compose_constants import ComposeDocType
@@ -50,7 +50,10 @@ def _header_rows(view: dict[str, Any]) -> list[tuple[str, str]]:
         ("Buyer", "\n".join([view["buyer"]["name"], *view["buyer"]["address"]])),
         ("Consignee", view["consignee"]["text"]),
         ("Notify party", view["notify"]["text"]),
-        ("Delivery terms", f"{view['terms']['incoterm']} {view['terms']['incoterm_place']}".strip()),
+        (
+            "Delivery terms",
+            f"{view['terms']['incoterm']} {view['terms']['incoterm_place']}".strip(),
+        ),
         ("Port of loading", view["transport"]["pol"]),
         ("Port of discharge", view["transport"]["pod"]),
         ("Currency", view["terms"]["currency"]),
@@ -81,7 +84,7 @@ def _check(doc_type: ComposeDocType) -> None:
 def to_docx(ctx: ComposeContext) -> bytes:
     _check(ctx.doc_type)
     view = build_view(ctx)
-    doc = new_docx()
+    doc = docx.Document()
     doc.add_heading(_TITLES[ctx.doc_type], level=1)
     header = doc.add_table(rows=0, cols=2)
     for label, value in _header_rows(view):

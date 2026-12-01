@@ -119,6 +119,11 @@ ignore_missing_imports = true
 module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
+# WeasyPrint ships no type information; only app/clients/pdf/weasyprint.py imports it (lazily).
+[[tool.mypy.overrides]]
+module = ["weasyprint", "weasyprint.*"]
+ignore_missing_imports = true
+
 # Celery's decorators and kombu are untyped; keep the relaxation to the worker package.
 [[tool.mypy.overrides]]
 module = ["app.workers.*"]
@@ -159,7 +164,7 @@ type = "forbidden"
 source_modules = ["app.services", "app.ai", "app.packs"]
 forbidden_modules = [
   "sqlalchemy", "boto3", "qdrant_client", "celery", "redis", "anthropic", "openai",
-  "google", "composio", "langfuse", "pypdfium2", "PIL",
+  "google", "composio", "langfuse", "pypdfium2", "PIL", "weasyprint",
 ]
 allow_indirect_imports = true
 
@@ -170,12 +175,12 @@ source_modules = [
   "app.clients.base", "app.clients.storage.base", "app.clients.vectors.base", "app.clients.auth.base",
   "app.clients.queue.base", "app.clients.llm.base", "app.clients.llm.schema",
   "app.clients.embeddings.base", "app.clients.budget.base", "app.clients.llmtrace.base",
-  "app.clients.rendering.base", "app.clients.scanning.base",
+  "app.clients.rendering.base", "app.clients.scanning.base", "app.clients.pdf.base",
   "app.clients.messaging.base", "app.clients.stream.base", "app.clients.ratelimit.base",
 ]
 forbidden_modules = [
   "boto3", "qdrant_client", "celery", "redis", "sqlalchemy", "anthropic", "openai", "google",
-  "langfuse", "httpx", "pypdfium2", "PIL",
+  "langfuse", "httpx", "pypdfium2", "PIL", "weasyprint",
 ]
 
 [[tool.importlinter.contracts]]

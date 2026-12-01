@@ -43,7 +43,7 @@ def _convert(html: str) -> bytes:
         raise PdfRenderError("PDF rendering is not available on this server.") from exc
     try:
         pdf = weasyprint.HTML(string=html, url_fetcher=_blocking_fetcher()).write_pdf()
-    except Exception as exc:  # noqa: BLE001 - any converter failure is a render error
+    except Exception as exc:
         raise PdfRenderError("The document could not be converted to PDF.") from exc
     if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-"):
         raise PdfRenderError("The document could not be converted to PDF.")

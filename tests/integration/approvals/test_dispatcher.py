@@ -382,8 +382,8 @@ async def test_items_without_a_handler_fail_visibly(ws: Workspace, rig: Dispatch
     async with tenant_session(sys_ctx(ws), ws.sessions) as s:
         queued = await ApprovalRepositories.on(s).outbox.enqueue(
             tenant_id=ws.tenant_id,
-            kind="approval.finalize_document",
-            payload={"summary": "Finalize CI"},
+            kind="approval.select_freight_quote",
+            payload={"summary": "Choose quote"},
             idempotency_key=f"x:{uuid.uuid4()}",
             now=NOW,
         )

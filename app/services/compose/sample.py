@@ -88,7 +88,9 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
         seller=seller,
         letterhead_lines=["Plot 12, GIDC Estate, Vapi 396195, India", "exports@example.test"],
         buyer=buyer,
-        consignee_lines=["TO THE ORDER OF SYNTHETIC BANK AG", "HAMBURG"] if with_lc else buyer.block(),
+        consignee_lines=["TO THE ORDER OF SYNTHETIC BANK AG", "HAMBURG"]
+        if with_lc
+        else buyer.block(),
         notify_lines=buyer.block(),
         shipment_ref="EXP-0001",
         sales_order_ref="SO/26-27/0001",

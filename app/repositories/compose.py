@@ -48,6 +48,17 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def find_key(
+        self, document_type_code: str, variant: str, locale: str
+    ) -> DocumentTemplate | None:
+        stmt = select(DocumentTemplate).where(
+            DocumentTemplate.document_type_code == document_type_code,
+            DocumentTemplate.variant == variant,
+            DocumentTemplate.locale == locale,
+            DocumentTemplate.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def search(
         self,
         *,
@@ -190,9 +201,7 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         )
         rows = list((await self.db.execute(stmt.order_by(Discrepancy.id))).scalars())
         wanted = set(sources)
-        return [
-            r for r in rows if r.subject_source and r.subject_source.split("#", 1)[0] in wanted
-        ]
+        return [r for r in rows if r.subject_source and r.subject_source.split("#", 1)[0] in wanted]
 
     async def count_open_blocking(self, shipment_id: uuid.UUID) -> int:
         stmt = select(Discrepancy.id).where(

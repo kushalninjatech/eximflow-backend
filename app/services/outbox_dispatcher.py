@@ -35,6 +35,8 @@ from app.core.approval_constants import MESSAGE_OUTBOX_KIND, RecipientClass
 from app.core.autonomy import classify_recipient
 from app.core.constants import ActorType, AuditAction, Channel
 from app.core.delivery import backoff_delay, quiet_hours_end
+from app.core.exceptions import ConflictError
+from app.core.logging import get_logger
 from app.core.outbound_scanner import ScanContext, scan_outbound
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session
@@ -42,11 +44,15 @@ from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories, approval_repositories
 from app.repositories.reliability import OutboxRepository
 from app.services.approval_service import contact_address, link_domains
+from app.services.outbox_handlers import ActionHandlerRegistry, action_registry
+
+log = get_logger("outbox")
 
 type RepositoryScope = Callable[[TenantContext], AbstractAsyncContextManager[ApprovalRepositories]]
 
 SUBJECT = "outbox"
 RATE_LIMITER_RETRY = timedelta(seconds=60)
+ACTION_RETRY = timedelta(seconds=60)
 
 
 @dataclass(frozen=True)
@@ -119,12 +125,14 @@ class OutboxDispatcher:
         *,
         settings: DispatchSettings | None = None,
         rand: Callable[[], float] | None = None,
+        actions: ActionHandlerRegistry | None = None,
     ) -> None:
         self._scope = scope
         self._sender = sender
         self._limiter = limiter
         self._settings = settings or DispatchSettings()
         self._rand = rand or secrets.SystemRandom().random
+        self._actions = actions if actions is not None else action_registry
 
     @classmethod
     def on_sessions(
@@ -135,11 +143,12 @@ class OutboxDispatcher:
         *,
         settings: DispatchSettings | None = None,
         rand: Callable[[], float] | None = None,
+        actions: ActionHandlerRegistry | None = None,
     ) -> OutboxDispatcher:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[ApprovalRepositories]:
             return approval_repositories(ctx, sessions)
 
-        return cls(scope, sender, limiter, settings=settings, rand=rand)
+        return cls(scope, sender, limiter, settings=settings, rand=rand, actions=actions)
 
     async def dispatch_tenant(self, tenant_id: uuid.UUID) -> DispatchReport:
         ctx = system_context(tenant_id)
@@ -168,7 +177,7 @@ class OutboxDispatcher:
         report: DispatchReport,
     ) -> _Ready | None:
         if item.kind != MESSAGE_OUTBOX_KIND:
-            await self._fail(ctx, repos, item, "no_handler", report)
+            await self._run_action(ctx, repos, item, now, report)
             return None
         try:
             envelope = MessageEnvelope.model_validate(item.payload)
@@ -239,6 +248,58 @@ class OutboxDispatcher:
                 subject=envelope.message.subject,
                 body=envelope.message.body,
                 attachments=tuple(envelope.message.attachments),
+            ),
+        )
+
+    async def _run_action(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        item: OutboxItem,
+        now: datetime,
+        report: DispatchReport,
+    ) -> None:
+        """An approved internal action (not a message): run its handler in this transaction."""
+        handler = self._actions.get(item.kind)
+        if handler is None:
+            await self._fail(ctx, repos, item, "no_handler", report)
+            return
+        try:
+            async with repos.session.begin_nested():
+                await handler(ctx, repos, item)
+        except ConflictError:
+            await self._fail(ctx, repos, item, "refused", report)
+            return
+        except Exception:
+            log.exception("outbox_action_failed", kind=item.kind, item_id=str(item.id))
+            await repos.outbox.defer(item, until=now + ACTION_RETRY, reason="handler_error")
+            self._note(report, item.id, "deferred")
+            return
+        attempt = await repos.outbox.begin_attempt(item, lease_until=now + self._settings.lease)
+        done = await repos.outbox.mark_sent(
+            item.id, attempt=attempt, provider_message_id=f"internal:{item.kind}", now=now
+        )
+        if done is None:  # pragma: no cover - we hold the row lock
+            return
+        self._note(report, item.id, "sent")
+        summary = str(item.payload.get("summary") or item.kind)
+        line = copy.ACTIVITY["action_done"].format(summary=summary)
+        await repos.audit.record(
+            ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=item.id,
+            summary=line[:500],
+            changes={"status": {"from": "pending", "to": "sent"}},
+        )
+        approval_id = item.payload.get("approval_id")
+        await repos.events.append(
+            ctx,
+            type="outbox.sent",
+            subject_type=SUBJECT,
+            subject_id=item.id,
+            payload=self._event_payload(
+                item, uuid.UUID(str(approval_id)) if approval_id else None, line
             ),
         )
 
