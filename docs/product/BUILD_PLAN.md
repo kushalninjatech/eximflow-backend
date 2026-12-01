@@ -36,7 +36,7 @@ A capability is done when all five parts exist (Build Map §00):
 
 | Stream | Repo | Runs | Lead |
 |---|---|---|---|
-| Backend | `eximflow-backend` | waves B3A → B3B → P1-W1..W3 → P2-W1..W2, AI-1..AI-3 | lead session + parallel agents |
+| Backend | `eximflow-backend` | waves B3A → B3B → P1-W1..W3 → P2-W1..W2, with AG1–AG6 in parallel | lead session + parallel agents |
 | Frontend | `eximflow-frontend` | waves F0 → F7, then F-P1, F-P2 (one wave behind the backend) | lead session + parallel agents |
 | Landing and help | `eximflow-landing` | deploy, pricing, pack coverage page, help centre | agents + owner accounts |
 | Mobile app | `eximflow-app` (Expo) | after F7: approvals, inbox, voice notes for owners | P2 |
@@ -52,8 +52,8 @@ The backend and frontend run **in parallel**: the frontend builds each phase's s
 | 1. Core v1 complete | B3A (running), then B3B | F0 foundation, F1 (C0–C1) | Owner decisions in §9 | 13-step AI-off acceptance test passes over the API |
 | 2. Core v1 usable | P1-W1 | F2–F6 (C2–C7) | Staging (ADR 0069); landing deployed | The same 13 steps pass **through the UI** (Playwright) on staging |
 | 3. Design partners | P1-W2 | F7 (AI screens), F-P1 for W1 | 3–5 design partners onboarded; AI in shadow mode | Partners run real trades by hand; AI accuracy measured |
-| 4. Wider market | P1-W3, AI-1, AI-2 | F-P1 for W2–W3 | Billing live; help centre; status page | P1 screens live; AI jobs switched on where shadow accuracy passes |
-| 5. Differentiators | P2-W1, P2-W2, AI-3 | F-P2, mobile app | Partner programme; SOC 2 / ISO 27001 path | P2 shipped |
+| 4. Wider market | P1-W3, AG1–AG4 | F-P1 for W2–W3 | Billing live; help centre; status page | P1 screens live; AI jobs switched on where shadow accuracy passes |
+| 5. Differentiators | P2-W1, P2-W2, AG5–AG6 | F-P2, mobile app | Partner programme; SOC 2 / ISO 27001 path | P2 shipped |
 
 ## 5. Backend waves
 
@@ -121,12 +121,18 @@ Each wave runs one agent per row group in its own worktree, with rolling integra
 | designer | Self-serve template designer |
 | i18n | UI in other languages: translatable copy catalogue, user locale, RTL support (backend part; most work is frontend) |
 
-### AI waves
+### AI waves (AG1–AG6)
+
+The owner's direction of 2 Dec 2026 is to build every agentic feature from day one, in parallel with the core. The AI waves are therefore AG1–AG6 in [docs/plans/AI-agentic.md](../plans/AI-agentic.md), which implements [ADR 0210](../adr/0210-agentic-architecture.md) (proposed). They replace AI-1..AI-3.
+
 | Wave | Scope | Depends on |
 |---|---|---|
-| AI-1 | Questions answered as reports (Purser → reports API); "Draft with AI" `POST /ai/drafts` for every editor; AI twins for P1 features as they land (CoA reading, bill-of-entry reading, claim drafting) | B3A reports |
-| AI-2 | Shadow mode and accuracy dashboard (AI runs silently beside staff, accuracy measured per job); voice notes and calls into records (speech-to-text port; provider decision) | design partners |
-| AI-3 | Agentic direction from the Build Map §18 questions: role agents (e.g. a documentation desk), talking to external systems, earned autonomy expansion | owner decisions |
+| AG1 | Desk runtime and AI gateway; shadow mode and accuracy dashboard; autonomy gates, provenance and demotion; AI usage meters; router extensions (batch, transcribe, regions); eval harness v2 | `main` |
+| AG2 | Documentation, Logistics, Collections and Sales desks; "Draft with AI" (`POST /ai/drafts`) for every editor; questions answered as reports | AG1, B3A reports |
+| AG3 | Owner channel on WhatsApp with approval buttons and step-up; voice notes and calls into records; multilingual drafts | AG1 |
+| AG4 | MCP server for customers' AI clients; partner MCP client; A2A channel; carrier booking APIs; external red team | AG1 |
+| AG5 | AI twins for P1 modules (quality documents, customs and LC, buy side, compliance assist, money, claims) | P1-W1..W3, AG1 |
+| AG6 | Regulatory watch with pack change proposals; published accuracy; P2 twins | AG1, P2 waves |
 
 ## 6. Frontend waves (`eximflow-frontend`)
 
@@ -153,7 +159,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | Customer screening at sign-up | Refuse workspaces in comprehensively sanctioned jurisdictions | B3B |
 | Onboarding and migration service | Process and playbook on top of the import wizard and templates | Owner + agents for tooling |
 | Help centre, guides and support desk | Docs site (landing repo); support desk tool | Agents + tool decision |
-| Regulatory watch | Process and source list per pack; later AI proposing pack updates for approval | Owner + AI-3 |
+| Regulatory watch | Process and source list per pack; AI proposing pack updates for approval | Owner + AG6 |
 | Pack coverage page | Public page from `GET /country-packs` showing depth per country | Agent (landing) |
 | Security and privacy programme | DPA, sub-processor list, ASVS L2 evidence now; SOC 2 / ISO 27001 later | Agents draft, owner signs |
 | Monitoring, backups and status page | Staging and production per ADR 0069; public status page | Owner approval + agents |
@@ -177,7 +183,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | P1-W2 | 0080–0089 | 0150–0169 |
 | P1-W3 | 0090–0099 | 0170–0189 |
 | P2-W1, P2-W2 | 0100–0119 | 0190–0209 |
-| AI-1..AI-3 | 0120–0129 | 0210–0219 |
+| AG1–AG6 (AI) | 0120–0129 | 0210–0219 |
 | Business | 0130–0139 | 0220–0229 |
 
 ## 9. Decisions only the owner can make
@@ -188,7 +194,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | Billing provider or merchant of record | Billing | A merchant of record for global tax on digital services, or Razorpay (India) + Stripe (rest) |
 | Paid services to switch on: Composio, LLM keys (two model families for evals), Terminal49, sanctions data, e-signature, speech-to-text, support desk, status page, product analytics, Langfuse hosting (ADR 0070) | As each wave needs it | Switch on Composio and LLM keys for design partners; the rest per wave |
 | Design partners (3–5 real exporters) | Stage 3 | Needed for real AI accuracy numbers (shadow mode) |
-| Agentic AI direction (Build Map §18, ten questions) | AI-3 | Workshop after shadow-mode numbers exist |
+| Agentic AI direction (Build Map §18, ten questions) | AG1 | Answered in ADR 0210 (proposed); the owner decides its §14 items |
 | Regulatory facts marked `TODO(verify)` (IN customs formats, e-BRC file, RBI realisation periods, AD code, RoDTEP cap, ITC-HS licence) | Before C4–C6 go live with customers | One review with a customs broker and a banker, using `docs/reference/VERIFY.md` |
 | Windows code-signing certificate and a Tally Prime test instance | Tally pilot | Buy the certificate when the first Tally customer signs |
 
@@ -411,9 +417,9 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 199 | AI layer | Memory and learning from edits | AI | done | — (done) | F7 |
 | 200 | AI layer | Skills with eval gating | AI | done | — (done) | F7 |
 | 201 | AI layer | Eval harness and CI gate | AI | done | — (done) | F7 |
-| 202 | AI layer | Questions answered as reports | AI | partly built | AI-1 | F7 |
-| 203 | AI layer | Shadow mode and accuracy dashboard | AI | not planned yet | AI-2 | F7 |
-| 204 | AI layer | Voice notes and calls into records | AI | not planned yet | AI-2 | F7 |
+| 202 | AI layer | Questions answered as reports | AI | partly built | AG2 | F7 |
+| 203 | AI layer | Shadow mode and accuracy dashboard | AI | not planned yet | AG1 | F7 |
+| 204 | AI layer | Voice notes and calls into records | AI | not planned yet | AG3 | F7 |
 | 205 | Running EximFlow as a business | Landing site and pricing page | Business | partly built | BIZ (landing; your accounts) | landing/ops |
 | 206 | Running EximFlow as a business | Billing and subscriptions | Business | planned | BIZ (code; provider decision) | landing/ops |
 | 207 | Running EximFlow as a business | Customer screening at sign-up | Business | not planned yet | B3B | F0 |
