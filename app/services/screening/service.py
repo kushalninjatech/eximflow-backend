@@ -387,10 +387,12 @@ class ScreeningService:
         action: str,
         context_type: str | None = None,
         context_id: uuid.UUID | None = None,
+        versions: Sequence[ScreeningListVersion] | None = None,
     ) -> None:
         """409 `screening_unresolved` while any of these parties has an undecided match. A party
         not screened against the current list versions (or renamed since) is screened first."""
-        versions = await self._r.lists.current_versions()
+        if versions is None:
+            versions = await self._r.lists.current_versions()
         if not versions:
             return
         parties = await self._r.context.parties(party_ids)
@@ -428,17 +430,24 @@ class ScreeningService:
         )
 
     async def ensure_sales_order_clear(self, sales_order_id: uuid.UUID) -> None:
+        versions = await self._r.lists.current_versions()
+        if not versions:
+            return
         await self.ensure_clear(
             await self._r.context.sales_order_parties(sales_order_id),
             trigger=ScreeningTrigger.ORDER_CONFIRMATION,
             action=copy.SCREENING["action_confirm_order"],
             context_type=SALES_ORDER,
             context_id=sales_order_id,
+            versions=versions,
         )
 
     async def ensure_document_clear(self, document_id: uuid.UUID) -> None:
         """The parties of the document's shipment, else its sales or purchase order, and its
         issuer."""
+        versions = await self._r.lists.current_versions()
+        if not versions:
+            return
         links = await self._r.context.document_links(document_id)
         if links is None:
             return
@@ -458,6 +467,7 @@ class ScreeningService:
             action=copy.SCREENING["action_finalize_document"],
             context_type=DOCUMENT,
             context_id=document_id,
+            versions=versions,
         )
 
     async def ensure_invoice_clear(
@@ -468,6 +478,9 @@ class ScreeningService:
         shipment_id: uuid.UUID | None,
         customer_id: uuid.UUID | None,
     ) -> None:
+        versions = await self._r.lists.current_versions()
+        if not versions:
+            return
         parties: list[uuid.UUID] = [customer_id] if customer_id else []
         if shipment_id is not None:
             parties += await self._r.context.shipment_parties(shipment_id)
@@ -479,6 +492,7 @@ class ScreeningService:
             action=copy.SCREENING["action_finalize_invoice"],
             context_type=INVOICE,
             context_id=invoice_id,
+            versions=versions,
         )
 
     # ================================================================ decisions
