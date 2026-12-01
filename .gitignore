@@ -15,3 +15,13 @@ openapi.json
 .DS_Store
 .claude/settings.local.json
 .scratch/
+
+# Terraform (deploy/terraform): never commit state, plans or real variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan
+*.tfvars
+!*.tfvars.example
+backend.tf
