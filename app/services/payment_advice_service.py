@@ -25,6 +25,7 @@ from app.ai.readers.freight_quote import quote_found
 from app.ai.readers.payment_advice import PaymentAdviceReader, advice_input
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.core import copy
+from app.core.constants import PartyRole
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.payment_constants import OPEN_INVOICE_STATUSES, PaymentSource
 from app.core.tenancy import TenantContext
@@ -135,17 +136,16 @@ class PaymentAdviceService:
         if thread.held:
             raise ConflictError(copy.PAYMENT_ADVICE["held"], details={"code": "held"})
         text = (await self._inbox.message_body(message_id)).text
-        payer = await self._parties.get_live(thread.party_id) if thread.party_id else None
-        open_invoices: list[Invoice] = []
-        if payer is not None:
-            open_invoices, _ = await self._invoices.search(
-                InvoiceFilters(
-                    statuses=tuple(sorted(s.value for s in OPEN_INVOICE_STATUSES)),
-                    customer_id=payer.id,
-                ),
-                cursor=None,
-                limit=MAX_INVOICES,
-            )
+        party = await self._parties.get_live(thread.party_id) if thread.party_id else None
+        # The payer is the conversation's customer. A bank's advice comes from the bank: then the
+        # payer is suggested only from invoices the advice quotes (master data), never its text.
+        payer = party if party is not None and PartyRole.CUSTOMER.value in party.roles else None
+        statuses = tuple(sorted(s.value for s in OPEN_INVOICE_STATUSES))
+        open_invoices, _ = await self._invoices.search(
+            InvoiceFilters(statuses=statuses, customer_id=payer.id if payer else None),
+            cursor=None,
+            limit=MAX_INVOICES,
+        )
         result = await self._reader.read(
             self._ctx,
             advice_input(
@@ -160,8 +160,24 @@ class PaymentAdviceService:
                 copy.PAYMENT_ADVICE["unreadable"],
                 details={"code": "unreadable", "status": result.status.value},
             )
-        return self._suggestion(
-            result.output,
+        out = result.output
+        from_invoice = False
+        if payer is None and out.is_payment_advice:
+            quoted = match_invoices(
+                open_invoices, references=out.invoice_references, amount=None, currency=None
+            )
+            customers = {
+                i.customer_id for i in open_invoices if i.id in {c.invoice_id for c in quoted}
+            }
+            if len(customers) == 1:
+                payer = await self._parties.get_live(customers.pop())
+                from_invoice = payer is not None
+        if payer is not None:
+            open_invoices = [i for i in open_invoices if i.customer_id == payer.id]
+        else:
+            open_invoices = []
+        suggestion = self._suggestion(
+            out,
             text=text,
             message_id=message_id,
             thread_id=thread.id,
@@ -172,6 +188,14 @@ class PaymentAdviceService:
             prompt_version=result.prompt_version,
             ai_run_id=result.run.id,
         )
+        if from_invoice:
+            suggestion.warnings.append(
+                AdviceWarning(
+                    code="payer_from_invoice",
+                    message=copy.PAYMENT_ADVICE["warn_payer_from_invoice"],
+                )
+            )
+        return suggestion
 
     def _suggestion(
         self,

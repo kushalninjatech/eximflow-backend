@@ -961,6 +961,7 @@ PAYMENT_ADVICE: Final[dict[str, str]] = {
     " applied until you do.",
     "warn_evidence_missing": "Some values couldn't be found word for word in the email.",
     "warn_payer_unknown": "This conversation isn't linked to a customer yet.",
+    "warn_payer_from_invoice": "The payer was taken from the invoice the advice quotes; check it.",
     "warn_charges_currency": "Bank charges are in another currency and were left out.",
     "warn_incomplete": "The advice doesn't state an amount, currency and value date.",
     "warn_not_an_advice": "This email doesn't report a payment to you.",
