@@ -1,4 +1,5 @@
-"""Local/test auth: bearer tokens of the form `fake:<org>:<subject>`.
+"""Local/test auth: bearer tokens of the form `fake:<org>:<subject>`, or
+`fake:<org>:<subject>:mfa` for a session whose second factor was verified (ADR 0119 §3).
 
 Refused outside development and test (see `app.clients.auth.factory`).
 """
@@ -13,13 +14,28 @@ from app.clients.auth.base import (
 )
 from app.core.exceptions import UnauthorizedError
 
+MFA_SUFFIX = "mfa"
+
+
+def fake_token(org: str, subject: str, *, mfa: bool = False) -> str:
+    return f"fake:{org}:{subject}" + (f":{MFA_SUFFIX}" if mfa else "")
+
 
 class FakeAuthProvider:
     async def verify(self, bearer_token: str) -> Principal:
         parts = bearer_token.split(":")
-        if len(parts) != 3 or parts[0] != "fake" or not parts[1] or not parts[2]:
+        if len(parts) not in (3, 4) or parts[0] != "fake" or not parts[1] or not parts[2]:
             raise UnauthorizedError("invalid token")
-        return Principal(provider="fake", org_external_id=parts[1], subject=parts[2])
+        if len(parts) == 4 and parts[3] != MFA_SUFFIX:
+            raise UnauthorizedError("invalid token")
+        mfa = len(parts) == 4
+        return Principal(
+            provider="fake",
+            org_external_id=parts[1],
+            subject=parts[2],
+            second_factor_verified=mfa,
+            second_factor_age_minutes=0 if mfa else None,
+        )
 
 
 class FakeOrganizationDirectory:

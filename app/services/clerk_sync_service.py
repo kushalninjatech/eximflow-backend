@@ -26,7 +26,9 @@ from typing import Any
 from app.core import clock, copy
 from app.core.config import Settings
 from app.core.constants import ActorType, AuditAction, MembershipStatus, Role, TradeRole
+from app.core.exceptions import JurisdictionRestrictedError
 from app.core.logging import get_logger
+from app.core.setup_constants import ScreeningSource
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
@@ -38,6 +40,7 @@ from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.services.access_service import accept_invitation, mark_accepted
 from app.services.numbering_service import NumberingService
+from app.services.screening_service import ScreeningService
 
 log = get_logger("clerk_sync")
 
@@ -116,6 +119,24 @@ class ClerkSyncService:
                 tenant.name = name
                 await tenants.flush()
                 return tenant.id
+        country = country.upper() if country and len(country) == 2 else UNKNOWN_COUNTRY
+        # Screened before it exists (ADR 0120): a refused organization never becomes a tenant;
+        # its tokens get 403 `workspace_refused`. Acknowledged, so the provider doesn't retry.
+        screening = ScreeningService(self._sessions)
+        try:
+            review = await screening.check_new_workspace(
+                country=country,
+                source=ScreeningSource.AUTH_WEBHOOK,
+                name=name,
+                external_org_id=org_id,
+            )
+        except JurisdictionRestrictedError:
+            return None
+        async with system_session(self._sessions) as s:
+            tenants = TenantRepository(s)
+            tenant = await tenants.get_by_external_org_id(org_id)
+            if tenant is not None:  # created meanwhile by a concurrent delivery
+                return tenant.id
             slug = slugify(_s(org.get("slug")) or name, org_id)
             if await tenants.get_by_slug(slug) is not None:
                 slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
@@ -125,7 +146,7 @@ class ClerkSyncService:
                     slug=slug,
                     external_org_id=org_id,
                     home_cell=self._cell,
-                    country=country.upper() if country and len(country) == 2 else UNKNOWN_COUNTRY,
+                    country=country,
                     base_currency=(
                         currency.upper() if currency and len(currency) == 3 else UNKNOWN_CURRENCY
                     ),
@@ -146,6 +167,10 @@ class ClerkSyncService:
             await NumberingService(
                 ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
             ).ensure_defaults()
+        if review is not None:
+            await screening.flag_new_workspace(
+                tenant_id, review, source=ScreeningSource.AUTH_WEBHOOK
+            )
         log.info("clerk_org_provisioned", tenant_id=str(tenant_id))
         return tenant_id
 

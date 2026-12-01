@@ -17,6 +17,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
+from app.repositories.screening import SignupScreeningRepository
 from app.schemas.auth import CurrentUser
 
 
@@ -39,6 +40,12 @@ class AuthService:
             if user is None or not user.is_active:
                 raise UnauthorizedError("This account is disabled.")
             if tenant is None:
+                if await SignupScreeningRepository(s).refused_org(principal.org_external_id):
+                    raise PermissionDeniedError(
+                        copy.SETUP["workspace_refused"],
+                        context={"org": principal.org_external_id},
+                        details={"code": "workspace_refused"},
+                    )
                 raise PermissionDeniedError(
                     "This workspace isn't set up yet.",
                     context={"org": principal.org_external_id},
@@ -48,6 +55,7 @@ class AuthService:
             if tenant.status != TenantStatus.ACTIVE:
                 raise PermissionDeniedError("This workspace is suspended.")
             user_id, email, tenant_id = user.id, user.email, tenant.id
+            require_two_factor = tenant.require_two_factor
 
         ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
         async with tenant_session(ctx, self._sessions) as s:
@@ -57,6 +65,14 @@ class AuthService:
             role = Role(membership.role)
             membership_id = membership.id
 
+        # ADR 0119 §3: checked on every request, after membership (non-members learn nothing).
+        if require_two_factor and not principal.second_factor_verified:
+            raise PermissionDeniedError(
+                copy.SETUP["two_factor_required"],
+                context={"tenant_id": str(tenant_id)},
+                details={"code": "two_factor_required"},
+            )
+
         structlog.contextvars.bind_contextvars(user_id=str(user_id), tenant_id=str(tenant_id))
         return CurrentUser(
             user_id=user_id,
@@ -65,4 +81,5 @@ class AuthService:
             role=role,
             email=email,
             permissions=permissions_for(role),
+            two_factor=principal.second_factor_verified,
         )

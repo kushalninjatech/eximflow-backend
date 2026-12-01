@@ -10,7 +10,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr
 
-from app.clients.auth.oidc import OIDCAuthProvider, claim_at
+from app.clients.auth.oidc import OIDCAuthProvider, claim_at, second_factor
 from app.core.config import Settings
 from app.core.exceptions import ConfigError, UnauthorizedError
 
@@ -210,3 +210,38 @@ async def test_expiry_beyond_the_leeway_is_rejected() -> None:
 async def test_a_token_signed_with_an_allowed_alg_but_unknown_key_is_rejected() -> None:
     with pytest.raises(UnauthorizedError):
         await provider().verify(token(key=OTHER_KEY))
+
+
+# ---------------------------------------------------------------- second factor (ADR 0119 §3)
+
+
+@pytest.mark.parametrize(
+    ("claims", "verified", "age"),
+    [
+        ({"fva": [7, 3]}, True, 3),
+        ({"fva": [7, 0]}, True, 0),
+        ({"fva": [7, -1]}, False, None),  # no second factor in this session (Clerk docs example)
+        ({"fva": [7]}, False, None),
+        ({"fva": ["7", "3"]}, False, None),
+        ({"fva": [True, True]}, False, None),
+        ({"fva": None}, False, None),
+        ({"amr": ["pwd", "mfa"]}, True, None),  # RFC 8176, other OIDC providers
+        ({"amr": ["pwd"]}, False, None),
+        ({}, False, None),
+    ],
+)
+def test_second_factor_from_claims(claims: dict[str, Any], verified: bool, age: int | None) -> None:
+    assert second_factor(claims) == (verified, age)
+
+
+def test_clerk_fva_wins_over_amr() -> None:
+    assert second_factor({"fva": [5, -1], "amr": ["mfa"]}) == (False, None)
+
+
+async def test_principal_carries_the_second_factor() -> None:
+    p = await provider().verify(token({"o": {"id": "org_v2"}, "fva": [12, 4]}))
+    assert p.second_factor_verified is True
+    assert p.second_factor_age_minutes == 4
+    p = await provider().verify(token({"o": {"id": "org_v2"}, "fva": [12, -1]}))
+    assert p.second_factor_verified is False
+    assert p.second_factor_age_minutes is None

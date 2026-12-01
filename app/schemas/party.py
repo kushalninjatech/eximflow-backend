@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.access_constants import PartyGroupBy
 from app.core.constants import AddressKind, Channel, PartyRole
 from app.core.order_constants import IncotermCode
+from app.core.setup_constants import TaxIdCheck, TaxIdStatus
+from app.packs.tax_id_check import TaxIdAssessment, assess_tax_ids
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -104,6 +106,40 @@ class PartyUpdate(_CreditLimit):
         return self
 
 
+class TaxIdIssue(BaseModel):
+    """Why a tax id is invalid (`error`), or what to double-check (`warning`)."""
+
+    code: str
+    severity: Literal["error", "warning"]
+    message: str
+
+
+class TaxIdRead(BaseModel):
+    """A tax id as its country pack sees it now (ADR 0119 §1): computed on every read."""
+
+    type: str
+    value: str
+    status: TaxIdStatus = TaxIdStatus.UNVERIFIED
+    check: TaxIdCheck = Field(
+        default=TaxIdCheck.NONE, description="What the party's country pack can check."
+    )
+    name: str | None = Field(default=None, description="The pack's name for this kind of id.")
+    issue: TaxIdIssue | None = None
+
+    @classmethod
+    def of(cls, a: TaxIdAssessment) -> TaxIdRead:
+        issue = (
+            TaxIdIssue(
+                code=a.issue.code.value, severity=a.issue.severity.value, message=a.issue.message
+            )
+            if a.issue is not None
+            else None
+        )
+        return cls(
+            type=a.type, value=a.value, status=a.status, check=a.check, name=a.name, issue=issue
+        )
+
+
 class PartyRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -112,7 +148,7 @@ class PartyRead(BaseModel):
     display_name: str | None
     roles: list[PartyRole]
     country: str
-    tax_ids: list[TaxId]
+    tax_ids: list[TaxIdRead]
     email_domains: list[str]
     website: str | None
     default_currency: str | None
@@ -131,6 +167,16 @@ class PartyRead(BaseModel):
     updated_at: datetime
     # Set while archived (ADR 0074); archived parties appear only with `include_archived`.
     archived_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _assess_tax_ids(self) -> PartyRead:
+        """Statuses follow the country pack as it is today, so ids stored before validation
+        (or before a pack got stricter) show up flagged `invalid` instead of being hidden."""
+        entries: list[dict[str, object]] = [
+            {"type": t.type, "value": t.value} for t in self.tax_ids
+        ]
+        self.tax_ids = [TaxIdRead.of(a) for a in assess_tax_ids(self.country, entries)]
+        return self
 
 
 class AddressCreate(StrictModel):

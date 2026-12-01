@@ -63,6 +63,7 @@ from app.models.message import Message, MessageAttachment, MessageKey, MessageTh
 from app.models.messaging import MessageTemplate, OutboundMessage
 from app.models.notification import Notification, NotificationPreference
 from app.models.numbering import NumberingSeries
+from app.models.onboarding import OnboardingStepMark
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -123,6 +124,7 @@ from app.models.sales import (
     SalesOrderLineCancellation,
     SalesOrderVersion,
 )
+from app.models.screening import SignupScreening
 from app.models.shipment import (
     Booking,
     Container,
@@ -246,6 +248,7 @@ __all__ = [
     "Notification",
     "NotificationPreference",
     "NumberingSeries",
+    "OnboardingStepMark",
     "OutboundMessage",
     "OutboundSend",
     "OutboxItem",
@@ -299,6 +302,7 @@ __all__ = [
     "ShipmentException",
     "ShipmentLine",
     "ShipmentTrackChange",
+    "SignupScreening",
     "Skill",
     "SkillVersion",
     "TariffLine",

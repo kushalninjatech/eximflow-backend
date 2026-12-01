@@ -3,8 +3,9 @@
 Every write records an audit entry (field-level changes) and a domain event in the same
 transaction. Parties, contacts and addresses are archived, never deleted (ADR 0074): archiving a
 party is refused while open work (orders, shipments, invoices) still uses it. Tax ids are
-validated by the country pack of the party's country (ADR 0078); `TAX`/`OTHER` are untyped ids
-(imports use `TAX` when no pack type matches) and are kept as written.
+validated by the country pack of the party's country (ADR 0078, 0119): a refused id is a 422 naming
+the field; accepted ids are stored with their status (`verified`, `format_checked`, or
+`unverified` for untyped `TAX`/`OTHER` ids and countries without a pack that knows tax ids).
 """
 
 from __future__ import annotations
@@ -18,13 +19,14 @@ from app.core import clock, copy
 from app.core.access_constants import PartyGroupBy
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
-from app.core.exceptions import BadRequestError, NotFoundError, UnprocessableError
+from app.core.exceptions import BadRequestError, FieldError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.permissions import Permission
+from app.core.setup_constants import UNTYPED_TAX_IDS, TaxIdStatus
 from app.core.tenancy import TenantContext
 from app.models.party import Contact, Party, PartyAddress
-from app.packs.base import normalize_tax_id
 from app.packs.registry import get_pack
+from app.packs.tax_id_check import TaxIdAssessment, allowed_types, assess_tax_ids
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.archive import DependentsRepository
 from app.repositories.company import PaymentTermRepository
@@ -48,44 +50,49 @@ from app.services.record_support import ensure_can_see_archived, ensure_no_depen
 from app.services.subject_access import ensure_not_archived
 
 SUBJECT = "party"
-# Untyped tax ids: kept as written (imports type what the pack recognises, ADR 0037).
-UNTYPED_TAX_IDS = frozenset({"TAX", "OTHER"})
 BOARD_PER_GROUP = 20
+__all__ = ["UNTYPED_TAX_IDS", "PartyService", "validate_tax_ids"]
 
 
 def validate_tax_ids(
     country: str, tax_ids: builtins.list[dict[str, Any]]
 ) -> builtins.list[dict[str, Any]]:
-    """Each id checked by the country pack; returns the normalised list (ADR 0078)."""
-    pack = get_pack(country)
-    out: builtins.list[dict[str, Any]] = []
-    for entry in tax_ids:
-        kind = str(entry.get("type", "")).strip().upper()
-        raw = str(entry.get("value", ""))
-        if kind in UNTYPED_TAX_IDS or (not pack.tax_ids and pack.tax_id_type(kind) is None):
-            out.append({"type": kind, "value": normalize_tax_id(raw) or raw.strip()})
+    """Each id checked by the country pack (ADR 0078, 0119): returns the normalised list with each
+    id's status, or raises 422 naming every id the pack refuses (`errors[].loc` points at it)."""
+    assessed = assess_tax_ids(country, tax_ids)
+    errors: builtins.list[FieldError] = []
+    for n, a in enumerate(assessed):
+        if a.ok:
             continue
-        t = pack.tax_id_type(kind)
-        if t is None:
-            allowed = ", ".join([x.code for x in pack.tax_ids] + sorted(UNTYPED_TAX_IDS))
-            raise UnprocessableError(
-                copy.COMPANY["tax_id_type_unknown"].format(
-                    type=kind, country=pack.name, allowed=allowed
-                ),
-                details={"code": "tax_id_type_unknown", "type": kind, "country": country},
-            )
-        result = t.validate(raw)
-        if not result.ok or result.value is None:
-            raise UnprocessableError(
-                copy.COMPANY["tax_id_invalid"].format(type=kind, message=result.message),
-                details={
-                    "code": "tax_id_invalid",
-                    "type": kind,
-                    "validation": result.code.value if result.code else None,
-                },
-            )
-        out.append({"type": t.code, "value": result.value})
-    return out
+        field = "type" if a.unknown_type else "value"
+        msg = _tax_id_message(country, a)
+        code = a.issue.code.value if a.issue is not None else "tax_id.invalid"
+        errors.append({"loc": ["body", "tax_ids", n, field], "msg": msg, "type": code})
+    if errors:
+        first = next(a for a in assessed if not a.ok)
+        details: dict[str, Any] = {
+            "code": "tax_id_type_unknown" if first.unknown_type else "tax_id_invalid",
+            "type": first.type,
+            "country": country,
+            "validation": first.issue.code.value if first.issue is not None else None,
+        }
+        message = (
+            errors[0]["msg"]
+            if len(errors) == 1
+            else copy.COMPANY["tax_ids_invalid"].format(count=len(errors))
+        )
+        raise UnprocessableError(message, details=details, errors=errors)
+    return [a.stored() for a in assessed]
+
+
+def _tax_id_message(country: str, a: TaxIdAssessment) -> str:
+    if a.unknown_type:
+        pack = get_pack(country)
+        return copy.COMPANY["tax_id_type_unknown"].format(
+            type=a.type, country=pack.name, allowed=", ".join(allowed_types(pack))
+        )
+    detail = a.issue.message if a.issue is not None else ""
+    return copy.COMPANY["tax_id_invalid"].format(type=a.type, message=detail)
 
 
 class PartyService:
@@ -121,6 +128,7 @@ class PartyService:
         q: str | None = None,
         include_inactive: bool = False,
         include_archived: bool = False,
+        tax_id_status: TaxIdStatus | None = None,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> Page[PartyRead]:
@@ -131,6 +139,7 @@ class PartyService:
             q=q,
             include_inactive=include_inactive,
             include_archived=include_archived,
+            tax_id_status=tax_id_status.value if tax_id_status is not None else None,
             cursor=cursor,
             limit=limit,
         )
