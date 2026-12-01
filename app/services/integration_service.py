@@ -151,7 +151,9 @@ class IntegrationService:
         await self._connections.flush()
         return await self.overview()
 
-    async def _activate(self, connection: IntegrationConnection, provider: IntegrationProvider) -> None:
+    async def _activate(
+        self, connection: IntegrationConnection, provider: IntegrationProvider
+    ) -> None:
         was_active = connection.status == ConnectionStatus.ACTIVE.value
         slug = NEW_MESSAGE_TRIGGERS[provider]
         if slug is not None and connection.composio_trigger_id is None:

@@ -230,7 +230,9 @@ def _contains(header_tokens: Sequence[str], header: str, synonym: str) -> bool:
         return synonym in header
     syn_tokens = synonym.split()
     n = len(syn_tokens)
-    return any(list(header_tokens[i : i + n]) == syn_tokens for i in range(len(header_tokens) - n + 1))
+    return any(
+        list(header_tokens[i : i + n]) == syn_tokens for i in range(len(header_tokens) - n + 1)
+    )
 
 
 def match_header(header: str, kind: ImportKind) -> Proposal:
@@ -275,8 +277,41 @@ _URL = re.compile(r"^(?:https?://|www\.)\S+$", re.IGNORECASE)
 _PHONE = re.compile(r"^\+?[\d\s\-().]{7,20}$")
 _HS = re.compile(r"^\d{4}(?:\.?\d{2}){1,4}$")
 _CURRENCIES = frozenset(
-    "USD EUR INR AED GBP JPY CNY SAR QAR KWD OMR BHD SGD HKD AUD CAD CHF ZAR KES NGN EGP MAD "
-    "BRL MXN KRW VND IDR THB BDT TRY RUB PKR LKR".split()
+    [
+        "USD",
+        "EUR",
+        "INR",
+        "AED",
+        "GBP",
+        "JPY",
+        "CNY",
+        "SAR",
+        "QAR",
+        "KWD",
+        "OMR",
+        "BHD",
+        "SGD",
+        "HKD",
+        "AUD",
+        "CAD",
+        "CHF",
+        "ZAR",
+        "KES",
+        "NGN",
+        "EGP",
+        "MAD",
+        "BRL",
+        "MXN",
+        "KRW",
+        "VND",
+        "IDR",
+        "THB",
+        "BDT",
+        "TRY",
+        "RUB",
+        "PKR",
+        "LKR",
+    ]
 )
 
 
@@ -321,7 +356,9 @@ def deterministic_proposal(
             p = replace(p, field=sniffed, confidence=VALUES_CONFIDENCE, source="values")
         elif p.ambiguous and sniffed is not None and sniffed in p.alternatives:
             # The values settle it ("Contact" holding only email addresses).
-            p = replace(p, field=sniffed, confidence=VALUES_CONFIDENCE, ambiguous=False, source="values")
+            p = replace(
+                p, field=sniffed, confidence=VALUES_CONFIDENCE, ambiguous=False, source="values"
+            )
         out.append(p)
     return out
 
@@ -401,13 +438,17 @@ def resolve_conflicts(proposals: Sequence[Proposal]) -> list[Proposal]:
             winner[p.field] = p
     out: list[Proposal] = []
     for p in proposals:
-        if p.field is not None and p.field is not F.IGNORE and not p.ambiguous:
-            if winner[p.field].column != p.column:
-                p = replace(
-                    p,
-                    ambiguous=True,
-                    alternatives=(p.field,),
-                    note=f"Another column also looks like {p.field.value}.",
-                )
+        if (
+            p.field is not None
+            and p.field is not F.IGNORE
+            and not p.ambiguous
+            and winner[p.field].column != p.column
+        ):
+            p = replace(
+                p,
+                ambiguous=True,
+                alternatives=(p.field,),
+                note=f"Another column also looks like {p.field.value}.",
+            )
         out.append(p)
     return out

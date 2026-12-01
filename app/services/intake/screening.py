@@ -24,6 +24,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from app.core.integration_constants import RiskFlag
+from app.validators.banking import validate_iban
 
 # ---------------------------------------------------------------- domains
 
@@ -327,6 +328,19 @@ def detect_urgency(text: str) -> str | None:
     return _first_match(URGENCY_PATTERNS, text)
 
 
+_IBAN_CANDIDATE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b")
+
+
+def find_iban(text: str) -> str | None:
+    """A valid IBAN in the text, masked to its country and last four characters (bank details
+    never go into risk evidence in full)."""
+    for match in _IBAN_CANDIDATE.finditer(text.upper()):
+        result = validate_iban(match.group(0))
+        if result.ok and result.value is not None:
+            return f"{result.value[:2]}…{result.value[-4:]}"
+    return None
+
+
 def screen(inp: ScreenInput) -> ScreenResult:
     hits: list[RiskHit] = []
     known = [*inp.known_domains, *inp.own_domains]
@@ -348,7 +362,9 @@ def screen(inp: ScreenInput) -> ScreenResult:
     content = f"{inp.subject or ''}\n{inp.text}"
     bank = detect_bank_change(content)
     if bank is not None:
-        hits.append(RiskHit(RiskFlag.BANK_DETAIL_CHANGE, "asks to pay a new account", bank, True))
+        iban = find_iban(content)
+        detail = "asks to pay a new account" + (f" (IBAN {iban})" if iban else "")
+        hits.append(RiskHit(RiskFlag.BANK_DETAIL_CHANGE, detail, bank, True))
     urgency = detect_urgency(content)
     if urgency is not None:
         hits.append(RiskHit(RiskFlag.URGENCY_PRESSURE, "pressure to act quickly", urgency, False))

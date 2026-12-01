@@ -125,7 +125,8 @@ class InboxService:
         for a in await self._attachments.for_thread(thread_id):
             attachments.setdefault(a.message_id, []).append(_attachment(a))
         messages = [
-            _message(m, attachments.get(m.id, [])) for m in await self._messages.for_thread(thread_id)
+            _message(m, attachments.get(m.id, []))
+            for m in await self._messages.for_thread(thread_id)
         ]
         risks = [r for d in thread.risk_details if (r := _risk(d)) is not None]
         refs = [CandidateReference.model_validate(r) for r in thread.candidate_refs]
@@ -195,7 +196,11 @@ class InboxService:
         return ThreadSummary.model_validate(thread)
 
     async def _require(self, thread_id: uuid.UUID, *, lock: bool = False) -> MessageThread:
-        thread = await (self._threads.get_locked(thread_id) if lock else self._threads.get(thread_id))
+        thread = await (
+            self._threads.get_locked(thread_id) if lock else self._threads.get(thread_id)
+        )
         if thread is None:
-            raise NotFoundError(copy.INBOX["thread_not_found"], context={"thread_id": str(thread_id)})
+            raise NotFoundError(
+                copy.INBOX["thread_not_found"], context={"thread_id": str(thread_id)}
+            )
         return thread

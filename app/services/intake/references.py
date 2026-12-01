@@ -1,7 +1,8 @@
 """Trade references in message text, by regex (deterministic linking, BUILD_PROMPT §8.1 step 4).
 
 Found references are stored on the thread as candidates; the intake workflow matches them against
-orders and shipments later. Container numbers are only accepted with a valid ISO 6346 check digit.
+orders and shipments later. Container numbers are only accepted with a valid ISO 6346 check digit
+(`app.validators.container`).
 """
 
 from __future__ import annotations
@@ -11,36 +12,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from app.core.integration_constants import ReferenceKind
+from app.validators.container import validate_container_number
 
 MAX_REFERENCES = 50
 
-# ISO 6346 letter values: A=10 upwards, skipping multiples of 11.
-_LETTER_VALUES: dict[str, int] = {}
-_value = 10
-for _letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-    if _value % 11 == 0:
-        _value += 1
-    _LETTER_VALUES[_letter] = _value
-    _value += 1
-
-
-def container_check_digit(owner_and_serial: str) -> int | None:
-    """Check digit for the first 10 characters (4 letters + 6 digits), or None if malformed."""
-    code = owner_and_serial.upper()
-    if not re.fullmatch(r"[A-Z]{4}\d{6}", code):
-        return None
-    total = 0
-    for i, ch in enumerate(code):
-        value = _LETTER_VALUES[ch] if ch.isalpha() else int(ch)
-        total += value * (2**i)
-    return total % 11 % 10
-
 
 def is_valid_container(number: str) -> bool:
-    compact = re.sub(r"[\s-]", "", number).upper()
-    if not re.fullmatch(r"[A-Z]{3}[UJZ]\d{7}", compact):
-        return False
-    return container_check_digit(compact[:10]) == int(compact[10])
+    """ISO 6346 owner code + category + serial + valid check digit (shared validator)."""
+    return validate_container_number(number).ok
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +43,10 @@ _KEYWORD_PATTERNS: tuple[tuple[ReferenceKind, re.Pattern[str]], ...] = (
     (
         ReferenceKind.BILL_OF_LADING,
         re.compile(
-            r"\b(?:B/L|BL|BOL|MBL|HBL|bill\s+of\s+lading|connaissement|konnossement)" + _END + _SEP + _VALUE,
+            r"\b(?:B/L|BL|BOL|MBL|HBL|bill\s+of\s+lading|connaissement|konnossement)"
+            + _END
+            + _SEP
+            + _VALUE,
             re.IGNORECASE,
         ),
     ),

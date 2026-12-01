@@ -66,7 +66,10 @@ def _shape(raw_rows: list[list[str | None]], *, max_rows: int, max_columns: int)
     width = max((i + 1 for i, c in enumerate(header_cells) if c), default=0)
     if width > max_columns:
         raise TabularError("too_many_columns", limit=max_columns)
-    headers = tuple((header_cells[i] if i < len(header_cells) else None) or f"Column {i + 1}" for i in range(width))
+    headers = tuple(
+        (header_cells[i] if i < len(header_cells) else None) or f"Column {i + 1}"
+        for i in range(width)
+    )
     data: list[DataRow] = []
     for offset, row in enumerate(rows[header_at + 1 :], start=header_at + 2):
         cells = tuple((row[i] if i < len(row) else None) for i in range(width))

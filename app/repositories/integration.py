@@ -18,7 +18,9 @@ class IntegrationConnectionRepository(BaseRepository[IntegrationConnection]):
 
     async def list_all(self) -> list[IntegrationConnection]:
         stmt = select(IntegrationConnection).order_by(
-            IntegrationConnection.provider, IntegrationConnection.created_at, IntegrationConnection.id
+            IntegrationConnection.provider,
+            IntegrationConnection.created_at,
+            IntegrationConnection.id,
         )
         return list((await self.db.execute(stmt)).scalars())
 

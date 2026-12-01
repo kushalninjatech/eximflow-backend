@@ -38,9 +38,7 @@ class ImportRowRepository(BaseRepository[ImportRow]):
 
     async def for_import(self, import_id: uuid.UUID) -> list[ImportRow]:
         stmt = (
-            select(ImportRow)
-            .where(ImportRow.import_id == import_id)
-            .order_by(ImportRow.row_number)
+            select(ImportRow).where(ImportRow.import_id == import_id).order_by(ImportRow.row_number)
         )
         return list((await self.db.execute(stmt)).scalars())
 

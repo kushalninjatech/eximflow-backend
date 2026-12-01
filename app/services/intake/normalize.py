@@ -127,9 +127,9 @@ def addresses(value: object) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
-_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|fw|tr|wg|rv|enc|转发)\s*[:：]", re.IGNORECASE)
+_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|fw|tr|wg|rv|enc|转发)\s*[:\uff1a]", re.IGNORECASE)
 _FORWARDED_FROM = re.compile(
-    r"^\s*(?:from|de|von|da|van|od|от|发件人|من)\s*[:：]\s*(.+)$", re.IGNORECASE | re.MULTILINE
+    r"^\s*(?:from|de|von|da|van|od|от|发件人|من)\s*[:\uff1a]\s*(.+)$", re.IGNORECASE | re.MULTILINE
 )
 
 
@@ -152,12 +152,36 @@ _SCRIPTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("th", re.compile(r"[฀-๿]")),
 )
 _STOPWORDS: dict[str, frozenset[str]] = {
-    "en": frozenset("the and please for with you our your this that from have will".split()),
-    "es": frozenset("el la los las por para con que una del gracias favor".split()),
-    "pt": frozenset("os as para com que uma não obrigado favor segue".split()),
-    "fr": frozenset("le la les des pour avec vous nous une merci est".split()),
-    "de": frozenset("der die das und mit für sie wir ist bitte danke".split()),
-    "hi-Latn": frozenset("hai hain kya aap hum ko ka ki mein nahi bhai kripya".split()),
+    "en": frozenset(
+        [
+            "the",
+            "and",
+            "please",
+            "for",
+            "with",
+            "you",
+            "our",
+            "your",
+            "this",
+            "that",
+            "from",
+            "have",
+            "will",
+        ]
+    ),
+    "es": frozenset(
+        ["el", "la", "los", "las", "por", "para", "con", "que", "una", "del", "gracias", "favor"]
+    ),
+    "pt": frozenset(["os", "as", "para", "com", "que", "uma", "não", "obrigado", "favor", "segue"]),
+    "fr": frozenset(
+        ["le", "la", "les", "des", "pour", "avec", "vous", "nous", "une", "merci", "est"]
+    ),
+    "de": frozenset(
+        ["der", "die", "das", "und", "mit", "für", "sie", "wir", "ist", "bitte", "danke"]
+    ),
+    "hi-Latn": frozenset(
+        ["hai", "hain", "kya", "aap", "hum", "ko", "ka", "ki", "mein", "nahi", "bhai", "kripya"]
+    ),
 }
 
 
@@ -247,7 +271,9 @@ def normalize_gmail(data: JSON) -> NormalizedMessage:
             AttachmentRef(
                 filename=filename,
                 mime_type=_s(a.get("mimeType")) or _s(a.get("mime_type")),
-                size=int(size) if isinstance(size, int | float | str) and str(size).isdigit() else None,
+                size=int(size)
+                if isinstance(size, int | float | str) and str(size).isdigit()
+                else None,
                 provider_ref=_s(a.get("attachmentId")) or _s(a.get("attachment_id")),
             )
         )

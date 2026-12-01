@@ -124,9 +124,7 @@ class MessageKeyRepository(BaseRepository[MessageKey]):
                 message_id=message_id,
                 message_created_at=message_created_at,
             )
-            .on_conflict_do_nothing(
-                index_elements=["tenant_id", "provider", "provider_message_id"]
-            )
+            .on_conflict_do_nothing(index_elements=["tenant_id", "provider", "provider_message_id"])
             .returning(MessageKey.id)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None

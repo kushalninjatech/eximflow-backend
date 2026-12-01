@@ -28,8 +28,8 @@ from app.clients.composio.base import (
     ComposioClient,
     ComposioRejectedError,
     ComposioUnavailableError,
-    Tools,
     ToolResult,
+    Tools,
 )
 from app.core.integration_constants import IntegrationProvider
 from app.core.tenancy import TenantContext

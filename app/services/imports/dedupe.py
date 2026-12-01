@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from app.core.text import ascii_fold
+from app.packs.base import normalize_tax_id
 from app.services.intake.screening import FREE_MAIL_DOMAINS
 
 NAME_THRESHOLD = 0.92
@@ -48,10 +49,6 @@ def name_similarity(a: str, b: str) -> float:
     tokens = SequenceMatcher(None, sorted_a, sorted_b).ratio()
     compact = SequenceMatcher(None, na.replace(" ", ""), nb.replace(" ", "")).ratio()
     return max(direct, tokens, compact)
-
-
-def normalize_tax_id(value: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
 def business_domain(email_or_domain: str | None) -> str | None:

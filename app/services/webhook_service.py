@@ -160,7 +160,9 @@ class WebhookService:
             )
             if tenant_id is None:
                 log.info("composio_event_unrouted", event_id=event_id, event_type=event_type)
-                await events.finish(event, WebhookEventStatus.IGNORED, now=now, error="unknown account")
+                await events.finish(
+                    event, WebhookEventStatus.IGNORED, now=now, error="unknown account"
+                )
                 return WebhookAck("ignored")
             assert account_id is not None
             ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)

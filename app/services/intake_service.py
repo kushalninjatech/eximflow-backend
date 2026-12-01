@@ -246,9 +246,7 @@ class IntakeService:
                 continue
             digest = hashlib.sha256(content).hexdigest()
             key = f"attachments/{digest[:2]}/{digest}"
-            await self._storage.put(
-                ctx, key, content, ref.mime_type or "application/octet-stream"
-            )
+            await self._storage.put(ctx, key, content, ref.mime_type or "application/octet-stream")
             prepared.attachments.append(StoredAttachment(ref, digest, key, len(content)))
         return prepared
 
@@ -330,7 +328,9 @@ class IntakeService:
             await MessageRepository(s).add(message)
             attachments = MessageAttachmentRepository(s)
             for stored in p.attachments:
-                verdict = classify_attachment(AttachmentInfo(stored.ref.filename, stored.ref.mime_type))
+                verdict = classify_attachment(
+                    AttachmentInfo(stored.ref.filename, stored.ref.mime_type)
+                )
                 await attachments.add(
                     MessageAttachment(
                         tenant_id=ctx.tenant_id,
@@ -423,7 +423,9 @@ class IntakeService:
             thread.last_message_at = sent
             thread.last_message_preview = preview(msg.text, 280) or None
         if thread.party_id is None and RiskFlag.LOOKALIKE_DOMAIN not in result.flags:
-            sender = msg.original_from if msg.is_forwarded and msg.original_from else msg.from_address
+            sender = (
+                msg.original_from if msg.is_forwarded and msg.original_from else msg.from_address
+            )
             if sender:
                 domain = domain_of(sender)
                 party = await lookup.party_for_domain(domain) if domain else None

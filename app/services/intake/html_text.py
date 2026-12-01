@@ -12,7 +12,7 @@ _BLOCK = frozenset(
     }
 )  # fmt: skip
 _SKIP = frozenset({"script", "style", "head", "title", "noscript", "template"})
-_SPACES = re.compile(r"[ \t\r\f\v ]+")
+_SPACES = re.compile(r"[ \t\r\f\v\u00a0]+")
 _BLANK_LINES = re.compile(r"\n\s*\n+")
 
 

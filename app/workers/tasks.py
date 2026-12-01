@@ -9,3 +9,7 @@ from app.workers.celery_app import celery_app
 def ping() -> str:
     """Smoke test: proves a task runs with its tenant context."""
     return str(tenancy.current().tenant_id)
+
+
+# Task modules beyond this file register on import (autodiscovery only loads `tasks`).
+from app.workers import ingest  # noqa: E402, F401

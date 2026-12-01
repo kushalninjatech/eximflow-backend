@@ -201,7 +201,11 @@ class ClerkSyncService:
             if membership is None:
                 if not active:
                     return True
-                role = Role.OWNER if is_creator and await memberships.count_owners() == 0 else Role.VIEWER
+                role = (
+                    Role.OWNER
+                    if is_creator and await memberships.count_owners() == 0
+                    else Role.VIEWER
+                )
                 membership = await memberships.add(
                     Membership(
                         tenant_id=tenant_id,

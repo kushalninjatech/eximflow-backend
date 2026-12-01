@@ -52,7 +52,7 @@ class ComposioSDKClient:
             return await asyncio.to_thread(fn)
         except ComposioError:
             raise
-        except Exception as exc:  # noqa: BLE001 - every SDK failure is mapped to our two kinds
+        except Exception as exc:
             raise _map_error(exc) from exc
 
     async def create_connect_link(
@@ -97,5 +97,7 @@ class ComposioSDKClient:
         return ToolResult(
             successful=bool(response.get("successful")) if isinstance(response, dict) else False,
             data=data if isinstance(data, dict) else {},
-            error=str(response.get("error"))[:300] if isinstance(response, dict) and response.get("error") else None,
+            error=str(response.get("error"))[:300]
+            if isinstance(response, dict) and response.get("error")
+            else None,
         )

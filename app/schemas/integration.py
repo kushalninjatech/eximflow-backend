@@ -48,3 +48,9 @@ class ConnectStart(BaseModel):
     provider: IntegrationProvider
     status: ConnectionStatus
     redirect_url: str | None
+
+
+class WebhookReceipt(BaseModel):
+    """`enqueued` | `processed` | `ignored` | `duplicate` (a replay; nothing was done)."""
+
+    status: str

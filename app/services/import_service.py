@@ -34,7 +34,11 @@ from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.models.imports import Import, ImportRow
 from app.repositories.activity import AuditRepository, EventRepository
-from app.repositories.imports import ImportRepository, ImportRowRepository, MasterDataLookupRepository
+from app.repositories.imports import (
+    ImportRepository,
+    ImportRowRepository,
+    MasterDataLookupRepository,
+)
 from app.schemas.imports import (
     ColumnProposal,
     ConfirmMapping,
@@ -105,7 +109,9 @@ class ReaderColumnMapper:
             ctx, mapping_input(kind.value, columns, ref=ref), workflow="import", node="map_columns"
         )
         if not result.ok or result.output is None:
-            log.info("import_mapping_ai_unavailable", status=result.status.value, reason=result.reason)
+            log.info(
+                "import_mapping_ai_unavailable", status=result.status.value, reason=result.reason
+            )
             return MappingSuggestions((), None, result.prompt_version, result.run.id)
         wanted = {c[0] for c in columns}
         suggestions = tuple(
@@ -141,7 +147,9 @@ def _proposal_read(p: Proposal) -> ColumnProposal:
 
 def summary_message(proposal: Sequence[ColumnProposal]) -> str:
     mapped = sum(
-        1 for p in proposal if p.field is not None and p.field is not ImportField.IGNORE and not p.ambiguous
+        1
+        for p in proposal
+        if p.field is not None and p.field is not ImportField.IGNORE and not p.ambiguous
     )
     text = copy.IMPORTS["mapped_summary"].format(mapped=mapped, total=len(proposal))
     ambiguous = [p for p in proposal if p.ambiguous]
@@ -408,7 +416,13 @@ class ImportService:
             if built.address is not None:
                 await self._parties.add_address(party.id, built.address)
             existing.append(
-                PartyKey(party.id, candidate.legal_name, candidate.country, candidate.tax_ids, candidate.domains)
+                PartyKey(
+                    party.id,
+                    candidate.legal_name,
+                    candidate.country,
+                    candidate.tax_ids,
+                    candidate.domains,
+                )
             )
             self._finish_row(row, ImportRowStatus.CREATED, counts, entity_id=party.id)
         await self._rows.flush()
@@ -417,14 +431,17 @@ class ImportService:
         self, rows: Sequence[ImportRow], mapping: Mapping[int, ImportField], counts: dict[str, int]
     ) -> None:
         existing = [
-            ProductKey(p.id, p.sku, p.name, p.hs_code) for p in await self._lookup.products_for_dedupe()
+            ProductKey(p.id, p.sku, p.name, p.hs_code)
+            for p in await self._lookup.products_for_dedupe()
         ]
         for row in rows:
             built = build_product(mapping, tuple(row.cells))
             if built.product is None or built.errors:
                 self._finish_row(row, ImportRowStatus.ERROR, counts, errors=built.errors)
                 continue
-            candidate = ProductKey(None, built.product.sku, built.product.name, built.product.hs_code)
+            candidate = ProductKey(
+                None, built.product.sku, built.product.name, built.product.hs_code
+            )
             duplicate = find_product_duplicate(candidate, existing)
             if duplicate is not None:
                 other, reason = duplicate
@@ -454,7 +471,9 @@ class ImportService:
         counts[status.value] += 1
 
     async def _require(self, import_id: uuid.UUID, *, lock: bool = False) -> Import:
-        imp = await (self._imports.get_for_update(import_id) if lock else self._imports.get(import_id))
+        imp = await (
+            self._imports.get_for_update(import_id) if lock else self._imports.get(import_id)
+        )
         if imp is None:
             raise NotFoundError(copy.IMPORTS["not_found"], context={"import_id": str(import_id)})
         return imp

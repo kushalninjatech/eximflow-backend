@@ -19,8 +19,12 @@ from pydantic import ValidationError
 from app.core.constants import AddressKind, PartyRole, ProductCategory
 from app.core.integration_constants import ImportField
 from app.core.text import ascii_fold
+from app.packs.base import normalize_tax_id
+from app.packs.registry import get_pack
 from app.schemas.party import AddressCreate, ContactCreate, PartyCreate
 from app.schemas.product import ProductCreate
+from app.validators.contact import normalize_email, normalize_phone
+from app.validators.iso import validate_country, validate_currency
 
 F = ImportField
 REFERENCE_DIR = Path(__file__).resolve().parents[2] / "seed" / "reference"
@@ -80,12 +84,6 @@ def _countries() -> dict[str, str]:
 
 
 @lru_cache
-def _currencies() -> frozenset[str]:
-    with (REFERENCE_DIR / "currencies.csv").open(encoding="utf-8") as fh:
-        return frozenset(row["code"].upper() for row in csv.DictReader(fh))
-
-
-@lru_cache
 def _units() -> frozenset[str]:
     with (REFERENCE_DIR / "units.csv").open(encoding="utf-8") as fh:
         return frozenset(row["code"].upper() for row in csv.DictReader(fh))
@@ -106,12 +104,16 @@ def _key(value: str) -> str:
 
 
 def parse_country(value: str) -> str | None:
+    """ISO alpha-2/alpha-3 via the shared validator, else an English country name."""
+    coded = validate_country(value)
+    if coded.ok and coded.value is not None:
+        return coded.value
     return _countries().get(_key(value))
 
 
 def parse_currency(value: str) -> str | None:
-    code = value.strip().upper()
-    return code if code in _currencies() else None
+    result = validate_currency(value)
+    return result.value if result.ok else None
 
 
 def parse_unit(value: str) -> str | None:
@@ -142,15 +144,29 @@ def parse_int(value: str) -> int | None:
     return int(match.group(0)) if match else None
 
 
-def parse_phone(value: str) -> str | None:
-    """To E.164 when the number carries its country code; otherwise None (we don't guess)."""
-    raw = value.strip()
-    digits = re.sub(r"\D", "", raw)
-    if raw.startswith("+") or raw.startswith("00"):
-        digits = digits[2:] if raw.startswith("00") else digits
-        if 7 <= len(digits) <= 15 and not digits.startswith("0"):
-            return f"+{digits}"
-    return None
+def parse_phone(value: str, region: str | None = None) -> str | None:
+    """E.164 via the shared validator; `region` (the party's country) for local numbers."""
+    result = normalize_phone(value, default_region=region)
+    return result.value.e164 if result.ok and result.value is not None else None
+
+
+def parse_email(value: str) -> str | None:
+    result = normalize_email(value)
+    return result.value.lower() if result.ok and result.value is not None else None
+
+
+def classify_tax_id(country: str, value: str) -> tuple[str, str, bool]:
+    """(type code, normalised value, valid) using the country pack's tax-id validators.
+
+    A sheet's "GSTIN / VAT No." column doesn't say which kind each value is; the pack's
+    validators do. Unrecognised values are kept as type "TAX" (the person can fix them later).
+    """
+    pack = get_pack(country)
+    for tax_type in pack.tax_ids:
+        result = tax_type.validate(value)
+        if result.ok and result.value is not None:
+            return tax_type.code, result.value, True
+    return "TAX", normalize_tax_id(value) or value.strip(), False
 
 
 def parse_bool(value: str) -> bool | None:
@@ -211,10 +227,13 @@ def build_party(mapping: Mapping[int, ImportField], cells: tuple[str | None, ...
     if F.DISPLAY_NAME in v:
         data["display_name"] = v[F.DISPLAY_NAME][:200]
     if F.TAX_ID in v:
-        data["tax_ids"] = [{"type": "TAX", "value": v[F.TAX_ID][:64]}]
-    email = v.get(F.EMAIL)
-    if email and "@" in email:
-        data["email_domains"] = [email.rsplit("@", 1)[1].lower()]
+        tax_type, tax_value, _ = classify_tax_id(country, v[F.TAX_ID])
+        data["tax_ids"] = [{"type": tax_type, "value": tax_value[:64]}]
+    email = parse_email(v[F.EMAIL]) if F.EMAIL in v else None
+    if F.EMAIL in v and email is None:
+        result.errors.append(f"'{v[F.EMAIL]}' is not an email address.")
+    if email:
+        data["email_domains"] = [email.rsplit("@", 1)[1]]
     if F.WEBSITE in v:
         data["website"] = v[F.WEBSITE][:300]
     if F.DEFAULT_CURRENCY in v:
@@ -232,8 +251,8 @@ def build_party(mapping: Mapping[int, ImportField], cells: tuple[str | None, ...
         result.errors.extend(_errors(exc, "Party"))
         return result
 
-    phone = parse_phone(v[F.PHONE]) if F.PHONE in v else None
-    whatsapp = parse_phone(v[F.WHATSAPP]) if F.WHATSAPP in v else None
+    phone = parse_phone(v[F.PHONE], country) if F.PHONE in v else None
+    whatsapp = parse_phone(v[F.WHATSAPP], country) if F.WHATSAPP in v else None
     if F.CONTACT_NAME in v or email or phone or whatsapp:
         try:
             result.contact = ContactCreate.model_validate(

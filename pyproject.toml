@@ -88,6 +88,8 @@ extend-immutable-calls = [
 "scripts/**" = ["T20"]
 # Generated ISO/SWIFT tables keep the official names verbatim (e.g. "Pa’anga").
 "app/validators/data/**" = ["RUF001"]
+# Homoglyph tables and multilingual phrase lists: the look-alike characters are the point.
+"app/services/intake/screening.py" = ["RUF001"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "datetime.datetime.now".msg = "Use eximflow.core.clock (injectable, UTC)."
