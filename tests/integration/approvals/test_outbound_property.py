@@ -44,6 +44,10 @@ from tests.integration.approvals.conftest import (
     set_policy,
 )
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.member_notifications import (
+    active_member_emails,
+    split_member_notifications,
+)
 
 ROLES = [("freight_forwarder",), ("customer",), ("supplier",), ("bank",)]
 CLASSES = [c for c in RecipientClass if c is not RecipientClass.NEW_RECIPIENT]
@@ -129,7 +133,10 @@ async def _check_invariants(ws: Workspace) -> None:
         items = list((await s.execute(select(OutboxItem))).scalars())
         approvals = {a.id: a for a in (await s.execute(select(Approval))).scalars()}
         policies = {p.id: p for p in (await s.execute(select(AutonomyPolicy))).scalars()}
-    for item in items:
+        members = await active_member_emails(s)
+    # "Approval waiting" emails to the members who may decide carry no approval of their own;
+    # they are checked to reach members only. Every other item owes an approval.
+    for item in split_member_notifications(items, members):
         if item.idempotency_key.startswith("history:"):
             continue  # seeded "earlier message" rows
         assert item.approval_id is not None, "outbox item without an approval"
