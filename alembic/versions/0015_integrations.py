@@ -151,6 +151,7 @@ def upgrade() -> None:
         sa.Column("health", sa.String(length=16), nullable=False),
         sa.Column("composio_account_id", sa.String(length=100), nullable=True),
         sa.Column("composio_trigger_id", sa.String(length=100), nullable=True),
+        sa.Column("provider_account_ref", sa.String(length=100), nullable=True),
         sa.Column("account_address", sa.String(length=320), nullable=True),
         sa.Column("scopes", postgresql.ARRAY(sa.String(length=200)), nullable=False),
         sa.Column("connected_at", sa.DateTime(timezone=True), nullable=True),

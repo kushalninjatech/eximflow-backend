@@ -24,6 +24,7 @@ class ErrorClass(StrEnum):
     CONFLICT = "conflict"
     PRECONDITION_FAILED = "precondition-failed"
     PRECONDITION_REQUIRED = "precondition-required"
+    UNAVAILABLE = "unavailable"
     HTTP = "http"
 
 

@@ -49,6 +49,8 @@ class IntegrationConnection(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Au
     health: Mapped[str] = mapped_column(String(16), default=ConnectionHealth.UNKNOWN)
     composio_account_id: Mapped[str | None] = mapped_column(String(100), default=None)
     composio_trigger_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    # Provider-side id some tools need (the WhatsApp Business phone_number_id).
+    provider_account_ref: Mapped[str | None] = mapped_column(String(100), default=None)
     # The mailbox address or WhatsApp number, once known (display + own-domain screening).
     account_address: Mapped[str | None] = mapped_column(String(320), default=None)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)

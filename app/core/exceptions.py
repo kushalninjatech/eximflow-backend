@@ -32,6 +32,7 @@ _TITLES: dict[ErrorClass, str] = {
     ErrorClass.CONFLICT: "Conflict",
     ErrorClass.PRECONDITION_FAILED: "The record changed since you loaded it",
     ErrorClass.PRECONDITION_REQUIRED: "Reload the record before changing it",
+    ErrorClass.UNAVAILABLE: "A connected service isn't responding",
     ErrorClass.HTTP: "Request failed",
 }
 
@@ -100,6 +101,13 @@ class PreconditionRequiredError(AppError):
 
     http_status = status.HTTP_428_PRECONDITION_REQUIRED
     error_class = ErrorClass.PRECONDITION_REQUIRED
+
+
+class UpstreamUnavailableError(AppError):
+    """A third-party service we depend on for this request didn't answer. Safe to retry."""
+
+    http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+    error_class = ErrorClass.UNAVAILABLE
 
 
 class ConfigError(AppError):

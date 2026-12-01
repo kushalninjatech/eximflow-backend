@@ -1,0 +1,228 @@
+"""Keep tenants, users and memberships in step with Clerk's webhooks (ADR 0009, 0037).
+
+Handled events (payload shapes per Clerk's `OrganizationJSON`, `UserJSON` and
+`OrganizationMembershipJSON`):
+
+- `organization.created` / `organization.updated` -> upsert the tenant by `external_org_id`.
+- `user.created` / `user.updated` -> upsert the user and its auth identity (`provider`, `sub`).
+- `organizationMembership.created` / `.updated` -> ensure the user, the tenant and an active
+  membership; `.deleted` -> disable the membership.
+
+Roles live in our database, never in Clerk (ADR 0009): a new membership is `viewer`, except the
+organization's creator, who becomes `owner`. Clerk role changes never change our roles. Every
+handler is an upsert, so duplicates and out-of-order deliveries converge.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Mapping
+from typing import Any
+
+from app.core.config import Settings
+from app.core.constants import ActorType, AuditAction, MembershipStatus, Role, TradeRole
+from app.core.logging import get_logger
+from app.core.tenancy import TenantContext
+from app.db.session import SessionMaker, system_session, tenant_session
+from app.models.membership import Membership
+from app.models.tenant import Tenant
+from app.repositories.activity import AuditRepository
+from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
+from app.repositories.membership import MembershipRepository
+from app.repositories.numbering import NumberingRepository
+from app.services.numbering_service import NumberingService
+
+log = get_logger("clerk_sync")
+
+# ISO "unknown" codes until onboarding sets the company details (ADR 0037).
+UNKNOWN_COUNTRY = "ZZ"
+UNKNOWN_CURRENCY = "XXX"
+_SLUG_SAFE = re.compile(r"[^a-z0-9]+")
+
+
+def _s(value: object, limit: int = 200) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text[:limit] if text else None
+
+
+def slugify(name: str, fallback: str) -> str:
+    slug = _SLUG_SAFE.sub("-", name.lower()).strip("-")[:60].strip("-")
+    if len(slug) < 3:
+        slug = _SLUG_SAFE.sub("-", fallback.lower()).strip("-")[:60].strip("-") or "workspace"
+    return slug
+
+
+def primary_email(user: Mapping[str, Any]) -> str | None:
+    emails = user.get("email_addresses")
+    primary = user.get("primary_email_address_id")
+    if isinstance(emails, list):
+        found = [e for e in emails if isinstance(e, dict) and e.get("email_address")]
+        chosen = next((e for e in found if e.get("id") == primary), found[0] if found else None)
+        if chosen is not None:
+            return str(chosen["email_address"]).strip().lower()
+    return None
+
+
+def full_name(first: object, last: object, fallback: str) -> str:
+    name = " ".join(p for p in (_s(first), _s(last)) if p)
+    return (name or fallback)[:200]
+
+
+class ClerkSyncService:
+    def __init__(self, sessions: SessionMaker, settings: Settings) -> None:
+        self._sessions = sessions
+        # Must equal the `Principal.provider` our token verifier reports for Clerk tokens.
+        self._provider = settings.auth_provider
+        self._cell = settings.cell_id
+
+    async def handle(self, event_type: str, data: Mapping[str, Any]) -> bool:
+        match event_type:
+            case "organization.created" | "organization.updated":
+                return await self._organization(data) is not None
+            case "user.created" | "user.updated":
+                return await self._user(data) is not None
+            case "organizationMembership.created" | "organizationMembership.updated":
+                return await self._membership(data, active=True)
+            case "organizationMembership.deleted":
+                return await self._membership(data, active=False)
+        return False
+
+    # ---------------------------------------------------------------- organizations
+
+    async def _organization(self, org: Mapping[str, Any]) -> uuid.UUID | None:
+        org_id = _s(org.get("id"), 255)
+        name = _s(org.get("name")) or "New workspace"
+        if org_id is None:
+            return None
+        meta = org.get("public_metadata")
+        meta = meta if isinstance(meta, dict) else {}
+        country = _s(meta.get("country"), 2)
+        currency = _s(meta.get("base_currency"), 3)
+        async with system_session(self._sessions) as s:
+            tenants = TenantRepository(s)
+            tenant = await tenants.get_by_external_org_id(org_id)
+            if tenant is not None:
+                tenant.name = name
+                await tenants.flush()
+                return tenant.id
+            slug = slugify(_s(org.get("slug")) or name, org_id)
+            if await tenants.get_by_slug(slug) is not None:
+                slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
+            tenant = await tenants.add(
+                Tenant(
+                    name=name,
+                    slug=slug,
+                    external_org_id=org_id,
+                    home_cell=self._cell,
+                    country=country.upper() if country and len(country) == 2 else UNKNOWN_COUNTRY,
+                    base_currency=(
+                        currency.upper() if currency and len(currency) == 3 else UNKNOWN_CURRENCY
+                    ),
+                    timezone="UTC",
+                    trade_roles=[TradeRole.EXPORTER.value],
+                )
+            )
+            tenant_id, fy_start = tenant.id, tenant.fiscal_year_start_month
+        ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+        async with tenant_session(ctx, self._sessions) as s:
+            await AuditRepository(s).record(
+                ctx,
+                action=AuditAction.CREATE,
+                subject_type="tenant",
+                subject_id=tenant_id,
+                summary=f"Workspace {name} created",
+            )
+            await NumberingService(
+                ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
+            ).ensure_defaults()
+        log.info("clerk_org_provisioned", tenant_id=str(tenant_id))
+        return tenant_id
+
+    # ---------------------------------------------------------------- users
+
+    async def _user(self, user: Mapping[str, Any]) -> uuid.UUID | None:
+        subject = _s(user.get("id"), 255)
+        email = primary_email(user)
+        if subject is None or email is None:
+            return None
+        name = full_name(user.get("first_name"), user.get("last_name"), email.split("@")[0])
+        return await self._ensure_user(subject, email, name, update=True)
+
+    async def _ensure_user(self, subject: str, email: str, name: str, *, update: bool) -> uuid.UUID:
+        async with system_session(self._sessions) as s:
+            users, identities = UserRepository(s), AuthIdentityRepository(s)
+            identity = await identities.find(self._provider, subject)
+            user = await users.get(identity.user_id) if identity is not None else None
+            if user is None:
+                user = await users.get_by_email(email)
+            if user is None:
+                user = await users.create(email=email, full_name=name)
+            elif update:
+                user.full_name = name
+                if await users.get_by_email(email) is None:
+                    user.email = email
+                await users.flush()
+            if identity is None:
+                await identities.link(provider=self._provider, subject=subject, user_id=user.id)
+            return user.id
+
+    # ---------------------------------------------------------------- memberships
+
+    async def _membership(self, data: Mapping[str, Any], *, active: bool) -> bool:
+        org = data.get("organization")
+        member = data.get("public_user_data")
+        if not isinstance(org, dict) or not isinstance(member, dict):
+            return False
+        subject = _s(member.get("user_id"), 255)
+        email = _s(member.get("identifier"), 320)
+        if subject is None:
+            return False
+        tenant_id = await self._organization(org)
+        if tenant_id is None:
+            return False
+        async with system_session(self._sessions) as s:
+            identity = await AuthIdentityRepository(s).find(self._provider, subject)
+            user_id = identity.user_id if identity is not None else None
+        if user_id is None:
+            if not active:
+                return True  # never seen; nothing to remove
+            if email is None or "@" not in email:
+                return False
+            name = full_name(member.get("first_name"), member.get("last_name"), email.split("@")[0])
+            user_id = await self._ensure_user(subject, email.lower(), name, update=False)
+        is_creator = _s(org.get("created_by"), 255) == subject
+        ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+        async with tenant_session(ctx, self._sessions) as s:
+            memberships = MembershipRepository(s)
+            membership = await memberships.get_by_user(user_id)
+            if membership is None:
+                if not active:
+                    return True
+                role = Role.OWNER if is_creator and await memberships.count_owners() == 0 else Role.VIEWER
+                membership = await memberships.add(
+                    Membership(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        role=role.value,
+                        status=MembershipStatus.ACTIVE.value,
+                    )
+                )
+                summary = f"Member added as {role.value}"
+            else:
+                status = MembershipStatus.ACTIVE if active else MembershipStatus.DISABLED
+                if membership.status == status.value:
+                    return True
+                membership.status = status.value
+                await memberships.flush()
+                summary = "Member access enabled" if active else "Member removed"
+            await AuditRepository(s).record(
+                ctx,
+                action=AuditAction.UPDATE,
+                subject_type="membership",
+                subject_id=membership.id,
+                summary=summary,
+            )
+        return True
