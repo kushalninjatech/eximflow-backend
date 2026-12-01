@@ -2,8 +2,8 @@
 
 Tone escalates with days overdue and with the reminders already drafted for the invoice:
 courtesy (due within 3 days) → friendly (1-14 days late) → firm (15-44) → final (45+). A reminder
-after an earlier one is at least one step firmer, never sooner than `min_gap_days` after it, and
-the courtesy note goes out once. Drafts never carry bank details (the outbound scanner would block
+after an earlier one is at least one step firmer, never sooner than `min_gap_days` after the last
+overdue reminder, and the courtesy note goes out once. Drafts never carry bank details (the outbound scanner would block
 them for a customer anyway) and every draft goes through Approvals.
 """
 
@@ -59,11 +59,15 @@ def plan_reminder(
         return None
     if not prior:
         return by_days
-    last = max(prior, key=lambda p: p.drafted_on)
-    if (today - last.drafted_on).days < min_gap_days:
-        return None
     if by_days is ReminderTone.COURTESY:
         return None  # the courtesy note goes out once, before anything firmer
+    # The gap is between overdue reminders: a courtesy note before the due date doesn't delay
+    # the first reminder after it.
+    overdue = [p for p in prior if p.tone is not ReminderTone.COURTESY]
+    if overdue:
+        last = max(overdue, key=lambda p: p.drafted_on)
+        if (today - last.drafted_on).days < min_gap_days:
+            return None
     firmest = max(_step(p.tone) for p in prior)
     escalated = TONE_ORDER[min(firmest + 1, len(TONE_ORDER) - 1)]
     return TONE_ORDER[max(_step(by_days), _step(escalated))]

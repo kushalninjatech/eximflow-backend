@@ -65,6 +65,10 @@ def test_courtesy_note_only_once() -> None:
     assert plan_reminder(2, [prior(C, 10)], TODAY) is FR
 
 
+def test_courtesy_note_does_not_delay_the_first_overdue_reminder() -> None:
+    assert plan_reminder(1, [prior(C, 4)], TODAY) is FR
+
+
 def test_compose_fills_every_tone() -> None:
     facts = ReminderFacts(
         company="Meridian Exports (synthetic)",

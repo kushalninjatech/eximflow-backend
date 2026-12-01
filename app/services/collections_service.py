@@ -168,7 +168,7 @@ class CollectionsService:
                         customer=customer.legal_name
                     ),
                 ),
-                dedupe_key=f"payments:reminder:{invoice.id}:{len(prior)}:{tone.value}",
+                dedupe_key=f"payments:reminder:{invoice.id}:{today.isoformat()}:{len(rows)}:{tone.value}",
             )
         )
         approval_id = outcome.approval.id
