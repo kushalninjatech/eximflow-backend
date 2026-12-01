@@ -115,7 +115,12 @@ def amendment_changes(
     changes: dict[str, dict[str, str | int | None]] = {}
     for field, new in sorted(updates.items()):
         old = getattr(lc, field)
-        if _json(old) != _json(new):
+        same = (
+            Decimal(str(old)) == Decimal(str(new))
+            if field in _DECIMAL_FIELDS and old is not None
+            else _json(old) == _json(new)
+        )
+        if not same:
             changes[field] = {"from": _json(old), "to": _json(new)}
     return changes
 

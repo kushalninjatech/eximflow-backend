@@ -257,7 +257,7 @@ def test_recomputing_is_deterministic_under_any_input_order() -> None:
         packing_materials=["wood"],
     )
     expected = required_documents(f, PACKS)
-    rng = random.Random(7)  # noqa: S311 - shuffling test input
+    rng = random.Random(7)
     for _ in range(20):
         packs = [
             p.model_copy(

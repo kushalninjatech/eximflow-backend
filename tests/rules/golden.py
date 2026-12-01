@@ -415,7 +415,7 @@ def cases(seeds: int = 3) -> list[GoldenCase]:
     for seed in range(seeds):
         for p in PROFILES:
             for with_lc in (False, True):
-                rng = random.Random(f"{seed}-{p.industry}-{with_lc}")  # noqa: S311 - test data
+                rng = random.Random(f"{seed}-{p.industry}-{with_lc}")
                 tag = f"{p.industry}-s{seed}-{'lc' if with_lc else 'nolc'}"
                 out.append(
                     _case(f"{tag}-clean", base_matrix(p, rng, with_lc=with_lc), p, with_lc, set())
