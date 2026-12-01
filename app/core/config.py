@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     ai_circuit_failure_threshold: int = 3
     ai_circuit_open_s: float = 30.0
 
+    # Purser (ADR 0058): steps per answer and AI spend per answer, on top of the daily budget.
+    purser_max_steps: int = 6
+    purser_max_turn_cost_usd: Decimal = Decimal("2.00")
+
     # Embeddings (ADR 0014): google | fake
     embedding_provider: str = "google"
     embedding_model: str = "gemini-embedding-2"

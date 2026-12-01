@@ -845,6 +845,7 @@ MEMORY: Final[dict[str, str]] = {
     "scope_needs_id": "Say which {scope} this is about.",
     "scope_mismatch": "This kind of memory doesn't take that reference.",
     "scope_unknown": "That {scope} doesn't exist.",
+    "all_parties": "Across all parties",
     "learned_notify": "{party} wants {value} as {field} — from {count} of your corrections",
     "learned_edit": "{party}: you changed “{before}” to “{after}” in {count} of your corrections",
     "learned_discrepancy": "{rule} on shipments to {country} — fixed {count} times",

@@ -158,6 +158,9 @@ class MemoryService:
         await self._record(item, AuditAction.CREATE, "memory.proposed", "proposed")
         return MemoryRead.model_validate(item)
 
+    async def exists(self, dedupe_key: str) -> bool:
+        return await self._items.by_dedupe_key(dedupe_key) is not None
+
     async def link_approval(self, memory_id: uuid.UUID, approval_id: uuid.UUID) -> None:
         item = await self._require(memory_id, lock=True)
         item.approval_id = approval_id
@@ -276,10 +279,11 @@ class MemoryService:
         return [MemoryRead.model_validate(r) for r in rows]
 
     async def retrieve(
-        self, query: str, scopes: Sequence[ScopeKey], *, limit: int = MAX_RETRIEVED
+        self, query: str, scopes: Sequence[ScopeKey] | None, *, limit: int = MAX_RETRIEVED
     ) -> builtins.list[MemoryRead]:
-        """Confirmed memories relevant to `query` in these scopes. Never a proposed one."""
-        if not scopes:
+        """Confirmed memories relevant to `query`, in these scopes (None: any scope). Never a
+        proposed, rejected or expired one: every candidate is re-checked in Postgres."""
+        if scopes is not None and not scopes:
             return []
         now = clock.now()
         rows: builtins.list[MemoryItem] = []
@@ -288,7 +292,9 @@ class MemoryService:
                 ids = await self._index.search(
                     self._ctx,
                     query,
-                    scope_refs=sorted({scope_ref(*s) for s in scopes}),
+                    scope_refs=(
+                        sorted({scope_ref(*s) for s in scopes}) if scopes is not None else None
+                    ),
                     limit=limit,
                 )
                 found = {

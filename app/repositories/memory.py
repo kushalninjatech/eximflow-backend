@@ -73,19 +73,16 @@ class MemoryItemRepository(BaseRepository[MemoryItem]):
         )
 
     async def confirmed_in_scopes(
-        self, scopes: Sequence[ScopeKey], *, now: datetime, limit: int
+        self, scopes: Sequence[ScopeKey] | None, *, now: datetime, limit: int
     ) -> builtins.list[MemoryItem]:
-        """Postgres-only retrieval (no vectors): confirmed, valid, in these scopes, newest first."""
-        stmt = (
-            select(MemoryItem)
-            .where(
-                MemoryItem.status == MemoryStatus.CONFIRMED.value,
-                _valid_at(now),
-                _scope_match(scopes),
-            )
-            .order_by(MemoryItem.confirmed_at.desc(), MemoryItem.id)
-            .limit(limit)
+        """Postgres-only retrieval (no vectors): confirmed, valid, in these scopes (None: any),
+        newest first."""
+        stmt = select(MemoryItem).where(
+            MemoryItem.status == MemoryStatus.CONFIRMED.value, _valid_at(now)
         )
+        if scopes is not None:
+            stmt = stmt.where(_scope_match(scopes))
+        stmt = stmt.order_by(MemoryItem.confirmed_at.desc(), MemoryItem.id).limit(limit)
         return list((await self.db.execute(stmt)).scalars())
 
     async def confirmed_by_ids(

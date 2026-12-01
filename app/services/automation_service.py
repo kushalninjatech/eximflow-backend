@@ -28,6 +28,7 @@ from app.repositories.approval import ApprovalRepositories, AutomationCounts
 from app.schemas.automation import (
     AutomationRead,
     AutomationStats,
+    AutonomySuggestionRead,
     LevelSuggestionRead,
     PolicyRead,
     PolicyStats,
@@ -144,6 +145,32 @@ class AutomationService:
                 },
             )
         return self.policy_read(policy)
+
+    async def suggestions(self) -> builtins.list[AutonomySuggestionRead]:
+        """Every policy with an earned-autonomy suggestion, raises first. Never applied here."""
+        out: builtins.list[AutonomySuggestionRead] = []
+        for policy in await self._r.policies.all():
+            read = self.policy_read(policy)
+            if read.suggestion is None:
+                continue
+            out.append(
+                AutonomySuggestionRead(
+                    policy_id=read.id,
+                    automation=read.automation,
+                    automation_name=copy.AUTOMATION_NAMES[read.automation.value],
+                    action_type=read.action_type,
+                    action_label=read.action_label,
+                    recipient_class=read.recipient_class,
+                    level=read.level,
+                    direction=read.suggestion.direction,
+                    to_level=read.suggestion.to_level,
+                    message=read.suggestion.message,
+                    consecutive_approved_as_is=read.stats.consecutive_approved_as_is,
+                    rejected_total=read.stats.rejected_total,
+                )
+            )
+        out.sort(key=lambda s: (s.direction != "raise", s.automation.value, s.action_type.value))
+        return out
 
     # ---------------------------------------------------------------- reads
 

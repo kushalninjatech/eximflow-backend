@@ -13,13 +13,16 @@ from app.api.v1.endpoints import (
     inbox,
     integrations,
     letters_of_credit,
+    memory,
     orders,
     outbox,
     parties,
     products,
+    purser,
     reference,
     rule_packs,
     shipments,
+    skills,
     stream,
     views,
     workspace,
@@ -48,6 +51,9 @@ api_router.include_router(outbox.router)
 api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
+api_router.include_router(purser.router)
+api_router.include_router(memory.router)
+api_router.include_router(skills.router)
 api_router.include_router(imports.router)
 api_router.include_router(composio_webhooks.router)
 api_router.include_router(clerk_webhooks.router)

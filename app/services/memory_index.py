@@ -16,7 +16,7 @@ from app.clients.embeddings.base import EmbeddingDocument, EmbeddingProvider
 from app.clients.embeddings.sparse import encode_sparse
 from app.core.purser_constants import MemoryStatus
 from app.core.tenancy import TenantContext
-from app.db.vectors import VectorCollection, VectorRecord, VectorRepository
+from app.db.vectors import FilterValue, VectorCollection, VectorRecord, VectorRepository
 
 TENANT_SCOPE_ID = "tenant"
 
@@ -65,18 +65,21 @@ class MemoryIndex:
             await self._vectors.delete(ctx, VectorCollection.MEMORIES, ids)
 
     async def search(
-        self, ctx: TenantContext, query: str, *, scope_refs: Sequence[str], limit: int
+        self, ctx: TenantContext, query: str, *, scope_refs: Sequence[str] | None, limit: int
     ) -> list[uuid.UUID]:
-        """Hybrid (dense + sparse) search over confirmed memories in these scopes."""
-        if not scope_refs:
+        """Hybrid (dense + sparse) search over confirmed memories (in these scopes, or any)."""
+        if scope_refs is not None and not scope_refs:
             return []
         dense = await self._embeddings.embed_query(query)
+        filters: dict[str, FilterValue] = {"status": MemoryStatus.CONFIRMED.value}
+        if scope_refs is not None:
+            filters["scope_id"] = list(scope_refs)
         hits = await self._vectors.search(
             ctx,
             VectorCollection.MEMORIES,
             dense=dense,
             sparse=encode_sparse(query),
-            filters={"status": MemoryStatus.CONFIRMED.value, "scope_id": list(scope_refs)},
+            filters=filters,
             limit=limit,
         )
         return [h.id for h in hits]
