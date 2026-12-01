@@ -23,6 +23,7 @@ from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import TrackingTimerKind
 from app.repositories.ai_feature import AIFeatureSettingRepository
+from app.repositories.company import PaymentTermRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
@@ -192,6 +193,7 @@ def order_repositories(uow: UnitOfWork) -> OrderRepositories:
         audit=uow.audit,
         events=uow.events,
         timers=uow.timers,
+        payment_terms=uow.repo(PaymentTermRepository),
     )
 
 
@@ -282,6 +284,14 @@ def default_registry() -> TimerHandlerRegistry:
 
     for kind in DataRightsTimer:
         registry.register(kind.value, handle_data_rights)
+    # Company registrations about to lapse (ADR 0078).
+    from app.core.access_constants import REGISTRATION_EXPIRY_TIMER
+    from app.services.registration_timers import handle_registration_expiry
+
+    registry.register(REGISTRATION_EXPIRY_TIMER, handle_registration_expiry)
+    from app.services.record_timers import register_record_timers
+
+    register_record_timers(registry)
     return registry
 
 

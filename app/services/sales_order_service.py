@@ -149,6 +149,7 @@ class SalesOrderService(OrderBase):
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
+        await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
         draft = SalesOrder(
             ref=await self._numbering.next("sales_order"),
             status=SalesOrderStatus.DRAFT.value,
@@ -183,6 +184,7 @@ class SalesOrderService(OrderBase):
         changes = data.model_dump(
             exclude_unset=True, exclude={"lines", "advance_pct", "advance_amount"}
         )
+        await self._payment_term(changes, customer_id=None, default_from_party=False)
         for field, value in changes.items():
             setattr(so, field, value)
         lines = await self._r.sales_order_lines.for_parent(so.id)

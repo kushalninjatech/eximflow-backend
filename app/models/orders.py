@@ -128,6 +128,13 @@ def _priced_checks(table: str) -> tuple[CheckConstraint | Index, ...]:
             "(pricing_status = 'complete') = (total_amount IS NOT NULL)", name="totals_when_priced"
         ),
         Index(f"ix_{table}_board", "tenant_id", "status", "created_at"),
+        # Cross-record search and lookup by number (ADR 0075).
+        Index(
+            f"ix_{table}_ref_trgm",
+            "ref",
+            postgresql_using="gin",
+            postgresql_ops={"ref": "gin_trgm_ops"},
+        ),
     )
 
 
@@ -272,6 +279,12 @@ class Quotation(_PricedHeader, Base):
     sent_at: Mapped[datetime | None] = mapped_column(default=None)
     decided_at: Mapped[datetime | None] = mapped_column(default=None)
     decision_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Structured payment term from the catalogue (ADR 0078): the id and a snapshot taken when it
+    # was set, so later catalogue edits never change this document's terms.
+    payment_term_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_terms.id", ondelete="SET NULL"), default=None
+    )
+    payment_term_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
 
 
 class QuotationLine(_PricedLine, Base):
@@ -337,6 +350,12 @@ class SalesOrder(_PricedHeader, Base):
     transhipment_allowed: Mapped[bool | None] = mapped_column(default=None)
     confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
     status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Structured payment term from the catalogue (ADR 0078): the id and a snapshot taken when it
+    # was set, so later catalogue edits never change this document's terms.
+    payment_term_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_terms.id", ondelete="SET NULL"), default=None
+    )
+    payment_term_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
 
 
 class SalesOrderLine(_PricedLine, Base):

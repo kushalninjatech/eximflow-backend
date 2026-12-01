@@ -12,6 +12,21 @@
 {% macro buyer_block(p) -%}
 <div class="party"><h3>Buyer</h3><div class="name">{{ f("buyer.name", p.name) }}</div>{{ block("buyer.address", p.address) }}{% for t in p.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
 {%- endmacro %}
+{% macro bank_block(bank) -%}
+{% if bank %}<div class="bank"><h3>Bank details for payment</h3><table class="meta">
+<tr><th>Beneficiary</th><td>{{ bank.account_holder }}</td></tr>
+<tr><th>Bank</th><td>{{ bank.bank_name }}{% if bank.bank_address %}, {{ bank.bank_address }}{% endif %}</td></tr>
+{% if bank.account_number %}<tr><th>Account no.</th><td>{{ bank.account_number }}</td></tr>{% endif %}
+{% if bank.iban %}<tr><th>IBAN</th><td>{{ bank.iban }}</td></tr>{% endif %}
+{% if bank.swift_bic %}<tr><th>SWIFT/BIC</th><td>{{ bank.swift_bic }}</td></tr>{% endif %}
+{% if bank.routing_code %}<tr><th>{{ bank.routing_type or "Routing code" }}</th><td>{{ bank.routing_code }}</td></tr>{% endif %}
+{% if bank.ad_code %}<tr><th>AD code</th><td>{{ bank.ad_code }}</td></tr>{% endif %}
+{% if bank.intermediary_bank %}<tr><th>Intermediary bank</th><td>{{ bank.intermediary_bank }}{% if bank.intermediary_swift %} ({{ bank.intermediary_swift }}){% endif %}</td></tr>{% endif %}
+</table></div>{% endif %}
+{%- endmacro %}
+{% macro signature(seller, signatory) -%}
+<div class="signature">For {{ seller.name }}<br>{% if signatory and signatory.signature %}<img class="sig" src="{{ signatory.signature }}" alt="">{% else %}<br>{% endif %}<br>{% if signatory %}{{ signatory.name }}, {{ signatory.designation }}{% else %}Authorised signatory{% endif %}</div>
+{%- endmacro %}
 {% macro row(label, key, value) -%}
 {% if value %}<tr><th>{{ label }}</th><td>{{ f(key, value) }}</td></tr>{% endif %}
 {%- endmacro %}

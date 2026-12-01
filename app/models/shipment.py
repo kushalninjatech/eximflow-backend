@@ -38,9 +38,9 @@ from app.core.shipment_constants import (
     VgmMethod,
 )
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
-    SoftDeleteMixin,
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
@@ -66,7 +66,7 @@ class Shipment(
     TenantMixin,
     TimestampMixin,
     AuditMixin,
-    SoftDeleteMixin,
+    ArchiveMixin,
     VersionMixin,
     Base,
 ):
@@ -97,7 +97,7 @@ class Shipment(
             "tenant_id",
             "ref",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
+            postgresql_where=text("archived_at IS NULL"),
         ),
         Index("ix_shipments_tenant_phase", "tenant_id", "phase"),
         Index("ix_shipments_tenant_customer", "tenant_id", "customer_id"),

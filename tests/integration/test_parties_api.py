@@ -39,14 +39,15 @@ async def create(client: httpx.AsyncClient, ws: Workspace, **overrides: Any) -> 
 
 async def test_create_returns_201_with_etag(client: httpx.AsyncClient, ws: Workspace) -> None:
     r = await client.post(
-        URL, json=party(tax_ids=[{"type": "VAT", "value": "DE000000000"}]), headers=ws.headers()
+        URL, json=party(tax_ids=[{"type": "VAT", "value": "DE 987 654 328"}]), headers=ws.headers()
     )
     assert r.status_code == 201
     body = r.json()
     assert r.headers["etag"] == 'W/"1"'
     assert body["version"] == 1
     assert body["roles"] == ["customer"]
-    assert body["tax_ids"] == [{"type": "VAT", "value": "DE000000000"}]
+    # Validated and normalised by the DE pack (ADR 0078).
+    assert body["tax_ids"] == [{"type": "VAT", "value": "DE987654328"}]
     assert body["is_active"] is True
     uuid.UUID(body["id"])
 
@@ -271,11 +272,16 @@ async def test_update_cannot_null_required_fields(client: httpx.AsyncClient, ws:
     assert r.status_code == 422
 
 
-async def test_delete_is_soft_and_hides_the_party(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_delete_archives_and_hides_the_party(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
     p = await create(client, ws)
     r = await client.delete(f"{URL}/{p['id']}", headers={**ws.headers(), "If-Match": 'W/"1"'})
     assert r.status_code == 204
-    assert (await client.get(f"{URL}/{p['id']}", headers=ws.headers())).status_code == 404
+    # Archived, not deleted (ADR 0074): still readable by id, hidden from lists.
+    got = await client.get(f"{URL}/{p['id']}", headers=ws.headers())
+    assert got.status_code == 200
+    assert got.json()["archived_at"] is not None
     ids = {
         x["id"]
         for x in (

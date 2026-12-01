@@ -12,6 +12,7 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
     T0,
+    TASKS,
     URL,
     add_booking,
     add_line,
@@ -19,6 +20,7 @@ from tests.integration.shipments.conftest import (
     make_party,
     make_shipment,
     milestone,
+    task_body,
 )
 
 
@@ -463,51 +465,82 @@ async def test_actual_milestone_in_the_future_is_400(
 
 
 async def test_tasks_lifecycle(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """A shipment's tasks are on the generic tasks API (ADR 0081); the coordinator still writes
+    them, so each task write bumps the shipment's version."""
     s = await make_shipment(client, ws)
     sid = s["id"]
     ops = await ws.add_member(Role.OPS, name="Ops Synthetic")
     ops_user = (await client.get("/api/v1/me", headers=ops)).json()["user_id"]
     r = await client.post(
-        f"{URL}/{sid}/tasks",
-        json={
-            "title": "Send SI draft",
-            "assignee_user_id": ops_user,
-            "due_at": iso(T0 + timedelta(days=2)),
-        },
+        TASKS,
+        json=task_body(
+            sid,
+            title="Send SI draft",
+            assignee_user_id=ops_user,
+            due_at=iso(T0 + timedelta(days=2)),
+        ),
         headers=ws.headers(),
     )
     assert r.status_code == 201, r.text
     task = r.json()
-    assert task["status"] == "open"
-    assert task["source"] == "manual"
-    r = await client.patch(f"{URL}/{sid}/tasks/{task['id']}", json={"status": "done"}, headers=ops)
-    assert r.status_code == 200
-    assert r.json()["completed_at"] is not None
-    assert (
-        await client.get(f"{URL}/{sid}/tasks", params={"open_only": True}, headers=ws.headers())
-    ).json() == []
+    assert (task["status"], task["source"]) == ("open", "manual")
+    assert (task["subject_type"], task["subject_id"]) == ("shipment", sid)
+    assert await version_of(client, ws, sid) == s["version"] + 1
     r = await client.patch(
-        f"{URL}/{sid}/tasks/{task['id']}", json={"status": "open"}, headers=ws.headers()
+        f"{TASKS}/{task['id']}",
+        json={"status": "done"},
+        headers={**ops, "If-Match": r.headers["ETag"]},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["completed_at"] is not None
+    assert await version_of(client, ws, sid) == s["version"] + 2
+    open_tasks = await client.get(
+        TASKS,
+        params={"subject_type": "shipment", "subject_id": sid, "open": True},
+        headers=ws.headers(),
+    )
+    assert open_tasks.json()["items"] == []
+    r = await client.patch(
+        f"{TASKS}/{task['id']}",
+        json={"status": "open"},
+        headers={**ws.headers(), "If-Match": r.headers["ETag"]},
     )
     assert r.json()["completed_at"] is None
     r = await client.post(
-        f"{URL}/{sid}/tasks",
-        json={"title": "x", "assignee_user_id": "01936f1e-0000-7000-8000-000000000000"},
+        TASKS,
+        json=task_body(sid, title="x", assignee_user_id="01936f1e-0000-7000-8000-000000000000"),
         headers=ws.headers(),
     )
     assert r.status_code == 400
     r = await client.post(
-        f"{URL}/{sid}/tasks",
-        json={"title": "x", "subject_type": "booking"},
-        headers=ws.headers(),
+        TASKS, json=task_body(sid, title="x", about_type="booking"), headers=ws.headers()
     )
     assert r.status_code == 422
     r = await client.patch(
-        f"{URL}/{sid}/tasks/01936f1e-0000-7000-8000-000000000000",
+        f"{TASKS}/01936f1e-0000-7000-8000-000000000000",
         json={"status": "done"},
-        headers=ws.headers(),
+        headers={**ws.headers(), "If-Match": 'W/"1"'},
     )
     assert r.status_code == 404
+
+
+async def test_the_former_shipment_task_routes_are_gone(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """ADR 0081 renames without aliases: the old paths are 404."""
+    s = await make_shipment(client, ws)
+    sid = s["id"]
+    task = (
+        await client.post(TASKS, json=task_body(sid, title="Kept"), headers=ws.headers())
+    ).json()
+    h = {**ws.headers(), "If-Match": f'W/"{s["version"]}"'}
+    assert (await client.get(f"{URL}/{sid}/tasks", headers=h)).status_code == 404
+    assert (
+        await client.post(f"{URL}/{sid}/tasks", json={"title": "x"}, headers=h)
+    ).status_code == 404
+    assert (
+        await client.patch(f"{URL}/{sid}/tasks/{task['id']}", json={"title": "y"}, headers=h)
+    ).status_code == 404
 
 
 async def test_overdue_task_puts_shipment_on_watch(
@@ -515,11 +548,12 @@ async def test_overdue_task_puts_shipment_on_watch(
 ) -> None:
     s = await make_shipment(client, ws)
     sid = s["id"]
-    await client.post(
-        f"{URL}/{sid}/tasks",
-        json={"title": "Chase CoO", "due_at": iso(T0 - timedelta(days=1))},
+    r = await client.post(
+        TASKS,
+        json=task_body(sid, title="Chase CoO", due_at=iso(T0 - timedelta(days=1))),
         headers=ws.headers(),
     )
+    assert r.status_code == 201, r.text
     detail = (await client.get(f"{URL}/{sid}", headers=ws.headers())).json()
     assert detail["risk_level"] == "watch"
     assert detail["risk_reasons"][0]["message"] == "1 overdue task(s)"

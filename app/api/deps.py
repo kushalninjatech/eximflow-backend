@@ -53,7 +53,7 @@ from app.core.approval_constants import ActionType
 from app.core.config import get_settings
 from app.core.constants import ActorType, DependencyName
 from app.core.exceptions import ConfigError, PermissionDeniedError, UnauthorizedError
-from app.core.permissions import Permission, can_see_costs
+from app.core.permissions import Permission, can_reveal_bank_details, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
@@ -62,19 +62,28 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.archive import DependentsRepository
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
+from app.repositories.company import (
+    ApprovalLimitSettingsRepository,
+    CompanyBankAccountRepository,
+    CompanyRegistrationRepository,
+    PaymentTermRepository,
+)
 from app.repositories.compose import ComposeRepositories
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
+from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
-from app.repositories.identity import TenantRepository, UserRepository
+from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.imports import (
     ImportRepository,
     ImportRowRepository,
     MasterDataLookupRepository,
 )
 from app.repositories.integration import IntegrationConnectionRepository
+from app.repositories.invitation import InvitationRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
@@ -88,6 +97,7 @@ from app.repositories.message import (
     MessageRepository,
     MessageThreadRepository,
 )
+from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
@@ -102,9 +112,18 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
+from app.repositories.party_bank import PartyBankAccountRepository
+from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
+from app.repositories.records import (
+    CommentRepository,
+    FileLinkRepository,
+    InteractionRepository,
+    MemberDirectory,
+    TaskRecordRepository,
+)
 from app.repositories.reference import (
     ContainerTypeRepository,
     CountryRepository,
@@ -125,25 +144,32 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.subjects import SubjectRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
+from app.services.access_service import AccessService
 from app.services.activity_service import ActivityService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
+from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
+from app.services.comment_service import CommentService
+from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
 from app.services.exception_planner_service import ExceptionPlannerService
+from app.services.export_service import ExportService, export_settings
 from app.services.extraction_service import ExtractionService
+from app.services.file_service import FileService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSource
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
@@ -159,18 +185,24 @@ from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
+from app.services.interaction_service import InteractionService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
+from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
+from app.services.party_summary_service import PartySummaryService
+from app.services.payee_checks import BankVerificationApplier
 from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
+from app.services.payment_term_service import PaymentTermService
 from app.services.payments_support import ShipmentSignals
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
+from app.services.profile_service import ProfileService, ProfileSettings
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.purser.sources import ModuleSources
 from app.services.purser_service import PurserService, PurserSettings
@@ -188,6 +220,7 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
@@ -195,6 +228,8 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.signals import TrackSignals
 from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
+from app.services.subject_access import SubjectAccess
+from app.services.task_service import TaskService
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
 from app.services.tracking_sync_service import TrackingSyncService
@@ -350,7 +385,9 @@ def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -
 
 
 def get_party_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> PartyService:
     return PartyService(
         ctx,
@@ -359,11 +396,16 @@ def get_party_service(
         ContactRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        payment_terms=PaymentTermRepository(db),
+        dependents=DependentsRepository(db),
+        permissions=current.permissions,
     )
 
 
 def get_product_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> ProductService:
     return ProductService(
         ctx,
@@ -372,7 +414,89 @@ def get_product_service(
         AuditRepository(db),
         EventRepository(db),
         TimerRepository(db),
+        dependents=DependentsRepository(db),
+        permissions=current.permissions,
     )
+
+
+# ---------------------------------------------------------------- record framework (ADR 0075)
+
+
+def get_subject_access(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> SubjectAccess:
+    return SubjectAccess(current.permissions, SubjectRepository(db))
+
+
+def get_task_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> TaskService:
+    return TaskService(
+        ctx,
+        access,
+        TaskRecordRepository(db),
+        MemberDirectory(db),
+        ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db)),
+        AuditRepository(db),
+        EventRepository(db),
+        TimerRepository(db),
+    )
+
+
+def get_comment_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> CommentService:
+    return CommentService(
+        ctx,
+        access,
+        CommentRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_interaction_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> InteractionService:
+    return InteractionService(
+        ctx,
+        access,
+        InteractionRepository(db),
+        ContactRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_notification_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> NotificationService:
+    return NotificationService(
+        ctx,
+        current.user_id,
+        NotificationRepository(db),
+        NotificationPreferenceRepository(db),
+        MemberDirectory(db),
+        TenantRepository(db),
+        TimerRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+    )
+
+
+def get_search_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> SearchService:
+    return SearchService(access, SubjectRepository(db))
 
 
 def get_document_repositories(db: AsyncSession = DB) -> DocumentRepositories:
@@ -402,6 +526,36 @@ def get_document_service(
         shipment_facts=TrackSignals(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+    )
+
+
+def get_file_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    documents: DocumentService = Depends(get_document_service),
+) -> FileService:
+    return FileService(
+        ctx, access, FileLinkRepository(db), documents, AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_export_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    queue: TaskQueue = Depends(get_queue),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> ExportService:
+    return ExportService(
+        ctx,
+        current.permissions,
+        ExportRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        queue,
+        storage,
+        export_settings(get_settings()),
     )
 
 
@@ -465,7 +619,128 @@ def get_tenant_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> TenantService:
     return TenantService(
-        ctx, TenantRepository(db), UserRepository(db), MembershipRepository(db), AuditRepository(db)
+        ctx,
+        TenantRepository(db),
+        UserRepository(db),
+        MembershipRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# ---------------------------------------------------------------- access and company (ADR 0077-0079)
+
+
+def get_profile_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    storage: ObjectStorage = Depends(get_object_storage),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+) -> ProfileService:
+    return ProfileService(
+        ctx,
+        current,
+        users=UserRepository(db),
+        tenants=TenantRepository(db),
+        memberships=MembershipRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        storage=storage,
+        scanner=scanner,
+        settings=ProfileSettings(signature_max_bytes=get_settings().signature_max_bytes),
+    )
+
+
+def get_access_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AccessService:
+    settings = get_settings()
+    return AccessService(
+        ctx,
+        invitations=InvitationRepository(db),
+        memberships=MembershipRepository(db),
+        tenants=TenantRepository(db),
+        identities=AuthIdentityRepository(db),
+        outbox=OutboxRepository(db),
+        limits=ApprovalLimitSettingsRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        auth_provider=settings.auth_provider,
+        invitation_ttl=timedelta(days=settings.invitation_expiry_days),
+        redirect_url=settings.invitation_redirect_url,
+    )
+
+
+def get_company_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    storage: ObjectStorage = Depends(get_object_storage),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+) -> CompanyService:
+    settings = get_settings()
+    return CompanyService(
+        ctx,
+        tenants=TenantRepository(db),
+        registrations=CompanyRegistrationRepository(db),
+        timers=TimerRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        storage=storage,
+        scanner=scanner,
+        settings=BrandSettings(
+            logo_max_bytes=settings.brand_logo_max_bytes,
+            letterhead_max_bytes=settings.brand_letterhead_max_bytes,
+        ),
+        permissions=current.permissions,
+    )
+
+
+def bank_account_service(
+    db: AsyncSession,
+    ctx: TenantContext,
+    *,
+    reveal: bool,
+    settler: ApprovalSettler | None = None,
+    permissions: frozenset[Permission] = frozenset(),
+) -> BankAccountService:
+    return BankAccountService(
+        ctx,
+        company=CompanyBankAccountRepository(db),
+        party_accounts=PartyBankAccountRepository(db),
+        parties=PartyRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        reveal=reveal,
+        settler=settler,
+        settings=BankSettings(cooling=timedelta(hours=get_settings().bank_change_cooling_hours)),
+        permissions=permissions,
+    )
+
+
+def get_payment_term_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PaymentTermService:
+    return PaymentTermService(
+        ctx,
+        PaymentTermRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_party_summary_service(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> PartySummaryService:
+    return PartySummaryService(
+        PartyRepository(db),
+        PartySummaryRepository(db),
+        PartyBankAccountRepository(db),
+        money_visible=Permission.FINANCE_READ in current.permissions,
     )
 
 
@@ -479,8 +754,10 @@ async def get_numbering_service(
     )
 
 
-def get_activity_service(db: AsyncSession = DB) -> ActivityService:
-    return ActivityService(AuditRepository(db), EventRepository(db))
+def get_activity_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> ActivityService:
+    return ActivityService(AuditRepository(db), EventRepository(db), access)
 
 
 def get_idempotency_service(
@@ -537,6 +814,7 @@ def _order_repositories(db: AsyncSession) -> OrderRepositories:
         audit=AuditRepository(db),
         events=EventRepository(db),
         timers=TimerRepository(db),
+        payment_terms=PaymentTermRepository(db),
     )
 
 
@@ -678,9 +956,29 @@ def get_approval_service(
     appliers: dict[ActionType, ApprovalApplier] = {
         ActionType.CONFIRM_MEMORY: _memory_service(db, ctx, index),
         ActionType.ADOPT_RULE: RuleSuggestionApplier(get_rule_pack_service(db, ctx)),
+        # Approving "change bank details" is the second person's verification (ADR 0079).
+        ActionType.CHANGE_BANK_DETAILS: BankVerificationApplier(
+            bank_account_service(db, ctx, reveal=False), PartyBankAccountRepository(db)
+        ),
     }
     return ApprovalService(
         ctx, ApprovalRepositories.on(db), settings=approval_settings(), appliers=appliers
+    )
+
+
+def get_bank_account_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> BankAccountService:
+    # Full numbers only for owners and finance; everyone else gets them masked.
+    return bank_account_service(
+        db,
+        ctx,
+        reveal=can_reveal_bank_details(current.permissions),
+        settler=approvals,
+        permissions=current.permissions,
     )
 
 

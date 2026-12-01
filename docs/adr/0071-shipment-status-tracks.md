@@ -109,3 +109,15 @@ claims). The shipment file shows four status chips (SHP-03), the board groups by
 - Closing is a person's decision; the board shows `ready_to_close` when it is possible.
 - ADR 0072 says how other modules feed the facts; ADR 0073 covers the migration and the client
   transition.
+
+## Amendment (2026-12-01, Build 1 merge with the record framework)
+
+- **Notifications** (ADR 0076): `shipment.status_changed` is a rule. Putting a shipment on hold,
+  resuming, cancelling or closing it is a `shipment_alert` for its owner ("EXP-0418: Put on hold:
+  <reason>"); the person who did it is never told. Track moves don't notify: the facts behind them
+  already do (tracking alerts, cut-off reminders, overdue invoices), and derived moves would be
+  noise.
+- **Exports, party summary, dependents** read the tracks: the shipments export has `status`,
+  `phase` and the four track columns instead of `stage`; a party's active shipments are those open
+  or on hold and "in transit" is phase `in_transit`; a party or product used by a live (not closed
+  or cancelled) shipment can't be archived.

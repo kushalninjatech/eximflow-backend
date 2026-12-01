@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from app.core.constants import Role
 from app.schemas.auth import MemberUpdate, TenantProvision, TenantUpdate
 from app.schemas.party import ContactCreate, PartyCreate, PartyUpdate
 from app.schemas.product import DGInfoWrite, ProductCreate, ProductUpdate
@@ -103,7 +104,9 @@ def test_dg_classes_accepted(cls: str) -> None:
 def test_member_update_limit_and_currency_together() -> None:
     with pytest.raises(ValidationError):
         MemberUpdate(approval_limit_amount=Decimal("10"))
-    assert MemberUpdate(role="ops").role == "ops"
+    # The old `ops` value still parses, as the renamed role (ADR 0077).
+    assert MemberUpdate(role="ops").role is Role.OPERATIONS
+    assert MemberUpdate(role="operations").role is Role.OPERATIONS
 
 
 def test_tenant_update_and_provision() -> None:

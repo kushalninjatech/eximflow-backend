@@ -5,7 +5,12 @@ Refused outside development and test (see `app.clients.auth.factory`).
 
 from __future__ import annotations
 
-from app.clients.auth.base import Principal
+from app.clients.auth.base import (
+    DirectoryError,
+    InvitationRequest,
+    InvitationResult,
+    Principal,
+)
 from app.core.exceptions import UnauthorizedError
 
 
@@ -15,3 +20,39 @@ class FakeAuthProvider:
         if len(parts) != 3 or parts[0] != "fake" or not parts[1] or not parts[2]:
             raise UnauthorizedError("invalid token")
         return Principal(provider="fake", org_external_id=parts[1], subject=parts[2])
+
+
+class FakeOrganizationDirectory:
+    """In-memory organization directory for development and tests (refused elsewhere)."""
+
+    def __init__(self) -> None:
+        self.invitations: dict[str, InvitationRequest] = {}
+        self.revoked: list[str] = []
+        self.removed: list[tuple[str, str]] = []
+        self.fail_next: DirectoryError | None = None
+        self._seq = 0
+
+    def _maybe_fail(self) -> None:
+        if self.fail_next is not None:
+            error, self.fail_next = self.fail_next, None
+            raise error
+
+    async def create_invitation(self, request: InvitationRequest) -> InvitationResult:
+        self._maybe_fail()
+        for external_id, existing in self.invitations.items():
+            if existing.invitation_id == request.invitation_id:  # idempotent retry
+                return InvitationResult(external_id=external_id, status="pending")
+        self._seq += 1
+        external_id = f"orginv_fake_{self._seq:06d}"
+        self.invitations[external_id] = request
+        return InvitationResult(external_id=external_id, status="pending")
+
+    async def revoke_invitation(
+        self, org_external_id: str, external_id: str, *, requesting_subject: str | None
+    ) -> None:
+        self._maybe_fail()
+        self.revoked.append(external_id)
+
+    async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
+        self._maybe_fail()
+        self.removed.append((org_external_id, user_subject))

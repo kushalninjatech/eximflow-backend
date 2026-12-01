@@ -2,12 +2,17 @@
 
 A retried request with the same key and the same body gets the stored response, without running
 the write again. The same key with a different body is refused.
+
+Responses that carry secrets (bank details, ADR 0079) pass `reload`: the store then keeps only the
+record's id and a replay reads the record again, so no plaintext copy sits in `idempotency_keys`
+and the replay is masked for whoever sends it.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
@@ -44,6 +49,7 @@ class IdempotencyService:
         status: int,
         call: Callable[[], Awaitable[T]],
         model: type[T],
+        reload: Callable[[uuid.UUID], Awaitable[T]] | None = None,
     ) -> T:
         if key is None:
             return await call()
@@ -58,8 +64,15 @@ class IdempotencyService:
                 raise ConflictError(
                     "This Idempotency-Key was already used for a different request."
                 )
+            if reload is not None:
+                return await reload(uuid.UUID(str(existing.response_body["id"])))
             return model.model_validate(existing.response_body)
         result = await call()
+        stored = (
+            result.model_dump(mode="json", include={"id"})
+            if reload is not None
+            else result.model_dump(mode="json")
+        )
         await self._records.add(
             IdempotencyRecord(
                 tenant_id=self._ctx.tenant_id,
@@ -68,7 +81,7 @@ class IdempotencyService:
                 path=path,
                 request_hash=fingerprint,
                 response_status=status,
-                response_body=result.model_dump(mode="json"),
+                response_body=stored,
                 expires_at=now + TTL,
             )
         )

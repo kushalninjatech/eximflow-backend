@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from app.core import copy
@@ -21,6 +21,7 @@ from app.models.shipment import Container, ContainerContent, Shipment, ShipmentL
 from app.repositories.compose import ComposeRepositories
 from app.services.compose.context import (
     AddressSnap,
+    BankSnap,
     BookingSnap,
     ContainerSnap,
     DGSnap,
@@ -29,9 +30,13 @@ from app.services.compose.context import (
     MasterSnapshot,
     OrderTotalsSnap,
     PartySnap,
+    SignatorySnap,
     TaxIdSnap,
     kg,
 )
+
+# Documents that tell the buyer where to pay (ADR 0078).
+BANK_DOC_TYPES = frozenset({ComposeDocType.PI, ComposeDocType.CI})
 
 _ADDRESS_PREFERENCE = ("registered", "billing", "shipping", "pickup", "other")
 
@@ -110,11 +115,88 @@ class SnapshotLoader:
             return snap
         tenant = await self._r.tenants.get(self._tenant_id)
         assert tenant is not None
-        return PartySnap(name=tenant.name, country=tenant.country)
+        # The company profile (ADR 0078): legal name, registered address, printable registrations.
+        raw = tenant.registered_address or {}
+        address = (
+            AddressSnap(
+                line1=str(raw["line1"]),
+                line2=raw.get("line2"),
+                city=str(raw.get("city") or ""),
+                region=raw.get("region"),
+                postal_code=raw.get("postal_code"),
+                country=str(raw.get("country") or tenant.country),
+            )
+            if raw.get("line1")
+            else None
+        )
+        return PartySnap(
+            name=tenant.legal_name or tenant.name,
+            country=tenant.country,
+            address=address,
+            tax_ids=[
+                TaxIdSnap(type=r.type_code, value=r.number)
+                for r in await self._r.registrations.printable()
+            ],
+        )
+
+    async def company_extras(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The default bank account of the document's currency (PI and invoice) and the default
+        signatory, from company setup (ADR 0078)."""
+        master = loaded.master
+        bank = None
+        if doc_type in BANK_DOC_TYPES and master.currency:
+            account = await self._r.bank_accounts.default_for(master.currency)
+            if account is not None:
+                bank = BankSnap(
+                    currency=account.currency,
+                    account_holder=account.account_holder,
+                    bank_name=account.bank_name,
+                    bank_address=account.bank_address,
+                    account_number=account.account_number,
+                    iban=account.iban,
+                    swift_bic=account.swift_bic,
+                    routing_code=account.routing_code,
+                    routing_type=account.routing_type,
+                    ad_code=account.ad_code,
+                    intermediary_bank=account.intermediary_bank,
+                    intermediary_swift=account.intermediary_swift,
+                )
+        tenant = await self._r.tenants.get(self._tenant_id)
+        signatory = None
+        rows = tenant.signatories if tenant is not None else []
+        chosen = next((s for s in rows if s.get("is_default")), rows[0] if rows else None)
+        if chosen is not None:
+            member = chosen.get("membership_id")
+            signatory = SignatorySnap(
+                name=str(chosen.get("name", "")),
+                designation=str(chosen.get("designation", "")),
+                membership_id=uuid.UUID(str(member)) if member else None,
+            )
+        if bank is None and signatory is None:
+            return loaded
+        return replace(
+            loaded, master=master.model_copy(update={"bank": bank, "signatory": signatory})
+        )
 
     # ---------------------------------------------------------------- entry points
 
     async def for_request(
+        self,
+        doc_type: ComposeDocType,
+        *,
+        shipment_id: uuid.UUID | None,
+        sales_order_id: uuid.UUID | None,
+        letterhead_lines: Sequence[str],
+    ) -> Loaded:
+        loaded = await self._load(
+            doc_type,
+            shipment_id=shipment_id,
+            sales_order_id=sales_order_id,
+            letterhead_lines=letterhead_lines,
+        )
+        return await self.company_extras(doc_type, loaded)
+
+    async def _load(
         self,
         doc_type: ComposeDocType,
         *,

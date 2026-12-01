@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
+from app.core import copy
 from app.core.constants import AuditAction, MembershipStatus, Role
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
+from app.core.ids import new_id
 from app.core.tenancy import TenantContext
 from app.models.membership import Membership
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.repositories.activity import AuditRepository
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.schemas.auth import CurrentUser, MemberRead, MemberUpdate, MeRead, TenantRead, TenantUpdate
@@ -25,38 +33,47 @@ class TenantService:
         users: UserRepository,
         memberships: MembershipRepository,
         audit: AuditRepository,
+        events: EventRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._tenants = tenants
         self._users = users
         self._memberships = memberships
         self._audit = audit
+        self._events = events
 
     async def me(self, current: CurrentUser) -> MeRead:
         user = await self._users.get(current.user_id)
         if user is None:
             raise NotFoundError("User not found.")
+        membership = await self._memberships.get(current.membership_id)
         return MeRead(
             user_id=user.id,
             email=user.email,
             full_name=user.full_name,
             role=current.role,
             permissions=sorted(current.permissions),
-            tenant=TenantRead.model_validate(await self._tenant()),
+            tenant=await self._read(await self._tenant()),
+            phone=user.phone,
+            timezone=user.timezone,
+            language=user.locale,
+            has_signature=membership is not None and membership.signature_key is not None,
         )
 
     async def get(self) -> TenantRead:
-        return TenantRead.model_validate(await self._tenant())
+        return await self._read(await self._tenant())
 
     async def update(self, data: TenantUpdate) -> TenantRead:
         tenant = await self._tenant()
-        before = TenantRead.model_validate(tenant).model_dump(mode="json")
+        before = (await self._read(tenant)).model_dump(mode="json")
         changes = data.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+        if "signatories" in changes:
+            changes["signatories"] = await self._signatories(changes["signatories"])
         for field, value in changes.items():
             setattr(tenant, field, value)
         await self._tenants.flush()
         await self._tenants.refresh(tenant)
-        read = TenantRead.model_validate(tenant)
+        read = await self._read(tenant)
         diff = changes_between(before, read.model_dump(mode="json"), fields=changes)
         if diff:
             await self._audit.record(
@@ -64,9 +81,50 @@ class TenantService:
                 action=AuditAction.UPDATE,
                 subject_type="tenant",
                 subject_id=tenant.id,
-                summary="Company settings updated",
+                summary=copy.COMPANY["updated"],
                 changes=diff,
             )
+            if self._events is not None:
+                await self._events.append(
+                    self._ctx,
+                    type="workspace.updated",
+                    subject_type="tenant",
+                    subject_id=tenant.id,
+                    payload={"fields": sorted(diff)},
+                )
+        return read
+
+    async def _signatories(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Give new signatories an id and check that linked members belong here."""
+        linked = [uuid.UUID(str(r["membership_id"])) for r in rows if r.get("membership_id")]
+        found = await self._memberships.by_ids(linked)
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            member = row.get("membership_id")
+            if member and uuid.UUID(str(member)) not in found:
+                raise UnprocessableError(
+                    copy.COMPANY["signatory_member_unknown"].format(name=row["name"]),
+                    details={"code": "signatory_member_unknown"},
+                )
+            out.append(
+                {
+                    "id": row.get("id") or str(new_id()),
+                    "name": row["name"],
+                    "designation": row["designation"],
+                    "membership_id": row.get("membership_id"),
+                    "is_default": bool(row.get("is_default", False)),
+                }
+            )
+        return out
+
+    async def _read(self, tenant: Tenant) -> TenantRead:
+        read = TenantRead.model_validate(tenant)
+        linked = [s.membership_id for s in read.signatories if s.membership_id is not None]
+        if linked:
+            members = await self._memberships.by_ids(linked)
+            for s in read.signatories:
+                m = members.get(s.membership_id) if s.membership_id else None
+                s.has_signature = m is not None and m.signature_key is not None
         return read
 
     async def members(self) -> list[MemberRead]:

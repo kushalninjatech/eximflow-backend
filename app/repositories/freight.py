@@ -125,7 +125,7 @@ class FreightPartyRepository:
         stmt = (
             select(Party)
             .where(
-                Party.deleted_at.is_(None),
+                Party.archived_at.is_(None),
                 Party.is_active.is_(True),
                 Party.roles.overlap(list(FREIGHT_ROLES)),
             )
@@ -139,7 +139,7 @@ class FreightPartyRepository:
             select(Contact)
             .where(
                 Contact.party_id == party_id,
-                Contact.deleted_at.is_(None),
+                Contact.archived_at.is_(None),
                 Contact.email.is_not(None),
             )
             .order_by(Contact.is_primary.desc(), Contact.created_at, Contact.id)

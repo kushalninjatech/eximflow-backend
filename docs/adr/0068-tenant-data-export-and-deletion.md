@@ -5,6 +5,9 @@
 - Implements: BUILD_PROMPT §12 ("export per tenant; delete per tenant with retention rules for
   statutory documents"), §16 M12 ("tenant data export and delete work")
 - Builds on: ADR 0003 (country packs, cells), 0006 (RLS), 0022 (timers), 0067 (field encryption)
+- Paths renamed by ADR 0081 (shape: ADR 0077, amendment A1): `POST /workspace/exports`,
+  `/workspace/deletion-request` (`POST` request, `GET` read, `DELETE` cancel) and
+  `/workspace/data-requests/{data_request_id}`; the old paths below no longer exist.
 
 ## Decision
 

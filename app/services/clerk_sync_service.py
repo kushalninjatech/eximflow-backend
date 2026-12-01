@@ -5,12 +5,15 @@ Handled events (payload shapes per Clerk's `OrganizationJSON`, `UserJSON` and
 
 - `organization.created` / `organization.updated` -> upsert the tenant by `external_org_id`.
 - `user.created` / `user.updated` -> upsert the user and its auth identity (`provider`, `sub`).
-- `organizationMembership.created` / `.updated` -> ensure the user, the tenant and an active
-  membership; `.deleted` -> disable the membership.
+- `organizationMembership.created` -> ensure the user, the tenant and an active membership;
+  `.updated` -> ensure they exist (never re-enables a member removed here, ADR 0077);
+  `.deleted` -> disable the membership.
 
-Roles live in our database, never in Clerk (ADR 0009): a new membership is `viewer`, except the
-organization's creator, who becomes `owner`. Clerk role changes never change our roles. Every
-handler is an upsert, so duplicates and out-of-order deliveries converge.
+Roles live in our database, never in Clerk (ADR 0009): a new membership takes the role of the
+member's open invitation (ADR 0077), else `viewer`, except the organization's creator, who becomes
+`owner`. A member whose latest invitation was revoked joins without access. Clerk role changes
+never change our roles. Every handler is an upsert, so duplicates and out-of-order deliveries
+converge.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from app.core import clock, copy
 from app.core.config import Settings
 from app.core.constants import ActorType, AuditAction, MembershipStatus, Role, TradeRole
 from app.core.logging import get_logger
@@ -27,10 +31,12 @@ from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
 from app.models.tenant import Tenant
-from app.repositories.activity import AuditRepository
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
+from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.services.access_service import accept_invitation, mark_accepted
 from app.services.numbering_service import NumberingService
 
 log = get_logger("clerk_sync")
@@ -84,8 +90,10 @@ class ClerkSyncService:
                 return await self._organization(data) is not None
             case "user.created" | "user.updated":
                 return await self._user(data) is not None
-            case "organizationMembership.created" | "organizationMembership.updated":
+            case "organizationMembership.created":
                 return await self._membership(data, active=True)
+            case "organizationMembership.updated":
+                return await self._membership(data, active=True, reactivate=False)
             case "organizationMembership.deleted":
                 return await self._membership(data, active=False)
         return False
@@ -171,7 +179,9 @@ class ClerkSyncService:
 
     # ---------------------------------------------------------------- memberships
 
-    async def _membership(self, data: Mapping[str, Any], *, active: bool) -> bool:
+    async def _membership(
+        self, data: Mapping[str, Any], *, active: bool, reactivate: bool = True
+    ) -> bool:
         org = data.get("organization")
         member = data.get("public_user_data")
         if not isinstance(org, dict) or not isinstance(member, dict):
@@ -201,23 +211,40 @@ class ClerkSyncService:
             if membership is None:
                 if not active:
                     return True
-                role = (
-                    Role.OWNER
-                    if is_creator and await memberships.count_owners() == 0
-                    else Role.VIEWER
+                invitations = InvitationRepository(s)
+                now = clock.now()
+                role, status, invitation = await accept_invitation(
+                    ctx, invitations, email=email or "", now=now
                 )
+                if is_creator and await memberships.count_owners() == 0:
+                    role, status, invitation = Role.OWNER, MembershipStatus.ACTIVE, None
                 membership = await memberships.add(
                     Membership(
                         tenant_id=tenant_id,
                         user_id=user_id,
                         role=role.value,
-                        status=MembershipStatus.ACTIVE.value,
+                        status=status.value,
                     )
                 )
                 summary = f"Member added as {role.value}"
+                if invitation is not None:
+                    mark_accepted(invitation, membership, now)
+                    await invitations.flush()
+                    summary = copy.ACCESS["invitation_accepted"].format(
+                        email=invitation.email, role=copy.ROLE_LABELS[role.value]
+                    )
+                    await EventRepository(s).append(
+                        ctx,
+                        type="invitation.accepted",
+                        subject_type="invitation",
+                        subject_id=invitation.id,
+                        payload={"membership_id": str(membership.id), "role": role.value},
+                    )
+                elif status is MembershipStatus.DISABLED:
+                    summary = copy.ACCESS["invitation_revoked_join"].format(email=email or "")
             else:
                 status = MembershipStatus.ACTIVE if active else MembershipStatus.DISABLED
-                if membership.status == status.value:
+                if membership.status == status.value or (active and not reactivate):
                     return True
                 membership.status = status.value
                 await memberships.flush()

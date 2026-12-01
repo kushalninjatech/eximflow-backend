@@ -34,6 +34,8 @@ USERS: tuple[DemoUser, ...] = (
     DemoUser("admin", "Vikram Rao", "vikram@meridian-exports.example", Role.ADMIN),
     DemoUser("ops", "Priya Nair", "priya@meridian-exports.example", Role.OPS),
     DemoUser("ops2", "Rahul Desai", "rahul@meridian-exports.example", Role.OPS),
+    DemoUser("sales", "Kiran Shah", "kiran@meridian-exports.example", Role.SALES),
+    DemoUser("purchasing", "Arjun Pillai", "arjun@meridian-exports.example", Role.PURCHASING),
     DemoUser("finance", "Meera Iyer", "meera@meridian-exports.example", Role.FINANCE),
     DemoUser("viewer", "Neha Kulkarni", "neha@meridian-exports.example", Role.VIEWER),
 )

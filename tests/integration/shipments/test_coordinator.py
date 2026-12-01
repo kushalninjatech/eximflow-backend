@@ -252,7 +252,7 @@ async def test_unknown_or_deleted_shipment_is_not_found(ws: Workspace) -> None:
     shipment = await create_shipment(ws)
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         await s.execute(
-            text("UPDATE shipments SET deleted_at = now() WHERE id = :id"), {"id": shipment.id}
+            text("UPDATE shipments SET archived_at = now() WHERE id = :id"), {"id": shipment.id}
         )
     with pytest.raises(NotFoundError):
         await apply(ws, shipment.id, RiskRefreshRequested())

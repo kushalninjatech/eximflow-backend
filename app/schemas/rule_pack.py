@@ -96,6 +96,7 @@ class RulePackRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    archived_at: datetime | None = None
 
 
 class RulePackDetail(RulePackRead):

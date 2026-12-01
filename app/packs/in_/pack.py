@@ -22,6 +22,7 @@ from app.packs.in_.payments import (
     REALISATION,
     RODTEP_RULES,
 )
+from app.packs.in_.registrations import REGISTRATIONS
 from app.packs.in_.tax_ids import validate_gstin, validate_iec, validate_pan
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -116,4 +117,5 @@ PACK = CountryPack(
         "https://taxguru.in/dgft/rodtep-scheme-extended-december-31-2026-dta-aa-sez-eou-exports.html",
     ),
     record_retention=_RETENTION,
+    registrations=REGISTRATIONS,
 )

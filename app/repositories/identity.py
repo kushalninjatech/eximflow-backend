@@ -18,6 +18,12 @@ class TenantRepository(BaseRepository[Tenant]):
         stmt = select(Tenant).where(Tenant.external_org_id == external_org_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def get_many(self, ids: list[uuid.UUID]) -> list[Tenant]:
+        if not ids:
+            return []
+        stmt = select(Tenant).where(Tenant.id.in_(ids)).order_by(Tenant.name, Tenant.id)
+        return list((await self.db.execute(stmt)).scalars())
+
     async def get_by_slug(self, slug: str) -> Tenant | None:
         stmt = select(Tenant).where(Tenant.slug == slug)
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -45,3 +51,9 @@ class AuthIdentityRepository(BaseRepository[AuthIdentity]):
 
     async def link(self, *, provider: str, subject: str, user_id: uuid.UUID) -> AuthIdentity:
         return await self.add(AuthIdentity(provider=provider, subject=subject, user_id=user_id))
+
+    async def subject_for_user(self, user_id: uuid.UUID, provider: str) -> str | None:
+        stmt = select(AuthIdentity.subject).where(
+            AuthIdentity.user_id == user_id, AuthIdentity.provider == provider
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()

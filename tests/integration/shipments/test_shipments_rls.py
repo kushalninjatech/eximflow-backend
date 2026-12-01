@@ -16,10 +16,12 @@ from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
+    TASKS,
     URL,
     add_booking,
     add_line,
     make_shipment,
+    task_body,
 )
 
 TABLES = (
@@ -68,7 +70,7 @@ async def _seed(client: httpx.AsyncClient, ws: Workspace) -> None:
     )
     assert r.status_code == 200
     assert (
-        await client.post(f"{URL}/{sid}/tasks", json={"title": "x"}, headers=ws.headers())
+        await client.post(TASKS, json=task_body(sid, title="x"), headers=ws.headers())
     ).status_code == 201
     assert (
         await client.post(

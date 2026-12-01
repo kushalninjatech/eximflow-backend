@@ -69,9 +69,7 @@ from app.schemas.shipment import (
     ShipmentRow,
     ShipmentTimeline,
     ShipmentUpdate,
-    TaskCreate,
     TaskRead,
-    TaskUpdate,
     TimelineItem,
     TrackChangePage,
     TrackChangeRead,
@@ -104,8 +102,6 @@ from app.services.shipments.proposals import (
     RequirementUnwaived,
     RequirementWaived,
     ShipmentProposal,
-    TaskAdded,
-    TaskUpdated,
     TransitionRequested,
 )
 from app.services.shipments.requirements import live_status
@@ -663,46 +659,6 @@ class ShipmentService:
         row = await self._r.milestones.get_by_code(shipment_id, data.code.value)
         assert row is not None
         return MilestoneRead.model_validate(row), result.shipment.version
-
-    # ---------------------------------------------------------------- tasks
-
-    async def list_tasks(
-        self, shipment_id: uuid.UUID, *, open_only: bool = False
-    ) -> builtins.list[TaskRead]:
-        await self._require(shipment_id)
-        return [
-            TaskRead.model_validate(t)
-            for t in await self._r.tasks.for_shipment(shipment_id, open_only=open_only)
-        ]
-
-    async def add_task(
-        self, shipment_id: uuid.UUID, data: TaskCreate, *, expected_version: int | None
-    ) -> Versioned[TaskRead]:
-        result = await self._apply(
-            shipment_id, TaskAdded(task=data), expected_version=expected_version
-        )
-        return await self._task(result), result.shipment.version
-
-    async def update_task(
-        self,
-        shipment_id: uuid.UUID,
-        task_id: uuid.UUID,
-        data: TaskUpdate,
-        *,
-        expected_version: int | None,
-    ) -> Versioned[TaskRead]:
-        result = await self._apply(
-            shipment_id,
-            TaskUpdated(task_id=task_id, changes=data),
-            expected_version=expected_version,
-        )
-        return await self._task(result), result.shipment.version
-
-    async def _task(self, result: ApplyResult) -> TaskRead:
-        assert result.subject_id is not None
-        row = await self._r.tasks.get_for_shipment(result.shipment.id, result.subject_id)
-        assert row is not None
-        return TaskRead.model_validate(row)
 
     # ---------------------------------------------------------------- Gantt
 

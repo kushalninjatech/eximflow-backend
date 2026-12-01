@@ -21,6 +21,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
+from app.repositories.company import CompanyBankAccountRepository, CompanyRegistrationRepository
 from app.repositories.document import DocumentRepositories
 from app.repositories.identity import TenantRepository
 from app.repositories.letter_of_credit import (
@@ -29,6 +30,7 @@ from app.repositories.letter_of_credit import (
     LCRequiredDocumentRepository,
     LetterOfCreditRepository,
 )
+from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository
 from app.repositories.product import ProductDGRepository
@@ -42,7 +44,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         self, template_id: uuid.UUID, *, lock: bool = False
     ) -> DocumentTemplate | None:
         stmt = select(DocumentTemplate).where(
-            DocumentTemplate.id == template_id, DocumentTemplate.deleted_at.is_(None)
+            DocumentTemplate.id == template_id, DocumentTemplate.archived_at.is_(None)
         )
         if lock:
             stmt = stmt.with_for_update()
@@ -55,7 +57,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
             DocumentTemplate.document_type_code == document_type_code,
             DocumentTemplate.variant == variant,
             DocumentTemplate.locale == locale,
-            DocumentTemplate.deleted_at.is_(None),
+            DocumentTemplate.archived_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -66,7 +68,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[DocumentTemplate], str | None]:
-        stmt = select(DocumentTemplate).where(DocumentTemplate.deleted_at.is_(None))
+        stmt = select(DocumentTemplate).where(DocumentTemplate.archived_at.is_(None))
         if document_type_code:
             stmt = stmt.where(DocumentTemplate.document_type_code == document_type_code)
         return await self.page(
@@ -84,7 +86,7 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
             select(DocumentTemplate)
             .where(
                 DocumentTemplate.document_type_code == document_type_code,
-                DocumentTemplate.deleted_at.is_(None),
+                DocumentTemplate.archived_at.is_(None),
                 DocumentTemplate.is_active.is_(True),
             )
             .order_by(
@@ -258,6 +260,10 @@ class ComposeRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    # Company setup (ADR 0078): the seller's registrations, default bank account and signatures.
+    registrations: CompanyRegistrationRepository
+    bank_accounts: CompanyBankAccountRepository
+    memberships: MembershipRepository
 
     @classmethod
     def on(cls, db: AsyncSession) -> ComposeRepositories:
@@ -282,4 +288,7 @@ class ComposeRepositories:
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            registrations=CompanyRegistrationRepository(db),
+            bank_accounts=CompanyBankAccountRepository(db),
+            memberships=MembershipRepository(db),
         )

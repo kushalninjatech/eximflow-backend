@@ -59,13 +59,15 @@ class MasterDataLookupRepository:
         self.db = db
 
     async def party_email_domains(self) -> list[str]:
-        stmt = select(func.unnest(Party.email_domains)).where(Party.deleted_at.is_(None)).distinct()
+        stmt = (
+            select(func.unnest(Party.email_domains)).where(Party.archived_at.is_(None)).distinct()
+        )
         return [d for d in (await self.db.execute(stmt)).scalars() if d]
 
     async def party_for_domain(self, domain: str) -> uuid.UUID | None:
         stmt = (
             select(Party.id)
-            .where(Party.deleted_at.is_(None), Party.email_domains.contains([domain.lower()]))
+            .where(Party.archived_at.is_(None), Party.email_domains.contains([domain.lower()]))
             .order_by(Party.created_at)
             .limit(1)
         )
@@ -76,7 +78,7 @@ class MasterDataLookupRepository:
         stmt = (
             select(Contact.party_id)
             .where(
-                Contact.deleted_at.is_(None),
+                Contact.archived_at.is_(None),
                 (func.lower(Contact.email) == address.lower())
                 | (Contact.whatsapp == address)
                 | (Contact.phone == address),
@@ -86,9 +88,9 @@ class MasterDataLookupRepository:
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def parties_for_dedupe(self) -> list[Party]:
-        stmt = select(Party).where(Party.deleted_at.is_(None))
+        stmt = select(Party).where(Party.archived_at.is_(None))
         return list((await self.db.execute(stmt)).scalars())
 
     async def products_for_dedupe(self) -> list[Product]:
-        stmt = select(Product).where(Product.deleted_at.is_(None))
+        stmt = select(Product).where(Product.archived_at.is_(None))
         return list((await self.db.execute(stmt)).scalars())

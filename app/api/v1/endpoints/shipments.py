@@ -54,9 +54,6 @@ from app.schemas.shipment import (
     ShipmentRead,
     ShipmentTimeline,
     ShipmentUpdate,
-    TaskCreate,
-    TaskRead,
-    TaskUpdate,
     TrackChangePage,
     TransitionRequest,
 )
@@ -554,63 +551,6 @@ async def record_milestone(
     )
     response.headers["ETag"] = etag_for(version)
     return milestone
-
-
-# ---------------------------------------------------------------- tasks
-
-
-@router.get(
-    "/{shipment_id}/tasks",
-    response_model=list[TaskRead],
-    dependencies=READ,
-    openapi_extra=screens("SHP-03k"),
-)
-async def list_tasks(
-    shipment_id: uuid.UUID, service: Service, open_only: bool = False
-) -> list[TaskRead]:
-    return await service.list_tasks(shipment_id, open_only=open_only)
-
-
-@router.post(
-    "/{shipment_id}/tasks",
-    response_model=TaskRead,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=WRITE,
-    openapi_extra=screens("SHP-03k"),
-)
-async def add_task(
-    shipment_id: uuid.UUID,
-    body: TaskCreate,
-    response: Response,
-    service: Service,
-    if_match: IfMatch = None,
-) -> TaskRead:
-    task, version = await service.add_task(
-        shipment_id, body, expected_version=_optional_version(if_match)
-    )
-    response.headers["ETag"] = etag_for(version)
-    return task
-
-
-@router.patch(
-    "/{shipment_id}/tasks/{task_id}",
-    response_model=TaskRead,
-    dependencies=WRITE,
-    openapi_extra=screens("SHP-03k"),
-)
-async def update_task(
-    shipment_id: uuid.UUID,
-    task_id: uuid.UUID,
-    body: TaskUpdate,
-    response: Response,
-    service: Service,
-    if_match: IfMatch = None,
-) -> TaskRead:
-    task, version = await service.update_task(
-        shipment_id, task_id, body, expected_version=_optional_version(if_match)
-    )
-    response.headers["ETag"] = etag_for(version)
-    return task
 
 
 # ---------------------------------------------------------------- required documents (ADR 0041)

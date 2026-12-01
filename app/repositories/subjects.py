@@ -1,0 +1,360 @@
+"""Subjects: does a record exist in this tenant, what is it called, and which records match a
+reference or a search (ADR 0075).
+
+One entry per `SubjectType`: the model, its display reference and title, and its `archived_at`
+column when it has one. Queries run in the caller's RLS transaction, so a record of another
+workspace is simply not found.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Float,
+    Select,
+    String,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+
+from app.core.subjects import SubjectType
+from app.core.tracking_constants import TrackingRefType
+from app.db.base import Base
+from app.models.company import CompanyRegistration
+from app.models.document import Document
+from app.models.letter_of_credit import LetterOfCredit
+from app.models.message import MessageThread
+from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
+from app.models.party import Party
+from app.models.payments import Invoice, PaymentReceived
+from app.models.product import Product
+from app.models.shipment import Booking, Container, Shipment
+from app.models.task import Task
+from app.models.tracking import TrackingSubscription
+
+# A column or expression of a mapped model (typed loosely: models mix nullable and not).
+type _Col = ColumnElement[Any] | InstrumentedAttribute[Any]
+
+
+@dataclass(frozen=True)
+class SubjectRow:
+    type: SubjectType
+    id: uuid.UUID
+    ref: str | None
+    title: str | None
+    archived_at: datetime | None
+    # Tasks: the record the task is on (its access decides the task's).
+    parent: tuple[str, uuid.UUID] | None = None
+
+
+@dataclass(frozen=True)
+class Hit:
+    type: SubjectType
+    id: uuid.UUID
+    matched_on: str
+    matched_text: str
+    score: float
+
+
+@dataclass(frozen=True)
+class _Kind:
+    model: type[Base]
+    id: _Col
+    ref: _Col | None
+    title: _Col | None
+    archived: _Col | None = None
+
+
+def _kinds() -> dict[SubjectType, _Kind]:
+    return {
+        SubjectType.PARTY: _Kind(
+            Party,
+            Party.id,
+            None,
+            func.coalesce(Party.display_name, Party.legal_name),
+            Party.archived_at,
+        ),
+        SubjectType.PRODUCT: _Kind(
+            Product, Product.id, Product.sku, Product.name, Product.archived_at
+        ),
+        SubjectType.REQUIREMENT: _Kind(Requirement, Requirement.id, Requirement.ref, None),
+        SubjectType.QUOTATION: _Kind(Quotation, Quotation.id, Quotation.ref, None),
+        SubjectType.SALES_ORDER: _Kind(
+            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number
+        ),
+        SubjectType.PURCHASE_ORDER: _Kind(PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None),
+        SubjectType.SHIPMENT: _Kind(
+            Shipment, Shipment.id, Shipment.ref, None, Shipment.archived_at
+        ),
+        SubjectType.DOCUMENT: _Kind(
+            Document, Document.id, Document.doc_number, Document.original_filename
+        ),
+        SubjectType.LETTER_OF_CREDIT: _Kind(
+            LetterOfCredit, LetterOfCredit.id, LetterOfCredit.lc_number, None
+        ),
+        SubjectType.INVOICE: _Kind(Invoice, Invoice.id, Invoice.ref, None),
+        SubjectType.PAYMENT: _Kind(
+            PaymentReceived,
+            PaymentReceived.id,
+            PaymentReceived.bank_reference,
+            PaymentReceived.payer_name,
+        ),
+        SubjectType.MESSAGE_THREAD: _Kind(
+            MessageThread, MessageThread.id, None, MessageThread.subject
+        ),
+        SubjectType.TASK: _Kind(Task, Task.id, None, Task.title, Task.archived_at),
+        SubjectType.COMPANY_REGISTRATION: _Kind(
+            CompanyRegistration,
+            CompanyRegistration.id,
+            CompanyRegistration.number,
+            CompanyRegistration.type_code,
+            CompanyRegistration.archived_at,
+        ),
+    }
+
+
+KINDS = _kinds()
+
+
+def _null_text() -> ColumnElement[str]:
+    return cast(literal(None), String)
+
+
+def _null_time() -> ColumnElement[datetime]:
+    return cast(literal(None), DateTime(timezone=True))
+
+
+class SubjectRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    # ---------------------------------------------------------------- existence and labels
+
+    async def get(self, subject_type: SubjectType, subject_id: uuid.UUID) -> SubjectRow | None:
+        rows = await self.describe([(subject_type, subject_id)])
+        return rows.get((subject_type, subject_id))
+
+    async def describe(
+        self, pairs: Iterable[tuple[SubjectType, uuid.UUID]]
+    ) -> dict[tuple[SubjectType, uuid.UUID], SubjectRow]:
+        """Reference, title and archive state of many records: one query per kind."""
+        by_type: dict[SubjectType, set[uuid.UUID]] = defaultdict(set)
+        for subject_type, subject_id in pairs:
+            by_type[subject_type].add(subject_id)
+        out: dict[tuple[SubjectType, uuid.UUID], SubjectRow] = {}
+        for subject_type, ids in by_type.items():
+            kind = KINDS[subject_type]
+            columns: list[_Col] = [
+                kind.id,
+                kind.ref if kind.ref is not None else _null_text(),
+                kind.title if kind.title is not None else _null_text(),
+                kind.archived if kind.archived is not None else _null_time(),
+            ]
+            if subject_type is SubjectType.TASK:
+                columns += [Task.record_type, Task.record_id]
+            stmt = select(*columns).where(kind.id.in_(ids))
+            for row in (await self.db.execute(stmt)).all():
+                parent = (str(row[4]), row[5]) if subject_type is SubjectType.TASK else None
+                out[(subject_type, row[0])] = SubjectRow(
+                    subject_type, row[0], row[1], row[2], row[3], parent
+                )
+        return out
+
+    async def shipment_owner(self, shipment_id: uuid.UUID) -> uuid.UUID | None:
+        stmt = select(Shipment.owner_user_id).where(Shipment.id == shipment_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # ---------------------------------------------------------------- lookup and search
+
+    async def lookup(self, ref: str, types: Sequence[SubjectType], *, limit: int) -> list[Hit]:
+        """Records whose number equals `ref` (case-insensitive), live ones only."""
+        needle = ref.strip().upper()
+        queries = [q for source in _sources(types) if (q := source.exact(needle)) is not None]
+        return await self._run(queries, limit=limit, offset=0)
+
+    async def search(
+        self, q: str, types: Sequence[SubjectType], *, offset: int, limit: int
+    ) -> list[Hit]:
+        """Records whose names, references or numbers resemble `q`, best first (trigram)."""
+        text = q.strip()
+        queries = [source.fuzzy(text) for source in _sources(types)]
+        return await self._run(queries, limit=limit, offset=offset)
+
+    async def _run(self, queries: list[Select[Any]], *, limit: int, offset: int) -> list[Hit]:
+        if not queries:
+            return []
+        matches = union_all(*queries).subquery("matches")
+        ranked = (
+            select(
+                matches.c.subject_type,
+                matches.c.subject_id,
+                matches.c.matched_on,
+                matches.c.matched_text,
+                matches.c.score,
+                func.row_number()
+                .over(
+                    partition_by=(matches.c.subject_type, matches.c.subject_id),
+                    order_by=(matches.c.score.desc(), matches.c.matched_on),
+                )
+                .label("rank"),
+            )
+        ).subquery("ranked")
+        stmt = (
+            select(
+                ranked.c.subject_type,
+                ranked.c.subject_id,
+                ranked.c.matched_on,
+                ranked.c.matched_text,
+                ranked.c.score,
+            )
+            .where(ranked.c.rank == 1)
+            .order_by(ranked.c.score.desc(), ranked.c.subject_type, ranked.c.subject_id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return [
+            Hit(SubjectType(r[0]), r[1], str(r[2]), str(r[3]), float(r[4]))
+            for r in (await self.db.execute(stmt)).all()
+        ]
+
+
+# ---------------------------------------------------------------- searchable numbers
+
+
+@dataclass(frozen=True)
+class _Source:
+    """One searchable text of one kind of record (the record's own number, or a number that
+    leads to it: a container or BL number leads to its shipment)."""
+
+    type: SubjectType
+    matched_on: str
+    text: _Col
+    subject_id: _Col
+    base: Select[Any]
+
+    def _select(self, score: ColumnElement[float]) -> Select[Any]:
+        return self.base.with_only_columns(
+            literal(self.type.value, String).label("subject_type"),
+            self.subject_id.label("subject_id"),
+            literal(self.matched_on, String).label("matched_on"),
+            self.text.label("matched_text"),
+            cast(score, Float).label("score"),
+        )
+
+    def exact(self, needle: str) -> Select[Any] | None:
+        return self._select(literal(1.0)).where(func.upper(self.text) == needle)
+
+    def fuzzy(self, q: str) -> Select[Any]:
+        pattern = f"%{_escape_like(q)}%"
+        score = func.similarity(self.text, q) + case(
+            (func.upper(self.text) == q.upper(), 2.0),
+            (self.text.ilike(f"{_escape_like(q)}%", escape="\\"), 1.0),
+            else_=0.0,
+        )
+        return self._select(score).where(
+            self.text.is_not(None),
+            or_(self.text.ilike(pattern, escape="\\"), self.text.op("%")(q)),
+        )
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _own(subject_type: SubjectType, matched_on: str, column: _Col) -> _Source:
+    kind = KINDS[subject_type]
+    base = select(kind.id)
+    if kind.archived is not None:
+        base = base.where(kind.archived.is_(None))
+    return _Source(subject_type, matched_on, column, kind.id, base)
+
+
+def _via_shipment(
+    matched_on: str,
+    column: _Col,
+    fk: _Col,
+    *where: ColumnElement[bool],
+) -> _Source:
+    base = (
+        select(fk).join(Shipment, Shipment.id == fk).where(Shipment.archived_at.is_(None), *where)
+    )
+    return _Source(SubjectType.SHIPMENT, matched_on, column, fk, base)
+
+
+def _all_sources() -> dict[SubjectType, list[_Source]]:
+    sources: dict[SubjectType, list[_Source]] = {
+        SubjectType.PARTY: [
+            _own(SubjectType.PARTY, "name", Party.legal_name),
+            _own(SubjectType.PARTY, "trade_name", Party.display_name),
+        ],
+        SubjectType.PRODUCT: [
+            _own(SubjectType.PRODUCT, "sku", Product.sku),
+            _own(SubjectType.PRODUCT, "name", Product.name),
+        ],
+        SubjectType.REQUIREMENT: [_own(SubjectType.REQUIREMENT, "ref", Requirement.ref)],
+        SubjectType.QUOTATION: [_own(SubjectType.QUOTATION, "ref", Quotation.ref)],
+        SubjectType.SALES_ORDER: [
+            _own(SubjectType.SALES_ORDER, "ref", SalesOrder.ref),
+            _own(SubjectType.SALES_ORDER, "pi_number", SalesOrder.pi_number),
+            _own(SubjectType.SALES_ORDER, "customer_po_number", SalesOrder.customer_po_number),
+        ],
+        SubjectType.PURCHASE_ORDER: [_own(SubjectType.PURCHASE_ORDER, "ref", PurchaseOrder.ref)],
+        SubjectType.SHIPMENT: [
+            _own(SubjectType.SHIPMENT, "ref", Shipment.ref),
+            _via_shipment("booking_number", Booking.booking_number, Booking.shipment_id),
+            _via_shipment("container_number", Container.container_number, Container.shipment_id),
+            _via_shipment(
+                "bl_number",
+                TrackingSubscription.ref_value,
+                TrackingSubscription.shipment_id,
+                TrackingSubscription.ref_type == TrackingRefType.BILL_OF_LADING.value,
+            ),
+        ],
+        SubjectType.DOCUMENT: [
+            _Source(
+                SubjectType.DOCUMENT,
+                "doc_number",
+                Document.doc_number,
+                Document.id,
+                select(Document.id).where(Document.is_current.is_(True)),
+            )
+        ],
+        SubjectType.LETTER_OF_CREDIT: [
+            _own(SubjectType.LETTER_OF_CREDIT, "lc_number", LetterOfCredit.lc_number)
+        ],
+        SubjectType.INVOICE: [
+            _own(SubjectType.INVOICE, "ref", Invoice.ref),
+            _own(SubjectType.INVOICE, "pi_number", Invoice.pi_number),
+            _own(SubjectType.INVOICE, "buyer_reference", Invoice.buyer_reference),
+        ],
+        SubjectType.PAYMENT: [
+            _own(SubjectType.PAYMENT, "bank_reference", PaymentReceived.bank_reference)
+        ],
+    }
+    return sources
+
+
+_SOURCES = _all_sources()
+
+
+def _sources(types: Sequence[SubjectType]) -> list[_Source]:
+    return [s for t in types for s in _SOURCES.get(t, [])]
+
+
+def searchable_types() -> frozenset[SubjectType]:
+    return frozenset(_SOURCES)

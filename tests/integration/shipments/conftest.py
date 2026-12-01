@@ -11,12 +11,19 @@ from app.core import clock
 from tests.integration.conftest import Workspace
 
 URL = "/api/v1/shipments"
+# A shipment's tasks live on the generic tasks API (ADR 0081; the coordinator still writes them).
+TASKS = "/api/v1/tasks"
 # API tests run on the real clock; dates are relative to it.
 T0 = clock.now().replace(microsecond=0)
 
 
 def iso(dt: datetime) -> str:
     return dt.isoformat()
+
+
+def task_body(shipment_id: str, /, **fields: Any) -> dict[str, Any]:
+    """`POST /tasks` body for a task on a shipment."""
+    return {"subject_type": "shipment", "subject_id": shipment_id, **fields}
 
 
 async def make_party(

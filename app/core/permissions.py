@@ -1,7 +1,8 @@
 """What each role may do. The single source for RBAC checks (`require_permission` in api/deps.py).
 
-Approval limits per member (money) live on the membership; this module only answers "may this
-role perform this kind of action at all".
+Approval limits per member (money) live on the membership, with a per-role fallback in the
+workspace's approval-limit settings; this module only answers "may this role perform this kind of
+action at all". Roles are fixed in C0 (ADR 0077); custom roles arrive in P1.
 """
 
 from __future__ import annotations
@@ -29,11 +30,19 @@ class Permission(StrEnum):
     SETTINGS_MANAGE = "settings:manage"
     # Export or delete the whole workspace (ADR 0068): the owner only.
     WORKSPACE_DATA = "workspace:data"
+    # Bank accounts (ADR 0079). Everyone who reads master data sees bank accounts masked; only
+    # `bank:reveal` sees full numbers. `bank:write` adds and edits party bank accounts;
+    # `bank:verify` is the second person who confirms a party account before it can be paid.
+    BANK_REVEAL = "bank:reveal"
+    BANK_WRITE = "bank:write"
+    BANK_VERIFY = "bank:verify"
+    # See archived records in lists (`?include_archived=true`, ADR 0074): owners and admins.
+    RECORDS_ARCHIVED = "records:archived"
 
 
 _ALL = frozenset(Permission)
 
-_OPS = frozenset(
+_TRADE = frozenset(
     {
         Permission.TENANT_READ,
         Permission.MASTER_READ,
@@ -45,6 +54,9 @@ _OPS = frozenset(
     }
 )
 
+# Purchasing enters supplier bank accounts from their documents; a finance person verifies them.
+_PURCHASING = _TRADE | {Permission.BANK_WRITE}
+
 _FINANCE = frozenset(
     {
         Permission.TENANT_READ,
@@ -53,6 +65,9 @@ _FINANCE = frozenset(
         Permission.APPROVALS_DECIDE,
         Permission.FINANCE_READ,
         Permission.FINANCE_WRITE,
+        Permission.BANK_REVEAL,
+        Permission.BANK_WRITE,
+        Permission.BANK_VERIFY,
     }
 )
 
@@ -60,12 +75,34 @@ _VIEWER = frozenset({Permission.TENANT_READ, Permission.MASTER_READ, Permission.
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: _ALL,
-    # Admins run the workspace but don't see money unless they also hold a finance role.
-    Role.ADMIN: _ALL - {Permission.FINANCE_WRITE, Permission.WORKSPACE_DATA},
-    Role.OPS: _OPS,
+    # Admins run the workspace but don't move money, see full bank numbers or verify payees
+    # unless they also hold a finance role.
+    Role.ADMIN: _ALL
+    - {
+        Permission.FINANCE_WRITE,
+        Permission.WORKSPACE_DATA,
+        Permission.BANK_REVEAL,
+        Permission.BANK_VERIFY,
+    },
+    # Sales and operations share the coarse trade permissions in C0; per-entity permissions
+    # (quotations vs shipments) arrive with custom roles (P1).
+    Role.SALES: _TRADE,
+    Role.OPERATIONS: _TRADE,
+    Role.PURCHASING: _PURCHASING,
     Role.FINANCE: _FINANCE,
     Role.VIEWER: _VIEWER,
 }
+
+# Display order on the roles screen (SET-07).
+ROLE_ORDER: tuple[Role, ...] = (
+    Role.OWNER,
+    Role.ADMIN,
+    Role.SALES,
+    Role.OPERATIONS,
+    Role.PURCHASING,
+    Role.FINANCE,
+    Role.VIEWER,
+)
 
 
 def permissions_for(role: Role) -> frozenset[Permission]:
@@ -81,3 +118,8 @@ def can_see_costs(permissions: frozenset[Permission] | set[Permission]) -> bool:
     (ADR 0025): people who handle money (finance) or run trade (trade:write). Viewers see prices
     to customers, never what we pay."""
     return Permission.FINANCE_READ in permissions or Permission.TRADE_WRITE in permissions
+
+
+def can_reveal_bank_details(permissions: frozenset[Permission] | set[Permission]) -> bool:
+    """Full account numbers, IBANs and SWIFT codes (ADR 0079): owners and finance only."""
+    return Permission.BANK_REVEAL in permissions

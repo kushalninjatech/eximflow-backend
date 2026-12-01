@@ -178,11 +178,25 @@ class PaymentService:
             source=data.source,
             source_document_id=data.source_document_id,
             dedupe_key=key,
+            bank_account_id=await self._receiving_account(data.bank_account_id, data.currency),
         )
         await self._auto_apply(payment)
         return await self.get(payment.id)
 
+    async def _receiving_account(self, chosen: uuid.UUID | None, currency: str) -> uuid.UUID | None:
+        """The account a payment landed in: the one chosen (ours, same currency), else the
+        default account of the currency (ADR 0078), else none."""
+        if chosen is None:
+            default = await self._l.bank_accounts.default_for(currency)
+            return default.id if default is not None else None
+        account = await self._l.bank_accounts.get_live(chosen)
+        if account is None or account.currency != currency:
+            raise _unprocessable("bank_account_invalid", currency=currency)
+        return account.id
+
     async def _add(self, *, source: PaymentSource, **values: Any) -> PaymentReceived:
+        if "bank_account_id" not in values:
+            values["bank_account_id"] = await self._receiving_account(None, values["currency"])
         payment = await self._r.payments.add(
             PaymentReceived(
                 tenant_id=self._ctx.tenant_id,

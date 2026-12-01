@@ -54,13 +54,26 @@ class DependencyName(StrEnum):
 
 
 class Role(StrEnum):
-    """A member's role in a tenant. Permissions per role live in app/core/permissions.py."""
+    """A member's role in a tenant. Permissions per role live in app/core/permissions.py.
+
+    `ops` was renamed `operations` (migration 0042, ADR 0077): `Role.OPS` stays an alias and the
+    old value still parses, so stored data and older callers keep working.
+    """
 
     OWNER = "owner"
     ADMIN = "admin"
-    OPS = "ops"
+    SALES = "sales"
+    OPERATIONS = "operations"
+    PURCHASING = "purchasing"
     FINANCE = "finance"
     VIEWER = "viewer"
+    OPS = "operations"  # alias of OPERATIONS (not a separate member)
+
+    @classmethod
+    def _missing_(cls, value: object) -> Role | None:
+        if isinstance(value, str) and value.strip().lower() == "ops":
+            return cls.OPERATIONS
+        return None
 
 
 class TenantStatus(StrEnum):
@@ -188,6 +201,9 @@ class AuditAction(StrEnum):
     REJECT = "reject"
     SEND = "send"
     LOGIN = "login"
+    # Records are archived, never deleted (ADR 0074).
+    ARCHIVE = "archive"
+    RESTORE = "restore"
 
 
 class NumberingReset(StrEnum):

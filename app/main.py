@@ -33,6 +33,7 @@ from app.core.redis import close_redis
 from app.core.tracing import configure_tracing
 from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
+from app.services.notification_rules import install as install_notifications
 
 log = get_logger("startup")
 
@@ -67,6 +68,7 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
     p, extra = re.escape(settings.api_v1_prefix), settings.multipart_overhead_bytes
     return [
         BodyLimit.of(rf"{p}/documents", settings.document_max_bytes + extra),
+        BodyLimit.of(rf"{p}/files", settings.document_max_bytes + extra),
         BodyLimit.of(rf"{p}/imports", settings.import_max_bytes + extra),
         BodyLimit.of(rf"{p}/payments/statements", settings.statement_max_bytes + extra),
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
@@ -75,7 +77,17 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
 
 def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
     p = re.escape(settings.api_v1_prefix)
-    return [re.compile(rf"{p}/{path}") for path in ("documents", "imports", "payments/statements")]
+    paths = (
+        "documents",
+        "files",
+        "imports",
+        "payments/statements",
+        # Brand images and signatures (ADR 0078).
+        "workspace/logo",
+        "workspace/letterhead",
+        "me/signature",
+    )
+    return [re.compile(rf"{p}/{path}") for path in paths]
 
 
 def create_app() -> FastAPI:
@@ -85,6 +97,8 @@ def create_app() -> FastAPI:
     configure_metrics("api")
     # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
     get_key_encryption_keys()
+    # Notifications are produced from domain events in their transaction (ADR 0076).
+    install_notifications()
 
     app = FastAPI(
         title="EximFlow API",

@@ -63,6 +63,7 @@ from app.schemas.compose import (
 )
 from app.schemas.document import GeneratedFile
 from app.services.approval_service import ApprovalService
+from app.services.brand_images import load_image
 from app.services.check_service import CheckService
 from app.services.compose import exports
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
@@ -512,8 +513,35 @@ class ComposeService:
         data = await self._storage.get(self._ctx, doc.storage_key)
         return f"data:{doc.mime_type};base64,{base64.b64encode(data).decode()}"
 
+    async def _brand_uri(self, key: str | None) -> str | None:
+        """A workspace brand or signature image (ADR 0078) as a data URI, or None."""
+        loaded = await load_image(self._ctx, self._storage, key)
+        if loaded is None:
+            return None
+        data, info = loaded
+        return f"data:{info.mime_type};base64,{base64.b64encode(data).decode()}"
+
     async def _render(self, template: ResolvedTemplate, ctx: ComposeContext) -> str:
-        view = build_view(ctx, logo_data_uri=await self._logo(template.logo_document_id))
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        # The template's own logo wins; else the workspace logo (SET-02).
+        logo = await self._logo(template.logo_document_id)
+        if logo is None and tenant is not None:
+            logo = await self._brand_uri(tenant.logo_key)
+        # A letterhead image replaces the logo + lines header, unless the template sets lines.
+        letterhead = None
+        if tenant is not None and not template.letterhead_lines:
+            letterhead = await self._brand_uri(tenant.letterhead_key)
+        signature = None
+        signatory = ctx.master.signatory
+        if signatory is not None and signatory.membership_id is not None:
+            member = await self._r.memberships.get(signatory.membership_id)
+            signature = await self._brand_uri(member.signature_key if member else None)
+        view = build_view(
+            ctx,
+            logo_data_uri=logo,
+            letterhead_data_uri=letterhead,
+            signature_data_uri=signature,
+        )
         try:
             html = render(template.source, view)
         except TemplateRenderError as exc:

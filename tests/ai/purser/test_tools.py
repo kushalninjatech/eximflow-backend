@@ -43,6 +43,9 @@ MATRIX: dict[Role, set[str]] = {
     Role.OWNER: READS | DRAFTS | {"get_receivables", "propose_rule", "propose_memory"},
     Role.ADMIN: READS | DRAFTS | {"get_receivables", "propose_rule", "propose_memory"},
     Role.OPS: READS | DRAFTS | {"propose_memory"},
+    # Sales and purchasing share operations' trade permissions (ADR 0077).
+    Role.SALES: READS | DRAFTS | {"propose_memory"},
+    Role.PURCHASING: READS | DRAFTS | {"propose_memory"},
     Role.FINANCE: READS | {"get_receivables"},
     Role.VIEWER: READS,
 }

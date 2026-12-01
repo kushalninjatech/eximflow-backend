@@ -85,6 +85,7 @@ class ProductRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    archived_at: datetime | None = None
 
 
 class DGInfoWrite(StrictModel):

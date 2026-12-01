@@ -193,6 +193,7 @@ def payment_read(p: PaymentReceived) -> PaymentRead:
         status_label=copy.PAYMENT_STATUS_LABELS[p.status],
         created_at=p.created_at,
         version=p.version,
+        bank_account_id=p.bank_account_id,
     )
 
 

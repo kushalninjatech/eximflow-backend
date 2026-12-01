@@ -1,0 +1,448 @@
+"""Notifications produced from domain events by a small rules table (ADR 0076).
+
+`RULES` maps an event type to a rule that names the notification kind, its recipients, the record
+it opens and the values its title/body need (texts in `copy.NOTIFICATION_TEXT`). The producer
+then, per recipient: drops the actor (nobody is told about their own action) and anyone who may
+not read that kind of record, applies the member's channel preferences, writes the notification
+once (dedupe key), sends email through the outbox (never directly) and pushes in-app ones over
+the live stream (a `notification.created` event whose audience is only the recipient).
+
+It runs inside the transaction that wrote the event (an event hook, `app.repositories.
+event_hooks`), so a rolled-back change notifies nobody.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from app.core import copy
+from app.core.config import get_settings
+from app.core.constants import ActorType, Role
+from app.core.permissions import ROLE_PERMISSIONS, Permission
+from app.core.record_constants import (
+    NOTIFICATION_EMAIL_KIND,
+    NOTIFICATION_EMAIL_SUBJECT,
+    NotificationKind,
+)
+from app.core.subjects import SubjectType, spec_for
+from app.core.tenancy import TenantContext
+from app.models.audit import DomainEvent
+from app.models.notification import Notification
+from app.repositories import event_hooks
+from app.repositories.activity import EventRepository
+from app.repositories.event_hooks import HookScope
+from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
+from app.repositories.records import (
+    CommentRepository,
+    Member,
+    MemberDirectory,
+    TaskRecordRepository,
+)
+from app.repositories.reliability import OutboxRepository
+from app.repositories.subjects import SubjectRepository
+from app.services.comment_service import excerpt
+from app.services.notification_prefs import channels_for
+
+HOOK_NAME = "notifications"
+
+
+@dataclass(frozen=True)
+class Draft:
+    kind: NotificationKind
+    recipients: Sequence[uuid.UUID]
+    subject_type: str | None
+    subject_id: uuid.UUID | None
+    key: str
+    params: dict[str, str] = field(default_factory=dict)
+    # A member must hold this to be told (approvals), on top of reading the record.
+    requires: Permission | None = None
+
+
+class RuleContext:
+    """Repositories on the event's own session."""
+
+    def __init__(self, scope: HookScope) -> None:
+        self.subjects = scope.repo(SubjectRepository)
+        self.tasks = scope.repo(TaskRecordRepository)
+        self.comments = scope.repo(CommentRepository)
+        self.members = scope.repo(MemberDirectory)
+
+    async def label(self, subject_type: str | None, subject_id: uuid.UUID | None) -> str:
+        if subject_type is None or subject_id is None or subject_type not in SubjectType:
+            return ""
+        row = await self.subjects.get(SubjectType(subject_type), subject_id)
+        if row is None:
+            return ""
+        return row.ref or row.title or copy.RECORDS["untitled"]
+
+    async def roles_with(self, permission: Permission) -> list[Member]:
+        roles = [r for r in Role if permission in ROLE_PERMISSIONS[r]]
+        return await self.members.with_roles(roles)
+
+
+Rule = Callable[[RuleContext, DomainEvent], Awaitable[list[Draft]]]
+
+
+def _uuid(value: object) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+def _when(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        return copy.TASKS["reminder_body_no_due"]
+    try:
+        return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M UTC")
+    except ValueError:
+        return value
+
+
+# ---------------------------------------------------------------- rules
+
+
+async def task_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    payload = event.payload
+    if event.type.endswith("updated") and "assignee_user_id" not in payload.get("fields", []):
+        return []
+    task_id = _uuid(payload.get("task_id")) or event.subject_id
+    task = await rc.tasks.get_live(task_id) if task_id else None
+    if task is None or task.assignee_user_id is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.TASK_ASSIGNED,
+            [task.assignee_user_id],
+            task.record_type,
+            task.record_id,
+            key=f"task_assigned:{task.id}:{task.assignee_user_id}:{event.id}",
+            params={
+                "title": task.title,
+                "record": await rc.label(task.record_type, task.record_id),
+            },
+        )
+    ]
+
+
+async def task_reminder(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    payload = event.payload
+    recipient = _uuid(payload.get("recipient_id"))
+    record_id = _uuid(payload.get("record_id"))
+    record_type = payload.get("record_type")
+    if recipient is None or record_id is None or not isinstance(record_type, str):
+        return []
+    return [
+        Draft(
+            NotificationKind.TASK_REMINDER,
+            [recipient],
+            record_type,
+            record_id,
+            key=f"task_reminder:{event.subject_id}:{event.id}",
+            params={
+                "title": str(payload.get("title") or ""),
+                "due": _when(payload.get("due_at")),
+                "record": await rc.label(record_type, record_id),
+            },
+        )
+    ]
+
+
+async def mention(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    recipients = [u for u in (_uuid(v) for v in event.payload.get("new_mentions", [])) if u]
+    comment_id = _uuid(event.payload.get("comment_id"))
+    if not recipients or comment_id is None:
+        return []
+    comment = await rc.comments.get_live(comment_id)
+    if comment is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.MENTION,
+            recipients,
+            event.subject_type,
+            event.subject_id,
+            key=f"mention:{comment.id}:{event.id}",
+            params={
+                "record": await rc.label(event.subject_type, event.subject_id),
+                "excerpt": excerpt(comment.body),
+            },
+        )
+    ]
+
+
+async def approval_waiting(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    if event.payload.get("status") != "pending":
+        return []
+    deciders = await rc.roles_with(Permission.APPROVALS_DECIDE)
+    return [
+        Draft(
+            NotificationKind.APPROVAL_WAITING,
+            [m.user_id for m in deciders],
+            "approval",
+            event.subject_id,
+            key=f"approval_waiting:{event.subject_id}",
+            params={"summary": str(event.payload.get("summary") or "")[:200], "record": ""},
+            requires=Permission.APPROVALS_DECIDE,
+        )
+    ]
+
+
+async def cutoff_near(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    task_id = _uuid(event.payload.get("task_id"))
+    task = await rc.tasks.get_live(task_id) if task_id else None
+    owner = task.assignee_user_id if task else None
+    if owner is None and event.subject_id is not None:
+        owner = await rc.subjects.shipment_owner(event.subject_id)
+    if owner is None:
+        return []
+    cutoff = str(event.payload.get("cutoff") or "")
+    return [
+        Draft(
+            NotificationKind.CUTOFF_NEAR,
+            [owner],
+            SubjectType.SHIPMENT.value,
+            event.subject_id,
+            key=f"cutoff_near:{task_id or event.id}",
+            params={
+                "record": await rc.label(SubjectType.SHIPMENT.value, event.subject_id),
+                "cutoff": copy.CUTOFF_LABELS.get(cutoff, cutoff),
+                "hours": str(event.payload.get("hours_before") or ""),
+                "cutoff_at": _when(event.payload.get("cutoff_at")),
+            },
+        )
+    ]
+
+
+async def payment_overdue(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    finance = await rc.roles_with(Permission.FINANCE_READ)
+    return [
+        Draft(
+            NotificationKind.PAYMENT_OVERDUE,
+            [m.user_id for m in finance],
+            SubjectType.INVOICE.value,
+            event.subject_id,
+            key=f"payment_overdue:{event.subject_id}:{event.id}",
+            params={
+                "record": str(event.payload.get("ref") or ""),
+                "label": str(event.payload.get("label") or ""),
+            },
+        )
+    ]
+
+
+async def shipment_alert(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    if event.subject_id is None:
+        return []
+    owner = await rc.subjects.shipment_owner(event.subject_id)
+    if owner is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.SHIPMENT_ALERT,
+            [owner],
+            SubjectType.SHIPMENT.value,
+            event.subject_id,
+            key=f"shipment_alert:{event.id}",
+            params={
+                "record": str(event.payload.get("ref") or ""),
+                "alert": str(event.payload.get("title") or ""),
+            },
+        )
+    ]
+
+
+async def shipment_status_changed(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A person put the shipment on hold, resumed, cancelled or closed it (ADR 0071) → its owner
+    (a shipment alert; the actor is dropped like everywhere else). Track moves don't notify: the
+    facts behind them already do (tracking alerts, cut-offs, overdue invoices)."""
+    to = event.payload.get("to")
+    if event.subject_id is None or not isinstance(to, str):
+        return []
+    alert = copy.SHIPMENT_STATUS_ALERTS.get(to)
+    owner = await rc.subjects.shipment_owner(event.subject_id)
+    if alert is None or owner is None:
+        return []
+    if reason := excerpt(str(event.payload.get("reason") or "")):
+        alert = copy.SHIPMENT_STATUS_ALERT_REASON.format(alert=alert, reason=reason)
+    return [
+        Draft(
+            NotificationKind.SHIPMENT_ALERT,
+            [owner],
+            SubjectType.SHIPMENT.value,
+            event.subject_id,
+            key=f"shipment_status:{event.id}",
+            params={
+                "record": await rc.label(SubjectType.SHIPMENT.value, event.subject_id),
+                "alert": alert,
+            },
+        )
+    ]
+
+
+async def export_ready(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    requester = _uuid(event.payload.get("requested_by"))
+    if requester is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.EXPORT_READY,
+            [requester],
+            "export",
+            event.subject_id,
+            key=f"export_ready:{event.subject_id}",
+            params={
+                "resource": str(event.payload.get("resource_label") or ""),
+                "rows": str(event.payload.get("rows") or 0),
+            },
+        )
+    ]
+
+
+RULES: dict[str, Rule] = {
+    "task.created": task_assigned,
+    "task.updated": task_assigned,
+    "shipment.task_added": task_assigned,
+    "shipment.task_updated": task_assigned,
+    "task.reminder_due": task_reminder,
+    "comment.created": mention,
+    "comment.updated": mention,
+    "approval.created": approval_waiting,
+    "shipment.cutoff_reminder": cutoff_near,
+    "invoice.overdue": payment_overdue,
+    "tracking.alert": shipment_alert,
+    "shipment.status_changed": shipment_status_changed,
+    "export.completed": export_ready,
+}
+
+
+# ---------------------------------------------------------------- producer
+
+
+class _Format(dict[str, str]):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def render(kind: NotificationKind, params: dict[str, str]) -> tuple[str, str | None]:
+    text = copy.NOTIFICATION_TEXT[kind.value]
+    values = _Format(params)
+    title = text["title"].format_map(values).strip()
+    body = text["body"].format_map(values).strip(" ·:") or None
+    return title[:300], (body[:1000] if body else None)
+
+
+def _may_read(member: Member, draft: Draft) -> bool:
+    permissions = ROLE_PERMISSIONS[member.role]
+    if draft.requires is not None and draft.requires not in permissions:
+        return False
+    try:
+        spec = spec_for(SubjectType(draft.subject_type or ""))
+    except ValueError:
+        return True  # approvals, exports: decided by `requires` / the recipient being the owner
+    return spec.inherits_access or spec.read in permissions
+
+
+def _actor_name(ctx_actor: Member | None, event: DomainEvent) -> str:
+    if event.actor_type == ActorType.AI.value:
+        return copy.NOTIFICATION_AI_ACTOR
+    if ctx_actor is not None:
+        return ctx_actor.full_name
+    return copy.NOTIFICATION_ACTOR_FALLBACK
+
+
+async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
+    """Write the notifications `event` calls for; returns how many were created."""
+    rule = RULES.get(event.type)
+    if rule is None:
+        return 0
+    rc = RuleContext(scope)
+    drafts = await rule(rc, event)
+    if not drafts:
+        return 0
+    wanted = {r for d in drafts for r in d.recipients}
+    lookup = set(wanted) | ({event.actor_id} if event.actor_id else set())
+    members = await rc.members.by_ids(list(lookup))
+    prefs = await scope.repo(NotificationPreferenceRepository).for_users(list(wanted))
+    notifications = scope.repo(NotificationRepository)
+    outbox = scope.repo(OutboxRepository)
+    events = scope.repo(EventRepository)
+    email_on = get_settings().mailer_provider != "none"
+    actor = members.get(event.actor_id) if event.actor_id else None
+    created = 0
+    for draft in drafts:
+        params = {**draft.params, "actor": _actor_name(actor, event)}
+        title, body = render(draft.kind, params)
+        for recipient in dict.fromkeys(draft.recipients):
+            member = members.get(recipient)
+            if member is None or recipient == event.actor_id or not _may_read(member, draft):
+                continue
+            in_app, email = channels_for(prefs.get(recipient), draft.kind)
+            email = email and email_on
+            if not (in_app or email):
+                continue
+            row = await notifications.add_once(
+                Notification(
+                    tenant_id=ctx.tenant_id,
+                    recipient_id=recipient,
+                    kind=draft.kind.value,
+                    subject_type=draft.subject_type,
+                    subject_id=draft.subject_id,
+                    title=title,
+                    body=body,
+                    actor_id=event.actor_id,
+                    source_event_id=event.id,
+                    dedupe_key=f"{draft.key}:{recipient}"[:200],
+                    in_app=in_app,
+                    emailed=email,
+                )
+            )
+            if row is None:
+                continue
+            created += 1
+            if email:
+                await outbox.enqueue(
+                    tenant_id=ctx.tenant_id,
+                    kind=NOTIFICATION_EMAIL_KIND,
+                    payload={
+                        "to": member.email,
+                        "subject": title,
+                        "body_text": "\n\n".join(
+                            p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
+                        ),
+                        "summary": title,
+                        "notification_id": str(row.id),
+                    },
+                    idempotency_key=f"notification:{row.id}",
+                    now=row.created_at,
+                    subject_type=NOTIFICATION_EMAIL_SUBJECT,
+                    subject_id=row.id,
+                )
+            if in_app:
+                await events.append(
+                    ctx,
+                    type="notification.created",
+                    subject_type="notification",
+                    subject_id=row.id,
+                    payload={
+                        "notification_id": str(row.id),
+                        "kind": row.kind,
+                        "title": row.title,
+                        "record_type": row.subject_type,
+                        "record_id": str(row.subject_id) if row.subject_id else None,
+                        "audience_user_ids": [str(recipient)],
+                    },
+                )
+    return created
+
+
+async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> None:
+    await produce(scope, ctx, event)
+
+
+def install() -> None:
+    """Called at app and worker start-up (idempotent)."""
+    event_hooks.register(HOOK_NAME, frozenset(RULES), _hook)
