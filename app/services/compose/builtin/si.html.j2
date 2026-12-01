@@ -1,42 +1,42 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}SHIPPING INSTRUCTIONS{% endblock %}
+{% block heading %}{{ t.si.heading }}{% endblock %}
 {% block body %}
 <table class="meta">
-  <tr><th>Reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
-  <tr><th>Booking no.</th><td>{{ transport.booking_number }}</td><th>SI cut-off</th><td>{{ transport.si_cutoff }}</td></tr>
-  <tr><th>Vessel / voyage</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>ETD</th><td>{{ transport.etd }}</td></tr>
-  {% if transport.forwarder %}<tr><th>To</th><td colspan="3">{{ transport.forwarder.name }}</td></tr>{% elif transport.carrier %}<tr><th>To</th><td colspan="3">{{ transport.carrier.name }}</td></tr>{% endif %}
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.transport.booking_no }}</th><td>{{ transport.booking_number }}</td><th>{{ t.transport.si_cutoff }}</th><td>{{ transport.si_cutoff }}</td></tr>
+  <tr><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>{{ t.transport.etd }}</th><td>{{ transport.etd }}</td></tr>
+  {% if transport.forwarder %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.forwarder.name }}</td></tr>{% elif transport.carrier %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.carrier.name }}</td></tr>{% endif %}
 </table>
 <div class="parties">
-  <div class="party"><h3>Shipper</h3>{{ m.block("shipper.text", seller.block) }}</div>
-  <div class="party"><h3>Consignee</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
-  {% if notify.text %}<div class="party"><h3>Notify party</h3>{{ m.block("notify.text", notify.lines) }}</div>{% endif %}
+  <div class="party"><h3>{{ t.parties.shipper }}</h3>{{ m.block("shipper.text", seller.block) }}</div>
+  <div class="party"><h3>{{ t.parties.consignee }}</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
+  {% if notify.text %}<div class="party"><h3>{{ t.parties.notify }}</h3>{{ m.block("notify.text", notify.lines) }}</div>{% endif %}
 </div>
 <table class="meta">
-  {% if transport.place_of_receipt %}<tr><th>Place of receipt</th><td>{{ transport.place_of_receipt }}</td></tr>{% endif %}
-  {% if transport.pol %}<tr><th>Port of loading</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
-  {% if transport.pod %}<tr><th>Port of discharge</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
-  {% if transport.place_of_delivery %}<tr><th>Place of delivery</th><td>{{ transport.place_of_delivery }}</td></tr>{% endif %}
-  <tr><th>Freight</th><td>{% if terms.incoterm in ["CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] %}Prepaid{% else %}Collect{% endif %}</td></tr>
-  {% if lc %}<tr><th>LC number on BL</th><td>{{ m.f("lc.number", lc.number) }}</td></tr>{% endif %}
+  {% if transport.place_of_receipt %}<tr><th>{{ t.transport.place_of_receipt }}</th><td>{{ transport.place_of_receipt }}</td></tr>{% endif %}
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
+  {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
+  {% if transport.place_of_delivery %}<tr><th>{{ t.transport.place_of_delivery }}</th><td>{{ transport.place_of_delivery }}</td></tr>{% endif %}
+  <tr><th>{{ t.terms.freight }}</th><td>{% if terms.incoterm in ["CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] %}{{ t.terms.freight_prepaid }}{% else %}{{ t.terms.freight_collect }}{% endif %}</td></tr>
+  {% if lc %}<tr><th>{{ t.refs.lc_on_bl }}</th><td>{{ m.f("lc.number", lc.number) }}</td></tr>{% endif %}
 </table>
-<p><strong>Description of goods:</strong> {{ m.f("goods.description", goods.description) }}</p>
+<p><strong>{{ t.goods.description_label }}</strong> {{ m.f("goods.description", goods.description) }}</p>
 <table class="grid">
-  <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">Packages</th><th class="num">Gross</th><th>Unit</th></tr>
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
   {% for c in containers %}{% set i = loop.index0 %}
   <tr><td>{% if c.number %}{{ m.f("containers." ~ i ~ ".number", c.number) }}{% endif %}</td><td>{% if c.size_type %}{{ m.f("containers." ~ i ~ ".size_type", c.size_type) }}{% endif %}</td><td>{% if c.seals %}{{ m.f("containers." ~ i ~ ".seals", c.seals) }}{% endif %}</td><td class="num">{{ c.packages }}</td><td class="num">{{ c.gross_weight }}</td><td>{{ c.content_weight_unit }}</td></tr>
   {% endfor %}
 </table>
 <table class="grid" style="margin-top:3mm">
-  <tr><th>#</th><th>Marks</th><th>Description</th><th>HS code</th><th class="num">Packages</th><th class="num">Gross</th><th>Unit</th></tr>
+  <tr><th>#</th><th>{{ t.goods.marks }}</th><th>{{ t.goods.description }}</th><th>{{ t.goods.hs_code }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
   {% for l in lines %}{% set i = loop.index0 %}
   <tr><td>{{ l.no }}</td><td>{{ l.marks }}</td><td>{{ l.description }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ i ~ ".hs_code", l.hs_code) }}{% endif %}</td><td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.gross_weight }}</td><td>{{ l.weight_unit }}</td></tr>
   {% endfor %}
 </table>
 <table class="totals grid">
-  {% if totals.packages %}<tr><th>Total packages</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
-  {% if totals.gross_weight_kg %}<tr><th>Total gross weight (kg)</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
+  {% if totals.packages %}<tr><th>{{ t.totals.total_packages }}</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
+  {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.total_gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
 </table>
-<div class="signature">For {{ seller.name }}</div>
+<div class="signature">{{ t.signature.for_company }} {{ seller.name }}</div>
 {% endblock %}

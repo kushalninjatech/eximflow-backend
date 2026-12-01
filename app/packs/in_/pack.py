@@ -15,6 +15,7 @@ from app.packs.base import (
     TaxIdType,
 )
 from app.packs.in_.customs import BILL_OF_ENTRY, SHIPPING_BILL
+from app.packs.in_.documents import DOCUMENT_DECLARATIONS
 from app.packs.in_.payments import (
     DECLARATION_FIELDS,
     DECLARATION_ONLY,
@@ -120,6 +121,7 @@ PACK = CountryPack(
     ),
     record_retention=_RETENTION,
     registrations=REGISTRATIONS,
+    document_declarations=DOCUMENT_DECLARATIONS,
     remittance=REMITTANCE,
     parameters=PARAMETERS,
 )

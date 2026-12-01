@@ -20,7 +20,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.compose_constants import ComposeDocType
+from app.core.constants import TradeDirection
+from app.packs.base import DeclarationFacts
+from app.packs.document_wording import declarations_for
 from app.services.compose import formatting as fmt
+from app.services.compose import labels as catalog
 from app.validators.units import convert, normalize_unit
 
 
@@ -262,6 +266,15 @@ class EnclosureSnap(_Frozen):
     copies: int = Field(default=2, ge=0, le=20)
 
 
+class DeclarationSnap(_Frozen):
+    """A declaration the document prints, from the issuing company's country pack (ADR 0124)."""
+
+    code: str
+    text: str
+    # The label catalog key of a translatable version (generic wording only).
+    label: str | None = None
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -320,6 +333,9 @@ class MasterSnapshot(_Frozen):
     # Bill of exchange and bank covering letter (ADR 0095).
     bill: BillSnap | None = None
     enclosures: list[EnclosureSnap] = Field(default_factory=list)
+    # Declarations from the country pack (ADR 0124). None: the data predates them, and the
+    # document prints the `_global` ones for its type.
+    declarations: list[DeclarationSnap] | None = None
 
 
 class ComposeContext(_Frozen):
@@ -410,16 +426,43 @@ def _measure(value: Decimal | None) -> str:
     return fmt.plain(value) if value is not None else ""
 
 
+def default_declarations(ctx: ComposeContext) -> list[DeclarationSnap]:
+    """The `_global` declarations of the document's type, for data saved before declarations
+    were part of it (nothing about the company is known there)."""
+    try:
+        direction = TradeDirection(ctx.master.trade_direction)
+    except ValueError:
+        direction = TradeDirection.EXPORT
+    facts = DeclarationFacts(document_type=ctx.doc_type.value, trade_direction=direction)
+    return [
+        DeclarationSnap(code=d.code, text=d.text, label=d.label)
+        for d in declarations_for(None, facts)
+    ]
+
+
+def _declaration_text(d: DeclarationSnap, language: str) -> str:
+    if d.label is None:
+        return d.text
+    try:
+        return catalog.text(language, d.label)
+    except KeyError:
+        return d.text
+
+
 def build_view(
     ctx: ComposeContext,
     *,
     logo_data_uri: str | None = None,
     letterhead_data_uri: str | None = None,
     signature_data_uri: str | None = None,
+    language: str = catalog.DEFAULT_LANGUAGE,
 ) -> dict[str, Any]:
-    """Pre-formatted, JSON-like values: templates print them, they never compute."""
+    """Pre-formatted, JSON-like values: templates print them, they never compute. Words the
+    data carries as codes (yes/no, VGM methods) print in `language`."""
     m = ctx.master
     cur = m.currency or ""
+    words = catalog.labels(language)
+    declarations = m.declarations if m.declarations is not None else default_declarations(ctx)
 
     def money(value: Decimal | None) -> str:
         return fmt.money(value, cur) if value is not None and cur else ""
@@ -522,8 +565,8 @@ def build_view(
             "payment_method": m.payment_method or "",
             "currency": cur,
             "latest_ship_date": fmt.iso_date(m.latest_ship_date),
-            "partial_shipment": _yes_no(m.partial_shipment_allowed),
-            "transhipment": _yes_no(m.transhipment_allowed),
+            "partial_shipment": _yes_no(m.partial_shipment_allowed, words),
+            "transhipment": _yes_no(m.transhipment_allowed, words),
         },
         "transport": {
             "mode": m.mode or "",
@@ -566,7 +609,10 @@ def build_view(
         "packing": (
             {"shipping_marks": m.packing.shipping_marks or ""} if m.packing is not None else None
         ),
-        "vgm": _vgm_view(m.vgm),
+        "vgm": _vgm_view(m.vgm, words),
+        "declarations": [
+            {"code": d.code, "text": _declaration_text(d, language)} for d in declarations
+        ],
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -635,7 +681,7 @@ def _package_view(p: PackageSnap) -> dict[str, Any]:
     }
 
 
-def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
+def _vgm_view(v: VgmSnap | None, words: catalog.Labels) -> dict[str, Any] | None:
     if v is None:
         return None
     return {
@@ -643,7 +689,11 @@ def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
         "size_type": v.size_type or "",
         "seals": ", ".join(v.seals),
         "method": v.method,
-        "method_label": "Method 1" if v.method == "method_1" else "Method 2",
+        "method_label": (
+            words["vgm_methods"]["method_1"]
+            if v.method == "method_1"
+            else words["vgm_methods"]["method_2"]
+        ),
         "verified_gross_mass": _measure(v.verified_gross_mass),
         "mass_unit": v.mass_unit,
         "tare_mass": _measure(v.tare_mass),
@@ -661,10 +711,10 @@ def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
     }
 
 
-def _yes_no(value: bool | None) -> str:
+def _yes_no(value: bool | None, words: catalog.Labels) -> str:
     if value is None:
         return ""
-    return "Allowed" if value else "Not allowed"
+    return str(words["common"]["allowed"] if value else words["common"]["not_allowed"])
 
 
 # ---------------------------------------------------------------- shared fields (agreement)
