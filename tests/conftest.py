@@ -29,6 +29,7 @@ os.environ.update(
         "CELERY_BROKER_URL": "redis://127.0.0.1:1/1",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "",
         "READINESS_TIMEOUT_S": "1",
+        "EMBEDDING_PROVIDER": "fake",
         "STREAM_PROVIDER": "memory",
         "RATE_LIMITER": "memory",
         "MESSAGING_PROVIDER": "fake",

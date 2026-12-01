@@ -41,6 +41,7 @@ from app.services.shipments.proposals import (
     ContainerAdded,
     LineAdded,
     MilestoneRecorded,
+    RequirementWaived,
     TransitionRequested,
 )
 from app.services.tracking_service import IngestReport
@@ -149,6 +150,10 @@ async def seed_shipment(
                 break
             if step is ShipmentStage.AT_SEA:
                 break
+            if step is ShipmentStage.CUSTOMS:
+                # The docs -> customs guard needs every mandatory document approved or waived
+                # (ADR 0041); these tracking tests don't exercise documents, so a person waives.
+                await waive_required_documents(ws, s.id)
             await apply(ws, s.id, TransitionRequested(to=step))
         if cleared:
             await apply(
@@ -159,6 +164,26 @@ async def seed_shipment(
                 ),
             )
         return s
+
+
+async def waive_required_documents(ws: Workspace, shipment_id: uuid.UUID) -> None:
+    async with tenant_session(system_ctx(ws), ws.sessions) as session:
+        codes = (
+            await session.execute(
+                text(
+                    "SELECT document_type_code FROM shipment_doc_requirements"
+                    " WHERE shipment_id = :id"
+                ),
+                {"id": shipment_id},
+            )
+        ).scalars()
+        pending = list(codes)
+    for code in pending:
+        await apply(
+            ws,
+            shipment_id,
+            RequirementWaived(document_type_code=code, reason="Synthetic test: not exercised"),
+        )
 
 
 async def subscribe(

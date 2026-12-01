@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.clients.storage.factory import get_storage
-from app.clients.vectors.factory import close_vector_store
+from app.clients.vectors.factory import close_vector_store, get_vector_store
 from app.core.config import get_settings
 from app.core.exceptions import install_error_handlers
 from app.core.logging import configure_logging, get_logger
@@ -18,6 +18,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis
 from app.core.tracing import configure_tracing
 from app.db.session import engine
+from app.db.vectors import ensure_vector_collections
 
 log = get_logger("startup")
 
@@ -29,6 +30,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Locally the bucket may not exist yet; cells provision it with infra. /readyz reports it.
         with contextlib.suppress(Exception):
             await get_storage().ensure_bucket()
+    # Vector collections are schema, not data: create any that are missing (idempotent). A
+    # failure here is reported by /readyz rather than refusing to boot.
+    try:
+        await ensure_vector_collections(
+            get_vector_store(), dense_size=settings.embedding_dimensions
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("vector_collections_not_ensured")
     log.info("startup", cell_id=settings.cell_id, app_env=settings.app_env.value)
     try:
         yield
