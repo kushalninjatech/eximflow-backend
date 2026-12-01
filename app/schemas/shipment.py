@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     BeforeValidator,
@@ -51,32 +52,47 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.validators.container import validate_container_number, validate_container_type
+from app.validators.incoterms import TransportMode as IncotermMode
+from app.validators.incoterms import validate_incoterm
+from app.validators.locode import validate_locode
+from app.validators.result import Result
 
 
 def _upper(value: object) -> object:
     return value.strip().upper() if isinstance(value, str) else value
 
 
-def _compact_upper(value: object) -> object:
-    """Container numbers: people type spaces and dashes between the parts."""
-    if isinstance(value, str):
-        return "".join(ch for ch in value if ch not in " -/").upper()
-    return value
+def _check[T](result: Result[T]) -> T:
+    """Turn a deterministic validator's result into a pydantic error (422) or its value."""
+    if not result.ok or result.value is None:
+        raise ValueError(result.message or "Not valid.")
+    return result.value
 
 
-Unlocode = Annotated[
-    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z]{2}[A-Z2-9]{3}$")
-]
+def _locode(value: str) -> str:
+    return _check(validate_locode(value))
+
+
+def _container_number(value: str) -> str:
+    return _check(validate_container_number(value))
+
+
+def _size_type(value: str) -> str:
+    """ISO 6346 size/type, accepting unambiguous trade shorthand (40HC -> 45G1)."""
+    return _check(validate_container_type(value)).code
+
+
+# UN/LOCODE, ISO 6346 numbers and size/type codes are checked by `app.validators`.
+Unlocode = Annotated[str, AfterValidator(_locode)]
 HsCode = Annotated[
     str,
     BeforeValidator(lambda v: v.replace(".", "").strip() if isinstance(v, str) else v),
     StringConstraints(pattern=r"^[0-9]{4,12}$"),
 ]
 PackageCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9]{2}$")]
-ContainerNumber = Annotated[
-    str, BeforeValidator(_compact_upper), StringConstraints(pattern=r"^[A-Z]{3}[UJZ][0-9]{7}$")
-]
-SizeType = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[0-9A-Z]{4}$")]
+ContainerNumber = Annotated[str, AfterValidator(_container_number)]
+SizeType = Annotated[str, AfterValidator(_size_type)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 LongText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -84,6 +100,13 @@ Quantity = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
 Measure = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
 FreeDays = Annotated[int, Field(ge=0, le=365)]
 Count = Annotated[int, Field(ge=0, le=1_000_000)]
+
+
+def check_incoterm(incoterm: str, place: str | None, mode: str) -> str | None:
+    """Incoterms 2020 rule against the transport mode (FOB/FAS/CFR/CIF are sea only).
+    Returns the problem, or None. The named place is recommended but not required yet."""
+    result = validate_incoterm(incoterm, place, mode=IncotermMode(mode), require_place=False)
+    return None if result.ok else result.message
 
 
 def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
@@ -125,6 +148,9 @@ class ShipmentCreate(StrictModel):
     @model_validator(mode="after")
     def _dates(self) -> ShipmentCreate:
         _eta_after_etd(self.etd, self.eta)
+        problem = check_incoterm(self.incoterm, self.incoterm_place, self.mode)
+        if problem:
+            raise ValueError(problem)
         return self
 
 

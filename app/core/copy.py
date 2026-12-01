@@ -128,7 +128,6 @@ SHIPMENT: Final[dict[str, str]] = {
     "reason_required": "Give a reason for putting this shipment on hold or cancelling it.",
     "closed": "This shipment is closed or cancelled and can't be changed.",
     "currency_mismatch": "All cargo lines on a shipment must use the same currency.",
-    "container_check_digit": "That container number's check digit is wrong (ISO 6346).",
     "line_has_contents": "This cargo line is packed in a container. Remove it from the container first.",
     "booking_cancelled": "This booking is cancelled or rejected and can't be confirmed.",
     "window_too_long": "Pick a window of at most 180 days.",

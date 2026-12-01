@@ -367,9 +367,8 @@ async def test_container_number_rules(client: httpx.AsyncClient, ws: Workspace) 
     s = await make_shipment(client, ws)
     url = f"{URL}/{s['id']}/containers"
     r = await client.post(url, json={"container_number": "CSQU3054384"}, headers=ws.headers())
-    assert r.status_code == 400
-    assert r.json()["details"] == {"field": "container_number"}
-    assert "check digit" in r.json()["detail"]
+    assert r.status_code == 422
+    assert "check digit should be 3, not 4" in r.json()["errors"][0]["msg"]
     r = await client.post(url, json={"container_number": "CSQX3054383"}, headers=ws.headers())
     assert r.status_code == 422
     assert (

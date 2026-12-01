@@ -130,7 +130,8 @@ async def test_no_op_proposals_do_not_bump_the_version(ws: Workspace) -> None:
     again = await apply(
         ws, sid, TaskAdded(task=TaskCreate(title="once"), dedupe_key="synthetic:once")
     )
-    assert added.changed and not again.changed
+    assert added.changed
+    assert not again.changed
     assert again.subject_id == added.subject_id
     assert again.shipment.version == 2
 

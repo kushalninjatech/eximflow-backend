@@ -41,9 +41,9 @@ from app.models.shipment import Booking, Container, ContainerContent, Milestone,
 from app.models.shipment import ShipmentLine as LineRow
 from app.models.task import Task
 from app.repositories.shipment import ShipmentRepositories
-from app.schemas.shipment import ShipmentCreate, ShipmentRead
+from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
 from app.services.numbering_service import NumberingService
-from app.services.shipments import iso6346, reminders, risk, state
+from app.services.shipments import reminders, risk, state
 from app.services.shipments.proposals import (
     BookingConfirmed,
     BookingRecorded,
@@ -308,6 +308,13 @@ class ShipmentCoordinator:
         if values.get("owner_user_id") is not None:
             await self._require_member(values["owner_user_id"])
         before = {k: _jsonable(getattr(s, k)) for k in values}
+        problem = check_incoterm(
+            values.get("incoterm", s.incoterm),
+            values.get("incoterm_place", s.incoterm_place),
+            values.get("mode", s.mode),
+        )
+        if problem:
+            raise BadRequestError(problem, details={"field": "incoterm"})
         etd = values.get("etd", s.etd)
         eta = values.get("eta", s.eta)
         if etd is not None and eta is not None and eta < etd:
@@ -639,17 +646,14 @@ class ShipmentCoordinator:
         *,
         except_id: uuid.UUID | None,
     ) -> None:
-        if number is not None:
-            if not iso6346.is_valid(number):
-                raise BadRequestError(
-                    copy.SHIPMENT["container_check_digit"],
-                    details={"field": "container_number"},
-                )
-            if await self._r.containers.number_taken(s.id, number, except_id=except_id):
-                raise ConflictError(
-                    "This container is already on the shipment.",
-                    details={"code": "container_exists"},
-                )
+        # The number's format and ISO 6346 check digit are validated by the schema.
+        if number is not None and await self._r.containers.number_taken(
+            s.id, number, except_id=except_id
+        ):
+            raise ConflictError(
+                "This container is already on the shipment.",
+                details={"code": "container_exists"},
+            )
         if booking_id is not None:
             await self._booking(s, booking_id)
 
