@@ -114,6 +114,23 @@ class Settings(BaseSettings):
     # Prompt/response bodies may hold customer data; they reach the tracer only when enabled.
     langfuse_capture_content: bool = False
 
+    # Composio (ADR 0004, 0035): email and WhatsApp connections. composio | fake.
+    composio_provider: str = "composio"
+    composio_api_key: SecretStr | None = None
+    # Signing secret of the project's webhook subscription (`set_webhook_subscription`).
+    composio_webhook_secret: SecretStr | None = None
+    # Auth config id (ac_...) per provider, created in the Composio dashboard.
+    composio_auth_configs: dict[str, str] = Field(default_factory=dict)
+    # Where Composio sends the person after they connect (the web app's Integrations screen).
+    composio_callback_url: str | None = None
+    # Max age of a signed webhook (Composio and Clerk/Svix), seconds.
+    webhook_tolerance_s: int = 300
+
+    # Excel/CSV imports (BUILD_PROMPT §13).
+    import_max_bytes: int = 5 * 1024 * 1024
+    import_max_rows: int = 5_000
+    import_max_columns: int = 60
+
     # Tracing: OTLP/HTTP export only when an endpoint is set.
     otel_service_name: str = "eximflow"
     otel_exporter_otlp_endpoint: str | None = None

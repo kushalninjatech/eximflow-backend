@@ -35,6 +35,7 @@ _TITLES: dict[ErrorClass, str] = {
     ErrorClass.PAYLOAD_TOO_LARGE: "The file is too large",
     ErrorClass.UNSUPPORTED_MEDIA_TYPE: "This kind of file isn't supported",
     ErrorClass.FILE_REJECTED: "The file was rejected",
+    ErrorClass.UNAVAILABLE: "A connected service isn't responding",
     ErrorClass.HTTP: "Request failed",
 }
 
@@ -135,6 +136,13 @@ class FileRejectedError(AppError):
 
     http_status = status.HTTP_422_UNPROCESSABLE_CONTENT
     error_class = ErrorClass.FILE_REJECTED
+
+
+class UpstreamUnavailableError(AppError):
+    """A third-party service we depend on for this request didn't answer. Safe to retry."""
+
+    http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+    error_class = ErrorClass.UNAVAILABLE
 
 
 class ConfigError(AppError):

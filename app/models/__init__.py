@@ -13,8 +13,11 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.imports import Import, ImportRow
+from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
 from app.models.membership import Membership
+from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.models.numbering import NumberingSeries
 from app.models.orders import (
     PurchaseOrder,
@@ -94,13 +97,20 @@ __all__ = [
     "HsSection",
     "IdempotencyRecord",
     "ImdgClass",
+    "Import",
+    "ImportRow",
     "Incoterm",
+    "IntegrationConnection",
     "LCAmendment",
     "LCCondition",
     "LCRequiredDocument",
     "LLMCall",
     "LetterOfCredit",
     "Membership",
+    "Message",
+    "MessageAttachment",
+    "MessageKey",
+    "MessageThread",
     "Milestone",
     "NumberingSeries",
     "OutboxItem",
@@ -130,4 +140,5 @@ __all__ = [
     "Unit",
     "User",
     "ViewPreference",
+    "WebhookEvent",
 ]

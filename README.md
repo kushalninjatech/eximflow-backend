@@ -115,6 +115,23 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   killed worker never sends twice (ADR 0027).
 - `GET /api/v1/stream` is the SSE feed of domain events (published after commit through
   `app/clients/stream`), with heartbeats and `Last-Event-ID` resume (ADR 0028).
+## Integrations, inbox and imports
+
+- `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,
+  triggers, tool execution) with a fake. Set `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` and
+  `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription at
+  `/api/v1/webhooks/composio` (ADR 0035).
+- `POST /api/v1/webhooks/composio` and `/webhooks/clerk`: signed (Standard Webhooks / Svix),
+  replay-protected by `webhook_events`. Composio events are stored and handed to the `ingest`
+  worker queue (`app/workers/ingest.py`), which normalises, stores bodies/attachments, runs the
+  deterministic security screen (ADR 0036) and records the message once per provider message id.
+- `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
+  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
+- `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
+  Onboarding import screens. Imports map columns deterministically first and use the
+  `import_column_mapping` reader for the rest (ADR 0037).
+- `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
+  `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
 ## API contract
 

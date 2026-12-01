@@ -9,6 +9,9 @@ from app.api.v1.endpoints import (
     checks,
     documents,
     health,
+    imports,
+    inbox,
+    integrations,
     letters_of_credit,
     orders,
     outbox,
@@ -21,6 +24,8 @@ from app.api.v1.endpoints import (
     views,
     workspace,
 )
+from app.api.webhooks import clerk as clerk_webhooks
+from app.api.webhooks import composio as composio_webhooks
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -41,3 +46,8 @@ api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
 api_router.include_router(outbox.router)
 api_router.include_router(stream.router)
+api_router.include_router(integrations.router)
+api_router.include_router(inbox.router)
+api_router.include_router(imports.router)
+api_router.include_router(composio_webhooks.router)
+api_router.include_router(clerk_webhooks.router)

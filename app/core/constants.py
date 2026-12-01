@@ -27,6 +27,7 @@ class ErrorClass(StrEnum):
     PAYLOAD_TOO_LARGE = "payload-too-large"
     UNSUPPORTED_MEDIA_TYPE = "unsupported-media-type"
     FILE_REJECTED = "file-rejected"
+    UNAVAILABLE = "unavailable"
     HTTP = "http"
 
 
