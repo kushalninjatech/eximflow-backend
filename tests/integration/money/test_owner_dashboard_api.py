@@ -4,7 +4,6 @@ non-finance roles see, and a fixed number of queries whatever the data. Syntheti
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -201,14 +200,12 @@ async def test_a_fixed_number_of_queries_whatever_the_data(
     with counting(api_engine) as few:
         ok(await client.get(DASHBOARD, headers=ws.headers()))
     await _book(client, ws, 4)
-    started = time.perf_counter()
     with counting(api_engine) as many:
         ok(await client.get(DASHBOARD, headers=ws.headers()))
-    elapsed = time.perf_counter() - started
+    # Speed comes from the shape of the work, not the machine: a fixed set of aggregate queries
+    # (no per-row reads), so wall-clock time isn't asserted on a shared, loaded test machine.
     assert len(many) == len(few), (len(few), len(many))
     assert len(many) <= 30
-    # Generous bound for a loaded test machine; the target on demo data is < 300 ms.
-    assert elapsed < 5, elapsed
 
 
 async def test_another_workspace_sees_only_its_own(
@@ -219,3 +216,22 @@ async def test_another_workspace_sees_only_its_own(
     assert d["order_book"]["open_orders"] == 0
     assert d["cash"]["received"]["amounts"] == []
     assert d["base_currency"] == "EUR"
+
+
+async def test_an_advance_left_on_a_cancelled_order_is_flagged(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    await receipt_as_advance(client, ws, so["id"], "300.00")
+    r = await client.post(
+        f"/api/v1/orders/sales-orders/{so['id']}/transitions",
+        json={"to": "cancelled", "reason": "Buyer withdrew"},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 200, r.text
+    d = ok(await client.get(DASHBOARD, headers=ws.headers()))
+    alert = next(a for a in d["alerts"] if a["code"] == "advance_on_closed_order")
+    assert (alert["severity"], alert["count"]) == ("warning", 1)
+    assert d["order_book"]["open_orders"] == 0
+    assert amounts(d["cash"]["advances_held"]) == [("USD", "300.0000", 1)]
