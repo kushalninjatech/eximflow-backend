@@ -44,15 +44,19 @@
      file is still downloadable through the documents API by any `trade:read` role, like received
      supplier invoices today.
    - `POST …/issue-proforma` now also drafts the PI document in the same transaction (a render
-     failure rolls the number back); the order, quotation and PO details show their latest
-     generated document (`proforma_document`, `document`).
+     failure rolls the number back), and an amendment of an order with a PI drafts it again; the
+     order, quotation and PO details show their latest generated document (`proforma_document`,
+     `document`). Accepting a quotation with `issue_pi` still allocates only the number (as in
+     ADR 0024): its PI document comes from `POST /documents/generate {type: PI}` or the next
+     amendment. Like every generated document, the PI is proposed for finalizing (ADR 0053), so
+     approvers are notified.
 4. **Purchase-order acknowledgement** (PO-04): `acknowledged_on` on PATCH (with
    `cargo_ready_date`, both editable after issue); recording it on an issued order moves it to
    `acknowledged` (audited, `purchase_order.acknowledged` event).
 
 ## Consequences
 
-- Other modules that count open orders (party summary, exports) should also skip archived
-  drafts; the dependents check and the subject registry already do.
+- Lists, boards, the dependents check, the party summary, list exports, search and lookup skip
+  archived drafts (like archived parties); they stay readable by id, read-only.
 - Merging with documents-messages: both may extend `ComposeDocType` and the type CHECKs of
   `generated_documents` / `document_templates`; the later migration must list every type.
