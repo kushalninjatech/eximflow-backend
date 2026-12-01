@@ -505,12 +505,12 @@ async def test_bills_are_hidden_from_roles_that_cant_see_costs(
     r = await client.post(f"{BILLS}/{made['id']}/transitions", json={"to": "approved"}, headers=ops)
     assert r.status_code == 403
     finance = await ws.add_member(Role.FINANCE)
-    assert (await post(client, BILLS, bill_body(po), finance))["status"] == "draft"
     ok(
         await client.post(
             f"{BILLS}/{made['id']}/transitions", json={"to": "approved"}, headers=finance
         )
     )
+    assert (await post(client, BILLS, bill_body(po, qty="1"), finance))["status"] == "draft"
 
 
 async def test_create_is_idempotent(client: httpx.AsyncClient, ws: Workspace, m: Masters) -> None:
@@ -525,8 +525,10 @@ async def test_create_is_idempotent(client: httpx.AsyncClient, ws: Workspace, m:
 
 async def test_lists_filter_and_page(client: httpx.AsyncClient, ws: Workspace, m: Masters) -> None:
     po = await received_po(client, ws, m)
-    made = [await bill(client, ws, po, qty=q) for q in ("100", "100", "250")]
+    made = [await bill(client, ws, po, qty="100")]
+    # Approved against today's facts: before the other bills of the order exist.
     ok(await move(client, ws, made[0], "approved"))
+    made += [await bill(client, ws, po, qty=q) for q in ("100", "250")]
     page = ok(await client.get(BILLS, params={"limit": 2}, headers=ws.headers()))
     assert len(page["items"]) == 2
     rest = ok(

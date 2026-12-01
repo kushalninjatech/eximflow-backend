@@ -112,7 +112,14 @@ def _status(issues: Sequence[Issue]) -> MatchStatus:
 
 
 def _s(value: Decimal) -> str:
+    """An amount as computed (rounded once to the currency's minor unit)."""
     return format(value, "f")
+
+
+def _q(value: Decimal) -> str:
+    """A quantity as people read it: no trailing zeros, never exponent notation."""
+    text = format(value.normalize(), "f")
+    return "0" if text == "-0" else text
 
 
 def _over(actual: Decimal, limit: Decimal, pct: Decimal) -> Severity | None:
@@ -145,7 +152,7 @@ def _quantity_issues(
 ) -> list[Issue]:
     total = order.billed_elsewhere + billed_here
     issues: list[Issue] = []
-    base = {"billed": _s(total), "unit": order.unit}
+    base = {"billed": _q(total), "unit": order.unit}
     severity = _over(total, order.ordered, tol.quantity_pct)
     if severity is not None:
         issues.append(
@@ -161,7 +168,7 @@ def _quantity_issues(
                     Issue(
                         MatchIssueCode.QTY_OVER_RECEIVED,
                         severity,
-                        {**base, "accepted": _s(order.accepted)},
+                        {**base, "accepted": _q(order.accepted)},
                     )
                 )
     return issues
