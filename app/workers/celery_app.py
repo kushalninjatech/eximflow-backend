@@ -64,6 +64,9 @@ def _init_process(**_: Any) -> None:
     from app.services.notification_rules import install as install_notifications
 
     install_notifications()  # notifications from domain events (ADR 0076)
+    from app.services.customs_links import install as install_customs_links
+
+    install_customs_links()  # money records follow customs declarations (ADR 0104)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

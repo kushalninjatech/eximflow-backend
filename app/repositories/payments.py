@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import ColumnElement, String, case, cast, func, or_, select, tuple_
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -770,6 +771,21 @@ class RealisationRepository(BaseRepository[RealisationRecord]):
                 out[cert_id].append(record_id)
         return out
 
+    async def open_for_declaration(
+        self, declaration_id: uuid.UUID
+    ) -> builtins.list[RealisationRecord]:
+        """Open records that name this customs declaration, locked in id order."""
+        stmt = (
+            select(RealisationRecord)
+            .where(
+                RealisationRecord.customs_declaration_id == declaration_id,
+                RealisationRecord.status == RealisationStatus.OPEN.value,
+            )
+            .order_by(RealisationRecord.id)
+            .with_for_update()
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
     async def open_for_invoice(self, invoice_id: uuid.UUID) -> builtins.list[RealisationRecord]:
         stmt = (
             select(RealisationRecord)
@@ -829,6 +845,24 @@ class IncentiveRepository(BaseRepository[IncentiveClaim]):
 
     async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[IncentiveClaim]:
         stmt = select(IncentiveClaim).where(IncentiveClaim.shipment_id == shipment_id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_declaration(
+        self, declaration_id: uuid.UUID, shipment_id: uuid.UUID
+    ) -> builtins.list[IncentiveClaim]:
+        """Claims linked to the declaration or on its shipment (they may link to it now), locked
+        in id order."""
+        stmt = (
+            select(IncentiveClaim)
+            .where(
+                or_(
+                    IncentiveClaim.customs_declaration_id == declaration_id,
+                    IncentiveClaim.shipment_id == shipment_id,
+                )
+            )
+            .order_by(IncentiveClaim.id)
+            .with_for_update()
+        )
         return list((await self.db.execute(stmt)).scalars())
 
     async def search(
@@ -999,6 +1033,20 @@ class RemittanceAllocationRepository(BaseRepository[RemittanceAllocation]):
             for r in (await self.db.execute(stmt)).all()
         }
 
+    async def live_for_declaration(
+        self, declaration_id: uuid.UUID
+    ) -> builtins.list[RemittanceAllocation]:
+        stmt = (
+            select(RemittanceAllocation)
+            .where(
+                RemittanceAllocation.customs_declaration_id == declaration_id,
+                RemittanceAllocation.reversed_at.is_(None),
+            )
+            .order_by(RemittanceAllocation.id)
+            .with_for_update()
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
     async def live_for_invoice(self, invoice_id: uuid.UUID) -> int:
         stmt = select(func.count()).where(
             RemittanceAllocation.invoice_id == invoice_id,
@@ -1064,6 +1112,30 @@ class ShippingBillLookupRepository:
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def reload_expired(self, declaration_id: uuid.UUID) -> None:
+        """Load the declaration's expired columns (`updated_at` after a flush in the customs
+        write that triggered us) so reading it never lazy-loads. Pending changes are kept."""
+        row = self.db.identity_map.get(self.db.identity_key(CustomsDeclaration, declaration_id))
+        if row is None:
+            return
+        expired = sa_inspect(row).expired_attributes
+        if expired:
+            await self.db.refresh(row, attribute_names=list(expired))
+
+    async def ids_for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[uuid.UUID]:
+        """The shipment's live export declarations, by filing date."""
+        stmt = (
+            select(CustomsDeclaration.id)
+            .where(
+                CustomsDeclaration.shipment_id == shipment_id,
+                CustomsDeclaration.trade_direction == "export",
+                CustomsDeclaration.status.in_([s.value for s in LIVE_DECLARATION_STATUSES]),
+            )
+            .order_by(CustomsDeclaration.declaration_date, CustomsDeclaration.id)
+            .limit(100)
+        )
+        return list((await self.db.execute(stmt)).scalars())
 
     async def ids_by_number(self, number: str, filed_on: date | None) -> builtins.list[uuid.UUID]:
         key = "".join(c for c in number.upper() if c.isalnum())

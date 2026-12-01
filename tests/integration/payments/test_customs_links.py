@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -14,7 +15,7 @@ import pytest
 from app.core import clock
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import SB_DATE, event, sb_body
-from tests.integration.payments.money_support import IRMS, allocate, get, irm
+from tests.integration.payments.money_support import IRMS, allocate, get, irm, rows
 from tests.integration.payments.support import (
     API,
     INCENTIVES,
@@ -183,7 +184,8 @@ async def test_incentive_claims_link_the_shipping_bill_and_read_its_facts(
     assert rodtep["status"] == "eligible"
     assert rodtep["blockers"] == []
 
-    # IGST refund waits for the EGM; once customs records it, the claim's next write sees it.
+    # IGST refund waits for the EGM; customs recording it clears the blocker in the same
+    # transaction (ADR 0104 amendment 2), with no write to the claim.
     igst = await post(
         client,
         INCENTIVES,
@@ -198,17 +200,23 @@ async def test_incentive_claims_link_the_shipping_bill_and_read_its_facts(
     assert igst["customs_declaration_id"] == sb["id"]
     assert {b["code"] for b in igst["blockers"]} == {"egm_pending"}
     assert (await event(client, ws, sb["id"], "leo")).status_code in (200, 201)
+    after_leo = await get(client, f"{INCENTIVES}/{igst['id']}", ws.headers())
+    assert after_leo["version"] == igst["version"]  # nothing the claim reads changed
     r = await event(client, ws, sb["id"], "egm", ref="EGM-SYN-1")
     assert r.status_code in (200, 201), r.text
-    updated = ok(
-        await client.patch(
-            f"{INCENTIVES}/{igst['id']}",
-            json={"notes": "EGM filed"},
-            headers=if_match(ws.headers(), igst["version"]),
-        )
-    )
+    updated = await get(client, f"{INCENTIVES}/{igst['id']}", ws.headers())
     assert updated["declaration_data"]["egm_filed"] is True
     assert (updated["status"], updated["blockers"]) == ("eligible", [])
+    assert updated["version"] == igst["version"] + 1
+    (entry,) = await rows(
+        ws,
+        "SELECT summary, changes FROM audit_log WHERE subject_id = :id"
+        " AND summary LIKE '%updated from customs'",
+        id=igst["id"],
+    )
+    assert entry[1]["status"] == {"from": "blocked", "to": "eligible"}
+    assert entry[1]["blockers"] == {"from": ["egm_pending"], "to": []}
+    assert entry[1]["declaration_data"]["to"]["egm_filed"] is True
 
 
 async def test_explicit_links_and_free_text_without_customs(
@@ -254,3 +262,135 @@ async def test_explicit_links_and_free_text_without_customs(
         )
     )
     assert (unlinked["customs_declaration_id"], unlinked["declaration_ref"]) == (None, "7700009")
+
+
+async def _patch_sb(
+    client: httpx.AsyncClient, ws: Workspace, sb: dict[str, Any], body: dict[str, Any]
+) -> dict[str, Any]:
+    return ok(
+        await client.patch(
+            f"{DECLARATIONS}/{sb['id']}", json=body, headers=if_match(ws.headers(), sb["version"])
+        )
+    )
+
+
+async def test_an_amended_shipping_bill_updates_claims_realisations_and_mappings(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    sb = await _sb(client, ws, sid)
+    claim = await post(
+        client,
+        INCENTIVES,
+        {"shipment_id": sid, "programme_code": "RODTEP", "customs_declaration_id": sb["id"]},
+        ws.headers(),
+    )
+    p = await payment(client, ws, "12450.00")
+    await allocate(client, ws, p["id"], made["invoice"]["id"], "12450.00")
+    remittance = await irm(client, ws, "12450.00")
+    mapped = ok(
+        await client.post(
+            f"{IRMS}/{remittance['id']}/allocations",
+            json={"lines": [{"amount": "12450.00", "customs_declaration_id": sb["id"]}]},
+            headers=if_match(ws.headers(), remittance["version"]),
+        )
+    )
+    new_date = (SB_DATE - timedelta(days=1)).isoformat()
+    amended = await _patch_sb(
+        client,
+        ws,
+        sb,
+        {"number": "7654321", "declaration_date": new_date, "customs_office": "INMUN1"},
+    )
+    assert amended["number"] == "7654321"
+    after = await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers())
+    assert (after["declaration_ref"], after["declaration_date"]) == ("7654321", new_date)
+    assert after["customs_declaration_id"] == sb["id"]
+    rec = (await get(client, f"{REALISATION}?invoice_id={made['invoice']['id']}", ws.headers()))[
+        "items"
+    ][0]
+    assert (rec["declaration_ref"], rec["declaration_date"]) == ("7654321", new_date)
+    line = (await get(client, f"{IRMS}/{remittance['id']}", ws.headers()))["allocations"][0]
+    assert line["id"] == mapped["allocations"][0]["id"]
+    assert (line["declaration_ref"], line["declaration_date"], line["port_code"]) == (
+        "7654321",
+        new_date,
+        "INMUN1",
+    )
+    audit = await rows(
+        ws,
+        "SELECT changes FROM audit_log WHERE subject_id = :id AND summary LIKE '%from customs'",
+        id=claim["id"],
+    )
+    assert audit[-1][0]["declaration_ref"]["to"] == "7654321"
+    # Recording the same facts again changes nothing (idempotent).
+    again = await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers())
+    r = await event(client, ws, sb["id"], "amendment", ref="AMD-1")
+    assert r.status_code in (200, 201), r.text
+    assert (await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers()))["version"] == again[
+        "version"
+    ]
+
+
+async def test_a_cancelled_shipping_bill_blocks_the_claim_and_keeps_the_link(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    sb = await _sb(client, ws, sid)
+    claim = await post(
+        client,
+        INCENTIVES,
+        {
+            "shipment_id": sid,
+            "programme_code": "RODTEP",
+            "declaration_data": {"invoice_value": "12450.00", "invoice_currency": "USD"},
+        },
+        ws.headers(),
+    )
+    assert claim["status"] == "eligible"
+    r = await client.post(
+        f"{DECLARATIONS}/{sb['id']}/transitions",
+        json={"to": "cancelled", "reason": "Filed against the wrong port"},
+        headers=if_match(ws.headers(), sb["version"]),
+    )
+    assert r.status_code == 200, r.text
+    after = await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers())
+    assert after["customs_declaration_id"] == sb["id"]  # flagged, not silently unlinked
+    assert after["status"] == "blocked"
+    assert "declaration_cancelled" in {b["code"] for b in after["blockers"]}
+    # A replacement filed later is not linked behind the person's back.
+    replacement = await _sb(client, ws, sid)
+    still = await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers())
+    assert still["customs_declaration_id"] == sb["id"]
+    relinked = ok(
+        await client.patch(
+            f"{INCENTIVES}/{claim['id']}",
+            json={"customs_declaration_id": replacement["id"]},
+            headers=if_match(ws.headers(), still["version"]),
+        )
+    )
+    assert relinked["declaration_ref"] == replacement["number"]
+    assert relinked["status"] == "eligible"
+
+
+async def test_a_shipping_bill_filed_after_the_claim_is_linked_by_its_number(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    number = f"{uuid.uuid4().int % 10_000_000:07d}"
+    claim = await post(
+        client,
+        INCENTIVES,
+        {"shipment_id": sid, "programme_code": "DRAWBACK", "declaration_ref": number},
+        ws.headers(),
+    )
+    assert claim["customs_declaration_id"] is None
+    assert "drawback_declaration_missing" in {b["code"] for b in claim["blockers"]}
+    sb = await _sb(client, ws, sid, number=number)
+    after = await get(client, f"{INCENTIVES}/{claim['id']}", ws.headers())
+    assert after["customs_declaration_id"] == sb["id"]
+    assert after["declaration_data"]["drawback_claimed"] is True
+    assert "drawback_declaration_missing" not in {b["code"] for b in after["blockers"]}

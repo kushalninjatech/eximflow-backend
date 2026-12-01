@@ -61,6 +61,10 @@ class ShippingBillDirectory(Protocol):
         """A shipment's live export declarations, oldest first."""
         ...
 
+    async def status(self, declaration_id: uuid.UUID) -> str | None:
+        """Any declaration's status (draft, filed, ..., cancelled); None when there is none."""
+        ...
+
 
 def single(found: list[ShippingBillRef]) -> ShippingBillRef | None:
     """The one declaration a reference names; None when there is none or more than one."""
@@ -81,3 +85,10 @@ class NoShippingBills:
     async def for_shipment(self, shipment_id: uuid.UUID) -> list[ShippingBillRef]:
         del shipment_id
         return []
+
+    async def status(self, declaration_id: uuid.UUID) -> str | None:
+        del declaration_id
+        return None
+
+
+CANCELLED = "cancelled"

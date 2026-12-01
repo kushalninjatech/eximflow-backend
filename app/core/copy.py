@@ -1944,6 +1944,10 @@ PAYMENTS: Final[dict[str, str]] = {
     "remittance_needs_target": "Name an invoice or a shipping bill for each line.",
     "declaration_not_found": "We couldn't find that customs declaration.",
     "declaration_other_shipment": "That customs declaration belongs to another shipment.",
+    "claim_declaration_cancelled": (
+        "The shipping bill this claim names was cancelled in customs. Link the replacement or "
+        "correct the number."
+    ),
     "remittance_allocation_not_found": "We couldn't find that mapping on this remittance.",
     "remittance_allocation_reversed": "This mapping was already undone.",
     # Realisation certificates (ADR 0104).
@@ -1991,6 +1995,7 @@ PAYMENT_EVENTS: Final[dict[str, str]] = {
     "realisation.certified": "Realisation completed by its certificate",
     "realisation.cancelled": "Realisation cancelled",
     "workspace.country_packs_changed": "Country packs changed",
+    "money.customs_refreshed": "Claims and realisations updated from customs",
 }
 
 APPROVAL_REASONING: Final[dict[str, str]] = {

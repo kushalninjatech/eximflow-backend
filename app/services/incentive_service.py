@@ -41,6 +41,7 @@ from app.schemas.payments import (
 from app.services.approval_service import ApprovalService
 from app.services.payments.money import fits_minor_unit
 from app.services.payments.shipping_bills import (
+    CANCELLED,
     NoShippingBills,
     ShippingBillDirectory,
     ShippingBillRef,
@@ -80,7 +81,7 @@ class IncentiveService:
         ctx: TenantContext,
         repos: PaymentRepositories,
         lookups: PaymentLookups,
-        approvals: ApprovalService,
+        approvals: ApprovalService | None,
         *,
         amounts_visible: bool,
         signals: ShipmentSignals | None = None,
@@ -234,6 +235,7 @@ class IncentiveService:
             program,
             declaration_id=data.customs_declaration_id,
             sent="customs_declaration_id" in sent,
+            renumbered="declaration_ref" in sent or "declaration_date" in sent,
         )
         for f in _LINKED:
             after = _jsonable(getattr(claim, f))
@@ -283,6 +285,52 @@ class IncentiveService:
         await self._r.incentives.refresh(claim)
         return (await self._reads([claim]))[0]
 
+    async def refresh_declaration(
+        self, declaration_id: uuid.UUID, shipment_id: uuid.UUID
+    ) -> builtins.list[uuid.UUID]:
+        """A customs declaration changed (filed, amended, an LEO / EGM recorded, cancelled):
+        re-link and re-evaluate the claims of its shipment in the same transaction (ADR 0104
+        amendment 2). Idempotent: a claim that ends up as it was is not touched. Returns the
+        claims that changed."""
+        changed: builtins.list[uuid.UUID] = []
+        tenant = await self._tenant()
+        for claim in await self._r.incentives.for_declaration(declaration_id, shipment_id):
+            program = get_pack(claim.pack_code).incentive_program(claim.programme_code)
+            shipment = await self._l.shipments.get_live(claim.shipment_id)
+            if program is None or shipment is None:
+                continue
+            before = {f: _jsonable(getattr(claim, f)) for f in (*_LINKED, "status")}
+            previous = [b["code"] for b in claim.blockers]
+            await self._link(claim, program, declaration_id=None, sent=False)
+            invoice = await self._r.invoices.get_one(claim.invoice_id) if claim.invoice_id else None
+            blockers = await self._evaluate(claim, program, invoice, tenant)
+            changes = {
+                f: {"from": before[f], "to": after}
+                for f in (*_LINKED, "status")
+                if (after := _jsonable(getattr(claim, f))) != before[f]
+            }
+            codes = [b["code"] for b in claim.blockers]
+            if codes != previous:
+                changes["blockers"] = {"from": previous, "to": codes}
+            if not changes:
+                continue
+            claim.version += 1
+            claim.updated_by = self._ctx.actor_id
+            await self._r.incentives.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                summary=f"{program.name} claim for {shipment.ref} updated from customs",
+                changes=changes,
+            )
+            await self._after_blockers(claim, program, shipment, blockers, previous=previous)
+            if self._signals is not None and "status" in changes:
+                await self._signals.tracks(claim.shipment_id)
+            changed.append(claim.id)
+        return changed
+
     async def _link(
         self,
         claim: IncentiveClaim,
@@ -290,6 +338,7 @@ class IncentiveService:
         *,
         declaration_id: uuid.UUID | None,
         sent: bool,
+        renumbered: bool = False,
     ) -> None:
         """Link the claim to its export declaration in customs (ADR 0104 §3): the one named by
         id, else the shipment's declaration with the claim's free-text number, else the shipment's
@@ -315,14 +364,16 @@ class IncentiveService:
             claim.declaration_ref = bill.number
             claim.declaration_date = bill.filed_on
         else:
-            bill = (
-                await self._bills.get(claim.customs_declaration_id)
-                if claim.customs_declaration_id is not None
-                else None
-            )
-            # A person changed the number: the old link no longer holds.
+            linked = claim.customs_declaration_id
+            if linked is not None and await self._bills.status(linked) == CANCELLED:
+                # Kept and flagged (`declaration_cancelled`), never silently relinked.
+                return
+            bill = await self._bills.get(linked) if linked is not None else None
+            # A person typed another number: the old link no longer holds. Otherwise a linked
+            # claim follows its declaration (customs may have amended the number or date).
             if (
-                bill is not None
+                renumbered
+                and bill is not None
                 and claim.declaration_ref
                 and not bill.same_number(claim.declaration_ref, claim.declaration_date)
             ):
@@ -334,8 +385,8 @@ class IncentiveService:
         if bill is None:
             return
         claim.customs_declaration_id = bill.id
-        claim.declaration_ref = claim.declaration_ref or bill.number
-        claim.declaration_date = claim.declaration_date or bill.filed_on
+        claim.declaration_ref = bill.number
+        claim.declaration_date = bill.filed_on or claim.declaration_date
         facts = {
             key: bill.facts[key]
             for key in program.declaration_fields
@@ -410,6 +461,12 @@ class IncentiveService:
                 today=tenant_today(tenant),
             )
         )
+        linked = claim.customs_declaration_id
+        if linked is not None and await self._bills.status(linked) == CANCELLED:
+            blockers = (
+                *blockers,
+                Blocker("declaration_cancelled", copy.PAYMENTS["claim_declaration_cancelled"]),
+            )
         claim.blockers = [
             {"code": b.code, "message": b.message, "action": b.action.value} for b in blockers
         ]
@@ -432,7 +489,8 @@ class IncentiveService:
         if blockers and [b.code for b in blockers] != list(previous):
             await self._event(claim, "incentive.blocked")
         amend = [b for b in blockers if b.action is BlockerAction.AMEND_DECLARATION]
-        if amend and claim.broker_party_id is not None and self._draft_amendments:
+        drafting = self._draft_amendments and self._approvals is not None
+        if amend and claim.broker_party_id is not None and drafting:
             await self._request_amendment(claim, program, shipment, amend)
 
     async def _request_amendment(
@@ -458,6 +516,7 @@ class IncentiveService:
             f"{declaration}|{'|'.join(sorted(b.code for b in blockers))}|{items}".encode()
         ).hexdigest()[:16]
         r = copy.APPROVAL_REASONING
+        assert self._approvals is not None  # drafting needs Approvals (see `_after_blockers`)
         outcome = await self._approvals.propose(
             ProposalCreate(
                 automation=AutomationKey.COLLECTIONS,
