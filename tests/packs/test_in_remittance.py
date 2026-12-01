@@ -65,7 +65,8 @@ def test_periods_do_not_overlap_for_the_same_currency() -> None:
 
 def test_the_certificate_completes_the_last_stage() -> None:
     scheme = IN.realisation
-    assert scheme is not None and scheme.certificate is not None
+    assert scheme is not None
+    assert scheme.certificate is not None
     assert scheme.certificate.completes_stage == scheme.stages[-1].code
 
 
@@ -99,7 +100,9 @@ def test_parameters_are_sourced() -> None:
     assert len(keys) == len(set(keys))
     for p in IN.parameters:
         assert isinstance(p, PackParameter)
-        assert p.sources and p.label and p.value
+        assert p.sources
+        assert p.label
+        assert p.value
 
 
 def test_other_packs_have_no_remittance_scheme_yet() -> None:

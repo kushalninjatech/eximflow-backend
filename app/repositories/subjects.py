@@ -42,9 +42,9 @@ from app.models.message import MessageThread
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import (
-    InwardRemittance,
     Invoice,
     InvoiceNote,
+    InwardRemittance,
     PaymentReceived,
     RealisationCertificate,
 )
