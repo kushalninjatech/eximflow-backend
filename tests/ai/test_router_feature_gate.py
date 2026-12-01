@@ -99,8 +99,8 @@ async def test_router_without_a_gate_does_not_check(
 def test_every_production_task_names_its_ai_feature() -> None:
     cfg = get_router_config()
     assert cfg.tasks
-    for name, task in cfg.tasks.items():
-        assert isinstance(task.feature, AIFeature), name
+    for name, spec in cfg.tasks.items():
+        assert isinstance(spec.feature, AIFeature), name
     by_feature = {t.feature for t in cfg.tasks.values()}
     # Every model-calling feature is governed by at least one task.
     assert {
