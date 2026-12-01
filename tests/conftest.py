@@ -43,9 +43,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from app.api.deps import get_ai_feature_service
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.main import create_app
+from tests.ai_switches import StubFeatures
 
 
 @pytest.fixture
@@ -60,7 +62,11 @@ def tenant_b() -> TenantContext:
 
 @pytest.fixture
 def app() -> FastAPI:
-    return create_app()
+    application = create_app()
+    # Hermetic: every AI feature on without reading the database; tests of the switches
+    # override this (tests/ai_switches.py). The integration `app` fixture uses the real ones.
+    application.dependency_overrides[get_ai_feature_service] = lambda: StubFeatures()
+    return application
 
 
 @pytest.fixture
