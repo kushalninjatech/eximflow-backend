@@ -12,6 +12,14 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.in_.payments import (
+    DECLARATION_FIELDS,
+    DECLARATION_ONLY,
+    DRAWBACK_RULES,
+    IGST_REFUND_RULES,
+    REALISATION,
+    RODTEP_RULES,
+)
 from app.packs.in_.tax_ids import validate_gstin, validate_iec, validate_pan
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -53,14 +61,34 @@ PACK = CountryPack(
         DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ICEGATE"),
     ),
     incentive_programs=(
-        IncentiveProgram("RODTEP", "RoDTEP (Remission of Duties and Taxes on Exported Products)"),
-        IncentiveProgram("ROSCTL", "RoSCTL (Rebate of State and Central Taxes and Levies)"),
-        IncentiveProgram("DRAWBACK", "Duty drawback"),
-        IncentiveProgram("ADVANCE_AUTHORISATION", "Advance Authorisation"),
-        IncentiveProgram("EPCG", "Export Promotion Capital Goods"),
-        IncentiveProgram("IGST_REFUND", "IGST refund on exports"),
-        IncentiveProgram("EOU_SEZ", "EOU / SEZ schemes"),
+        IncentiveProgram(
+            "RODTEP",
+            "RoDTEP (Remission of Duties and Taxes on Exported Products)",
+            rules=RODTEP_RULES,
+            declaration_fields=(*DECLARATION_FIELDS, "rodtep_claimed"),
+        ),
+        IncentiveProgram(
+            "ROSCTL",
+            "RoSCTL (Rebate of State and Central Taxes and Levies)",
+            rules=DECLARATION_ONLY,
+        ),
+        IncentiveProgram(
+            "DRAWBACK",
+            "Duty drawback",
+            rules=DRAWBACK_RULES,
+            declaration_fields=(*DECLARATION_FIELDS, "drawback_claimed"),
+        ),
+        IncentiveProgram("ADVANCE_AUTHORISATION", "Advance Authorisation", rules=DECLARATION_ONLY),
+        IncentiveProgram("EPCG", "Export Promotion Capital Goods", rules=DECLARATION_ONLY),
+        IncentiveProgram(
+            "IGST_REFUND",
+            "IGST refund on exports",
+            rules=IGST_REFUND_RULES,
+            declaration_fields=(*DECLARATION_FIELDS, "egm_filed"),
+        ),
+        IncentiveProgram("EOU_SEZ", "EOU / SEZ schemes", rules=DECLARATION_ONLY),
     ),
+    realisation=REALISATION,
     customs_systems=("ICEGATE", "SWIFT (Single Window Interface for Facilitating Trade)"),
     notes=(
         "Financial year April-March is mandatory for companies (Companies Act 2013 s.2(41)).",
