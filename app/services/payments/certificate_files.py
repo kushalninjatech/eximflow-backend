@@ -11,6 +11,7 @@ from decimal import Decimal
 from app.services.imports.tabular import XLSX_MAGIC, TabularError, cell_text, read_table
 
 MAX_COLUMNS = 60
+ACCEPTED = (".json", ".xlsx", ".csv", ".txt", ".tsv")
 
 
 class CertificateFileError(ValueError):
@@ -81,8 +82,12 @@ def read_certificate_file(
         raise CertificateFileError("too_large", f"larger than {max_bytes // (1024 * 1024)} MB")
     if data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"["):
         return _read_json(data, max_rows=max_rows)
-    name = filename.lower()
+    name = filename.lower().rsplit("/", 1)[-1]
     is_xlsx = data.startswith(XLSX_MAGIC)
+    if "." in name and not name.endswith(ACCEPTED):
+        raise CertificateFileError("unsupported_type", "upload JSON, CSV or XLSX")
+    if not is_xlsx and b"\x00" in data[:4096]:
+        raise CertificateFileError("unreadable", "this isn't a text or XLSX file")
     if not name.endswith((".xlsx", ".csv", ".txt", ".tsv")):
         name = "upload.xlsx" if is_xlsx else "upload.csv"
     try:

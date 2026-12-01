@@ -108,3 +108,17 @@ def test_unreadable_spreadsheet() -> None:
     with pytest.raises(CertificateFileError) as err:
         read_certificate_file("x.xlsx", b"PK\x03\x04broken", **LIMITS)
     assert err.value.code == "unreadable"
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "code"),
+    [
+        ("ebrc.xls", b"anything", "unsupported_type"),
+        ("ebrc.pdf", b"%PDF-1.7", "unsupported_type"),
+        ("noext", b"\x00\x01binary", "unreadable"),
+    ],
+)
+def test_other_files_are_refused(name: str, data: bytes, code: str) -> None:
+    with pytest.raises(CertificateFileError) as err:
+        read_certificate_file(name, data, **LIMITS)
+    assert err.value.code == code
