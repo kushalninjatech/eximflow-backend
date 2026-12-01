@@ -109,3 +109,21 @@ def ratio(part: int, whole: int) -> Decimal | None:
     if whole <= 0:
         return None
     return (Decimal(part) / Decimal(whole)).quantize(Decimal("0.0001"))
+
+
+class AutonomySuggestionRead(BaseModel):
+    """Earned autonomy (BUILD_PROMPT §10): a suggested level change for one exact policy. It is
+    only ever a suggestion; a person applies it with `PUT /automations/{key}/policy`."""
+
+    policy_id: uuid.UUID
+    automation: AutomationKey
+    automation_name: str
+    action_type: ActionType
+    action_label: str
+    recipient_class: RecipientClass
+    level: AutonomyLevel
+    direction: str
+    to_level: AutonomyLevel
+    message: str
+    consecutive_approved_as_is: int
+    rejected_total: int

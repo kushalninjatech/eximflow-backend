@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends
 from app.api.deps import get_automation_service, require
 from app.core.approval_constants import AutomationKey
 from app.core.permissions import Permission
-from app.schemas.automation import AutomationRead, PolicyRead, PolicyWrite
+from app.schemas.automation import (
+    AutomationRead,
+    AutonomySuggestionRead,
+    PolicyRead,
+    PolicyWrite,
+)
 from app.services.automation_service import AutomationService
 
 router = APIRouter(prefix="/automations", tags=["automations"])
@@ -20,6 +25,18 @@ async def list_automations(
     service: AutomationService = Depends(get_automation_service),
 ) -> list[AutomationRead]:
     return await service.list()
+
+
+@router.get(
+    "/suggestions",
+    response_model=list[AutonomySuggestionRead],
+    dependencies=[Depends(require(Permission.TRADE_READ))],
+)
+async def list_autonomy_suggestions(
+    service: AutomationService = Depends(get_automation_service),
+) -> list[AutonomySuggestionRead]:
+    """Earned autonomy: suggested level changes. Suggestions only; nothing is raised on its own."""
+    return await service.suggestions()
 
 
 @router.put(

@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     inbox_ai,
     integrations,
     letters_of_credit,
+    memory,
     operations,
     order_shipments,
     orders,
@@ -26,9 +27,11 @@ from app.api.v1.endpoints import (
     parties,
     payments,
     products,
+    purser,
     reference,
     rule_packs,
     shipments,
+    skills,
     stream,
     tracking,
     views,
@@ -70,6 +73,9 @@ api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
 api_router.include_router(inbox_ai.inbox_router)
 api_router.include_router(inbox_ai.orders_router)
+api_router.include_router(purser.router)
+api_router.include_router(memory.router)
+api_router.include_router(skills.router)
 api_router.include_router(imports.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)

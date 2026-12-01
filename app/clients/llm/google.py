@@ -13,7 +13,7 @@ Verified against google-genai 3.6.1 (`google/genai/types.py`, `models.py`):
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -34,7 +34,11 @@ from app.clients.llm.base import (
     StreamEvent,
     StructuredResponse,
     TextDelta,
+    TextPart,
+    ToolSpec,
+    TurnEvent,
     parse_output,
+    unsupported_turn,
 )
 from app.clients.llm.schema import strict_json_schema
 
@@ -129,6 +133,12 @@ class GoogleProvider:
             stop_reason=finish,
         )
 
+    def stream_turn(
+        self, request: LLMRequest, tools: Sequence[ToolSpec], *, tools_enabled: bool
+    ) -> AsyncIterator[TurnEvent]:
+        # TODO(verify): tool use on this provider for Purser (ADR 0058); Claude only for now.
+        return unsupported_turn(self.name, request.model)
+
     async def close(self) -> None:
         await self._client.aio.aclose()
 
@@ -138,7 +148,7 @@ def _content(message: LLMMessage) -> types.Content:
     for part in message.parts:
         if isinstance(part, ImagePart):
             parts.append(types.Part.from_bytes(data=part.data, mime_type=part.media_type))
-        else:
+        elif isinstance(part, TextPart):
             parts.append(types.Part(text=part.text))
     return types.Content(role="model" if message.role == "assistant" else "user", parts=parts)
 

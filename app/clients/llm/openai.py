@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import base64
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, cast
 
 import openai
@@ -36,7 +36,12 @@ from app.clients.llm.base import (
     StreamEvent,
     StructuredResponse,
     TextDelta,
+    TextPart,
+    ToolResultPart,
+    ToolSpec,
+    TurnEvent,
     parse_output,
+    unsupported_turn,
 )
 from app.clients.llm.schema import strict_json_schema
 
@@ -131,6 +136,12 @@ class OpenAIProvider:
             stop_reason=final.status if final else None,
         )
 
+    def stream_turn(
+        self, request: LLMRequest, tools: Sequence[ToolSpec], *, tools_enabled: bool
+    ) -> AsyncIterator[TurnEvent]:
+        # TODO(verify): tool use on this provider for Purser (ADR 0058); Claude only for now.
+        return unsupported_turn(self.name, request.model)
+
     async def close(self) -> None:
         await self._client.close()
 
@@ -149,8 +160,9 @@ def _message(message: LLMMessage) -> dict[str, Any]:
                     "detail": "auto",
                 }
             )
-        else:
-            content.append({"type": "input_text", "text": part.text})
+        elif isinstance(part, TextPart | ToolResultPart):
+            text = part.text if isinstance(part, TextPart) else part.content
+            content.append({"type": "input_text", "text": text})
     return {"role": "user", "content": content}
 
 

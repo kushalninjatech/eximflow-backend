@@ -8,13 +8,20 @@ Verified against anthropic 2.15.0 (API version 2026-10-21):
 - Prompt caching: `cache_control: {"type": "ephemeral"}` on the system block (stable prefix).
 - Usage: `input_tokens` excludes cache reads/writes, reported separately.
 - `stop_reason == "refusal"` is a safety decline.
+- Tool turns (Purser, ADR 0058): `messages.stream(..., tools=[{name, description, input_schema}],
+  tool_choice={"type": "auto" | "none"})`; text via `text_stream`, then `get_final_message()` and
+  its `tool_use` blocks (`id`, `name`, `input`). Forced tool choice (`any`/`tool`) is rejected by
+  Claude Opus 5.5, so only `auto`/`none` are used. Thinking is always on for Opus 5.5: the final
+  message's content blocks are echoed back unchanged (`ProviderBlocksPart`) within the turn.
+  TODO(verify): replaying earlier turns as plain text (no thinking blocks) against the
+  preserved-thinking history check for accounts created after 2026-08-31.
 """
 
 from __future__ import annotations
 
 import base64
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, cast
 
 import anthropic
@@ -23,11 +30,13 @@ from anthropic.types import Message, MessageParam
 from pydantic import BaseModel
 
 from app.clients.llm.base import (
+    ContentPart,
     ImagePart,
     LLMMessage,
     LLMProviderError,
     LLMRequest,
     LLMUsage,
+    ProviderBlocksPart,
     ProviderName,
     ProviderRefusalError,
     ProviderRejectedError,
@@ -36,6 +45,12 @@ from app.clients.llm.base import (
     StreamEvent,
     StructuredResponse,
     TextDelta,
+    TextPart,
+    ToolCallPart,
+    ToolResultPart,
+    ToolSpec,
+    TurnEnd,
+    TurnEvent,
     parse_output,
 )
 
@@ -118,14 +133,91 @@ class AnthropicProvider:
             stop_reason=final.stop_reason,
         )
 
+    async def stream_turn(
+        self, request: LLMRequest, tools: Sequence[ToolSpec], *, tools_enabled: bool
+    ) -> AsyncIterator[TurnEvent]:
+        params = self._params(request)
+        params["tools"] = [
+            {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+            for t in tools
+        ]
+        params["tool_choice"] = {"type": "auto" if tools_enabled else "none"}
+        if request.effort:
+            params["output_config"] = {"effort": request.effort}
+        started = time.perf_counter()
+        try:
+            async with self._client.messages.stream(**params) as stream:
+                async for text in stream.text_stream:
+                    yield TextDelta(text)
+                final = await stream.get_final_message()
+                request_id = stream.request_id
+        except anthropic.APIError as exc:
+            raise _map_error(exc, request) from exc
+        usage = _usage(final)
+        if final.stop_reason == "refusal":
+            raise ProviderRefusalError(
+                self.name, request.model, "model declined (refusal)", usage, request_id
+            )
+        calls: list[ToolCallPart] = []
+        parts: list[ContentPart] = [
+            ProviderBlocksPart(
+                self.name,
+                tuple(
+                    cast(dict[str, object], b.model_dump(mode="json", exclude_none=True))
+                    for b in final.content
+                ),
+            )
+        ]
+        for block in final.content:
+            if block.type == "text":
+                parts.append(TextPart(block.text))
+            elif block.type == "tool_use":
+                args = block.input if isinstance(block.input, dict) else {}
+                call = ToolCallPart(block.id, block.name, dict(args))
+                calls.append(call)
+                parts.append(call)
+        yield TurnEnd(
+            model=request.model,
+            provider=self.name,
+            usage=usage,
+            latency_ms=_ms(started),
+            tool_calls=tuple(calls),
+            assistant=LLMMessage("assistant", tuple(parts)),
+            request_id=request_id,
+            stop_reason=final.stop_reason,
+        )
+
     async def close(self) -> None:
         await self._client.close()
 
 
 def _message(message: LLMMessage) -> MessageParam:
+    own = [
+        p for p in message.parts if isinstance(p, ProviderBlocksPart) and p.provider == "anthropic"
+    ]
+    if own:
+        # Our own blocks from this turn, passed back exactly as they came.
+        return cast(
+            MessageParam, {"role": message.role, "content": [dict(b) for b in own[0].blocks]}
+        )
     content: list[dict[str, Any]] = []
     for part in message.parts:
-        if isinstance(part, ImagePart):
+        if isinstance(part, ProviderBlocksPart):
+            continue
+        if isinstance(part, ToolCallPart):
+            content.append(
+                {"type": "tool_use", "id": part.id, "name": part.name, "input": part.arguments}
+            )
+        elif isinstance(part, ToolResultPart):
+            content.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": part.call_id,
+                    "content": part.content,
+                    "is_error": part.is_error,
+                }
+            )
+        elif isinstance(part, ImagePart):
             content.append(
                 {
                     "type": "image",

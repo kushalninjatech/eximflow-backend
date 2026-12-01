@@ -750,6 +750,8 @@ ACTION_LABELS: Final[dict[str, str]] = {
     "accept_lc_amendment": "Accept an LC amendment",
     "change_buyer_commitment": "Change price, quantity or dates agreed with the buyer",
     "delete_data": "Delete data",
+    "confirm_memory": "Remember a fact learned by AI",
+    "adopt_rule": "Add a suggested document rule",
 }
 
 RECIPIENT_CLASS_LABELS: Final[dict[str, str]] = {
@@ -800,6 +802,8 @@ SCAN_FINDING_LABELS: Final[dict[str, str]] = {
     "scan_blocked": "Blocked by the outbound check",
     "blocking_discrepancy": "The document check found a blocking discrepancy",
     "quiet_hours": "Drafted outside the recipient's working hours",
+    "chat_draft": "Drafted in Purser at your request",
+    "untrusted_context": "Drafted after reading outside messages or documents: check it closely",
 }
 
 LEVEL_SUGGESTIONS: Final[dict[str, str]] = {
@@ -849,6 +853,7 @@ APPROVAL_ERRORS: Final[dict[str, str]] = {
     "policy_not_allowed": "This can't be set to run on its own: {reason}",
     "automation_unknown": "Unknown automation.",
     "action_not_in_automation": "{automation} doesn't do this kind of action.",
+    "no_applier": "This can't be approved from here. Open it where it was suggested.",
 }
 
 OUTBOX_ERRORS: Final[dict[str, str]] = {
@@ -1644,6 +1649,100 @@ BUYER_IMPACT_LABELS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- Purser, memory, skills
+
+PURSER: Final[dict[str, str]] = {
+    "tool_denied": "This isn't available to you in Purser.",
+    "tool_blocked_untrusted": (
+        "Not run: this answer already read messages or documents from outside the company, so "
+        "Purser can't take further steps in it. Ask again in a new message."
+    ),
+    "not_found": "No such record in this workspace.",
+    "draft_waiting": "Drafted and waiting in Approvals: {summary}",
+    "memory_waiting": "Suggested for your team to confirm: {text}",
+    "rule_waiting": "Suggested rule waiting in Approvals: {title}",
+    "no_contact": "{name} has no contact with an {channel} address. Add one in Parties first.",
+    "no_prices": "No prices on record for these products yet. Add a quotation first.",
+    "price_missing": "Price needed",
+    "conversation_not_found": "Conversation not found.",
+    "conversation_title": "New conversation",
+    "skill_not_active": "That skill has no active version.",
+    "trigger": "Asked in Purser: {question}",
+    "if_approved_message": "The message is sent to {name}.",
+    "if_approved_document": "The {kind} is finalized and kept with your documents.",
+    "if_approved_quotation": "The quotation is issued to {name}.",
+    "if_approved_rule": "The rule is added to a draft of the rule pack for review.",
+    "if_approved_memory": "AI uses this fact in drafts and answers, and cites it.",
+    "tool_started": "Looking up {label}",
+    "earlier_answer": "Earlier answer (based on messages or documents from outside the company)",
+}
+
+PURSER_TOOL_LABELS: Final[dict[str, str]] = {
+    "search_shipments": "shipments",
+    "get_shipment": "the shipment",
+    "list_cutoffs": "cut-offs",
+    "get_party": "the party",
+    "query_metrics": "the numbers",
+    "get_receivables": "receivables",
+    "get_tracking": "tracking",
+    "search_documents": "documents",
+    "search_messages": "messages",
+    "draft_message": "a draft message",
+    "draft_document": "a draft document",
+    "draft_quotation": "a draft quotation",
+    "propose_rule": "a suggested rule",
+    "propose_memory": "a fact to remember",
+}
+
+# Modules that aren't part of this workspace yet: tools say so plainly.
+PURSER_NOT_AVAILABLE: Final[dict[str, str]] = {
+    "receivables": "Payments isn't set up in this workspace yet, so receivables aren't available.",
+    "tracking": "Live tracking isn't set up in this workspace yet.",
+    "incentives": "Incentive claims aren't available yet: they arrive with Payments.",
+    "freight_quotes": "Freight quote comparison isn't available yet: it arrives with Freight quotes.",
+}
+
+PURSER_STOPPED: Final[dict[str, str]] = {
+    "step_limit": "I stopped here: this needed more steps than I take in one answer. Ask a narrower question.",
+    "turn_budget": "I stopped here to keep this answer within its AI budget.",
+    "tenant_budget": "I stopped here: today's AI budget for your workspace is used up.",
+    "rate_limited": "I'm getting a lot of requests right now. Try again in a minute.",
+    "providers_unavailable": "AI is temporarily unavailable. Try again in a minute.",
+    "no_answer": "I couldn't put an answer together. Try rephrasing.",
+}
+
+MEMORY: Final[dict[str, str]] = {
+    "not_found": "Memory not found.",
+    "not_proposed": "Only a suggested fact can be confirmed or rejected.",
+    "scope_needs_id": "Say which {scope} this is about.",
+    "scope_mismatch": "This kind of memory doesn't take that reference.",
+    "scope_unknown": "That {scope} doesn't exist.",
+    "all_parties": "Across all parties",
+    "learned_notify": "{party} wants {value} as {field} — from {count} of your corrections",
+    "learned_edit": "{party}: you changed “{before}” to “{after}” in {count} of your corrections",
+    "learned_discrepancy": "{rule} on shipments to {country} — fixed {count} times",
+    "contradiction": "Two confirmed facts disagree: {a} / {b}. Keep one.",
+    "proposed": "Learned from your history: {text}",
+    "confirmed": "Confirmed: {text}",
+    "rejected": "Rejected: {text}",
+    "expired": "Expired: {text}",
+}
+
+SKILLS: Final[dict[str, str]] = {
+    "not_found": "Skill not found.",
+    "version_not_found": "Skill version not found.",
+    "name_taken": "A skill with that name already exists.",
+    "unknown_tools": "These aren't Purser tools: {tools}.",
+    "unknown_suite": "Unknown eval suite: {suite}.",
+    "eval_required": "This version hasn't passed its eval suite. Run the evals first.",
+    "eval_stale": "This version changed after its evals ran. Run them again.",
+    "already_active": "This version is already active.",
+    "no_previous": "There's no earlier version that passed its evals to roll back to.",
+    "activated": "Skill {name} now uses version {version}",
+    "rolled_back": "Skill {name} rolled back to version {version}",
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -1735,4 +1834,10 @@ def all_strings() -> list[str]:
         *RECOVERY_TASKS.values(),
         *RECOVERY_MESSAGES.values(),
         *BUYER_IMPACT_LABELS.values(),
+        *PURSER.values(),
+        *PURSER_TOOL_LABELS.values(),
+        *PURSER_NOT_AVAILABLE.values(),
+        *PURSER_STOPPED.values(),
+        *MEMORY.values(),
+        *SKILLS.values(),
     ]

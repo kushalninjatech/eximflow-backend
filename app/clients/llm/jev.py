@@ -29,7 +29,7 @@ import enum
 import json
 import time
 import typing
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -45,7 +45,10 @@ from app.clients.llm.base import (
     ProviderUnavailableError,
     StreamEvent,
     StructuredResponse,
+    ToolSpec,
+    TurnEvent,
     parse_output,
+    unsupported_turn,
 )
 
 CONFIDENCE_FIELD = "confidence"
@@ -120,6 +123,12 @@ class JevProvider:
     async def stream_text(self, request: LLMRequest) -> AsyncIterator[StreamEvent]:
         raise ProviderRejectedError(self.name, request.model, "Jev does not stream chat text")
         yield  # pragma: no cover - makes this an async generator
+
+    def stream_turn(
+        self, request: LLMRequest, tools: Sequence[ToolSpec], *, tools_enabled: bool
+    ) -> AsyncIterator[TurnEvent]:
+        # TODO(verify): tool use on this provider for Purser (ADR 0058); Claude only for now.
+        return unsupported_turn(self.name, request.model)
 
     async def close(self) -> None:
         await self._client.aclose()

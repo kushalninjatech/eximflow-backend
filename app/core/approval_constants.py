@@ -129,6 +129,9 @@ class ActionType(StrEnum):
     ACCEPT_LC_AMENDMENT = "accept_lc_amendment"
     CHANGE_BUYER_COMMITMENT = "change_buyer_commitment"
     DELETE_DATA = "delete_data"
+    # Internal decisions on what the AI learned (BUILD_PROMPT §11.2): always a person's call.
+    CONFIRM_MEMORY = "confirm_memory"
+    ADOPT_RULE = "adopt_rule"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -139,6 +142,8 @@ NEVER_AUTOMATIC: Final = frozenset(
         ActionType.ACCEPT_LC_AMENDMENT,
         ActionType.CHANGE_BUYER_COMMITMENT,
         ActionType.DELETE_DATA,
+        ActionType.CONFIRM_MEMORY,
+        ActionType.ADOPT_RULE,
     }
 )
 
@@ -157,6 +162,9 @@ class ActionSpec:
     affects_money: bool = False
     # A "decision" (Approvals tab) rather than a message.
     is_decision: bool = False
+    # Applied inside our own database when approved (no external side effect, so no outbox
+    # item): a registered `ApprovalApplier` carries it out in the approval's transaction.
+    applies_internally: bool = False
 
     @property
     def never_automatic(self) -> bool:
@@ -171,8 +179,21 @@ class ActionSpec:
         return MESSAGE_EDITABLE_FIELDS if self.sends_message else frozenset()
 
 
-def _spec(t: ActionType, *, sends: bool, money: bool = False, decision: bool = False) -> ActionSpec:
-    return ActionSpec(type=t, sends_message=sends, affects_money=money, is_decision=decision)
+def _spec(
+    t: ActionType,
+    *,
+    sends: bool,
+    money: bool = False,
+    decision: bool = False,
+    internal: bool = False,
+) -> ActionSpec:
+    return ActionSpec(
+        type=t,
+        sends_message=sends,
+        affects_money=money,
+        is_decision=decision,
+        applies_internally=internal,
+    )
 
 
 ACTIONS: Final[dict[ActionType, ActionSpec]] = {
@@ -193,6 +214,8 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         _spec(ActionType.ACCEPT_LC_AMENDMENT, sends=False, money=True, decision=True),
         _spec(ActionType.CHANGE_BUYER_COMMITMENT, sends=False, money=True, decision=True),
         _spec(ActionType.DELETE_DATA, sends=False, decision=True),
+        _spec(ActionType.CONFIRM_MEMORY, sends=False, decision=True, internal=True),
+        _spec(ActionType.ADOPT_RULE, sends=False, decision=True, internal=True),
     )
 }
 
@@ -243,3 +266,8 @@ def may_propose(automation: AutomationKey, action: ActionType) -> bool:
 class RiskFlag(StrEnum):
     FIRST_CONTACT = "first_contact"
     SCAN_BLOCKED = "scan_blocked"
+    # Drafted in Purser at a person's request: always goes to Approvals, whatever the policy
+    # (ADR 0058). Purser drafts; it never sends.
+    CHAT_DRAFT = "chat_draft"
+    # The conversation had read messages or documents from outside the company earlier.
+    UNTRUSTED_CONTEXT = "untrusted_context"

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -92,6 +92,26 @@ class PriceFactsSource(Protocol):
     async def price_facts(self, recipient_party_id: uuid.UUID | None) -> Sequence[PriceFact]: ...
 
 
+@dataclass(frozen=True)
+class InternalDecision:
+    """An approved or rejected internal action (`ActionSpec.applies_internally`)."""
+
+    approval_id: uuid.UUID
+    action_type: ActionType
+    subject_type: str | None
+    subject_id: uuid.UUID | None
+    payload: dict[str, Any]
+    approved: bool
+
+
+class ApprovalApplier(Protocol):
+    """Carries out an internal action in the approval's own transaction (ADR 0058).
+
+    Raises an `AppError` to refuse (the approval then stays pending)."""
+
+    async def apply(self, decision: InternalDecision, actor: CurrentUser) -> None: ...
+
+
 class NoPriceFacts:
     """Until quotations/PIs exist (Orders module), there are no price facts to compare against."""
 
@@ -166,6 +186,7 @@ class ApprovalService:
         settings: ApprovalSettings | None = None,
         prices: PriceFactsSource | None = None,
         guards: ApprovalGuards | None = None,
+        appliers: Mapping[ActionType, ApprovalApplier] | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -174,6 +195,7 @@ class ApprovalService:
         # Module conditions checked before a person's approval is accepted (finalize document:
         # no blocking discrepancy). Automatic actions are re-checked by their outbox handler.
         self._guards = guards if guards is not None else default_guards
+        self._appliers: Mapping[ActionType, ApprovalApplier] = appliers or {}
 
     # ================================================================ propose
 
@@ -380,9 +402,13 @@ class ApprovalService:
                 )
 
         now = clock.now()
-        approval.outbox_item_id = await self._enqueue(
-            approval, final, recipient, not_before=None, automatic=False
-        )
+        if spec.applies_internally:
+            # Applied here, in this transaction; nothing leaves the company, so no outbox item.
+            await self._apply_internal(approval, actor, approved=True)
+        else:
+            approval.outbox_item_id = await self._enqueue(
+                approval, final, recipient, not_before=None, automatic=False
+            )
         approval.status = (
             ApprovalStatus.EDITED_AND_APPROVED.value if diff else ApprovalStatus.APPROVED.value
         )
@@ -412,6 +438,8 @@ class ApprovalService:
         self, approval_id: uuid.UUID, request: RejectRequest, actor: CurrentUser
     ) -> ApprovalRead:
         approval = await self._pending(approval_id)
+        if action_spec(ActionType(approval.action_type)).applies_internally:
+            await self._apply_internal(approval, actor, approved=False)
         now = clock.now()
         approval.status = ApprovalStatus.REJECTED.value
         approval.decided_by = actor.user_id
@@ -464,6 +492,66 @@ class ApprovalService:
             outbox_item=OutboxItemRead.model_validate(item),
             approval_id=approval.id if approval else None,
             approval_status=ApprovalStatus(approval.status) if approval else None,
+        )
+
+    async def settle_internal(
+        self,
+        subject_type: str,
+        subject_id: uuid.UUID,
+        *,
+        approved: bool,
+        actor: CurrentUser,
+        reason: str | None = None,
+    ) -> builtins.list[uuid.UUID]:
+        """The subject was decided on its own screen (e.g. a memory confirmed on Parties): close
+        its pending internal approvals the same way, without applying them again."""
+        settled: builtins.list[uuid.UUID] = []
+        for approval in await self._r.approvals.pending_for_subject(subject_type, subject_id):
+            if not action_spec(ActionType(approval.action_type)).applies_internally:
+                continue
+            now = clock.now()
+            approval.status = (
+                ApprovalStatus.APPROVED.value if approved else ApprovalStatus.REJECTED.value
+            )
+            approval.decided_by = actor.user_id
+            approval.decided_at = now
+            if approved:
+                approval.final_payload = dict(approval.payload)
+            else:
+                approval.reject_reason = reason or "rejected"
+            approval.version += 1
+            await self._r.approvals.flush()
+            kind = FeedbackKind.APPROVE_AS_IS if approved else FeedbackKind.REJECT
+            await self._feedback(approval, kind, actor, reason=None if approved else reason)
+            await self._learn(approval, kind, now)
+            await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
+            await self._record(
+                approval,
+                AuditAction.APPROVE if approved else AuditAction.REJECT,
+                "approval.approved" if approved else "approval.rejected",
+                "approval_approved" if approved else "approval_rejected",
+                changes={"status": {"from": "pending", "to": approval.status}},
+            )
+            settled.append(approval.id)
+        return settled
+
+    async def _apply_internal(
+        self, approval: Approval, actor: CurrentUser, *, approved: bool
+    ) -> None:
+        action = ActionType(approval.action_type)
+        applier = self._appliers.get(action)
+        if applier is None:
+            raise ConflictError(copy.APPROVAL_ERRORS["no_applier"])
+        await applier.apply(
+            InternalDecision(
+                approval_id=approval.id,
+                action_type=action,
+                subject_type=approval.subject_type,
+                subject_id=approval.subject_id,
+                payload=dict(approval.payload),
+                approved=approved,
+            ),
+            actor,
         )
 
     # ================================================================ expiry (timers)

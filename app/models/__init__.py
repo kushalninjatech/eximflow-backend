@@ -23,6 +23,7 @@ from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
 from app.models.membership import Membership
+from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.models.numbering import NumberingSeries
 from app.models.orders import (
@@ -48,6 +49,7 @@ from app.models.payments import (
     RealisationRecord,
 )
 from app.models.product import Product, ProductDGInfo
+from app.models.purser import PurserConversation, PurserMessage
 from app.models.reference import (
     ContainerType,
     Country,
@@ -77,6 +79,7 @@ from app.models.shipment import (
     ShipmentLine,
 )
 from app.models.shipment_requirement import ShipmentDocRequirement
+from app.models.skill import Skill, SkillVersion
 from app.models.task import Task
 from app.models.tenant import Tenant
 from app.models.tracking import (
@@ -143,6 +146,7 @@ __all__ = [
     "LLMCall",
     "LetterOfCredit",
     "Membership",
+    "MemoryItem",
     "Message",
     "MessageAnalysis",
     "MessageAttachment",
@@ -164,6 +168,8 @@ __all__ = [
     "ProductDGInfo",
     "PurchaseOrder",
     "PurchaseOrderLine",
+    "PurserConversation",
+    "PurserMessage",
     "Quotation",
     "QuotationLine",
     "RealisationRecord",
@@ -180,6 +186,8 @@ __all__ = [
     "ShipmentDocRequirement",
     "ShipmentException",
     "ShipmentLine",
+    "Skill",
+    "SkillVersion",
     "Task",
     "Tenant",
     "Timer",

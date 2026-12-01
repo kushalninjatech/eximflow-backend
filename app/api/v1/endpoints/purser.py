@@ -1,0 +1,77 @@
+"""Purser, the chat assistant (BUILD_PROMPT §8.11). Thin: validate, call the service.
+
+Answers stream live on `GET /api/v1/stream` (`purser.delta`, `purser.tool`, then
+`purser.message.completed`); the POST returns the stored answer with its validated citations.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+
+from app.api.deps import get_purser_service, require
+from app.core.permissions import Permission
+from app.schemas.auth import CurrentUser
+from app.schemas.purser import (
+    AskRequest,
+    ConversationCreate,
+    ConversationDetail,
+    ConversationPage,
+    ConversationRead,
+    PurserMessagePage,
+    PurserMessageRead,
+)
+from app.services.purser_service import PurserService
+
+router = APIRouter(prefix="/purser", tags=["purser"])
+
+# Any member may use Purser; each tool checks the person's own permissions.
+MEMBER = require(Permission.TENANT_READ)
+Service = Annotated[PurserService, Depends(get_purser_service)]
+
+
+@router.post("/conversations", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
+async def create_conversation(
+    body: ConversationCreate, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationRead:
+    return await service.create_conversation(user, body)
+
+
+@router.get("/conversations", response_model=ConversationPage)
+async def list_conversations(
+    service: Service,
+    user: CurrentUser = Depends(MEMBER),
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> ConversationPage:
+    return await service.list_conversations(user, cursor=cursor, limit=limit)
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+async def get_conversation(
+    conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationDetail:
+    return await service.get_conversation(user, conversation_id)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=PurserMessagePage)
+async def list_messages(
+    conversation_id: uuid.UUID,
+    service: Service,
+    user: CurrentUser = Depends(MEMBER),
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> PurserMessagePage:
+    return await service.messages(user, conversation_id, cursor=cursor, limit=limit)
+
+
+@router.post("/conversations/{conversation_id}/messages", response_model=PurserMessageRead)
+async def ask(
+    conversation_id: uuid.UUID,
+    body: AskRequest,
+    service: Service,
+    user: CurrentUser = Depends(MEMBER),
+) -> PurserMessageRead:
+    return await service.ask(user, conversation_id, body)

@@ -17,6 +17,7 @@ models:
     output: "20.00"
     supports_temperature: false   # API version 2026-10-21 rejects sampling parameters
     supports_images: true
+    supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
   claude-sonnet-5-5:
     provider: anthropic
     input: "2.00"
@@ -25,6 +26,7 @@ models:
     output: "10.00"
     supports_temperature: false
     supports_images: true
+    supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
   claude-haiku-5-5:
     provider: anthropic
     input: "0.10"
@@ -33,6 +35,7 @@ models:
     output: "0.50"
     supports_temperature: false
     supports_images: true
+    supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
     notes: "Prompts over 100K tokens are billed at $0.50/$2.50; the router's ceiling uses the base rate."
   gpt-6.2-astra:
     provider: openai
@@ -312,4 +315,20 @@ tasks:
     timeout_s: 60
     second_opinion: false
     cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  purser_planner:
+    # Purser's tool loop (ADR 0058): one ai_run per step; the planner enforces the step limit
+    # and per-turn budget, the router the tenant's daily budget. Claude models only until the
+    # other adapters implement tool turns.
+    tier: frontier
+    mode: planner
+    prompt_version: v1
+    output_schema: null
+    primary: claude-opus-5-5
+    fallbacks: [claude-sonnet-5-5]
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
     allow_bank_details: false

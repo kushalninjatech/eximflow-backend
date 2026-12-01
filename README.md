@@ -175,6 +175,20 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   picks the contact, channel and language from master data and confirmed memory, respects quiet
   hours in the recipient's zone and drafts through Approvals. `GET /api/v1/follow-ups`,
   `POST /follow-ups/{id}/snooze|stop`.
+## Purser, memory and skills
+
+- `/api/v1/purser/*`: the chat assistant. `app/ai/purser/planner.py` runs Claude's tool use through
+  `ModelRouter.plan_turn` with a step limit and per-answer budget; tools are typed, tenant-scoped and
+  permission-checked (`app/services/purser/toolbox.py`); `query_metrics` is a closed set of
+  parameterised queries. Drafts land in Approvals and never send. After untrusted text is read, the
+  answer can call no more tools. Answers cite records the tools returned; live frames go out on
+  `/api/v1/stream` (ADR 0058, 0059).
+- `memory_items`: facts the AI learned, used only after a person confirms them
+  (`/api/v1/memory/*`, `/parties/{id}/memory`); hybrid retrieval through the `memories` collection;
+  nightly consolidation and learning from repeated corrections (`app/workers/memory_tasks.py`,
+  ADR 0060, 0061).
+- `/api/v1/skills/*`: versioned procedures for Purser, activated only after their eval suite passes,
+  with rollback; `GET /automations/suggestions` lists earned-autonomy suggestions (ADR 0062).
 
 ## Integrations, inbox and imports
 

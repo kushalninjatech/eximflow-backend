@@ -19,6 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.purser.planner import PlannerSettings
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -44,9 +45,10 @@ from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
+from app.core.approval_constants import ActionType
 from app.core.config import get_settings
 from app.core.constants import ActorType, DependencyName
-from app.core.exceptions import PermissionDeniedError, UnauthorizedError
+from app.core.exceptions import ConfigError, PermissionDeniedError, UnauthorizedError
 from app.core.permissions import Permission, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
@@ -74,6 +76,7 @@ from app.repositories.letter_of_credit import (
     LetterOfCreditRepository,
 )
 from app.repositories.membership import MembershipRepository
+from app.repositories.memory import MemoryItemRepository
 from app.repositories.message import (
     MessageAttachmentRepository,
     MessageRepository,
@@ -95,6 +98,7 @@ from app.repositories.orders import (
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
+from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
 from app.repositories.reference import (
     ContainerTypeRepository,
     CountryRepository,
@@ -120,7 +124,7 @@ from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
 from app.services.ai_run_service import AIRunService
-from app.services.approval_service import ApprovalService, ApprovalSettings
+from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
@@ -143,6 +147,8 @@ from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.letter_of_credit_service import LetterOfCreditService
+from app.services.memory_index import MemoryIndex
+from app.services.memory_service import MemoryService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
@@ -152,6 +158,7 @@ from app.services.payments_support import ShipmentSignals
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.purchase_order_service import PurchaseOrderService
+from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
 from app.services.receivables_service import ReceivablesService
@@ -160,11 +167,13 @@ from app.services.reference_service import ReferenceRepositories, ReferenceServi
 from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
+from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.skill_service import SkillService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
@@ -564,10 +573,107 @@ def approval_settings() -> ApprovalSettings:
     return ApprovalSettings.from_config()
 
 
+def get_memory_index() -> MemoryIndex | None:
+    """Vector side of memory retrieval; None when no embedding provider is configured (memory
+    then works from Postgres only)."""
+    try:
+        embeddings = get_embeddings()
+    except ConfigError:
+        return None
+    return MemoryIndex(VectorRepository(get_vector_store()), embeddings)
+
+
+def _memory_service(
+    db: AsyncSession, ctx: TenantContext, index: MemoryIndex | None
+) -> MemoryService:
+    return MemoryService(
+        ctx,
+        MemoryItemRepository(db),
+        PartyRepository(db),
+        ProductRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        index=index,
+    )
+
+
 def get_approval_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    index: MemoryIndex | None = Depends(get_memory_index),
 ) -> ApprovalService:
-    return ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings())
+    # Internal actions (ADR 0058) are applied in the approval's own transaction.
+    appliers: dict[ActionType, ApprovalApplier] = {
+        ActionType.CONFIRM_MEMORY: _memory_service(db, ctx, index),
+        ActionType.ADOPT_RULE: RuleSuggestionApplier(get_rule_pack_service(db, ctx)),
+    }
+    return ApprovalService(
+        ctx, ApprovalRepositories.on(db), settings=approval_settings(), appliers=appliers
+    )
+
+
+def get_memory_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    index: MemoryIndex | None = Depends(get_memory_index),
+) -> MemoryService:
+    # Deciding a memory on its own screen settles the approval that asked about it.
+    return MemoryService(
+        ctx,
+        MemoryItemRepository(db),
+        PartyRepository(db),
+        ProductRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        index=index,
+        settler=ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+    )
+
+
+# ---------------------------------------------------------------- Purser, skills
+
+
+def get_ai_router(sessions: SessionMaker = Depends(get_session_factory)) -> ModelRouter:
+    """The model router recording `ai_runs` in their own short transactions (overridden in tests
+    with a router over scripted fake providers)."""
+
+    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
+        return ai_run_repositories(ctx, sessions)
+
+    return build_model_router(AIRunService(scope))
+
+
+def get_purser_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    router: ModelRouter = Depends(get_ai_router),
+    index: MemoryIndex | None = Depends(get_memory_index),
+) -> PurserService:
+    """No request transaction: a turn opens short ones around (never across) model calls."""
+    settings = get_settings()
+    return PurserService.on_sessions(
+        sessions,
+        router,
+        get_stream_bus().publish,
+        settings=PurserSettings(
+            planner=PlannerSettings(
+                max_steps=settings.purser_max_steps,
+                max_turn_cost_usd=settings.purser_max_turn_cost_usd,
+            )
+        ),
+        approval_settings=approval_settings(),
+        memory_index=index,
+    )
+
+
+def get_skill_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    ctx: TenantContext = Depends(get_tenant_context),
+    router: ModelRouter = Depends(get_ai_router),
+) -> SkillService:
+    def scope(c: TenantContext) -> AbstractAsyncContextManager[PurserStoreRepositories]:
+        return purser_store_repositories(c, sessions)
+
+    return SkillService(ctx, scope, router)
 
 
 # ---------------------------------------------------------------- document drafting, follow-ups
@@ -942,15 +1048,6 @@ def get_incentive_service(
 
 
 # ---------------------------------------------------------------- Smart inbox + Orders AI analysis
-
-
-def get_ai_router(sessions: SessionMaker = Depends(get_session_factory)) -> ModelRouter:
-    """The model router, recording `ai_runs` in their own transactions. Overridden in tests."""
-
-    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
-        return ai_run_repositories(ctx, sessions)
-
-    return build_model_router(AIRunService(scope))
 
 
 def get_product_index() -> ProductIndexService:

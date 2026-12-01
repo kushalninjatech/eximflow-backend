@@ -83,6 +83,9 @@ def test_never_automatic_set_is_exactly_the_brief() -> None:
         "accept_lc_amendment",
         "change_buyer_commitment",
         "delete_data",
+        # What the AI learned is used only after a person confirms it (§11.2, ADR 0058).
+        "confirm_memory",
+        "adopt_rule",
     }
 
 

@@ -39,6 +39,7 @@ from app.ai.router.redaction import RedactionResult, redact_text
 from app.ai.schemas import resolve_output_schema
 from app.clients.budget.base import BudgetStoreUnavailableError
 from app.clients.llm.base import (
+    ContentPart,
     ImagePart,
     LLMMessage,
     LLMProvider,
@@ -52,6 +53,10 @@ from app.clients.llm.base import (
     StructuredResponse,
     TextDelta,
     TextPart,
+    ToolCallPart,
+    ToolResultPart,
+    ToolSpec,
+    TurnEnd,
 )
 from app.clients.llmtrace.base import GenerationEvent, LLMTracer, NoopTracer
 from app.core import clock
@@ -471,6 +476,169 @@ class ModelRouter:
                 state, AIRunStatus.NEEDS_REVIEW, None, reason=Reason.NO_VALID_OUTPUT
             )
 
+    # ------------------------------------------------------------------ planner (Purser)
+
+    def plan_turn(
+        self,
+        ctx: TenantContext,
+        task_name: str,
+        *,
+        messages: Sequence[LLMMessage],
+        tools: Sequence[ToolSpec],
+        tools_enabled: bool,
+        meta: RunContext,
+        prompt_vars: Mapping[str, str] | None = None,
+    ) -> PlannerStream:
+        """One planner step (ADR 0058): stream text, then `result` holds the tool calls the
+        model asked for. The router never runs a tool; the caller decides. Only `planner` tasks
+        and models with `supports_tools` take this path. Falls back before the first token."""
+        task = self._config.task(task_name)
+        if task.mode != "planner":
+            raise ValueError(f"task {task_name} is not a planner task")
+        return PlannerStream(
+            self,
+            ctx,
+            task_name,
+            task,
+            list(messages),
+            tuple(tools),
+            tools_enabled,
+            meta,
+            prompt_vars,
+        )
+
+    async def _plan(self, stream: PlannerStream) -> AsyncIterator[str]:
+        prompt = self._prompt(stream.task_name, stream.task)
+        system = prompt.render(stream.prompt_vars)
+        state = await self._start(stream.ctx, stream.task_name, stream.task, prompt, stream.meta)
+        stream.run = state.ref
+        messages = self._prepare(state, stream.messages)
+        try:
+            gate = await self._gate(state)
+            if gate is not None:
+                stream.result = self._turn_result(state, AIRunStatus.DEFERRED, None, gate)
+            else:
+                async for text in self._plan_candidates(state, stream, system, messages):
+                    yield text
+        except BaseException:
+            await self._finish(state, AIRunStatus.FAILED, error="router error")
+            raise
+        result = stream.result
+        assert result is not None
+        await self._finish(
+            state,
+            result.status,
+            reason=result.reason,
+            model=result.model,
+            provider=result.provider,
+            output=(
+                {"tool_calls": [{"name": c.name} for c in result.tool_calls]}
+                if result.status is AIRunStatus.SUCCEEDED
+                else None
+            ),
+        )
+
+    async def _plan_candidates(
+        self, state: _Run, stream: PlannerStream, system: str, messages: tuple[LLMMessage, ...]
+    ) -> AsyncIterator[str]:
+        candidates = [
+            m
+            for m in self._config.candidates(state.task_name)
+            if self._config.models[m].supports_tools
+        ]
+        for model_id in candidates:
+            purpose = LLMCallPurpose.CHAT
+            check = await self._check_candidate(state, model_id, purpose, system, messages)
+            if check == Reason.BUDGET_EXHAUSTED:
+                stream.result = self._turn_result(
+                    state, AIRunStatus.DEFERRED, None, (check, DEFAULT_RETRY_AFTER_S)
+                )
+                return
+            if check is not None:
+                continue
+            spec = self._config.models[model_id]
+            request = self._request(state, model_id, spec, system, messages)
+            started = time.perf_counter()
+            emitted = False
+            end: TurnEnd | None = None
+            try:
+                async with asyncio.timeout(state.task.timeout_s + TIMEOUT_GRACE_S):
+                    async for event in self._providers[spec.provider].stream_turn(
+                        request, stream.tools, tools_enabled=stream.tools_enabled
+                    ):
+                        if isinstance(event, TextDelta):
+                            emitted = True
+                            yield event.text
+                        else:
+                            end = event
+                            self._health.record_success(spec.provider)
+                            state.answered = True
+                            await self._record_call(
+                                state,
+                                spec,
+                                model_id,
+                                purpose,
+                                LLMCallStatus.OK,
+                                event.usage,
+                                event.latency_ms,
+                                request_id=event.request_id,
+                            )
+            except Exception as exc:  # noqa: BLE001 - model failures never reach callers
+                await self._failed_call(state, spec, model_id, purpose, exc, _ms(started))
+                if emitted:
+                    stream.result = self._turn_result(
+                        state,
+                        AIRunStatus.NEEDS_REVIEW,
+                        None,
+                        (Reason.STREAM_INTERRUPTED, None),
+                        model=model_id,
+                        provider=spec.provider,
+                    )
+                    return
+                continue
+            if end is None:  # pragma: no cover - adapters always end a turn
+                continue
+            stream.result = self._turn_result(
+                state, AIRunStatus.SUCCEEDED, end, None, model=model_id, provider=spec.provider
+            )
+            return
+        if not state.answered and not state.rejected:
+            stream.result = self._turn_result(
+                state,
+                AIRunStatus.DEFERRED,
+                None,
+                (Reason.PROVIDERS_UNAVAILABLE, self._retry_after(candidates or [])),
+            )
+        else:
+            stream.result = self._turn_result(
+                state, AIRunStatus.NEEDS_REVIEW, None, (Reason.NO_VALID_OUTPUT, None)
+            )
+
+    def _turn_result(
+        self,
+        state: _Run,
+        status: AIRunStatus,
+        end: TurnEnd | None,
+        why: tuple[str, float | None] | None,
+        *,
+        model: str | None = None,
+        provider: str | None = None,
+    ) -> TurnResult:
+        return TurnResult(
+            status=status,
+            run=state.ref,
+            model=model,
+            provider=provider,
+            usage=state.usage,
+            cost_usd=state.cost,
+            tool_calls=end.tool_calls if end is not None else (),
+            assistant=end.assistant if end is not None else None,
+            stop_reason=end.stop_reason if end is not None else None,
+            reason=why[0] if why else None,
+            retry_after_s=why[1] if why else None,
+            redactions=dict(state.redactions),
+        )
+
     # ------------------------------------------------------------------ shared steps
 
     def _prompt(self, task_name: str, task: TaskSpec) -> Prompt:
@@ -509,17 +677,22 @@ class ModelRouter:
             return tuple(messages)
         prepared: list[LLMMessage] = []
         for message in messages:
-            parts: list[TextPart | ImagePart] = []
+            parts: list[ContentPart] = []
             for part in message.parts:
                 if isinstance(part, TextPart):
-                    redacted = self._redact(part.text)
-                    for kind, n in redacted.counts.items():
-                        state.redactions[kind] = state.redactions.get(kind, 0) + n
-                    parts.append(TextPart(redacted.text))
+                    parts.append(TextPart(self._redact_counted(state, part.text)))
+                elif isinstance(part, ToolResultPart):
+                    parts.append(replace(part, content=self._redact_counted(state, part.content)))
                 else:
                     parts.append(part)
             prepared.append(replace(message, parts=tuple(parts)))
         return tuple(prepared)
+
+    def _redact_counted(self, state: _Run, text: str) -> str:
+        redacted = self._redact(text)
+        for kind, n in redacted.counts.items():
+            state.redactions[kind] = state.redactions.get(kind, 0) + n
+        return redacted.text
 
     async def _gate(self, state: _Run) -> tuple[str, float] | None:
         try:
@@ -829,6 +1002,55 @@ class ChatStream:
 
     def __aiter__(self) -> AsyncIterator[str]:
         return self._router._chat(self)
+
+
+@dataclass(frozen=True, slots=True)
+class TurnResult:
+    """How one planner step ended. `tool_calls` are requests only; nothing has run."""
+
+    status: AIRunStatus
+    run: AIRunRef
+    model: str | None
+    provider: str | None
+    usage: LLMUsage
+    cost_usd: Decimal
+    tool_calls: tuple[ToolCallPart, ...]
+    assistant: LLMMessage | None
+    stop_reason: str | None
+    reason: str | None
+    retry_after_s: float | None
+    redactions: Mapping[str, int] = field(default_factory=dict)
+
+
+class PlannerStream:
+    """Async-iterable planner step: text chunks; `result` is set once iteration finishes."""
+
+    def __init__(
+        self,
+        router: ModelRouter,
+        ctx: TenantContext,
+        task_name: str,
+        task: TaskSpec,
+        messages: list[LLMMessage],
+        tools: tuple[ToolSpec, ...],
+        tools_enabled: bool,
+        meta: RunContext,
+        prompt_vars: Mapping[str, str] | None,
+    ) -> None:
+        self._router = router
+        self.ctx = ctx
+        self.task_name = task_name
+        self.task = task
+        self.messages = messages
+        self.tools = tools
+        self.tools_enabled = tools_enabled
+        self.meta = meta
+        self.prompt_vars = prompt_vars
+        self.run: AIRunRef | None = None
+        self.result: TurnResult | None = None
+
+    def __aiter__(self) -> AsyncIterator[str]:
+        return self._router._plan(self)
 
 
 def outputs_agree(a: BaseModel, b: BaseModel) -> bool:
