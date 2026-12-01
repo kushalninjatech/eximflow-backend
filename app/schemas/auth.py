@@ -1,0 +1,113 @@
+"""Who is calling, their workspace and its members."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.core.constants import MembershipStatus, Role, TradeRole
+from app.core.permissions import Permission
+from app.schemas.common import (
+    CountryCode,
+    CurrencyCode,
+    Decimal4,
+    DecimalIn,
+    ShortText,
+    StrictModel,
+)
+
+
+class CurrentUser(BaseModel):
+    """The authenticated principal resolved to our tenant, user and role."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    membership_id: uuid.UUID
+    role: Role
+    email: str
+    permissions: frozenset[Permission]
+
+
+class TenantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    country: str
+    base_currency: str
+    timezone: str
+    locale: str
+    fiscal_year_start_month: int
+    trade_roles: list[TradeRole]
+    home_cell: str
+    created_at: datetime
+
+
+class TenantUpdate(StrictModel):
+    name: ShortText | None = None
+    base_currency: CurrencyCode | None = None
+    timezone: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    locale: Annotated[str, Field(min_length=2, max_length=16)] | None = None
+    fiscal_year_start_month: Annotated[int, Field(ge=1, le=12)] | None = None
+    trade_roles: Annotated[list[TradeRole], Field(min_length=1)] | None = None
+
+
+class MeRead(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    role: Role
+    permissions: list[Permission]
+    tenant: TenantRead
+
+
+class MemberRead(BaseModel):
+    membership_id: uuid.UUID
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    role: Role
+    status: MembershipStatus
+    approval_limit_amount: Decimal4 | None
+    approval_limit_currency: str | None
+
+
+class MemberUpdate(StrictModel):
+    role: Role | None = None
+    status: MembershipStatus | None = None
+    approval_limit_amount: (
+        Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)] | None
+    ) = None
+    approval_limit_currency: CurrencyCode | None = None
+
+    @model_validator(mode="after")
+    def _limit_has_currency(self) -> MemberUpdate:
+        mismatched = (self.approval_limit_amount is None) != (self.approval_limit_currency is None)
+        touched = {"approval_limit_amount", "approval_limit_currency"} & self.model_fields_set
+        if mismatched and touched:
+            raise ValueError("Set the approval limit amount and its currency together.")
+        return self
+
+
+class TenantProvision(StrictModel):
+    """Data to create a workspace and its first owner (sign-up, Clerk webhook, seed)."""
+
+    name: ShortText
+    slug: Annotated[str, Field(pattern=r"^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])$")]
+    country: CountryCode
+    base_currency: CurrencyCode
+    timezone: str = "UTC"
+    trade_roles: Annotated[list[TradeRole], Field(min_length=1)] = Field(
+        default_factory=lambda: [TradeRole.EXPORTER]
+    )
+    external_org_id: str | None = None
+    owner_email: str
+    owner_name: ShortText
+    owner_auth_provider: str
+    owner_auth_subject: str

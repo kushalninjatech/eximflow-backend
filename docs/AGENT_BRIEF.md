@@ -29,6 +29,17 @@ model (`app/models/x.py`) → migration (`alembic/versions/`) → repository (`a
 - No real customer data anywhere. Synthetic only.
 - Typed everything; `mypy --strict` must pass. No `Any` at module boundaries.
 
+## The foundation you build on (reuse it, don't re-invent it)
+
+- Auth + tenancy (`app/api/deps.py`): `require(Permission.X)` as an endpoint/router dependency; `DB` (= `Depends(get_db, scope="function")`, the request's RLS tenant transaction, committed before the response); `get_tenant_context` gives the `TenantContext` (tenant, actor, request id). Permissions live in `app/core/permissions.py`; add new ones there if a module needs them.
+- Audit + activity: `AuditRepository.record(ctx, action=, subject_type=, subject_id=, summary=, changes=)` and `EventRepository.append(ctx, type=, subject_type=, subject_id=, payload=)` in the same transaction as every write. Use `app/core/diff.changes_between` for field changes.
+- Concurrency: versioned aggregates use `VersionMixin`; endpoints set `ETag` (`etag_for`) and writes call `parse_if_match` → service `ensure_version`. Row locks via `repo.get_for_update`/`get_live(lock=True)`.
+- Reliability: `OutboxRepository.enqueue(...)` for EVERY external side effect (idempotency key required); `TimerRepository.schedule(..., dedupe_key=)` for anything time-based; `IdempotencyService.run(...)` for create endpoints taking `Idempotency-Key`.
+- Human references: `NumberingService.next("shipment")` etc. inside the creating transaction.
+- Lists: `BaseRepository.page(stmt, sort=[..., Model.id], cursor=, limit=)` → `Page[XRead]`.
+- Reference slices to copy: `parties` and `products` (model → migration → repository → schemas → service → deps → endpoint → tests).
+- Test fixtures (`tests/integration/conftest.py`): `client` (API on the test DB), `ws` / `other_ws` (provisioned workspaces; `ws.headers()` = owner auth header; `await ws.add_member(Role.OPS)` returns that member's headers), `make_workspace(...)`, `ws.sessions` for direct repository tests via `tenant_session(ctx, ws.sessions)`. `tests/integration/test_rls_all_tables.py` automatically checks RLS on every table you add.
+
 ## Migrations (parallel-safe rule)
 
 - Create exactly the migration file(s) named in your prompt, with the `revision` and `down_revision` given there. Other engineers create theirs from the same parent at the same time; the lead re-chains them after merging, so do not worry about multiple heads across branches. Within your branch there must be ONE head.

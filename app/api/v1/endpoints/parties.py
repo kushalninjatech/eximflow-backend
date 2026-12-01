@@ -1,0 +1,196 @@
+"""Party endpoints — thin: validate input, call the service, return the schema.
+
+Writes to a party take `If-Match` (its ETag); creates accept an `Idempotency-Key`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+
+from app.api.deps import get_idempotency_service, get_party_service, require
+from app.core.constants import PartyRole
+from app.core.http import etag_for, parse_if_match
+from app.core.permissions import Permission
+from app.schemas.common import CountryCode
+from app.schemas.pagination import Page
+from app.schemas.party import (
+    AddressCreate,
+    AddressRead,
+    AddressUpdate,
+    ContactCreate,
+    ContactRead,
+    ContactUpdate,
+    PartyCreate,
+    PartyDetail,
+    PartyRead,
+    PartyUpdate,
+)
+from app.services.idempotency_service import IdempotencyService
+from app.services.party_service import PartyService
+
+router = APIRouter(prefix="/parties", tags=["parties"])
+
+READ = [Depends(require(Permission.MASTER_READ))]
+WRITE = [Depends(require(Permission.MASTER_WRITE))]
+
+
+@router.get("", response_model=Page[PartyRead], dependencies=READ)
+async def list_parties(
+    role: PartyRole | None = None,
+    country: CountryCode | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    include_inactive: bool = False,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    service: PartyService = Depends(get_party_service),
+) -> Page[PartyRead]:
+    return await service.list(
+        role=role,
+        country=country,
+        q=q,
+        include_inactive=include_inactive,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.post("", response_model=PartyRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE)
+async def create_party(
+    body: PartyCreate,
+    request: Request,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header()] = None,
+    service: PartyService = Depends(get_party_service),
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
+) -> PartyRead:
+    party = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.create(body),
+        model=PartyRead,
+    )
+    response.headers["ETag"] = etag_for(party.version)
+    return party
+
+
+@router.get("/{party_id}", response_model=PartyDetail, dependencies=READ)
+async def get_party(
+    party_id: uuid.UUID, response: Response, service: PartyService = Depends(get_party_service)
+) -> PartyDetail:
+    party = await service.get(party_id)
+    response.headers["ETag"] = etag_for(party.version)
+    return party
+
+
+@router.patch("/{party_id}", response_model=PartyRead, dependencies=WRITE)
+async def update_party(
+    party_id: uuid.UUID,
+    body: PartyUpdate,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+    service: PartyService = Depends(get_party_service),
+) -> PartyRead:
+    party = await service.update(party_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(party.version)
+    return party
+
+
+@router.delete("/{party_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=WRITE)
+async def delete_party(
+    party_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+    service: PartyService = Depends(get_party_service),
+) -> None:
+    await service.delete(party_id, expected_version=parse_if_match(if_match))
+
+
+# ---------------------------------------------------------------- addresses
+
+
+@router.get("/{party_id}/addresses", response_model=list[AddressRead], dependencies=READ)
+async def list_addresses(
+    party_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> list[AddressRead]:
+    return await service.list_addresses(party_id)
+
+
+@router.post(
+    "/{party_id}/addresses",
+    response_model=AddressRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+)
+async def add_address(
+    party_id: uuid.UUID, body: AddressCreate, service: PartyService = Depends(get_party_service)
+) -> AddressRead:
+    return await service.add_address(party_id, body)
+
+
+@router.patch("/{party_id}/addresses/{address_id}", response_model=AddressRead, dependencies=WRITE)
+async def update_address(
+    party_id: uuid.UUID,
+    address_id: uuid.UUID,
+    body: AddressUpdate,
+    service: PartyService = Depends(get_party_service),
+) -> AddressRead:
+    return await service.update_address(party_id, address_id, body)
+
+
+@router.delete(
+    "/{party_id}/addresses/{address_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+)
+async def delete_address(
+    party_id: uuid.UUID, address_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> None:
+    await service.delete_address(party_id, address_id)
+
+
+# ---------------------------------------------------------------- contacts
+
+
+@router.get("/{party_id}/contacts", response_model=list[ContactRead], dependencies=READ)
+async def list_contacts(
+    party_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> list[ContactRead]:
+    return await service.list_contacts(party_id)
+
+
+@router.post(
+    "/{party_id}/contacts",
+    response_model=ContactRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+)
+async def add_contact(
+    party_id: uuid.UUID, body: ContactCreate, service: PartyService = Depends(get_party_service)
+) -> ContactRead:
+    return await service.add_contact(party_id, body)
+
+
+@router.patch("/{party_id}/contacts/{contact_id}", response_model=ContactRead, dependencies=WRITE)
+async def update_contact(
+    party_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    body: ContactUpdate,
+    service: PartyService = Depends(get_party_service),
+) -> ContactRead:
+    return await service.update_contact(party_id, contact_id, body)
+
+
+@router.delete(
+    "/{party_id}/contacts/{contact_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+)
+async def delete_contact(
+    party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)
+) -> None:
+    await service.delete_contact(party_id, contact_id)

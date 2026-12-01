@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import health
+from app.api.v1.endpoints import activity, health, parties, products, workspace
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(workspace.router)
+api_router.include_router(parties.router)
+api_router.include_router(products.router)
+api_router.include_router(activity.router)

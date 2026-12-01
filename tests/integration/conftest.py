@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import AsyncIterator, Iterator
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 # The Ryuk reaper container fails to start on Docker Desktop for macOS (it can't mount the per-user
@@ -15,15 +17,20 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+from app.api.deps import get_session_factory
 from app.core.config import Settings
-from app.core.constants import AppEnv
+from app.core.constants import AppEnv, Role
 from app.db.session import create_engine
+from app.main import create_app
+from app.schemas.auth import TenantProvision
+from app.services.provisioning_service import ProvisioningService
 
 ROOT = Path(__file__).resolve().parents[2]
 PG_IMAGE = "postgres:16.16-alpine"
@@ -145,3 +152,91 @@ async def owner_engine(stack_settings: Settings) -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session")
 def app_sessions(app_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(app_engine, expire_on_commit=False, autoflush=False)
+
+
+# ---------------------------------------------------------------- API wired to the test database
+
+
+@pytest.fixture(scope="session")
+async def api_engine(stack_settings: Settings) -> AsyncIterator[AsyncEngine]:
+    # A real pool: requests open several short transactions (auth, then the tenant session).
+    engine = create_engine(stack_settings.model_copy(update={"db_pool_size": 10}))
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def api_sessions(api_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(api_engine, expire_on_commit=False, autoflush=False)
+
+
+@pytest.fixture
+def app(api_sessions: async_sessionmaker[AsyncSession]) -> FastAPI:
+    """Overrides the hermetic `app` fixture: same app, sessions on the container database."""
+    application = create_app()
+    application.dependency_overrides[get_session_factory] = lambda: api_sessions
+    return application
+
+
+@dataclass(frozen=True)
+class Workspace:
+    tenant_id: uuid.UUID
+    owner_id: uuid.UUID
+    org: str
+    owner_subject: str
+    sessions: async_sessionmaker[AsyncSession]
+
+    def headers(self, subject: str | None = None) -> dict[str, str]:
+        return {"Authorization": f"Bearer fake:{self.org}:{subject or self.owner_subject}"}
+
+    async def add_member(self, role: Role, *, name: str | None = None) -> dict[str, str]:
+        """Add a member with `role`; returns their auth headers."""
+        subject = f"user_{uuid.uuid4().hex[:12]}"
+        await ProvisioningService(self.sessions).add_member(
+            self.tenant_id,
+            email=f"{subject}@example.test",
+            full_name=name or f"{role.value.title()} Member",
+            role=role,
+            auth_provider="fake",
+            auth_subject=subject,
+        )
+        return self.headers(subject)
+
+
+WorkspaceFactory = Callable[..., Awaitable[Workspace]]
+
+
+@pytest.fixture
+def make_workspace(api_sessions: async_sessionmaker[AsyncSession]) -> WorkspaceFactory:
+    async def _make(
+        *, country: str = "IN", currency: str = "INR", fiscal_year_start_month: int = 4
+    ) -> Workspace:
+        tag = uuid.uuid4().hex[:10]
+        org, subject = f"org_{tag}", f"user_{tag}"
+        tenant_id, owner_id = await ProvisioningService(api_sessions).provision(
+            TenantProvision(
+                name=f"Synthetic Exports {tag}",
+                slug=f"synthetic-{tag}",
+                country=country,
+                base_currency=currency,
+                external_org_id=org,
+                owner_email=f"owner-{tag}@example.test",
+                owner_name="Synthetic Owner",
+                owner_auth_provider="fake",
+                owner_auth_subject=subject,
+            ),
+            fiscal_year_start_month=fiscal_year_start_month,
+        )
+        return Workspace(tenant_id, owner_id, org, subject, api_sessions)
+
+    return _make
+
+
+@pytest.fixture
+async def ws(make_workspace: WorkspaceFactory) -> Workspace:
+    return await make_workspace()
+
+
+@pytest.fixture
+async def other_ws(make_workspace: WorkspaceFactory) -> Workspace:
+    return await make_workspace(country="DE", currency="EUR", fiscal_year_start_month=1)

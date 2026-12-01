@@ -1,0 +1,41 @@
+"""Membership — a user's role in one tenant, with an optional approval limit (BUILD_PROMPT §5)."""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.constants import MembershipStatus, Role
+from app.db.base import (
+    AuditMixin,
+    Base,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    enum_check,
+)
+
+
+class Membership(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    __tablename__ = "memberships"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id"),
+        enum_check("role", Role),
+        enum_check("status", MembershipStatus),
+        CheckConstraint(
+            "(approval_limit_amount IS NULL) = (approval_limit_currency IS NULL)",
+            name="approval_limit_has_currency",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), default=Role.VIEWER)
+    status: Mapped[str] = mapped_column(String(16), default=MembershipStatus.ACTIVE)
+    # Max value of a money-related action this member may approve; NULL = no limit set (role rules).
+    approval_limit_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    approval_limit_currency: Mapped[str | None] = mapped_column(String(3), default=None)

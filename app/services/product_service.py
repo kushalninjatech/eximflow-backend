@@ -1,0 +1,180 @@
+"""Product master data and dangerous-goods (IMDG) details."""
+
+from __future__ import annotations
+
+import uuid
+
+from app.core import clock
+from app.core.constants import AuditAction
+from app.core.diff import changes_between
+from app.core.exceptions import ConflictError, NotFoundError
+from app.core.http import ensure_version
+from app.core.tenancy import TenantContext
+from app.models.product import Product, ProductDGInfo
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.product import ProductDGRepository, ProductRepository
+from app.schemas.pagination import Page
+from app.schemas.product import (
+    DGInfoRead,
+    DGInfoWrite,
+    ProductCreate,
+    ProductRead,
+    ProductUpdate,
+)
+
+SUBJECT = "product"
+
+
+class ProductService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        products: ProductRepository,
+        dg: ProductDGRepository,
+        audit: AuditRepository,
+        events: EventRepository,
+    ) -> None:
+        self._ctx = ctx
+        self._products = products
+        self._dg = dg
+        self._audit = audit
+        self._events = events
+
+    async def list(
+        self,
+        *,
+        category: str | None = None,
+        is_dg: bool | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Page[ProductRead]:
+        rows, next_cursor = await self._products.search(
+            category=category, is_dg=is_dg, q=q, cursor=cursor, limit=limit
+        )
+        return Page(items=[ProductRead.model_validate(p) for p in rows], next_cursor=next_cursor)
+
+    async def get(self, product_id: uuid.UUID) -> ProductRead:
+        return ProductRead.model_validate(await self._require(product_id))
+
+    async def create(self, data: ProductCreate) -> ProductRead:
+        await self._ensure_sku_free(data.sku)
+        product = await self._products.add(
+            Product(
+                tenant_id=self._ctx.tenant_id,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **{**data.model_dump(mode="json"), "net_weight_per_unit": data.net_weight_per_unit},
+            )
+        )
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            summary=f"Added product {product.sku}",
+        )
+        await self._events.append(
+            self._ctx,
+            type="product.created",
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            payload={"sku": product.sku, "name": product.name},
+        )
+        return ProductRead.model_validate(product)
+
+    async def update(
+        self, product_id: uuid.UUID, data: ProductUpdate, *, expected_version: int
+    ) -> ProductRead:
+        product = await self._require(product_id, lock=True)
+        ensure_version(expected_version, product.version)
+        changes = data.model_dump(mode="json", exclude_unset=True)
+        if "sku" in changes and changes["sku"] != product.sku:
+            await self._ensure_sku_free(changes["sku"])
+        if "net_weight_per_unit" in changes:
+            changes["net_weight_per_unit"] = data.net_weight_per_unit
+        before = ProductRead.model_validate(product).model_dump(mode="json")
+        for field, value in changes.items():
+            setattr(product, field, value)
+        if changes.get("is_dg") is False:
+            existing = await self._dg.for_product(product.id)
+            if existing is not None:
+                await self._dg.delete(existing)
+        product.version += 1
+        product.updated_by = self._ctx.actor_id
+        await self._products.flush()
+        await self._products.refresh(product)
+        read = ProductRead.model_validate(product)
+        diff = changes_between(before, read.model_dump(mode="json"), fields=changes)
+        if diff:
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=product.id,
+                summary=f"Updated product {product.sku}",
+                changes=diff,
+            )
+            await self._events.append(
+                self._ctx,
+                type="product.updated",
+                subject_type=SUBJECT,
+                subject_id=product.id,
+                payload={"fields": sorted(diff)},
+            )
+        return read
+
+    async def delete(self, product_id: uuid.UUID, *, expected_version: int) -> None:
+        product = await self._require(product_id, lock=True)
+        ensure_version(expected_version, product.version)
+        product.deleted_at = clock.now()
+        product.version += 1
+        await self._products.flush()
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.DELETE,
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            summary=f"Deleted product {product.sku}",
+        )
+
+    async def get_dg(self, product_id: uuid.UUID) -> DGInfoRead:
+        await self._require(product_id)
+        dg = await self._dg.for_product(product_id)
+        if dg is None:
+            raise NotFoundError("No dangerous-goods details for this product.")
+        return DGInfoRead.model_validate(dg)
+
+    async def put_dg(self, product_id: uuid.UUID, data: DGInfoWrite) -> DGInfoRead:
+        product = await self._require(product_id, lock=True)
+        values = {**data.model_dump(mode="json"), "flash_point_c": data.flash_point_c}
+        dg = await self._dg.for_product(product_id)
+        if dg is None:
+            dg = await self._dg.add(
+                ProductDGInfo(tenant_id=self._ctx.tenant_id, product_id=product_id, **values)
+            )
+        else:
+            for field, value in values.items():
+                setattr(dg, field, value)
+        if not product.is_dg:
+            product.is_dg = True
+            product.version += 1
+        await self._products.flush()
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=product_id,
+            summary=f"Dangerous-goods details set: UN{data.un_number} class {data.imdg_class}",
+        )
+        return DGInfoRead.model_validate(dg)
+
+    async def _require(self, product_id: uuid.UUID, *, lock: bool = False) -> Product:
+        product = await self._products.get_live(product_id, lock=lock)
+        if product is None:
+            raise NotFoundError("Product not found.", context={"product_id": str(product_id)})
+        return product
+
+    async def _ensure_sku_free(self, sku: str) -> None:
+        if await self._products.get_by_sku(sku) is not None:
+            raise ConflictError(f"A product with SKU {sku} already exists.", details={"sku": sku})

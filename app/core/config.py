@@ -57,11 +57,19 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr = SecretStr("rustfsadmin")
     s3_secret_key: SecretStr = SecretStr("rustfsadmin")
 
-    # Auth: fake (development/test only) | clerk (M1)
+    # Auth: fake (development/test only) | clerk | oidc. Clerk is OIDC with Clerk's claim layout.
     auth_provider: str = "fake"
-    auth_issuer: str | None = None
-    auth_jwks_url: str | None = None
+    auth_issuer: str | None = (
+        None  # Clerk: your Frontend API URL, e.g. https://<app>.clerk.accounts.dev
+    )
+    auth_jwks_url: str | None = None  # Clerk: <issuer>/.well-known/jwks.json
     auth_audience: str | None = None
+    # Dotted claim paths for the organization id, tried in order (Clerk v2 `o.id`, v1 `org_id`).
+    auth_org_claims: list[str] = Field(default_factory=lambda: ["o.id", "org_id"])
+    auth_authorized_parties: list[str] = Field(default_factory=list)
+    auth_leeway_s: int = 10
+    # Clerk webhooks (Svix) signing secret, for user/org provisioning.
+    auth_webhook_secret: SecretStr | None = None
 
     # Tracing: OTLP/HTTP export only when an endpoint is set.
     otel_service_name: str = "eximflow"
