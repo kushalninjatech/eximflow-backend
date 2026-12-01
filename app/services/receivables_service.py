@@ -27,6 +27,7 @@ from app.core.tenancy import TenantContext
 from app.models.orders import SalesOrder
 from app.models.payments import Invoice
 from app.models.tenant import Tenant
+from app.repositories.money import FxFilters
 from app.repositories.payments import InvoiceFilters, PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import (
@@ -43,6 +44,7 @@ from app.schemas.payments import (
     PaymentsSummary,
     ReminderRead,
 )
+from app.services.money_support import rate_used, stamp_booked_rate
 from app.services.numbering_service import NumberingService
 from app.services.payments.ageing import due_date_range
 from app.services.payments.money import fits_minor_unit
@@ -63,6 +65,7 @@ from app.services.payments_support import (
     schedule_collection,
     tenant_today,
 )
+from app.services.realised_fx_service import RealisedFxCalculator
 
 BOARD_PER_GROUP = 20
 PATTERN_WINDOW = 12
@@ -134,34 +137,36 @@ class ReceivablesService:
         if due < issue:
             raise UnprocessableError("The due date can't be before the issue date.")
         draft = data.draft
-        invoice = await self._r.invoices.add(
-            Invoice(
-                tenant_id=self._ctx.tenant_id,
-                # A draft is numbered when it is finalised (ADR 0102).
-                ref=None if draft else await self._ref(data.kind, so),
-                kind=data.kind.value,
-                status=(InvoiceStatus.DRAFT if draft else InvoiceStatus.OPEN).value,
-                trade_direction=so.trade_direction,
-                sales_order_id=so.id,
-                shipment_id=data.shipment_id,
-                customer_id=so.customer_id,
-                pi_number=so.pi_number,
-                buyer_reference=data.buyer_reference or so.customer_po_number,
-                currency=so.currency,
-                issue_date=issue,
-                due_date=due,
-                payment_terms_days=terms,
-                total_amount=amount,
-                settled_amount=Decimal(0),
-                credited_amount=Decimal(0),
-                debited_amount=Decimal(0),
-                outstanding_amount=amount,
-                notes=data.notes,
-                finalized_at=None if draft else clock.now(),
-                created_by=self._ctx.actor_id,
-                updated_by=self._ctx.actor_id,
-            )
+        invoice = Invoice(
+            tenant_id=self._ctx.tenant_id,
+            # A draft is numbered when it is finalised (ADR 0102).
+            ref=None if draft else await self._ref(data.kind, so),
+            kind=data.kind.value,
+            status=(InvoiceStatus.DRAFT if draft else InvoiceStatus.OPEN).value,
+            trade_direction=so.trade_direction,
+            sales_order_id=so.id,
+            shipment_id=data.shipment_id,
+            customer_id=so.customer_id,
+            pi_number=so.pi_number,
+            buyer_reference=data.buyer_reference or so.customer_po_number,
+            currency=so.currency,
+            issue_date=issue,
+            due_date=due,
+            payment_terms_days=terms,
+            total_amount=amount,
+            settled_amount=Decimal(0),
+            credited_amount=Decimal(0),
+            debited_amount=Decimal(0),
+            outstanding_amount=amount,
+            notes=data.notes,
+            finalized_at=None if draft else clock.now(),
+            created_by=self._ctx.actor_id,
+            updated_by=self._ctx.actor_id,
         )
+        if not draft:
+            # The rate it is booked at in the base currency (ADR 0123 §1).
+            await stamp_booked_rate(invoice, tenant, self._r.fx_rates)
+        invoice = await self._r.invoices.add(invoice)
         event = "invoice.drafted" if draft else "invoice.issued"
         if not draft:
             await schedule_collection(self._ctx, self._l, invoice, tenant)
@@ -323,6 +328,13 @@ class ReceivablesService:
             for row in await self._r.reminders.for_invoice(invoice.id)
         ]
         pattern = (await self.patterns([invoice.customer_id]))[invoice.customer_id]
+        booked = realised = None
+        if self._visible:
+            base_currency = tenant.base_currency if tenant is not None else invoice.currency
+            calc = RealisedFxCalculator(self._r.realised_fx, self._r.fx_rates)
+            rate = await calc.invoice_rate(invoice, base_currency)
+            booked = rate_used(rate) if rate is not None else None
+            realised = await calc.detail(base_currency, FxFilters(invoice_id=invoice.id))
         return InvoiceDetail(
             **base.model_dump(),
             allocations=allocations,
@@ -333,6 +345,8 @@ class ReceivablesService:
             else None,
             reversed_allocations=reversed_,
             adjustments=adjustments,
+            booked_rate=booked,
+            realised_fx=realised,
         )
 
     def _filters(
@@ -506,6 +520,7 @@ class ReceivablesService:
             ]
 
         unallocated = await self._r.payments.unallocated_totals() if visible else []
+        held = await self._r.advances.held_totals() if visible else []
         incentives = await self._r.incentives.due_totals()
         return PaymentsSummary(
             amounts_visible=visible,
@@ -532,6 +547,9 @@ class ReceivablesService:
             incentives_blocked=await self._r.incentives.blocked_count(),
             realisation_open=await self._r.realisation.open_count(),
             reminders_waiting=await self._r.reminders.waiting_count(),
+            advances_held=[
+                CurrencyAmount(currency=h.currency, amount=h.remaining, count=h.count) for h in held
+            ],
         )
 
 

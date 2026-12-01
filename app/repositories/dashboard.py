@@ -1,0 +1,271 @@
+"""Read-only aggregates for the owner dashboard (HOM-04, ADR 0123). Tenant-scoped through RLS.
+Each method is one statement whatever the size of the workspace."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.approval_constants import ApprovalStatus
+from app.core.constants import TradeDirection
+from app.core.order_constants import SalesOrderStatus
+from app.core.payment_constants import (
+    ISSUED_INVOICE_STATUSES,
+    OPEN_INVOICE_STATUSES,
+    InvoiceKind,
+    PaymentStatus,
+    RealisationStatus,
+)
+from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel
+from app.models.approval import Approval
+from app.models.orders import SalesOrder
+from app.models.party import Party
+from app.models.payments import Invoice, PaymentReceived, RealisationRecord
+from app.models.shipment import Shipment
+
+OPEN_ORDER_STATUSES = (
+    SalesOrderStatus.PI_ISSUED.value,
+    SalesOrderStatus.CONFIRMED.value,
+    SalesOrderStatus.PARTIALLY_SHIPPED.value,
+)
+_OPEN = tuple(s.value for s in OPEN_INVOICE_STATUSES)
+_ISSUED = tuple(s.value for s in ISSUED_INVOICE_STATUSES)
+_NAME = func.coalesce(Party.display_name, Party.legal_name)
+
+
+@dataclass(frozen=True)
+class OrderBookRow:
+    currency: str
+    orders: int
+    value: Decimal
+    invoiced: Decimal
+    balance: Decimal
+    delayed: int
+    unpriced: int
+
+
+@dataclass(frozen=True)
+class SumRow:
+    currency: str
+    amount: Decimal
+    count: int
+
+
+@dataclass(frozen=True)
+class ProceedsInvoice:
+    id: uuid.UUID
+    ref: str | None
+    issue_date: date
+    currency: str
+    outstanding: Decimal
+    customer_name: str | None
+    shipment_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class ProceedsRecord:
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    invoice_ref: str | None
+    currency: str
+    amount: Decimal
+    deadline: date
+    customer_name: str | None
+    shipment_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class ApprovalStats:
+    count: int
+    oldest_at: datetime | None
+    over_a_day: int
+
+
+class DashboardRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def order_book(self, today: date) -> builtins.list[OrderBookRow]:
+        """Open sales orders per currency: value, issued commercial invoices, balance."""
+        invoiced = (
+            select(
+                Invoice.sales_order_id.label("sales_order_id"),
+                func.sum(Invoice.total_amount).label("invoiced"),
+            )
+            .where(Invoice.kind == InvoiceKind.COMMERCIAL.value, Invoice.status.in_(_ISSUED))
+            .group_by(Invoice.sales_order_id)
+            .subquery()
+        )
+        done = func.coalesce(invoiced.c.invoiced, 0)
+        total = func.coalesce(SalesOrder.total_amount, 0)
+        stmt = (
+            select(
+                SalesOrder.currency,
+                func.count(SalesOrder.id),
+                func.sum(total),
+                func.sum(done),
+                func.sum(func.greatest(total - done, 0)),
+                func.count(SalesOrder.id).filter(SalesOrder.latest_ship_date < today),
+                func.count(SalesOrder.id).filter(SalesOrder.total_amount.is_(None)),
+            )
+            .outerjoin(invoiced, invoiced.c.sales_order_id == SalesOrder.id)
+            .where(SalesOrder.status.in_(OPEN_ORDER_STATUSES), SalesOrder.archived_at.is_(None))
+            .group_by(SalesOrder.currency)
+            .order_by(SalesOrder.currency)
+        )
+        return [
+            OrderBookRow(
+                r[0],
+                int(r[1]),
+                Decimal(r[2] or 0),
+                Decimal(r[3] or 0),
+                Decimal(r[4] or 0),
+                int(r[5]),
+                int(r[6]),
+            )
+            for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def received(self, date_from: date, date_to: date) -> builtins.list[SumRow]:
+        stmt = (
+            select(PaymentReceived.currency, func.sum(PaymentReceived.amount), func.count())
+            .where(PaymentReceived.value_date >= date_from, PaymentReceived.value_date <= date_to)
+            .group_by(PaymentReceived.currency)
+            .order_by(PaymentReceived.currency)
+        )
+        return [
+            SumRow(r[0], Decimal(r[1] or 0), int(r[2])) for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def due_between(self, date_from: date, date_to: date) -> builtins.list[SumRow]:
+        """Outstanding on open invoices due in [date_from, date_to]."""
+        stmt = (
+            select(Invoice.currency, func.sum(Invoice.outstanding_amount), func.count())
+            .where(
+                Invoice.status.in_(_OPEN),
+                Invoice.due_date >= date_from,
+                Invoice.due_date <= date_to,
+            )
+            .group_by(Invoice.currency)
+            .order_by(Invoice.currency)
+        )
+        return [
+            SumRow(r[0], Decimal(r[1] or 0), int(r[2])) for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def unmatched_receipts(self) -> builtins.list[SumRow]:
+        left = PaymentReceived.amount - PaymentReceived.allocated_amount
+        stmt = (
+            select(PaymentReceived.currency, func.sum(left), func.count())
+            .where(PaymentReceived.status != PaymentStatus.ALLOCATED.value)
+            .group_by(PaymentReceived.currency)
+            .order_by(PaymentReceived.currency)
+        )
+        return [
+            SumRow(r[0], Decimal(r[1] or 0), int(r[2])) for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def proceeds_invoices(
+        self, issued_on_or_before: date, *, limit: int
+    ) -> builtins.list[ProceedsInvoice]:
+        """Open export commercial invoices old enough that their realisation deadline may be
+        near (the caller applies the pack's exact period)."""
+        stmt = (
+            select(
+                Invoice.id,
+                Invoice.ref,
+                Invoice.issue_date,
+                Invoice.currency,
+                Invoice.outstanding_amount,
+                _NAME,
+                Invoice.shipment_id,
+            )
+            .join(Party, Party.id == Invoice.customer_id)
+            .where(
+                Invoice.status.in_(_OPEN),
+                Invoice.kind == InvoiceKind.COMMERCIAL.value,
+                Invoice.trade_direction == TradeDirection.EXPORT.value,
+                Invoice.issue_date <= issued_on_or_before,
+            )
+            .order_by(Invoice.issue_date, Invoice.id)
+            .limit(limit)
+        )
+        return [
+            ProceedsInvoice(r[0], r[1], r[2], r[3], Decimal(r[4]), r[5], r[6])
+            for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def proceeds_records(self, until: date, *, limit: int) -> builtins.list[ProceedsRecord]:
+        """Open realisation records (money in, certificate not complete) due by `until`."""
+        stmt = (
+            select(
+                RealisationRecord.id,
+                RealisationRecord.invoice_id,
+                Invoice.ref,
+                RealisationRecord.currency,
+                RealisationRecord.amount,
+                RealisationRecord.deadline,
+                _NAME,
+                RealisationRecord.shipment_id,
+            )
+            .join(Invoice, Invoice.id == RealisationRecord.invoice_id)
+            .join(Party, Party.id == Invoice.customer_id)
+            .where(
+                RealisationRecord.status == RealisationStatus.OPEN.value,
+                RealisationRecord.deadline.is_not(None),
+                RealisationRecord.deadline <= until,
+            )
+            .order_by(RealisationRecord.deadline, RealisationRecord.id)
+            .limit(limit)
+        )
+        return [
+            ProceedsRecord(r[0], r[1], r[2], r[3], Decimal(r[4]), r[5], r[6], r[7])
+            for r in (await self.db.execute(stmt)).all()
+            if r[5] is not None  # the query asks for a deadline; narrowed for the type
+        ]
+
+    async def risk_counts(self) -> dict[str, int]:
+        stmt = (
+            select(Shipment.risk_level, func.count(Shipment.id))
+            .where(
+                Shipment.archived_at.is_(None),
+                Shipment.status.in_([s.value for s in ACTIVE_STATUSES]),
+                Shipment.risk_level.in_([RiskLevel.BLOCKING.value, RiskLevel.WATCH.value]),
+            )
+            .group_by(Shipment.risk_level)
+        )
+        return {str(k): int(n) for k, n in (await self.db.execute(stmt)).all()}
+
+    async def at_risk(self, *, limit: int) -> builtins.list[Shipment]:
+        severity = case((Shipment.risk_level == RiskLevel.BLOCKING.value, 0), else_=1)
+        stmt = (
+            select(Shipment)
+            .where(
+                Shipment.archived_at.is_(None),
+                Shipment.status.in_([s.value for s in ACTIVE_STATUSES]),
+                Shipment.risk_level.in_([RiskLevel.BLOCKING.value, RiskLevel.WATCH.value]),
+            )
+            .order_by(severity, Shipment.etd.asc().nulls_last(), Shipment.id)
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def approvals(self, now: datetime) -> ApprovalStats:
+        """Pending approvals not yet expired: how many, the oldest, how many waited a day."""
+        day_ago = now - timedelta(days=1)
+        stmt = select(
+            func.count(Approval.id),
+            func.min(Approval.created_at),
+            func.count(Approval.id).filter(Approval.created_at < day_ago),
+        ).where(
+            Approval.status == ApprovalStatus.PENDING.value,
+            or_(Approval.expires_at.is_(None), Approval.expires_at > now),
+        )
+        count, oldest, over = (await self.db.execute(stmt)).one()
+        return ApprovalStats(int(count), oldest, int(over))

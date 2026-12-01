@@ -88,6 +88,7 @@ from app.repositories.customs import (
     CustomsJobRepository,
     CustomsLookupRepository,
 )
+from app.repositories.dashboard import DashboardRepository
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.document_records import (
@@ -127,6 +128,7 @@ from app.repositories.messaging import (
     MessageTemplateRepository,
     OutboundMessageRepository,
 )
+from app.repositories.money import OutgoingPaymentRepository, StatementRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.operations import OperationsRepository
@@ -197,6 +199,7 @@ from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
 from app.services.activity_service import ActivityService
+from app.services.advance_service import AdvanceService
 from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
@@ -254,6 +257,8 @@ from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
+from app.services.outgoing_payment_service import OutgoingPaymentService
+from app.services.owner_dashboard_service import OwnerDashboardService
 from app.services.packing_list_service import PackingListService
 from app.services.party_document_requirement_service import PartyDocumentRequirementService
 from app.services.party_service import PartyService
@@ -276,6 +281,7 @@ from app.services.purser.sources import ModuleSources
 from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
+from app.services.realised_fx_service import RealisedFxService
 from app.services.receivables_service import ReceivablesService
 from app.services.recovery_wording import (
     ReaderRecoveryWriter,
@@ -298,6 +304,7 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.signals import TrackSignals
 from app.services.shipping_instructions_service import ShippingInstructionsService
 from app.services.skill_service import SkillService
+from app.services.statement_service import StatementService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
 from app.services.task_service import TaskService
@@ -2154,4 +2161,58 @@ def get_inbox_actions_service(
         EventRepository(db),
         sender=sender,
         documents=documents,
+    )
+
+
+# ---------------------------------------------------------------- money gaps (ADR 0121-0123)
+
+
+def get_advance_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    payments: PaymentService = Depends(get_payment_service),
+) -> AdvanceService:
+    """Advances against orders (ADR 0121): writes need finance, reads hide amounts otherwise."""
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return AdvanceService(ctx, repos, lookups, payments, amounts_visible=_amounts_visible(current))
+
+
+def get_statement_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> StatementService:
+    return StatementService(ctx, StatementRepository(db), PaymentLookups.on(db))
+
+
+def get_realised_fx_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> RealisedFxService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return RealisedFxService(ctx, repos, lookups, repos.realised_fx)
+
+
+async def get_outgoing_payment_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> OutgoingPaymentService:
+    """Payments out (ADR 0122): what we pay suppliers is a cost (ADR 0025)."""
+    return OutgoingPaymentService(
+        ctx,
+        OutgoingPaymentRepository(db),
+        PurchaseOrderRepository(db),
+        PaymentLookups.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+def get_owner_dashboard_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> OwnerDashboardService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return OwnerDashboardService(
+        ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
     )

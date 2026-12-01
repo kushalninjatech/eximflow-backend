@@ -6,6 +6,7 @@ from app.api.ratelimits import webhook_limit
 from app.api.v1.endpoints import (
     access,
     activity,
+    advances,
     ai_features,
     approvals,
     automations,
@@ -16,6 +17,7 @@ from app.api.v1.endpoints import (
     compose,
     country_packs,
     customs,
+    dashboards,
     document_editor,
     document_templates,
     documents,
@@ -39,6 +41,7 @@ from app.api.v1.endpoints import (
     order_shipments,
     orders,
     outbox,
+    outgoing_payments,
     parties,
     party_banking,
     party_document_requirements,
@@ -129,6 +132,11 @@ for payments_router in payments.routers:
     api_router.include_router(payments_router)
 for remittances_router in remittances.routers:
     api_router.include_router(remittances_router)
+# Advances, an order's money, statements (ADR 0121); payments out (0122); owner dashboard (0123).
+for advances_router in advances.routers:
+    api_router.include_router(advances_router)
+api_router.include_router(outgoing_payments.router)
+api_router.include_router(dashboards.router)
 api_router.include_router(country_packs.router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
