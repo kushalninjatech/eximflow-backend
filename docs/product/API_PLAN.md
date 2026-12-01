@@ -175,8 +175,8 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /shipments` · `GET/PATCH /shipments/{id}` | Shipments, list views, file | SHP-01–03 | C2 | wip:status-tracks (`tracks`, `phase`, `?phase=&ops=&documents=&money=&regulatory=`, `group_by` per track; ADR 0071) · change (parties block: forwarder, CHA, freight terms, insurance responsibility) |
-| `POST /shipments/{id}/transitions` · `GET /shipments/{id}/track-changes` | Status changes with guards; status history | SHP-16, SHP-03m | C2 | wip:status-tracks (`{track, to, reason}`, ADR 0071) |
+| `GET/POST /shipments` · `GET/PATCH /shipments/{id}` | Shipments, list views, file | SHP-01–03 | C2 | change (parties block: forwarder, CHA, freight terms, insurance responsibility; status tracks done: `tracks`, `phase`, `?phase=&ops=&documents=&money=&regulatory=`, `group_by` per track, ADR 0071) |
+| `POST /shipments/{id}/transitions` · `GET /shipments/{id}/track-changes` | Status changes with guards; status history | SHP-16, SHP-03m | C2 | main (`{track, to, reason}`, ADR 0071) |
 | `GET /shipments/timeline` · `/calendar` · `/map` · `GET /shipments/{id}/timeline` | Views | SHP-01, SHP-03 | C2 | main |
 | `/shipments/{id}/lines` CRUD | Cargo lines | SHP-03c, SHP-05 | C2 | main |
 | `/shipments/{id}/bookings` list/create/patch + `/confirm` + `PUT …/cutoffs/{kind}` | Booking and cut-offs | SHP-03d, SHP-06/07 | C2 | main |

@@ -33,7 +33,16 @@ from app.core.integration_constants import (
     MessageDirection,
     ThreadChannel,
 )
-from app.core.shipment_constants import IncotermCode, PaymentMethod, ShipmentStage
+from app.core.shipment_constants import (
+    DocumentsState,
+    IncotermCode,
+    MoneyState,
+    OpsState,
+    PaymentMethod,
+    RegulatoryState,
+    ShipmentStatus,
+)
+from app.core.shipment_status import TrackSnapshot, phase_of
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.message import Message, MessageThread
@@ -53,10 +62,41 @@ LANES = [
     ("INNSA", "USSAV", "US"),
     ("INMUN", "NLRTM", "NL"),
 ]
-STAGES = [
-    s.value for s in ShipmentStage if s not in (ShipmentStage.ON_HOLD, ShipmentStage.CANCELLED)
+# Open export shipments spread across the board (ADR 0071): (ops, documents, money, regulatory).
+# Indian exporters realise their proceeds (ADR 0045), so `paid` isn't the end of money.
+_O, _D, _M, _R = OpsState, DocumentsState, MoneyState, RegulatoryState
+TRACKS = [
+    TrackSnapshot(
+        status=ShipmentStatus.OPEN,
+        ops=ops,
+        documents=documents,
+        money=money,
+        regulatory=regulatory,
+        realisation_required=True,
+    )
+    for ops, documents, money, regulatory in (
+        (_O.PLANNING, _D.NOT_STARTED, _M.NOT_INVOICED, _R.NOT_STARTED),
+        (_O.BOOKED, _D.NOT_STARTED, _M.NOT_INVOICED, _R.NOT_STARTED),
+        (_O.BOOKED, _D.IN_PROGRESS, _M.INVOICED, _R.NOT_STARTED),
+        (_O.GATED_IN, _D.APPROVED, _M.INVOICED, _R.FILED),
+        (_O.SAILED, _D.APPROVED, _M.INVOICED, _R.POST_SHIPMENT),
+        (_O.ARRIVED, _D.RELEASED, _M.PARTLY_PAID, _R.POST_SHIPMENT),
+        (_O.DELIVERED, _D.RELEASED, _M.PAID, _R.POST_SHIPMENT),
+    )
 ]
 OUT = Path(__file__).with_name(".tenants.json")
+
+
+def _track_columns(snapshot: TrackSnapshot) -> dict[str, Any]:
+    return {
+        "status": snapshot.status.value,
+        "ops_state": snapshot.ops.value,
+        "documents_state": snapshot.documents.value,
+        "money_state": snapshot.money.value,
+        "regulatory_state": snapshot.regulatory.value,
+        "realisation_required": snapshot.realisation_required,
+        "phase": phase_of(snapshot).value,
+    }
 
 
 async def _chunks(session: Any, model: Any, rows: list[dict[str, Any]], size: int = 1000) -> None:
@@ -130,7 +170,7 @@ async def seed_tenant(n: int, rng: random.Random, run: str) -> dict[str, str]:
                     "pod": pod,
                     "incoterm": rng.choice(list(IncotermCode)).value,
                     "payment_method": rng.choice(list(PaymentMethod)).value,
-                    "stage": rng.choice(STAGES),
+                    **_track_columns(rng.choice(TRACKS)),
                     "etd": etd,
                     "eta": etd + timedelta(days=25),
                 }

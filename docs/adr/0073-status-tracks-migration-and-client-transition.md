@@ -59,3 +59,14 @@
 - Branches built in parallel that still read `Shipment.stage` or send `TransitionRequested(to=…)`
   fail type checks after the merge; they move to the tracks (`status` for "is it closed",
   `ops_state` for "has it sailed", `TracksRefreshRequested` to report facts).
+
+## Amendment (2026-12-01, before merge)
+
+- **The migration doesn't import the packs.** §1's "`realisation_required` from each tenant's
+  country pack as of this revision" is a table frozen in the migration (`IN`: export, the only
+  pack with a realisation scheme today), so re-running 0040 later gives the same result whatever
+  the packs say by then. The coordinator re-reads the pack on every proposal (ADR 0072 §6), so a
+  pack that starts realising later reaches existing shipments on their next change, without a
+  migration.
+- **Load tests write tracks.** `loadtests/generate.py` inserts open shipments with the four track
+  states and the computed phase (it inserted `stage`), and the board scenario groups by `phase`.

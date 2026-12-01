@@ -51,7 +51,7 @@ class Browsing(HttpUser):
 
     @task(3)
     def shipment_board(self) -> None:
-        self.client.get(f"{P}/shipments?group_by=stage&limit=100", name="shipments: board")
+        self.client.get(f"{P}/shipments?group_by=phase&limit=100", name="shipments: board")
 
     @task(3)
     def shipment_file(self) -> None:

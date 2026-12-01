@@ -9,7 +9,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from loadtests.generate import FULL, PER_TENANT
+from loadtests.generate import FULL, PER_TENANT, TRACKS, _track_columns
+
+from app.core.shipment_constants import ShipmentPhase
+from app.models.shipment import Shipment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,3 +31,18 @@ def test_locustfile_covers_reads_and_the_stream() -> None:
     for path in ("/shipments", "/inbox/threads", "/parties", "/approvals", "/stream"):
         assert path in source, path
     assert "300" in source  # the p95 target fails the run
+
+
+def test_generated_shipments_carry_status_tracks_across_the_board() -> None:
+    columns = set(Shipment.__table__.columns.keys())
+    phases = set()
+    for snapshot in TRACKS:
+        row = _track_columns(snapshot)
+        assert set(row) <= columns, set(row) - columns  # no removed `stage` (ADR 0071)
+        phases.add(row["phase"])
+    assert phases == {
+        ShipmentPhase.PLANNING,
+        ShipmentPhase.PRE_SHIPMENT,
+        ShipmentPhase.IN_TRANSIT,
+        ShipmentPhase.POST_SHIPMENT,
+    }

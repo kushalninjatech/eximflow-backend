@@ -249,18 +249,10 @@ UPDATE shipments s SET
 """
 
 
-def _realisation_directions() -> dict[str, tuple[str, ...]]:
-    """Countries whose pack realises proceeds, and for which trade directions (ADR 0045). Packs
-    are pure data and code; read them as of this revision."""
-    from app.packs.registry import get_pack
-
-    bind = op.get_bind()
-    out: dict[str, tuple[str, ...]] = {}
-    for (country,) in bind.execute(sa.text("SELECT DISTINCT country FROM tenants")).all():
-        scheme = get_pack(country).realisation
-        if scheme is not None:
-            out[country] = tuple(d.value for d in scheme.directions)
-    return out
+# Countries whose pack realises proceeds, and for which trade directions (ADR 0045), frozen as of
+# this revision (only India's pack realises, export proceeds): a migration must not change
+# behaviour when the packs change later. The coordinator re-reads the pack on every proposal.
+REALISATION_DIRECTIONS: dict[str, tuple[str, ...]] = {"IN": ("export",)}
 
 
 def _remap_views(*, upgrade: bool) -> None:
@@ -329,11 +321,11 @@ def upgrade() -> None:
     )
 
     op.execute(BACKFILL_TRACKS)
-    for country, directions in _realisation_directions().items():
+    for country, directions in REALISATION_DIRECTIONS.items():
         op.get_bind().execute(
             sa.text(
                 "UPDATE shipments s SET realisation_required = true FROM tenants t"
-                " WHERE t.id = s.tenant_id AND t.country = :country"
+                " WHERE t.id = s.tenant_id AND upper(t.country) = :country"
                 " AND s.trade_direction = ANY(:directions)"
             ),
             {"country": country, "directions": list(directions)},
