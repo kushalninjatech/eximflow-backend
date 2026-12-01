@@ -138,10 +138,11 @@ class ShipmentCheckService:
         )
         fix = discrepancy.suggested_fix or discrepancy.explanation
         subject = copy.CORRECTIONS["subject"].format(document=document, ref=shipment.ref)
-        body = (
-            copy.CORRECTIONS["body"]
-            .format(document=document, ref=shipment.ref, fix=fix, note=data.note or "")
-            .replace("\n\n\n", "\n\n")
+        body = copy.CORRECTIONS["body"].format(
+            document=document,
+            ref=shipment.ref,
+            fix=fix,
+            note=f"\n\n{data.note.strip()}" if data.note and data.note.strip() else "",
         )
         return await self._approvals.propose(
             ProposalCreate.model_validate(

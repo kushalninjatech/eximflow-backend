@@ -892,7 +892,7 @@ CORRECTIONS: Final[dict[str, str]] = {
     "subject": "{ref}: please correct the {document}",
     "body": (
         "Hello,\n\nWe checked the {document} for our shipment {ref} and found a mismatch:\n"
-        "{fix}\n\nPlease send a corrected {document}.\n\n{note}\n\nThank you."
+        "{fix}\n\nPlease send a corrected {document}.{note}\n\nThank you."
     ),
     "trigger": "Document check found a mismatch: {rule}",
     "if_approved": "The correction request is sent to the contact you chose.",
