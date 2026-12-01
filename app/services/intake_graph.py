@@ -40,16 +40,14 @@ from app.ai.readers.intake import (
     quote_found,
 )
 from app.ai.schemas.intake import IntakeClassification
-from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.approval_constants import ActionType, AutomationKey
-from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole, TaskQueueName
+from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole
 from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError, NotFoundError
 from app.core.intake_constants import (
     COMMITMENT_CHECK_TIMER,
-    EXTRACTION_TASK,
     WORKFLOW,
     AnalysisStatus,
     CommitmentStatus,
@@ -185,6 +183,7 @@ class _State:
     thread_refs: list[tuple[ReferenceKind, str]] = field(default_factory=list)
     already_linked: bool = False
     party_country: str | None = None
+    party_is_customer: bool = False
     tz: str = "UTC"
     attempts: int = 1
     original: str = ""
@@ -291,7 +290,6 @@ class IntakeGraph:
         storage: ObjectStorage,
         translator: TranslationReader,
         classifier: IntakeClassifyReader,
-        queue: TaskQueue,
         documents: DocumentFactory | None = None,
         requirements: RequirementAnalyser | None = None,
         settings: IntakeSettings | None = None,
@@ -300,7 +298,6 @@ class IntakeGraph:
         self._storage = storage
         self._translator = translator
         self._classifier = classifier
-        self._queue = queue
         self._documents = documents
         self._requirements = requirements
         self._settings = settings or IntakeSettings()
@@ -387,6 +384,7 @@ class IntakeGraph:
             if thread.party_id is not None:
                 party = await repos.lookup.party(thread.party_id)
                 st.party_country = party.country if party else None
+                st.party_is_customer = bool(party and PartyRole.CUSTOMER.value in party.roles)
             st.tz = recipient_time_zone(st.party_country, tenant_tz)
             st.attachments = [
                 _Att(a.id, a.filename, a.mime_type, a.storage_key, a.risk_reason)
@@ -464,9 +462,11 @@ class IntakeGraph:
                 hits += await lookup.open_for_party(st.thread_party_id)
             targets = sorted({(h.target_type, h.target_id) for h in hits}, key=str)
             counts = await lookup.products_on(targets, st.product_ids)
+        # Party evidence only counts for customers: a forwarder or line writing about a shipment
+        # is normal, and must not be penalised for not being its customer.
         st.link = decide_link(
             build_candidates(hits, counts),
-            st.thread_party_id,
+            st.thread_party_id if st.party_is_customer else None,
             held=st.held,
             already_linked=st.already_linked,
         )
@@ -674,13 +674,9 @@ class IntakeGraph:
                 held=held,
                 link_decision=link.decision,
             )
-        for document_id in new_docs:
-            await self._queue.enqueue(
-                EXTRACTION_TASK,
-                ctx,
-                {"document_id": str(document_id)},
-                queue=TaskQueueName.AI_HEAVY,
-            )
+        # Document reading starts from the upload itself: DocumentService queues the render, and
+        # the render queues the first AI reading (feat/extraction, ADR 0046).
+        log.info("intake_persisted", message_id=str(st.message_id), documents=len(new_docs))
         return END
 
     async def _write_deferred(

@@ -80,7 +80,6 @@ def build_intake_graph(sessions: SessionMaker = SessionFactory) -> IntakeGraph:
         storage=storage,
         translator=TranslationReader(router),
         classifier=IntakeClassifyReader(router),
-        queue=queue,
         documents=documents,
         requirements=RequirementAnalysisService(
             sessions,

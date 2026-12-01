@@ -72,8 +72,9 @@ def _timestamps() -> list[sa.Column[object]]:
 def _replace_flag_checks(flags: Sequence[str]) -> None:
     for table in ("message_threads", "messages"):
         name = f"ck_{table}_risk_flags_valid"
-        op.drop_constraint(name, table, type_="check")
-        op.create_check_constraint(name, table, _flags_check("risk_flags", flags))
+        # op.f(): the name is final; the naming convention must not prefix it again.
+        op.drop_constraint(op.f(name), table, type_="check")
+        op.create_check_constraint(op.f(name), table, _flags_check("risk_flags", flags))
 
 
 def upgrade() -> None:

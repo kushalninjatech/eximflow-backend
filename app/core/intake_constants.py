@@ -97,8 +97,6 @@ PRODUCT_INDEX_TIMER: Final = "products.index"
 
 # Celery task names.
 INTAKE_TASK: Final = "eximflow.intake.run"
-# Owned by Document reading (ExtractionGraph); intake only enqueues it for routed attachments.
-EXTRACTION_TASK: Final = "eximflow.documents.extract"
 
 WORKFLOW: Final = "intake"
 REQUIREMENT_WORKFLOW: Final = "requirement_analysis"
