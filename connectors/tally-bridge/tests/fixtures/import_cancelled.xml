@@ -1,0 +1,13 @@
+<!-- Same documented shape; a voucher cancelled. TODO(verify): which counter a real Cancel moves
+     (CANCELLED per the documented table; ALTERED is also accepted). -->
+<RESPONSE>
+  <CREATED>0</CREATED>
+  <ALTERED>0</ALTERED>
+  <DELETED>0</DELETED>
+  <LASTVCHID>1001</LASTVCHID>
+  <LASTMID>0</LASTMID>
+  <COMBINED>0</COMBINED>
+  <IGNORED>0</IGNORED>
+  <ERRORS>0</ERRORS>
+  <CANCELLED>1</CANCELLED>
+</RESPONSE>

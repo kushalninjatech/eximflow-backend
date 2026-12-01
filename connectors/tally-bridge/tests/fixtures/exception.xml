@@ -1,0 +1,3 @@
+<!-- Synthetic: Tally answers a bare EXCEPTION element for some failures (a working MIT-licensed
+     integration checks for it). TODO(verify): the texts Tally uses. -->
+<EXCEPTION>Could not set 'SVCurrentCompany' to 'Unknown Synthetic Co'</EXCEPTION>

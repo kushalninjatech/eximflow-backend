@@ -1,0 +1,36 @@
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>All Masters</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>Meridian Exports Synthetic Pvt Ltd</SVCURRENTCOMPANY>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          <LEDGER NAME="Rhein Chemie Synthetic GmbH" ACTION="Create">
+            <NAME.LIST TYPE="String">
+              <NAME>Rhein Chemie Synthetic GmbH</NAME>
+            </NAME.LIST>
+            <PARENT>Sundry Debtors</PARENT>
+            <MAILINGNAME.LIST TYPE="String">
+              <MAILINGNAME>Rhein Chemie Synthetic GmbH</MAILINGNAME>
+            </MAILINGNAME.LIST>
+            <ADDRESS.LIST TYPE="String">
+              <ADDRESS>Industriestrasse 5</ADDRESS>
+              <ADDRESS>50667 Köln</ADDRESS>
+            </ADDRESS.LIST>
+            <COUNTRYNAME>Germany</COUNTRYNAME>
+            <PINCODE>50667</PINCODE>
+            <EMAIL>ap@rhein-chemie.example</EMAIL>
+            <ISBILLWISEON>Yes</ISBILLWISEON>
+          </LEDGER>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>

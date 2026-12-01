@@ -1,0 +1,80 @@
+{
+  "jobs": [
+    {
+      "id": "0193a9f0-1c00-7000-8000-000000000003",
+      "company": "Meridian Exports Synthetic Pvt Ltd",
+      "lease_expires_at": "2026-12-02T10:10:00+00:00",
+      "items": [
+        {
+          "id": "0193a9f0-1c00-7000-8000-0000000000c1",
+          "op": "ledger.upsert",
+          "generation": 0,
+          "ledger": {
+            "name": "Sharma & Sons \"Synthetic\" Traders",
+            "action": "alter",
+            "parent": "Sundry Debtors",
+            "mailing_name": "Sharma & Sons \"Synthetic\" Traders",
+            "address": ["12 Synthetic Market Road", "Fort, Mumbai"],
+            "country": "India",
+            "state": "Maharashtra",
+            "pincode": "400001",
+            "email": "accounts@sharma-synthetic.example",
+            "bill_wise": true
+          }
+        },
+        {
+          "id": "0193a9f0-1c00-7000-8000-0000000000c2",
+          "op": "voucher.create",
+          "generation": 0,
+          "voucher": {
+            "type": "Credit Note",
+            "number": "CN/26-27/0001",
+            "date": "2026-11-28",
+            "narration": "EximFlow CN/26-27/0001 against INV/26-27/0002: short supply",
+            "entries": [
+              {
+                "ledger": "Sales Returns",
+                "side": "debit",
+                "amount": "10000.00",
+                "is_party": false,
+                "bills": []
+              },
+              {
+                "ledger": "GST",
+                "side": "debit",
+                "amount": "1800.00",
+                "is_party": false,
+                "bills": []
+              },
+              {
+                "ledger": "Sharma & Sons \"Synthetic\" Traders",
+                "side": "credit",
+                "amount": "11800.00",
+                "is_party": true,
+                "bills": [{"name": "INV/26-27/0002", "type": "Agst Ref", "amount": "11800.00"}]
+              }
+            ]
+          }
+        },
+        {
+          "id": "0193a9f0-1c00-7000-8000-0000000000c3",
+          "op": "voucher.cancel",
+          "generation": 0,
+          "cancel": {
+            "type": "Sales",
+            "number": "INV/26-27/0003",
+            "date": "2026-11-25",
+            "narration": "Cancelled in EximFlow: order withdrawn by the buyer"
+          }
+        },
+        {
+          "id": "0193a9f0-1c00-7000-8000-0000000000c4",
+          "op": "masters.export",
+          "generation": 0,
+          "export": {"kinds": ["ledger", "group", "voucher_type", "stock_item"]}
+        }
+      ]
+    }
+  ],
+  "poll_after_s": 30
+}
