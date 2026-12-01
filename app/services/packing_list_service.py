@@ -6,22 +6,27 @@ list document through the document engine (compose), never a PDF of its own."""
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.execution_constants import PackingListStatus
 from app.repositories.shipment import ShipmentRepositories
 from app.schemas.compose import GenerateRequest
 from app.schemas.shipment_execution import (
     PackageRowRead,
+    PackageRowWrite,
     PackingCheckRead,
     PackingListFinalized,
     PackingListRead,
     PackingListWrite,
+    PackingSuggestionRead,
     PackingTotalsRead,
 )
 from app.services.compose_service import ComposeService
+from app.services.packing_math import PackingError, resolve_weights
+from app.services.product_catalog_service import ProductCatalogService
 from app.services.shipments import packing
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.execution import ensure_finalizable
@@ -46,10 +51,13 @@ class PackingListService:
         repos: ShipmentRepositories,
         coordinator: ShipmentCoordinator,
         compose: ComposeService | None = None,
+        catalog: ProductCatalogService | None = None,
     ) -> None:
         self._r = repos
         self._coordinator = coordinator
         self._compose = compose
+        # Product packings (products-pricing, ADR 0082): figures and suggestions per line.
+        self._catalog = catalog
 
     async def get(self, shipment_id: uuid.UUID) -> PackingListRead:
         """The packing list with derived totals and checks; an empty draft when none was saved
@@ -92,6 +100,7 @@ class PackingListService:
                     dimension_unit=row.dimension_unit,
                     volume_per_package=row.volume_per_package,
                     volume_unit=row.volume_unit,
+                    product_packing_id=row.product_packing_id,
                     total_quantity=t.quantity,
                     net_weight_kg=t.net_kg,
                     gross_weight_kg=t.gross_kg,
@@ -122,12 +131,117 @@ class PackingListService:
                 for c in assessment.checks
             ],
             can_finalize=bool(rows) and assessment.can_finalize,
+            suggestions=await self._suggestions(list(lines.values())),
             updated_at=pl.updated_at if pl else None,
         )
+
+    async def _suggestions(self, lines: list[Any]) -> list[PackingSuggestionRead]:
+        """How each cargo line with a product packs in the product's default packing (else its
+        first): `plan_packing` of products-pricing. Lines that don't convert are left out."""
+        if self._catalog is None:
+            return []
+        out: list[PackingSuggestionRead] = []
+        for line in sorted(lines, key=lambda x: x.line_no):
+            if line.product_id is None:
+                continue
+            try:
+                packings = await self._catalog.list_packings(line.product_id)
+                if not packings:
+                    continue
+                packing = packings[0]
+                plan = await self._catalog.plan_packing(
+                    line.product_id, packing.id, line.quantity, line.quantity_unit
+                )
+            except (NotFoundError, UnprocessableError):
+                continue
+            out.append(
+                PackingSuggestionRead(
+                    shipment_line_id=line.id,
+                    line_no=line.line_no,
+                    product_packing_id=packing.id,
+                    packing_name=packing.name,
+                    package_type=packing.package_type,
+                    quantity=plan.quantity,
+                    quantity_unit=plan.unit,
+                    packages=plan.packages,
+                    full_packages=plan.full_packages,
+                    last_package_quantity=plan.last_package_quantity,
+                    net_weight=plan.net_weight,
+                    gross_weight=plan.gross_weight,
+                    weight_unit=plan.weight_unit,
+                    volume_cbm=plan.volume_cbm,
+                    pallets=plan.pallets,
+                )
+            )
+        return out
+
+    async def _filled(self, shipment_id: uuid.UUID, data: PackingListWrite) -> PackingListWrite:
+        """Rows that name a product packing take its per-package figures where they give none
+        (package type, quantity, net/gross weight, dimensions)."""
+        if not any(r.product_packing_id for r in data.packages):
+            return data
+        lines = {line.id: line for line in await self._r.lines.for_shipment(shipment_id)}
+        rows: list[PackageRowWrite] = []
+        for i, row in enumerate(data.packages):
+            if row.product_packing_id is None:
+                rows.append(row)
+                continue
+            line = lines.get(row.shipment_line_id)
+            if line is None or line.product_id is None or self._catalog is None:
+                raise UnprocessableError(
+                    copy.EXECUTION["packing_without_product"],
+                    details={"code": "packing_without_product", "row": i},
+                )
+            try:
+                packing = await self._catalog.get_packing(line.product_id, row.product_packing_id)
+            except NotFoundError as exc:
+                raise UnprocessableError(
+                    copy.EXECUTION["packing_not_of_product"],
+                    details={"code": "packing_not_found", "row": i},
+                ) from exc
+            if packing.archived_at is not None:
+                raise UnprocessableError(
+                    copy.EXECUTION["packing_archived"],
+                    details={"code": "packing_archived", "row": i},
+                )
+            given = row.model_fields_set
+            fill: dict[str, Any] = {}
+            if "package_type" not in given:
+                fill["package_type"] = packing.package_type
+            if not given & {"quantity_per_package", "quantity_unit"}:
+                fill["quantity_per_package"] = packing.quantity_per_package
+                fill["quantity_unit"] = packing.quantity_unit
+            weight_fields = {"net_weight_per_package", "gross_weight_per_package", "weight_unit"}
+            if not given & weight_fields and packing.weight_unit is not None:
+                try:
+                    w = resolve_weights(
+                        packing.net_weight, packing.tare_weight, packing.gross_weight
+                    )
+                except PackingError:  # pragma: no cover - the catalog validates packings
+                    w = None
+                if w is not None:
+                    fill["net_weight_per_package"] = w.net
+                    fill["gross_weight_per_package"] = w.gross
+                    fill["weight_unit"] = packing.weight_unit
+            size_fields = {"length", "width", "height", "dimension_unit"}
+            size_fields |= {"volume_per_package", "volume_unit"}
+            if not given & size_fields and packing.length is not None:
+                fill["length"] = packing.length
+                fill["width"] = packing.width
+                fill["height"] = packing.height
+                fill["dimension_unit"] = packing.dimension_unit
+            try:
+                rows.append(PackageRowWrite.model_validate({**row.model_dump(), **fill}))
+            except ValueError as exc:
+                raise UnprocessableError(
+                    str(exc), details={"code": "packing_figures_invalid", "row": i}
+                ) from exc
+        return data.model_copy(update={"packages": rows})
 
     async def save(
         self, shipment_id: uuid.UUID, data: PackingListWrite, *, expected_version: int | None
     ) -> Versioned[PackingListRead]:
+        data = await self._filled(shipment_id, data)
         result = await self._coordinator.apply(
             shipment_id, PackingListSaved(packing_list=data), expected_version=expected_version
         )

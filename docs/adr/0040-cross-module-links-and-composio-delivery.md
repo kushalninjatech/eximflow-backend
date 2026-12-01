@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-01
 - Extends: ADR 0006, 0009 §8, 0021 §7, 0026, 0027 §3, 0030 §2, 0034 §4, 0035 §8–9
+- Amended by: ADR 0108 (§8: attachments are staged and sent, Outlook sends every
+  recipient; failures before the send are never `delivery_unconfirmed`)
 
 ## Context
 

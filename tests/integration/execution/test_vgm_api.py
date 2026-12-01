@@ -327,3 +327,36 @@ async def test_vgm_submitted_after_a_planned_one(client: httpx.AsyncClient, ws: 
     )
     milestones = await call(client, ws, "GET", f"{URL}/{sid}/milestones")
     assert len(next(m for m in milestones if m["code"] == "VGM_SUBMITTED")["revisions"]) == 1
+
+
+async def test_a_revised_vgm_document_keeps_its_container(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Revising a finalised per-container VGM (documents-messages' revise, ADR 0095) re-renders
+    the same container's declaration, in the same lineage and number (ADR 0091)."""
+    w = await booked(client, ws)
+    sid = w["id"]
+    a = await container(client, ws, sid, NUM_A)
+    await container(client, ws, sid, NUM_B)
+    out = await call(
+        client, ws, "POST", f"{URL}/{sid}/containers/{a['id']}/vgm", method_1(), code=201
+    )
+    await call(client, ws, "POST", f"/api/v1/documents/{out['document_id']}/finalize")
+    revised = await call(
+        client,
+        ws,
+        "POST",
+        f"/api/v1/documents/{out['document_id']}/revise",
+        {"reason": "Weighbridge ticket number corrected"},
+        code=201,
+    )
+    assert revised["document"]["doc_number"] == out["declaration"]["doc_number"]
+    gen = revised["generated_document"]
+    r = await client.get(f"/api/v1/generated-documents/{gen['id']}/html", headers=ws.headers())
+    assert r.status_code == 200
+    assert 'data-field="vgm.container_number"' in r.text
+    assert NUM_A in r.text
+    assert NUM_B not in r.text
+    docs = await vgm_documents(ws, sid)
+    assert len({d[0] for d in docs}) == 1
+    assert [d[1] for d in docs] == [1, 2]

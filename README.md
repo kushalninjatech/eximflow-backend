@@ -231,20 +231,50 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 ## Integrations, inbox and imports
 
 - `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,
-  triggers, tool execution) with a fake. Set `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` and
-  `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription at
-  `/api/v1/webhooks/composio` (ADR 0035).
+  triggers, tool execution, file staging and downloads) with a fake. Set `COMPOSIO_API_KEY`,
+  `COMPOSIO_WEBHOOK_SECRET` and `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription
+  at `/api/v1/webhooks/composio` (ADR 0035). Every tool runs at a pinned toolkit version
+  (`COMPOSIO_TOOLKIT_VERSIONS`, defaults gmail/outlook `20261120_00`, whatsapp `20261116_00`;
+  "latest" is refused). Before switching a project on, or after changing a pin, run
+  `uv run python scripts/composio_smoke.py --schemas-only`, then a dry run and `--send` to your own
+  test address with a connected account (ADR 0108).
 - `POST /api/v1/webhooks/composio` and `/webhooks/clerk`: signed (Standard Webhooks / Svix),
   replay-protected by `webhook_events`. Composio events are stored and handed to the `ingest`
   worker queue (`app/workers/ingest.py`), which normalises, stores bodies/attachments, runs the
   deterministic security screen (ADR 0036) and records the message once per provider message id.
 - `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
-  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
+  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers. Attached
+  documents are read under the tenant, staged with Composio and sent with the message (Gmail up to
+  20 MiB together, Outlook up to 3 MiB until larger is verified); Outlook sends every recipient;
+  WhatsApp sends template variables, and one file inside the 24-hour window by media id, never by
+  a public link (ADR 0108).
 - `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
-  Onboarding import screens. Imports map columns deterministically first and use the
-  `import_column_mapping` reader for the rest (ADR 0037).
+  the import wizard. Imports (parties, products, contacts) map columns deterministically first and
+  use the `import_column_mapping` reader for the rest while it is switched on (ADR 0037, 0080).
+  Confirming the mapping checks every row; invalid rows are fixed in place
+  (`PATCH /imports/{import_id}/rows/{row_number}`), then `POST /imports/{import_id}/confirm`
+  creates the valid ones, idempotently. Templates come from the same field specs the checks use
+  (`GET /imports/templates/{kind}`; ADR 0106, 0107).
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
+
+## Customs, letters of credit and bank (C4, ADRs 0098-0101)
+
+- **Customs broker job** per shipment: `GET/PUT /api/v1/shipments/{id}/customs-job` (broker,
+  documents sent, charges; `If-Match: W/"0"` the first time), checklist versions as documents
+  (`POST …/customs-job/checklists`, file or an existing document) and
+  `POST …/checklists/{version_no}/decision` (approve, or return with corrections).
+- **Declarations**: `/api/v1/customs-declarations` (register, create, edit, cancel, events). The
+  core is generic; the country pack defines each type's fields, line fields, shapes and events
+  (`GET /api/v1/customs-declaration-types`; IN: shipping bill with IGST/LUT and line scheme flags,
+  LEO/EGM/OOC). We record what was filed, never file. Filing and clearance move the shipment's
+  regulatory track (ADR 0101).
+- **Letters of credit**: by hand or from MT700, `PATCH`, `POST …/transitions` (close, cancel,
+  expire), clause-by-clause scrutiny, links to sales orders and shipments, utilisation within the
+  UCP 600 art. 30 tolerance.
+- **Bank submissions**: `/api/v1/bank-submissions` (LC, D/P, D/A, direct), status transitions,
+  discrepancies and resolution, acceptance with a maturity timer (`bank_submission.maturity`).
+  Lodging the documents releases the documents track.
 
 ## Payments, collections, realisation and incentives
 
@@ -337,6 +367,22 @@ changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner`
 prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
 AI steps skipped).
 
+## Products and pricing (ADR 0082–0084)
+
+- Product master: customs description, technical name, CAS no. (check digit), grade, images as
+  files on the product, `group_by` board, `POST /products/{id}/duplicate` (variant lineage).
+- `GET/PUT /products/{id}/classifications/{country}`: export/import tariff codes validated by that
+  country's pack, with the pack's export policy and incentive rates as of `?date=`
+  (`app/packs/tariff.py`, India data in `app/packs/in_/tariff.py`).
+- `GET/PUT /products/{id}/units` (UN/ECE Rec 20, SI factors fixed) and `/products/{id}/packings`
+  (weights, CBM, pallet and container fill). The packing-list builder calls
+  `ProductCatalogService.plan_packing` / `app/services/packing_math.plan_packing`.
+- `GET /products/{id}/price-history`; `GET /reference/tariff/{country}?q=` (a verified ITC-HS sample;
+  see `docs/reference/DATA_SOURCES.md`).
+- Price lists (`/price-lists`): grid save with quantity breaks, bulk change with preview, clone into
+  another currency, and `GET /price-lists/lookup` (buyer list > country list > general; validity,
+  MOQ, breaks, units; explains every candidate).
+
 ## Record framework: files, tasks, comments, history, notifications, exports, search (ADR 0074–0076)
 
 Every record page gets the same sub-resources, addressed by `subject_type` + `subject_id`
@@ -365,6 +411,24 @@ then the `If-Match` version (412).
 - Records are archived, not deleted: `DELETE` archives and returns 409 listing the open work that
   still uses the record; an archived record stays readable by id and refuses writes (409) until
   `POST …/restore`; lists hide it unless `?include_archived=true` (owners/admins).
+
+## Sales: pipeline, costing, versions, amendments (C1, ADRs 0086–0089)
+
+- `GET /orders/pipeline`: enquiries, quotations and orders by stage, per currency and in the base
+  currency with the recorded FX rate used.
+- Costing: `POST /costing/calculate` (stateless Incoterms 2020 ladder EXW→DDP, reverse from a
+  target price, FX, export incentives from the country pack; `app/services/costing.py` is pure
+  Decimal) and `GET/PUT /orders/quotations/{id}/cost-sheet` (stored per quotation, `If-Match`,
+  optional "apply" onto a draft). Cost data: `trade:write` or `finance:read` only.
+- Quotations: `GET …/versions`, `POST …/revise {reason, response_id}`, `POST …/margin-approval
+  {decision, note}` (a margin below the floor can't be sent or accepted until an approver within
+  their approval limit approves), `POST …/responses` (buyer's answer per line).
+- Sales orders: `POST …/amend {reason, changes}` + `GET …/versions` (field-level diffs),
+  `POST …/lines/{line_id}/cancel {qty?, reason}` (cancel or short-close), `GET …/fulfilment`,
+  `GET …/requirements` (rule packs). `issue-proforma` also drafts the PI document; quotations and
+  supplier POs are documents too (`POST /documents/generate {type: QUOTATION | SUPPLIER_PO}`).
+- `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
+  along is cancelled through its transitions (409 `not_a_draft`).
 
 ## API contract
 

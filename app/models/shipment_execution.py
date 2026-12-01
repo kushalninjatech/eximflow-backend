@@ -275,6 +275,10 @@ class PackingListPackage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
     dimension_unit: Mapped[str | None] = mapped_column(String(8), default=None)
     volume_per_package: Mapped[Decimal | None] = mapped_column(default=None)
     volume_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+    # The product packing the per-package figures came from, when one was used (ADR 0092).
+    product_packing_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("product_packings.id", ondelete="SET NULL"), default=None
+    )
 
 
 class TransportDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):

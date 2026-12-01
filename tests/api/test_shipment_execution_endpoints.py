@@ -18,6 +18,7 @@ from app.api.deps import (
     get_party_document_requirement_service,
     get_shipment_service,
     get_shipment_summary_service,
+    get_shipping_instructions_service,
     get_transport_document_service,
     get_vgm_service,
 )
@@ -82,6 +83,7 @@ def services(app: FastAPI) -> Recorder:
         get_packing_list_reader,
         get_vgm_service,
         get_party_document_requirement_service,
+        get_shipping_instructions_service,
     ):
         app.dependency_overrides[dep] = provide
     return rec
@@ -215,3 +217,16 @@ async def test_buyer_rules_are_master_data(
     r = await client.delete(f"{P}/{XID}")
     assert r.status_code == 428
     assert services.calls == ["list"]
+
+
+@pytest.mark.parametrize("role", [Role.VIEWER, Role.FINANCE])
+async def test_sending_the_si_needs_trade_write_and_decide(
+    client: httpx.AsyncClient, app: FastAPI, services: Recorder, role: Role
+) -> None:
+    as_role(app, role)
+    r = await client.post(f"{S}/send-shipping-instructions", json={})
+    assert r.status_code == 403
+    assert services.calls == []
+    as_role(app, Role.OPS)
+    r = await client.post(f"{S}/send-shipping-instructions", json={"channel": "fax"})
+    assert r.status_code == 422

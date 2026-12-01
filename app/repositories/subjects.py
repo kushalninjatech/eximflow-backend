@@ -35,18 +35,22 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.subjects import SubjectType
 from app.core.tracking_constants import TrackingRefType
 from app.db.base import Base
+from app.models.bank_submission import BankSubmission
 from app.models.company import CompanyRegistration
+from app.models.customs import CustomsDeclaration
 from app.models.document import Document
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice, PaymentReceived
+from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
 from app.models.shipment_execution import TransportDocument
 from app.models.task import Task
 from app.models.tracking import TrackingSubscription
+from app.repositories.cost_documents import CostDocumentRepository
 
 # A column or expression of a mapped model (typed loosely: models mix nullable and not).
 type _Col = ColumnElement[Any] | InstrumentedAttribute[Any]
@@ -93,12 +97,19 @@ def _kinds() -> dict[SubjectType, _Kind]:
         SubjectType.PRODUCT: _Kind(
             Product, Product.id, Product.sku, Product.name, Product.archived_at
         ),
-        SubjectType.REQUIREMENT: _Kind(Requirement, Requirement.id, Requirement.ref, None),
-        SubjectType.QUOTATION: _Kind(Quotation, Quotation.id, Quotation.ref, None),
-        SubjectType.SALES_ORDER: _Kind(
-            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number
+        # Drafts of the commercial documents can be archived (ADR 0089).
+        SubjectType.REQUIREMENT: _Kind(
+            Requirement, Requirement.id, Requirement.ref, None, Requirement.archived_at
         ),
-        SubjectType.PURCHASE_ORDER: _Kind(PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None),
+        SubjectType.QUOTATION: _Kind(
+            Quotation, Quotation.id, Quotation.ref, None, Quotation.archived_at
+        ),
+        SubjectType.SALES_ORDER: _Kind(
+            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number, SalesOrder.archived_at
+        ),
+        SubjectType.PURCHASE_ORDER: _Kind(
+            PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None, PurchaseOrder.archived_at
+        ),
         SubjectType.SHIPMENT: _Kind(
             Shipment, Shipment.id, Shipment.ref, None, Shipment.archived_at
         ),
@@ -126,6 +137,18 @@ def _kinds() -> dict[SubjectType, _Kind]:
             CompanyRegistration.type_code,
             CompanyRegistration.archived_at,
         ),
+        SubjectType.CUSTOMS_DECLARATION: _Kind(
+            CustomsDeclaration,
+            CustomsDeclaration.id,
+            CustomsDeclaration.number,
+            CustomsDeclaration.type_code,
+        ),
+        SubjectType.BANK_SUBMISSION: _Kind(
+            BankSubmission, BankSubmission.id, BankSubmission.ref, BankSubmission.bank_reference
+        ),
+        SubjectType.PRICE_LIST: _Kind(
+            PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
+        ),
     }
 
 
@@ -143,6 +166,10 @@ def _null_time() -> ColumnElement[datetime]:
 class SubjectRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def cost_bearing_documents(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+        """Documents among `ids` that show supplier costs (ADR 0025)."""
+        return await CostDocumentRepository(self.db).cost_bearing(ids)
 
     # ---------------------------------------------------------------- existence and labels
 
@@ -351,6 +378,17 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         ],
         SubjectType.PAYMENT: [
             _own(SubjectType.PAYMENT, "bank_reference", PaymentReceived.bank_reference)
+        ],
+        SubjectType.CUSTOMS_DECLARATION: [
+            _own(SubjectType.CUSTOMS_DECLARATION, "declaration_number", CustomsDeclaration.number)
+        ],
+        SubjectType.BANK_SUBMISSION: [
+            _own(SubjectType.BANK_SUBMISSION, "ref", BankSubmission.ref),
+            _own(SubjectType.BANK_SUBMISSION, "bank_reference", BankSubmission.bank_reference),
+        ],
+        SubjectType.PRICE_LIST: [
+            _own(SubjectType.PRICE_LIST, "ref", PriceList.ref),
+            _own(SubjectType.PRICE_LIST, "name", PriceList.name),
         ],
     }
     return sources

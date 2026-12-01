@@ -9,7 +9,7 @@ from datetime import datetime
 
 import pytest
 
-from app.clients.channels.base import ConnectionTarget
+from app.clients.channels.base import AttachmentFile, ConnectionTarget
 from app.clients.channels.composio import ComposioMessagingSender
 from app.clients.composio.base import (
     ComposioRejectedError,
@@ -94,6 +94,19 @@ class Picker:
         return self.connection
 
 
+PDF = AttachmentFile(uuid.uuid4(), "INV-0418.pdf", "application/pdf", b"%PDF-1.7 invoice")
+SHEET = AttachmentFile(
+    uuid.uuid4(),
+    "PL-0418.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    b"PK sheet",
+)
+
+
+async def load(ctx: TenantContext, document_id: uuid.UUID) -> AttachmentFile | None:
+    return {PDF.document_id: PDF, SHEET.document_id: SHEET}.get(document_id)
+
+
 def rig(
     provider: IntegrationProvider = IntegrationProvider.GMAIL,
     *,
@@ -107,7 +120,9 @@ def rig(
 
     keys = MemoryKeys()
     return (
-        ComposioOutboundSender(ComposioMessagingSender(fake, resolve), Picker(connection), keys),
+        ComposioOutboundSender(
+            ComposioMessagingSender(fake, resolve, load), Picker(connection), keys
+        ),
         fake,
         keys,
     )
@@ -168,8 +183,24 @@ async def test_outlook_without_a_message_id_gets_a_stable_reference() -> None:
     ("msg", "code"),
     [
         (message(Channel.PHONE), "channel_unsupported"),
-        (message(attachments=(uuid.uuid4(),)), "attachments_unsupported"),
         (message(Channel.WHATSAPP, to=("+4915100000001", "+4915100000002")), "one_recipient_only"),
+        (
+            message(Channel.WHATSAPP, attachments=(PDF.document_id, SHEET.document_id)),
+            "one_attachment_only",
+        ),
+        (
+            message(
+                Channel.WHATSAPP,
+                attachments=(PDF.document_id,),
+                whatsapp_template_name="shipment_booked",
+                whatsapp_language="en",
+            ),
+            "whatsapp_file_outside_window",
+        ),
+        (
+            message(Channel.WHATSAPP, attachments=(PDF.document_id,), body="x" * 1025),
+            "caption_too_long",
+        ),
     ],
 )
 async def test_messages_it_cannot_carry_fail_permanently_before_anything_is_claimed(
@@ -295,3 +326,139 @@ def test_factory_with_the_fake_sender_has_only_the_auth_action_senders() -> None
 def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> None:
     settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="fake")
     assert set(build_action_senders(settings)) == {"notification.email", *AUTH_KINDS}
+
+
+# ---------------------------------------------------------------- a person's own sends (ADR 0096)
+
+
+async def test_whatsapp_outside_the_window_sends_the_approved_template() -> None:
+    sender, fake, _ = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    fake.push(
+        Tools.WHATSAPP_SEND_TEMPLATE,
+        ToolResult(successful=True, data={"messages": [{"id": "wamid.2"}]}),
+    )
+    msg = message(
+        Channel.WHATSAPP, whatsapp_template_name="shipment_booked", whatsapp_language="en"
+    )
+    receipt = await sender.send(msg, idempotency_key="k")
+    assert receipt.provider_message_id == "wamid.2"
+    [call] = fake.executed
+    assert call.slug == Tools.WHATSAPP_SEND_TEMPLATE
+    assert call.arguments["template_name"] == "shipment_booked"
+    assert call.arguments["language_code"] == "en"
+    assert "text" not in call.arguments
+
+
+async def test_a_template_with_variables_sends_them_in_order() -> None:
+    sender, fake, keys = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    msg = message(
+        Channel.WHATSAPP,
+        whatsapp_template_name="shipment_booked",
+        whatsapp_language="en",
+        whatsapp_parameters=("EXP-0418", "MSC ARIES"),
+    )
+    await sender.send(msg, idempotency_key="k")
+    [call] = fake.executed
+    assert call.arguments["components"] == [
+        {
+            "type": "body",
+            "parameters": [
+                {"type": "text", "text": "EXP-0418"},
+                {"type": "text", "text": "MSC ARIES"},
+            ],
+        }
+    ]
+    assert keys.records["k"].status == "sent"
+
+
+# ---------------------------------------------------------------- attachments (ADR 0108)
+
+
+async def test_email_attachments_are_staged_and_sent_with_the_message() -> None:
+    sender, fake, keys = rig()
+    msg = message(attachments=(PDF.document_id, SHEET.document_id))
+    receipt = await sender.send(msg, idempotency_key="k")
+    assert [s.content for s in fake.staged] == [PDF.content, SHEET.content]
+    assert {s.tool_slug for s in fake.staged} == {Tools.GMAIL_SEND_EMAIL}
+    [call] = fake.executed
+    assert call.arguments["attachment"] == [s.file.as_argument() for s in fake.staged]
+    assert keys.records["k"] == Record("sent", receipt.provider_message_id)
+
+
+async def test_a_whatsapp_document_goes_as_one_media_message_with_its_caption() -> None:
+    sender, fake, _ = rig(IntegrationProvider.WHATSAPP, ref="pn_123")
+    fake.push(Tools.WHATSAPP_UPLOAD_MEDIA, ToolResult(successful=True, data={"id": "m-1"}))
+    fake.push(
+        Tools.WHATSAPP_SEND_MEDIA_BY_ID,
+        ToolResult(successful=True, data={"messages": [{"id": "wamid.5"}]}),
+    )
+    msg = message(Channel.WHATSAPP, attachments=(PDF.document_id,), body="Invoice attached")
+    receipt = await sender.send(msg, idempotency_key="k")
+    assert receipt.provider_message_id == "wamid.5"
+    upload, send = fake.executed
+    assert (upload.slug, send.slug) == (
+        Tools.WHATSAPP_UPLOAD_MEDIA,
+        Tools.WHATSAPP_SEND_MEDIA_BY_ID,
+    )
+    assert send.arguments["caption"] == "Invoice attached"
+    assert send.arguments["to_number"] == "4915100000001"
+
+
+async def test_attachments_too_large_fail_with_their_own_code_and_release_the_key() -> None:
+    sender, fake, keys = rig(IntegrationProvider.OUTLOOK)
+    big = AttachmentFile(uuid.uuid4(), "scan.pdf", "application/pdf", b"x" * (3 * 2**20 + 1))
+
+    async def load_big(ctx: TenantContext, document_id: uuid.UUID) -> AttachmentFile:
+        return big
+
+    async def resolve(ctx: TenantContext, connection_id: uuid.UUID) -> ConnectionTarget:
+        return ConnectionTarget(IntegrationProvider.OUTLOOK, "ca_1", True, None)
+
+    sender = ComposioOutboundSender(
+        ComposioMessagingSender(fake, resolve, load_big), Picker(CONN), keys
+    )
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(attachments=(big.document_id,)), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("attachments_too_large", False)
+    assert keys.records["k"].status == "failed"
+    assert fake.executed == []
+
+
+async def test_a_staging_outage_is_retried_and_the_retry_sends() -> None:
+    sender, fake, keys = rig()
+    fake.stage_failures.append(ComposioUnavailableError("presign 503", not_sent=True))
+    msg = message(attachments=(PDF.document_id,))
+    with pytest.raises(MessagingError) as err:
+        await sender.send(msg, idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("provider_unavailable", True)
+    assert keys.records["k"].status == "failed"  # never "unconfirmed": nothing left
+    assert fake.executed == []
+    receipt = await sender.send(msg, idempotency_key="k")
+    assert receipt.duplicate is False
+    assert len(fake.executed) == 1
+
+
+async def test_a_missing_document_fails_visibly() -> None:
+    sender, fake, keys = rig()
+    with pytest.raises(MessagingError) as err:
+        await sender.send(message(attachments=(uuid.uuid4(),)), idempotency_key="k")
+    assert (err.value.code, err.value.retryable) == ("attachment_unavailable", False)
+    assert keys.records["k"].status == "failed"
+    assert fake.executed == []
+
+
+async def test_a_reply_stays_in_its_gmail_thread_on_the_same_account() -> None:
+    sender, fake, _ = rig()
+    msg = message(reply_connection_id=CONN, reply_thread_id="18c1f0a")
+    await sender.send(msg, idempotency_key="k")
+    [call] = fake.executed
+    assert call.slug == Tools.GMAIL_REPLY_TO_THREAD
+    assert call.arguments["thread_id"] == "18c1f0a"
+
+
+async def test_a_reply_from_another_account_is_a_new_email() -> None:
+    sender, fake, _ = rig()
+    msg = message(reply_connection_id=uuid.uuid4(), reply_thread_id="18c1f0a")
+    await sender.send(msg, idempotency_key="k")
+    [call] = fake.executed
+    assert call.slug == Tools.GMAIL_SEND_EMAIL

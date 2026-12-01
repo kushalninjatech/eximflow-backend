@@ -184,6 +184,9 @@ class LCSnap(_Frozen):
     lc_number: str
     issue_date: date | None = None
     issuing_bank: str | None = None
+    # 42C drafts at / 42a drawee (bill of exchange, ADR 0095).
+    draft_terms: str | None = None
+    drawee: str | None = None
     applicant: str | None = None
     beneficiary: str | None = None
     currency: str
@@ -234,10 +237,37 @@ class SignatorySnap(_Frozen):
     membership_id: uuid.UUID | None = None
 
 
+class BillSnap(_Frozen):
+    """What a bill of exchange and the bank covering letter print about the drawing (ADR 0095),
+    derived from the LC (42C drafts at, 42a drawee) or the payment terms, and the company's
+    bank. A person may change these values through the document's data."""
+
+    tenor: str
+    drawee_lines: list[str] = Field(default_factory=list)
+    # "THE ORDER OF <our bank>" or "OURSELVES".
+    payee: str
+    drawn_under: str | None = None
+    # D/P, D/A, CAD or LC: how the bank releases the documents.
+    collection_terms: str | None = None
+    instructions: list[str] = Field(default_factory=list)
+
+
+class EnclosureSnap(_Frozen):
+    """A document sent to the bank with the covering letter."""
+
+    type_code: str
+    name: str
+    number: str | None = None
+    originals: int = Field(default=1, ge=0, le=10)
+    copies: int = Field(default=2, ge=0, le=20)
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
-    subject: Literal["shipment", "sales_order"]
+    # A quotation or purchase order prints our company as `seller` (the issuer, on the
+    # letterhead) and the counterparty as `buyer`; the templates label them (ADR 0089).
+    subject: Literal["shipment", "sales_order", "quotation", "purchase_order"]
     trade_direction: str = "export"
     seller: PartySnap
     letterhead_lines: list[str] = Field(default_factory=list)
@@ -252,6 +282,12 @@ class MasterSnapshot(_Frozen):
     pi_date: date | None = None
     customer_po_number: str | None = None
     customer_po_date: date | None = None
+    # Quotation (QUO-04) and supplier purchase order (PO-03) references.
+    quotation_ref: str | None = None
+    quotation_revision: int | None = None
+    valid_until: date | None = None
+    purchase_order_ref: str | None = None
+    cargo_ready_date: date | None = None
     incoterm: str | None = None
     incoterm_place: str | None = None
     payment_terms: str | None = None
@@ -281,6 +317,9 @@ class MasterSnapshot(_Frozen):
     packages: list[PackageSnap] = Field(default_factory=list)
     packing: PackingTotalsSnap | None = None
     vgm: VgmSnap | None = None
+    # Bill of exchange and bank covering letter (ADR 0095).
+    bill: BillSnap | None = None
+    enclosures: list[EnclosureSnap] = Field(default_factory=list)
 
 
 class ComposeContext(_Frozen):
@@ -470,6 +509,11 @@ def build_view(
             "pi_date": fmt.iso_date(m.pi_date),
             "customer_po": m.customer_po_number or "",
             "customer_po_date": fmt.iso_date(m.customer_po_date),
+            "quotation": m.quotation_ref or "",
+            "revision": str(m.quotation_revision) if m.quotation_revision else "",
+            "valid_until": fmt.iso_date(m.valid_until),
+            "purchase_order": m.purchase_order_ref or "",
+            "cargo_ready_date": fmt.iso_date(m.cargo_ready_date),
         },
         "terms": {
             "incoterm": m.incoterm or "",
@@ -523,6 +567,31 @@ def build_view(
             {"shipping_marks": m.packing.shipping_marks or ""} if m.packing is not None else None
         ),
         "vgm": _vgm_view(m.vgm),
+        "bill": (
+            {
+                "tenor": m.bill.tenor,
+                "drawee": list(m.bill.drawee_lines),
+                "payee": m.bill.payee,
+                "drawn_under": m.bill.drawn_under or "",
+                "collection_terms": m.bill.collection_terms or "",
+                "instructions": list(m.bill.instructions),
+                "amount_words": fmt.amount_in_words(total, cur)
+                if total is not None and cur
+                else "",
+            }
+            if m.bill
+            else None
+        ),
+        "enclosures": [
+            {
+                "type": e.type_code,
+                "name": e.name,
+                "number": e.number or "",
+                "originals": str(e.originals),
+                "copies": str(e.copies),
+            }
+            for e in m.enclosures
+        ],
         "lc": (
             {
                 "number": lc.lc_number,
@@ -636,7 +705,24 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
     view = view if view is not None else build_view(ctx)
     doc = ctx.doc_type
     out: dict[str, str] = {"doc.number": view["doc"]["number"], "doc.date": view["doc"]["date"]}
-    if doc in (ComposeDocType.PI, ComposeDocType.CI):
+    if doc in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO):
+        # Our company issues both (the seller block is us; on a supplier PO we are the buyer);
+        # the counterparty prints as `buyer`. No consignee: nothing ships on these yet.
+        out["seller.name"] = view["seller"]["name"]
+        out["buyer.name"] = view["buyer"]["name"]
+        out["buyer.address"] = "\n".join(view["buyer"]["address"])
+        out["incoterm"] = view["terms"]["incoterm"]
+        out["incoterm.place"] = view["terms"]["incoterm_place"]
+        out["invoice.currency"] = view["terms"]["currency"]
+        out["invoice.amount"] = view["totals"]["amount"]
+        keys: tuple[str, ...] = ("description", "quantity", "unit", "unit_price", "amount")
+        if doc is ComposeDocType.QUOTATION:
+            keys = ("description", "hs_code", *keys[1:])
+        out |= _line_fields(view, keys)
+        for key in ("subtotal", "discount", "freight", "insurance"):
+            if view["totals"][key]:
+                out[f"totals.{key}"] = view["totals"][key]
+    elif doc in (ComposeDocType.PI, ComposeDocType.CI):
         out |= _parties(view)
         out |= _terms(view)
         out["invoice.currency"] = view["terms"]["currency"]

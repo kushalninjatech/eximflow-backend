@@ -16,7 +16,10 @@ def get_composio() -> ComposioClient:
         case "composio" if settings.composio_api_key is not None:
             from app.clients.composio.composio import ComposioSDKClient
 
-            return ComposioSDKClient(settings.composio_api_key.get_secret_value())
+            return ComposioSDKClient(
+                settings.composio_api_key.get_secret_value(),
+                toolkit_versions=settings.composio_toolkit_versions,
+            )
         case "composio" if settings.allows_fakes:
             # Local runs and tests without a key: behave like an empty Composio project.
             from app.clients.composio.fake import FakeComposioClient

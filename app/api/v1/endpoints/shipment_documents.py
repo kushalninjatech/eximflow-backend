@@ -15,6 +15,7 @@ from app.api.deps import (
     get_packing_list_reader,
     get_packing_list_service,
     get_shipment_service,
+    get_shipping_instructions_service,
     get_transport_document_service,
     get_vgm_service,
     require,
@@ -22,10 +23,12 @@ from app.api.deps import (
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
+from app.schemas.messaging import OutboundMessageRead
 from app.schemas.shipment_execution import (
     PackingListFinalized,
     PackingListRead,
     PackingListWrite,
+    ShippingInstructionsSend,
     TransportDocumentCreate,
     TransportDocumentIssue,
     TransportDocumentRead,
@@ -37,6 +40,7 @@ from app.schemas.shipment_execution import (
 from app.services.idempotency_service import IdempotencyService
 from app.services.packing_list_service import PackingListService
 from app.services.shipment_service import ShipmentService
+from app.services.shipping_instructions_service import ShippingInstructionsService
 from app.services.transport_document_service import TransportDocumentService
 from app.services.vgm_service import VgmService
 
@@ -44,6 +48,8 @@ router = APIRouter(prefix="/shipments", tags=["shipment documents"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
+# Sending is deciding (as `POST /messages`, ADR 0096); writing to the shipment is checked too.
+SEND = [Depends(require(Permission.TRADE_WRITE)), Depends(require(Permission.APPROVALS_DECIDE))]
 
 IfMatch = Annotated[str | None, Header()]
 IdempotencyKey = Annotated[str | None, Header()]
@@ -185,6 +191,42 @@ async def declare_vgm(
         version[0] if version else await shipments.version(shipment_id)
     )
     return result
+
+
+# ---------------------------------------------------------------- shipping instructions (SHP-13)
+
+
+@router.post(
+    "/{shipment_id}/send-shipping-instructions",
+    response_model=OutboundMessageRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=SEND,
+    summary="Send the shipping instructions to the forwarder",
+    description=(
+        "A message from the shipment (`POST /messages`): to the shipment's forwarder (else the"
+        " booking's) and its contact from master data, with the current SI document attached"
+        " (draft it with `POST /documents/generate {type: SI}`). It goes through the outbox with"
+        " its undo window; the person's send is the approval."
+    ),
+    openapi_extra=screens("SHP-13"),
+)
+async def send_shipping_instructions(
+    shipment_id: uuid.UUID,
+    body: ShippingInstructionsSend,
+    request: Request,
+    service: Annotated[ShippingInstructionsService, Depends(get_shipping_instructions_service)],
+    idempotency: Idempotency,
+    idempotency_key: IdempotencyKey = None,
+) -> OutboundMessageRead:
+    return await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.send(shipment_id, body),
+        model=OutboundMessageRead,
+    )
 
 
 # ---------------------------------------------------------------- transport documents (SHP-14)

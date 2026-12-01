@@ -9,10 +9,13 @@ from app.api.v1.endpoints import (
     ai_features,
     approvals,
     automations,
+    bank_submissions,
     checks,
     comments,
     company,
     compose,
+    customs,
+    document_editor,
     document_templates,
     documents,
     exports,
@@ -23,11 +26,13 @@ from app.api.v1.endpoints import (
     health,
     imports,
     inbox,
+    inbox_actions,
     inbox_ai,
     integrations,
     interactions,
     letters_of_credit,
     memory,
+    messages,
     notifications,
     operations,
     order_shipments,
@@ -37,10 +42,13 @@ from app.api.v1.endpoints import (
     party_banking,
     party_document_requirements,
     payments,
+    price_lists,
+    product_catalog,
     products,
     purser,
     reference,
     rule_packs,
+    sales,
     search,
     shipment_documents,
     shipments,
@@ -65,6 +73,8 @@ api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
 api_router.include_router(products.router)
+api_router.include_router(product_catalog.router)
+api_router.include_router(price_lists.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)
 api_router.include_router(documents.registry_router)
@@ -72,6 +82,7 @@ api_router.include_router(documents.registry_router)
 api_router.include_router(compose.router)
 api_router.include_router(document_templates.router)
 api_router.include_router(documents.router)
+api_router.include_router(document_editor.router)
 api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
 api_router.include_router(shipment_documents.router)
@@ -80,8 +91,12 @@ api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
 api_router.include_router(order_shipments.router)
+api_router.include_router(sales.router)
+api_router.include_router(sales.costing_router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
+api_router.include_router(customs.router)
+api_router.include_router(bank_submissions.router)
 api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
@@ -91,6 +106,8 @@ api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
+api_router.include_router(inbox_actions.router)
+api_router.include_router(messages.router)
 api_router.include_router(inbox_ai.inbox_router)
 api_router.include_router(inbox_ai.orders_router)
 api_router.include_router(purser.router)

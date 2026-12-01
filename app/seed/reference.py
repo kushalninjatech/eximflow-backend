@@ -46,8 +46,10 @@ from app.models.reference import (
     Incoterm,
     PackageType,
     Port,
+    TariffLine,
     Unit,
 )
+from app.packs.registry import get_pack
 from app.repositories.reference import ReferenceSeedRepository, UpsertResult
 
 DATA_DIR = Path(__file__).parent / "reference"
@@ -262,6 +264,32 @@ class HsHeadingRow(SeedRow):
         return self
 
 
+class TariffLineRow(SeedRow):
+    """A national tariff line (ADR 0084). The country's pack must accept the code (digit count,
+    chapter); the description is our own paraphrase (ADR 0018)."""
+
+    key_fields: ClassVar[tuple[str, ...]] = ("country", "code")
+
+    country: str = Field(pattern=r"^[A-Z]{2}$")
+    code: str = Field(pattern=r"^[0-9]{6,12}$")
+    schedule: Text
+    description: Text
+    unit: str | None = Field(default=None, pattern=r"^[A-Z0-9]{2,3}$")
+    edition: Text
+
+    @model_validator(mode="after")
+    def _pack_accepts_the_code(self) -> Self:
+        result = get_pack(self.country).validate_tariff_code(self.code)
+        if not result.ok:
+            raise ValueError(f"{self.country} pack refuses {self.code}: {result.message}")
+        return self
+
+    def to_record(self) -> Record:
+        record = super().to_record()
+        record["hs6"] = self.code[:6]
+        return record
+
+
 @dataclass(frozen=True)
 class Dataset:
     filename: str
@@ -286,6 +314,7 @@ DATASETS: tuple[Dataset, ...] = (
     Dataset("hs_sections.csv", HsSection, HsSectionRow),
     Dataset("hs_chapters.csv", HsChapter, HsChapterRow),
     Dataset("hs_headings.csv", HsHeading, HsHeadingRow),
+    Dataset("tariff_lines.csv", TariffLine, TariffLineRow),
 )
 
 
@@ -327,6 +356,8 @@ def _check_references(data: Mapping[str, list[SeedRow]]) -> None:
         ("imdg_classes", "parent_code", "imdg_classes"),
         ("hs_chapters", "section_code", "hs_sections"),
         ("hs_headings", "chapter_code", "hs_chapters"),
+        ("tariff_lines", "country", "countries"),
+        ("tariff_lines", "unit", "units"),
     )
     for table, column, parent in checks:
         known = keys(parent)

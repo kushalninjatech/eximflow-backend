@@ -83,6 +83,17 @@ def _risk(detail: dict[str, Any]) -> RiskDetail | None:
     )
 
 
+def thread_summary(thread: MessageThread) -> ThreadSummary:
+    """A conversation's summary with its read and archived state (a newer message makes an
+    archived conversation come back and an read one unread, ADR 0097)."""
+    last = thread.last_message_at
+    archived = thread.archived_at is not None and (last is None or last <= thread.archived_at)
+    unread = last is not None and (thread.read_at is None or thread.read_at < last)
+    return ThreadSummary.model_validate(thread).model_copy(
+        update={"archived": archived, "unread": unread}
+    )
+
+
 class InboxService:
     def __init__(
         self,
@@ -116,8 +127,12 @@ class InboxService:
             channel=channel,
             cursor=cursor,
             limit=limit,
+            assigned_to=self._ctx.actor_id if filter is InboxFilter.MINE else None,
+            mine=filter is InboxFilter.MINE,
+            unread=filter is InboxFilter.UNREAD,
+            archived=filter is InboxFilter.ARCHIVED,
         )
-        return Page(items=[ThreadSummary.model_validate(t) for t in rows], next_cursor=next_cursor)
+        return Page(items=[thread_summary(t) for t in rows], next_cursor=next_cursor)
 
     async def get_thread(self, thread_id: uuid.UUID) -> ThreadDetail:
         thread = await self._require(thread_id)
@@ -132,7 +147,7 @@ class InboxService:
         refs = [CandidateReference.model_validate(r) for r in thread.candidate_refs]
         return ThreadDetail.model_validate(
             {
-                **ThreadSummary.model_validate(thread).model_dump(),
+                **thread_summary(thread).model_dump(),
                 "risk_details": risks,
                 "candidate_refs": refs,
                 "messages": messages,
@@ -201,7 +216,7 @@ class InboxService:
                 subject_id=thread.id,
                 payload=after,
             )
-        return ThreadSummary.model_validate(thread)
+        return thread_summary(thread)
 
     async def _require(self, thread_id: uuid.UUID, *, lock: bool = False) -> MessageThread:
         thread = await (

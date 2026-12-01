@@ -34,8 +34,16 @@ def test_every_builtin_renders_on_synthetic_data(doc_type: ComposeDocType) -> No
 def test_agreement_types_print_parties_terms_and_amounts(doc_type: ComposeDocType) -> None:
     ctx = sample_context(doc_type)
     expected = shared_fields(ctx)
-    for key in ("consignee.text", "buyer.name", "buyer.address", "incoterm", "transport.pol"):
+    # A quotation or a supplier PO ships nothing yet: no consignee or ports (ADR 0089).
+    offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+    keys = ("seller.name", "buyer.name", "buyer.address", "incoterm", "incoterm.place")
+    if not offer:
+        keys = ("consignee.text", "buyer.name", "buyer.address", "incoterm", "transport.pol")
+    for key in keys:
         assert key in expected
+    if offer:
+        assert "consignee.text" not in expected
+        assert "transport.pol" not in expected
     if doc_type is not ComposeDocType.PL:
         assert expected["invoice.amount"]
         assert expected["invoice.currency"] == "USD"

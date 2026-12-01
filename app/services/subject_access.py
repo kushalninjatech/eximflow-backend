@@ -15,7 +15,7 @@ from datetime import datetime
 
 from app.core import copy
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
-from app.core.permissions import Permission
+from app.core.permissions import Permission, can_see_costs
 from app.core.subjects import SubjectType, readable_types, spec_for
 from app.repositories.subjects import SubjectRepository, SubjectRow
 
@@ -92,19 +92,39 @@ class SubjectAccess:
                 copy.RECORDS["subject_not_found"],
                 context={"subject_type": subject_type.value, "subject_id": str(subject_id)},
             )
+        if subject_type is SubjectType.DOCUMENT and await self._hidden_documents([subject_id]):
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"], details={"code": "costs_hidden"}
+            )
         if spec.inherits_access and row.parent is not None:
             await self._resolve(SubjectType(row.parent[0]), row.parent[1], write=write)
         return row
+
+    async def _hidden_documents(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+        """Documents this caller may not read because they show supplier costs (ADR 0025)."""
+        if can_see_costs(self._permissions):
+            return set()
+        return await self._subjects.cost_bearing_documents(ids)
 
     async def visible(
         self, pairs: Iterable[tuple[SubjectType, uuid.UUID]]
     ) -> dict[tuple[SubjectType, uuid.UUID], Subject]:
         """The records of `pairs` this caller may read, with their labels (one query per kind)."""
         wanted = [(t, i) for t, i in pairs if t is SubjectType.TASK or self.can(t)]
+        hidden = await self._hidden_documents(i for t, i in wanted if t is SubjectType.DOCUMENT)
+        wanted = [(t, i) for t, i in wanted if not (t is SubjectType.DOCUMENT and i in hidden)]
         rows = await self._subjects.describe(wanted)
         out = {key: _subject(row) for key, row in rows.items() if key[0] is not SubjectType.TASK}
         tasks = {key: row for key, row in rows.items() if key[0] is SubjectType.TASK}
+        hidden_parents = await self._hidden_documents(
+            row.parent[1]
+            for row in tasks.values()
+            if row.parent is not None and row.parent[0] == SubjectType.DOCUMENT.value
+        )
         for key, row in tasks.items():
-            if row.parent is not None and self.can(SubjectType(row.parent[0])):
-                out[key] = _subject(row)
+            if row.parent is None or not self.can(SubjectType(row.parent[0])):
+                continue
+            if row.parent[0] == SubjectType.DOCUMENT.value and row.parent[1] in hidden_parents:
+                continue
+            out[key] = _subject(row)
         return out

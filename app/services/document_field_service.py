@@ -50,6 +50,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.document import DocumentRepositories
 from app.schemas.document import (
     BoxRead,
@@ -64,6 +65,8 @@ from app.schemas.document import (
     FieldRef,
     FieldSummary,
 )
+from app.services.cost_visibility import ensure_document_visible
+from app.services.document_guards import ensure_writable
 from app.services.document_render_service import words_from_json
 
 SUBJECT = "document"
@@ -135,11 +138,17 @@ def _audit_key(key: str, row_index: int | None) -> str:
 
 class DocumentFieldService:
     def __init__(
-        self, ctx: TenantContext, repos: DocumentRepositories, *, reveal_sensitive: bool = False
+        self,
+        ctx: TenantContext,
+        repos: DocumentRepositories,
+        *,
+        reveal_sensitive: bool = False,
+        costs_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._reveal = reveal_sensitive
+        self._costs_visible = costs_visible
 
     # ---------------------------------------------------------------- read
 
@@ -277,6 +286,7 @@ class DocumentFieldService:
         expected_version: int | None,
     ) -> FieldRead:
         doc = await self._require_document(document_id)
+        ensure_writable(doc)
         registry = await self._registry(field_key, row_index)
         value = body.value.strip() if body.value is not None and body.value.strip() else None
         normalized = self._normalize(registry, value)
@@ -346,6 +356,7 @@ class DocumentFieldService:
         expected_version: int,
     ) -> FieldRead:
         doc = await self._require_document(document_id)
+        ensure_writable(doc)
         registry = await self._registry(field_key, row_index)
         field = await self._r.fields.get_field(doc.id, field_key, row_index, lock=True)
         if field is None:
@@ -567,6 +578,11 @@ class DocumentFieldService:
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )
+        await ensure_document_visible(
+            CostDocumentRepository(self._r.documents.db),
+            doc.id,
+            costs_visible=self._costs_visible,
+        )
         return doc
 
     async def _registry(self, field_key: str, row_index: int | None) -> CanonicalField:

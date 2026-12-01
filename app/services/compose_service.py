@@ -31,6 +31,7 @@ from app.core import clock, copy
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
 from app.core.compose_constants import (
     AGREEMENT_TYPES,
+    COST_DOC_TYPES,
     OFFICE_EXPORT_TYPES,
     ComposeDocType,
     ExportFormat,
@@ -41,6 +42,7 @@ from app.core.document_constants import DocumentStatus
 from app.core.exceptions import (
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     UnprocessableError,
     UpstreamUnavailableError,
 )
@@ -103,6 +105,7 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.DGD: "dg_declaration",
     ComposeDocType.INS: "insurance_declaration",
     ComposeDocType.LC_COVER: "lc_presentation",
+    ComposeDocType.DRAFT: "bill_of_exchange",
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -115,6 +118,13 @@ _UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 class ComposeSettings:
     ai_assist_enabled: bool = False
     logo_max_bytes: int = 512 * 1024
+    # Supplier purchase orders print what we pay: only roles that may see costs (ADR 0025).
+    costs_visible: bool = True
+
+
+def quotation_number(ref: str, revision: int) -> str:
+    """A quotation document's number: the quotation's, with the revision after the first."""
+    return ref if revision <= 1 else f"{ref}-R{revision}"
 
 
 @dataclass(frozen=True)
@@ -226,10 +236,15 @@ class ComposeService:
 
     # ================================================================ generate
 
+    def _ensure_cost_access(self, doc_type: ComposeDocType | str) -> None:
+        if doc_type in COST_DOC_TYPES and not self._settings.costs_visible:
+            raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
+
     async def generate(
         self, req: GenerateRequest, *, container: ContainerScope | None = None
     ) -> GeneratedDocumentRead:
         doc_type = req.type
+        self._ensure_cost_access(doc_type)
         explicit = await self._explicit_template(req.template_id, doc_type)
         letterhead = tuple(explicit.letterhead_lines) if explicit else ()
         loader = SnapshotLoader(self._r, self._ctx.tenant_id)
@@ -238,6 +253,8 @@ class ComposeService:
             shipment_id=req.shipment_id,
             sales_order_id=req.sales_order_id,
             letterhead_lines=letterhead,
+            quotation_id=req.quotation_id,
+            purchase_order_id=req.purchase_order_id,
         )
         loaded = await self._scoped(doc_type, loaded, container)
         assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
@@ -248,6 +265,8 @@ class ComposeService:
                 shipment_id=req.shipment_id,
                 sales_order_id=req.sales_order_id,
                 letterhead_lines=template.letterhead_lines,
+                quotation_id=req.quotation_id,
+                purchase_order_id=req.purchase_order_id,
             )
             loaded = await self._scoped(doc_type, loaded, container)
         shipment = loaded.shipment
@@ -280,6 +299,8 @@ class ComposeService:
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
                 own_lineage=container is not None,
                 lineage_document_id=container.previous_document_id if container else None,
+                quotation_id=loaded.quotation.id if loaded.quotation else None,
+                purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
             )
         )
         document = stored.document
@@ -298,6 +319,8 @@ class ComposeService:
                 document_type_code=doc_type.value,
                 shipment_id=shipment.id if shipment else None,
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
+                quotation_id=loaded.quotation.id if loaded.quotation else None,
+                purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
                 doc_number=number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -340,6 +363,9 @@ class ComposeService:
                 "status": gen.status,
                 "blocking": gen.blocking_count,
                 "shipment_id": str(gen.shipment_id) if gen.shipment_id else None,
+                "sales_order_id": str(gen.sales_order_id) if gen.sales_order_id else None,
+                "quotation_id": str(gen.quotation_id) if gen.quotation_id else None,
+                "purchase_order_id": str(gen.purchase_order_id) if gen.purchase_order_id else None,
             },
         )
         return await self._read(gen)
@@ -372,6 +398,7 @@ class ComposeService:
         """The HTML exactly as `generate` would render it, with nothing stored, numbered or
         proposed (the number shows as a placeholder unless the document already has one)."""
         doc_type = req.type
+        self._ensure_cost_access(doc_type)
         explicit = await self._explicit_template(req.template_id, doc_type)
         loader = SnapshotLoader(self._r, self._ctx.tenant_id)
         loaded = await loader.for_request(
@@ -379,6 +406,8 @@ class ComposeService:
             shipment_id=req.shipment_id,
             sales_order_id=req.sales_order_id,
             letterhead_lines=explicit.letterhead_lines if explicit else (),
+            quotation_id=req.quotation_id,
+            purchase_order_id=req.purchase_order_id,
         )
         template = explicit or await self._pick_template(doc_type, loaded, None)
         if explicit is None and template.letterhead_lines:
@@ -387,6 +416,8 @@ class ComposeService:
                 shipment_id=req.shipment_id,
                 sales_order_id=req.sales_order_id,
                 letterhead_lines=template.letterhead_lines,
+                quotation_id=req.quotation_id,
+                purchase_order_id=req.purchase_order_id,
             )
         number = await self._existing_number(doc_type, loaded) or "DRAFT"
         lc = loaded.master.lc
@@ -420,13 +451,22 @@ class ComposeService:
         document_type_code: ComposeDocType | None = None,
         cursor: str | None = None,
         limit: int | None = None,
+        quotation_id: uuid.UUID | None = None,
+        purchase_order_id: uuid.UUID | None = None,
     ) -> GeneratedDocumentPage:
+        if document_type_code is not None:
+            self._ensure_cost_access(document_type_code)
         rows, next_cursor = await self._r.generated.search(
             shipment_id=shipment_id,
             sales_order_id=sales_order_id,
             document_type_code=document_type_code.value if document_type_code else None,
             cursor=cursor,
             limit=limit,
+            quotation_id=quotation_id,
+            purchase_order_id=purchase_order_id,
+            exclude_types=(
+                () if self._settings.costs_visible else tuple(t.value for t in COST_DOC_TYPES)
+            ),
         )
         return GeneratedDocumentPage(
             items=[await self._read(r) for r in rows], next_cursor=next_cursor
@@ -529,6 +569,10 @@ class ComposeService:
     async def _existing_number(self, doc_type: ComposeDocType, loaded: Loaded) -> str | None:
         if doc_type is ComposeDocType.PI:
             return loaded.master.pi_number
+        if doc_type is ComposeDocType.QUOTATION and loaded.quotation is not None:
+            return quotation_number(loaded.quotation.ref, loaded.quotation.revision)
+        if doc_type is ComposeDocType.SUPPLIER_PO and loaded.purchase_order is not None:
+            return loaded.purchase_order.ref
         if loaded.shipment is None:
             return None
         current = await self._r.documents.documents.current_for_subject(
@@ -778,6 +822,9 @@ class ComposeService:
         row = await self._r.generated.get(generated_id)
         if row is None:
             raise NotFoundError(copy.COMPOSE["generated_not_found"])
+        self._ensure_cost_access(row.document_type_code)
+        if row.purchase_order_id is not None and not self._settings.costs_visible:
+            raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
         return row
 
     async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:
@@ -795,6 +842,8 @@ class ComposeService:
             document_type_name=doc_name(gen.document_type_code),
             shipment_id=gen.shipment_id,
             sales_order_id=gen.sales_order_id,
+            quotation_id=gen.quotation_id,
+            purchase_order_id=gen.purchase_order_id,
             doc_number=gen.doc_number,
             doc_date=gen.doc_date,
             status=GeneratedStatus(gen.status),

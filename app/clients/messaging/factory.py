@@ -36,9 +36,15 @@ def _sessions(sessions: SessionMaker | None) -> SessionMaker:
 def _channel_sender(sessions: SessionMaker) -> ChannelSender:
     from app.clients.channels.composio import ComposioMessagingSender
     from app.clients.composio.factory import get_composio
+    from app.clients.storage.factory import get_storage
+    from app.services.delivery_service import DocumentAttachments
     from app.services.integration_service import connection_resolver
 
-    return ComposioMessagingSender(get_composio(), connection_resolver(sessions))
+    return ComposioMessagingSender(
+        get_composio(),
+        connection_resolver(sessions),
+        DocumentAttachments(sessions, get_storage()),
+    )
 
 
 def build_messaging_sender(

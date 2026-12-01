@@ -50,6 +50,7 @@ from app.models.reference import (
     Incoterm,
     PackageType,
     Port,
+    TariffLine,
     Unit,
 )
 from app.repositories.base import BaseRepository
@@ -238,6 +239,28 @@ class HsRepository:
         if len(rows) <= size:
             return entries, None
         return entries, encode_cursor((page[-1].rank, page[-1].sort_key))
+
+
+class TariffRepository(BaseRepository[TariffLine]):
+    """National tariff lines of one country (ADR 0084): a code prefix (digits only) or words of
+    the description; ordered by code."""
+
+    model = TariffLine
+
+    async def search(
+        self, *, country: str, q: str | None, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[TariffLine], str | None]:
+        stmt = select(TariffLine).where(TariffLine.country == country)
+        if q:
+            digits = "".join(ch for ch in q if ch.isdigit())
+            words = q if not digits or any(ch.isalpha() for ch in q) else None
+            clauses = []
+            if digits and words is None:
+                clauses.append(TariffLine.code.startswith(digits, autoescape=True))
+            if words:
+                clauses.append(TariffLine.description.icontains(words, autoescape=True))
+            stmt = stmt.where(or_(*clauses))
+        return await self.page(stmt, sort=[TariffLine.code], cursor=cursor, limit=limit)
 
 
 # ---------------------------------------------------------------------------------- seed side

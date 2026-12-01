@@ -146,6 +146,7 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
         ),
         Index("ix_documents_sales_order", "tenant_id", "sales_order_id"),
         Index("ix_documents_purchase_order", "tenant_id", "purchase_order_id"),
+        Index("ix_documents_quotation", "tenant_id", "quotation_id"),
         Index("ix_documents_sha256", "tenant_id", "sha256"),
         # Lookups and FK checks by received_via_message_id (M12 load test, migration 0031).
         Index(
@@ -153,6 +154,13 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
             "received_via_message_id",
             postgresql_where=text("received_via_message_id IS NOT NULL"),
         ),
+        # Lookups and FK checks by issuer (migration 0053).
+        Index(
+            "ix_documents_issuer_party_id",
+            "issuer_party_id",
+            postgresql_where=text("issuer_party_id IS NOT NULL"),
+        ),
+        CheckConstraint("row_version >= 1", name="row_version_positive"),
     )
 
     lineage_id: Mapped[uuid.UUID]
@@ -176,6 +184,10 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("purchase_orders.id", ondelete="RESTRICT"), default=None
     )
+    # A generated quotation (ADR 0089).
+    quotation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quotations.id", ondelete="RESTRICT"), default=None
+    )
     doc_number: Mapped[str | None] = mapped_column(String(100), default=None)
     issued_on: Mapped[date | None] = mapped_column(default=None)
     received_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -198,6 +210,21 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     # Set when the workspace is deleted and this is a statutory record (ADR 0068): the document is
     # kept, unlinked, until this date, then removed.
     retain_until: Mapped[date | None] = mapped_column(default=None)
+    # Documents as records (ADR 0094): who issued it (a party, or a name such as a chamber of
+    # commerce), its metadata ETag, archive and finalisation.
+    issuer_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="SET NULL"), default=None
+    )
+    issuer_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    # `version` numbers the lineage; `row_version` is this row's ETag for metadata edits.
+    row_version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # The whole lineage is archived together; the current version then stops being current.
+    archived_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Finalised (ADR 0095): read-only from then on; a revision makes the next version.
+    locked_at: Mapped[datetime | None] = mapped_column(default=None)
+    locked_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Why this version was made (`POST /documents/{id}/revise`).
+    revision_reason: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class DocumentPage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

@@ -26,6 +26,7 @@ from app.models.export import ExportJob
 from app.models.orders import Quotation, SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice
+from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
@@ -111,8 +112,11 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
             return _created(stmt, Shipment, f).order_by(Shipment.created_at.desc(), Shipment.id)
         case ExportResource.QUOTATIONS | ExportResource.SALES_ORDERS:
             model = Quotation if resource is ExportResource.QUOTATIONS else SalesOrder
-            stmt = select(model, _Customer.legal_name).join(
-                _Customer, _Customer.id == model.customer_id
+            # Archived drafts stay out, as on the lists (ADR 0089).
+            stmt = (
+                select(model, _Customer.legal_name)
+                .join(_Customer, _Customer.id == model.customer_id)
+                .where(model.archived_at.is_(None))
             )
             if f.statuses:
                 stmt = stmt.where(model.status.in_(f.statuses))
@@ -132,6 +136,18 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
             if f.q:
                 stmt = stmt.where(Invoice.ref.ilike(_like(f.q), escape="\\"))
             return _created(stmt, Invoice, f).order_by(Invoice.issue_date.desc(), Invoice.id)
+        case ExportResource.PRICE_LISTS:
+            stmt = select(PriceList).where(PriceList.archived_at.is_(None))
+            if f.statuses:
+                stmt = stmt.where(PriceList.status.in_(f.statuses))
+            if f.q:
+                stmt = stmt.where(
+                    or_(
+                        PriceList.name.ilike(_like(f.q), escape="\\"),
+                        PriceList.ref.ilike(_like(f.q), escape="\\"),
+                    )
+                )
+            return _created(stmt, PriceList, f).order_by(PriceList.name, PriceList.id)
 
 
 def _created(

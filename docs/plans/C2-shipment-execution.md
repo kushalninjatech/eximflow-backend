@@ -70,6 +70,8 @@ container-scoped VGM document must keep every container in the snapshot and prin
 `vgm.*` fields, or the document check reads it as the shipment's whole container list (fixed,
 ADR 0091 §2).
 
-Open: shipping instructions (SHP-13) are drafted through compose already and sent through
-`POST /messages` (documents-messages); the customs module (C4) will record the declaration and
-clearance facts the regulatory block of the summary reads.
+Build 2 integration (merge of `merge/build-2`): migration 0052 re-chained onto 0051 and extends
+the live `rules_source` CHECK; the packing-list builder uses products-pricing's packings
+(suggestions, fill from a packing); SHP-13 sends the SI to the forwarder through `POST /messages`
+(`POST /shipments/{id}/send-shipping-instructions`); a revised per-container VGM document keeps
+its declaration.

@@ -16,7 +16,14 @@ from app.models.check import Discrepancy
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import Document, DocumentField
 from app.models.letter_of_credit import LetterOfCredit
-from app.models.orders import PurchaseOrder, SalesOrder, SalesOrderLine
+from app.models.orders import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Quotation,
+    QuotationLine,
+    SalesOrder,
+    SalesOrderLine,
+)
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
@@ -137,8 +144,17 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
         document_type_code: str | None,
         cursor: str | None,
         limit: int | None,
+        quotation_id: uuid.UUID | None = None,
+        purchase_order_id: uuid.UUID | None = None,
+        exclude_types: Sequence[str] = (),
     ) -> tuple[builtins.list[GeneratedDocument], str | None]:
         stmt = select(GeneratedDocument)
+        if quotation_id is not None:
+            stmt = stmt.where(GeneratedDocument.quotation_id == quotation_id)
+        if purchase_order_id is not None:
+            stmt = stmt.where(GeneratedDocument.purchase_order_id == purchase_order_id)
+        if exclude_types:
+            stmt = stmt.where(GeneratedDocument.document_type_code.not_in(list(exclude_types)))
         if shipment_id is not None:
             stmt = stmt.where(GeneratedDocument.shipment_id == shipment_id)
         if sales_order_id is not None:
@@ -167,6 +183,30 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             select(SalesOrderLine)
             .where(SalesOrderLine.sales_order_id == sales_order_id)
             .order_by(SalesOrderLine.line_no, SalesOrderLine.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def quotation(self, quotation_id: uuid.UUID) -> Quotation | None:
+        return await self.db.get(Quotation, quotation_id)
+
+    async def quotation_lines(self, quotation_id: uuid.UUID) -> builtins.list[QuotationLine]:
+        stmt = (
+            select(QuotationLine)
+            .where(QuotationLine.quotation_id == quotation_id)
+            .order_by(QuotationLine.line_no, QuotationLine.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def purchase_order(self, purchase_order_id: uuid.UUID) -> PurchaseOrder | None:
+        return await self.db.get(PurchaseOrder, purchase_order_id)
+
+    async def purchase_order_lines(
+        self, purchase_order_id: uuid.UUID
+    ) -> builtins.list[PurchaseOrderLine]:
+        stmt = (
+            select(PurchaseOrderLine)
+            .where(PurchaseOrderLine.purchase_order_id == purchase_order_id)
+            .order_by(PurchaseOrderLine.line_no, PurchaseOrderLine.id)
         )
         return list((await self.db.execute(stmt)).scalars())
 

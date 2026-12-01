@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-01
 - Extends: ADR 0004, 0006, 0009; BUILD_PROMPT §3.3, §4, §8.1, §12, §13
+- Amended by: ADR 0108 (pinned toolkit versions on every execute; inbound files are file
+  objects downloaded through the port; WhatsApp media and Outlook attachment fetches)
 
 ## Context
 

@@ -3,6 +3,7 @@ document through compose, revision."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import httpx
@@ -263,3 +264,110 @@ async def test_a_container_named_by_packages_stays(
     r = await client.delete(f"{URL}/{sid}/containers/{a['id']}", headers=ws.headers())
     assert r.status_code == 409
     assert r.json()["details"]["dependents"][0]["subject_type"] == "packing_list_package"
+
+
+async def test_product_packings_suggest_and_fill_rows(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Products-pricing's packings (ADR 0082): the builder suggests how each line packs and
+    fills a row's per-package figures from the packing it names; given figures win."""
+    from tests.integration.execution.conftest import add_line, make_shipment
+
+    tag = uuid.uuid4().hex[:6]
+    product = await call(
+        client,
+        ws,
+        "POST",
+        "/api/v1/products",
+        {"sku": f"RES-{tag}", "name": "Synthetic resin", "category": "chemicals", "unit": "KGM"},
+        code=201,
+    )
+    bag = await call(
+        client,
+        ws,
+        "POST",
+        f"/api/v1/products/{product['id']}/packings",
+        {
+            "name": "25 kg bag",
+            "package_type": "BG",
+            "quantity_per_package": "25",
+            "net_weight": "25",
+            "tare_weight": "0.5",
+            "weight_unit": "KGM",
+            "length": "60",
+            "width": "40",
+            "height": "12",
+            "dimension_unit": "CMT",
+            "is_default": True,
+        },
+        code=201,
+    )
+    s = await make_shipment(client, ws)
+    sid = s["id"]
+    line = await add_line(client, ws, sid, product_id=product["id"])
+    other = await add_line(client, ws, sid, packages_count=None, net_weight=None,
+                           gross_weight=None, weight_unit=None)  # fmt: skip
+    empty = await call(client, ws, "GET", f"{URL}/{sid}/packing-list")
+    [suggestion] = empty["suggestions"]
+    assert suggestion["shipment_line_id"] == line["id"]
+    assert suggestion["product_packing_id"] == bag["id"]
+    assert suggestion["packages"] == 800
+    assert suggestion["net_weight"] == "20000.0000"
+    assert suggestion["gross_weight"] == "20400.0000"
+    pl = await call(
+        client,
+        ws,
+        "PUT",
+        f"{URL}/{sid}/packing-list",
+        {
+            "packages": [
+                {"shipment_line_id": line["id"], "package_from": 1, "package_to": 800,
+                 "product_packing_id": bag["id"], "marks": "SYN/1-800"},
+                {"shipment_line_id": other["id"], "package_from": 801, "package_to": 1600,
+                 "package_type": "CT"},
+            ]
+        },
+    )  # fmt: skip
+    row = pl["packages"][0]
+    assert row["product_packing_id"] == bag["id"]
+    assert (row["package_type"], row["quantity_per_package"]) == ("BG", "25.0000")
+    assert row["gross_weight_per_package"] == "25.5000"
+    assert row["dimension_unit"] == "CMT"
+    assert row["gross_weight_kg"] == "20400.0000"
+    assert row["volume_m3"] == "23.0400"
+    assert "line_weight_mismatch" not in {c["code"] for c in pl["checks"]}
+    # Figures given on the row win over the packing's.
+    own = await call(
+        client,
+        ws,
+        "PUT",
+        f"{URL}/{sid}/packing-list",
+        {
+            "packages": [
+                {"shipment_line_id": line["id"], "package_from": 1, "package_to": 800,
+                 "product_packing_id": bag["id"], "package_type": "SA",
+                 "net_weight_per_package": "25", "gross_weight_per_package": "25.6",
+                 "weight_unit": "KGM"},
+            ]
+        },
+    )  # fmt: skip
+    assert own["packages"][0]["package_type"] == "SA"
+    assert own["packages"][0]["gross_weight_per_package"] == "25.6000"
+    # A packing of another product, or a line without a product, is refused.
+    for row_line, code in ((other["id"], "packing_without_product"),):
+        r = await client.put(
+            f"{URL}/{sid}/packing-list",
+            json={"packages": [{"shipment_line_id": row_line, "package_from": 1,
+                                "package_to": 2, "product_packing_id": bag["id"]}]},
+            headers=ws.headers(),
+        )  # fmt: skip
+        assert r.status_code == 422
+        assert r.json()["details"]["code"] == code
+    r = await client.put(
+        f"{URL}/{sid}/packing-list",
+        json={"packages": [{"shipment_line_id": line["id"], "package_from": 1, "package_to": 2,
+                            "product_packing_id": str(uuid.uuid4())}]},
+        headers=ws.headers(),
+    )  # fmt: skip
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "packing_not_found"

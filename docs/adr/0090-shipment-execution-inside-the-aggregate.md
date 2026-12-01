@@ -79,6 +79,12 @@ fix a milestone, or record a bill of lading.
    tracks (cut-offs, sailing, arrival, document due dates, invoice and realisation due dates, task
    due dates). Read only; computed live.
 
+10. **Shipping instructions** (SHP-13) are drafted through compose like every document; sending
+    them (`POST /shipments/{id}/send-shipping-instructions`) is a message from the shipment through
+    the messages module (ADR 0096): to the shipment's forwarder (else the booking's) and its first
+    contact with an address on the channel, from master data only; the current SI document
+    attached; outbox, undo window, first-contact confirmation; the person's send is the approval.
+
 ## Consequences
 
 - Other modules keep feeding facts the same way (ADR 0072); a BL recorded here and a BL uploaded

@@ -119,51 +119,51 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | Product CRUD; `DELETE` archives (409 lists open work), admins restore | PRD-01–03a | C1 | change (customs description, CAS no., grade, images; group_by) |
+| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | Product CRUD; `DELETE` archives (409 lists open work), admins restore | PRD-01–03a | C1 | main (customs description, technical name, CAS no. with check digit, grade, images as files on the product, variant lineage; `group_by` board by category, HS chapter, DG, origin) |
 | `GET/PUT /products/{id}/dangerous-goods` | DG data | PRD-03d | C1 | main |
-| `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | new |
-| `GET/PUT /products/{id}/classifications/{country}` | National tariff codes, export policy and incentive rates per pack | PRD-03b | C1 | new |
-| `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | new |
-| `GET/POST /products/{id}/packings` · `PATCH/DELETE …/{packing_id}` | Packing configurations | PRD-03c, PRD-04 | C1 | new |
-| `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | new |
+| `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | main |
+| `GET /products/{id}/classifications` · `GET/PUT …/{country}` | National tariff codes (export and import), export policy and incentive rates per pack, effective-dated (`?date=`) | PRD-03b | C1 | main |
+| `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | main |
+| `GET/POST /products/{id}/packings` · `GET/PATCH/DELETE …/{packing_id}` | Packing configurations (package type, inner packs, net/tare/gross, dimensions and CBM, per pallet, per container type); `DELETE` archives (409 while live price lists use it) | PRD-03c, PRD-04 | C1 | main |
+| `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | main |
 | `GET /reference/hs` | WCO HS search | PRD-05 | C1 | main |
-| `GET /reference/tariff/{country}?q=` | National tariff lines (ITC-HS 8, HTS 10, CN 8…) | PRD-05 | C1 | new |
+| `GET /reference/tariff/{country}?q=` | National tariff lines (ITC-HS 8, HTS 10, CN 8…) | PRD-05 | C1 | main |
 | `GET/POST /products/{id}/specs` · `PATCH/DELETE …` | Specifications for CoA | PRD-03e, PRD-06 | P1 | new |
 | `GET/POST /products/{id}/suppliers` · `PATCH/DELETE …` | Approved suppliers | PRD-03g | P1 | new |
 | Certificates and SDS | Product certificates with expiry | PRD-03f | P1 | via `/files` (§1) + expiry field |
-| `GET/POST /price-lists` · `GET/PATCH/DELETE /price-lists/{id}` | Price lists | PRL-01/02 | C1 | new |
-| `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | new |
-| `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | new |
-| `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | new |
+| `GET/POST /price-lists` · `GET/PATCH/DELETE /price-lists/{id}` · `POST /price-lists/{id}/restore` | Price lists: currency, Incoterm basis, validity, buyers and countries, status; `DELETE` archives, admins restore | PRL-01/02 | C1 | main |
+| `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | main |
+| `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | main |
+| `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | main |
 
 ## 5. Sales (F)
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET /orders/pipeline` | Enquiries, quotations and orders by stage with counts and value | SAL-01 | C1 | new |
-| `/orders/requirements` CRUD + `/transitions` | Enquiries | ENQ-01–04 | C1 | change — missing: `DELETE /orders/requirements/{id}` |
+| `GET /orders/pipeline` | Enquiries, quotations and orders by stage with counts and value | SAL-01 | C1 | main |
+| `/orders/requirements` CRUD + `/transitions` `/restore` | Enquiries | ENQ-01–04 | C1 | main |
 | `POST /orders/requirements/{id}/draft-quotation` | Pre-filled quotation from history | ENQ-06 | C1/AI | main |
-| `/orders/quotations` CRUD + `/revise` `/accept` `/reject` `/transitions` | Quotations | QUO-01/02/05/09 | C1 | change — missing: `DELETE /orders/quotations/{id}` |
-| `GET/PUT /orders/quotations/{id}/cost-sheet` | Cost elements, FX, incentives, margin | QUO-03 | C1 | new (pricing engine exists inside quotation pricing) |
-| `POST /costing/calculate` | Stateless Incoterm ladder (EXW → DDP) and reverse calculation | QUO-03 | C1 | new |
-| `GET /orders/quotations/{id}/versions` | Revision chain | QUO-05 | C1 | new (chain exists via `supersedes_id`) |
+| `/orders/quotations` CRUD + `/revise` `/accept` `/reject` `/transitions` `/restore` | Quotations | QUO-01/02/05/09 | C1 | main |
+| `GET/PUT /orders/quotations/{id}/cost-sheet` | Cost elements, FX, incentives, margin | QUO-03 | C1 | main |
+| `POST /costing/calculate` | Stateless Incoterm ladder (EXW → DDP) and reverse calculation | QUO-03 | C1 | main |
+| `GET /orders/quotations/{id}/versions` | Revision chain | QUO-05 | C1 | main |
 | `GET /orders/quotations/{id}/diff?against=` | Version diff | QUO-06 | P1 | new |
-| `POST /orders/quotations/{id}/margin-approval {decision, note}` | Approve a margin below the floor (role-checked) | QUO-07 | C1 | new |
-| `POST /orders/quotations/{id}/responses` | Buyer's counter-offer per line | QUO-08 | C1 | new |
-| `/orders/sales-orders` CRUD + `/transitions` | Sales orders | SO-01/02 | C1 | change — missing: `DELETE /orders/sales-orders/{id}` |
-| `POST /orders/sales-orders/{id}/amend {changes, reason}` · `GET …/versions` | Versioned amendments | SO-04, SO-02g | C1 | new |
-| `POST /orders/sales-orders/{id}/lines/{line_id}/cancel {qty, reason}` | Cancel a line, or short-close | SO-05 | C1 | new |
-| `GET /orders/sales-orders/{id}/fulfilment` | Ordered, shipped and balance per line | SO-02b, RPT-03 | C1 | new |
+| `POST /orders/quotations/{id}/margin-approval {decision, note}` | Approve a margin below the floor (role-checked) | QUO-07 | C1 | main |
+| `POST /orders/quotations/{id}/responses` | Buyer's counter-offer per line | QUO-08 | C1 | main |
+| `/orders/sales-orders` CRUD + `/transitions` `/restore` | Sales orders | SO-01/02 | C1 | main |
+| `POST /orders/sales-orders/{id}/amend {changes, reason}` · `GET …/versions` | Versioned amendments | SO-04, SO-02g | C1 | main |
+| `POST /orders/sales-orders/{id}/lines/{line_id}/cancel {qty, reason}` | Cancel a line, or short-close | SO-05 | C1 | main |
+| `GET /orders/sales-orders/{id}/fulfilment` | Ordered, shipped and balance per line | SO-02b, RPT-03 | C1 | main |
 | `POST /orders/sales-orders/{id}/purchase-orders` | Split into supplier POs | SO-07 | C1 | main |
 | `POST /orders/sales-orders/{id}/shipments` | Create a shipment from selected lines and quantities | SO-06 | C2 | main |
-| `GET /orders/sales-orders/{id}/requirements` | Documents required for the order | SO-02c | C2 | new (glue has it per shipment) |
-| `POST /orders/sales-orders/{id}/issue-proforma` | Allocate the PI number | PI-01 | C1 | change (also create the proforma document through §10) |
+| `GET /orders/sales-orders/{id}/requirements` | Documents required for the order | SO-02c | C2 | main |
+| `POST /orders/sales-orders/{id}/issue-proforma` | Allocate the PI number | PI-01 | C1 | main |
 
 ## 6. Purchasing and stock (G)
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `/orders/purchase-orders` CRUD + `/transitions` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | change (check that the acknowledgement date field exists) — missing: `DELETE /orders/purchase-orders/{id}` |
+| `/orders/purchase-orders` CRUD + `/transitions` `/restore` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | main |
 | `GET/POST /outgoing-payments` · `PATCH …/{id}` | Advances and payments to suppliers | PO-05 | P1 | new |
 | `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt | GRN-01 | P1 | new |
 | `GET /stock` · `GET/POST /lots` · `GET/PATCH /lots/{id}` | Stock and lots | STK-01/02 | P1 | new |
@@ -192,6 +192,7 @@ Rules added by this plan:
 | `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` | Required documents checklist | SHP-03f | C2 | main |
 | `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | main |
 | `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | main |
+| `POST /shipments/{id}/send-shipping-instructions` | Send the SI to the shipment's forwarder: its contact from master data, the current SI document attached, through `POST /messages` (the person's send is the approval, ADR 0096) | SHP-13 | C2 | main |
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
@@ -207,27 +208,28 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/PUT /shipments/{id}/customs-job` | CHA, documents sent, charges | CUS-02 | C4 | new |
-| `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | new |
-| `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | new |
-| `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | new |
-| `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags) | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | new |
-| `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | new |
+| `GET/PUT /shipments/{id}/customs-job` | CHA, documents sent, charges | CUS-02 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | main |
+| `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | main |
+| `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
+| `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
+| `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
 
 ## 9. Letters of credit and bank (K)
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /letters-of-credit` · `GET /letters-of-credit/{id}` | Register and record | LC-01, LC-03 | C4 | main |
-| `POST /letters-of-credit` | Create | LC-02 | C4 | change (accept structured fields as well as MT700 text) |
-| `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, close | LC-03a | C4 | new |
+| `POST /letters-of-credit` | Create by hand (MT700-shaped fields) or from MT700 text | LC-02 | C4 | main |
+| `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
-| `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | new |
-| `POST/DELETE /letters-of-credit/{id}/links` | Link to sales orders and shipments | LC-06 | C4 | new |
-| `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | new |
-| `GET/POST /bank-submissions` · `GET/PATCH /bank-submissions/{id}` · `POST …/transitions` | Bills under LC, D/P, D/A or direct; FBN; status | BNK-01/02, LC-03f | C4 | new |
-| `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | new |
-| `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | new |
+| `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | main |
+| `POST /letters-of-credit/{id}/links` · `DELETE /letters-of-credit/{id}/links/{id}` | Link to sales orders and shipments (unlink archives the link) | LC-06 | C4 | main |
+| `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | main |
+| `GET/POST /bank-submissions` · `GET/PATCH /bank-submissions/{id}` · `POST …/transitions` | Bills under LC, D/P, D/A or direct; FBN; status | BNK-01, BNK-02, LC-03f | C4 | main |
+| `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | main |
+| `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | main |
 | `/bank-facilities` CRUD + `/drawdowns` | Packing credit, PCFC, discounting | BNK-05 | P2 | new |
 
 ## 10. Documents and templates (I, U)
@@ -237,14 +239,14 @@ Rules added by this plan:
 | `GET /document-types` · `GET /canonical-fields` | Catalogues | DOC-02/03 | C2 | main |
 | `GET/POST /documents` · `GET /documents/{id}` · `…/download` · `…/pages/{n}.png` · `…/render` | Upload, list, view | DOC-01/02/05 | C2 | main |
 | `GET/PATCH /documents/{id}/fields…` · `POST …/confirm` | Key fields entered or confirmed by hand | DOC-05 | C2 | main |
-| `PATCH /documents/{id}` · `DELETE /documents/{id}` | Edit metadata (type, number, date, issuer, links); archive | DOC-02, DOC-05 | C2 | new |
-| `POST /documents` with any `subject_type/subject_id` | Attach to parties, products, LCs and invoices, not only shipment/SO/PO | W-07, PTY-03i | C0 | change |
+| `PATCH /documents/{id}` · `DELETE /documents/{id}` | Edit metadata (type, number, date, issuer, links); archive | DOC-02, DOC-05 | C2 | main |
+| `POST /documents` with any `subject_type/subject_id` | Attach to parties, products, LCs and invoices, not only shipment/SO/PO | W-07, PTY-03i | C0 | main |
 | `POST /documents/{id}/review` | Mark reviewed | DOC-05 | C2 | main |
 | `POST /documents/generate {type, subject, template}` · `GET /generated-documents` · `GET /generated-documents/{id}` · `GET …/{id}/export` | Create a generated document from record data; list and download them | DOC-03, every PRN-* | C1 (quote, PI, PO) / C2 (PL, SI, VGM) / C3 (rest) | change |
-| `GET/PUT /documents/{id}/data` | Data and logged overrides behind the editor | DOC-04 | C3 | new |
+| `GET/PUT /documents/{id}/data` | Data and logged overrides behind the editor | DOC-04 | C3 | main |
 | `POST /documents/generate/preview` · `GET /generated-documents/{id}/html` | Live HTML preview (before and after generating) | DOC-04, QUO-04, PI-02, PO-03 | C1 | main (per-document `GET /documents/{id}/preview` not needed) |
-| `POST /documents/{id}/finalize` · `POST /documents/{id}/revise {reason}` | Lock; new version | DOC-06/07 | C3 | new (finalizing goes through an approval today) |
-| `GET /documents/{id}/versions` · `GET …/diff?against=` | Version history and diff | DOC-08 | C3 | new |
+| `POST /documents/{id}/finalize` · `POST /documents/{id}/revise {reason}` | Lock; new version | DOC-06/07 | C3 | main (a person finalises here; drafts proposed by Document drafting still go through Approvals) |
+| `GET /documents/{id}/versions` · `GET …/diff?against=` | Version history and diff | DOC-08 | C3 | main |
 | `GET /shipments/{id}/consistency` | Field-by-field matrix across invoice, PL, BL, LC and SB | DOC-09 | P1 | new (the matrix is built by `POST /shipments/{id}/check-runs`) |
 | `POST /shipments/{id}/check-runs` · `POST /check-runs` · `GET /check-runs/{id}` · `GET /discrepancies` · `GET /discrepancies/{id}` · `POST …/{id}/accept` · `POST …/{id}/dismiss` · `POST …/{id}/request-correction` | Document check by hand: run the checks, decide each finding, request a correction | DOC-09, SHP-03f | C2 | main |
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
@@ -292,12 +294,12 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /inbox/threads` · `GET /inbox/threads/{id}` · `POST …/link` · `GET /inbox/messages/{id}/body` | Inbox | INB-01–03 | C3 | main |
-| `PATCH /inbox/threads/{id}` | Assign, archive, mark read | INB-01 | C3 | new |
-| `POST /messages` | Send email or WhatsApp from any record: contacts, template, attachments, `send_at`. Goes through the outbox; a person sending counts as approval | MSG-01 | C3 | new (glue built the real Composio sender) |
-| `GET /messages?subject_type=&subject_id=` | Communication log per record | SHP-03l, PTY-03j | C3 | new |
-| `POST /inbox/threads/{id}/replies` | Reply by hand (the manual twin of `POST …/draft-reply`) | INB-04 | C3 | new |
-| `POST /inbox/messages/{id}/attachments/{aid}/save {subject}` | Save an attachment as a document on a record | INB-02 | C3 | new |
-| `GET/POST /message-templates` · `PATCH/DELETE …/{id}` · `POST …/{id}/render {subject}` | Message templates with merge fields | MSG-02 | C3 | new |
+| `PATCH /inbox/threads/{id}` | Assign, archive, mark read | INB-01 | C3 | main |
+| `POST /messages` | Send email or WhatsApp from any record: contacts, template, attachments, `send_at`. Goes through the outbox; a person sending counts as approval | MSG-01 | C3 | main (the sender's send is the approval, ADR 0096) |
+| `GET /messages?subject_type=&subject_id=` | Communication log per record | SHP-03l, PTY-03j | C3 | main |
+| `POST /inbox/threads/{id}/replies` | Reply by hand (the manual twin of `POST …/draft-reply`) | INB-04 | C3 | main |
+| `POST /inbox/messages/{id}/attachments/{aid}/save {subject}` | Save an attachment as a document on a record | INB-02 | C3 | main |
+| `GET/POST /message-templates` · `GET /message-templates/merge-fields` · `GET/PATCH/DELETE /message-templates/{id}` · `POST /message-templates/{id}/render {subject}` | Message templates with merge fields | MSG-02 | C3 | main |
 | `POST /outbox/{id}/undo` | Undo window | MSG-01 | C3 | main |
 
 ## 14. Home, reports, data (C, O, P)
@@ -310,9 +312,9 @@ Rules added by this plan:
 | `POST /exports {report: key}` | Report to XLSX/PDF | RPT-02 | C7 | change (list exports exist, §1; the `report` key comes with the reports) |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
-| `GET/POST /imports` · `GET /imports/{id}` · `POST …/confirm-mapping` | Import wizard | IMX-02 | C0 | change (add kinds: contacts, price lists, open orders, shipments, invoices, realisation entries, LCs) |
-| `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI | IMX-02 | C0 | new |
-| `GET /imports/templates/{kind}` | Download an import template | IMX-02 | C0 | new |
+| `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | change (kinds: parties, products, contacts; add price lists, open orders, shipments, invoices, realisation entries, LCs) |
+| `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
+| `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `POST …/sync-log/{id}/retry` | Tally status, voucher mapping, errors | TLY-01 | C7 | new |
@@ -348,28 +350,28 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **372 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **466 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 291 |
-| `change` (exists in part, or needs work) | 58 |
-| `new` | 268 |
-| **Total the screens need** | **617** |
+| `main` (exists, serves the screen) | 416 |
+| `change` (exists in part, or needs work) | 27 |
+| `new` | 187 |
+| **Total the screens need** | **630** |
 
 New endpoints by phase:
 
 | Phase | New endpoints |
 |---|---|
-| C0 | 5 |
-| C1 | 35 |
-| C2 | 3 |
-| C3 | 16 |
-| C4 | 24 |
+| C0 | 2 |
+| C1 | 0 |
+| C2 | 0 |
+| C3 | 0 |
+| C4 | 0 |
 | C5 | 11 |
 | C6 | 7 |
 | C7 | 10 |
-| **Core v1 (C0–C7)** | **111** |
+| **Core v1 (C0–C7)** | **30** |
 | P1 | 131 |
 | P2 | 23 |
 | AI | 3 |

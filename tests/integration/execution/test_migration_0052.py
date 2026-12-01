@@ -1,11 +1,14 @@
 """Migration 0052 (ADRs 0090-0093) with data: container numbers are unique among live containers
-only; the downgrade deletes what 0040 can't represent (archived containers, manual requirement
-rows) and keeps the rest. Runs on its own fresh database, seeded as the superuser (RLS is FORCEd).
+only; `manual` is added to the values the live `rules_source` CHECK allows (another branch's
+values survive) and the downgrade removes only it; the downgrade deletes what the parent can't
+represent (archived containers, manual requirement rows) and keeps the rest. Runs on its own fresh
+database, seeded as the superuser (RLS is FORCEd).
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -14,6 +17,7 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -24,6 +28,12 @@ from tests.integration.test_migrations import ROOT, _admin, _with_db
 
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
 TENANT = uuid.uuid4()
+PARENT = (
+    ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    .get_revision("0052")
+    .down_revision
+)
+CHECK = "ck_shipment_doc_requirements_rules_source_valid"
 
 
 @pytest.fixture(scope="module")
@@ -136,9 +146,29 @@ def _seed(dsn: str) -> dict[str, uuid.UUID]:
     return ids
 
 
+def _rules_sources(dsn: str) -> set[str]:
+    [(definition,)] = run(
+        dsn,
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = :n",
+        n=CHECK,
+    )
+    return set(re.findall(r"'([^']+)'", str(definition)))
+
+
 def test_0052_round_trip_with_data(db: tuple[Config, str]) -> None:
     cfg, dsn = db
+    assert isinstance(PARENT, str)
+    command.upgrade(cfg, PARENT)
+    # Another branch added a value from the same parent.
+    run(dsn, f"ALTER TABLE shipment_doc_requirements DROP CONSTRAINT {CHECK}")
+    run(
+        dsn,
+        f"ALTER TABLE shipment_doc_requirements ADD CONSTRAINT {CHECK}"
+        " CHECK (rules_source IN ('tenant', 'starter', 'other_branch'))",
+    )
+    before = _rules_sources(dsn)
     command.upgrade(cfg, "0052")
+    assert _rules_sources(dsn) == before | {"manual"}
     ids = _seed(dsn)
     # A second live container with that number is refused.
     with pytest.raises(IntegrityError):
@@ -150,7 +180,8 @@ def test_0052_round_trip_with_data(db: tuple[Config, str]) -> None:
             t=TENANT,
             s=ids["shipment"],
         )
-    command.downgrade(cfg, "0040")
+    command.downgrade(cfg, PARENT)
+    assert _rules_sources(dsn) == before
     containers = run(dsn, "SELECT id FROM containers")
     assert [r[0] for r in containers] == [ids["live"]]
     codes = run(dsn, "SELECT document_type_code FROM shipment_doc_requirements")

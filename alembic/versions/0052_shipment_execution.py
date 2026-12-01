@@ -1,7 +1,7 @@
 """shipment execution (C2): roll-overs, VGM, packing list, transport documents, buyer document rules
 
 Revision ID: 0052
-Revises: 0040
+Revises: 0051
 Create Date: 2026-12-01
 
 ADRs 0090-0093.
@@ -11,7 +11,8 @@ ADRs 0090-0093.
 - `bookings`: why and when a booking was cancelled.
 - `containers`: `archived_at` (DELETE archives, ADR 0074); container numbers are unique among the
   shipment's live containers.
-- `shipment_doc_requirements`: manual rows (`rules_source = 'manual'`), owner, due date, note and
+- `shipment_doc_requirements`: manual rows (`rules_source = 'manual'`, added to the values the
+  live CHECK allows; the downgrade removes only that one), owner, due date, note and
   the buyer's instructions.
 
 Downgrade drops what this revision added. Containers archived meanwhile and manual requirement rows
@@ -20,6 +21,7 @@ have no representation before it and are deleted (FORCE RLS lifted for those sta
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -38,8 +40,12 @@ NEW_TABLES = (
     "packing_list_packages",
 )
 
+# `shipment_doc_requirements.rules_source`: this revision adds `manual` (ADR 0093).
+RULES_SOURCE = ("shipment_doc_requirements", "rules_source")
+MANUAL = "manual"
+
 revision: str = "0052"
-down_revision: str | None = "0040"
+down_revision: str | None = "0051"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -627,6 +633,7 @@ def upgrade() -> None:
         sa.Column("dimension_unit", sa.String(length=8), nullable=True),
         sa.Column("volume_per_package", sa.Numeric(precision=18, scale=4), nullable=True),
         sa.Column("volume_unit", sa.String(length=8), nullable=True),
+        sa.Column("product_packing_id", sa.Uuid(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
         sa.Column(
@@ -688,6 +695,12 @@ def upgrade() -> None:
             ["shipment_lines.id"],
             name=op.f("fk_packing_list_packages_shipment_line_id_shipment_lines"),
             ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["product_packing_id"],
+            ["product_packings.id"],
+            name=op.f("fk_packing_list_packages_product_packing_id_product_packings"),
+            ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_packing_list_packages")),
     )
@@ -770,19 +783,35 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("container_number IS NOT NULL AND archived_at IS NULL"),
     )
-    op.drop_constraint(
-        op.f("ck_shipment_doc_requirements_rules_source_valid"),
-        "shipment_doc_requirements",
-        type_="check",
-    )
-    op.create_check_constraint(
-        op.f("ck_shipment_doc_requirements_rules_source_valid"),
-        "shipment_doc_requirements",
-        "rules_source IN ('tenant', 'starter', 'manual')",
-    )
+    current = _live_values(*RULES_SOURCE)
+    if MANUAL not in current:
+        _set_values(*RULES_SOURCE, (*current, MANUAL))
     for table in NEW_TABLES:
         for stmt in tenant_rls_sql(table):
             op.execute(stmt)
+
+
+def _live_values(table: str, column: str) -> tuple[str, ...]:
+    """The values the column's CHECK allows today (whatever other migrations added)."""
+    definition = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
+            ),
+            {"name": f"ck_{table}_{column}_valid", "table": table},
+        )
+        .scalar_one()
+    )
+    return tuple(dict.fromkeys(re.findall(r"'([^']+)'", str(definition))))
+
+
+def _set_values(table: str, column: str, values: Sequence[str]) -> None:
+    name = f"ck_{table}_{column}_valid"
+    allowed = ", ".join(f"'{v}'" for v in values)
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column} IN ({allowed}))")
 
 
 def _delete_unforced(table: str, where: str) -> None:
@@ -845,17 +874,8 @@ def downgrade() -> None:
         op.f("ix_party_document_requirements_party_id"), table_name="party_document_requirements"
     )
     op.drop_table("party_document_requirements")
-    _delete_unforced("shipment_doc_requirements", "rules_source = 'manual'")
-    op.drop_constraint(
-        op.f("ck_shipment_doc_requirements_rules_source_valid"),
-        "shipment_doc_requirements",
-        type_="check",
-    )
-    op.create_check_constraint(
-        op.f("ck_shipment_doc_requirements_rules_source_valid"),
-        "shipment_doc_requirements",
-        "rules_source IN ('tenant', 'starter')",
-    )
+    _delete_unforced("shipment_doc_requirements", f"rules_source = '{MANUAL}'")
+    _set_values(*RULES_SOURCE, tuple(v for v in _live_values(*RULES_SOURCE) if v != MANUAL))
     _delete_unforced("containers", "archived_at IS NOT NULL")
     op.drop_index("uq_containers_number", table_name="containers")
     op.create_index(

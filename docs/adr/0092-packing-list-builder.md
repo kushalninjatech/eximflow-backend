@@ -36,7 +36,14 @@ document printed only cargo lines.
    still compares every shared field), then marks the list final with the document. The document
    waits for finalize in Approvals like every drafted document; re-finalizing after a revision
    makes a new version of the same PL (same number).
-5. Removing a cargo line that is on the packing list is refused (409 `line_has_packages`);
+5. **Product packings** (products-pricing, ADR 0082): the read lists, per cargo line whose product
+   has packings, how it packs in the default one (`suggestions`, from
+   `ProductCatalogService.plan_packing`: packages, full packages and the last part, net/gross
+   weight, volume, pallets). A package row may name `product_packing_id` (a live packing of its
+   line's product, else 422): the package type, quantity, net/gross weight (gross = net + tare)
+   and dimensions come from it wherever the row gives none; figures given on the row win, and
+   the row keeps which packing it came from.
+6. Removing a cargo line that is on the packing list is refused (409 `line_has_packages`);
    archiving a container its packages name is refused (ADR 0090).
 
 ## Consequences

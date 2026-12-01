@@ -7,6 +7,7 @@ from __future__ import annotations
 import itertools
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any
 
 from pydantic import (
@@ -32,6 +33,7 @@ from app.core.execution_constants import (
     TransportDocumentType,
     VgmMassUnit,
 )
+from app.core.message_constants import MessageChannel
 from app.core.rules_constants import Provider, RequirementLevel, RequirementStage, RuleProvider
 from app.core.shipment_constants import (
     RiskLevel,
@@ -42,6 +44,7 @@ from app.core.shipment_constants import (
 )
 from app.rules.requirements import RuleConditions
 from app.schemas.common import Decimal4, DecimalIn, ShortText, StrictModel, UnitCode
+from app.schemas.messaging import Body, SubjectLine
 from app.schemas.shipment import (
     LongText,
     PackageCode,
@@ -161,6 +164,9 @@ class PackageRowWrite(StrictModel):
     dimension_unit: UnitCode | None = None
     volume_per_package: Measure | None = None
     volume_unit: UnitCode | None = None
+    # Take the per-package figures (type, quantity, weights, dimensions) from this packing of the
+    # line's product; figures given here win (ADR 0092).
+    product_packing_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _valid(self) -> PackageRowWrite:
@@ -253,11 +259,33 @@ class PackageRowRead(BaseModel):
     dimension_unit: str | None
     volume_per_package: Decimal4 | None
     volume_unit: str | None
+    product_packing_id: uuid.UUID | None = None
     # Derived: count x per-package values (weights in kg, volume in m³).
     total_quantity: Decimal4 | None
     net_weight_kg: Decimal4 | None
     gross_weight_kg: Decimal4 | None
     volume_m3: Decimal4 | None
+
+
+class PackingSuggestionRead(BaseModel):
+    """How a cargo line packs in its product's default packing (products-pricing's
+    `plan_packing`): what to put on the packing list for it."""
+
+    shipment_line_id: uuid.UUID
+    line_no: int
+    product_packing_id: uuid.UUID
+    packing_name: str
+    package_type: str
+    quantity: Decimal4
+    quantity_unit: str
+    packages: int
+    full_packages: int
+    last_package_quantity: Decimal4 | None
+    net_weight: Decimal4 | None
+    gross_weight: Decimal4 | None
+    weight_unit: str | None
+    volume_cbm: Decimal | None
+    pallets: int | None
 
 
 class PackingTotalsRead(BaseModel):
@@ -299,6 +327,8 @@ class PackingListRead(BaseModel):
     declared: PackingTotalsRead
     checks: list[PackingCheckRead]
     can_finalize: bool
+    # Cargo lines whose product has packings: how they pack in the default one.
+    suggestions: list[PackingSuggestionRead] = Field(default_factory=list)
     updated_at: datetime | None
 
 
@@ -413,6 +443,25 @@ class TransportDocumentRead(BaseModel):
     notes: str | None
     created_at: datetime
     updated_at: datetime
+
+
+# ---------------------------------------------------------------- shipping instructions (SHP-13)
+
+
+class ShippingInstructionsSend(StrictModel):
+    """Send the shipment's shipping instructions to its forwarder (`POST /messages` underneath:
+    recipients from master data, the person's send is the approval). Everything defaults: the
+    forwarder's first contact with an address on the channel, the current SI document, a short
+    covering text."""
+
+    channel: MessageChannel = MessageChannel.EMAIL
+    contact_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=10)] | None = None
+    document_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    subject: SubjectLine | None = None
+    body: Body | None = None
+    send_at: AwareDatetime | None = None
+    confirm_first_contact: bool = False
 
 
 # ---------------------------------------------------------------- manual requirements (DOC-12)

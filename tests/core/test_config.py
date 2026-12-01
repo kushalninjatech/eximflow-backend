@@ -65,3 +65,33 @@ def test_a_blank_composio_key_falls_back_to_the_local_fake(
         assert isinstance(factory.get_composio(), FakeComposioClient)
     finally:
         factory.get_composio.cache_clear()
+
+
+# ---------------------------------------------------------------- Composio toolkit pins (ADR 0108)
+
+
+def test_composio_toolkits_are_pinned_by_default() -> None:
+    from app.core.integration_constants import DEFAULT_COMPOSIO_TOOLKIT_VERSIONS
+
+    pins = Settings(_env_file=None).composio_toolkit_versions  # type: ignore[call-arg]
+    assert pins == DEFAULT_COMPOSIO_TOOLKIT_VERSIONS
+    assert set(pins) == {"gmail", "outlook", "whatsapp"}
+
+
+def test_a_composio_pin_from_the_environment_overrides_only_its_toolkit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COMPOSIO_TOOLKIT_VERSIONS", '{"GMAIL": "20261201_01"}')
+    pins = Settings(_env_file=None).composio_toolkit_versions  # type: ignore[call-arg]
+    assert pins["gmail"] == "20261201_01"
+    assert pins["outlook"] == "20261120_00"
+    assert pins["whatsapp"] == "20261116_00"
+
+
+@pytest.mark.parametrize("version", ["latest", "", "2026-11-20", "20261120"])
+def test_a_composio_pin_must_be_a_dated_version(
+    monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    monkeypatch.setenv("COMPOSIO_TOOLKIT_VERSIONS", f'{{"gmail": "{version}"}}')
+    with pytest.raises(ValueError, match="pin a dated version"):
+        Settings(_env_file=None)  # type: ignore[call-arg]
