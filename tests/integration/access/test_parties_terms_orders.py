@@ -105,7 +105,12 @@ async def test_party_terms_fields(client: httpx.AsyncClient, ws: Workspace) -> N
     # A term parties use can't be archived.
     in_use = await client.delete(f"{TERMS}/{t['id']}", headers=if_match(ws.headers(), 1))
     assert in_use.status_code == 409
-    assert in_use.json()["details"]["parties"] == 1
+    details = in_use.json()["details"]
+    assert details["code"] == "has_dependents"
+    [parties] = details["dependents"]
+    assert parties["subject_type"] == "party"
+    assert parties["count"] == 1
+    assert parties["refs"] == [body["legal_name"]]
 
 
 async def test_party_board(client: httpx.AsyncClient, ws: Workspace) -> None:

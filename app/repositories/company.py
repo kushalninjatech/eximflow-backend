@@ -191,11 +191,18 @@ class PaymentTermRepository(BaseRepository[PaymentTerm]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def parties_using(self, term_id: uuid.UUID) -> int:
-        stmt = select(func.count(Party.id)).where(
-            Party.payment_term_id == term_id, Party.deleted_at.is_(None)
+    async def parties_using(
+        self, term_id: uuid.UUID, *, sample: int = 5
+    ) -> tuple[int, builtins.list[str]]:
+        """How many live parties default to the term, and the first few names (A-Z)."""
+        where = (Party.payment_term_id == term_id, Party.deleted_at.is_(None))
+        count = int(
+            (await self.db.execute(select(func.count(Party.id)).where(*where))).scalar_one()
         )
-        return int((await self.db.execute(stmt)).scalar_one())
+        if count == 0:
+            return 0, []
+        names = select(Party.legal_name).where(*where).order_by(Party.legal_name).limit(sample)
+        return count, [str(n) for n in (await self.db.execute(names)).scalars()]
 
 
 class ApprovalLimitSettingsRepository(BaseRepository[ApprovalLimitSettings]):

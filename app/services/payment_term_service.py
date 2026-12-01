@@ -213,11 +213,22 @@ class PaymentTermService:
     async def archive(self, term_id: uuid.UUID, *, expected_version: int) -> None:
         term = await self._require(term_id, lock=True)
         ensure_version(expected_version, term.version)
-        using = await self._terms.parties_using(term.id)
+        using, names = await self._terms.parties_using(term.id)
         if using:
+            # The archive-refusal shape of ADR 0074 (W-04 lists the blockers).
             raise ConflictError(
                 copy.PAYMENT_TERMS["in_use"].format(count=using),
-                details={"code": "payment_term_in_use", "parties": using},
+                details={
+                    "code": "has_dependents",
+                    "dependents": [
+                        {
+                            "subject_type": "party",
+                            "label": copy.PAYMENT_TERMS["dependents_parties"],
+                            "count": using,
+                            "refs": names,
+                        }
+                    ],
+                },
             )
         term.archived_at = clock.now()
         term.version += 1
