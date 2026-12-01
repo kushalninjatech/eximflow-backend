@@ -41,9 +41,12 @@ def _convert(html: str) -> bytes:
         import weasyprint
     except OSError as exc:  # Pango/GObject missing
         raise PdfRenderError("PDF rendering is not available on this server.") from exc
+    from weasyprint.urls import FatalURLFetchingError
+
     try:
         pdf = weasyprint.HTML(string=html, url_fetcher=_blocking_fetcher()).write_pdf()
-    except Exception as exc:
+    # FatalURLFetchingError derives from BaseException in WeasyPrint 70, so name it explicitly.
+    except (Exception, FatalURLFetchingError) as exc:
         raise PdfRenderError("The document could not be converted to PDF.") from exc
     if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-"):
         raise PdfRenderError("The document could not be converted to PDF.")
