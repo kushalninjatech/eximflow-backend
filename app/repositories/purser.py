@@ -172,7 +172,7 @@ class PurserLookupRepository:
             .order_by(Shipment.ref)
             .limit(200)
         )
-        return [(s, b) for s, b in (await self.db.execute(stmt)).tuples()]
+        return [(s, b) for s, b in (await self.db.execute(stmt)).all()]
 
     # ---------------------------------------------------------------- parties
 
@@ -201,7 +201,7 @@ class PurserLookupRepository:
         if not ids:
             return {}
         stmt = select(Party.id, Party.display_name, Party.legal_name).where(Party.id.in_(ids))
-        return {i: (d or legal) for i, d, legal in (await self.db.execute(stmt)).tuples()}
+        return {i: (d or legal) for i, d, legal in (await self.db.execute(stmt)).all()}
 
     async def user_name(self, user_id: uuid.UUID) -> str | None:
         stmt = select(User.full_name).where(User.id == user_id)
@@ -366,7 +366,7 @@ class PurserLookupRepository:
             .group_by(column)
             .order_by(func.count().desc(), column)
         )
-        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).tuples()]
+        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).all()]
 
     async def open_discrepancies_by_severity(
         self, *, customer_id: uuid.UUID | None
@@ -377,7 +377,7 @@ class PurserLookupRepository:
                 Shipment.customer_id == customer_id
             )
         stmt = stmt.group_by(Discrepancy.severity).order_by(Discrepancy.severity)
-        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).tuples()]
+        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).all()]
 
     async def quotations_by_status(
         self, *, start: datetime | None, end: datetime | None, customer_id: uuid.UUID | None
@@ -391,7 +391,7 @@ class PurserLookupRepository:
             .group_by(Quotation.status)
             .order_by(Quotation.status)
         )
-        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).tuples()]
+        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).all()]
 
     async def shipment_value_by_customer(
         self, *, start: datetime | None, end: datetime | None, customer_id: uuid.UUID | None
@@ -421,7 +421,7 @@ class PurserLookupRepository:
         )
         return [
             AmountRow(str(cid), name, cur, amount, n)
-            for cid, name, cur, amount, n in (await self.db.execute(stmt)).tuples()
+            for cid, name, cur, amount, n in (await self.db.execute(stmt)).all()
             if cur is not None and amount is not None
         ]
 
@@ -432,7 +432,7 @@ class PurserLookupRepository:
             .group_by(Approval.automation)
             .order_by(Approval.automation)
         )
-        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).tuples()]
+        return [CountRow(k, n) for k, n in (await self.db.execute(stmt)).all()]
 
 
 @dataclass(frozen=True)
