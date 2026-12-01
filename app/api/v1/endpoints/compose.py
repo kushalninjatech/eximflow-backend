@@ -1,0 +1,127 @@
+"""Document drafting endpoints — thin (ADRs 0052, 0053).
+
+Generating needs `documents:write`; reading generated documents and previews need `trade:read`.
+HTML responses carry a strict Content-Security-Policy: rendered documents hold customer data and
+must never run script or load anything.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.responses import HTMLResponse
+
+from app.api.deps import get_compose_service, require
+from app.core.compose_constants import ComposeDocType, ExportFormat
+from app.core.permissions import Permission
+from app.schemas.compose import GeneratedDocumentPage, GeneratedDocumentRead, GenerateRequest
+from app.services.compose_service import ComposeService
+
+router = APIRouter(tags=["document drafting"])
+
+READ = [Depends(require(Permission.TRADE_READ))]
+WRITE = [Depends(require(Permission.DOCUMENTS_WRITE))]
+HTML_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+
+
+def html_response(body: str) -> HTMLResponse:
+    return HTMLResponse(body, headers=HTML_HEADERS)
+
+
+@router.post(
+    "/documents/generate",
+    response_model=GeneratedDocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+)
+async def generate_document(
+    data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
+) -> GeneratedDocumentRead:
+    """Draft a document from master data, check it, and propose it for finalizing."""
+    return await service.generate(data)
+
+
+@router.post(
+    "/documents/generate/preview",
+    response_class=HTMLResponse,
+    dependencies=READ,
+    responses={200: {"content": {"text/html": {}}}},
+)
+async def preview_document(
+    data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
+) -> HTMLResponse:
+    """The HTML a generation would produce; nothing is numbered, stored or proposed."""
+    return html_response(await service.preview(data))
+
+
+@router.get("/generated-documents", response_model=GeneratedDocumentPage, dependencies=READ)
+async def list_generated_documents(
+    shipment_id: uuid.UUID | None = None,
+    sales_order_id: uuid.UUID | None = None,
+    type: ComposeDocType | None = None,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    service: ComposeService = Depends(get_compose_service),
+) -> GeneratedDocumentPage:
+    return await service.search(
+        shipment_id=shipment_id,
+        sales_order_id=sales_order_id,
+        document_type_code=type,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/generated-documents/{generated_id}",
+    response_model=GeneratedDocumentRead,
+    dependencies=READ,
+)
+async def get_generated_document(
+    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+) -> GeneratedDocumentRead:
+    return await service.get(generated_id)
+
+
+@router.get(
+    "/generated-documents/{generated_id}/html",
+    response_class=HTMLResponse,
+    dependencies=READ,
+    responses={200: {"content": {"text/html": {}}}},
+)
+async def generated_document_html(
+    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+) -> HTMLResponse:
+    return html_response(await service.html(generated_id))
+
+
+@router.get(
+    "/generated-documents/{generated_id}/export",
+    dependencies=READ,
+    response_class=Response,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
+async def export_generated_document(
+    generated_id: uuid.UUID,
+    format: ExportFormat,
+    service: ComposeService = Depends(get_compose_service),
+) -> Response:
+    """Word or Excel copy of an invoice or packing list, from the same data as the PDF."""
+    export = await service.export(generated_id, format)
+    return Response(
+        content=export.data,
+        media_type=export.media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{export.filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

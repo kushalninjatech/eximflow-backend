@@ -4,6 +4,7 @@ from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
+from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.delivery import OutboundSend
 from app.models.document import (
     CanonicalField,
@@ -15,6 +16,7 @@ from app.models.document import (
     FieldEvidence,
 )
 from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
+from app.models.follow_up import FollowUp, FollowUpStepRecord
 from app.models.imports import Import, ImportRow
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
@@ -103,6 +105,7 @@ __all__ = [
     "DocumentDependency",
     "DocumentField",
     "DocumentPage",
+    "DocumentTemplate",
     "DocumentType",
     "DomainEvent",
     "ExtractionRun",
@@ -110,7 +113,10 @@ __all__ = [
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
+    "FollowUp",
+    "FollowUpStepRecord",
     "FxRateRecord",
+    "GeneratedDocument",
     "HsChapter",
     "HsHeading",
     "HsSection",

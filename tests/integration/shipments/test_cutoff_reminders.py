@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
 from app.core.constants import TimerStatus
-from app.core.shipment_constants import CutoffKind, MilestoneCode, ShipmentStage
+from app.core.shipment_constants import CutoffKind, MilestoneCode, ShipmentStage, TimerKind
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.repositories.reliability import TimerRepository
@@ -56,9 +56,21 @@ async def _setup(ws: Workspace, *, si_at: datetime = SI_AT) -> uuid.UUID:
     return s.id
 
 
+def _cutoff_only() -> TimerHandlerRegistry:
+    """Only the cut-off reminder kind: the follow-ups the handler also starts (ADR 0054) schedule
+    timers of their own, which these tests don't count."""
+    registry = TimerHandlerRegistry()
+    handler = default_registry().get(TimerKind.CUTOFF_REMINDER.value)
+    assert handler is not None
+    registry.register(TimerKind.CUTOFF_REMINDER.value, handler)
+    return registry
+
+
 async def _fire(ws: Workspace, at: datetime) -> FireReport:
     with clock.frozen_at(at):
-        return await TimerDispatchService(ws.sessions).fire_due(system_ctx(ws), now=at)
+        return await TimerDispatchService(ws.sessions, _cutoff_only()).fire_due(
+            system_ctx(ws), now=at
+        )
 
 
 async def _reminder_tasks(ws: Workspace, sid: uuid.UUID) -> list[tuple[str, str]]:
@@ -76,7 +88,10 @@ async def _reminder_tasks(ws: Workspace, sid: uuid.UUID) -> list[tuple[str, str]
 async def _timers(ws: Workspace, sid: uuid.UUID) -> list[tuple[datetime, str]]:
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         rows = await s.execute(
-            text("SELECT due_at, status FROM timers WHERE subject_id = :id ORDER BY due_at"),
+            text(
+                "SELECT due_at, status FROM timers WHERE subject_id = :id"
+                " AND kind = 'shipment.cutoff_reminder' ORDER BY due_at"
+            ),
             {"id": sid},
         )
         return [(r[0], r[1]) for r in rows]
@@ -280,4 +295,7 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "invoice.collection_check",
         "intake.commitment_check",
         "products.index",
+        "follow_up.step",
+        "follow_up.commitment_due",
+        "follow_up.missing_documents",
     }

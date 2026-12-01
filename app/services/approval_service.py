@@ -46,6 +46,7 @@ from app.core.autonomy import (
     policy_violation,
     record_decision,
 )
+from app.core.config import get_settings
 from app.core.constants import AuditAction, Channel, OutboxStatus, Role
 from app.core.delivery import recipient_time_zone
 from app.core.edit_diff import edit_diff
@@ -76,6 +77,8 @@ from app.schemas.approval import (
     UndoResult,
 )
 from app.schemas.auth import CurrentUser
+from app.services.approval_guards import ApprovalGuards
+from app.services.approval_guards import guards as default_guards
 
 SUBJECT = "approval"
 POLICY_SUBJECT = "autonomy_policy"
@@ -101,6 +104,15 @@ class ApprovalSettings:
     undo_window: timedelta = timedelta(seconds=30)
     raise_after: int = 20
     app_link_domains: frozenset[str] = frozenset({"eximflow.online"})
+
+    @classmethod
+    def from_config(cls) -> ApprovalSettings:
+        settings = get_settings()
+        return cls(
+            undo_window=timedelta(seconds=settings.outbox_undo_window_s),
+            raise_after=settings.approvals_raise_after,
+            app_link_domains=frozenset(d.lower() for d in settings.app_link_domains),
+        )
 
 
 @dataclass(frozen=True)
@@ -153,11 +165,15 @@ class ApprovalService:
         *,
         settings: ApprovalSettings | None = None,
         prices: PriceFactsSource | None = None,
+        guards: ApprovalGuards | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._settings = settings or ApprovalSettings()
         self._prices: PriceFactsSource = prices or NoPriceFacts()
+        # Module conditions checked before a person's approval is accepted (finalize document:
+        # no blocking discrepancy). Automatic actions are re-checked by their outbox handler.
+        self._guards = guards if guards is not None else default_guards
 
     # ================================================================ propose
 
@@ -343,6 +359,7 @@ class ApprovalService:
             await self._check_limit(approval, actor)
         if request.allow_similar:
             self._check_allow_similar(approval, actor)
+        await self._guards.check(self._ctx, self._r, approval)
 
         final, diff = self._apply_edits(approval, request)
         recipient = await self._resolve(

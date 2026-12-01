@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader
 from app.ai.readers.intake import ReplyDraftReader, RequirementExtractReader
@@ -28,6 +29,8 @@ from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
 from app.clients.composio.factory import get_composio
 from app.clients.embeddings.factory import get_embeddings
+from app.clients.pdf.base import PdfRenderer
+from app.clients.pdf.factory import get_pdf_renderer
 from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.scanning.base import VirusScanner
@@ -49,8 +52,10 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
+from app.repositories.compose import ComposeRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
+from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.imports import (
     ImportRepository,
@@ -116,9 +121,13 @@ from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
+from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
+from app.services.document_template_service import DocumentTemplateService
 from app.services.extraction_service import ExtractionService
+from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
+from app.services.followups.memory import MemoryFactsSource, NoMemoryFacts
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
@@ -531,18 +540,94 @@ def get_check_service(
 
 
 def approval_settings() -> ApprovalSettings:
-    settings = get_settings()
-    return ApprovalSettings(
-        undo_window=timedelta(seconds=settings.outbox_undo_window_s),
-        raise_after=settings.approvals_raise_after,
-        app_link_domains=frozenset(d.lower() for d in settings.app_link_domains),
-    )
+    return ApprovalSettings.from_config()
 
 
 def get_approval_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> ApprovalService:
     return ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings())
+
+
+# ---------------------------------------------------------------- document drafting, follow-ups
+
+
+def get_pdf() -> PdfRenderer:
+    """Overridden in tests (HTML-only renderer)."""
+    return get_pdf_renderer()
+
+
+def get_compose_repositories(db: AsyncSession = DB) -> ComposeRepositories:
+    return ComposeRepositories.on(db)
+
+
+def get_compose_assist(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> ComposeAssistReader | None:
+    """The optional AI assist; None unless COMPOSE_AI_ASSIST=true (off by default)."""
+    if not get_settings().compose_ai_assist:
+        return None
+
+    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
+        return ai_run_repositories(ctx, sessions)
+
+    return ComposeAssistReader(build_model_router(AIRunService(scope)))
+
+
+async def get_compose_service(
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+    checks: CheckService = Depends(get_check_service),
+    approvals: ApprovalService = Depends(get_approval_service),
+    numbering: NumberingService = Depends(get_numbering_service),
+    pdf: PdfRenderer = Depends(get_pdf),
+    storage: ObjectStorage = Depends(get_object_storage),
+    assist: ComposeAssistReader | None = Depends(get_compose_assist),
+) -> ComposeService:
+    settings = get_settings()
+    return ComposeService(
+        ctx,
+        repos,
+        documents=documents,
+        checks=checks,
+        approvals=approvals,
+        numbering=numbering,
+        pdf=pdf,
+        storage=storage,
+        assist=assist,
+        settings=ComposeSettings(
+            ai_assist_enabled=settings.compose_ai_assist,
+            logo_max_bytes=settings.compose_logo_max_bytes,
+        ),
+    )
+
+
+def get_document_template_service(
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> DocumentTemplateService:
+    return DocumentTemplateService(ctx, repos, logo_max_bytes=get_settings().compose_logo_max_bytes)
+
+
+def get_memory_facts() -> MemoryFactsSource:
+    """Confirmed party memory; the memory module plugs its adapter in here."""
+    return NoMemoryFacts()
+
+
+def get_follow_up_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    memory: MemoryFactsSource = Depends(get_memory_facts),
+) -> FollowUpService:
+    return FollowUpService(
+        ctx,
+        FollowUpRepositories.on(db),
+        approvals,
+        memory=memory,
+        settings=FollowUpServiceSettings.from_config(),
+    )
 
 
 def get_automation_service(

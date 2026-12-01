@@ -1,0 +1,513 @@
+"""The typed data context of a generated document, built ONLY from master data (ADR 0052).
+
+`MasterSnapshot` is a frozen copy of the rows a document draws on (parties and their addresses,
+products, the sales order / PI lines, the shipment with its lines, containers, booking and LC
+terms). The compose service loads it from the database; nothing in it comes from message text.
+
+`build_view` turns a `ComposeContext` (snapshot + document number and date) into the plain,
+pre-formatted values templates print. `shared_fields` lists the values a document of each type must
+show exactly as master data has them: the agreement check compares the rendered HTML against it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import Counter
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.compose_constants import ComposeDocType
+from app.services.compose import formatting as fmt
+from app.validators.units import convert, normalize_unit
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class AddressSnap(_Frozen):
+    line1: str
+    line2: str | None = None
+    city: str
+    region: str | None = None
+    postal_code: str | None = None
+    country: str
+
+    def lines(self) -> list[str]:
+        return fmt.address_lines(
+            line1=self.line1,
+            line2=self.line2,
+            city=self.city,
+            region=self.region,
+            postal_code=self.postal_code,
+            country_code=self.country,
+        )
+
+
+class TaxIdSnap(_Frozen):
+    type: str
+    value: str
+
+
+class PartySnap(_Frozen):
+    id: uuid.UUID | None = None
+    name: str
+    country: str
+    address: AddressSnap | None = None
+    tax_ids: list[TaxIdSnap] = Field(default_factory=list)
+
+    def block(self) -> list[str]:
+        """Name and address, one entry per printed line."""
+        return [self.name, *(self.address.lines() if self.address else [])]
+
+
+class DGSnap(_Frozen):
+    un_number: str
+    proper_shipping_name: str
+    imdg_class: str
+    packing_group: str | None = None
+    subsidiary_risks: list[str] = Field(default_factory=list)
+    marine_pollutant: bool = False
+    flash_point_c: Decimal | None = None
+    ems: str | None = None
+
+
+class LineSnap(_Frozen):
+    line_no: int
+    description: str
+    hs_code: str | None = None
+    quantity: Decimal
+    unit: str
+    packages_count: int | None = None
+    package_type: str | None = None
+    net_weight: Decimal | None = None
+    gross_weight: Decimal | None = None
+    weight_unit: str | None = None
+    volume: Decimal | None = None
+    volume_unit: str | None = None
+    unit_price: Decimal | None = None
+    discount: Decimal | None = None
+    amount: Decimal | None = None
+    origin_country: str | None = None
+    marks: str | None = None
+    sku: str | None = None
+    dg: DGSnap | None = None
+
+
+class ContainerSnap(_Frozen):
+    number: str | None = None
+    size_type: str | None = None
+    seals: list[str] = Field(default_factory=list)
+    tare_weight: Decimal | None = None
+    cargo_weight: Decimal | None = None
+    vgm_weight: Decimal | None = None
+    weight_unit: str | None = None
+    vgm_method: str | None = None
+    packages_count: int = 0
+    net_weight: Decimal | None = None
+    gross_weight: Decimal | None = None
+    content_weight_unit: str | None = None
+
+
+class BookingSnap(_Frozen):
+    booking_number: str | None = None
+    carrier: PartySnap | None = None
+    forwarder: PartySnap | None = None
+    vessel_name: str | None = None
+    voyage_no: str | None = None
+    etd: datetime | None = None
+    eta: datetime | None = None
+    si_cutoff: datetime | None = None
+    vgm_cutoff: datetime | None = None
+    doc_cutoff: datetime | None = None
+    cy_cutoff: datetime | None = None
+
+
+class LCSnap(_Frozen):
+    lc_number: str
+    issue_date: date | None = None
+    issuing_bank: str | None = None
+    applicant: str | None = None
+    beneficiary: str | None = None
+    currency: str
+    amount: Decimal
+    tolerance_plus_pct: Decimal = Decimal(0)
+    tolerance_minus_pct: Decimal = Decimal(0)
+    latest_shipment_date: date | None = None
+    expiry_date: date
+    expiry_place: str | None = None
+    goods_description: str | None = None
+    port_of_loading: str | None = None
+    port_of_discharge: str | None = None
+    presentation_days: int = 21
+    required_documents: list[str] = Field(default_factory=list)
+
+
+class OrderTotalsSnap(_Frozen):
+    subtotal: Decimal | None = None
+    discount_total: Decimal | None = None
+    goods: Decimal | None = None
+    freight: Decimal | None = None
+    insurance: Decimal | None = None
+    total: Decimal
+    advance: Decimal | None = None
+
+
+class MasterSnapshot(_Frozen):
+    """Every value a generated document may print, copied from master data."""
+
+    subject: Literal["shipment", "sales_order"]
+    trade_direction: str = "export"
+    seller: PartySnap
+    letterhead_lines: list[str] = Field(default_factory=list)
+    buyer: PartySnap
+    # The exact consignee / notify block (e.g. "TO THE ORDER OF <bank>" under an LC), else the
+    # party's name and address.
+    consignee_lines: list[str]
+    notify_lines: list[str] = Field(default_factory=list)
+    shipment_ref: str | None = None
+    sales_order_ref: str | None = None
+    pi_number: str | None = None
+    pi_date: date | None = None
+    customer_po_number: str | None = None
+    customer_po_date: date | None = None
+    incoterm: str | None = None
+    incoterm_place: str | None = None
+    payment_terms: str | None = None
+    payment_method: str | None = None
+    currency: str | None = None
+    mode: str | None = None
+    pol: str | None = None
+    pod: str | None = None
+    pol_name: str | None = None
+    pod_name: str | None = None
+    place_of_receipt: str | None = None
+    place_of_delivery: str | None = None
+    origin_country: str | None = None
+    destination_country: str | None = None
+    lines: list[LineSnap] = Field(default_factory=list)
+    containers: list[ContainerSnap] = Field(default_factory=list)
+    booking: BookingSnap | None = None
+    lc: LCSnap | None = None
+    totals: OrderTotalsSnap | None = None
+    latest_ship_date: date | None = None
+    partial_shipment_allowed: bool | None = None
+    transhipment_allowed: bool | None = None
+
+
+class ComposeContext(_Frozen):
+    """The typed data context one document is rendered from."""
+
+    doc_type: ComposeDocType
+    doc_number: str
+    doc_date: date
+    master: MasterSnapshot
+    # Goods description harmonised with LC field 45A (deterministic: 45A verbatim), when an LC
+    # applies to an invoice; otherwise the line descriptions are used.
+    goods_description: str | None = None
+
+
+# ---------------------------------------------------------------- derived values
+
+
+def kg(value: Decimal, unit: str) -> Decimal:
+    code = normalize_unit(unit).value or unit
+    return convert(value, code, "KGM")
+
+
+def weight_totals_kg(lines: list[LineSnap]) -> tuple[Decimal | None, Decimal | None]:
+    """(net, gross) in kilograms; None when any line lacks that weight."""
+
+    def total(attr: str) -> Decimal | None:
+        values = [(getattr(line, attr), line.weight_unit) for line in lines]
+        if not values or any(v is None or u is None for v, u in values):
+            return None
+        return sum((kg(v, u) for v, u in values if v is not None and u is not None), Decimal(0))
+
+    return total("net_weight"), total("gross_weight")
+
+
+def packages_total(lines: list[LineSnap]) -> int | None:
+    counts = [line.packages_count for line in lines]
+    if not counts or any(c is None for c in counts):
+        return None
+    return sum(c for c in counts if c is not None)
+
+
+def goods_total(master: MasterSnapshot) -> Decimal | None:
+    """The invoice total: the order's stored total (PI), else the sum of printed line amounts."""
+    if master.totals is not None:
+        return master.totals.total
+    if master.currency is None or not master.lines:
+        return None
+    amounts = [line.amount for line in master.lines]
+    if any(a is None for a in amounts):
+        return None
+    return sum((fmt.round_money(a, master.currency) for a in amounts if a is not None), Decimal(0))
+
+
+def single_hs(lines: list[LineSnap]) -> str | None:
+    codes = {line.hs_code for line in lines if line.hs_code}
+    if len(codes) == 1 and all(line.hs_code for line in lines):
+        return codes.pop()
+    return None
+
+
+def equipment(containers: list[ContainerSnap]) -> dict[str, int]:
+    return dict(Counter(c.size_type for c in containers if c.size_type))
+
+
+def default_goods_description(ctx: ComposeContext) -> str:
+    if ctx.goods_description:
+        return ctx.goods_description
+    return "; ".join(line.description for line in ctx.master.lines)
+
+
+# ---------------------------------------------------------------- the template view
+
+
+def _party_view(party: PartySnap | None) -> dict[str, Any] | None:
+    if party is None:
+        return None
+    return {
+        "name": party.name,
+        "address": party.address.lines() if party.address else [],
+        "block": party.block(),
+        "country": party.country,
+        "country_name": fmt.country_name(party.country),
+        "tax_ids": [{"type": t.type, "value": t.value} for t in party.tax_ids],
+    }
+
+
+def _measure(value: Decimal | None) -> str:
+    return fmt.plain(value) if value is not None else ""
+
+
+def build_view(ctx: ComposeContext, *, logo_data_uri: str | None = None) -> dict[str, Any]:
+    """Pre-formatted, JSON-like values: templates print them, they never compute."""
+    m = ctx.master
+    cur = m.currency or ""
+
+    def money(value: Decimal | None) -> str:
+        return fmt.money(value, cur) if value is not None and cur else ""
+
+    net_kg, gross_kg = weight_totals_kg(m.lines)
+    total = goods_total(m)
+    lines = [
+        {
+            "no": line.line_no,
+            "sku": line.sku or "",
+            "description": line.description,
+            "hs_code": line.hs_code or "",
+            "quantity": fmt.plain(line.quantity),
+            "unit": line.unit,
+            "packages": str(line.packages_count) if line.packages_count is not None else "",
+            "package_type": line.package_type or "",
+            "net_weight": _measure(line.net_weight),
+            "gross_weight": _measure(line.gross_weight),
+            "weight_unit": line.weight_unit or "",
+            "volume": _measure(line.volume),
+            "volume_unit": line.volume_unit or "",
+            "unit_price": fmt.unit_price(line.unit_price) if line.unit_price is not None else "",
+            "amount": money(line.amount),
+            "origin": fmt.country_name(line.origin_country),
+            "marks": line.marks or "",
+            "dg": line.dg.model_dump(mode="json") if line.dg else None,
+        }
+        for line in m.lines
+    ]
+    containers = [
+        {
+            "number": c.number or "",
+            "size_type": c.size_type or "",
+            "seals": ", ".join(c.seals),
+            "tare_weight": _measure(c.tare_weight),
+            "cargo_weight": _measure(c.cargo_weight),
+            "vgm_weight": _measure(c.vgm_weight),
+            "weight_unit": c.weight_unit or "",
+            "vgm_method": c.vgm_method or "",
+            "packages": str(c.packages_count),
+            "net_weight": _measure(c.net_weight),
+            "gross_weight": _measure(c.gross_weight),
+            "content_weight_unit": c.content_weight_unit or "",
+        }
+        for c in m.containers
+    ]
+    booking = m.booking
+    lc = m.lc
+    t = m.totals
+    packages = packages_total(m.lines)
+    return {
+        "doc": {
+            "type": ctx.doc_type.value,
+            "number": ctx.doc_number,
+            "date": fmt.iso_date(ctx.doc_date),
+        },
+        "letterhead": {"lines": list(m.letterhead_lines), "logo": logo_data_uri},
+        "seller": _party_view(m.seller),
+        "buyer": _party_view(m.buyer),
+        "consignee": {"lines": list(m.consignee_lines), "text": "\n".join(m.consignee_lines)},
+        "notify": {"lines": list(m.notify_lines), "text": "\n".join(m.notify_lines)},
+        "refs": {
+            "shipment": m.shipment_ref or "",
+            "sales_order": m.sales_order_ref or "",
+            "pi_number": m.pi_number or "",
+            "pi_date": fmt.iso_date(m.pi_date),
+            "customer_po": m.customer_po_number or "",
+            "customer_po_date": fmt.iso_date(m.customer_po_date),
+        },
+        "terms": {
+            "incoterm": m.incoterm or "",
+            "incoterm_place": m.incoterm_place or "",
+            "payment_terms": m.payment_terms or "",
+            "payment_method": m.payment_method or "",
+            "currency": cur,
+            "latest_ship_date": fmt.iso_date(m.latest_ship_date),
+            "partial_shipment": _yes_no(m.partial_shipment_allowed),
+            "transhipment": _yes_no(m.transhipment_allowed),
+        },
+        "transport": {
+            "mode": m.mode or "",
+            "pol": m.pol or "",
+            "pod": m.pod or "",
+            "pol_name": m.pol_name or "",
+            "pod_name": m.pod_name or "",
+            "place_of_receipt": m.place_of_receipt or "",
+            "place_of_delivery": m.place_of_delivery or "",
+            "origin_country": fmt.country_name(m.origin_country),
+            "destination_country": fmt.country_name(m.destination_country),
+            "vessel": (booking.vessel_name or "") if booking else "",
+            "voyage": (booking.voyage_no or "") if booking else "",
+            "booking_number": (booking.booking_number or "") if booking else "",
+            "etd": fmt.iso_date(booking.etd) if booking else "",
+            "eta": fmt.iso_date(booking.eta) if booking else "",
+            "si_cutoff": fmt.iso_datetime(booking.si_cutoff) if booking else "",
+            "vgm_cutoff": fmt.iso_datetime(booking.vgm_cutoff) if booking else "",
+            "doc_cutoff": fmt.iso_datetime(booking.doc_cutoff) if booking else "",
+            "carrier": _party_view(booking.carrier) if booking else None,
+            "forwarder": _party_view(booking.forwarder) if booking else None,
+        },
+        "goods": {"description": default_goods_description(ctx)},
+        "lines": lines,
+        "containers": containers,
+        "totals": {
+            "subtotal": money(t.subtotal) if t else "",
+            "discount": money(t.discount_total) if t and t.discount_total else "",
+            "freight": money(t.freight) if t and t.freight is not None else "",
+            "insurance": money(t.insurance) if t and t.insurance is not None else "",
+            "advance": money(t.advance) if t and t.advance is not None else "",
+            "amount": money(total),
+            "net_weight_kg": _measure(net_kg),
+            "gross_weight_kg": _measure(gross_kg),
+            "packages": str(packages) if packages is not None else "",
+            "container_count": str(len(m.containers)),
+        },
+        "lc": (
+            {
+                "number": lc.lc_number,
+                "issue_date": fmt.iso_date(lc.issue_date),
+                "issuing_bank": lc.issuing_bank or "",
+                "applicant": lc.applicant or "",
+                "beneficiary": lc.beneficiary or "",
+                "amount": fmt.money(lc.amount, lc.currency),
+                "currency": lc.currency,
+                "expiry_date": fmt.iso_date(lc.expiry_date),
+                "expiry_place": lc.expiry_place or "",
+                "latest_shipment_date": fmt.iso_date(lc.latest_shipment_date),
+                "goods_description": lc.goods_description or "",
+                "presentation_days": str(lc.presentation_days),
+                "required_documents": list(lc.required_documents),
+            }
+            if lc
+            else None
+        ),
+    }
+
+
+def _yes_no(value: bool | None) -> str:
+    if value is None:
+        return ""
+    return "Allowed" if value else "Not allowed"
+
+
+# ---------------------------------------------------------------- shared fields (agreement)
+
+
+def _parties(view: dict[str, Any]) -> dict[str, str]:
+    buyer = view["buyer"]
+    out = {
+        "consignee.text": view["consignee"]["text"],
+        "buyer.name": buyer["name"],
+        "buyer.address": "\n".join(buyer["address"]),
+        "seller.name": view["seller"]["name"],
+    }
+    if view["notify"]["text"]:
+        out["notify.text"] = view["notify"]["text"]
+    return out
+
+
+def _terms(view: dict[str, Any]) -> dict[str, str]:
+    out = {"incoterm": view["terms"]["incoterm"], "incoterm.place": view["terms"]["incoterm_place"]}
+    for key in ("pol", "pod"):
+        if view["transport"][key]:
+            out[f"transport.{key}"] = view["transport"][key]
+    return {k: v for k, v in out.items() if v}
+
+
+def _line_fields(view: dict[str, Any], keys: tuple[str, ...]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for i, line in enumerate(view["lines"]):
+        for key in keys:
+            if line[key]:
+                out[f"lines.{i}.{key}"] = line[key]
+    return out
+
+
+def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> dict[str, str]:
+    """`{field key: printed value}` every document of this type must show exactly."""
+    view = view if view is not None else build_view(ctx)
+    doc = ctx.doc_type
+    out: dict[str, str] = {"doc.number": view["doc"]["number"], "doc.date": view["doc"]["date"]}
+    if doc in (ComposeDocType.PI, ComposeDocType.CI):
+        out |= _parties(view)
+        out |= _terms(view)
+        out["invoice.currency"] = view["terms"]["currency"]
+        out["invoice.amount"] = view["totals"]["amount"]
+        out |= _line_fields(
+            view, ("description", "hs_code", "quantity", "unit", "unit_price", "amount")
+        )
+        if doc is ComposeDocType.PI:
+            for key in ("subtotal", "discount", "freight", "insurance"):
+                if view["totals"][key]:
+                    out[f"totals.{key}"] = view["totals"][key]
+        if doc is ComposeDocType.CI and view["lc"]:
+            out["lc.number"] = view["lc"]["number"]
+            out["goods.description"] = view["goods"]["description"]
+    elif doc is ComposeDocType.PL:
+        out |= _parties(view)
+        out |= _terms(view)
+        out |= _line_fields(
+            view,
+            (
+                "description",
+                "hs_code",
+                "quantity",
+                "unit",
+                "packages",
+                "package_type",
+                "net_weight",
+                "gross_weight",
+                "weight_unit",
+            ),
+        )
+        for key in ("net_weight_kg", "gross_weight_kg", "packages"):
+            if view["totals"][key]:
+                out[f"totals.{key}"] = view["totals"][key]
+        for i, c in enumerate(view["containers"]):
+            for key in ("number", "size_type", "seals"):
+                if c[key]:
+                    out[f"containers.{i}.{key}"] = c[key]
+    return {k: v for k, v in out.items() if v != ""}

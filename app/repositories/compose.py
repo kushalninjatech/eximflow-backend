@@ -1,0 +1,285 @@
+"""Document drafting data access: templates, generated documents and the master-data reads the
+compose service builds its context from (tenant-scoped, RLS)."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.rules_constants import DiscrepancyStatus, Severity
+from app.models.check import Discrepancy
+from app.models.compose import DocumentTemplate, GeneratedDocument
+from app.models.document import Document, DocumentField
+from app.models.letter_of_credit import LetterOfCredit
+from app.models.orders import PurchaseOrder, SalesOrder, SalesOrderLine
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.approval import ApprovalRepositories
+from app.repositories.base import BaseRepository
+from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
+from app.repositories.document import DocumentRepositories
+from app.repositories.identity import TenantRepository
+from app.repositories.letter_of_credit import (
+    LCAmendmentRepository,
+    LCConditionRepository,
+    LCRequiredDocumentRepository,
+    LetterOfCreditRepository,
+)
+from app.repositories.numbering import NumberingRepository
+from app.repositories.party import ContactRepository, PartyAddressRepository
+from app.repositories.product import ProductDGRepository
+from app.repositories.shipment import ShipmentRepositories
+
+
+class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
+    model = DocumentTemplate
+
+    async def get_live(
+        self, template_id: uuid.UUID, *, lock: bool = False
+    ) -> DocumentTemplate | None:
+        stmt = select(DocumentTemplate).where(
+            DocumentTemplate.id == template_id, DocumentTemplate.deleted_at.is_(None)
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def find_key(
+        self, document_type_code: str, variant: str, locale: str
+    ) -> DocumentTemplate | None:
+        stmt = select(DocumentTemplate).where(
+            DocumentTemplate.document_type_code == document_type_code,
+            DocumentTemplate.variant == variant,
+            DocumentTemplate.locale == locale,
+            DocumentTemplate.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        document_type_code: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[DocumentTemplate], str | None]:
+        stmt = select(DocumentTemplate).where(DocumentTemplate.deleted_at.is_(None))
+        if document_type_code:
+            stmt = stmt.where(DocumentTemplate.document_type_code == document_type_code)
+        return await self.page(
+            stmt,
+            sort=[DocumentTemplate.document_type_code, DocumentTemplate.id],
+            cursor=cursor,
+            limit=limit,
+        )
+
+    async def candidates(
+        self, document_type_code: str, locale: str
+    ) -> builtins.list[DocumentTemplate]:
+        """Active live templates of a type, defaults first, then the requested locale."""
+        stmt = (
+            select(DocumentTemplate)
+            .where(
+                DocumentTemplate.document_type_code == document_type_code,
+                DocumentTemplate.deleted_at.is_(None),
+                DocumentTemplate.is_active.is_(True),
+            )
+            .order_by(
+                (DocumentTemplate.locale == locale).desc(),
+                DocumentTemplate.is_default.desc(),
+                (DocumentTemplate.variant == "standard").desc(),
+                DocumentTemplate.id,
+            )
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def clear_default(self, document_type_code: str, locale: str) -> None:
+        for row in await self.candidates(document_type_code, locale):
+            if row.locale == locale and row.is_default:
+                row.is_default = False
+        await self.db.flush()
+
+
+class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
+    model = GeneratedDocument
+
+    async def by_document(
+        self, document_id: uuid.UUID, *, lock: bool = False
+    ) -> GeneratedDocument | None:
+        stmt = select(GeneratedDocument).where(GeneratedDocument.document_id == document_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def by_approval(self, approval_id: uuid.UUID) -> GeneratedDocument | None:
+        stmt = select(GeneratedDocument).where(GeneratedDocument.approval_id == approval_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def latest_in_lineage(self, lineage_id: uuid.UUID) -> builtins.list[GeneratedDocument]:
+        stmt = (
+            select(GeneratedDocument)
+            .where(GeneratedDocument.lineage_id == lineage_id)
+            .order_by(GeneratedDocument.created_at.desc(), GeneratedDocument.id.desc())
+            .with_for_update()
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def search(
+        self,
+        *,
+        shipment_id: uuid.UUID | None,
+        sales_order_id: uuid.UUID | None,
+        document_type_code: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[GeneratedDocument], str | None]:
+        stmt = select(GeneratedDocument)
+        if shipment_id is not None:
+            stmt = stmt.where(GeneratedDocument.shipment_id == shipment_id)
+        if sales_order_id is not None:
+            stmt = stmt.where(GeneratedDocument.sales_order_id == sales_order_id)
+        if document_type_code:
+            stmt = stmt.where(GeneratedDocument.document_type_code == document_type_code)
+        return await self.page(
+            stmt,
+            sort=[GeneratedDocument.created_at, GeneratedDocument.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+
+class ComposeLookupRepository(BaseRepository[SalesOrder]):
+    """Read-only master data the context is built from."""
+
+    model = SalesOrder
+
+    async def sales_order(self, sales_order_id: uuid.UUID) -> SalesOrder | None:
+        return await self.db.get(SalesOrder, sales_order_id)
+
+    async def sales_order_lines(self, sales_order_id: uuid.UUID) -> builtins.list[SalesOrderLine]:
+        stmt = (
+            select(SalesOrderLine)
+            .where(SalesOrderLine.sales_order_id == sales_order_id)
+            .order_by(SalesOrderLine.line_no, SalesOrderLine.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def sales_order_lines_by_id(
+        self, ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, SalesOrderLine]:
+        if not ids:
+            return {}
+        stmt = select(SalesOrderLine).where(SalesOrderLine.id.in_(list(ids)))
+        return {row.id: row for row in (await self.db.execute(stmt)).scalars()}
+
+    async def letter_of_credit(self, lc_id: uuid.UUID) -> LetterOfCredit | None:
+        return await self.db.get(LetterOfCredit, lc_id)
+
+    async def supplier_ids_for_sales_order(self, sales_order_id: uuid.UUID) -> list[uuid.UUID]:
+        stmt = (
+            select(PurchaseOrder.supplier_id)
+            .where(
+                PurchaseOrder.sales_order_id == sales_order_id,
+                PurchaseOrder.status != "cancelled",
+            )
+            .order_by(PurchaseOrder.created_at, PurchaseOrder.id)
+        )
+        return list(dict.fromkeys((await self.db.execute(stmt)).scalars()))
+
+    async def open_blocking(
+        self, shipment_id: uuid.UUID, *, sources: Sequence[str]
+    ) -> builtins.list[Discrepancy]:
+        """Open blocking discrepancies whose subject is one of `sources` (document types)."""
+        stmt = select(Discrepancy).where(
+            Discrepancy.shipment_id == shipment_id,
+            Discrepancy.status == DiscrepancyStatus.OPEN,
+            Discrepancy.severity == Severity.BLOCKING,
+        )
+        rows = list((await self.db.execute(stmt.order_by(Discrepancy.id))).scalars())
+        wanted = set(sources)
+        return [r for r in rows if r.subject_source and r.subject_source.split("#", 1)[0] in wanted]
+
+    async def count_open_blocking(self, shipment_id: uuid.UUID) -> int:
+        stmt = select(Discrepancy.id).where(
+            Discrepancy.shipment_id == shipment_id,
+            Discrepancy.status == DiscrepancyStatus.OPEN,
+            Discrepancy.severity == Severity.BLOCKING,
+        )
+        return len(list((await self.db.execute(stmt)).scalars()))
+
+    async def current_documents(self, shipment_id: uuid.UUID) -> builtins.list[Document]:
+        stmt = (
+            select(Document)
+            .where(Document.shipment_id == shipment_id, Document.is_current.is_(True))
+            .order_by(Document.document_type_code, Document.created_at, Document.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def accepted_fields(self, document_ids: Sequence[uuid.UUID]) -> list[DocumentField]:
+        """Fields people (or calibrated auto-accept) vouched for, on other current documents."""
+        if not document_ids:
+            return []
+        stmt = (
+            select(DocumentField)
+            .where(
+                DocumentField.document_id.in_(list(document_ids)),
+                DocumentField.status.in_(["auto_accepted", "confirmed", "corrected"]),
+            )
+            .order_by(DocumentField.document_id, DocumentField.field_key, DocumentField.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+@dataclass(frozen=True)
+class ComposeRepositories:
+    """Everything the compose service reads and writes, on one tenant session."""
+
+    templates: DocumentTemplateRepository
+    generated: GeneratedDocumentRepository
+    lookups: ComposeLookupRepository
+    shipments: ShipmentRepositories
+    addresses: PartyAddressRepository
+    contacts: ContactRepository
+    product_dg: ProductDGRepository
+    documents: DocumentRepositories
+    approvals: ApprovalRepositories
+    check_rules: CheckRuleRepository
+    check_runs: CheckRunRepository
+    discrepancies: DiscrepancyRepository
+    lcs: LetterOfCreditRepository
+    lc_documents: LCRequiredDocumentRepository
+    lc_conditions: LCConditionRepository
+    lc_amendments: LCAmendmentRepository
+    numbering: NumberingRepository
+    tenants: TenantRepository
+    audit: AuditRepository
+    events: EventRepository
+
+    @classmethod
+    def on(cls, db: AsyncSession) -> ComposeRepositories:
+        return cls(
+            templates=DocumentTemplateRepository(db),
+            generated=GeneratedDocumentRepository(db),
+            lookups=ComposeLookupRepository(db),
+            shipments=ShipmentRepositories.from_session(db),
+            addresses=PartyAddressRepository(db),
+            contacts=ContactRepository(db),
+            product_dg=ProductDGRepository(db),
+            documents=DocumentRepositories.for_session(db),
+            approvals=ApprovalRepositories.on(db),
+            check_rules=CheckRuleRepository(db),
+            check_runs=CheckRunRepository(db),
+            discrepancies=DiscrepancyRepository(db),
+            lcs=LetterOfCreditRepository(db),
+            lc_documents=LCRequiredDocumentRepository(db),
+            lc_conditions=LCConditionRepository(db),
+            lc_amendments=LCAmendmentRepository(db),
+            numbering=NumberingRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        )

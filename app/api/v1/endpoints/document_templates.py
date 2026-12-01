@@ -1,0 +1,107 @@
+"""Document templates per workspace — admin only (`settings:manage`). Thin (ADR 0052).
+
+Writes take `If-Match` (the template's ETag). A template is test-rendered against synthetic data
+before it is saved; `POST /preview` does the same without saving.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi.responses import HTMLResponse
+
+from app.api.deps import get_document_template_service, require
+from app.api.v1.endpoints.compose import html_response
+from app.core.compose_constants import ComposeDocType
+from app.core.http import etag_for, parse_if_match
+from app.core.permissions import Permission
+from app.schemas.compose import (
+    BuiltinTemplateRead,
+    DocumentTemplateCreate,
+    DocumentTemplatePage,
+    DocumentTemplateRead,
+    DocumentTemplateUpdate,
+    TemplatePreviewRequest,
+)
+from app.services.document_template_service import DocumentTemplateService
+
+router = APIRouter(
+    prefix="/document-templates",
+    tags=["document drafting"],
+    dependencies=[Depends(require(Permission.SETTINGS_MANAGE))],
+)
+
+
+@router.get("", response_model=DocumentTemplatePage)
+async def list_templates(
+    type: ComposeDocType | None = None,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> DocumentTemplatePage:
+    return await service.search(document_type_code=type, cursor=cursor, limit=limit)
+
+
+@router.get("/builtin", response_model=list[BuiltinTemplateRead])
+async def list_builtin_templates(
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> list[BuiltinTemplateRead]:
+    """The defaults EximFlow uses when a workspace has no template of its own."""
+    return service.builtins()
+
+
+@router.post(
+    "/preview", response_class=HTMLResponse, responses={200: {"content": {"text/html": {}}}}
+)
+async def preview_template(
+    data: TemplatePreviewRequest,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> HTMLResponse:
+    return html_response(service.preview(data))
+
+
+@router.post("", response_model=DocumentTemplateRead, status_code=status.HTTP_201_CREATED)
+async def create_template(
+    data: DocumentTemplateCreate,
+    response: Response,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> DocumentTemplateRead:
+    created = await service.create(data)
+    response.headers["ETag"] = etag_for(created.version)
+    return created
+
+
+@router.get("/{template_id}", response_model=DocumentTemplateRead)
+async def get_template(
+    template_id: uuid.UUID,
+    response: Response,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> DocumentTemplateRead:
+    found = await service.get(template_id)
+    response.headers["ETag"] = etag_for(found.version)
+    return found
+
+
+@router.patch("/{template_id}", response_model=DocumentTemplateRead)
+async def update_template(
+    template_id: uuid.UUID,
+    data: DocumentTemplateUpdate,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> DocumentTemplateRead:
+    updated = await service.update(template_id, data, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(updated.version)
+    return updated
+
+
+@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_template(
+    template_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> Response:
+    await service.delete(template_id, expected_version=parse_if_match(if_match))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

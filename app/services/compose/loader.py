@@ -1,0 +1,466 @@
+"""Load the master-data snapshot a generated document is built from (ADR 0052).
+
+Only master data is read: parties with their addresses, products (and their DG data), the sales
+order / PI and its lines, the shipment with its lines, containers and contents, the current
+booking, and the letter of credit's terms. Nothing comes from message text.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+
+from app.core import copy
+from app.core.compose_constants import ComposeDocType
+from app.core.exceptions import ConflictError, NotFoundError
+from app.models.orders import SalesOrder, SalesOrderLine
+from app.models.party import Party, PartyAddress
+from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
+from app.repositories.compose import ComposeRepositories
+from app.services.compose.context import (
+    AddressSnap,
+    BookingSnap,
+    ContainerSnap,
+    DGSnap,
+    LCSnap,
+    LineSnap,
+    MasterSnapshot,
+    OrderTotalsSnap,
+    PartySnap,
+    TaxIdSnap,
+    kg,
+)
+
+_ADDRESS_PREFERENCE = ("registered", "billing", "shipping", "pickup", "other")
+
+
+def pick_address(addresses: Sequence[PartyAddress]) -> PartyAddress | None:
+    defaults = [a for a in addresses if a.is_default]
+    pool = defaults or list(addresses)
+    if not pool:
+        return None
+    return sorted(
+        pool,
+        key=lambda a: (
+            _ADDRESS_PREFERENCE.index(a.kind) if a.kind in _ADDRESS_PREFERENCE else 99,
+            str(a.id),
+        ),
+    )[0]
+
+
+def _text_lines(text: str) -> list[str]:
+    return [line.rstrip() for line in text.splitlines() if line.strip()]
+
+
+@dataclass(frozen=True)
+class Loaded:
+    master: MasterSnapshot
+    shipment: Shipment | None
+    sales_order: SalesOrder | None
+    buyer: Party
+    locale_hint: str | None
+
+
+class SnapshotLoader:
+    def __init__(self, repos: ComposeRepositories, tenant_id: uuid.UUID) -> None:
+        self._r = repos
+        self._tenant_id = tenant_id
+
+    # ---------------------------------------------------------------- parties
+
+    async def party(self, party_id: uuid.UUID | None) -> PartySnap | None:
+        if party_id is None:
+            return None
+        party = await self._r.shipments.parties.get_live(party_id)
+        if party is None:
+            return None
+        return await self.party_snap(party)
+
+    async def party_snap(self, party: Party) -> PartySnap:
+        address = pick_address(await self._r.addresses.for_party(party.id))
+        return PartySnap(
+            id=party.id,
+            name=party.legal_name,
+            country=party.country,
+            address=(
+                AddressSnap(
+                    line1=address.line1,
+                    line2=address.line2,
+                    city=address.city,
+                    region=address.region,
+                    postal_code=address.postal_code,
+                    country=address.country,
+                )
+                if address
+                else None
+            ),
+            tax_ids=[
+                TaxIdSnap(type=str(t.get("type", "")), value=str(t.get("value", "")))
+                for t in party.tax_ids
+                if isinstance(t, dict) and t.get("value")
+            ],
+        )
+
+    async def seller(self, shipper_id: uuid.UUID | None) -> PartySnap:
+        """The shipper party when someone else ships (drop-ship), else the workspace itself."""
+        snap = await self.party(shipper_id)
+        if snap is not None:
+            return snap
+        tenant = await self._r.tenants.get(self._tenant_id)
+        assert tenant is not None
+        return PartySnap(name=tenant.name, country=tenant.country)
+
+    # ---------------------------------------------------------------- entry points
+
+    async def for_request(
+        self,
+        doc_type: ComposeDocType,
+        *,
+        shipment_id: uuid.UUID | None,
+        sales_order_id: uuid.UUID | None,
+        letterhead_lines: Sequence[str],
+    ) -> Loaded:
+        if shipment_id is not None:
+            shipment = await self._r.shipments.shipments.get_live(shipment_id)
+            if shipment is None:
+                raise NotFoundError(copy.COMPOSE["shipment_not_found"])
+            if doc_type is ComposeDocType.PI:
+                if shipment.sales_order_id is None:
+                    raise ConflictError(copy.COMPOSE["no_pi_number"])
+                return await self.sales_order(
+                    shipment.sales_order_id, letterhead_lines, shipment=shipment
+                )
+            return await self.shipment(shipment, doc_type, letterhead_lines)
+        assert sales_order_id is not None
+        if doc_type is not ComposeDocType.PI:
+            raise ConflictError(
+                copy.COMPOSE["shipment_required"].format(
+                    name=copy.DOCUMENT_TYPES.get(doc_type.value, doc_type.value).lower()
+                )
+            )
+        return await self.sales_order(sales_order_id, letterhead_lines)
+
+    # ---------------------------------------------------------------- sales order / PI
+
+    async def sales_order(
+        self,
+        sales_order_id: uuid.UUID,
+        letterhead_lines: Sequence[str],
+        *,
+        shipment: Shipment | None = None,
+    ) -> Loaded:
+        so = await self._r.lookups.sales_order(sales_order_id)
+        if so is None:
+            raise NotFoundError(copy.COMPOSE["sales_order_not_found"])
+        if so.pi_number is None:
+            raise ConflictError(copy.COMPOSE["no_pi_number"])
+        if so.pricing_status != "complete" or so.total_amount is None:
+            raise ConflictError(
+                copy.COMPOSE["not_priced"].format(missing=", ".join(so.pricing_missing) or "-")
+            )
+        buyer_party = await self._r.shipments.parties.get_live(so.customer_id)
+        if buyer_party is None:
+            raise NotFoundError(copy.COMPOSE["sales_order_not_found"])
+        buyer = await self.party_snap(buyer_party)
+        lines = [
+            await self._order_line(line) for line in await self._r.lookups.sales_order_lines(so.id)
+        ]
+        if not lines:
+            raise ConflictError(copy.COMPOSE["no_lines"])
+        consignee_lines: list[str] = buyer.block()
+        notify_lines: list[str] = []
+        pol = pod = None
+        if shipment is not None:
+            consignee_lines, notify_lines = await self._consignee_notify(shipment, buyer)
+            pol, pod = shipment.pol, shipment.pod
+        ports = await self._r.shipments.shipments.ports([p for p in (pol, pod) if p])
+        master = MasterSnapshot(
+            subject="sales_order" if shipment is None else "shipment",
+            trade_direction=so.trade_direction,
+            seller=await self.seller(shipment.shipper_id if shipment else None),
+            letterhead_lines=list(letterhead_lines),
+            buyer=buyer,
+            consignee_lines=consignee_lines,
+            notify_lines=notify_lines,
+            shipment_ref=shipment.ref if shipment else None,
+            sales_order_ref=so.ref,
+            pi_number=so.pi_number,
+            pi_date=so.pi_date,
+            customer_po_number=so.customer_po_number,
+            customer_po_date=so.customer_po_date,
+            incoterm=so.incoterm,
+            incoterm_place=so.incoterm_place,
+            payment_terms=so.payment_terms,
+            payment_method=so.payment_method,
+            currency=so.currency,
+            pol=pol,
+            pod=pod,
+            pol_name=ports[pol].name if pol and pol in ports else None,
+            pod_name=ports[pod].name if pod and pod in ports else None,
+            lines=lines,
+            totals=OrderTotalsSnap(
+                subtotal=so.subtotal_amount,
+                discount_total=so.discount_total or None,
+                goods=so.goods_amount,
+                freight=so.freight_amount,
+                insurance=so.insurance_total,
+                total=so.total_amount,
+                advance=so.advance_amount,
+            ),
+            latest_ship_date=so.latest_ship_date,
+            partial_shipment_allowed=so.partial_shipment_allowed,
+            transhipment_allowed=so.transhipment_allowed,
+        )
+        return Loaded(master, shipment, so, buyer_party, buyer_party.language)
+
+    async def _order_line(self, line: SalesOrderLine) -> LineSnap:
+        product = await self._r.shipments.products.get_live(line.product_id)
+        return LineSnap(
+            line_no=line.line_no,
+            description=line.description,
+            hs_code=product.hs_code if product else None,
+            quantity=line.quantity,
+            unit=line.unit,
+            unit_price=line.unit_price,
+            discount=line.line_discount or None,
+            amount=line.line_total,
+            origin_country=product.origin_country if product else None,
+            sku=product.sku if product else None,
+        )
+
+    # ---------------------------------------------------------------- shipment
+
+    async def _consignee_notify(
+        self, shipment: Shipment, buyer: PartySnap
+    ) -> tuple[list[str], list[str]]:
+        if shipment.consignee_text:
+            consignee = _text_lines(shipment.consignee_text)
+        else:
+            party = await self.party(shipment.consignee_id)
+            consignee = (party or buyer).block()
+        notify: list[str] = []
+        if shipment.notify_text:
+            notify = _text_lines(shipment.notify_text)
+        else:
+            party = await self.party(shipment.notify_party_id)
+            notify = party.block() if party else []
+        return consignee, notify
+
+    async def shipment(
+        self, shipment: Shipment, doc_type: ComposeDocType, letterhead_lines: Sequence[str]
+    ) -> Loaded:
+        r = self._r
+        rows = await r.shipments.lines.for_shipment(shipment.id)
+        if not rows:
+            raise ConflictError(copy.COMPOSE["no_lines"])
+        buyer_party = await r.shipments.parties.get_live(shipment.customer_id)
+        if buyer_party is None:
+            raise NotFoundError(copy.COMPOSE["shipment_not_found"])
+        buyer = await self.party_snap(buyer_party)
+        so = (
+            await r.lookups.sales_order(shipment.sales_order_id)
+            if shipment.sales_order_id
+            else None
+        )
+        so_lines = await r.lookups.sales_order_lines_by_id(
+            [row.sales_order_line_id for row in rows if row.sales_order_line_id]
+        )
+        currencies = {row.value_currency for row in rows if row.value_currency}
+        if len(currencies) > 1:
+            raise ConflictError(copy.COMPOSE["mixed_currency"])
+        currency = (
+            next(iter(currencies), None) or shipment.value_currency or (so.currency if so else None)
+        )
+        lines = [await self._shipment_line(row, so_lines) for row in rows]
+        containers = await self._containers(await r.shipments.containers.for_shipment(shipment.id))
+        booking_row = await r.shipments.bookings.current_for(shipment.id)
+        booking = (
+            BookingSnap(
+                booking_number=booking_row.booking_number,
+                carrier=await self.party(booking_row.carrier_id),
+                forwarder=await self.party(booking_row.forwarder_id),
+                vessel_name=booking_row.vessel_name,
+                voyage_no=booking_row.voyage_no,
+                etd=booking_row.etd,
+                eta=booking_row.eta,
+                si_cutoff=booking_row.si_cutoff,
+                vgm_cutoff=booking_row.vgm_cutoff,
+                doc_cutoff=booking_row.doc_cutoff,
+                cy_cutoff=booking_row.cy_cutoff,
+            )
+            if booking_row
+            else None
+        )
+        lc = await self._lc(shipment.lc_id) if shipment.lc_id else None
+        self._require(doc_type, lines, containers, booking, lc)
+        consignee, notify = await self._consignee_notify(shipment, buyer)
+        ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
+        master = MasterSnapshot(
+            subject="shipment",
+            trade_direction=shipment.trade_direction,
+            seller=await self.seller(shipment.shipper_id),
+            letterhead_lines=list(letterhead_lines),
+            buyer=buyer,
+            consignee_lines=consignee,
+            notify_lines=notify,
+            shipment_ref=shipment.ref,
+            sales_order_ref=so.ref if so else None,
+            pi_number=so.pi_number if so else None,
+            pi_date=so.pi_date if so else None,
+            customer_po_number=so.customer_po_number if so else None,
+            customer_po_date=so.customer_po_date if so else None,
+            incoterm=shipment.incoterm,
+            incoterm_place=shipment.incoterm_place,
+            payment_terms=so.payment_terms if so else None,
+            payment_method=shipment.payment_method,
+            currency=currency,
+            mode=shipment.mode,
+            pol=shipment.pol,
+            pod=shipment.pod,
+            pol_name=ports[shipment.pol].name if shipment.pol in ports else None,
+            pod_name=ports[shipment.pod].name if shipment.pod in ports else None,
+            place_of_receipt=shipment.place_of_receipt,
+            place_of_delivery=shipment.place_of_delivery,
+            origin_country=shipment.origin_country,
+            destination_country=shipment.destination_country,
+            lines=lines,
+            containers=containers,
+            booking=booking,
+            lc=lc,
+            latest_ship_date=so.latest_ship_date if so else None,
+            partial_shipment_allowed=so.partial_shipment_allowed if so else None,
+            transhipment_allowed=so.transhipment_allowed if so else None,
+        )
+        return Loaded(master, shipment, so, buyer_party, buyer_party.language)
+
+    @staticmethod
+    def _require(
+        doc_type: ComposeDocType,
+        lines: list[LineSnap],
+        containers: list[ContainerSnap],
+        booking: BookingSnap | None,
+        lc: LCSnap | None,
+    ) -> None:
+        if doc_type in (ComposeDocType.SI, ComposeDocType.VGM) and booking is None:
+            raise ConflictError(copy.COMPOSE["no_booking"])
+        if doc_type is ComposeDocType.VGM and not containers:
+            raise ConflictError(copy.COMPOSE["no_containers"])
+        if doc_type is ComposeDocType.DGD and not any(line.dg for line in lines):
+            raise ConflictError(copy.COMPOSE["no_dg"])
+        if doc_type is ComposeDocType.LC_COVER and lc is None:
+            raise ConflictError(copy.COMPOSE["no_lc"])
+        if doc_type in (ComposeDocType.CI, ComposeDocType.LC_COVER) and any(
+            line.amount is None for line in lines
+        ):
+            raise ConflictError(copy.COMPOSE["unvalued_lines"])
+
+    async def _shipment_line(
+        self, row: ShipmentLine, so_lines: dict[uuid.UUID, SalesOrderLine]
+    ) -> LineSnap:
+        product = (
+            await self._r.shipments.products.get_live(row.product_id) if row.product_id else None
+        )
+        dg = None
+        if product is not None and product.is_dg:
+            info = await self._r.product_dg.for_product(product.id)
+            if info is not None:
+                dg = DGSnap(
+                    un_number=info.un_number,
+                    proper_shipping_name=info.proper_shipping_name,
+                    imdg_class=info.imdg_class,
+                    packing_group=info.packing_group,
+                    subsidiary_risks=list(info.subsidiary_risks),
+                    marine_pollutant=info.marine_pollutant,
+                    flash_point_c=info.flash_point_c,
+                    ems=info.ems,
+                )
+        so_line = so_lines.get(row.sales_order_line_id) if row.sales_order_line_id else None
+        return LineSnap(
+            line_no=row.line_no,
+            description=row.description,
+            hs_code=row.hs_code or (product.hs_code if product else None),
+            quantity=row.quantity,
+            unit=row.quantity_unit,
+            packages_count=row.packages_count,
+            package_type=row.package_type,
+            net_weight=row.net_weight,
+            gross_weight=row.gross_weight,
+            weight_unit=row.weight_unit,
+            volume=row.volume,
+            volume_unit=row.volume_unit,
+            unit_price=so_line.unit_price if so_line else None,
+            amount=row.value_amount,
+            origin_country=row.origin_country or (product.origin_country if product else None),
+            marks=row.marks_and_numbers,
+            sku=product.sku if product else None,
+            dg=dg,
+        )
+
+    async def _containers(self, rows: list[Container]) -> list[ContainerSnap]:
+        contents = await self._r.shipments.contents.for_containers([c.id for c in rows])
+        by_container: dict[uuid.UUID, list[ContainerContent]] = {}
+        for content in contents:
+            by_container.setdefault(content.container_id, []).append(content)
+        out = []
+        for c in rows:
+            items = by_container.get(c.id, [])
+            units = {i.weight_unit for i in items if i.weight_unit}
+            unit = units.pop() if len(units) == 1 else ("KGM" if units else None)
+
+            def total(
+                attr: str, items: list[ContainerContent] = items, unit: str | None = unit
+            ) -> Decimal | None:
+                values = [(getattr(i, attr), i.weight_unit) for i in items]
+                if not values or unit is None or any(v is None or u is None for v, u in values):
+                    return None
+                if unit == "KGM" and len({u for _, u in values}) > 1:
+                    return sum((kg(v, u) for v, u in values if v is not None and u), Decimal(0))
+                return sum((v for v, _ in values if v is not None), Decimal(0))
+
+            out.append(
+                ContainerSnap(
+                    number=c.container_number,
+                    size_type=c.size_type,
+                    seals=list(c.seal_numbers),
+                    tare_weight=c.tare_weight,
+                    cargo_weight=c.cargo_weight,
+                    vgm_weight=c.vgm_weight,
+                    weight_unit=c.weight_unit,
+                    vgm_method=c.vgm_method,
+                    packages_count=sum(i.packages_count for i in items),
+                    net_weight=total("net_weight"),
+                    gross_weight=total("gross_weight"),
+                    content_weight_unit=unit,
+                )
+            )
+        return out
+
+    async def _lc(self, lc_id: uuid.UUID) -> LCSnap | None:
+        lc = await self._r.lookups.letter_of_credit(lc_id)
+        if lc is None:
+            return None
+        required = await self._r.lc_documents.for_lc(lc.id)
+        return LCSnap(
+            lc_number=lc.lc_number,
+            issue_date=lc.issue_date,
+            issuing_bank=lc.issuing_bank,
+            applicant=lc.applicant,
+            beneficiary=lc.beneficiary,
+            currency=lc.currency,
+            amount=lc.amount,
+            tolerance_plus_pct=lc.tolerance_plus_pct,
+            tolerance_minus_pct=lc.tolerance_minus_pct,
+            latest_shipment_date=lc.latest_shipment_date,
+            expiry_date=lc.expiry_date,
+            expiry_place=lc.expiry_place,
+            goods_description=lc.goods_description,
+            port_of_loading=lc.port_of_loading,
+            port_of_discharge=lc.port_of_discharge,
+            presentation_days=lc.presentation_days,
+            required_documents=[
+                copy.DOCUMENT_TYPES.get(d.document_type_code, d.document_type_code)
+                for d in required
+            ],
+        )

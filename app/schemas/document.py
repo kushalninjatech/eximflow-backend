@@ -109,6 +109,19 @@ class DocumentUploadMeta(StrictModel):
 
 
 @dataclass(frozen=True, slots=True)
+class GeneratedFile:
+    """A file EximFlow drafted (ADR 0052): exactly one of shipment / sales order is the subject."""
+
+    document_type_code: str
+    data: bytes
+    mime_type: str
+    filename: str
+    doc_number: str
+    shipment_id: uuid.UUID | None = None
+    sales_order_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class UploadedFile:
     filename: str | None
     content_type: str | None

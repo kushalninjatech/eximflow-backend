@@ -1,0 +1,177 @@
+"""Document drafting API schemas: templates and generated documents (ADR 0052, 0053)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Any, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from app.core.approval_constants import ApprovalStatus
+from app.core.compose_constants import ComposeDocType, ExportFormat, GeneratedStatus
+from app.core.rules_constants import Severity
+from app.schemas.common import StrictModel
+from app.schemas.pagination import Page
+
+Variant = Annotated[
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+]
+Locale = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]{2}(-[A-Z]{2})?$")]
+TemplateSource = Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
+LetterheadLine = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+]
+TemplateName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+# ---------------------------------------------------------------- templates
+
+
+class DocumentTemplateCreate(StrictModel):
+    document_type_code: ComposeDocType
+    variant: Variant = "standard"
+    locale: Locale = "en"
+    name: TemplateName
+    description: Annotated[str, Field(max_length=2000)] | None = None
+    source: TemplateSource
+    letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] = Field(
+        default_factory=list
+    )
+    logo_document_id: uuid.UUID | None = None
+    is_default: bool = False
+    is_active: bool = True
+
+
+class DocumentTemplateUpdate(StrictModel):
+    name: TemplateName | None = None
+    description: Annotated[str, Field(max_length=2000)] | None = None
+    source: TemplateSource | None = None
+    letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] | None = None
+    logo_document_id: uuid.UUID | None = None
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+
+class DocumentTemplateRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_type_code: ComposeDocType
+    variant: str
+    locale: str
+    name: str
+    description: str | None
+    source: str
+    letterhead_lines: list[str]
+    logo_document_id: uuid.UUID | None
+    is_default: bool
+    is_active: bool
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BuiltinTemplateRead(BaseModel):
+    """A default template shipped with EximFlow; copy it to make your own."""
+
+    document_type_code: ComposeDocType
+    variant: str
+    locale: str
+    name: str
+    ref: str
+    source: str
+
+
+class DocumentTemplatePage(Page[DocumentTemplateRead]):
+    pass
+
+
+# ---------------------------------------------------------------- generation
+
+
+class GenerateRequest(StrictModel):
+    type: ComposeDocType
+    shipment_id: uuid.UUID | None = None
+    sales_order_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    # The document date; today (UTC) when omitted.
+    doc_date: date | None = None
+    # Ask the AI to pick the template variant and quote LC 45A (needs COMPOSE_AI_ASSIST=true).
+    ai_assist: bool = False
+
+    @model_validator(mode="after")
+    def _one_subject(self) -> Self:
+        if (self.shipment_id is None) == (self.sales_order_id is None):
+            raise ValueError("Give exactly one of shipment_id or sales_order_id.")
+        return self
+
+
+class FindingSummary(BaseModel):
+    rule_key: str
+    rule_name: str
+    field_key: str
+    severity: Severity
+    subject_source: str | None
+    explanation: str
+    suggested_fix: str | None
+
+
+class GeneratedDocumentRead(BaseModel):
+    id: uuid.UUID
+    document_id: uuid.UUID
+    lineage_id: uuid.UUID
+    document_version: int
+    document_type_code: ComposeDocType
+    document_type_name: str
+    shipment_id: uuid.UUID | None
+    sales_order_id: uuid.UUID | None
+    doc_number: str
+    doc_date: date
+    status: GeneratedStatus
+    template_id: uuid.UUID | None
+    template_ref: str
+    variant: str
+    locale: str
+    mime_type: str
+    filename: str
+    context_sha256: str
+    check_run_id: uuid.UUID | None
+    blocking_count: int
+    findings: list[FindingSummary]
+    approval_id: uuid.UUID | None
+    approval_status: ApprovalStatus | None
+    ai_run_id: uuid.UUID | None
+    ai_explanation: str | None
+    issued_at: datetime | None
+    created_at: datetime
+
+
+class GeneratedDocumentPage(Page[GeneratedDocumentRead]):
+    pass
+
+
+class GeneratedExport(BaseModel):
+    """An office export (DOCX/XLSX); the endpoint streams `data` as a download."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    format: ExportFormat
+    filename: str
+    media_type: str
+    data: bytes
+
+
+class TemplatePreviewRequest(StrictModel):
+    """Render a template source against synthetic data, without saving anything."""
+
+    document_type_code: ComposeDocType
+    source: TemplateSource
+    letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] = Field(
+        default_factory=list
+    )
+
+
+def finding_summaries(rows: list[dict[str, Any]]) -> list[FindingSummary]:
+    return [FindingSummary.model_validate(r) for r in rows]

@@ -79,4 +79,11 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "purchase_order": ("PO/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "invoice": ("INV/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "packing_list": ("PL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Documents drafted from master data (ADR 0052).
+    "shipping_instructions": ("SI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "vgm_declaration": ("VGM/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "coo_application": ("COO/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "dg_declaration": ("DGD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "insurance_declaration": ("INS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "lc_presentation": ("LCP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }

@@ -299,6 +299,7 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "PL": "Packing list",
     "SI": "Shipping instructions",
     "VGM": "Verified gross mass declaration",
+    "LC_COVER": "LC presentation cover letter",
     "BKG": "Booking confirmation",
     "BL_DRAFT": "Bill of lading (draft)",
     "BL": "Bill of lading",
@@ -795,6 +796,8 @@ SCAN_FINDING_LABELS: Final[dict[str, str]] = {
     "copied_instructions": "Copies instructions from the message it replies to",
     "first_contact": "First message to this recipient",
     "scan_blocked": "Blocked by the outbound check",
+    "blocking_discrepancy": "The document check found a blocking discrepancy",
+    "quiet_hours": "Drafted outside the recipient's working hours",
 }
 
 LEVEL_SUGGESTIONS: Final[dict[str, str]] = {
@@ -852,6 +855,7 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "recipient_changed": "Not sent: the recipient's contact details changed after approval.",
     "blocked": "Not sent: the outbound check found a problem.",
     "no_handler": "Not sent: nothing can carry out this kind of action yet.",
+    "refused": "Not done: the conditions changed after approval.",
     "rate_limiter_down": "Waiting: send limits can't be checked right now.",
     "no_connection": "Not sent: connect an email or WhatsApp account in Integrations first.",
     "channel_unsupported": "Not sent: this channel can't send messages yet.",
@@ -1266,6 +1270,149 @@ LINK_SIGNALS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- document drafting (ADR 0052-0053)
+
+COMPOSE: Final[dict[str, str]] = {
+    "subject_required": "Choose the shipment or the sales order this document is for.",
+    "one_subject": "Choose either a shipment or a sales order, not both.",
+    "shipment_required": "A {name} is drafted for a shipment.",
+    "shipment_not_found": "Shipment not found.",
+    "sales_order_not_found": "Sales order not found.",
+    "no_lines": "Add the goods to the shipment first.",
+    "no_pi_number": "Issue the proforma invoice number on the sales order first.",
+    "not_priced": "The sales order isn't fully priced yet: {missing}.",
+    "no_lc": "This shipment has no letter of credit.",
+    "no_booking": "Record the booking first.",
+    "no_containers": "Add the containers first.",
+    "no_dg": "None of the goods on this shipment are dangerous goods.",
+    "mixed_currency": "The goods are valued in more than one currency.",
+    "unvalued_lines": "Give every line of the shipment a value first.",
+    "template_not_found": "Template not found.",
+    "template_wrong_type": "This template is for a {template_type}, not a {doc_type}.",
+    "template_inactive": "This template is switched off.",
+    "template_exists": "A template with this type, variant and language already exists.",
+    "template_invalid": "The template can't be used: {reason}",
+    "template_disagrees": "The template doesn't print these values exactly as in your records: {keys}.",
+    "logo_invalid": "The logo must be an uploaded PNG or JPEG of at most {limit_kb} KB.",
+    "pdf_failed": "The PDF couldn't be produced. Try again later.",
+    "html_only": "Saved as an HTML draft: PDF rendering isn't set up on this server.",
+    "stored": "Drafted {name} (version {version})",
+    "generated_not_found": "Generated document not found.",
+    "no_export": "This document can't be exported as {format}.",
+    "summary": "Finalize {name} {number}",
+    "trigger": "{name} {number} was drafted from your records.",
+    "reasoning": "Every value comes from your master data; the document check ran on the shipment.",
+    "reasoning_blocked": "The document check found {count} blocking discrepancy(ies): {rules}. Fix or accept them first.",
+    "if_approved": "The document is marked as issued.",
+    "blocked": "This document can't be finalized while the document check shows a blocking discrepancy: {rules}.",
+    "superseded": "A newer version of this document exists. Finalize that one.",
+    "issued": "Issued {name} {number}",
+    "ai_quote_used": "Goods description as per the letter of credit (45A), suggested by AI.",
+    "ai_quote_rejected": "AI suggestion ignored: the quoted text isn't in the letter of credit.",
+    "ai_unavailable": "AI suggestion unavailable; drafted from your records only.",
+}
+
+FOLLOW_UPS: Final[dict[str, str]] = {
+    "not_found": "Follow-up not found.",
+    "not_open": "This follow-up is already {status}.",
+    "snooze_range": "Snooze for between 1 hour and {days} days.",
+    "snooze_one": "Give either a time or a number of hours.",
+    "cutoff_title": "{cutoff} for {ref}",
+    "missing_title": "{document} for {ref}",
+    "commitment_title": "{item} promised for {ref}",
+    "owner_notified": "Follow-up needs you: {title}. {count} reminder(s) sent, no answer yet.",
+    "no_recipient": "Follow-up needs you: nobody in your contacts to ask about {title}.",
+    "suggest_call": "Consider calling {name}{phone} about {title}.",
+    "task_owner": "Chase {title}",
+    "task_call": "Call {name} about {title}",
+    "opened": "Follow-up started: {title}",
+    "snoozed": "Follow-up snoozed until {until}: {title}",
+    "stopped": "Follow-up stopped: {title}",
+    "resolved": "Follow-up done: {title}",
+    "step": "Follow-ups: {step} for {title}",
+    "reason_memory": "{fact} (confirmed)",
+    "reason_contact_preferred": "{name} prefers {channel}",
+    "reason_party_preferred": "{party} prefers {channel}",
+    "reason_primary": "{name} is the main contact",
+    "reason_only_address": "{name} has a {channel} address",
+    "reason_tone": "tone {tone}: {relationship}, {count} earlier reminder(s)",
+    "reason_language": "writing in {language}",
+    "trigger": "{title}: due {due}.",
+    "if_approved": "The reminder is sent to {name} by {channel}.",
+}
+
+FOLLOW_UP_STEP_LABELS: Final[dict[str, str]] = {
+    "reminder": "Send a reminder",
+    "firmer": "Send a firmer reminder",
+    "notify_owner": "Tell the owner",
+    "suggest_call": "Suggest a call",
+}
+
+FOLLOW_UP_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "snoozed": "Snoozed",
+    "stopped": "Stopped",
+    "resolved": "Done",
+}
+
+# Reminder messages per language. Placeholders: name, item, ref, due, sender. Keys: greeting
+# (+ _warm), one line per follow-up kind, one ask per tone, sign-off and the subject line.
+FOLLOW_UP_MESSAGES: Final[dict[str, dict[str, str]]] = {
+    "en": {
+        "subject": "{item} for {ref}",
+        "greeting": "Dear {name},",
+        "greeting_warm": "Hello {name},",
+        "cutoff": "The {item} cut-off for {ref} is {due}.",
+        "missing_document": "We are still waiting for the {item} for {ref}.",
+        "commitment": "You let us know that the {item} for {ref} would be ready by {due}.",
+        "ask_warm": "Could you please send it when you can? Thank you!",
+        "ask_neutral": "Could you please send it, or tell us when we will have it?",
+        "ask_firm": "We need it to keep the shipment on schedule. Please send it today or tell us when it will be ready.",
+        "ask_urgent": "This is now urgent: without it the shipment may be delayed. Please send it as soon as possible.",
+        "sign_off": "Best regards,\n{sender}",
+    },
+    "es": {
+        "subject": "{item} para {ref}",
+        "greeting": "Estimado/a {name}:",
+        "greeting_warm": "Hola {name}:",
+        "cutoff": "El cierre de {item} para {ref} es el {due}.",
+        "missing_document": "Seguimos esperando el documento {item} para {ref}.",
+        "commitment": "Nos indicó que {item} para {ref} estaría listo el {due}.",
+        "ask_warm": "¿Podría enviárnoslo cuando pueda? ¡Gracias!",
+        "ask_neutral": "¿Podría enviárnoslo o indicarnos cuándo lo tendremos?",
+        "ask_firm": "Lo necesitamos para mantener el embarque en plazo. Envíelo hoy o díganos cuándo estará listo.",
+        "ask_urgent": "Ahora es urgente: sin él el embarque puede retrasarse. Envíelo lo antes posible.",
+        "sign_off": "Saludos cordiales,\n{sender}",
+    },
+    "de": {
+        "subject": "{item} für {ref}",
+        "greeting": "Sehr geehrte/r {name},",
+        "greeting_warm": "Hallo {name},",
+        "cutoff": "Der {item}-Annahmeschluss für {ref} ist am {due}.",
+        "missing_document": "Wir warten noch auf {item} für {ref}.",
+        "commitment": "Sie hatten uns mitgeteilt, dass {item} für {ref} bis {due} fertig ist.",
+        "ask_warm": "Könnten Sie es uns bitte schicken, sobald es geht? Vielen Dank!",
+        "ask_neutral": "Könnten Sie es uns bitte schicken oder sagen, wann wir es erhalten?",
+        "ask_firm": "Wir brauchen es, damit die Sendung im Zeitplan bleibt. Bitte schicken Sie es heute oder nennen Sie uns einen Termin.",
+        "ask_urgent": "Das ist jetzt dringend: ohne es kann sich die Sendung verzögern. Bitte schicken Sie es so schnell wie möglich.",
+        "sign_off": "Mit freundlichen Grüßen\n{sender}",
+    },
+    "fr": {
+        "subject": "{item} pour {ref}",
+        "greeting": "Bonjour {name},",
+        "greeting_warm": "Bonjour {name},",
+        "cutoff": "La date limite {item} pour {ref} est le {due}.",
+        "missing_document": "Nous attendons toujours le document {item} pour {ref}.",
+        "commitment": "Vous nous aviez indiqué que {item} pour {ref} serait prêt le {due}.",
+        "ask_warm": "Pourriez-vous nous l'envoyer dès que possible ? Merci !",
+        "ask_neutral": "Pourriez-vous nous l'envoyer ou nous dire quand nous l'aurons ?",
+        "ask_firm": "Nous en avons besoin pour tenir le planning de l'expédition. Merci de l'envoyer aujourd'hui ou de nous donner une date.",
+        "ask_urgent": "C'est maintenant urgent : sans ce document l'expédition risque d'être retardée. Merci de l'envoyer au plus vite.",
+        "sign_off": "Cordialement,\n{sender}",
+    },
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -1337,4 +1484,9 @@ def all_strings() -> list[str]:
         *REQUIREMENT_FIELD_QUESTIONS.values(),
         *TERM_DEVIATIONS.values(),
         *LINK_SIGNALS.values(),
+        *COMPOSE.values(),
+        *FOLLOW_UPS.values(),
+        *FOLLOW_UP_STEP_LABELS.values(),
+        *FOLLOW_UP_STATUS_LABELS.values(),
+        *(v for lang in FOLLOW_UP_MESSAGES.values() for v in lang.values()),
     ]

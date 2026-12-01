@@ -54,6 +54,7 @@ from app.schemas.document import (
     DocumentUploadMeta,
     DocumentUploadResult,
     DocumentVersionRef,
+    GeneratedFile,
     SignedUrlRead,
     UploadedFile,
 )
@@ -222,6 +223,94 @@ class DocumentService:
         )
         await self._enqueue_render(doc.id)
         return DocumentUploadResult(document=read, created=True)
+
+    async def store_generated(self, data: GeneratedFile) -> DocumentUploadResult:
+        """Store a document EximFlow drafted from master data (ADR 0052): `source=generated`,
+        status `draft`, versioned per subject and type like uploads. The same bytes as the current
+        version return that version (nothing stored)."""
+        if not data.data:
+            raise BadRequestError(copy.DOCUMENTS["empty_file"])
+        tenant = self._ctx.tenant_id
+        subject, subject_id = (
+            ("shipment", data.shipment_id)
+            if data.shipment_id is not None
+            else ("sales_order", data.sales_order_id)
+        )
+        if subject_id is None:
+            raise BadRequestError(copy.COMPOSE["subject_required"])
+        code = data.document_type_code
+        await self._r.documents.lock_key(f"{tenant}:{subject}:{subject_id}:{code}")
+        previous = await self._r.documents.current_for_subject(
+            subject=subject, subject_id=subject_id, type_code=code
+        )
+        sha = sha256_hex(data.data)
+        if previous is not None and previous.sha256 == sha:
+            return DocumentUploadResult(
+                document=DocumentRead.model_validate(previous), created=False
+            )
+        key = object_key(sha)
+        if not await self._r.documents.sha_exists(sha):
+            await self._storage.put(self._ctx, key, data.data, data.mime_type)
+        doc_id = new_id()
+        if previous is not None:
+            previous.is_current = False
+            previous.updated_by = self._ctx.actor_id
+            await self._r.documents.flush()
+        is_pdf = data.mime_type == "application/pdf"
+        doc = await self._r.documents.add(
+            Document(
+                id=doc_id,
+                tenant_id=tenant,
+                lineage_id=previous.lineage_id if previous else doc_id,
+                version=previous.version + 1 if previous else 1,
+                is_current=True,
+                supersedes_id=previous.id if previous else None,
+                document_type_code=code,
+                source=DocumentSource.GENERATED.value,
+                status=DocumentStatus.DRAFT.value,
+                shipment_id=data.shipment_id,
+                sales_order_id=data.sales_order_id,
+                doc_number=data.doc_number,
+                issued_on=None,
+                storage_key=key,
+                sha256=sha,
+                mime_type=data.mime_type,
+                size_bytes=len(data.data),
+                original_filename=safe_filename(data.filename, fallback="document.pdf"),
+                # Only PDFs have pages to render; an HTML draft (no PDF renderer) says so.
+                render_status=(RenderStatus.PENDING if is_pdf else RenderStatus.FAILED).value,
+                render_error=None if is_pdf else copy.COMPOSE["html_only"],
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._r.documents.refresh(doc)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            summary=copy.COMPOSE["stored"].format(name=doc.original_filename, version=doc.version)[
+                :500
+            ],
+            changes={"supersedes_id": {"from": None, "to": str(previous.id)}} if previous else None,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="document.generated",
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            payload={
+                "document_type_code": code,
+                "version": doc.version,
+                "lineage_id": str(doc.lineage_id),
+                "shipment_id": str(doc.shipment_id) if doc.shipment_id else None,
+                "sales_order_id": str(doc.sales_order_id) if doc.sales_order_id else None,
+            },
+        )
+        if is_pdf:
+            await self._enqueue_render(doc.id)
+        return DocumentUploadResult(document=DocumentRead.model_validate(doc), created=True)
 
     async def _type_code(self, meta: DocumentUploadMeta) -> str:
         code = meta.document_type_code or OTHER_DOCUMENT_TYPE
