@@ -1,6 +1,8 @@
 # EximFlow build plan: everything in the Build Map
 
-*2 Dec 2026. Covers all 215 capabilities in the Build Map (https://claude.ai/artifact/E7P6UgMddfR7zXXDF96NEJ): core v1, P1, P2, the AI layer and running EximFlow as a business, across the backend, frontend, landing site and operations. Every capability is assigned to a wave in the appendix. Read with [SCOPE_OF_WORK.md](SCOPE_OF_WORK.md), [SCREEN_INVENTORY.md](SCREEN_INVENTORY.md), [API_PLAN.md](API_PLAN.md) and [CORE_PRODUCT_CHECKLIST.md](CORE_PRODUCT_CHECKLIST.md).*
+*2 Dec 2026. Covers all 215 capabilities in the Build Map (https://claude.ai/artifact/E7P6UgMddfR7zXXDF96NEJ): core v1, P1, P2, the AI layer and running EximFlow as a business, across the backend, frontend, landing site and operations. Every capability is assigned to a wave in the appendix. Read with [SCOPE_OF_WORK.md](SCOPE_OF_WORK.md), [SCREEN_INVENTORY.md](SCREEN_INVENTORY.md), [API_PLAN.md](API_PLAN.md), [CORE_PRODUCT_CHECKLIST.md](CORE_PRODUCT_CHECKLIST.md), [GLOBAL_PLAN.md](GLOBAL_PLAN.md) and [AI-agentic.md](../plans/AI-agentic.md).*
+
+**Direction (owner, 2 Dec 2026).** Customers in every country from day one: India is one country pack among many, and the global work runs as waves G1–G5 ([GLOBAL_PLAN.md](GLOBAL_PLAN.md)). Every agentic AI feature is built from day one, in parallel with the core, as waves AG1–AG6 ([ADR 0210](../adr/0210-agentic-architecture.md), [AI-agentic.md](../plans/AI-agentic.md)). Every AI job keeps its manual twin and its switch (CLAUDE.md rule 12).
 
 ---
 
@@ -27,7 +29,7 @@ A capability is done when all five parts exist (Build Map §00):
 | Business | 11 | 0 | — | 1 | 10 |
 | **Total** | **215** | **109** | **3** | **12** | **91** |
 
-- **Backend:** Builds 1 and 2 are on `main` (13,047 tests, AI-off acceptance test per phase C0–C6). Build 3 wave A is running (reports, open-balance imports, Tally bridge). The API plan has 487 live routes; 12 core endpoints remain (10 in wave A, 2 for billing).
+- **Backend:** Builds 1 and 2 are on `main` (13,047 tests, AI-off acceptance test per phase C0–C6). Build 3 waves A and B, P1-W1 (without the parts moved to G1), AG1 and G1 screening run in parallel and integrate on `merge/build-3`; the AG1 router extensions are merged there. The API plan has 487 live routes; 12 core endpoints remain (10 in wave A, 2 for billing).
 - **Frontend:** Next.js 16 app with 16 pages on mock data and a fixed demo user. No screen is usable by a customer yet. This is the critical path: 322 screens.
 - **Landing:** built and pushed; not deployed (needs the owner's accounts), prices and legal text are placeholders.
 - **Operations:** runbooks, backups and restore drill exist; no staging environment yet (ADR 0069 proposed).
@@ -36,12 +38,12 @@ A capability is done when all five parts exist (Build Map §00):
 
 | Stream | Repo | Runs | Lead |
 |---|---|---|---|
-| Backend | `eximflow-backend` | waves B3A → B3B → P1-W1..W3 → P2-W1..W2, with AG1–AG6 in parallel | lead session + parallel agents |
+| Backend | `eximflow-backend` | waves B3A → B3B → P1-W1..W3 → P2-W1..W2, with G1–G5 (global) and AG1–AG6 (AI) in parallel | lead session + parallel agents |
 | Frontend | `eximflow-frontend` | waves F0 → F7, then F-P1, F-P2 (one wave behind the backend) | lead session + parallel agents |
 | Landing and help | `eximflow-landing` | deploy, pricing, pack coverage page, help centre | agents + owner accounts |
 | Mobile app | `eximflow-app` (Expo) | after F7: approvals, inbox, voice notes for owners | P2 |
 | Operations | `deploy/`, runbooks | staging, production cell, monitoring, status page | owner approval needed |
-| Business | — | billing, screening, onboarding service, partners, security programme | owner + agents for the code parts |
+| Business | — | onboarding service, partners, security programme (the billing and screening code is in G4 and G1) | owner + agents for the code parts |
 
 The backend and frontend run **in parallel**: the frontend builds each phase's screens as soon as that phase's API exists. With about eight agents at a time on one machine, expect a backend wave in 3–5 hours including integration, and a frontend wave somewhat longer.
 
@@ -49,11 +51,11 @@ The backend and frontend run **in parallel**: the frontend builds each phase's s
 
 | Stage | Backend | Frontend | Other | Exit |
 |---|---|---|---|---|
-| 1. Core v1 complete | B3A (running), then B3B | F0 foundation, F1 (C0–C1) | Owner decisions in §9 | 13-step AI-off acceptance test passes over the API |
-| 2. Core v1 usable | P1-W1 | F2–F6 (C2–C7) | Staging (ADR 0069); landing deployed | The same 13 steps pass **through the UI** (Playwright) on staging |
-| 3. Design partners | P1-W2 | F7 (AI screens), F-P1 for W1 | 3–5 design partners onboarded; AI in shadow mode | Partners run real trades by hand; AI accuracy measured |
-| 4. Wider market | P1-W3, AG1–AG4 | F-P1 for W2–W3 | Billing live; help centre; status page | P1 screens live; AI jobs switched on where shadow accuracy passes |
-| 5. Differentiators | P2-W1, P2-W2, AG5–AG6 | F-P2, mobile app | Partner programme; SOC 2 / ISO 27001 path | P2 shipped |
+| 1. Core v1 complete | B3A and B3B; AG1 and G1 start alongside | F0 foundation, F1 (C0–C1) | Owner decisions in §9 | 13-step AI-off acceptance test passes over the API |
+| 2. Core v1 usable | P1-W1, G1, AG1 | F2–F6 (C2–C7) | Staging (ADR 0069); landing deployed | The same 13 steps pass **through the UI** (Playwright) on staging |
+| 3. Design partners | P1-W2, G2, AG2–AG3 | F7 (AI screens), F-P1 for W1 | 3–5 design partners in more than one country (needs G1–G2); AI in shadow mode | Partners run real trades by hand; AI accuracy measured |
+| 4. Wider market | P1-W3, G3–G5, AG4–AG5 | F-P1 for W2–W3, Arabic and Spanish UI | Billing live (G4); launch cells (G5); help centre; status page | P1 screens live; Deep packs signed off by experts; AI jobs switched on where shadow accuracy passes |
+| 5. Differentiators | P2-W1, P2-W2, AG6 | F-P2, mobile app | Partner programme; SOC 2 / ISO 27001 path | P2 shipped |
 
 ## 5. Backend waves
 
@@ -77,24 +79,26 @@ Each wave runs one agent per row group in its own worktree, with rolling integra
 
 "Phone-friendly web" (v1) is frontend work in F0–F2.
 
-### P1-W1 — Platform, masters, buying and the import side
+### P1-W1 — Platform, masters, buying and selling
 | Agent | Scope |
 |---|---|
-| platform-access | Custom roles and field-level hiding (cost, margin, supplier); public API keys and outbound webhooks for customers; data residency (tenant region pinning per cell) |
+| platform-access | Custom roles and field-level hiding (cost, margin, supplier); public API keys and outbound webhooks for customers (data residency moved to G1 notes and G5 cells) |
 | masters-ext | Branches, plants and warehouses; multi-entity groups across countries; merge duplicate parties; KYC files with expiry; credit limits and exposure (checked at order confirmation) |
 | product-quality | Specifications for CoA; product certificates and SDS with expiry; approved suppliers per product; quality checks and CoA generated from the spec |
 | buy-stock | Goods receipt; lots and batches with expiry and allocation; supplier bills with PO/receipt matching; import purchase orders |
-| import-side | Import shipments with pre-alerts; import declaration, duty and tax via packs; landed cost; import LC as applicant |
 | sell-extras | Buyer PO compared with the quote; sample requests and dispatch; LC terms sheet before the LC is opened; refund rates as dated pack data in costing |
+
+The import side (import shipments, declarations with duty and tax, landed cost) moved to G1 `import-core`.
 
 ### P1-W2 — Shipping, documents and compliance
 | Agent | Scope |
 |---|---|
 | ship-ext | DG declaration from product data; cargo insurance declaration; demurrage and detention free time; inland trips; split, merge and clone; container load plan |
-| docs-ext | Document sets and courier dispatch; per-buyer template variants; labels and shipping marks; documents in the buyer's language; digital signature (signing port + fake; provider decision) |
+| docs-ext | Document sets and courier dispatch; per-buyer template variants; labels and shipping marks; digital signature (signing port + fake; provider decision) |
 | origin-legal | Certificates of origin including preferential; FTA origin worksheets; legalisation and attestation tracking |
-| screening-controls | Sanctions and denied-party screening log; export control classification and licences (ECCN, SCOMET, EU dual-use); destination requirement packs (CBAM, EUDR, REACH, FDA, ISF) |
 | incentives-ext | Duty-relief licence ledgers (AA/EPCG, IMMEX, inward processing); e-scrips; compliance calendar; extension and write-off requests |
+
+`screening-controls` is split across the global waves: screening in G1, export controls in G2, destination requirement packs in G3. Documents in the buyer's language moved to G4 `doc-languages`.
 
 ### P1-W3 — Money, risk, collaboration, insight and accounting
 | Agent | Scope |
@@ -104,7 +108,7 @@ Each wave runs one agent per row group in its own worktree, with rolling integra
 | risk-claims | Claims (quality, quantity, transit); cargo insurance claims; credit insurance |
 | collaboration | Calls and meetings log; playbooks; share links (scoped, expiring, no account) |
 | insight-2 | LC, sales, margin, freight and licence reports; scheduled reports by email |
-| accounting-sync | Zoho Books, Xero and QuickBooks on the Tally sync-job model; sanctions list provider feed |
+| accounting-sync | Zoho Books, Xero and QuickBooks on the Tally sync-job model (sanctions list feeds moved to G1 `screening`) |
 
 ### P2-W1 — Finance, partners, portals and sourcing
 | Agent | Scope |
@@ -119,7 +123,7 @@ Each wave runs one agent per row group in its own worktree, with rolling integra
 |---|---|
 | integrations-2 | Live carrier tracking (switch on Terminal49 + DCSA); bank feeds; e-signature provider; Google Drive and OneDrive |
 | designer | Self-serve template designer |
-| i18n | UI in other languages: translatable copy catalogue, user locale, RTL support (backend part; most work is frontend) |
+| i18n | UI languages after Arabic and Spanish (G5 `i18n-ui` builds the copy catalogue, user locale and RTL flag): Portuguese, Simplified Chinese, French |
 
 ### AI waves (AG1–AG6)
 
@@ -133,6 +137,20 @@ The owner's direction of 2 Dec 2026 is to build every agentic feature from day o
 | AG4 | MCP server for customers' AI clients; partner MCP client; A2A channel; carrier booking APIs; external red team | AG1 |
 | AG5 | AI twins for P1 modules (quality documents, customs and LC, buy side, compliance assist, money, claims) | P1-W1..W3, AG1 |
 | AG6 | Regulatory watch with pack change proposals; published accuracy; P2 twins | AG1, P2 waves |
+
+### Global waves (G1–G5)
+
+Per-agent scope, migrations and acceptance tests are in [GLOBAL_PLAN.md §6](GLOBAL_PLAN.md). Tiering on day one: Deep packs IN, EU, US, GB, AE, SG; 21 Standard packs; a Basic pack for every other country.
+
+| Wave | Scope | Depends on |
+|---|---|---|
+| G1 | Pack framework v2; invoice tax treatment and e-invoice references; business-day calendars and port time zones; retention and residency notes; sanctions and denied-party screening (running); the import side (import shipments, declarations with duty and tax, landed cost) | B3B packs work (setup-gaps, packs-close-out) |
+| G2 | Deep packs EU, US, GB, AE and SG; export controls | G1 |
+| G3 | India complete; destination requirement packs; Standard packs CN/HK, JP/KR/AU, the Americas, CH/TR | G1 |
+| G4 | Proceeds rules beyond India; GCC and Africa, South Asia and ASEAN packs; documents in the buyer's language; global billing | G1 |
+| G5 | Launch cells; Arabic and Spanish UI copy; Basic packs for every other country; verification sign-off; six global AI-off acceptance scenarios | G2–G4 |
+
+G1 replaces P1-W1 `import-side` and the residency part of `platform-access`; G2–G3 replace P1-W2 `screening-controls`. **Expert review is the critical path:** a customs broker and an indirect-tax adviser per Deep pack, booked during G2.
 
 ## 6. Frontend waves (`eximflow-frontend`)
 
@@ -155,12 +173,12 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | Capability | What gets built | Who |
 |---|---|---|
 | Landing site and pricing page | Deploy, real prices, legal review, real screenshots (after F2) | Agents + owner accounts |
-| Billing and subscriptions | Plans, trials, seats, invoices, tax on digital services; `GET /billing` | Agent, after the provider decision |
+| Billing and subscriptions | Plans, trials, seats, invoices, tax on digital services; `GET /billing` | G4 `billing-global`, after the provider decision |
 | Customer screening at sign-up | Refuse workspaces in comprehensively sanctioned jurisdictions | B3B |
 | Onboarding and migration service | Process and playbook on top of the import wizard and templates | Owner + agents for tooling |
 | Help centre, guides and support desk | Docs site (landing repo); support desk tool | Agents + tool decision |
 | Regulatory watch | Process and source list per pack; AI proposing pack updates for approval | Owner + AG6 |
-| Pack coverage page | Public page from `GET /country-packs` showing depth per country | Agent (landing) |
+| Pack coverage page | Public page from `GET /country-packs` showing tier and depth per country | Data in G5 `basic-coverage`; page by an agent in the landing repo |
 | Security and privacy programme | DPA, sub-processor list, ASVS L2 evidence now; SOC 2 / ISO 27001 later | Agents draft, owner signs |
 | Monitoring, backups and status page | Staging and production per ADR 0069; public status page | Owner approval + agents |
 | Partner programme | Brokers, forwarders and trade councils as channels | Owner |
@@ -185,17 +203,19 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | P2-W1, P2-W2 | 0100–0119 | 0190–0209 |
 | AG1–AG6 (AI) | 0120–0129 | 0210–0219 |
 | Business | 0130–0139 | 0220–0229 |
+| G1–G5 (global) | 0140–0159 | 0230–0249 |
 
 ## 9. Decisions only the owner can make
 
 | Decision | Needed before | Recommendation |
 |---|---|---|
-| Approve staging on AWS (ADR 0069) and the production cell | Stage 2 | Approve staging first; India cell for production |
-| Billing provider or merchant of record | Billing | A merchant of record for global tax on digital services, or Razorpay (India) + Stripe (rest) |
+| Approve staging on AWS (ADR 0069) and the production cells | Staging: stage 2. Cells: stage 4 | Approve staging first; then the five launch cells in-1, eu-1, us-1, me-1 and ap-1 (GLOBAL_PLAN §5.8, about US$3.3–5k a month, to verify), the others on the first contract that needs them |
+| Billing provider or merchant of record | Billing | A merchant of record (Paddle) at launch; choose the seller entity (India or Singapore) with the accountant (GLOBAL_PLAN §8 decision 4) |
 | Paid services to switch on: Composio, LLM keys (two model families for evals), Terminal49, sanctions data, e-signature, speech-to-text, support desk, status page, product analytics, Langfuse hosting (ADR 0070) | As each wave needs it | Switch on Composio and LLM keys for design partners; the rest per wave |
 | Design partners (3–5 real exporters) | Stage 3 | Needed for real AI accuracy numbers (shadow mode) |
-| Agentic AI direction (Build Map §18, ten questions) | AG1 | Answered in ADR 0210 (proposed); the owner decides its §14 items |
+| Agentic AI direction (Build Map §18, ten questions) | AG1 | Answered in ADR 0210 (proposed); the owner decides the items in ADR 0210 §14 and AI-agentic.md §10 |
 | Regulatory facts marked `TODO(verify)` (IN customs formats, e-BRC file, RBI realisation periods, AD code, RoDTEP cap, ITC-HS licence) | Before C4–C6 go live with customers | One review with a customs broker and a banker, using `docs/reference/VERIFY.md` |
+| Global decisions: tiering, e-invoicing scope, who we refuse at sign-up, screening data, China, UI languages | G1–G2 | GLOBAL_PLAN §8 decisions 1, 3, 5, 6, 7 and 9 |
 | Windows code-signing certificate and a Tally Prime test instance | Tally pilot | Buy the certificate when the first Tally customer signs |
 
 ## 10. Risks
@@ -205,6 +225,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | Frontend volume (322 screens) is the critical path | Start F0 now in parallel; shared patterns first so each screen is assembly, not invention |
 | Pack data wrong or stale | `VERIFY.md` review; regulatory watch process; effective-dated pack data |
 | Merge conflicts grow with wave size | Rolling integration; live-constraint migration rule; additive edits to shared files |
+| 290 global regulatory facts not yet verified ([UNVERIFIED.md](research/global/UNVERIFIED.md)) | Standard packs return "to verify" in the API; a Deep pack ships only after expert sign-off (G5) |
 | AI accuracy unproven on real documents | Shadow mode with design partners before any AI job is switched on for customers |
 | Scope keeps growing | This plan's appendix is the single list; new rows enter the Build Map first |
 
@@ -236,10 +257,10 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 18 | Platform foundation | Time zones | Core v1 | done | — (done) | F0 |
 | 19 | Platform foundation | Live updates on screen | Core v1 | done | — (done) | F0 |
 | 20 | Platform foundation | Security hardening | Core v1 | done | — (done) | F0 |
-| 21 | Platform foundation | Data residency by region | P1 | partly built | P1-W1 | F-P1-W1 |
+| 21 | Platform foundation | Data residency by region | P1 | partly built | G1 (notes) + G5 (cells) | F-P1-W1 |
 | 22 | Platform foundation | Phone-friendly web | Core v1 | partly built | B3B | F0 |
 | 23 | Platform foundation | Public API and webhooks for customers | P1 | not planned yet | P1-W1 | F-P1-W1 |
-| 24 | Platform foundation | UI in other languages | P2 | not planned yet | P2-W2 | F-P2-W2 |
+| 24 | Platform foundation | UI in other languages | P2 | not planned yet | G5 (Arabic, Spanish); P2-W2 (more) | F-P2-W2 |
 | 25 | Company and setup | Company profile and letterhead | Core v1 | done | — (done) | F1 |
 | 26 | Company and setup | Registrations per country, validated and with expiry | Core v1 | done | — (done) | F1 |
 | 27 | Company and setup | Company bank accounts on documents | Core v1 | done | — (done) | F1 |
@@ -305,7 +326,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 87 | Ship | DG declaration from product data | P1 | planned | P1-W2 | F-P1-W2 |
 | 88 | Ship | Cargo insurance declaration | P1 | planned | P1-W2 | F-P1-W2 |
 | 89 | Ship | Demurrage and detention free time | P1 | partly built | P1-W2 | F-P1-W2 |
-| 90 | Ship | Import shipments with pre-alerts | P1 | planned | P1-W1 | F-P1-W1 |
+| 90 | Ship | Import shipments with pre-alerts | P1 | planned | G1 | F-P1-W1 |
 | 91 | Ship | Inland trips | P1 | planned | P1-W2 | F-P1-W2 |
 | 92 | Ship | Split, merge and clone shipments | P1 | planned | P1-W2 | F-P1-W2 |
 | 93 | Ship | Container load plan | P1 | not planned yet | P1-W2 | F-P1-W2 |
@@ -322,19 +343,19 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 104 | Documents | Certificates of origin, including preferential | P1 | planned | P1-W2 | F-P1-W2 |
 | 105 | Documents | Labels and shipping marks | P1 | planned | P1-W2 | F-P1-W2 |
 | 106 | Documents | Legalisation and attestation tracking | P1 | planned | P1-W2 | F-P1-W2 |
-| 107 | Documents | Documents in the buyer's language | P1 | not planned yet | P1-W2 | F-P1-W2 |
+| 107 | Documents | Documents in the buyer's language | P1 | not planned yet | G4 | F-P1-W2 |
 | 108 | Documents | Digital signature on documents | P1 | partly built | P1-W2 | F-P1-W2 |
 | 109 | Documents | Self-serve template designer | P2 | planned | P2-W2 | F-P2-W2 |
 | 110 | Customs and compliance | Broker job | Core v1 | done | — (done) | F4 |
 | 111 | Customs and compliance | Review the broker's draft field by field | Core v1 | done | — (done) | F4 |
 | 112 | Customs and compliance | Export declaration record per country | Core v1 | done | — (done) | F4 |
 | 113 | Customs and compliance | Standing registrations per country | Core v1 | done | — (done) | F4 |
-| 114 | Customs and compliance | Import declaration, duty and tax | P1 | planned | P1-W1 | F-P1-W1 |
-| 115 | Customs and compliance | Sanctions and denied-party screening log | P1 | planned | P1-W2 | F-P1-W2 |
-| 116 | Customs and compliance | Export control classification and licences | P1 | not planned yet | P1-W2 | F-P1-W2 |
-| 117 | Customs and compliance | Destination requirement packs | P1 | not planned yet | P1-W2 | F-P1-W2 |
+| 114 | Customs and compliance | Import declaration, duty and tax | P1 | planned | G1 | F-P1-W1 |
+| 115 | Customs and compliance | Sanctions and denied-party screening log | P1 | planned | G1 (running) | F-P1-W2 |
+| 116 | Customs and compliance | Export control classification and licences | P1 | not planned yet | G2 | F-P1-W2 |
+| 117 | Customs and compliance | Destination requirement packs | P1 | not planned yet | G3 | F-P1-W2 |
 | 118 | Customs and compliance | FTA origin worksheets | P1 | not planned yet | P1-W2 | F-P1-W2 |
-| 119 | Customs and compliance | Landed cost for imports | P1 | planned | P1-W1 | F-P1-W1 |
+| 119 | Customs and compliance | Landed cost for imports | P1 | planned | G1 | F-P1-W1 |
 | 120 | LC and bank | LC record, by hand or from MT700 | Core v1 | done | — (done) | F4 |
 | 121 | LC and bank | Amendments | Core v1 | done | — (done) | F4 |
 | 122 | LC and bank | LC scrutiny checklist | Core v1 | done | — (done) | F4 |
@@ -347,7 +368,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 129 | LC and bank | Transferable and back-to-back LCs | P2 | planned | P2-W1 | F-P2-W1 |
 | 130 | LC and bank | Guarantees and standby LCs | P2 | planned | P2-W1 | F-P2-W1 |
 | 131 | LC and bank | Trade finance facilities | P2 | planned | P2-W1 | F-P2-W1 |
-| 132 | Money | Commercial invoices with tax treatment per pack | Core v1 | done | — (done) | F5 |
+| 132 | Money | Commercial invoices with tax treatment per pack | Core v1 | done; reopened for treatments in every pack | G1 (`invoice-tax`) | F5 |
 | 133 | Money | Receipts with bank charges and short payments | Core v1 | done | — (done) | F5 |
 | 134 | Money | Allocation across invoices | Core v1 | done | — (done) | F5 |
 | 135 | Money | Advances against orders | Core v1 | partly built | B3B | F5 |
@@ -361,7 +382,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 143 | Money | Bank statement import and matching | P1 | not planned yet | P1-W3 | F-P1-W3 |
 | 144 | Money | Commissions payable | P2 | planned | P2-W1 | F-P2-W1 |
 | 145 | Close-out: proceeds, refunds and incentives | Export-proceeds register with pack deadlines | Core v1 | done | — (done) | F5 |
-| 146 | Close-out: proceeds, refunds and incentives | Refund and incentive tracker | Core v1 | partly built | B3B | F5 |
+| 146 | Close-out: proceeds, refunds and incentives | Refund and incentive tracker | Core v1 | partly built | B3B; G2 (US drawback), G3 (CN refund) | F5 |
 | 147 | Close-out: proceeds, refunds and incentives | Matching payments to shipments | Core v1 | done | — (done) | F5 |
 | 148 | Close-out: proceeds, refunds and incentives | Proof of proceeds | Core v1 | done | — (done) | F5 |
 | 149 | Close-out: proceeds, refunds and incentives | Compliance calendar | P1 | partly built | P1-W2 | F-P1-W2 |
@@ -396,7 +417,7 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 178 | Integrations | Zoho Books, Xero and QuickBooks sync | P1 | not planned yet | P1-W3 | F-P1-W3 |
 | 179 | Integrations | Carrier tracking providers | P2 | partly built | P2-W2 | F-P2-W2 |
 | 180 | Integrations | Government data files | P1 | planned | P1-W3 | F-P1-W3 |
-| 181 | Integrations | Sanctions list provider | P1 | not planned yet | P1-W3 | F-P1-W3 |
+| 181 | Integrations | Sanctions list provider | P1 | not planned yet | G1 (running) | F-P1-W3 |
 | 182 | Integrations | Bank feeds | P2 | not planned yet | P2-W2 | F-P2-W2 |
 | 183 | Integrations | E-signature provider | P2 | not planned yet | P2-W2 | F-P2-W2 |
 | 184 | Integrations | Cloud drives | P2 | not planned yet | P2-W2 | F-P2-W2 |
@@ -421,12 +442,12 @@ Each wave replaces mock data with the real API (types generated from `openapi.js
 | 203 | AI layer | Shadow mode and accuracy dashboard | AI | not planned yet | AG1 | F7 |
 | 204 | AI layer | Voice notes and calls into records | AI | not planned yet | AG3 | F7 |
 | 205 | Running EximFlow as a business | Landing site and pricing page | Business | partly built | BIZ (landing; your accounts) | landing/ops |
-| 206 | Running EximFlow as a business | Billing and subscriptions | Business | planned | BIZ (code; provider decision) | landing/ops |
+| 206 | Running EximFlow as a business | Billing and subscriptions | Business | planned | G4 (`billing-global`; provider decision) | landing/ops |
 | 207 | Running EximFlow as a business | Customer screening at sign-up | Business | not planned yet | B3B | F0 |
 | 208 | Running EximFlow as a business | Onboarding and migration service | Business | not planned yet | BIZ (service; tools exist) | landing/ops |
 | 209 | Running EximFlow as a business | Help centre, guides and support desk | Business | not planned yet | BIZ (docs site + desk tool) | landing/ops |
 | 210 | Running EximFlow as a business | Regulatory watch | Business | not planned yet | BIZ (process + tooling) | landing/ops |
-| 211 | Running EximFlow as a business | Pack coverage page | Business | not planned yet | BIZ (code) | landing/ops |
+| 211 | Running EximFlow as a business | Pack coverage page | Business | not planned yet | G5 (data) + landing page | landing/ops |
 | 212 | Running EximFlow as a business | Security and privacy programme | Business | partly built | BIZ (documents now; audit later) | landing/ops |
 | 213 | Running EximFlow as a business | Monitoring, backups and status page | Business | partly built | BIZ (ops; tool decision) | landing/ops |
 | 214 | Running EximFlow as a business | Partner programme | Business | not planned yet | BIZ (owner) | landing/ops |
