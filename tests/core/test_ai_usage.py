@@ -301,6 +301,8 @@ def test_keys_are_built_from_ids_and_start_with_their_meter() -> None:
     assert month.endswith(":2027-02")
     assert usage_key(Meter.ASSISTANT_QUESTIONS, 7).endswith(":7")
     assert key_meter("nope:1") is None
+    assert key_meter("document_pages_read") is None
+    assert key_meter("document_pages_read:") is None
 
 
 @pytest.mark.parametrize("part", ["has space", "a/b", "ä", "", "x" * 65, "Dear Sir, pay now"])

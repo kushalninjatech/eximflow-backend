@@ -38,6 +38,7 @@ def fire_due_timers() -> int:
 # Task modules beyond this file register themselves on import (Celery autodiscovery only loads
 # `tasks`): documents rendering, approval/outbox dispatch (+ beat schedule), inbound ingest.
 from app.workers import (  # noqa: E402
+    ai_usage_tasks,  # noqa: F401
     approval_tasks,  # noqa: F401
     data_rights,  # noqa: F401
     documents,  # noqa: F401

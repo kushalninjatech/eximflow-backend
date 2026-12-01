@@ -277,8 +277,10 @@ def usage_key(meter: Meter, *parts: uuid.UUID | date | int | str) -> str:
 
 
 def key_meter(key: str) -> Meter | None:
-    """The meter a key was built for (keys start with their meter)."""
-    head = key.split(":", 1)[0]
+    """The meter a key was built for (keys are `<meter>:<part>…`)."""
+    head, sep, rest = key.partition(":")
+    if not sep or not rest:
+        return None
     return Meter(head) if head in Meter._value2member_map_ else None
 
 

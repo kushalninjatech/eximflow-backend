@@ -56,6 +56,9 @@ class RouteReason(StrEnum):
     CONDITIONS_NOT_MET = "conditions_not_met"
     POLICY_ALLOWS = "policy_allows"
     SENT_BY_PERSON = "sent_by_person"
+    # It would have run on its own, but this month's allowance for automatic actions is used up
+    # and the workspace chose to pause (ADR 0214): a person approves it instead.
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
 
 
 class AutonomyLevel(StrEnum):

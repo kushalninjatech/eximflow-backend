@@ -2,6 +2,7 @@
 
 from app.models.ai_feature import AIFeatureSetting
 from app.models.ai_run import AIRun, LLMCall
+from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.bank_submission import (
@@ -156,6 +157,9 @@ from app.models.view import SavedView, ViewPreference
 __all__ = [
     "AIFeatureSetting",
     "AIRun",
+    "AIUsageAllowance",
+    "AIUsageEvent",
+    "AIUsageMonthly",
     "Approval",
     "ApprovalLimitSettings",
     "AuditLog",

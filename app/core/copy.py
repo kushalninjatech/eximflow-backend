@@ -68,14 +68,81 @@ AI_FEATURE_REASONS: Final[dict[str, str]] = {
     "feature_off_for_deployment": "This feature is turned off for this installation.",
     "ai_off_for_workspace": "AI is turned off for this workspace.",
     "feature_off_for_workspace": "Turned off for this workspace.",
+    "allowance_exhausted": "Paused: this month's AI allowance is used up.",
 }
 
 AI_FEATURE_ERRORS: Final[dict[str, str]] = {
     "disabled": "{name} is turned off. {manual}",
+    "allowance_exhausted": "{name} is paused until next month: this month's AI allowance is "
+    "used up. {manual}",
     "unavailable": "{name} can't be turned on here: {reason}",
     "unknown": "There is no AI feature called {key}.",
     "turned_on": "{name} turned on",
     "turned_off": "{name} turned off",
+}
+
+# AI usage and allowances (ADR 0214, screen AI-14). Meters, not prices: no amounts of money here.
+AI_USAGE_METER_NAMES: Final[dict[str, str]] = {
+    "document_pages_read": "Document pages read",
+    "messages_analysed": "Messages analysed",
+    "ai_drafts": "Drafts written with AI",
+    "autonomous_actions": "Actions done automatically",
+    "assistant_questions": "Questions answered by Purser",
+    "voice_minutes": "Voice minutes transcribed",
+    "ai_managed_records": "Records followed by AI",
+    "external_agent_calls": "Requests from connected AI apps",
+    "tracked_containers": "Containers tracked live",
+}
+
+AI_USAGE_METER_DESCRIPTIONS: Final[dict[str, str]] = {
+    "document_pages_read": "Each page of a document the AI read into fields.",
+    "messages_analysed": "Each email or WhatsApp message the Smart inbox analysed.",
+    "ai_drafts": "Each form filled or message written by AI for a person to check.",
+    "autonomous_actions": "Each action sent automatically under a policy you set.",
+    "assistant_questions": "Each answer Purser gave.",
+    "voice_minutes": "Minutes of voice notes and calls turned into text.",
+    "ai_managed_records": "Each record AI followed for at least a day in the month.",
+    "external_agent_calls": "Each request your connected AI apps or a partner's system made.",
+    "tracked_containers": "Each container live tracking followed in the month.",
+}
+
+AI_USAGE_UNITS: Final[dict[str, tuple[str, str]]] = {
+    "page": ("page", "pages"),
+    "message": ("message", "messages"),
+    "draft": ("draft", "drafts"),
+    "action": ("action", "actions"),
+    "question": ("question", "questions"),
+    "minute": ("minute", "minutes"),
+    "record_month": ("record", "records"),
+    "call": ("request", "requests"),
+    "container_month": ("container", "containers"),
+}
+
+AI_USAGE_STATUS_LABELS: Final[dict[str, str]] = {
+    "no_allowance": "No monthly allowance",
+    "within": "Within this month's allowance",
+    "warning": "Over 80% of this month's allowance",
+    "exhausted": "This month's allowance is used up",
+}
+
+AI_USAGE_BEHAVIOUR_LABELS: Final[dict[str, str]] = {
+    "pause": "Pause the AI and carry on by hand until next month",
+    "continue": "Carry on and count the extra as overage",
+}
+
+AI_USAGE: Final[dict[str, str]] = {
+    "unknown_meter": "There is no AI meter called {meter}.",
+    "bad_period": "Choose a month like 2027-01.",
+    "behaviour_changed": "{meter}: at 100% of the allowance, {behaviour}",
+    "export_too_large": (
+        "This month has {rows} usage rows; the limit for one file is {limit}. Export one meter "
+        "at a time."
+    ),
+    "warning": "80% of this month's allowance used",
+    "exhausted": "this month's allowance is used up",
+    "next_pause": "The AI pauses at 100%; people carry on by hand.",
+    "next_paused": "Paused until next month; people carry on by hand.",
+    "next_continue": "Further use counts as overage.",
 }
 
 LABELS: Final[dict[str, str]] = {
@@ -1449,6 +1516,9 @@ ROUTE_REASON_LABELS: Final[dict[str, str]] = {
     "conditions_not_met": "This falls outside what you allowed to run on its own.",
     "policy_allows": "Done for you, as you allowed.",
     "sent_by_person": "Written and sent by a person.",
+    "allowance_exhausted": (
+        "This month's allowance for automatic actions is used up, so this waits for you."
+    ),
 }
 
 SCAN_FINDING_LABELS: Final[dict[str, str]] = {
@@ -3027,6 +3097,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "payment_overdue": "Overdue payments",
     "shipment_alert": "Shipment alerts",
     "export_ready": "Exports ready",
+    "ai_allowance": "AI allowances",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
@@ -3039,6 +3110,7 @@ NOTIFICATION_TEXT: Final[dict[str, dict[str, str]]] = {
     "payment_overdue": {"title": "Invoice {record} is overdue", "body": "{label}"},
     "shipment_alert": {"title": "{record}: {alert}", "body": ""},
     "export_ready": {"title": "Your export is ready", "body": "{resource}: {rows} rows"},
+    "ai_allowance": {"title": "{meter}: {state}", "body": "{used} of {included} {unit} · {next}"},
 }
 
 # Shipment alerts when a person changes the shipment's status (ADR 0071), with the reason when
