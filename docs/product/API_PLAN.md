@@ -220,13 +220,13 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /letters-of-credit` · `GET /letters-of-credit/{id}` | Register and record | LC-01, LC-03 | C4 | main |
-| `POST /letters-of-credit` | Create | LC-02 | C4 | change (accept structured fields as well as MT700 text) |
-| `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, close | LC-03a | C4 | new |
+| `POST /letters-of-credit` | Create by hand (MT700-shaped fields) or from MT700 text | LC-02 | C4 | change (accept structured fields as well as MT700 text) |
+| `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | new |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
 | `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | new |
-| `POST/DELETE /letters-of-credit/{id}/links` | Link to sales orders and shipments | LC-06 | C4 | new |
+| `POST /letters-of-credit/{id}/links` · `DELETE /letters-of-credit/{id}/links/{id}` | Link to sales orders and shipments (unlink archives the link) | LC-06 | C4 | new |
 | `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | new |
-| `GET/POST /bank-submissions` · `GET/PATCH /bank-submissions/{id}` · `POST …/transitions` | Bills under LC, D/P, D/A or direct; FBN; status | BNK-01/02, LC-03f | C4 | new |
+| `GET/POST /bank-submissions` · `GET/PATCH /bank-submissions/{id}` · `POST …/transitions` | Bills under LC, D/P, D/A or direct; FBN; status | BNK-01, BNK-02, LC-03f | C4 | new |
 | `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | new |
 | `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | new |
 | `/bank-facilities` CRUD + `/drawdowns` | Packing credit, PCFC, discounting | BNK-05 | P2 | new |

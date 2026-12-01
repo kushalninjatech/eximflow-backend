@@ -160,3 +160,87 @@ async def shipment_states(
 ) -> dict[str, str]:
     d = await ok(await client.get(f"{API}/shipments/{shipment_id}", headers=ws.headers()))
     return {k: str(v["state"]) for k, v in d["tracks"].items()}
+
+
+# ---------------------------------------------------------------- letters of credit and bank
+
+LC_URL = f"{API}/letters-of-credit"
+BS_URL = f"{API}/bank-submissions"
+
+
+def lc_body(**overrides: Any) -> dict[str, Any]:
+    """An LC entered by hand (synthetic, MT700-shaped)."""
+    body: dict[str, Any] = {
+        "lc_number": f"SYNLC{uuid.uuid4().hex[:8].upper()}",
+        "issue_date": (TODAY - timedelta(days=20)).isoformat(),
+        "expiry_date": (TODAY + timedelta(days=90)).isoformat(),
+        "expiry_place": "INDIA",
+        "issuing_bank": "SYNTHETIC BANK AG, HAMBURG",
+        "applicant": "SYNTHETIC BUYER GMBH",
+        "beneficiary": "SYNTHETIC EXPORTS PVT LTD",
+        "currency": "USD",
+        "amount": "100000",
+        "tolerance_plus_pct": "5",
+        "tolerance_minus_pct": "5",
+        "partial_shipments": "allowed",
+        "transhipment": "not_allowed",
+        "port_of_loading": "NHAVA SHEVA",
+        "port_of_discharge": "HAMBURG",
+        "latest_shipment_date": (TODAY + timedelta(days=60)).isoformat(),
+        "goods_description": "SYNTHETIC RESIN AS PER PROFORMA",
+        "documents_required_text": (
+            "+SIGNED COMMERCIAL INVOICE IN 3 COPIES\n"
+            "+FULL SET OF CLEAN ON BOARD BILLS OF LADING\n"
+            "+INSPECTION CERTIFICATE ISSUED BY APPLICANT"
+        ),
+        "additional_conditions_text": "+ALL DOCUMENTS MUST SHOW THE LC NUMBER",
+        "presentation_days": 21,
+    }
+    body.update(overrides)
+    return body
+
+
+async def create_lc(client: httpx.AsyncClient, ws: Workspace, **overrides: Any) -> dict[str, Any]:
+    return await ok(await client.post(LC_URL, json=lc_body(**overrides), headers=ws.headers()), 201)
+
+
+async def bank(client: httpx.AsyncClient, ws: Workspace, name: str = "Synthetic Trade Bank") -> str:
+    return await make_party(client, ws, name=name, roles=["bank"], country="IN")
+
+
+def bs_body(bank_id: str, shipment_ids: list[str], **overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "route": "dp",
+        "bank_id": bank_id,
+        "currency": "USD",
+        "amount": "45000.50",
+        "tenor_days": 0,
+        "shipment_ids": shipment_ids,
+    }
+    body.update(overrides)
+    return body
+
+
+async def create_submission(
+    client: httpx.AsyncClient, ws: Workspace, bank_id: str, shipment_ids: list[str], **kw: Any
+) -> dict[str, Any]:
+    return await ok(
+        await client.post(BS_URL, json=bs_body(bank_id, shipment_ids, **kw), headers=ws.headers()),
+        201,
+    )
+
+
+async def move(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    sub: dict[str, Any],
+    to: str,
+    *,
+    headers: dict[str, str] | None = None,
+    **body: Any,
+) -> httpx.Response:
+    return await client.post(
+        f"{BS_URL}/{sub['id']}/transitions",
+        json={"to": to, **body},
+        headers={**(headers or ws.headers()), **match(sub["version"])},
+    )

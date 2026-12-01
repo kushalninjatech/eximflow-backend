@@ -2586,3 +2586,131 @@ _REQUIREMENT_LABELS.update(
         "bank:lodged": "the documents lodged with a bank",
     }
 )
+
+LC_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft_received": "Draft received",
+    "received": "Received",
+    "under_review": "Under review",
+    "amendment_requested": "Amendment requested",
+    "accepted": "Accepted",
+    "utilized": "Utilised",
+    "expired": "Expired",
+    "closed": "Closed",
+    "cancelled": "Cancelled",
+}
+
+LC_LIFECYCLE: Final[dict[str, str]] = {
+    "updated": "LC {number}: terms edited",
+    "moved": "LC {number}: {status}",
+    "lc_closed": "LC {number} is {status}; it can't be changed.",
+    "dates": "The latest shipment and issue dates can't be after the expiry date.",
+    "illegal_transition": "An LC that is {status} can't move to {to}.",
+    "reason_required": "Give a reason to cancel the LC.",
+    "has_drawings": "Bank submissions are drawn under this LC; cancel or refuse them first.",
+    "open_drawings": (
+        "Bank submissions under this LC are still open; settle or refuse them before closing."
+    ),
+    "not_expired": "This LC hasn't reached its expiry date yet.",
+    "clause_unknown": "These clauses aren't on this LC: {keys}.",
+    "clause_twice": "Each clause can be decided once.",
+    "amend_needs_wording": "Say what the clause should say (or why) when asking for an amendment.",
+    "risk_needs_comment": "Say why the risk is acceptable.",
+    "scrutiny_saved": (
+        "LC {number}: scrutiny saved ({ok} OK, {amend} to amend, {accept_risk} risk accepted)"
+    ),
+    "link_target_not_found": "Choose a sales order or shipment from this workspace.",
+    "link_exists": "This LC is already linked to that record.",
+    "link_not_found": "Link not found.",
+    "link_in_use": (
+        "Bank submissions under this LC cover that shipment; cancel or refuse them first."
+    ),
+    "linked": "LC {number}: linked to a {kind}",
+    "unlinked": "LC {number}: unlinked from a {kind}",
+}
+
+LC_SCRUTINY_FLAGS: Final[dict[str, str]] = {
+    "soft_clause": "Controlled by the applicant (a soft clause): consider an amendment",
+    "presentation_period_short": "Presentation period shorter than 21 days (UCP 600 art. 14(c))",
+    "presentation_window_short": (
+        "Less time between the latest shipment date and expiry than the presentation period"
+    ),
+    "expiry_passed": "The expiry date has passed",
+    "latest_shipment_passed": "The latest shipment date has passed",
+    "transhipment_prohibited": "Transhipment not allowed: check the routing with the carrier",
+}
+
+BANK_ROUTE_LABELS: Final[dict[str, str]] = {
+    "lc": "Under LC",
+    "dp": "D/P (documents against payment)",
+    "da": "D/A (documents against acceptance)",
+    "direct": "Direct to buyer",
+}
+
+BANK_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "submitted": "Submitted to bank",
+    "forwarded": "Forwarded by bank",
+    "accepted": "Accepted",
+    "settled": "Settled",
+    "refused": "Refused",
+    "cancelled": "Cancelled",
+}
+
+DISCREPANCY_RESOLUTION_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "waiver_sought": "Waiver sought",
+    "corrected": "Corrected",
+    "waived": "Waived",
+    "refused": "Refused",
+}
+
+BANK_SUBMISSIONS: Final[dict[str, str]] = {
+    "not_found": "Bank submission not found.",
+    "created": "Bank submission {ref} recorded ({route})",
+    "updated": "Bank submission {ref} updated",
+    "moved": "Bank submission {ref}: {status}",
+    "accepted": "Bank submission {ref}: accepted, matures {maturity}",
+    "locked": (
+        "This bill is with the bank: only its reference, the counterparty bank, notes and "
+        "documents can change."
+    ),
+    "required": "{field} can be changed but not removed.",
+    "illegal_transition": "A bill that is {status} can't move to {to}.",
+    "use_acceptance": "Record the acceptance with its date and maturity.",
+    "reason_required": "Give a reason.",
+    "date_required": "Give the date.",
+    "future_date": "The date can't be in the future.",
+    "acceptance_not_applicable": (
+        "Only usance bills (D/A, or a tenor after sight) that are with the bank are accepted."
+    ),
+    "acceptance_before_submission": "The bill can't be accepted before it was submitted.",
+    "open_discrepancies": "{count} discrepancy(ies) are still open; resolve them first.",
+    "bank_not_found": "Choose the bank from your parties.",
+    "bank_role": "That party isn't marked as a bank; add the role to it first.",
+    "drawee_not_found": "Choose the drawee from your parties.",
+    "account_not_found": "Choose one of the company's bank accounts.",
+    "shipment_not_found": "Choose shipments from this workspace.",
+    "document_not_found": "One of those documents doesn't exist in this workspace.",
+    "document_twice": "Each document once.",
+    "lc_not_found": "Choose a letter of credit from this workspace.",
+    "lc_currency": "A bill under this LC is drawn in {currency}.",
+    "lc_amount_exceeded": "This LC has {available} {currency} left to draw.",
+    "discrepancy_not_found": "Discrepancy not found.",
+    "discrepancy_not_presented": (
+        "Discrepancies are recorded once the documents are with the bank."
+    ),
+    "discrepancy_before_submission": "A discrepancy can't be dated before the submission.",
+    "discrepancy_added": "Bank submission {ref}: discrepancy recorded",
+    "discrepancy_updated": "Bank submission {ref}: discrepancy {status}",
+    "discrepancy_resolved": "This discrepancy is resolved and can't change.",
+    "fee_currency": "A discrepancy fee needs its currency (and a currency its amount).",
+    "resolved_before_raised": "A discrepancy can't be resolved before it was raised.",
+    "resolved_on_open": "An open discrepancy has no resolution date.",
+    "presented_after_expiry": "Presented after the LC expired on {expiry} (UCP 600 art. 6(e)).",
+    "late_presentation": (
+        "Presented later than {days} days after shipment ({deadline}, UCP 600 art. 14(c))."
+    ),
+    "maturity_task": "{ref} matures today: check the proceeds with the bank",
+    "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
+}
+TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})

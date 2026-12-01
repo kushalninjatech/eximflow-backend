@@ -63,6 +63,13 @@ from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.archive import DependentsRepository
+from app.repositories.bank_submission import (
+    BankDiscrepancyRepository,
+    BankLookupRepository,
+    BankSubmissionDocumentRepository,
+    BankSubmissionRepository,
+    BankSubmissionShipmentRepository,
+)
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -96,7 +103,10 @@ from app.repositories.invitation import InvitationRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
+    LCLinkRepository,
     LCRequiredDocumentRepository,
+    LCScrutinyRepository,
+    LCTradeRepository,
     LetterOfCreditRepository,
 )
 from app.repositories.membership import MembershipRepository
@@ -165,6 +175,7 @@ from app.services.approval_service import ApprovalApplier, ApprovalService, Appr
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
+from app.services.bank_submission_service import BankSubmissionService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
@@ -197,7 +208,7 @@ from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
-from app.services.letter_of_credit_service import LetterOfCreditService
+from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.notification_service import NotificationService
@@ -910,6 +921,13 @@ def get_letter_of_credit_service(
         LCAmendmentRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        # ADR 0099: links, scrutiny, drawings, and the shipment's lc_id via the coordinator.
+        links=LCLinkRepository(db),
+        scrutiny=LCScrutinyRepository(db),
+        trade=LCTradeRepository(db),
+        shipments=CoordinatorShipmentLC(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
     )
 
 
@@ -1652,6 +1670,33 @@ def get_customs_declaration_service(
         CustomsLookupRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
+    )
+
+
+# ---------------------------------------------------------------- bank submissions (C4, ADR 0100)
+
+
+def get_bank_submission_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> BankSubmissionService:
+    return BankSubmissionService(
+        ctx,
+        BankSubmissionRepository(db),
+        BankSubmissionShipmentRepository(db),
+        BankSubmissionDocumentRepository(db),
+        BankDiscrepancyRepository(db),
+        BankLookupRepository(db),
+        LetterOfCreditRepository(db),
+        LCTradeRepository(db),
+        TimerRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        numbering=numbering,
         shipment_facts=TrackSignals(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),

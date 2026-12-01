@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     ai_features,
     approvals,
     automations,
+    bank_submissions,
     checks,
     comments,
     company,
@@ -80,6 +81,7 @@ api_router.include_router(order_shipments.router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
 api_router.include_router(customs.router)
+api_router.include_router(bank_submissions.router)
 api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)

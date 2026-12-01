@@ -133,9 +133,7 @@ class TrackFactsRepository:
         row = (
             await self.db.execute(
                 select(
-                    func.count(CustomsDeclaration.id).filter(
-                        CustomsDeclaration.status.in_(live)
-                    ),
+                    func.count(CustomsDeclaration.id).filter(CustomsDeclaration.status.in_(live)),
                     func.count(CustomsDeclaration.id).filter(
                         CustomsDeclaration.status.in_(cleared)
                     ),
