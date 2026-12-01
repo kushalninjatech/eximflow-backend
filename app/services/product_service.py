@@ -27,6 +27,7 @@ from app.schemas.product import (
     ProductUpdate,
 )
 from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
+from app.services.subject_access import ensure_not_archived
 
 SUBJECT = "product"
 
@@ -129,7 +130,7 @@ class ProductService:
     async def update(
         self, product_id: uuid.UUID, data: ProductUpdate, *, expected_version: int
     ) -> ProductRead:
-        product = await self._require(product_id, lock=True)
+        product = await self._require(product_id, lock=True, write=True)
         ensure_version(expected_version, product.version)
         changes = data.model_dump(mode="json", exclude_unset=True)
         if "sku" in changes and changes["sku"] != product.sku:
@@ -170,7 +171,7 @@ class ProductService:
 
     async def delete(self, product_id: uuid.UUID, *, expected_version: int) -> None:
         """Archive (ADR 0074): 409 with the open orders and shipments that still use it."""
-        product = await self._require(product_id, lock=True)
+        product = await self._require(product_id, lock=True, write=True)
         ensure_version(expected_version, product.version)
         if self._dependents is not None:
             ensure_no_dependents(await self._dependents.of_product(product.id))
@@ -221,7 +222,7 @@ class ProductService:
         return DGInfoRead.model_validate(dg)
 
     async def put_dg(self, product_id: uuid.UUID, data: DGInfoWrite) -> DGInfoRead:
-        product = await self._require(product_id, lock=True)
+        product = await self._require(product_id, lock=True, write=True)
         values = {**data.model_dump(mode="json"), "flash_point_c": data.flash_point_c}
         dg = await self._dg.for_product(product_id)
         if dg is None:
@@ -244,10 +245,18 @@ class ProductService:
         )
         return DGInfoRead.model_validate(dg)
 
-    async def _require(self, product_id: uuid.UUID, *, lock: bool = False) -> Product:
-        product = await self._products.get_live(product_id, lock=lock)
+    async def _require(
+        self, product_id: uuid.UUID, *, lock: bool = False, write: bool = False
+    ) -> Product:
+        """The product (archived ones too: they stay readable); for a write, 409 when archived
+        (restore it first, ADR 0074 §4)."""
+        product = await (
+            self._products.get_for_update(product_id) if lock else self._products.get(product_id)
+        )
         if product is None:
             raise NotFoundError("Product not found.", context={"product_id": str(product_id)})
+        if write:
+            ensure_not_archived(product.archived_at)
         return product
 
     async def _ensure_sku_free(self, sku: str) -> None:

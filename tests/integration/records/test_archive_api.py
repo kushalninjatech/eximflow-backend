@@ -74,11 +74,35 @@ async def test_party_with_open_work_is_not_archived_and_the_409_lists_it(
         )
     )
     assert p["id"] in {x["id"] for x in with_archived["items"]}
-    # Writes to an archived party are refused like a missing one.
-    r = await client.patch(
-        f"{API}/parties/{p['id']}", json={"notes": "x"}, headers={**ws.headers(), **_match(got)}
-    )
-    assert r.status_code == 404
+    # Writes to an archived party, or to its contacts, addresses and record sub-resources, are
+    # refused until it is restored (409, ADR 0074 §4).
+    writes = [
+        ("PATCH", f"{API}/parties/{p['id']}", {"notes": "x"}),
+        ("DELETE", f"{API}/parties/{p['id']}", None),
+        (
+            "POST",
+            f"{API}/parties/{p['id']}/contacts",
+            {"name": "Late Contact", "email": "late@example.test"},
+        ),
+        (
+            "POST",
+            f"{API}/parties/{p['id']}/addresses",
+            {"kind": "billing", "line1": "1 Synthetic Way", "city": "Hamburg", "country": "DE"},
+        ),
+        (
+            "POST",
+            f"{API}/tasks",
+            {"subject_type": "party", "subject_id": p["id"], "title": "Too late"},
+        ),
+    ]
+    for method, url, body in writes:
+        r = await client.request(method, url, json=body, headers={**ws.headers(), **_match(got)})
+        assert r.status_code == 409, (method, url, r.text)
+        assert r.json()["details"]["code"] == "subject_archived", (method, url)
+    # Reading its sub-resources still works.
+    assert (
+        await client.get(f"{API}/parties/{p['id']}/contacts", headers=ws.headers())
+    ).status_code == 200
     audit = await ok(
         await client.get(
             f"{API}/audit",
@@ -131,6 +155,15 @@ async def test_product_on_an_open_quotation_is_not_archived(
         f"{API}/products/{prod['id']}", headers={**ws.headers(), **_match(prod)}
     )
     assert r.status_code == 204
+    # Readable by id, not writable until restored.
+    archived = await ok(await client.get(f"{API}/products/{prod['id']}", headers=ws.headers()))
+    assert archived["archived_at"] is not None
+    r = await client.patch(
+        f"{API}/products/{prod['id']}",
+        json={"name": "Renamed"},
+        headers={**ws.headers(), **_match(archived)},
+    )
+    assert (r.status_code, r.json()["details"]["code"]) == (409, "subject_archived")
     # The SKU is free again; restoring the old product while it's taken is a conflict.
     taken = await product(client, ws, prod["sku"])
     r = await client.post(f"{API}/products/{prod['id']}/restore", headers=ws.headers())
@@ -148,7 +181,7 @@ async def test_contacts_and_addresses_are_archived(
     c = await ok(
         await client.post(
             f"{API}/parties/{p['id']}/contacts",
-            json={"name": "Synthetic Contact", "email": "c@example.test"},
+            json={"name": "Synthetic Contact", "email": "c@example.test", "is_primary": True},
             headers=ws.headers(),
         ),
         201,
@@ -187,11 +220,19 @@ async def test_contacts_and_addresses_are_archived(
         )
     )
     assert back["archived_at"] is None
+    # It was the primary contact; archiving cleared that, so restoring doesn't make two.
+    assert back["is_primary"] is False
     assert (
         await client.post(
             f"{API}/parties/{p['id']}/contacts/{c['id']}/restore", headers=ws.headers()
         )
     ).status_code == 404
+    # Restoring is for workspace admins, like every restore.
+    ops = await ws.add_member(Role.OPS)
+    r = await client.delete(f"{API}/parties/{p['id']}/contacts/{c['id']}", headers=ops)
+    assert r.status_code == 204
+    r = await client.post(f"{API}/parties/{p['id']}/contacts/{c['id']}/restore", headers=ops)
+    assert r.status_code == 403
 
 
 async def test_rule_packs_templates_and_saved_views_archive(

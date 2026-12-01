@@ -98,12 +98,13 @@ class CommentService:
         self, comment_id: uuid.UUID, data: CommentUpdate, *, expected_version: int
     ) -> CommentRead:
         comment = await self._require(comment_id, lock=True)
-        ensure_version(expected_version, comment.version)
+        # Access (403/404/409) before the version (412), so nothing leaks to who can't see it.
         await self._access.require(
             SubjectType(comment.subject_type), comment.subject_id, write=True
         )
         if comment.author_id != self._ctx.actor_id:
             raise PermissionDeniedError(copy.COMMENTS["not_author"])
+        ensure_version(expected_version, comment.version)
         mentions = await self._mentions(data.mentioned_user_ids)
         if data.body == comment.body and mentions == list(comment.mentioned_user_ids):
             return CommentRead.model_validate(comment)
@@ -138,7 +139,6 @@ class CommentService:
 
     async def archive(self, comment_id: uuid.UUID, *, expected_version: int) -> None:
         comment = await self._require(comment_id, lock=True)
-        ensure_version(expected_version, comment.version)
         await self._access.require(
             SubjectType(comment.subject_type), comment.subject_id, write=True
         )
@@ -147,6 +147,7 @@ class CommentService:
             and Permission.RECORDS_ARCHIVED not in self._access.permissions
         ):
             raise PermissionDeniedError(copy.COMMENTS["cannot_remove"])
+        ensure_version(expected_version, comment.version)
         comment.archived_at = clock.now()
         comment.version += 1
         await self._comments.flush()

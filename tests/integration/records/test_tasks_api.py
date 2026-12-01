@@ -278,9 +278,20 @@ async def test_archive_hides_and_restore_brings_back(
     task = await _create(client, ws, "party", p["id"])
     r = await client.delete(f"{URL}/{task['id']}", headers={**ws.headers(), **_match(task)})
     assert r.status_code == 204
-    assert (await client.get(f"{URL}/{task['id']}", headers=ws.headers())).status_code == 404
+    # Still readable by id (links to it keep working), hidden from lists, not writable.
+    gone = await ok(await client.get(f"{URL}/{task['id']}", headers=ws.headers()))
+    assert gone["archived_at"] is not None
+    assert gone["version"] == task["version"] + 1
     listed = await ok(await client.get(URL, headers=ws.headers()))
     assert listed["items"] == []
+    for method, url, body in [
+        ("PATCH", f"{URL}/{task['id']}", {"title": "x"}),
+        ("DELETE", f"{URL}/{task['id']}", None),
+        ("POST", f"{URL}/{task['id']}/checklist-items", {"label": "x"}),
+    ]:
+        r = await client.request(method, url, json=body, headers={**ws.headers(), **_match(gone)})
+        assert r.status_code == 409, (method, url, r.text)
+        assert r.json()["details"]["code"] == "subject_archived"
     ops = await ws.add_member(Role.OPS)
     r = await client.get(URL, params={"include_archived": "true"}, headers=ops)
     assert r.status_code == 403

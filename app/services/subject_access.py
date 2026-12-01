@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
 from app.core import copy
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
@@ -30,6 +31,13 @@ class Subject:
     @property
     def label(self) -> str:
         return self.ref or self.title or copy.RECORDS["untitled"]
+
+
+def ensure_not_archived(archived_at: datetime | None) -> None:
+    """Writes to an archived record, or to its sub-resources, are refused until it is restored
+    (409; GET still returns it, ADR 0074 §4)."""
+    if archived_at is not None:
+        raise ConflictError(copy.RECORDS["subject_archived"], details={"code": "subject_archived"})
 
 
 def _subject(row: SubjectRow) -> Subject:
@@ -68,12 +76,9 @@ class SubjectAccess:
     ) -> Subject:
         """The subject, once the caller may read (or write) it; raises 403/404/409."""
         row = await self._resolve(subject_type, subject_id, write=write)
-        subject = _subject(row)
-        if write and subject.archived:
-            raise ConflictError(
-                copy.RECORDS["subject_archived"], details={"code": "subject_archived"}
-            )
-        return subject
+        if write:
+            ensure_not_archived(row.archived_at)
+        return _subject(row)
 
     async def _resolve(
         self, subject_type: SubjectType, subject_id: uuid.UUID, *, write: bool

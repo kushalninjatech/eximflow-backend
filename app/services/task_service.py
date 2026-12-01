@@ -2,9 +2,10 @@
 
 A task on a shipment is part of the shipment (ADR 0002): its title, details, assignee, due date
 and status change only through `ShipmentCoordinator.apply` (`TaskAdded` / `TaskUpdated`), so the
-shipment's version, events, risk and closed-shipment rules hold whichever API wrote them.
-`/shipments/{id}/tasks` and `GET /tasks?subject_type=shipment&subject_id=` show the same rows.
-Priority, reminders and the checklist belong to the task alone and are written here.
+shipment's version, events, risk and closed-shipment rules hold whichever code wrote them (this
+API, timers, tracking, the exception planner); `GET /tasks?subject_type=shipment&subject_id=` and
+the shipment's `open_tasks` show the same rows. Priority, reminders and the checklist belong to
+the task alone and are written here.
 
 Every write records an audit entry on the task (`subject_type=task`) with field-level changes and
 a domain event; notifications (assignment, reminders) are produced from those events.
@@ -52,7 +53,7 @@ from app.schemas.shipment import TaskUpdate as ShipmentTaskUpdate
 from app.services.record_support import ensure_can_see_archived, jsonable, subject_ref
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import TaskAdded, TaskUpdated
-from app.services.subject_access import Subject, SubjectAccess
+from app.services.subject_access import Subject, SubjectAccess, ensure_not_archived
 
 SUBJECT = "task"
 # Fields the shipment coordinator owns on a shipment task.
@@ -212,9 +213,8 @@ class TaskService:
     async def update(
         self, task_id: uuid.UUID, data: TaskUpdate, *, expected_version: int
     ) -> TaskRead:
-        current = await self._require(task_id)
-        ensure_version(expected_version, current.version)
-        await self._access.require(SubjectType(current.record_type), current.record_id, write=True)
+        # No lock yet: a shipment task's coordinator locks the shipment first (lock order).
+        current = await self._writable(task_id, expected_version, lock=False)
         values = data.model_dump(exclude_unset=True)
         if values.get("assignee_user_id") is not None:
             await self._require_member(values["assignee_user_id"])
@@ -262,9 +262,7 @@ class TaskService:
         return await self._read(task)
 
     async def archive(self, task_id: uuid.UUID, *, expected_version: int) -> None:
-        task = await self._require(task_id, lock=True)
-        ensure_version(expected_version, task.version)
-        await self._access.require(SubjectType(task.record_type), task.record_id, write=True)
+        task = await self._writable(task_id, expected_version)
         task.archived_at = clock.now()
         await self._archive_change(task, archived=True)
 
@@ -363,10 +361,15 @@ class TaskService:
             raise NotFoundError(copy.TASKS["item_not_found"])
         return item
 
-    async def _writable(self, task_id: uuid.UUID, expected_version: int) -> Task:
-        task = await self._require(task_id, lock=True)
-        ensure_version(expected_version, task.version)
+    async def _writable(
+        self, task_id: uuid.UUID, expected_version: int, *, lock: bool = True
+    ) -> Task:
+        """A task the caller may change: its record's write access first (403/404, so nothing
+        leaks), then not archived (409, restore it first), then the `If-Match` version (412)."""
+        task = await self._require(task_id, lock=lock)
         await self._access.require(SubjectType(task.record_type), task.record_id, write=True)
+        ensure_not_archived(task.archived_at)
+        ensure_version(expected_version, task.version)
         return task
 
     async def _checklist_changed(self, task: Task, diff: dict[str, Any]) -> None:
@@ -431,7 +434,8 @@ class TaskService:
     # ---------------------------------------------------------------- helpers
 
     async def _require(self, task_id: uuid.UUID, *, lock: bool = False) -> Task:
-        task = await self._tasks.get_live(task_id, lock=lock)
+        """The task, archived or not (an archived task stays readable by id)."""
+        task = await self._tasks.get_any(task_id, lock=lock)
         if task is None:
             raise NotFoundError(copy.TASKS["not_found"], context={"task_id": str(task_id)})
         return task
