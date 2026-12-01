@@ -53,6 +53,7 @@ from app.models.orders import (
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.party_bank import PartyBankAccount
+from app.models.party_document_requirement import PartyDocumentRequirement
 from app.models.payments import (
     FxRateRecord,
     IncentiveClaim,
@@ -94,6 +95,14 @@ from app.models.shipment import (
     ShipmentLine,
     ShipmentTrackChange,
 )
+from app.models.shipment_execution import (
+    BookingRollover,
+    MilestoneRevision,
+    PackingList,
+    PackingListPackage,
+    TransportDocument,
+    VgmDeclaration,
+)
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.skill import Skill, SkillVersion
 from app.models.task import Task, TaskChecklistItem
@@ -116,6 +125,7 @@ __all__ = [
     "AuthIdentity",
     "AutonomyPolicy",
     "Booking",
+    "BookingRollover",
     "CanonicalField",
     "CheckRule",
     "CheckRun",
@@ -179,15 +189,19 @@ __all__ = [
     "MessageKey",
     "MessageThread",
     "Milestone",
+    "MilestoneRevision",
     "Notification",
     "NotificationPreference",
     "NumberingSeries",
     "OutboundSend",
     "OutboxItem",
     "PackageType",
+    "PackingList",
+    "PackingListPackage",
     "Party",
     "PartyAddress",
     "PartyBankAccount",
+    "PartyDocumentRequirement",
     "PaymentAllocation",
     "PaymentReceived",
     "PaymentReminder",
@@ -226,9 +240,11 @@ __all__ = [
     "Timer",
     "TrackingEvent",
     "TrackingSubscription",
+    "TransportDocument",
     "Unit",
     "User",
     "VesselPositionRow",
+    "VgmDeclaration",
     "ViewPreference",
     "WebhookEvent",
 ]

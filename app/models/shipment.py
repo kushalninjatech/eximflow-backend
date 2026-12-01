@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import ActorType, TradeDirection
+from app.core.execution_constants import FreightTerms, InsuranceResponsibility
 from app.core.shipment_constants import (
     BookingStatus,
     DocumentsState,
@@ -84,6 +85,8 @@ class Shipment(
         enum_check("regulatory_state", RegulatoryState),
         enum_check("phase", ShipmentPhase),
         enum_check("risk_level", RiskLevel),
+        enum_check("freight_terms", FreightTerms, nullable=True),
+        enum_check("insurance_responsibility", InsuranceResponsibility, nullable=True),
         _unlocode("pol"),
         _unlocode("pod"),
         _money_pair("value_amount", "value_currency", "value_has_currency"),
@@ -116,6 +119,12 @@ class Shipment(
         ForeignKey("parties.id"), default=None
     )
     notify_text: Mapped[str | None] = mapped_column(Text, default=None)
+    # The parties block (SHP-03b, ADR 0090): our appointed forwarder and customs broker (CHA), who
+    # pays the main carriage and who insures it (defaults from the Incoterm at create).
+    forwarder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    cha_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    freight_terms: Mapped[str | None] = mapped_column(String(8), default=None)
+    insurance_responsibility: Mapped[str | None] = mapped_column(String(8), default=None)
     mode: Mapped[str] = mapped_column(String(16), default=TransportMode.SEA)
     origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
     destination_country: Mapped[str] = mapped_column(String(2))
@@ -269,9 +278,16 @@ class Booking(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base
     free_days_destination: Mapped[int | None] = mapped_column(default=None)
     confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
     is_current: Mapped[bool] = mapped_column(default=True)
+    # Cancelled through `POST …/cancel` (ADR 0090): why and when. Roll-overs are in
+    # `booking_rollovers`.
+    cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
-class Container(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+class Container(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, ArchiveMixin, Base):
+    """A container of the shipment. Removing one archives it (ADR 0074, ADR 0090): refused while
+    cargo, packing-list packages or a VGM declaration point at it."""
+
     __tablename__ = "containers"
     __table_args__ = (
         enum_check("vgm_method", VgmMethod, nullable=True),
@@ -288,12 +304,13 @@ class Container(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
             " OR weight_unit IS NOT NULL",
             name="weight_has_unit",
         ),
+        # Unique among the shipment's live containers (an archived one frees its number).
         Index(
             "uq_containers_number",
             "shipment_id",
             "container_number",
             unique=True,
-            postgresql_where=text("container_number IS NOT NULL"),
+            postgresql_where=text("container_number IS NOT NULL AND archived_at IS NULL"),
         ),
         Index("ix_containers_tenant_number", "tenant_id", "container_number"),
     )

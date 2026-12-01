@@ -4,6 +4,11 @@ Part of the shipment aggregate: only `ShipmentCoordinator` writes it. Rows are r
 deterministically whenever the shipment facts the rules read change (destination, payment,
 Incoterm, mode, cargo). A document that is no longer required is kept with `is_required = false`
 (its waiver and history stay), and comes back as it was if the facts flip back.
+
+A person can add a document the rules don't ask for (`added_manually`, ADR 0093): it stays required
+whatever the rules say. Every row can carry an owner, a due date and a note (DOC-12), and the
+buyer's instructions (originals/copies, wording, legalisation, labelling) when a per-buyer rule
+asked for it.
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,7 +34,9 @@ class ShipmentDocRequirement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, B
         enum_check("level", RequirementLevel),
         enum_check("needed_by_stage", RequirementStage),
         enum_check("provider", Provider),
-        CheckConstraint("rules_source IN ('tenant', 'starter')", name="rules_source_valid"),
+        CheckConstraint(
+            "rules_source IN ('tenant', 'starter', 'manual')", name="rules_source_valid"
+        ),
         CheckConstraint(
             "(status = 'waived') = (waived_reason IS NOT NULL)", name="waived_has_reason"
         ),
@@ -65,3 +72,13 @@ class ShipmentDocRequirement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, B
     )
     waived_at: Mapped[datetime | None] = mapped_column(default=None)
     computed_at: Mapped[datetime]
+    # A person asked for it (DOC-12): required even when no rule asks for it.
+    added_manually: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
+    due_at: Mapped[datetime | None] = mapped_column(default=None)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    # From the customer's document rules (ADR 0093): originals, copies, legalisation, wording,
+    # labelling, the rule's id.
+    buyer_instructions: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
