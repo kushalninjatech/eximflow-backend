@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -263,11 +264,8 @@ async def test_property_no_crash_sequence_ever_sends_twice(
 
             dispatcher._deliver = die  # type: ignore[assignment,method-assign]
         rig.sender.crash_after_send = crash == "after_send"
-        with clock.frozen_at(at):
-            try:
-                await dispatcher.dispatch_tenant(ws.tenant_id)
-            except SimulatedCrashError:
-                pass
+        with clock.frozen_at(at), contextlib.suppress(SimulatedCrashError):
+            await dispatcher.dispatch_tenant(ws.tenant_id)
         rig.sender.crash_after_send = False
     final = await item(ws, item_id)
     assert final.status == "sent"

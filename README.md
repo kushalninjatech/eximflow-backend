@@ -69,6 +69,21 @@ scripts/          export_openapi.py, …
 - `app/db/vectors.py`: `VectorRepository` for tenant-forced hybrid search on Qdrant (ADR 0005,
   0014).
 
+## Approvals, outbox and live stream
+
+- `ApprovalService.propose(...)` (`app/services/approval_service.py`) is how every automation asks to
+  act. Recipients are party/contact ids from master data; the outbound content scanner
+  (`app/core/outbound_scanner.py`) and the pure router (`app/core/autonomy.py`) decide between a
+  pending approval and an automatic action with a 30 s undo window. Money movement, bank-detail
+  changes, government filings, LC amendments, buyer commitments, deletions and first contacts are
+  never automatic (ADR 0026).
+- `OutboxDispatcher` (`app/services/outbox_dispatcher.py`, Celery beat every 5 s) claims items with
+  `SKIP LOCKED` and a lease, re-checks recipients and content, applies quiet hours and per-recipient
+  rate limits, and sends through `app/clients/messaging` keyed by the outbox idempotency key, so a
+  killed worker never sends twice (ADR 0027).
+- `GET /api/v1/stream` is the SSE feed of domain events (published after commit through
+  `app/clients/stream`), with heartbeats and `Last-Event-ID` resume (ADR 0028).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

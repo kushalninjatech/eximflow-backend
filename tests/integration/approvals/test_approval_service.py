@@ -99,7 +99,8 @@ async def test_without_a_policy_a_proposal_waits_for_approval(
     assert outcome.route_reason is RouteReason.NO_POLICY
     a = outcome.approval
     assert a.status is ApprovalStatus.PENDING
-    assert a.recipient.party_name and a.recipient.party_name.startswith("BlueWave")
+    assert a.recipient.party_name is not None
+    assert a.recipient.party_name.startswith("BlueWave")
     assert a.recipient.contacts[0].id == forwarder.contact_id
     assert a.recipient.recipient_class is RecipientClass.REGULAR_FORWARDER
     assert a.automation_name == "Follow-ups"
