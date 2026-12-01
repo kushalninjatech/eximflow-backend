@@ -340,6 +340,49 @@ async def test_whatsapp_inside_the_window_sends_free_text(
     assert r.status_code == 422
 
 
+async def upload_pdf(
+    client: httpx.AsyncClient, ws: Workspace, s: dict[str, Any], code: str = "BL"
+) -> dict[str, Any]:
+    return await ok(
+        await client.post(
+            f"{API}/documents",
+            files={"file": (f"{code}.pdf", pdf(((code,),)), "application/pdf")},
+            data={"document_type_code": code, "shipment_id": s["id"]},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+
+
+async def test_whatsapp_carries_one_file_inside_the_window(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    b = await buyer(client, ws)
+    s = await shipment(client, ws, b.party)
+    bl = await upload_pdf(client, ws, s, "BL")
+    invoice = await upload_pdf(client, ws, s, "CI")
+    # Outside the window a file can't go, even with an approved template.
+    r = await send(client, ws, wa(b, s, document_ids=[bl["id"]]))
+    assert r.status_code == 409
+    assert r.json()["details"]["code"] == "whatsapp_window_closed"
+
+    contacts = await ok(await client.get(f"{API}/parties/{b.party}/contacts", headers=ws.headers()))
+    number = next(c["whatsapp"] for c in contacts if c["id"] == b.whatsapp_contact)
+    await thread(ws, party_id=b.party, channel="whatsapp", from_address=number, text="Send the BL")
+    r = await send(client, ws, wa(b, s, document_ids=[bl["id"], invoice["id"]]))
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "whatsapp_one_file"
+    r = await send(client, ws, wa(b, s, document_ids=[bl["id"]], body="x" * 1025))
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "whatsapp_caption_too_long"
+
+    sent = await ok(await send(client, ws, wa(b, s, document_ids=[bl["id"]])), 201)
+    assert [a["document_id"] for a in sent["attachments"]] == [bl["id"]]
+    [item] = await outbox_items(ws)
+    assert item.payload["message"]["attachments"] == [bl["id"]]
+    assert "whatsapp_template" not in item.payload["message"]
+
+
 # ---------------------------------------------------------------- the communication log
 
 

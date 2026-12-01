@@ -7,15 +7,19 @@ dispatcher's transactions.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta
 
+from app.clients.channels.base import AttachmentFile
 from app.clients.messaging.base import ClaimState, SendClaim
+from app.clients.storage.base import ObjectStorage
 from app.core.constants import ActorType, Channel, OutboundSendStatus
 from app.core.integration_constants import IntegrationProvider
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.repositories.delivery import OutboundSendRepository, SendingConnectionRepository
+from app.repositories.document import DocumentRepository
 
 # Email goes out through Gmail first, then Outlook; WhatsApp through the WhatsApp number.
 CHANNEL_PROVIDERS: dict[Channel, tuple[str, ...]] = {
@@ -121,3 +125,40 @@ class SendingConnections:
         async with tenant_session(_ctx(tenant_id), self._sessions) as s:
             connection = await SendingConnectionRepository(s).first_active(providers)
             return connection.id if connection is not None else None
+
+
+def attachment_filename(name: str) -> str:
+    """The name the recipient sees: printable, no path separators, at most 200 characters."""
+    cleaned = "".join(c for c in name if c.isprintable() and c not in '\\/:*?"<>|').strip(" .")
+    if len(cleaned) > 200:
+        stem, dot, ext = cleaned.rpartition(".")
+        cleaned = f"{stem[: 199 - len(ext)]}.{ext}" if dot and len(ext) <= 10 else cleaned[:200]
+    return cleaned or "document"
+
+
+class DocumentAttachments:
+    """`AttachmentLoader` (ADR 0108): the bytes of a document an approved message attaches.
+
+    The document id is the version that was approved, so a newer version uploaded meanwhile
+    doesn't change what goes out. Archived documents are not sent (ADR 0094 refuses archiving
+    while a queued message attaches one; this is the backstop), nor bytes whose hash no longer
+    matches the stored one."""
+
+    def __init__(self, sessions: SessionMaker, storage: ObjectStorage) -> None:
+        self._sessions = sessions
+        self._storage = storage
+
+    async def __call__(self, ctx: TenantContext, document_id: uuid.UUID) -> AttachmentFile | None:
+        scoped = _ctx(ctx.tenant_id)
+        async with tenant_session(scoped, self._sessions) as s:
+            doc = await DocumentRepository(s).get_doc(document_id)
+            if doc is None or doc.archived_at is not None:
+                return None
+            key, sha256, mime_type = doc.storage_key, doc.sha256, doc.mime_type
+            filename = attachment_filename(doc.original_filename)
+        content = await self._storage.get(scoped, key)
+        if hashlib.sha256(content).hexdigest() != sha256:
+            return None
+        return AttachmentFile(
+            document_id=document_id, filename=filename, mime_type=mime_type, content=content
+        )

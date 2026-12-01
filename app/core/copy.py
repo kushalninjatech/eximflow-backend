@@ -1267,10 +1267,25 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "rate_limiter_down": "Waiting: send limits can't be checked right now.",
     "no_connection": "Not sent: connect an email or WhatsApp account in Integrations first.",
     "channel_unsupported": "Not sent: this channel can't send messages yet.",
+    # Older items only: attachments and template variables are sent since ADR 0108.
     "attachments_unsupported": "Not sent: sending attachments isn't available yet.",
     "one_recipient_only": "Not sent: a WhatsApp message goes to one number at a time.",
     "template_parameters_unsupported": (
         "Not sent: WhatsApp templates with variables can't be sent yet. Use one without."
+    ),
+    "one_attachment_only": "Not sent: a WhatsApp message can carry one file.",
+    "whatsapp_file_outside_window": (
+        "Not sent: files go on WhatsApp only within 24 hours of the contact's last message."
+    ),
+    "caption_too_long": "Not sent: a WhatsApp file's message is at most 1,024 characters.",
+    "attachment_unavailable": (
+        "Not sent: an attached document can't be read any more. Attach it again."
+    ),
+    "attachments_too_large": (
+        "Not sent: the attachments are too large for this account. Send fewer or smaller files."
+    ),
+    "attachment_type_unsupported": (
+        "Not sent: WhatsApp takes PDF, Word, Excel and PowerPoint files and JPEG or PNG images."
     ),
     "provider_rejected": "Not sent: the email or WhatsApp service refused it.",
     "provider_unavailable": "Waiting: the email or WhatsApp service isn't answering.",
@@ -2829,7 +2844,17 @@ MESSAGES: Final[dict[str, str]] = {
     "party_missing": "We couldn't find that party.",
     "no_address": "{name} has no {channel} in your contacts.",
     "whatsapp_one": "A WhatsApp message goes to one contact at a time.",
-    "whatsapp_attachments": "Sending files on WhatsApp isn't available yet. Send them by email.",
+    "whatsapp_one_file": "A WhatsApp message carries one file. Send the others by email.",
+    "whatsapp_window_file": (
+        "{name} hasn't written to you on WhatsApp in the last 24 hours, so files can't be sent "
+        "there now. Send them by email."
+    ),
+    "whatsapp_file_type": (
+        "WhatsApp takes PDF, Word, Excel and PowerPoint files and JPEG or PNG images. Send "
+        "{name} by email."
+    ),
+    "whatsapp_file_too_large": "{name} is too large for WhatsApp ({limit_mb} MB at most).",
+    "whatsapp_caption": "With a file, a WhatsApp message is at most {limit} characters.",
     "whatsapp_window": (
         "{name} hasn't written to you on WhatsApp in the last 24 hours. Use a message template "
         "that WhatsApp has approved."

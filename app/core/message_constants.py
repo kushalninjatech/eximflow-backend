@@ -48,5 +48,30 @@ WHATSAPP_WINDOW: Final = timedelta(hours=24)
 # Gmail's limit on attachments is about 25 MB encoded; keep the raw total under 20 MiB.
 MAX_ATTACHMENT_BYTES: Final = 20 * 2**20
 MAX_ATTACHMENTS: Final = 20
+# WhatsApp files (ADR 0108): one per message, inside the 24-hour window, with the body as its
+# caption. The types WhatsApp takes (Composio's WHATSAPP_UPLOAD_MEDIA, verified 2026-12-01):
+# documents (PDF and Office files, up to 100 MB there; our own 20 MiB cap) and JPEG/PNG images
+# (up to 5 MB), by MIME type -> (WhatsApp media type, byte limit).
+WHATSAPP_CAPTION_MAX: Final = 1024
+WHATSAPP_MEDIA: Final[dict[str, tuple[str, int]]] = {
+    "application/pdf": ("document", MAX_ATTACHMENT_BYTES),
+    "application/msword": ("document", MAX_ATTACHMENT_BYTES),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (
+        "document",
+        MAX_ATTACHMENT_BYTES,
+    ),
+    "application/vnd.ms-excel": ("document", MAX_ATTACHMENT_BYTES),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (
+        "document",
+        MAX_ATTACHMENT_BYTES,
+    ),
+    "application/vnd.ms-powerpoint": ("document", MAX_ATTACHMENT_BYTES),
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": (
+        "document",
+        MAX_ATTACHMENT_BYTES,
+    ),
+    "image/jpeg": ("image", 5 * 10**6),
+    "image/png": ("image", 5 * 10**6),
+}
 # How far ahead a message can be scheduled.
 MAX_SCHEDULE_DAYS: Final = 30

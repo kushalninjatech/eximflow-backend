@@ -10,8 +10,9 @@ Follow-ups, buyer updates, collection reminders). Hard rules 2-4 hold the same w
   finds, and queues the outbox item behind the undo window (or until `send_at`);
 - nothing is sent from here: the outbox dispatcher sends it, re-checking recipients and text.
 
-WhatsApp follows its own rules: one contact per message, no attachments yet, and outside the
-24-hour window after the contact's last message only a template WhatsApp approved.
+WhatsApp follows its own rules: one contact per message; outside the 24-hour window after the
+contact's last message only a template WhatsApp approved; one file per message, only inside the
+window, of a type WhatsApp takes, with the body as its caption (ADR 0108).
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from app.core.exceptions import (
 from app.core.message_constants import (
     MAX_ATTACHMENT_BYTES,
     MAX_SCHEDULE_DAYS,
+    WHATSAPP_CAPTION_MAX,
+    WHATSAPP_MEDIA,
     WHATSAPP_WINDOW,
     LogDirection,
     MessageChannel,
@@ -172,16 +175,21 @@ class MessageService:
             )
         whatsapp_template: dict[str, Any] | None = None
         if channel is MessageChannel.WHATSAPP:
-            if data.document_ids:
+            if len(data.document_ids) > 1:
                 raise ValidationFailedError(
-                    copy.MESSAGES["whatsapp_attachments"], details={"field": "document_ids"}
+                    copy.MESSAGES["whatsapp_one_file"],
+                    details={"code": "whatsapp_one_file", "field": "document_ids"},
                 )
             if subject_line:
                 raise ValidationFailedError(
                     copy.MESSAGES["whatsapp_no_subject"], details={"field": "subject"}
                 )
-            whatsapp_template = await self._whatsapp_window(contacts[0], rendered)
+            whatsapp_template = await self._whatsapp_window(
+                contacts[0], rendered, with_file=bool(data.document_ids)
+            )
         attachments = await self._attachments(data.document_ids)
+        if channel is MessageChannel.WHATSAPP and attachments:
+            self._check_whatsapp_file(attachments[0], body)
         record = subject.label
         summary = copy.MESSAGES["summary_record"].format(
             channel=copy.MESSAGES[f"channel_{channel.value}"],
@@ -331,12 +339,20 @@ class MessageService:
                 details={"field": "send_at"},
             )
 
-    async def _whatsapp_window(self, contact: Contact, rendered: Any) -> dict[str, Any] | None:
-        """Inside the 24-hour window: free text. Outside: only a template WhatsApp approved."""
+    async def _whatsapp_window(
+        self, contact: Contact, rendered: Any, *, with_file: bool
+    ) -> dict[str, Any] | None:
+        """Inside the 24-hour window: free text or a file. Outside: only a template WhatsApp
+        approved, which can't carry our file."""
         assert contact.whatsapp is not None
         last = await self._messages.last_whatsapp_from(contact.whatsapp)
         if last is not None and last >= clock.now() - WHATSAPP_WINDOW:
             return None
+        if with_file:
+            raise ConflictError(
+                copy.MESSAGES["whatsapp_window_file"].format(name=contact.name),
+                details={"code": "whatsapp_window_closed"},
+            )
         approved = rendered.whatsapp_template if rendered is not None else None
         if approved is None:
             raise ConflictError(
@@ -348,6 +364,29 @@ class MessageService:
             "language": approved.language,
             "parameters": list(approved.parameters),
         }
+
+    @staticmethod
+    def _check_whatsapp_file(doc: Document, body: str) -> None:
+        """A type WhatsApp takes, within its size for that type; the body becomes the caption."""
+        name = copy.DOCUMENT_TYPES.get(doc.document_type_code, doc.original_filename)
+        media = WHATSAPP_MEDIA.get(doc.mime_type.split(";", 1)[0].strip().lower())
+        if media is None:
+            raise ValidationFailedError(
+                copy.MESSAGES["whatsapp_file_type"].format(name=name),
+                details={"code": "whatsapp_file_type", "field": "document_ids"},
+            )
+        if doc.size_bytes > media[1]:
+            raise ValidationFailedError(
+                copy.MESSAGES["whatsapp_file_too_large"].format(
+                    name=name, limit_mb=media[1] // 10**6
+                ),
+                details={"code": "whatsapp_file_too_large", "field": "document_ids"},
+            )
+        if len(body) > WHATSAPP_CAPTION_MAX:
+            raise ValidationFailedError(
+                copy.MESSAGES["whatsapp_caption"].format(limit=f"{WHATSAPP_CAPTION_MAX:,}"),
+                details={"code": "whatsapp_caption_too_long", "field": "body"},
+            )
 
     async def _attachments(self, ids: builtins.list[uuid.UUID]) -> builtins.list[Document]:
         """Documents the sender may read, current and not archived, within the size limit."""
