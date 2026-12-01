@@ -56,6 +56,8 @@ def create_engine(settings: Settings, *, migrate: bool = False) -> AsyncEngine:
 
 # What services and workers receive to open their own transactions (they never import SQLAlchemy).
 SessionMaker = async_sessionmaker[AsyncSession]
+# The session a `tenant_session` yields, for services that assemble repositories on it.
+type DbSession = AsyncSession
 
 # Connections open lazily, so importing this module touches no database.
 engine = create_engine(get_settings())

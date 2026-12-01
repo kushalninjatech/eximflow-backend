@@ -197,6 +197,26 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   filed automatically; countries without a scheme simply have none.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
+## Smart inbox and Orders AI analysis
+
+- After the ingest task stores a message it enqueues `eximflow.intake.run` (`ai_fast` queue,
+  `app/workers/intake.py`): the IntakeGraph (`app/services/intake_graph.py`, ADR 0049) detects the
+  language (translating via a reader only when needed, keeping the original), adds intake risk
+  flags (prompt injection, credential phishing; every one holds the thread), links the thread to
+  a shipment or sales order by scored candidates (ADR 0050), classifies the intent with quoted
+  evidence, files attachments as documents, records promises with a check timer, creates a
+  requirement for new RFQs, and writes the Inbox card. Suggested actions are approvals, never
+  sends.
+- `GET /api/v1/inbox/threads/{id}/analysis`, `POST /api/v1/inbox/threads/{id}/reply-draft`,
+  `POST /api/v1/orders/requirements/{id}/analyse`, `GET /api/v1/orders/requirements/{id}/analysis`
+  (ADR 0051: field-by-field extraction with evidence, catalogue match, rule-pack documents,
+  credit and term deviations, clarifying question and quotation drafts in Approvals).
+- Products are indexed in the `products` vector collection by a `products.index` timer scheduled
+  with every product write.
+- Golden set: `evals/synth/messages` (synthetic threads incl. Hinglish, Arabic, voice notes,
+  forwarded chains, phishing, look-alikes, injection). The scripted variant runs in the normal
+  suite (`tests/integration/intake/test_eval_scripted.py`); the live one with
+  `uv run pytest evals/suites/intake -m eval` (needs `LLM_PROVIDER_MODE=live` and keys).
 
 ## API contract
 

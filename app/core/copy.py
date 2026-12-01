@@ -524,6 +524,8 @@ RISK: Final[dict[str, str]] = {
     "bank_detail_change": "Asks to pay a new bank account",
     "urgency_pressure": "Pushes for urgent action",
     "risky_attachment": "Attachment could be harmful",
+    "prompt_injection": "Tries to give instructions to the AI",
+    "suspected_phishing": "Looks like a phishing attempt",
     "held": "Held for review: no automation will act on this until someone checks it",
 }
 
@@ -1138,6 +1140,132 @@ APPROVAL_REASONING: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- Smart inbox + Orders AI analysis
+
+INTENT_LABELS: Final[dict[str, str]] = {
+    "rfq": "New enquiry (RFQ)",
+    "purchase_order": "Purchase order",
+    "booking_confirmation": "Booking confirmation",
+    "bl_draft": "BL draft",
+    "certificate": "Certificate",
+    "payment_advice": "Payment advice",
+    "query": "Question",
+    "commitment": "Promise",
+    "complaint": "Complaint",
+    "other": "Other",
+}
+
+INTAKE: Final[dict[str, str]] = {
+    "status_completed": "Read by AI",
+    "status_needs_review": "AI couldn't read this one: please check it",
+    "status_deferred": "AI reading is queued and will retry shortly",
+    "status_held": "Held for review: AI suggestions are paused",
+    "link_auto_linked": "Linked by AI",
+    "link_needs_linking": "Needs linking",
+    "link_already_linked": "Already linked",
+    "link_not_linked_held": "Not linked: conversation is held",
+    "action_acknowledge": "Send an acknowledgement",
+    "action_clarify": "Ask the buyer to fill the gaps",
+    "action_quotation": "Send the draft quotation",
+    "action_follow_up": "Follow up on the promise",
+    "action_reply": "Reply",
+    "action_review_attachments": "Check the attached documents",
+    "action_link": "Choose the shipment or order",
+    "no_recipient": "No contact on record for this sender: add one to draft replies",
+    "analysis_not_found": "This conversation hasn't been read by AI yet.",
+    "draft_failed": "AI couldn't draft this reply. Try a different instruction, or write it yourself.",
+    "draft_deferred": "AI drafting is busy right now. Try again in a minute.",
+    "thread_held": "This conversation is held for review. Release it before drafting replies.",
+    "no_party": "Link this conversation to a customer or supplier before drafting replies.",
+    "reply_summary": "Reply to {party}",
+    "reply_trigger": "You asked AI to draft a reply",
+    "reply_reasoning": "Drafted by AI from your instruction and the conversation",
+    "reply_if_approved": "The reply is sent to {contact} from your connected mailbox",
+    "ack_summary": "Acknowledge {intent} from {party}",
+    "ack_trigger": "New message from {party}: {summary}",
+    "ack_reasoning": "Suggested by AI: a short acknowledgement keeps the buyer informed",
+    "ack_if_approved": "An acknowledgement is sent to {contact}",
+    "follow_up_summary": "Follow up with {party}: {promise}",
+    "follow_up_trigger": "{party} promised: {promise} (due {due})",
+    "follow_up_reasoning": "Nothing has arrived in this conversation since the promised time",
+    "follow_up_if_approved": "A polite reminder is sent to {contact}",
+    "clarify_summary": "Ask {party} about {fields}",
+    "clarify_trigger": "Requirement {ref} doesn't say: {fields}",
+    "clarify_reasoning": "Suggested by AI: these details are needed to quote accurately",
+    "quotation_summary": "Send quotation {ref} to {party}",
+    "quotation_trigger": "Requirement {ref} from {party}",
+    "quotation_reasoning": "Drafted from the requirement with last prices to this buyer and current costs",
+    "quotation_if_approved": "The quotation is sent to {contact}",
+    "requirement_not_analysed": "This requirement hasn't been analysed by AI yet.",
+    "requirement_notes": "Created by AI from a message received on {date}",
+}
+
+INTAKE_TEMPLATES: Final[dict[str, str]] = {
+    "greeting": "Dear {name},",
+    "signoff": "Best regards",
+    "ack_purchase_order": (
+        "Thank you for your purchase order{ref}. We have received it and will confirm the "
+        "details shortly."
+    ),
+    "ack_complaint": (
+        "Thank you for letting us know. We are sorry for the trouble and are looking into it now; "
+        "we will come back to you with an update shortly."
+    ),
+    "ack_payment_advice": (
+        "Thank you for the payment advice. We will confirm once the funds are received."
+    ),
+    "follow_up": (
+        "Just following up on your message: {promise}. Could you let us know when we can expect it?"
+    ),
+    "clarify_intro": (
+        "Thank you for your enquiry{ref}. To prepare an accurate quotation, could you please "
+        "confirm the following:"
+    ),
+    "clarify_outro": "We will send the quotation as soon as we have these details.",
+    "quotation": (
+        "Thank you for your enquiry. Please find our quotation {ref} below.\n\n{lines}\n\n"
+        "Incoterm: {incoterm}\nPayment terms: {payment}\nValid until: {valid}\n"
+    ),
+    "quotation_line": "- {description}: {quantity} {unit} at {price} {currency} per {unit}",
+    "quotation_line_unpriced": "- {description}: {quantity} {unit} (price to follow)",
+}
+
+REQUIREMENT_FIELD_QUESTIONS: Final[dict[str, str]] = {
+    "product": "the exact product you need",
+    "grade": "the grade or specification",
+    "quantity": "the quantity, with its unit",
+    "packing": "the packing you prefer",
+    "incoterm": "the delivery terms (Incoterm) and place",
+    "delivery_window": "when you need the goods shipped",
+    "payment_terms": "your payment terms",
+    "documents_requested": "the documents you need with the shipment",
+    "destination": "the destination port or city",
+    "currency": "the currency for the quotation",
+}
+
+TERM_DEVIATIONS: Final[dict[str, str]] = {
+    "payment_days": "{requested} days requested vs usual {usual} days",
+    "payment_method": "Payment by {requested} requested vs usual {usual}",
+    "incoterm": "{requested} requested vs usual {usual}",
+    "currency": "Prices in {requested} requested vs usual {usual}",
+    "credit_limit": "Open orders {exposure} {currency} already use the {limit} {currency} credit limit",
+}
+
+LINK_SIGNALS: Final[dict[str, str]] = {
+    "internal_reference": "Our reference is mentioned",
+    "container": "Container number matches",
+    "booking": "Booking number matches",
+    "bill_of_lading": "BL number matches",
+    "purchase_order": "PO number matches",
+    "invoice": "Invoice number matches",
+    "same_party": "Same customer",
+    "other_party": "Belongs to another customer",
+    "product": "Same product",
+    "active": "Open",
+    "closed": "Closed or cancelled",
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -1203,4 +1331,10 @@ def all_strings() -> list[str]:
         *PAYMENTS.values(),
         *PAYMENT_EVENTS.values(),
         *APPROVAL_REASONING.values(),
+        *INTENT_LABELS.values(),
+        *INTAKE.values(),
+        *INTAKE_TEMPLATES.values(),
+        *REQUIREMENT_FIELD_QUESTIONS.values(),
+        *TERM_DEVIATIONS.values(),
+        *LINK_SIGNALS.values(),
     ]

@@ -10,8 +10,12 @@ import uuid
 
 from app.clients.composio.base import ComposioUnavailableError
 from app.clients.composio.factory import get_composio
+from app.clients.queue.base import TaskQueue
+from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
+from app.core.constants import TaskQueueName
+from app.core.intake_constants import INTAKE_TASK
 from app.core.logging import get_logger
 from app.db.session import SessionFactory
 from app.services.intake_service import IngestError, IntakeService
@@ -28,7 +32,11 @@ def build_intake_service() -> IntakeService:
 
 
 async def ingest_message_body(
-    service: IntakeService, *, event_key: str, connection_id: str
+    service: IntakeService,
+    *,
+    event_key: str,
+    connection_id: str,
+    queue: TaskQueue | None = None,
 ) -> dict[str, object]:
     ctx = tenancy.current()
     try:
@@ -38,6 +46,13 @@ async def ingest_message_body(
     except IngestError as exc:
         log.warning("ingest_skipped", reason=str(exc))
         return {"status": "skipped"}
+    if queue is not None and outcome.message_id is not None:
+        # Hook into the Smart inbox workflow (ADR 0049). Also on a duplicate: if a crash came
+        # between the store and this enqueue, the redelivery still starts the analysis; the
+        # workflow itself skips messages it has already analysed.
+        await queue.enqueue(
+            INTAKE_TASK, ctx, {"message_id": str(outcome.message_id)}, queue=TaskQueueName.AI_FAST
+        )
     return {
         "status": "duplicate" if outcome.duplicate else "stored",
         "message_id": str(outcome.message_id) if outcome.message_id else None,
@@ -62,6 +77,9 @@ def ingest_message(
 ) -> dict[str, object]:
     return run_async(
         ingest_message_body(
-            build_intake_service(), event_key=event_key, connection_id=connection_id
+            build_intake_service(),
+            event_key=event_key,
+            connection_id=connection_id,
+            queue=get_task_queue(),
         )
     )

@@ -10,6 +10,12 @@ from pydantic import BaseModel
 
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
+from app.ai.schemas.intake import (
+    IntakeClassification,
+    MessageTranslation,
+    ReplyDraft,
+    RequirementExtraction,
+)
 from app.ai.schemas.message_intent import MessageIntent
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
@@ -18,6 +24,10 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "document_type.v1": DocumentTypeGuess,
     "document_reading.v1": DocumentReading,
     "name_equivalence.v1": NameEquivalence,
+    "message_translation.v1": MessageTranslation,
+    "intake_classification.v1": IntakeClassification,
+    "requirement_extraction.v1": RequirementExtraction,
+    "reply_draft.v1": ReplyDraft,
 }
 
 

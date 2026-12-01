@@ -42,5 +42,6 @@ from app.workers import (  # noqa: E402
     documents,  # noqa: F401
     extraction,  # noqa: F401
     ingest,  # noqa: F401
+    intake,  # noqa: F401
     maintenance,  # noqa: F401
 )

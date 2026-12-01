@@ -157,11 +157,17 @@ async def handle_invoice_collection(ctx: TenantContext, uow: UnitOfWork, job: Ti
 
 
 def default_registry() -> TimerHandlerRegistry:
+    # Imported here: the Smart inbox handlers import `TimerJob` from this module.
+    from app.core.intake_constants import COMMITMENT_CHECK_TIMER, PRODUCT_INDEX_TIMER
+    from app.services.intake_timers import make_commitment_check, make_product_index
+
     registry = TimerHandlerRegistry()
     registry.register(TimerKind.CUTOFF_REMINDER.value, handle_cutoff_reminder)
     registry.register(EXPIRY_TIMER, handle_approval_expiry)
     registry.register(QUOTATION_EXPIRE_TIMER, handle_quotation_expiry)
     registry.register(PaymentTimerKind.INVOICE_COLLECTION.value, handle_invoice_collection)
+    registry.register(COMMITMENT_CHECK_TIMER, make_commitment_check())
+    registry.register(PRODUCT_INDEX_TIMER, make_product_index())
     return registry
 
 

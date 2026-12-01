@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
+from app.repositories.intake import IntakeRepositories
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
@@ -53,6 +54,10 @@ class UnitOfWork:
     @cached_property
     def payment_lookups(self) -> PaymentLookups:
         return PaymentLookups.on(self._db)
+
+    @cached_property
+    def intake(self) -> IntakeRepositories:
+        return IntakeRepositories(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

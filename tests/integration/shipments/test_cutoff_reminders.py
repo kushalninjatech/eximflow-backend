@@ -278,4 +278,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "approval.expire",
         "quotation.expire",
         "invoice.collection_check",
+        "intake.commitment_check",
+        "products.index",
     }

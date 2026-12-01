@@ -9,10 +9,12 @@ from app.core.constants import AuditAction
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
+from app.core.intake_constants import PRODUCT_INDEX_TIMER
 from app.core.tenancy import TenantContext
 from app.models.product import Product, ProductDGInfo
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
+from app.repositories.reliability import TimerRepository
 from app.schemas.pagination import Page
 from app.schemas.product import (
     DGInfoRead,
@@ -33,12 +35,28 @@ class ProductService:
         dg: ProductDGRepository,
         audit: AuditRepository,
         events: EventRepository,
+        timers: TimerRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._products = products
         self._dg = dg
         self._audit = audit
         self._events = events
+        self._timers = timers
+
+    async def _schedule_index(self, product: Product) -> None:
+        """Re-index the product's vector in the same transaction (outbox-style, ADR 0050): the
+        timer is committed with the write and fired by the timer dispatcher; one per version."""
+        if self._timers is None:
+            return
+        await self._timers.schedule(
+            tenant_id=self._ctx.tenant_id,
+            kind=PRODUCT_INDEX_TIMER,
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            due_at=clock.now(),
+            dedupe_key=f"{PRODUCT_INDEX_TIMER}:{product.id}:v{product.version}",
+        )
 
     async def list(
         self,
@@ -74,6 +92,7 @@ class ProductService:
             subject_id=product.id,
             summary=f"Added product {product.sku}",
         )
+        await self._schedule_index(product)
         await self._events.append(
             self._ctx,
             type="product.created",
@@ -122,6 +141,7 @@ class ProductService:
                 subject_id=product.id,
                 payload={"fields": sorted(diff)},
             )
+            await self._schedule_index(product)
         return read
 
     async def delete(self, product_id: uuid.UUID, *, expected_version: int) -> None:
@@ -137,6 +157,7 @@ class ProductService:
             subject_id=product.id,
             summary=f"Deleted product {product.sku}",
         )
+        await self._schedule_index(product)
 
     async def get_dg(self, product_id: uuid.UUID) -> DGInfoRead:
         await self._require(product_id)

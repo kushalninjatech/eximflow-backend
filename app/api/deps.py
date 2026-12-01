@@ -20,11 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader
+from app.ai.readers.intake import ReplyDraftReader, RequirementExtractReader
 from app.ai.router.factory import build_model_router
+from app.ai.router.router import ModelRouter
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
 from app.clients.composio.factory import get_composio
+from app.clients.embeddings.factory import get_embeddings
 from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.scanning.base import VirusScanner
@@ -41,6 +44,7 @@ from app.core.permissions import Permission, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
+from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
@@ -118,6 +122,7 @@ from app.services.extraction_service import ExtractionService
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
+from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
@@ -128,12 +133,14 @@ from app.services.order_support import OrderRepositories
 from app.services.party_service import PartyService
 from app.services.payment_service import PaymentService
 from app.services.payments_support import ShipmentSignals
+from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
 from app.services.receivables_service import ReceivablesService
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.sales_order_service import SalesOrderService
@@ -278,6 +285,7 @@ def get_product_service(
         ProductDGRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        TimerRepository(db),
     )
 
 
@@ -634,7 +642,14 @@ def get_import_service(
             audit,
             events,
         ),
-        ProductService(ctx, ProductRepository(db), ProductDGRepository(db), audit, events),
+        ProductService(
+            ctx,
+            ProductRepository(db),
+            ProductDGRepository(db),
+            audit,
+            events,
+            TimerRepository(db),
+        ),
         audit,
         events,
         storage=storage,
@@ -712,6 +727,53 @@ def get_incentive_service(
     repos, lookups, _ = _payment_parts(db, ctx)
     return IncentiveService(
         ctx, repos, lookups, approvals, amounts_visible=_amounts_visible(current)
+    )
+
+
+# ---------------------------------------------------------------- Smart inbox + Orders AI analysis
+
+
+def get_ai_router(sessions: SessionMaker = Depends(get_session_factory)) -> ModelRouter:
+    """The model router, recording `ai_runs` in their own transactions. Overridden in tests."""
+
+    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
+        return ai_run_repositories(ctx, sessions)
+
+    return build_model_router(AIRunService(scope))
+
+
+def get_product_index() -> ProductIndexService:
+    return ProductIndexService(VectorRepository(get_vector_store()), get_embeddings())
+
+
+def get_inbox_ai_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    sessions: SessionMaker = Depends(get_session_factory),
+    storage: ObjectStorage = Depends(get_object_storage),
+    router: ModelRouter = Depends(get_ai_router),
+) -> InboxAIService:
+    """Opens its own short transactions: no request transaction is held across a model call."""
+    return InboxAIService(
+        ctx,
+        sessions,
+        storage=storage,
+        reader=ReplyDraftReader(router),
+        approvals=approval_settings(),
+    )
+
+
+def get_requirement_analysis_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    storage: ObjectStorage = Depends(get_object_storage),
+    router: ModelRouter = Depends(get_ai_router),
+    products: ProductIndexService = Depends(get_product_index),
+) -> RequirementAnalysisService:
+    return RequirementAnalysisService(
+        sessions,
+        storage=storage,
+        reader=RequirementExtractReader(router),
+        products=products,
+        approvals=approval_settings(),
     )
 
 
