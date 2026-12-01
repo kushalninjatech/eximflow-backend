@@ -59,6 +59,12 @@ class CommitmentStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+# Not kept yet: a later inbound message (with a file, when one was promised) fulfils these.
+PENDING_COMMITMENTS: Final = frozenset(
+    {CommitmentStatus.OPEN, CommitmentStatus.FOLLOW_UP_PROPOSED, CommitmentStatus.OVERDUE}
+)
+
+
 class RequirementAnalysisStatus(StrEnum):
     COMPLETED = "completed"
     NEEDS_REVIEW = "needs_review"
@@ -89,6 +95,8 @@ class SuggestedActionKind(StrEnum):
     REPLY = "reply"
     REVIEW_ATTACHMENTS = "review_attachments"
     LINK = "link"
+    # A bank advice: read it into a suggested payment (finance records it; ADR 0063).
+    RECORD_PAYMENT = "record_payment"
 
 
 # Timer kinds (ADR 0022 registry) owned by this module.

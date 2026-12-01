@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.core import clock
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
+from app.core.compose_constants import FollowUpKind, FollowUpStatus
 from app.core.intake_constants import (
     COMMITMENT_CHECK_TIMER,
     PRODUCT_INDEX_TIMER,
@@ -16,6 +17,7 @@ from app.core.intake_constants import (
 )
 from app.db.session import tenant_session
 from app.db.vectors import VectorCollection, VectorRepository
+from app.models.follow_up import FollowUp
 from app.models.message import MessageThread
 from app.models.outbox import Timer
 from app.services.approval_service import ApprovalSettings
@@ -84,8 +86,15 @@ async def test_missed_promise_drafts_a_follow_up_for_approval(ws: Workspace) -> 
     assert approval.action_type == ActionType.SEND_REMINDER.value
     assert approval.status == ApprovalStatus.PENDING.value
     assert approval.recipient_party_id == env.seeded.parties["bluewave"]
-    assert "30 Nov 18:00" in approval.payload["body"]  # rendered in the tenant's zone
+    assert "2026-11-30 18:00" in approval.payload["body"]  # rendered in the recipient's zone
     assert "revised BL draft" not in approval.payload["body"]  # nothing pasted from the message
+    # Follow-ups owns the chase (ADR 0063): one commitment follow-up linked to the promise.
+    async with tenant_session(env.ctx, ws.sessions) as s:
+        (fu,) = (await s.execute(select(FollowUp))).scalars().all()
+    assert fu.kind == FollowUpKind.COMMITMENT.value
+    assert fu.subject_id == commitment.id
+    assert fu.last_approval_id == approval.id
+    assert fu.steps_taken == 1
     # Idempotent: firing again changes nothing.
     with clock.frozen_at(check_at + timedelta(hours=1)):
         again = await service.fire_due(env.ctx, now=clock.now())
@@ -124,6 +133,27 @@ async def test_a_reply_without_the_file_does_not_fulfil_a_document_promise(
         await TimerDispatchService(ws.sessions, registry(env)).fire_due(env.ctx, now=clock.now())
     (commitment,) = await env.commitments()
     assert commitment.status == CommitmentStatus.FOLLOW_UP_PROPOSED.value
+
+
+async def test_file_arriving_after_the_chase_started_ends_the_follow_up(ws: Workspace) -> None:
+    env = await make_env(ws)
+    check_at = await promised(env)
+    with clock.frozen_at(check_at):
+        await TimerDispatchService(ws.sessions, registry(env)).fire_due(env.ctx, now=clock.now())
+    async with tenant_session(env.ctx, ws.sessions) as s:
+        thread = (await s.execute(select(MessageThread))).scalar_one()
+    env.harness.a.push("intake_classify", classification(intent="bl_draft"))
+    await env.run(
+        "Revised draft attached.",
+        thread=thread.external_thread_id,
+        attachments=(("BL.pdf", "application/pdf", PDF),),
+        sent_at=SENT + timedelta(hours=14),
+    )
+    (commitment,) = await env.commitments()
+    assert commitment.status == CommitmentStatus.FULFILLED.value
+    async with tenant_session(env.ctx, ws.sessions) as s:
+        (fu,) = (await s.execute(select(FollowUp))).scalars().all()
+    assert fu.status == FollowUpStatus.RESOLVED.value
 
 
 async def test_held_conversation_is_only_marked_overdue(ws: Workspace) -> None:

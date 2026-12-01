@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.follow_up import FollowUp, FollowUpStepRecord
+from app.models.intake import Commitment
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
@@ -31,6 +32,11 @@ from app.repositories.shipment import ShipmentRepositories
 
 class FollowUpRepository(BaseRepository[FollowUp]):
     model = FollowUp
+
+    async def commitment_status(self, commitment_id: uuid.UUID) -> str | None:
+        """The Smart inbox commitment a COMMITMENT follow-up chases (ADR 0063)."""
+        stmt = select(Commitment.status).where(Commitment.id == commitment_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_locked(self, follow_up_id: uuid.UUID) -> FollowUp | None:
         stmt = select(FollowUp).where(FollowUp.id == follow_up_id).with_for_update()

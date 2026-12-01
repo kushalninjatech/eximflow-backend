@@ -24,7 +24,7 @@ from app.ai.schemas.document_extraction import NameEquivalence
 from app.core import copy
 from app.core.constants import Channel
 from app.core.exceptions import NotFoundError
-from app.core.rules_constants import CheckRunTrigger
+from app.core.rules_constants import CheckRunTrigger, DiscrepancyStatus, Severity
 from app.core.tenancy import TenantContext
 from app.models.extraction import DiscrepancyAIReview
 from app.models.party import Contact
@@ -42,6 +42,8 @@ from app.services.check_matrix import (
 )
 from app.services.check_service import CheckService
 from app.services.letter_of_credit_service import LetterOfCreditService
+from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.shipments.proposals import RiskSignalsUpdated
 
 _SKIP_REASONS = {
     "internal_document": "skip_internal",
@@ -136,7 +138,19 @@ class _Ports:
 
     async def run_checks(self, request: CheckRunRequest) -> CheckRunRead:
         async with self._scope(self._ctx) as r:
-            return await self._checks(self._ctx, r).run(request)
+            result = await self._checks(self._ctx, r).run(request)
+            # Shipment risk follows the paperwork, as on the glue path (ADR 0041): the
+            # coordinator records how many blocking mismatches are open, in this transaction.
+            blocking = sum(
+                1
+                for d in await r.discrepancies.for_shipment(request.shipment_id)
+                if d.status == DiscrepancyStatus.OPEN.value
+                and d.severity == Severity.BLOCKING.value
+            )
+            await ShipmentCoordinator(self._ctx, r.shipments).apply(
+                request.shipment_id, RiskSignalsUpdated(open_blocking_discrepancies=blocking)
+            )
+            return result
 
     async def has_review(self, discrepancy_id: uuid.UUID, fingerprint: str) -> bool:
         async with self._scope(self._ctx) as r:

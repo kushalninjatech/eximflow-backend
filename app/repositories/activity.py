@@ -86,6 +86,11 @@ class AuditRepository(BaseRepository[AuditLog]):
 class EventRepository(BaseRepository[DomainEvent]):
     model = DomainEvent
 
+    async def exists_of_type(self, type: str) -> bool:
+        """Whether this tenant has any event of `type` (e.g. the demo seed's completion mark)."""
+        stmt = select(DomainEvent.id).where(DomainEvent.type == type).limit(1)
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
     async def append(
         self,
         ctx: TenantContext,

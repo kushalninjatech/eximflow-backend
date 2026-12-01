@@ -14,6 +14,7 @@ cp .env.example .env
 make up          # postgres, redis, qdrant, rustfs (S3)
 make migrate
 uv run python -m app.seed reference   # countries, currencies, ports, HS ... (idempotent)
+uv run python -m app.seed demo        # synthetic demo workspaces (idempotent, dev only)
 make run         # http://localhost:8000/api/v1/readyz · /docs
 make worker      # Celery, all queues (another terminal)
 make beat        # RedBeat scheduler (another terminal)
@@ -232,6 +233,10 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   filed automatically; countries without a scheme simply have none.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
+- Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/payment-advice` reads the email
+  with a quarantined reader and returns the `POST /payments` body (`source = advice_email`) with
+  candidate invoices and evidence. Nothing is recorded, and payments from an advice are never
+  auto-applied. The Operations summary's receivables block comes from this module.
 ## Smart inbox and Orders AI analysis
 
 - After the ingest task stores a message it enqueues `eximflow.intake.run` (`ai_fast` queue,
@@ -274,7 +279,32 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   and booking requests as Approvals drafts, AI reading of replies (`freight_quote_extraction`,
   evidence-checked, always reviewed), and `POST /freight-quotes/compare` with the recommendation
   and its reasons. Quotes are costs: viewers can't read them (ADR 0025).
+- `POST /api/v1/freight-quotes/{id}/select` proposes choosing a quote (a money decision in
+  Approvals); once approved, the outbox handler marks it chosen and drafts the booking request to
+  the provider (ADR 0063).
+
+## Demo workspaces and walkthrough (ADR 0064)
+
+`uv run python -m app.seed demo` creates **Meridian Exports** (Mumbai/Mundra, India pack, fiscal
+year from April) as the UI prototype shows it — users per role, parties and carriers, DG products,
+shipments EXP-0384…0425 across stages and lanes, RFQ-0229…, QT-26-114 → PI/26-27/088,
+INV/26-27/03xx with ageing and payments, the EXP-0409 BL draft with its HS-code and consignee
+mismatches, inbox threads including a held lookalike-domain bank-change email, approvals in every
+tab, memory and tracking — plus **Nordhafen Handel GmbH**, a small EU importer. Everything is
+synthetic and goes through the real API and workflows with a scripted fake model; running it again
+changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner` (or `demo_admin`,
+`demo_ops`, `demo_finance`, `demo_viewer`).
+
+`uv run python scripts/demo_walkthrough.py` walks the prototype's screens through the API and
+prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
+AI steps skipped).
 
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
+
+Conventions (ADR 0065, `app/api/openapi.py`): `operationId` is the endpoint function's name
+(`list_shipments`, unique across the API), every operation has a summary and one tag, every error
+is `application/problem+json` with the `Problem` schema (statuses derived from each endpoint's
+dependencies, plus `default`), non-JSON bodies (HTML previews, Word/Excel exports, the SSE stream)
+have string schemas, and the export is byte-stable (sorted keys; `tests/api/test_openapi.py`).

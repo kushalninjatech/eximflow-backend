@@ -5,11 +5,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.approval_constants import AutomationKey
 from app.core.shipment_constants import CutoffKind, RiskLevel
 from app.schemas.activity import EventRead
+from app.schemas.payments import BucketTotal, CurrencyAmount
 
 
 class DecisionsWaiting(BaseModel):
@@ -64,8 +65,18 @@ class DocumentsSummary(BaseModel):
 
 
 class ReceivablesSummary(BaseModel):
+    """From the payments module (ADR 0063). Amounts need finance access (ADR 0044): others see
+    counts and buckets with `amount: null`."""
+
     available: bool
     message: str
+    amounts_visible: bool = False
+    outstanding: list[CurrencyAmount] = Field(default_factory=list)
+    overdue: list[CurrencyAmount] = Field(default_factory=list)
+    ageing: list[BucketTotal] = Field(default_factory=list)
+    overdue_invoices: int = 0
+    reminders_waiting: int = 0
+    realisation_open: int = 0
 
 
 class OperationsSummary(BaseModel):

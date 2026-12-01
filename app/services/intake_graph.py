@@ -98,7 +98,11 @@ from app.services.intake.signals import (
     deterministic_signals,
     reader_signals,
 )
-from app.services.intake.wiring import approval_service, requirement_service
+from app.services.intake.wiring import (
+    approval_service,
+    follow_up_service,
+    requirement_service,
+)
 
 log = get_logger("intake.graph")
 
@@ -792,11 +796,14 @@ class IntakeGraph:
                 continue
             if open_c.involves_document and st.msg.attachment_count == 0:
                 continue
+            chased = open_c.status != CommitmentStatus.OPEN.value
             open_c.status = CommitmentStatus.FULFILLED.value
             open_c.resolved_at = clock.now()
             open_c.resolved_by_message_id = st.message_id
             await repos.lookup.flush()
             await TimerRepository(s).cancel_for_subject(COMMITMENT_SUBJECT, open_c.id)
+            if chased:  # Follow-ups was chasing it: stop now (ADR 0063).
+                await follow_up_service(st.ctx, s).resolve_commitment(open_c.id)
         cls = st.cls
         if cls is None or cls.commitment is None:
             return None
@@ -955,6 +962,9 @@ class IntakeGraph:
         cls = st.cls
         if status is not AnalysisStatus.COMPLETED or cls is None or thread.held:
             return actions
+        if IntakeIntent.PAYMENT_ADVICE in (cls.intent, *cls.secondary_intents):
+            # Suggestion only: no approval, nothing recorded (ADR 0063).
+            actions.append(_action(SuggestedActionKind.RECORD_PAYMENT))
         if cls.intent not in ACK_INTENTS or thread.party_id is None:
             return actions
         contact = await _recipient(repos, thread, st.msg)

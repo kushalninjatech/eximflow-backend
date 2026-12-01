@@ -27,6 +27,14 @@ _ACCOUNT = re.compile(
     re.IGNORECASE,
 )
 _CARD = re.compile(r"\b(\d(?:[ \-]?\d){12,18})\b")
+# Record ids (UUIDs) are never account or card numbers, but their all-digit groups can look like
+# one ("...-8060-123456789012" is a Luhn-valid 16-digit run about one time in ten). Redacting them
+# broke Purser citations: the model saw a mangled id and could not cite the record it was given.
+_UUID = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+_UUID_SLOT = "\x00uuid{}\x00"
+_UUID_SLOT_RE = re.compile("\x00uuid(\\d+)\x00")
 
 
 @dataclass(frozen=True)
@@ -87,7 +95,15 @@ def redact_text(text: str) -> RedactionResult:
             return CARD_MARK
         return m.group(0)
 
-    out = _IBAN.sub(iban, text)
+    ids: list[str] = []
+
+    def hold(m: re.Match[str]) -> str:
+        ids.append(m.group(0))
+        return _UUID_SLOT.format(len(ids) - 1)
+
+    out = _UUID.sub(hold, text.replace("\x00", ""))
+    out = _IBAN.sub(iban, out)
     out = _ACCOUNT.sub(account, out)
     out = _CARD.sub(card, out)
+    out = _UUID_SLOT_RE.sub(lambda m: ids[int(m.group(1))], out)
     return RedactionResult(out, dict(counts))

@@ -26,5 +26,5 @@ async def operations_summary(
     limit: Annotated[int, Query(ge=1, le=50)] = 10,
 ) -> OperationsSummary:
     """Decisions waiting, overnight activity, at-risk shipments, next cut-offs, documents,
-    receivables (placeholder) and the latest work done by automations."""
+    receivables (amounts for finance) and the latest work done by automations."""
     return await service.summary(since=since, limit=limit)

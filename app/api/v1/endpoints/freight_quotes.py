@@ -27,6 +27,7 @@ from app.schemas.freight import (
     FreightQuoteRequest,
     FreightReplyParse,
     FreightRequestResult,
+    QuoteSelectionResult,
 )
 from app.services.freight_quote_service import FreightQuoteService, quote_filters
 from app.services.idempotency_service import IdempotencyService
@@ -138,6 +139,24 @@ async def parse_reply(
     quote = await service.parse_reply(quote_id, body.message_id)
     response.headers["ETag"] = etag_for(quote.version)
     return quote
+
+
+@router.post(
+    "/{quote_id}/select",
+    response_model=QuoteSelectionResult,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+)
+async def select_quote(
+    quote_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
+) -> QuoteSelectionResult:
+    """Choose this quote: a decision with its landed cost waits in Approvals; once approved the
+    quote is marked chosen and the booking request is drafted (ADR 0063)."""
+    result = await service.propose_selection(
+        quote_id, expected_version=parse_if_match(if_match) if if_match is not None else None
+    )
+    response.headers["ETag"] = etag_for(result.quote.version)
+    return result
 
 
 @router.post(

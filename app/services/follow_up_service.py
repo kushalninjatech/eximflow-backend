@@ -293,24 +293,34 @@ class FollowUpService:
         party_id: uuid.UUID,
         due_at: datetime,
         shipment_id: uuid.UUID | None = None,
+        commitment_id: uuid.UUID | None = None,
+        ref: str | None = None,
+        start_now: bool = False,
     ) -> FollowUp:
         """For intake: a party promised `item` by `due_at`. The party comes from master data
-        (the thread's linked party), never from message text. The chase starts at the due date."""
+        (the thread's linked party), never from message text; so does `item` (a fixed label).
+
+        `commitment_id` links the Smart inbox commitment: the chase ends once intake sees the
+        promise kept (ADR 0063). `start_now` runs the first step at once (the promised time has
+        already passed) instead of scheduling it for `due_at`."""
         shipment = await self._r.shipments.shipments.get_live(shipment_id) if shipment_id else None
         row = await self._open(
             kind=FollowUpKind.COMMITMENT,
             dedupe_key=f"follow_up:commitment:{key}"[:200],
             title=copy.FOLLOW_UPS["commitment_title"].format(
-                item=item, ref=shipment.ref if shipment else item
+                item=item, ref=shipment.ref if shipment else (ref or item)
             ),
             item=item[:120],
             shipment=shipment,
             party_id=party_id,
             due_at=due_at,
             subject_type="commitment",
-            subject_id=None,
+            subject_id=commitment_id,
         )
         if row.steps_taken == 0:
+            if start_now:
+                await self._graph.run(row.id, now=clock.now())
+                return row
             row.next_due_at = due_at
             await self._r.timers.schedule(
                 tenant_id=self._ctx.tenant_id,
@@ -322,6 +332,16 @@ class FollowUpService:
             )
             await self._r.follow_ups.flush()
         return row
+
+    async def resolve_commitment(self, commitment_id: uuid.UUID) -> bool:
+        """Intake saw the promise kept: end its chase now (idempotent). True if one ended."""
+        row = await self._r.follow_ups.by_dedupe_key(
+            f"follow_up:commitment:{commitment_id}"[:200], lock=True
+        )
+        if row is None or row.status not in OPEN_FOLLOW_UP_STATUSES:
+            return False
+        await self._graph.resolve(row, now=clock.now())
+        return True
 
     async def run_step(self, follow_up_id: uuid.UUID) -> FollowUpState:
         """A step timer (or a commitment's due date) fired."""

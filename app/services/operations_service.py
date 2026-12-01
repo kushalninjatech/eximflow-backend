@@ -6,7 +6,8 @@
 - at-risk shipments (blocking first), next hard cut-offs with countdown targets;
 - required documents of active shipments (statuses live from the documents, ADR 0041) and open
   mismatches;
-- receivables: a placeholder until the payments module lands;
+- receivables: open and overdue invoices per currency and ageing bucket from the payments module
+  (amounts only for finance, ADR 0044, 0063);
 - "AI at work": the latest automation events with display lines from `app.core.copy`.
 """
 
@@ -39,6 +40,7 @@ from app.schemas.operations import (
     OvernightActivity,
     ReceivablesSummary,
 )
+from app.services.receivables_service import ReceivablesService
 from app.services.shipments.requirements import live_status
 
 OVERNIGHT_FROM = time(18, 0)
@@ -60,11 +62,17 @@ def overnight_since(now: datetime, timezone: str) -> datetime:
 
 class OperationsService:
     def __init__(
-        self, ctx: TenantContext, repo: OperationsRepository, tenants: TenantRepository
+        self,
+        ctx: TenantContext,
+        repo: OperationsRepository,
+        tenants: TenantRepository,
+        *,
+        receivables: ReceivablesService | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repo
         self._tenants = tenants
+        self._receivables = receivables
 
     async def summary(
         self, *, since: datetime | None = None, limit: int = 10, feed_limit: int = 20
@@ -81,13 +89,37 @@ class OperationsService:
             at_risk=await self._at_risk(limit),
             next_cutoffs=await self._cutoffs(now, limit),
             documents=await self._documents(active),
-            receivables=ReceivablesSummary(
-                available=False, message=copy.OPERATIONS["receivables_pending"]
-            ),
+            receivables=await self._receivables_summary(),
             ai_feed=[
                 EventRead.model_validate(e)
                 for e in await self._r.latest_automation_events(limit=feed_limit)
             ],
+        )
+
+    async def _receivables_summary(self) -> ReceivablesSummary:
+        if self._receivables is None:
+            return ReceivablesSummary(
+                available=False, message=copy.OPERATIONS["receivables_pending"]
+            )
+        p = await self._receivables.summary()
+        count = sum(a.count for a in p.money_in_motion)
+        overdue = sum(a.count for a in p.overdue)
+        if count == 0:
+            message = copy.OPERATIONS["receivables_none"]
+        elif overdue == 0:
+            message = copy.OPERATIONS["receivables_clear"].format(count=count)
+        else:
+            message = copy.OPERATIONS["receivables_overdue"].format(overdue=overdue, count=count)
+        return ReceivablesSummary(
+            available=True,
+            message=message,
+            amounts_visible=p.amounts_visible,
+            outstanding=p.money_in_motion,
+            overdue=p.overdue,
+            ageing=p.ageing,
+            overdue_invoices=overdue,
+            reminders_waiting=p.reminders_waiting,
+            realisation_open=p.realisation_open,
         )
 
     async def _overnight(self, since: datetime) -> OvernightActivity:

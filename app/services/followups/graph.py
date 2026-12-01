@@ -35,6 +35,7 @@ from app.core.compose_constants import (
 from app.core.constants import AuditAction
 from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError
+from app.core.intake_constants import CommitmentStatus
 from app.core.logging import get_logger
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
@@ -69,6 +70,7 @@ log = get_logger("follow_ups")
 SUBJECT = "follow_up"
 QUIET_FLAG = "quiet_hours"
 TERMINAL_STAGES = frozenset({ShipmentStage.CLOSED, ShipmentStage.CANCELLED})
+CLOSED_COMMITMENTS = frozenset({CommitmentStatus.FULFILLED.value, CommitmentStatus.CANCELLED.value})
 
 
 @dataclass(frozen=True)
@@ -148,6 +150,15 @@ class FollowUpGraph:
 
     async def still_needed(self, fu: FollowUp, now: datetime) -> bool:
         """Deterministic: is the awaited thing still missing?"""
+        if (
+            fu.kind == FollowUpKind.COMMITMENT
+            and fu.subject_type == "commitment"
+            and fu.subject_id is not None
+        ):
+            # A promise found by the Smart inbox: done once intake saw it kept (ADR 0063).
+            status = await self._r.follow_ups.commitment_status(fu.subject_id)
+            if status is None or status in CLOSED_COMMITMENTS:
+                return False
         if fu.shipment_id is None:
             return True
         shipment = await self._r.shipments.shipments.get_live(fu.shipment_id)
@@ -394,6 +405,9 @@ class FollowUpGraph:
 
     async def _ref(self, fu: FollowUp) -> str:
         if fu.shipment_id is None:
+            if fu.kind == FollowUpKind.COMMITMENT:
+                # The title names records for people inside the company; the message doesn't.
+                return copy.FOLLOW_UPS["commitment_ref"]
             return fu.title
         shipment = await self._r.shipments.shipments.get_live(fu.shipment_id)
         return shipment.ref if shipment else fu.title

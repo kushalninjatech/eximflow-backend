@@ -202,6 +202,14 @@ class FreightComparison(BaseModel):
     quotes: list[ComparedQuote]
 
 
+class QuoteSelectionResult(BaseModel):
+    """`POST /freight-quotes/{id}/select`: the decision waiting in Approvals (ADR 0063)."""
+
+    quote: FreightQuoteRead
+    approval_id: uuid.UUID
+    route: ApprovalRoute
+
+
 class BookingRequestResult(BaseModel):
     quote: FreightQuoteRead
     approval_id: uuid.UUID

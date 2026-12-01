@@ -19,6 +19,7 @@ from app.ai.schemas.intake import (
     RequirementExtraction,
 )
 from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
@@ -34,6 +35,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "compose_assist.v1": ComposeAssist,
     "freight_quote_extraction.v1": FreightQuoteExtraction,
     "recovery_wording.v1": RecoveryWording,
+    "payment_advice_extraction.v1": PaymentAdviceExtraction,
 }
 
 

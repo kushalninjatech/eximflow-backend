@@ -15,6 +15,7 @@ from app.services.approval_guards import ApprovalGuards, default_guards
 from app.services.compose.finalize import finalize_guard, handle_finalize
 from app.services.compose.sample import sample_context
 from app.services.compose_service import context_sha256, safe_name
+from app.services.freight.selection import handle_select_freight_quote
 from app.services.outbox_handlers import ActionHandlerRegistry, default_action_registry
 from app.services.timer_handlers import default_registry
 
@@ -46,9 +47,12 @@ async def test_finalize_handler_ignores_items_without_a_document() -> None:
 def test_default_registrations() -> None:
     assert default_guards()._guards[ActionType.FINALIZE_DOCUMENT] == [finalize_guard]
     actions = default_action_registry()
-    assert actions.kinds() == frozenset({"approval.finalize_document"})
+    assert actions.kinds() == frozenset(
+        {"approval.finalize_document", "approval.select_freight_quote"}
+    )
     assert actions.get("approval.finalize_document") is handle_finalize
-    assert actions.get("approval.select_freight_quote") is None
+    assert actions.get("approval.select_freight_quote") is handle_select_freight_quote
+    assert actions.get("approval.move_money") is None
     timers = default_registry()
     assert timers.kinds() >= {
         TimerKind.CUTOFF_REMINDER.value,

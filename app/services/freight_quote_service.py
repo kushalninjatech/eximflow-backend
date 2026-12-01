@@ -44,7 +44,7 @@ from app.models.freight import FreightQuote, FreightQuoteLine
 from app.models.party import Contact, Party
 from app.repositories.freight import FREIGHT_ROLES, QuoteFilters
 from app.repositories.tracking_unit import TrackingUnit
-from app.schemas.approval import ProposalCreate
+from app.schemas.approval import MoneyIn, ProposalCreate, Reasoning
 from app.schemas.freight import (
     BookingRequestResult,
     ComparedQuote,
@@ -57,6 +57,7 @@ from app.schemas.freight import (
     FreightQuoteRead,
     FreightQuoteRequest,
     FreightRequestResult,
+    QuoteSelectionResult,
     SideTotals,
     SkippedProvider,
 )
@@ -568,6 +569,104 @@ class FreightQuoteService:
         if excluded is QuoteExclusion.OTHER_CURRENCY:
             return r["other_currency"].format(currency=currency or "-", target=target or "-")
         return r[excluded.value]
+
+    # ================================================================ selection (ADR 0063)
+
+    async def ensure_selectable(self, quote: FreightQuote) -> None:
+        """A quote can be chosen when it was received, checked by a person and is still valid."""
+        if quote.status not in (
+            FreightQuoteStatus.RECEIVED.value,
+            FreightQuoteStatus.SELECTED.value,
+        ):
+            raise ConflictError(copy.FREIGHT["not_received"], details={"code": "not_received"})
+        if quote.needs_review:
+            raise ConflictError(
+                copy.FREIGHT_REASONS["needs_review"], details={"code": "needs_review"}
+            )
+        if quote.valid_until is not None and quote.valid_until < clock.now().date():
+            raise ConflictError(copy.FREIGHT["expired"], details={"code": "expired"})
+        if quote.landed_amount is None or quote.landed_currency is None:
+            raise ConflictError(copy.FREIGHT_REASONS["no_total"], details={"code": "no_total"})
+
+    async def propose_selection(
+        self, quote_id: uuid.UUID, *, expected_version: int | None = None
+    ) -> QuoteSelectionResult:
+        """Choosing a quote commits money: a `select_freight_quote` decision in Approvals. Once
+        approved, the outbox handler marks it selected and drafts the booking request."""
+        quote = await self._quote(quote_id, lock=True)
+        if expected_version is not None:
+            ensure_version(expected_version, quote.version)
+        if quote.status == FreightQuoteStatus.BOOKING_REQUESTED.value:
+            raise ConflictError(copy.FREIGHT["already_booked"], details={"code": "already_booked"})
+        await self.ensure_selectable(quote)
+        assert quote.landed_amount is not None
+        assert quote.landed_currency is not None
+        party = await self._u.freight.parties.get_live(quote.provider_party_id)
+        if party is None:
+            raise BadRequestError(copy.FREIGHT["provider_not_found"])
+        if self._approvals is None:  # pragma: no cover - always wired by deps
+            raise RuntimeError("approvals are required to select a quote")
+        name = party.display_name or party.legal_name
+        lane = f"{quote.origin}-{quote.destination} {quote.container_count} x {quote.equipment}"
+        outcome = await self._approvals.propose(
+            ProposalCreate(
+                automation=AutomationKey.FREIGHT_QUOTES,
+                action_type=ActionType.SELECT_FREIGHT_QUOTE,
+                summary=copy.FREIGHT["select_summary"].format(name=name, lane=lane)[:300],
+                subject_type=SUBJECT,
+                subject_id=quote.id,
+                recipient_party_id=party.id,
+                payload={
+                    "quote_id": str(quote.id),
+                    "shipment_id": str(quote.shipment_id) if quote.shipment_id else None,
+                    "provider_party_id": str(party.id),
+                    "lane": lane,
+                },
+                money=MoneyIn(amount=quote.landed_amount, currency=quote.landed_currency),
+                reasoning=Reasoning(
+                    trigger=copy.FREIGHT["select_trigger"].format(name=name, lane=lane),
+                    reasoning=copy.FREIGHT["booking_reasoning"],
+                    if_approved=copy.FREIGHT["if_select_approved"].format(name=name),
+                ),
+                dedupe_key=f"freight-select:{quote.id}:{quote.version}",
+            )
+        )
+        await self._record(quote, AuditAction.UPDATE, "freight_quote.selection_proposed")
+        return QuoteSelectionResult(
+            quote=await self.get(quote.id),
+            approval_id=outcome.approval.id,
+            route=outcome.approval.route,
+        )
+
+    async def apply_selection(self, quote_id: uuid.UUID) -> FreightQuote | None:
+        """The approved decision (outbox `approval.select_freight_quote`): idempotent. Another
+        quote selected for the same shipment and lane goes back to `received`."""
+        quote = await self._u.freight.quotes.get_one(quote_id, lock=True)
+        if quote is None:
+            raise ConflictError(copy.FREIGHT["quote_not_found"])
+        if quote.status in (
+            FreightQuoteStatus.SELECTED.value,
+            FreightQuoteStatus.BOOKING_REQUESTED.value,
+        ):
+            return None
+        await self.ensure_selectable(quote)
+        if quote.shipment_id is not None:
+            for other in await self._u.freight.quotes.for_lane(
+                origin=quote.origin,
+                destination=quote.destination,
+                equipment=quote.equipment,
+                statuses=(FreightQuoteStatus.SELECTED.value,),
+                shipment_id=quote.shipment_id,
+            ):
+                if other.id != quote.id:
+                    other.status = FreightQuoteStatus.RECEIVED.value
+                    other.version += 1
+        quote.status = FreightQuoteStatus.SELECTED.value
+        quote.version += 1
+        quote.updated_by = self._ctx.actor_id
+        await self._u.freight.quotes.flush()
+        await self._record(quote, AuditAction.APPROVE, "freight_quote.selected")
+        return quote
 
     # ================================================================ booking request
 

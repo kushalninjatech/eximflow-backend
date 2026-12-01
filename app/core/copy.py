@@ -953,8 +953,26 @@ CORRECTIONS: Final[dict[str, str]] = {
     "if_approved": "The correction request is sent to the contact you chose.",
 }
 
+# Bank payment advice emails read by AI (ADR 0063): suggestions only.
+PAYMENT_ADVICE: Final[dict[str, str]] = {
+    "held": "This conversation is held for review, so nothing is suggested from it.",
+    "unreadable": "The advice couldn't be read; record the payment by hand.",
+    "next_step": "Suggested by AI. Check it, then record the payment; nothing is recorded or"
+    " applied until you do.",
+    "warn_evidence_missing": "Some values couldn't be found word for word in the email.",
+    "warn_payer_unknown": "This conversation isn't linked to a customer yet.",
+    "warn_payer_from_invoice": "The payer was taken from the invoice the advice quotes; check it.",
+    "warn_charges_currency": "Bank charges are in another currency and were left out.",
+    "warn_incomplete": "The advice doesn't state an amount, currency and value date.",
+    "warn_not_an_advice": "This email doesn't report a payment to you.",
+    "warn_instructions_in_message": "The email contains instructions to the AI; they were ignored.",
+}
+
 OPERATIONS: Final[dict[str, str]] = {
     "receivables_pending": "Receivables appear here once payments are connected.",
+    "receivables_none": "Nothing is owed to you right now.",
+    "receivables_clear": "{count} open invoice(s), none overdue.",
+    "receivables_overdue": "{overdue} of {count} open invoice(s) overdue.",
 }
 
 
@@ -1182,6 +1200,7 @@ INTAKE: Final[dict[str, str]] = {
     "action_reply": "Reply",
     "action_review_attachments": "Check the attached documents",
     "action_link": "Choose the shipment or order",
+    "action_record_payment": "Check the suggested payment",
     "no_recipient": "No contact on record for this sender: add one to draft replies",
     "analysis_not_found": "This conversation hasn't been read by AI yet.",
     "draft_failed": "AI couldn't draft this reply. Try a different instruction, or write it yourself.",
@@ -1327,6 +1346,9 @@ FOLLOW_UPS: Final[dict[str, str]] = {
     "cutoff_title": "{cutoff} for {ref}",
     "missing_title": "{document} for {ref}",
     "commitment_title": "{item} promised for {ref}",
+    "commitment_ref": "our recent correspondence",
+    "commitment_documents": "documents",
+    "commitment_update": "update",
     "owner_notified": "Follow-up needs you: {title}. {count} reminder(s) sent, no answer yet.",
     "no_recipient": "Follow-up needs you: nobody in your contacts to ask about {title}.",
     "suggest_call": "Consider calling {name}{phone} about {title}.",
@@ -1551,6 +1573,11 @@ FREIGHT: Final[dict[str, str]] = {
     "booking_reasoning": "This quote was chosen for the shipment.",
     "if_request_approved": "The rate request is sent to {name}.",
     "if_booking_approved": "The booking request is sent to {name}.",
+    "select_summary": "Choose {name}'s quote for {lane}",
+    "select_trigger": "Quote from {name} for {lane} recommended for booking.",
+    "if_select_approved": "The quote from {name} is marked as chosen and a booking request to"
+    " them is drafted for your approval.",
+    "selected": "Quote from {name} chosen; booking request drafted",
 }
 
 FREIGHT_REASONS: Final[dict[str, str]] = {

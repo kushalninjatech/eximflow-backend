@@ -300,3 +300,23 @@ def test_every_tool_has_a_schema_closed_to_extra_fields(name: str) -> None:
     spec = TOOLS_BY_NAME[name].spec()
     assert spec.input_schema.get("additionalProperties") is False
     assert spec.name == name
+
+
+async def test_a_record_id_that_looks_like_a_card_number_is_still_citable(
+    tenant_a: TenantContext,
+) -> None:
+    """Regression: redaction of tool results must leave record ids intact, or the model can't
+    cite them and the citation is dropped (seen as an intermittent empty citation set)."""
+    approval = uuid.UUID("01a23059-5b1c-75f3-8060-123456789015")  # "8060123456789015": Luhn-valid
+    box = StubToolbox(
+        {"get_shipment": ToolOutcome.ok({"ok": True}, [RecordRef("approval", approval, "Draft")])}
+    )
+    r, planner = planner_for(box)
+    r.script(
+        call(("get_shipment", {"shipment_id": str(SHIPMENT)})),
+        lambda req: say(f"Drafted {cite('approval', records(req, 'approval')[0]['id'])}."),
+    )
+    _, result = await run(planner, tenant_a)
+    assert result.checked is not None
+    assert [c.id for c in result.checked.citations] == [approval]
+    assert result.checked.rejected == ()

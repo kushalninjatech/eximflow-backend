@@ -11,7 +11,9 @@ from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import TenantRepository
+from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -33,6 +35,8 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.services.approval_service import ApprovalService, ApprovalSettings
+from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
+from app.services.followups.memory import ConfirmedMemoryFacts
 from app.services.numbering_service import NumberingService
 from app.services.order_support import OrderRepositories
 from app.services.requirement_service import RequirementService
@@ -86,3 +90,16 @@ def approval_service(
     ctx: TenantContext, db: DbSession, settings: ApprovalSettings | None = None
 ) -> ApprovalService:
     return ApprovalService(ctx, ApprovalRepositories.on(db), settings=settings)
+
+
+def follow_up_service(
+    ctx: TenantContext, db: DbSession, settings: ApprovalSettings | None = None
+) -> FollowUpService:
+    """Follow-ups chase promises found by the Smart inbox (ADR 0054, 0063)."""
+    return FollowUpService(
+        ctx,
+        FollowUpRepositories.on(db),
+        approval_service(ctx, db, settings),
+        memory=ConfirmedMemoryFacts(MemoryItemRepository(db)),
+        settings=FollowUpServiceSettings.from_config(),
+    )

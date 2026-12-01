@@ -2,7 +2,8 @@
 
 The dispatcher claims such an item, runs the handler registered for its kind in the claim
 transaction (inside a savepoint), and records it as done. These are internal effects (mark a
-document issued, select a freight quote), so nothing crosses the network. A handler raising a
+document issued, select a freight quote and draft its booking request), so nothing crosses the
+network. A handler raising a
 `ConflictError` refuses the action (the item fails visibly with `refused`); any other error leaves
 the item pending for a retry. Handlers must be idempotent: an item can be dispatched twice after a
 crash.
@@ -17,6 +18,7 @@ from app.core.tenancy import TenantContext
 from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
 from app.services.compose.finalize import handle_finalize
+from app.services.freight.selection import handle_select_freight_quote
 
 ActionHandler = Callable[[TenantContext, ApprovalRepositories, OutboxItem], Awaitable[None]]
 
@@ -40,6 +42,9 @@ class ActionHandlerRegistry:
 def default_action_registry() -> ActionHandlerRegistry:
     registry = ActionHandlerRegistry()
     registry.register(action_spec(ActionType.FINALIZE_DOCUMENT).outbox_kind, handle_finalize)
+    registry.register(
+        action_spec(ActionType.SELECT_FREIGHT_QUOTE).outbox_kind, handle_select_freight_quote
+    )
     return registry
 
 

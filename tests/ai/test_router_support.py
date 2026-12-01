@@ -325,3 +325,31 @@ def test_circuit_breaker_opens_and_half_opens() -> None:
         assert health.available("p")
         health.record_success("p")
         assert health.retry_after_s("p") is None
+
+
+# A UUIDv7 whose last two groups form a Luhn-valid 16-digit run ("8060-123456789015"): before the
+# fix, the card pattern redacted part of it and Purser could not cite the record (intermittent,
+# about one id in ten).
+CARD_LIKE_ID = "01a23059-5b1c-75f3-8060-123456789015"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        CARD_LIKE_ID,
+        f'{{"records":[{{"type":"approval","id":"{CARD_LIKE_ID}"}}]}}',
+        f"see [[approval:{CARD_LIKE_ID}]].",
+        "01937000-0000-7000-8000-000000000377",
+        "de89a000-1234-4567-8901-234567890123",
+    ],
+)
+def test_record_ids_are_never_redacted(text: str) -> None:
+    result = redact_text(text)
+    assert result.text == text
+    assert not result.redacted
+
+
+def test_a_card_next_to_a_record_id_is_still_redacted() -> None:
+    result = redact_text(f"{CARD_LIKE_ID} paid with 4111 1111 1111 1111")
+    assert result.text == f"{CARD_LIKE_ID} paid with [CARD NUMBER REDACTED]"
+    assert result.counts == {"card_number": 1}
