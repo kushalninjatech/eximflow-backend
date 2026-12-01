@@ -16,12 +16,12 @@ class _CauseError(Exception):
         self.constraint_name = constraint
 
 
-class _Orig(Exception):
+class _OrigError(Exception):
     pass
 
 
 def _integrity(sqlstate: str, constraint: str) -> IntegrityError:
-    orig = _Orig("db")
+    orig = _OrigError("db")
     orig.__cause__ = _CauseError(sqlstate, constraint)
     return IntegrityError("INSERT ...", {}, orig)
 
