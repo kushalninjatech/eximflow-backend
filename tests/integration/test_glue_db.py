@@ -34,7 +34,8 @@ from tests.integration.links_support import new_sales_order, new_shipment
 
 def _migration() -> ModuleType:
     spec = importlib.util.spec_from_file_location("m0020", ROOT / "alembic/versions/0020_glue.py")
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -53,6 +54,12 @@ TOUCHED = {t for t, *_ in FOREIGN_KEYS} | {
 
 def ctx(ws: Workspace) -> TenantContext:
     return TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+
+
+async def add(ws: Workspace, row: object) -> None:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        s.add(row)
+        await s.flush()
 
 
 def _diff(connection: Connection) -> list[Any]:
@@ -106,17 +113,11 @@ async def test_every_cross_module_link_is_a_validated_foreign_key(
 
 
 async def test_a_link_to_a_missing_record_is_refused(ws: Workspace) -> None:
+    thread = MessageThread(
+        tenant_id=ws.tenant_id, channel="email", provider="gmail", shipment_id=uuid.uuid4()
+    )
     with pytest.raises(IntegrityError, match="fk_message_threads_shipment_id_shipments"):
-        async with tenant_session(ctx(ws), ws.sessions) as s:
-            s.add(
-                MessageThread(
-                    tenant_id=ws.tenant_id,
-                    channel="email",
-                    provider="gmail",
-                    shipment_id=uuid.uuid4(),
-                )
-            )
-            await s.flush()
+        await add(ws, thread)
 
 
 async def test_restrict_keeps_a_shipment_that_records_point_at(
@@ -169,9 +170,7 @@ async def test_typed_approval_subjects_must_exist_and_are_kept(
         )
 
     with pytest.raises(IntegrityError, match="fk_approvals_subject_shipment_id_shipments"):
-        async with tenant_session(ctx(ws), ws.sessions) as s:
-            s.add(approval("shipment", uuid.uuid4()))
-            await s.flush()
+        await add(ws, approval("shipment", uuid.uuid4()))
     # Untyped subjects stay free-form.
     async with tenant_session(ctx(ws), ws.sessions) as s:
         s.add(approval("thread", uuid.uuid4()))
@@ -235,9 +234,7 @@ async def test_sent_key_constraints(ws: Workspace, values: dict[str, Any]) -> No
         **values,
     }
     with pytest.raises(IntegrityError):
-        async with tenant_session(ctx(ws), ws.sessions) as s:
-            s.add(OutboundSend(**data))
-            await s.flush()
+        await add(ws, OutboundSend(**data))
 
 
 # ---------------------------------------------------------------- maintenance functions
@@ -324,7 +321,8 @@ async def test_purge_removes_expired_keys_and_old_webhooks_across_tenants(
     for w in (ws, other_ws):
         async with tenant_session(ctx(w), w.sessions) as s:
             keys = (await s.execute(text("SELECT key FROM idempotency_keys"))).scalars().all()
-        assert keys and all(k.startswith("live-") for k in keys)
+        assert keys
+        assert all(k.startswith("live-") for k in keys)
     async with owner_engine.connect() as conn:
         gone = (
             await conn.execute(
