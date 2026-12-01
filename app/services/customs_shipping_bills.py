@@ -18,8 +18,6 @@ from app.schemas.customs import DeclarationRead
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.payments.shipping_bills import ShippingBillRef
 
-PAGE = 100
-
 
 def _ref(d: DeclarationRead) -> ShippingBillRef | None:
     if d.trade_direction is not TradeDirection.EXPORT or d.status not in LIVE_DECLARATION_STATUSES:
@@ -51,11 +49,20 @@ class CustomsShippingBills:
         self._declarations = declarations
         self._lookup = lookup
 
-    async def get(self, declaration_id: uuid.UUID) -> ShippingBillRef | None:
+    async def _read(self, declaration_id: uuid.UUID) -> DeclarationRead | None:
+        await self._lookup.reload_expired(declaration_id)
         try:
-            return _ref(await self._declarations.get(declaration_id))
+            return await self._declarations.get(declaration_id)
         except NotFoundError:
             return None
+
+    async def get(self, declaration_id: uuid.UUID) -> ShippingBillRef | None:
+        found = await self._read(declaration_id)
+        return _ref(found) if found is not None else None
+
+    async def status(self, declaration_id: uuid.UUID) -> str | None:
+        found = await self._read(declaration_id)
+        return found.status.value if found is not None else None
 
     async def find(self, number: str, filed_on: date | None = None) -> list[ShippingBillRef]:
         out = []
@@ -66,6 +73,9 @@ class CustomsShippingBills:
         return out
 
     async def for_shipment(self, shipment_id: uuid.UUID) -> list[ShippingBillRef]:
-        page = await self._declarations.list_declarations(shipment_id=shipment_id, limit=PAGE)
-        found = [r for d in page.items if (r := _ref(d)) is not None]
-        return sorted(found, key=lambda r: (r.filed_on or date.min, str(r.id)))
+        out = []
+        for declaration_id in await self._lookup.ids_for_shipment(shipment_id):
+            found = await self.get(declaration_id)
+            if found is not None:
+                out.append(found)
+        return out

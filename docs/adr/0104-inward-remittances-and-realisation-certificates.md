@@ -87,3 +87,27 @@ Customs declarations landed (ADR 0098, migration 0054), so §3's seam reads them
   and the facts the programme reads (India: `rodtep_claimed`, `drawback_claimed`, `egm_filed`),
   which win over typed ones. A claim re-reads them on every write, so an EGM recorded later clears
   `egm_pending` on the claim's next update. Claims without a customs record work as before.
+
+## Amendment 2 (2026-12-01): money records follow declaration changes in the same transaction
+
+Amendment 1 re-read a declaration only when the money record was next written, so a claim kept
+`egm_pending` after customs recorded the EGM. Now `app/services/customs_links.py` subscribes to the
+customs module's domain events (ADR 0076 hooks: `customs_declaration.created`, `.updated`,
+`.event_recorded`, `.cancelled`; installed at app and worker start) and, in the event's own
+transaction:
+
+- re-links and re-evaluates every incentive claim of the declaration's shipment (or linked to it):
+  the declaration's number, date and facts replace the copies, so an EGM clears `egm_pending` at
+  once and an amended number or date reaches the claim; a declaration filed after a claim that
+  typed its number is linked then;
+- a cancelled declaration keeps the claim's link and blocks it with `declaration_cancelled`; a
+  replacement is never linked behind a person's back (they link it explicitly);
+- open realisation records and live IRM mappings linked to the declaration take its amended
+  number, date and port;
+- every change is idempotent (an unchanged record isn't written) and audited with field-level
+  changes on the record ("… updated from customs"); one `money.customs_refreshed` event per
+  declaration change that touched something. A refresh never drafts a broker amendment (that
+  stays a person's write) and tells the coordinator when a claim's status moved.
+
+The customs module is unchanged: it only appends its events. A person typing another number on a
+linked claim still relinks it by that number; otherwise a linked claim follows its declaration.
