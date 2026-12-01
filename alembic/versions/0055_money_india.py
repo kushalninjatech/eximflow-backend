@@ -465,7 +465,9 @@ def upgrade() -> None:
             ["id"],
             ondelete="RESTRICT",
         )
-        op.create_index(op.f(f"ix_{table}_customs_declaration_id"), table, ["customs_declaration_id"])
+        op.create_index(
+            op.f(f"ix_{table}_customs_declaration_id"), table, ["customs_declaration_id"]
+        )
 
     # ---------------------------------------------------------------- workspace country packs
     op.create_table(
