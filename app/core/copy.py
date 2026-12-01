@@ -720,6 +720,8 @@ VALIDATION_MESSAGES: Final[dict[str, str]] = {
     "hs.length": "{schedule} codes have {expected} digits; this one has {actual}.",
     "hs.chapter": "Chapter {chapter} does not exist in the Harmonized System.",
     "hs.implausible": "Chapter {chapter} does not usually cover {category}; please check the code.",
+    "cas.format": "A CAS number has 2-7 digits, 2 digits and a check digit, like 67-64-1.",
+    "cas.check_digit": "The CAS number's check digit should be {expected}, not {actual}.",
     "iban.format": "An IBAN starts with a 2-letter country code and 2 check digits.",
     "iban.country": "{country} does not use IBANs.",
     "iban.length": "IBANs from {country} have {expected} characters; this one has {actual}.",
