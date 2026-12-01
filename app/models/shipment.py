@@ -81,6 +81,7 @@ class Shipment(
         ),
         CheckConstraint("stage <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
         CheckConstraint("open_blocking_discrepancies >= 0", name="discrepancies_not_negative"),
+        CheckConstraint("tracking_delay_hours >= 0", name="tracking_delay_not_negative"),
         # Human references are unique among live shipments of a tenant.
         Index(
             "uq_shipments_tenant_ref_live",
@@ -146,6 +147,9 @@ class Shipment(
     # Signals other modules send as proposals (document check, payments).
     open_blocking_discrepancies: Mapped[int] = mapped_column(default=0)
     payment_overdue: Mapped[bool] = mapped_column(default=False)
+    # Live tracking (ADR 0056): the first ETA tracking saw, and how far arrival has slipped since.
+    baseline_eta: Mapped[datetime | None] = mapped_column(default=None)
+    tracking_delay_hours: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
 
 

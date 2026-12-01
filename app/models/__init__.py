@@ -17,6 +17,7 @@ from app.models.document import (
 )
 from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
 from app.models.follow_up import FollowUp, FollowUpStepRecord
+from app.models.freight import FreightQuote, FreightQuoteLine
 from app.models.imports import Import, ImportRow
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
@@ -78,6 +79,12 @@ from app.models.shipment import (
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.task import Task
 from app.models.tenant import Tenant
+from app.models.tracking import (
+    ShipmentException,
+    TrackingEvent,
+    TrackingSubscription,
+    VesselPositionRow,
+)
 from app.models.user import AuthIdentity, User
 from app.models.view import SavedView, ViewPreference
 
@@ -115,6 +122,8 @@ __all__ = [
     "FieldEvidence",
     "FollowUp",
     "FollowUpStepRecord",
+    "FreightQuote",
+    "FreightQuoteLine",
     "FxRateRecord",
     "GeneratedDocument",
     "HsChapter",
@@ -169,12 +178,16 @@ __all__ = [
     "SavedView",
     "Shipment",
     "ShipmentDocRequirement",
+    "ShipmentException",
     "ShipmentLine",
     "Task",
     "Tenant",
     "Timer",
+    "TrackingEvent",
+    "TrackingSubscription",
     "Unit",
     "User",
+    "VesselPositionRow",
     "ViewPreference",
     "WebhookEvent",
 ]

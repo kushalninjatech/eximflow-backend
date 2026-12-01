@@ -12,6 +12,7 @@ from app.api.v1.endpoints import (
     documents,
     extraction,
     follow_ups,
+    freight_quotes,
     health,
     imports,
     inbox,
@@ -29,11 +30,13 @@ from app.api.v1.endpoints import (
     rule_packs,
     shipments,
     stream,
+    tracking,
     views,
     workspace,
 )
 from app.api.webhooks import clerk as clerk_webhooks
 from app.api.webhooks import composio as composio_webhooks
+from app.api.webhooks import tracking as tracking_webhooks
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -50,6 +53,8 @@ api_router.include_router(document_templates.router)
 api_router.include_router(documents.router)
 api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
+api_router.include_router(tracking.router)
+api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
 api_router.include_router(order_shipments.router)
@@ -70,3 +75,4 @@ for payments_router in payments.routers:
     api_router.include_router(payments_router)
 api_router.include_router(composio_webhooks.router)
 api_router.include_router(clerk_webhooks.router)
+api_router.include_router(tracking_webhooks.router)

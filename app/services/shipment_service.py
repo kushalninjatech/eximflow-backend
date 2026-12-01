@@ -7,7 +7,9 @@ import builtins
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
@@ -76,6 +78,7 @@ from app.schemas.shipment_requirement import (
     ShipmentRequirements,
     WaiveRequest,
 )
+from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.services.shipments import state
 from app.services.shipments.coordinator import ApplyResult, ShipmentCoordinator
 from app.services.shipments.proposals import (
@@ -108,6 +111,14 @@ _WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 type Versioned[T] = tuple[T, int]
 
 
+class MapOverlay(Protocol):
+    """Latest vessel position and tracking event per shipment (live tracking, ADR 0056)."""
+
+    async def map_overlay(
+        self, shipment_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[TrackingMapPosition | None, TrackingMapEvent | None]]: ...
+
+
 class ShipmentService:
     def __init__(
         self,
@@ -115,11 +126,14 @@ class ShipmentService:
         repos: ShipmentRepositories,
         coordinator: ShipmentCoordinator,
         tenants: TenantRepository,
+        *,
+        map_overlay: MapOverlay | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._coordinator = coordinator
         self._tenants = tenants
+        self._overlay = map_overlay
 
     # ---------------------------------------------------------------- list and board
 
@@ -789,6 +803,11 @@ class ShipmentService:
             else:
                 unplaced += 1
         ports = await self._r.shipments.ports([code for pair in lanes for code in pair])
+        overlay = (
+            await self._overlay.map_overlay([s.id for items in lanes.values() for s in items])
+            if self._overlay is not None
+            else {}
+        )
 
         def port(code: str) -> MapPort:
             p = ports.get(code)
@@ -813,6 +832,8 @@ class ShipmentService:
                             "risk_level": s.risk_level,
                             "etd": s.etd,
                             "eta": s.eta,
+                            "vessel_position": overlay.get(s.id, (None, None))[0],
+                            "latest_event": overlay.get(s.id, (None, None))[1],
                         }
                     )
                     for s in items

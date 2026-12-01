@@ -200,6 +200,8 @@ class TaskSource(StrEnum):
     MANUAL = "manual"
     TIMER = "timer"
     AI = "ai"
+    # Raised by live tracking (rolled container, delays, free days) (ADR 0056).
+    TRACKING = "tracking"
 
 
 class ViewPage(StrEnum):

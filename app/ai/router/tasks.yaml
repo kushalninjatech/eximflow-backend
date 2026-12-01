@@ -289,3 +289,27 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.05"
     allow_bank_details: false
+  freight_quote_extraction:
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: freight_quote_extraction.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  recovery_wording:
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: recovery_wording.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false

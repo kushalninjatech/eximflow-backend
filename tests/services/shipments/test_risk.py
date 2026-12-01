@@ -171,3 +171,13 @@ def test_on_hold_uses_the_stage_it_left() -> None:
     cutoff = CutoffInfo(CutoffKind.SI, NOW + timedelta(hours=2))
     assert assess(inputs(stage=S.ON_HOLD, cutoffs=(cutoff,))).level is RiskLevel.ON_TRACK
     assert assess(inputs(stage=S.BOOKING, cutoffs=(cutoff,))).level is RiskLevel.BLOCKING
+
+
+@pytest.mark.parametrize(("hours", "watch"), [(0, False), (23, False), (24, True), (200, True)])
+def test_tracking_delay_puts_the_shipment_on_watch(hours: int, watch: bool) -> None:
+    result = assess(inputs(stage=S.AT_SEA, tracking_delay_hours=hours))
+    assert (result.level is RiskLevel.WATCH) is watch
+    if watch:
+        assert result.reasons[0].code == "eta_delayed"
+        assert result.reasons[0].message == f"Arrival is {hours} h later than first planned"
+        assert result.reasons[0].data == {"hours": hours}

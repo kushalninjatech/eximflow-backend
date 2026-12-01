@@ -44,4 +44,5 @@ from app.workers import (  # noqa: E402
     ingest,  # noqa: F401
     intake,  # noqa: F401
     maintenance,  # noqa: F401
+    tracking_tasks,  # noqa: F401
 )

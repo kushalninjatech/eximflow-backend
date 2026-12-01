@@ -19,6 +19,7 @@ from app.repositories.intake import IntakeRepositories
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.tracking_unit import TrackingUnit
 
 
 class UnitOfWork:
@@ -68,6 +69,11 @@ class UnitOfWork:
     @cached_property
     def follow_ups(self) -> FollowUpRepositories:
         return FollowUpRepositories.on(self._db)
+
+    @cached_property
+    def tracking(self) -> TrackingUnit:
+        """Tracking, freight and exception-plan repositories (shares `shipments`' session)."""
+        return TrackingUnit.on(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

@@ -298,4 +298,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "follow_up.step",
         "follow_up.commitment_due",
         "follow_up.missing_documents",
+        "tracking.free_time",
+        "exception.follow_up",
     }

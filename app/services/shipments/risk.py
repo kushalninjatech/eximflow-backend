@@ -10,6 +10,7 @@ typed by users (BUILD_PROMPT §4). Rules, worst first:
 | cut-off not done | passed, or < 24 h away | < 72 h away |
 | no confirmed booking before ETD (planning/booking) | ETD passed or < 3 days | < 7 days |
 | overdue open tasks | | any |
+| arrival later than the first tracked ETA (live tracking) | | >= 24 h |
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ CUTOFF_BLOCKING = timedelta(hours=24)
 CUTOFF_WATCH = timedelta(hours=72)
 BOOKING_BLOCKING = timedelta(days=3)
 BOOKING_WATCH = timedelta(days=7)
+# Arrival slipped this many hours past the first ETA tracking saw (ADR 0056).
+TRACKING_DELAY_WATCH_HOURS = 24
 
 # Stages in which cut-offs still matter (the cargo hasn't sailed).
 CUTOFF_STAGES = frozenset(
@@ -59,6 +62,7 @@ class RiskInputs:
     overdue_tasks: int = 0
     open_blocking_discrepancies: int = 0
     payment_overdue: bool = False
+    tracking_delay_hours: int = 0
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,15 @@ def assess(inputs: RiskInputs) -> RiskAssessment:
         )
     reasons.extend(_cutoff_reasons(inputs))
     reasons.extend(_booking_reasons(inputs))
+    if inputs.tracking_delay_hours >= TRACKING_DELAY_WATCH_HOURS:
+        reasons.append(
+            RiskReason(
+                "eta_delayed",
+                RiskLevel.WATCH,
+                copy.RISK_REASONS["eta_delayed"].format(hours=inputs.tracking_delay_hours),
+                {"hours": inputs.tracking_delay_hours},
+            )
+        )
     if inputs.overdue_tasks > 0:
         reasons.append(
             RiskReason(
