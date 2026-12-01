@@ -52,3 +52,21 @@ in one savepoint. References resolve exactly (case-insensitive numbers; parties 
   realisations → open LCs, some invalid rows fixed in place → ageing, order fulfilment balances,
   shipment phases, realisation due list and LC utilisation show the imported book; re-confirming
   every import creates nothing.
+
+## Built (evidence)
+
+- Kinds on the existing endpoints (`x-screens: IMX-02`): templates (`GET /imports/templates/{kind}`
+  for the six kinds), upload, map, fix rows, confirm. API_PLAN §14 import row: `main`.
+- Code: `app/services/imports/opening/` (`reader`, `refs`, `loading`, `grouped`, one importer per
+  kind, `kit` with the marker), `app/services/imports/parsing.py`, `app/core/numbering.could_issue`;
+  module entry points `SalesOrderService.open_balance`, `ShipmentCoordinator.create(ref=)` +
+  `OpeningBalanceRecorded` (`tracks.opening_moves`/`opening_conflicts`),
+  `ReceivablesService.open_balance`, `RealisationService.open_balance`,
+  `LetterOfCreditService.create(opening=)`.
+- Tests: unit `tests/services/imports/test_opening_*.py`, `test_parsing.py`, `test_permissions.py`,
+  `tests/services/shipments/test_tracks_opening.py`, `tests/core/test_numbering_collisions.py`;
+  integration `tests/integration/imports/test_open_balances.py`, `test_opening_modules.py`,
+  `test_opening_refusals.py`, `test_migration_0059.py`, acceptance
+  `test_open_balances_acceptance.py`.
+- Not built: licence balances (P1 licences module); AI column mapping for the new kinds (the
+  reader's prompt v1 covers parties and products; the new kinds map by synonyms and by hand).

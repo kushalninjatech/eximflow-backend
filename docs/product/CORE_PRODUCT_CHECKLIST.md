@@ -315,8 +315,8 @@ Filing itself stays manual or with the CHA (no government APIs). We record outco
 
 | Item | Pri | BE | FE |
 |---|---|---|---|
-| Import masters (parties, contacts, products, price lists) with column mapping and dedupe | P0 | parties/products ✓ (br:integrations) | onboarding (rows go nowhere in mock) |
-| Import open balances: open orders, open shipments, open invoices, open realisation entries, open LCs, licence balances | P0 | ✗ | ✗ |
+| Import masters (parties, contacts, products, price lists) with column mapping and dedupe | P0 | ✓ (ADR 0106, 0107, 0112) | onboarding (rows go nowhere in mock) |
+| Import open balances: open orders, open shipments, open invoices, open realisation entries, open LCs, licence balances | P0 | ✓ except licence balances (ADR 0112-0114) | ✗ |
 | Export any list to CSV/XLSX | P0 | ✗ | ✗ |
 | Tally sync (vouchers: sales, receipts, purchases; masters) via the bridge | P1 | ✗ | toast only |
 | Zoho Books / Xero / QBO | P2 | ✗ | ✗ |
