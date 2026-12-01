@@ -296,6 +296,10 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.bank_timers import register_bank_timers
 
     register_bank_timers(registry)
+    # Asking a buyer for feedback on a dispatched sample (ADR 0137).
+    from app.services.sample_timers import register_sample_timers
+
+    register_sample_timers(registry)
     return registry
 
 

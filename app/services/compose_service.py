@@ -106,6 +106,8 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.INS: "insurance_declaration",
     ComposeDocType.LC_COVER: "lc_presentation",
     ComposeDocType.DRAFT: "bill_of_exchange",
+    # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
+    ComposeDocType.LC_TERMS: "lc_terms_sheet",
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -573,6 +575,8 @@ class ComposeService:
             return quotation_number(loaded.quotation.ref, loaded.quotation.revision)
         if doc_type is ComposeDocType.SUPPLIER_PO and loaded.purchase_order is not None:
             return loaded.purchase_order.ref
+        if doc_type is ComposeDocType.LC_TERMS and loaded.master.lc_terms is not None:
+            return loaded.master.lc_terms.ref
         if loaded.shipment is None:
             return None
         current = await self._r.documents.documents.current_for_subject(

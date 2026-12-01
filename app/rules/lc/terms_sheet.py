@@ -465,3 +465,50 @@ def deviations(
         if code not in offered:
             out.append(D(f"46A.{doc.position}", "document_not_in_sheet", W, None, code))
     return out
+
+
+# ---------------------------------------------------------------- printing
+
+
+@dataclass(frozen=True, slots=True)
+class PrintedClause:
+    tag: str
+    label: str
+    text: str
+
+
+def _shipment_term(value: ShipmentTerm) -> str:
+    return {"allowed": "Allowed", "not_allowed": "Not allowed"}.get(value.value, "Conditional")
+
+
+def printed_clauses(terms: LcTermsSheetTerms, labels: dict[str, str]) -> list[PrintedClause]:
+    """The header clauses as the terms sheet prints them, in MT700 order (46A and 47A are
+    printed as lists)."""
+    tolerance = (
+        f"+{_plain(terms.tolerance_plus_pct)}% / -{_plain(terms.tolerance_minus_pct)}%"
+        if terms.tolerance_plus_pct or terms.tolerance_minus_pct
+        else "None"
+    )
+    expiry = " ".join(
+        p
+        for p in ((terms.expiry_date.isoformat() if terms.expiry_date else ""), terms.expiry_place)
+        if p
+    )
+    rows: list[tuple[str, str]] = [
+        ("40E", terms.applicable_rules),
+        ("32B", f"{terms.currency} {_plain(terms.amount)}"),
+        ("39A", tolerance),
+        ("31D", expiry),
+        ("41A", terms.available_with_by),
+        ("42C", terms.draft_terms),
+        ("43P", _shipment_term(terms.partial_shipments)),
+        ("43T", _shipment_term(terms.transhipment)),
+        ("44E", terms.port_of_loading),
+        ("44F", terms.port_of_discharge),
+        ("44C", terms.latest_shipment_date.isoformat() if terms.latest_shipment_date else ""),
+        ("45A", terms.goods_description),
+        ("48", f"{terms.presentation_days} days after the date of shipment, within the validity"),
+        ("49", terms.confirmation),
+        ("71D", terms.charges),
+    ]
+    return [PrintedClause(tag, labels.get(tag, tag), text) for tag, text in rows if text]

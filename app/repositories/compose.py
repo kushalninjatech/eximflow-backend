@@ -12,9 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rules_constants import DiscrepancyStatus, Severity
+from app.core.sell_constants import TERMS_SHEET_LIVE
 from app.models.check import Discrepancy
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import Document, DocumentField
+from app.models.lc_terms_sheet import LcTermsSheet
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.orders import (
     PurchaseOrder,
@@ -188,6 +190,14 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
 
     async def quotation(self, quotation_id: uuid.UUID) -> Quotation | None:
         return await self.db.get(Quotation, quotation_id)
+
+    async def live_lc_terms_sheet(self, sales_order_id: uuid.UUID) -> LcTermsSheet | None:
+        """The order's draft or sent LC terms sheet (ADR 0137)."""
+        stmt = select(LcTermsSheet).where(
+            LcTermsSheet.sales_order_id == sales_order_id,
+            LcTermsSheet.status.in_([s.value for s in TERMS_SHEET_LIVE]),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def quotation_lines(self, quotation_id: uuid.UUID) -> builtins.list[QuotationLine]:
         stmt = (

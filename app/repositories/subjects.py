@@ -166,7 +166,9 @@ def _kinds() -> dict[SubjectType, _Kind]:
         SubjectType.PRICE_LIST: _Kind(
             PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
         ),
-        SubjectType.SAMPLE: _Kind(Sample, Sample.id, Sample.ref, Sample.purpose, Sample.archived_at),
+        SubjectType.SAMPLE: _Kind(
+            Sample, Sample.id, Sample.ref, Sample.purpose, Sample.archived_at
+        ),
     }
 
 

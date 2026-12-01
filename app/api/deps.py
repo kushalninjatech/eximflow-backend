@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.purser.planner import PlannerSettings
+from app.ai.readers.buyer_po import BuyerPoReader
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -69,6 +70,12 @@ from app.repositories.bank_submission import (
     BankSubmissionDocumentRepository,
     BankSubmissionRepository,
     BankSubmissionShipmentRepository,
+)
+from app.repositories.buyer_po import (
+    BuyerPoDifferenceRepository,
+    BuyerPoLineRepository,
+    BuyerPoLookupRepository,
+    BuyerPoRepository,
 )
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
@@ -189,6 +196,11 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.sales import SalesRepositories
+from app.repositories.samples import (
+    SampleLineRepository,
+    SampleLookupRepository,
+    SampleRepository,
+)
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
@@ -206,6 +218,12 @@ from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
 from app.services.bank_submission_service import BankSubmissionService
+from app.services.buyer_po_service import (
+    BuyerPoGate,
+    BuyerPoRepositories,
+    BuyerPoService,
+    RulePackDocuments,
+)
 from app.services.certificate_service import CertificateService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
@@ -290,6 +308,7 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.sample_service import SampleRepositories, SampleService
 from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
@@ -1350,6 +1369,8 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
+        # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
+        confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
     )
 
 
@@ -2157,4 +2178,59 @@ def get_inbox_actions_service(
         EventRepository(db),
         sender=sender,
         documents=documents,
+    )
+
+
+# ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
+
+
+async def get_sample_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    quotations: QuotationService = Depends(get_quotation_service),
+) -> SampleService:
+    """Converting an approved sample drafts a quotation through the quotation service."""
+    return SampleService(
+        ctx,
+        SampleRepositories(
+            samples=SampleRepository(db),
+            lines=SampleLineRepository(db),
+            lookups=SampleLookupRepository(db),
+            orders=OrderLookupRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        permissions=current.permissions,
+        quotations=quotations,
+    )
+
+
+def get_buyer_po_reader(router: ModelRouter = Depends(get_model_router)) -> BuyerPoReader:
+    return BuyerPoReader(router)
+
+
+async def get_buyer_po_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+    reader: BuyerPoReader = Depends(get_buyer_po_reader),
+) -> BuyerPoService:
+    """Planned documents come from the rule-pack engine through the sales-order service."""
+    return BuyerPoService(
+        ctx,
+        BuyerPoRepositories(
+            pos=BuyerPoRepository(db),
+            lines=BuyerPoLineRepository(db),
+            differences=BuyerPoDifferenceRepository(db),
+            lookups=BuyerPoLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        planned=RulePackDocuments(orders),
+        reader=reader,
     )

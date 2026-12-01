@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     approvals,
     automations,
     bank_submissions,
+    buyer_pos,
     checks,
     comments,
     company,
@@ -51,6 +52,7 @@ from app.api.v1.endpoints import (
     remittances,
     rule_packs,
     sales,
+    samples,
     search,
     shipment_documents,
     shipments,
@@ -130,6 +132,9 @@ for payments_router in payments.routers:
 for remittances_router in remittances.routers:
     api_router.include_router(remittances_router)
 api_router.include_router(country_packs.router)
+# Sell extras: samples (ADR 0137).
+api_router.include_router(samples.router)
+api_router.include_router(buyer_pos.router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
     composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]

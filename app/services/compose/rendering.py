@@ -65,6 +65,7 @@ _NAMES = {
     ComposeDocType.DRAFT: "Bill of exchange",
     ComposeDocType.QUOTATION: "Quotation",
     ComposeDocType.SUPPLIER_PO: "Purchase order to supplier",
+    ComposeDocType.LC_TERMS: "LC terms sheet",
 }
 
 

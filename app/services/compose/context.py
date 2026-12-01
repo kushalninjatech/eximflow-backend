@@ -262,6 +262,30 @@ class EnclosureSnap(_Frozen):
     copies: int = Field(default=2, ge=0, le=20)
 
 
+class LcTermsClauseSnap(_Frozen):
+    tag: str
+    label: str
+    text: str
+
+
+class LcTermsDocumentSnap(_Frozen):
+    code: str
+    name: str
+    wording: str
+    originals: int = 1
+    copies: int = 0
+
+
+class LcTermsSnap(_Frozen):
+    """The LC terms we ask the buyer to open (ADR 0137): our terms sheet record."""
+
+    ref: str
+    revision: int
+    clauses: list[LcTermsClauseSnap] = Field(default_factory=list)
+    documents: list[LcTermsDocumentSnap] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -320,6 +344,8 @@ class MasterSnapshot(_Frozen):
     # Bill of exchange and bank covering letter (ADR 0095).
     bill: BillSnap | None = None
     enclosures: list[EnclosureSnap] = Field(default_factory=list)
+    # The LC terms sheet (ADR 0137).
+    lc_terms: LcTermsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -592,6 +618,20 @@ def build_view(
             }
             for e in m.enclosures
         ],
+        "lc_terms": (
+            {
+                "ref": m.lc_terms.ref,
+                "revision": str(m.lc_terms.revision),
+                "clauses": [c.model_dump() for c in m.lc_terms.clauses],
+                "documents": [
+                    {**d.model_dump(), "originals": str(d.originals), "copies": str(d.copies)}
+                    for d in m.lc_terms.documents
+                ],
+                "conditions": list(m.lc_terms.conditions),
+            }
+            if m.lc_terms
+            else None
+        ),
         "lc": (
             {
                 "number": lc.lc_number,

@@ -3667,6 +3667,8 @@ SAMPLES: Final[dict[str, str]] = {
     "feedback_status": "Feedback is recorded on a dispatched sample.",
     "feedback_before_dispatch": "Feedback can't be dated before the dispatch.",
     "feedback_future": "The feedback date can't be in the future.",
+    "feedback_needs_notes": "Say why the buyer rejected the sample.",
+    "required_before_request": "The required-by date can't be before the request.",
     "convert_status": "Only a sample the buyer approved becomes a quotation.",
     "convert_line_unknown": "Line {line} isn't on this sample.",
     "convert_needs_product": "Line {line} has no catalogued product to quote.",

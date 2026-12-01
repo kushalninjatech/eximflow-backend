@@ -223,6 +223,21 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.40"
     allow_bank_details: false
+  buyer_po_extraction:
+    # A buyer's purchase order on a sales order: terms and lines with a quote and page per value
+    # (ADR 0136). Compared deterministically with the quotation; a person reviews every value.
+    tier: fast
+    feature: document_reading
+    mode: structured
+    prompt_version: v1
+    output_schema: buyer_po_extraction.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: false
   document_fields_payment:
     # Payment advices: the one document whose job is the bank account, so it is not redacted.
     tier: fast
