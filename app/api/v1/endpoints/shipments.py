@@ -48,6 +48,7 @@ from app.schemas.shipment import (
     TaskUpdate,
     TransitionRequest,
 )
+from app.schemas.shipment_requirement import ShipmentRequirements, WaiveRequest
 from app.services.idempotency_service import IdempotencyService
 from app.services.shipment_service import ShipmentService
 
@@ -468,3 +469,60 @@ async def update_task(
     )
     response.headers["ETag"] = etag_for(version)
     return task
+
+
+# ---------------------------------------------------------------- required documents (ADR 0041)
+
+
+@router.get("/{shipment_id}/requirements", response_model=ShipmentRequirements, dependencies=READ)
+async def shipment_requirements(shipment_id: uuid.UUID, service: Service) -> ShipmentRequirements:
+    return await service.requirements(shipment_id)
+
+
+@router.post(
+    "/{shipment_id}/requirements/refresh",
+    response_model=ShipmentRequirements,
+    dependencies=WRITE,
+)
+async def refresh_shipment_requirements(
+    shipment_id: uuid.UUID, service: Service, if_match: IfMatch = None
+) -> ShipmentRequirements:
+    return await service.refresh_requirements(
+        shipment_id, expected_version=_optional_version(if_match)
+    )
+
+
+@router.post(
+    "/{shipment_id}/requirements/{document_type_code}/waive",
+    response_model=ShipmentRequirements,
+    dependencies=WRITE,
+)
+async def waive_shipment_requirement(
+    shipment_id: uuid.UUID,
+    document_type_code: str,
+    body: WaiveRequest,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ShipmentRequirements:
+    return await service.waive_requirement(
+        shipment_id,
+        document_type_code.upper(),
+        body,
+        expected_version=_optional_version(if_match),
+    )
+
+
+@router.delete(
+    "/{shipment_id}/requirements/{document_type_code}/waive",
+    response_model=ShipmentRequirements,
+    dependencies=WRITE,
+)
+async def unwaive_shipment_requirement(
+    shipment_id: uuid.UUID,
+    document_type_code: str,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ShipmentRequirements:
+    return await service.unwaive_requirement(
+        shipment_id, document_type_code.upper(), expected_version=_optional_version(if_match)
+    )

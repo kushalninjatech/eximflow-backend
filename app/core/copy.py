@@ -202,6 +202,9 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.risk_changed": "Risk changed",
     "shipment.risk_signals_updated": "Checks and payments updated",
     "shipment.cutoff_reminder": "Cut-off reminder",
+    "shipment.requirements_changed": "Required documents updated",
+    "shipment.requirement_waived": "Required document waived",
+    "shipment.requirement_unwaived": "Waiver withdrawn",
 }
 
 SHIPMENT: Final[dict[str, str]] = {
@@ -224,6 +227,14 @@ SHIPMENT: Final[dict[str, str]] = {
     "view_not_found": "Saved view not found.",
     "team_view_permission": "Only workspace admins can change team views.",
     "group_customer_unknown": "Unknown customer",
+    "requirement_not_found": "This shipment doesn't need that document.",
+    "waive_reason": "Give a reason for waiving this document.",
+    "port_unknown": "We don't know the port {code}. Check the UN/LOCODE (for example INNSA).",
+    "sales_order_not_found": "We couldn't find that sales order in your workspace.",
+    "lc_not_found": "We couldn't find that letter of credit in your workspace.",
+    "from_order_status": "Only a confirmed or partly shipped sales order can be shipped.",
+    "from_order_payment": "Set the sales order's payment method before creating its shipment.",
+    "from_order_incoterm": "Set the sales order's Incoterm before creating its shipment.",
 }
 
 RISK_REASONS: Final[dict[str, str]] = {
@@ -235,6 +246,14 @@ RISK_REASONS: Final[dict[str, str]] = {
     "no_booking_near_etd": "No confirmed booking and ETD is in {days} day(s)",
     "no_booking_etd_passed": "No confirmed booking and the planned ETD has passed",
     "overdue_tasks": "{count} overdue task(s)",
+}
+
+REQUIRED_DOC_STATUS_LABELS: Final[dict[str, str]] = {
+    "missing": "Missing",
+    "received": "Received",
+    "in_review": "In review",
+    "approved": "Approved",
+    "waived": "Waived",
 }
 
 REMINDERS: Final[dict[str, str]] = {
@@ -258,6 +277,9 @@ _REQUIREMENT_LABELS: Final[dict[str, str]] = {
 
 
 def requirement_label(code: str) -> str:
+    if code.startswith("document:"):
+        doc = code.split(":", 1)[1]
+        return f"the {DOCUMENT_TYPES.get(doc, doc)} approved or waived"
     if code.startswith("milestone:"):
         milestone = code.split(":", 1)[1]
         return f'the milestone "{MILESTONE_LABELS.get(milestone, milestone)}"'
@@ -636,6 +658,10 @@ FIELD_GROUPS: Final[dict[str, str]] = {
 
 DOCUMENTS: Final[dict[str, str]] = {
     "not_found": "Document not found.",
+    "approved": "Approved {name}",
+    "review_rejected": "Sent back {name}: {reason}",
+    "review_not_current": "Only the latest version of a document can be reviewed.",
+    "review_reason": "Say why the document is sent back.",
     "empty_file": "The file is empty.",
     "too_large": "The file is larger than {limit_mb} MB. Split it or compress it and try again.",
     "unsupported_type": "Upload a PDF, PNG, JPEG or TIFF file.",
@@ -803,6 +829,7 @@ def all_strings() -> list[str]:
         *SHIPMENT.values(),
         *RISK_REASONS.values(),
         *REMINDERS.values(),
+        *REQUIRED_DOC_STATUS_LABELS.values(),
         *_REQUIREMENT_LABELS.values(),
         *PRICING.values(),
         *ORDER_STATUS_LABELS.values(),

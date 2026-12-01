@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -294,3 +294,11 @@ class ExtractionWriteResult(BaseModel):
     # Keys a person already confirmed or corrected; AI never overwrites them.
     skipped: list[str]
     unboxed_evidence: int  # quotes not found on their page
+
+
+class DocumentReview(StrictModel):
+    """A person's review of a document's paperwork status (ADR 0041). Approving marks it ready
+    for the shipment's required documents; rejecting sends it back (a new version is needed)."""
+
+    decision: Literal["approve", "reject"]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None

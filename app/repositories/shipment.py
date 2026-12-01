@@ -26,6 +26,8 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.shipment_constants import OPEN_TASK_STATUSES, ShipmentGroupBy
+from app.models.letter_of_credit import LetterOfCredit
+from app.models.orders import SalesOrder
 from app.models.party import Party
 from app.models.product import Product
 from app.models.reference import Port
@@ -40,11 +42,19 @@ from app.models.shipment import (
 from app.models.task import Task
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
-from app.repositories.identity import UserRepository
+from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.party import PartyRepository
 from app.repositories.product import ProductRepository
 from app.repositories.reliability import TimerRepository
+from app.repositories.rule_pack import (
+    DocRequirementRuleRepository,
+    DocumentDependencyRepository,
+    RulePackRepository,
+    RulePackVersionRepository,
+    RuleSuggestionRepository,
+)
+from app.repositories.shipment_requirement import ShipmentDocRequirementRepository
 from app.schemas.shipment import ShipmentFilters
 
 CUTOFF_COLUMNS = ("si_cutoff", "vgm_cutoff", "dg_cutoff", "cy_cutoff", "doc_cutoff")
@@ -220,6 +230,14 @@ class ShipmentRepository(BaseRepository[Shipment]):
             return {}
         stmt = select(Port).where(Port.unlocode.in_(list(set(codes))))
         return {p.unlocode: p for p in (await self.db.execute(stmt)).scalars()}
+
+    async def sales_order_exists(self, sales_order_id: uuid.UUID) -> bool:
+        stmt = select(SalesOrder.id).where(SalesOrder.id == sales_order_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def lc_exists(self, lc_id: uuid.UUID) -> bool:
+        stmt = select(LetterOfCredit.id).where(LetterOfCredit.id == lc_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
 
 
 class ShipmentLineRepository(BaseRepository[ShipmentLine]):
@@ -435,6 +453,14 @@ class ShipmentRepositories:
     timers: TimerRepository
     audit: AuditRepository
     events: EventRepository
+    # Required documents (ADR 0041): the rule packs they come from and the tenant's country.
+    requirements: ShipmentDocRequirementRepository
+    rule_packs: RulePackRepository
+    rule_pack_versions: RulePackVersionRepository
+    requirement_rules: DocRequirementRuleRepository
+    document_dependencies: DocumentDependencyRepository
+    rule_suggestions: RuleSuggestionRepository
+    tenants: TenantRepository
 
     @classmethod
     def from_session(cls, db: AsyncSession) -> ShipmentRepositories:
@@ -453,4 +479,11 @@ class ShipmentRepositories:
             timers=TimerRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            requirements=ShipmentDocRequirementRepository(db),
+            rule_packs=RulePackRepository(db),
+            rule_pack_versions=RulePackVersionRepository(db),
+            requirement_rules=DocRequirementRuleRepository(db),
+            document_dependencies=DocumentDependencyRepository(db),
+            rule_suggestions=RuleSuggestionRepository(db),
+            tenants=TenantRepository(db),
         )

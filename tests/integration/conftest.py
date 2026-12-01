@@ -29,7 +29,9 @@ from app.core.config import Settings
 from app.core.constants import AppEnv, Role
 from app.db.session import create_engine
 from app.main import create_app
+from app.repositories.reference import UpsertResult
 from app.schemas.auth import TenantProvision
+from app.seed.reference import load_reference
 from app.services.provisioning_service import ProvisioningService
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,6 +149,26 @@ async def owner_engine(stack_settings: Settings) -> AsyncIterator[AsyncEngine]:
     engine = create_engine(stack_settings, migrate=True)
     yield engine
     await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def owner_sessions(owner_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(owner_engine, expire_on_commit=False, autoflush=False)
+
+
+@pytest.fixture(scope="session")
+async def first_load(
+    owner_sessions: async_sessionmaker[AsyncSession],
+) -> dict[str, UpsertResult]:
+    """The report of the very first reference-data load into the empty tables."""
+    async with owner_sessions() as s, s.begin():
+        return await load_reference(s)
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def reference_data(first_load: dict[str, UpsertResult]) -> None:
+    """Every integration test runs with the reference data loaded: shipments check POL/POD
+    against `ports` (ADR 0041)."""
 
 
 @pytest.fixture(scope="session")

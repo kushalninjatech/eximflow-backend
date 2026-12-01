@@ -211,11 +211,26 @@ async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     return problem(error_class, exc.status_code, str(exc.detail), request)
 
 
+FOREIGN_KEY_VIOLATION = "23503"
+
+
 async def integrity_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A constraint the service didn't pre-check (usually a race): 409, never a 500."""
     assert isinstance(exc, IntegrityError)
-    constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
+    cause = getattr(exc.orig, "__cause__", None)
+    constraint = getattr(cause, "constraint_name", None)
     log.warning("integrity_error", trace_id=_trace_id(request), constraint=constraint)
+    if getattr(cause, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
+        # A link to a record that doesn't exist in this workspace (ADR 0040), or a delete of a
+        # record other records still point at.
+        return problem(
+            ErrorClass.VALIDATION,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "This links to a record that doesn't exist in your workspace, or a record that other "
+            "records still depend on.",
+            request,
+            {"details": {"code": "linked_record", "constraint": constraint}},
+        )
     return problem(
         ErrorClass.CONFLICT,
         status.HTTP_409_CONFLICT,

@@ -124,6 +124,7 @@ from app.services.reference_service import ReferenceRepositories, ReferenceServi
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.sales_order_service import SalesOrderService
+from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.stream_service import StreamService, StreamSettings
@@ -633,4 +634,18 @@ def get_health_service() -> HealthService:
         },
         cell_id=settings.cell_id,
         timeout_s=settings.readiness_timeout_s,
+    )
+
+
+# ---------------------------------------------------------------- glue between modules (ADR 0040-0042)
+
+
+def get_shipment_from_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentFromOrderService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentFromOrderService(
+        ctx, _order_repositories(db), repos, ShipmentCoordinator(ctx, repos, numbering)
     )

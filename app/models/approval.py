@@ -50,7 +50,6 @@ from app.db.base import (
     enum_check,
 )
 
-
 # subject_type -> table for approvals whose subject has a foreign key (ADR 0040).
 TYPED_SUBJECTS: dict[str, str] = {
     "shipment": "shipments",

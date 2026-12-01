@@ -141,6 +141,25 @@ class RiskRefreshRequested(StrictModel):
     kind: Literal["risk_refresh"] = "risk_refresh"
 
 
+class RequirementWaived(StrictModel):
+    """A person decided this shipment doesn't need a required document (ADR 0041)."""
+
+    kind: Literal["requirement_waived"] = "requirement_waived"
+    document_type_code: Annotated[str, Field(min_length=2, max_length=32)]
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class RequirementUnwaived(StrictModel):
+    kind: Literal["requirement_unwaived"] = "requirement_unwaived"
+    document_type_code: Annotated[str, Field(min_length=2, max_length=32)]
+
+
+class RequirementsRefreshRequested(StrictModel):
+    """Recompute required documents and their statuses (rule packs or documents changed)."""
+
+    kind: Literal["requirements_refresh"] = "requirements_refresh"
+
+
 ShipmentProposal = Annotated[
     TransitionRequested
     | DetailsUpdated
@@ -159,6 +178,9 @@ ShipmentProposal = Annotated[
     | TaskUpdated
     | RiskSignalsUpdated
     | CutoffReminderDue
-    | RiskRefreshRequested,
+    | RiskRefreshRequested
+    | RequirementWaived
+    | RequirementUnwaived
+    | RequirementsRefreshRequested,
     Field(discriminator="kind"),
 ]

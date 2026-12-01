@@ -49,6 +49,7 @@ from app.schemas.document import (
     DocumentDetail,
     DocumentPageRead,
     DocumentRead,
+    DocumentReview,
     DocumentTypeRead,
     DocumentUploadMeta,
     DocumentUploadResult,
@@ -370,6 +371,50 @@ class DocumentService:
             await self._r.documents.flush()
             await self._r.documents.refresh(doc)
             await self._enqueue_render(doc.id)
+        return DocumentRead.model_validate(doc)
+
+    async def review(self, document_id: uuid.UUID, data: DocumentReview) -> DocumentRead:
+        """Approve a document or send it back (ADR 0041). Internal: nothing leaves the company.
+        The shipment's required-document status follows from the documents."""
+        doc = await self._require(document_id, lock=True)
+        if not doc.is_current:
+            raise ConflictError(copy.DOCUMENTS["review_not_current"])
+        approve = data.decision == "approve"
+        if not approve and not data.reason:
+            raise BadRequestError(copy.DOCUMENTS["review_reason"])
+        target = DocumentStatus.APPROVED if approve else DocumentStatus.REJECTED
+        if doc.status == target.value:
+            return DocumentRead.model_validate(doc)
+        before = doc.status
+        doc.status = target.value
+        doc.updated_by = self._ctx.actor_id
+        await self._r.documents.flush()
+        await self._r.documents.refresh(doc)
+        name = copy.DOCUMENT_TYPES.get(doc.document_type_code, doc.document_type_code)
+        line = (
+            copy.DOCUMENTS["approved"].format(name=name)
+            if approve
+            else copy.DOCUMENTS["review_rejected"].format(name=name, reason=data.reason)
+        )
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.APPROVE if approve else AuditAction.REJECT,
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            summary=line[:500],
+            changes={"status": {"from": before, "to": doc.status}},
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="document.approved" if approve else "document.rejected",
+            subject_type=SUBJECT,
+            subject_id=doc.id,
+            payload={
+                "document_type_code": doc.document_type_code,
+                "shipment_id": str(doc.shipment_id) if doc.shipment_id else None,
+                "line": line,
+            },
+        )
         return DocumentRead.model_validate(doc)
 
     async def _require(self, document_id: uuid.UUID, *, lock: bool = False) -> Document:

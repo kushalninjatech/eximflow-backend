@@ -12,12 +12,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
 from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
+from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
 from app.core.shipment_constants import (
     RISK_ORDER,
     STAGE_ORDER,
     TERMINAL_STAGES,
     CalendarItemKind,
     CutoffKind,
+    RequiredDocStatus,
     RiskLevel,
     ShipmentGroupBy,
     ShipmentStage,
@@ -68,6 +71,11 @@ from app.schemas.shipment import (
     TimelineItem,
     TransitionRequest,
 )
+from app.schemas.shipment_requirement import (
+    RequiredDocumentRead,
+    ShipmentRequirements,
+    WaiveRequest,
+)
 from app.services.shipments import state
 from app.services.shipments.coordinator import ApplyResult, ShipmentCoordinator
 from app.services.shipments.proposals import (
@@ -83,11 +91,15 @@ from app.services.shipments.proposals import (
     LineRemoved,
     LineUpdated,
     MilestoneRecorded,
+    RequirementsRefreshRequested,
+    RequirementUnwaived,
+    RequirementWaived,
     ShipmentProposal,
     TaskAdded,
     TaskUpdated,
     TransitionRequested,
 )
+from app.services.shipments.requirements import live_status
 
 MAX_WINDOW = timedelta(days=180)
 TIMELINE_EVENT_LIMIT = 200
@@ -251,6 +263,87 @@ class ShipmentService:
             expected_version=expected_version,
         )
         return result.shipment
+
+    # ---------------------------------------------------------------- required documents
+
+    async def requirements(self, shipment_id: uuid.UUID) -> ShipmentRequirements:
+        """Required documents with live statuses from the documents (no write on read)."""
+        s = await self._require(shipment_id)
+        rows = await self._r.requirements.for_shipment(s.id, only_required=True)
+        documents = await self._r.requirements.current_documents(s.id)
+        outstanding = set(await self._coordinator.requirements.outstanding(s.id))
+        items: builtins.list[RequiredDocumentRead] = []
+        for row in rows:
+            status, document_id = live_status(row, documents)
+            stage = RequirementStage(row.needed_by_stage)
+            items.append(
+                RequiredDocumentRead(
+                    document_type_code=row.document_type_code,
+                    name=row.name,
+                    provider=Provider(row.provider),
+                    needed_by_stage=stage,
+                    level=RequirementLevel(row.level),
+                    lead_time_days=row.lead_time_days,
+                    status=status,
+                    status_label=copy.REQUIRED_DOC_STATUS_LABELS[status.value],
+                    current_document_id=document_id,
+                    blocks_customs=row.document_type_code in outstanding,
+                    waived_reason=row.waived_reason,
+                    waived_by=row.waived_by,
+                    waived_at=row.waived_at,
+                    reasons=list(row.reasons),
+                    notes=list(row.notes),
+                    sources=list(row.sources),
+                    depends_on=list(row.depends_on),
+                )
+            )
+        items.sort(
+            key=lambda d: (REQUIREMENT_STAGES.index(d.needed_by_stage), d.document_type_code)
+        )
+        counts = {st: 0 for st in RequiredDocStatus}
+        for item in items:
+            counts[item.status] += 1
+        return ShipmentRequirements(
+            shipment_id=s.id,
+            rules_source=rows[0].rules_source if rows else None,
+            computed_at=max((r.computed_at for r in rows), default=None),
+            documents=items,
+            counts=counts,
+            outstanding_for_customs=sorted(outstanding),
+        )
+
+    async def waive_requirement(
+        self,
+        shipment_id: uuid.UUID,
+        document_type_code: str,
+        body: WaiveRequest,
+        *,
+        expected_version: int | None,
+    ) -> ShipmentRequirements:
+        await self._apply(
+            shipment_id,
+            RequirementWaived(document_type_code=document_type_code, reason=body.reason),
+            expected_version=expected_version,
+        )
+        return await self.requirements(shipment_id)
+
+    async def unwaive_requirement(
+        self, shipment_id: uuid.UUID, document_type_code: str, *, expected_version: int | None
+    ) -> ShipmentRequirements:
+        await self._apply(
+            shipment_id,
+            RequirementUnwaived(document_type_code=document_type_code),
+            expected_version=expected_version,
+        )
+        return await self.requirements(shipment_id)
+
+    async def refresh_requirements(
+        self, shipment_id: uuid.UUID, *, expected_version: int | None
+    ) -> ShipmentRequirements:
+        await self._apply(
+            shipment_id, RequirementsRefreshRequested(), expected_version=expected_version
+        )
+        return await self.requirements(shipment_id)
 
     async def timeline(self, shipment_id: uuid.UUID) -> ShipmentTimeline:
         s = await self._require(shipment_id)
