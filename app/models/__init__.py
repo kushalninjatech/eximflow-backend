@@ -2,7 +2,10 @@
 
 from app.models.ai_run import AIRun, LLMCall
 from app.models.audit import AuditLog, DomainEvent
+from app.models.imports import Import, ImportRow
+from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.membership import Membership
+from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.models.numbering import NumberingSeries
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
@@ -37,9 +40,16 @@ __all__ = [
     "HsSection",
     "IdempotencyRecord",
     "ImdgClass",
+    "Import",
+    "ImportRow",
     "Incoterm",
+    "IntegrationConnection",
     "LLMCall",
     "Membership",
+    "Message",
+    "MessageAttachment",
+    "MessageKey",
+    "MessageThread",
     "NumberingSeries",
     "OutboxItem",
     "PackageType",
@@ -52,4 +62,5 @@ __all__ = [
     "Timer",
     "Unit",
     "User",
+    "WebhookEvent",
 ]
