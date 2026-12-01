@@ -25,6 +25,7 @@ from app.repositories.reports.context import (
 )
 from app.services.payments.ageing import ReportRate
 from app.services.payments.ageing import to_base as py_to_base
+from app.services.payments.money import round_money
 from app.services.payments_support import add_months as py_add_months
 from tests.integration.conftest import Workspace
 
@@ -101,4 +102,10 @@ async def test_base_conversion_matches_python(ws: Workspace) -> None:
                 sql = to_base(ctx, literal(amount, Numeric(18, 4)), literal(currency, String))
                 got = (await s.execute(select(sql))).scalar_one()
                 expected = py_to_base(amount, currency, "INR", rate if currency == "USD" else None)
+                if currency == "INR":
+                    # A displayed base figure is rounded once even in the base currency (a
+                    # prorated balance can have more places); stored money already fits, so
+                    # this equals `to_base` for every stored amount.
+                    assert expected is not None
+                    expected = round_money(expected, "INR")
                 assert got == expected, (amount, currency, got, expected)

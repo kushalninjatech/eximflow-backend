@@ -9,6 +9,11 @@ currency column, each quantity's unit column, or none) with `GROUPING SETS`: sum
 `NUMERIC` and are never added across currencies or units. The number of statements per request
 is fixed, whatever the number of rows.
 
+Money a source rounds per row (a prorated balance, a base-currency conversion) carries its
+unrounded value in a helper column; totals add those and round once, half up, to the currency's
+minor unit — the rule of `payments.money.round_money` — so a report total equals the figure the
+module's own engine shows (the ageing report) to the minor unit, whatever the number of rows.
+
 Only the columns the caller may see are selected (plus link ids and helper keys): a hidden cost
 column never leaves the database.
 """
@@ -43,7 +48,7 @@ from app.core.pagination import CursorValue, clamp_limit, decode_cursor, encode_
 from app.core.report_constants import ColumnType, FilterType
 from app.core.reports import Column, DateRange, ReportRequest
 from app.models.payments import FxRateRecord
-from app.repositories.reports.context import ReportSqlContext
+from app.repositories.reports.context import ReportSqlContext, round_minor
 from app.repositories.reports.sources import SOURCES
 
 _BAD_CURSOR = "This page link is no longer valid. Reload the report."
@@ -309,8 +314,10 @@ class ReportRepository:
                 sel.append(dim_col.label("_dim"))
             sel.append(func.count().label("_n"))
             for c in cols:
-                sel.append(func.sum(r.c[c.key]).label(f"s_{c.key}"))
-                sel.append((func.count() - func.count(r.c[c.key])).label(f"m_{c.key}"))
+                # Rounded per row in the source: add the unrounded values, round once below.
+                summed = r.c[c.exact_column or c.key]
+                sel.append(func.sum(summed).label(f"s_{c.key}"))
+                sel.append((func.count() - func.count(summed)).label(f"m_{c.key}"))
             stmt = select(*sel).select_from(r).where(*where)
             if group is not None:
                 g = r.c[group.column]
@@ -351,6 +358,8 @@ class ReportRepository:
                         if dim_col is not None
                         else (ctx.base_currency if c.base_currency else None)
                     )
+                    if amount is not None and c.exact_column is not None:
+                        amount = round_minor(amount, dim_value)
                     target.sums.setdefault(c.key, []).append(Amount(dim_value, amount))
             first = False
         for agg in (total, *(g.aggregate for g in by_group.values())):

@@ -59,6 +59,10 @@ class Column:
     requires: ReportRequirement | None = None
     # A base-currency column: the foreign-currency column it converts (missing rates are named).
     base_of: str | None = None
+    # A figure the source rounds per row: the row column with its unrounded value. Totals add
+    # the unrounded values and round once (ADR 0109 §4), so they never drift from the engines
+    # owners compare them with (the ageing report).
+    exact_column: str | None = None
     label: str = ""
 
     @property
@@ -273,6 +277,7 @@ def _base(key: str, base_of: str, **kw: object) -> Column:
         summable=True,
         strict_total=True,
         base_of=base_of,
+        exact_column=f"{key}_exact",
         **kw,  # type: ignore[arg-type]
     )
 
@@ -309,13 +314,18 @@ ORDER_BOOK = Report(
         _text("unconverted_units", sortable=False),
         _text("currency"),
         _money("unit_price"),
-        _money("balance_value", summable=True),
+        _money("balance_value", summable=True, exact_column="balance_value_exact"),
         _base("balance_value_base", "balance_value"),
         Column("latest_ship_date", ColumnType.DATE),
         Column("days_late", ColumnType.INTEGER),
         _text("supplier", sensitivity=Sensitivity.COSTS),
         _money("unit_cost", sensitivity=Sensitivity.COSTS),
-        _money("balance_cost", sensitivity=Sensitivity.COSTS, summable=True),
+        _money(
+            "balance_cost",
+            sensitivity=Sensitivity.COSTS,
+            summable=True,
+            exact_column="balance_cost_exact",
+        ),
         Column("margin_pct", ColumnType.PERCENT, sensitivity=Sensitivity.COSTS),
     ),
     filters=(

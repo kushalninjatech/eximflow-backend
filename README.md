@@ -454,7 +454,8 @@ then the `If-Match` version (412).
   `shipment-register`, `pending-documents`, `receivables-ageing`, `realisation-pending`,
   `incentives-pending`, `export-register`: rows (cells typed; times in the workspace's zone;
   `links` to the records), subtotals of the groups on the page, totals per currency/unit, base
-  currency at the listed report rates (`missing_rates` named, never a partial total), keyset
+  currency at the listed report rates (`missing_rates` named, never a partial total; every
+  total rounded once from exact values, equal to `/payments/ageing` to the minor unit), keyset
   cursor bound to the query. One SQL engine (`app/repositories/reports/`), one source per report.
 - Who sees what: cost columns need `can_see_costs`, receivable amounts `finance:read`; hidden
   columns are absent from JSON, sorting, filters, grouping and files.

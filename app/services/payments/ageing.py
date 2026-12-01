@@ -149,3 +149,15 @@ def to_base(amount: Decimal, currency: str, base: str, rate: ReportRate | None) 
     if rate is None:
         return None
     return convert(amount, rate.rate, base)
+
+
+def exact_base(
+    amount: Decimal, currency: str, base: str, rate: ReportRate | None
+) -> Decimal | None:
+    """`amount` in the base currency, not rounded (a part of a figure that is rounded once, as a
+    whole, with `round_money`); None without a rate."""
+    if currency == base:
+        return amount
+    if rate is None:
+        return None
+    return amount * rate.rate

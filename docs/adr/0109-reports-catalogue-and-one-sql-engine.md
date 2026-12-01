@@ -40,12 +40,27 @@ visibility and export logic seven (then twelve) times.
    dimension (`GROUP BY GROUPING SETS ((group, dim), (dim))`): money never adds across
    currencies, quantities never across units. A statement count test holds it constant as rows
    grow.
-4. **Base currency.** Base columns convert at the ADR 0103 report rate (most recent within 31
-   days, direct or inverse, source preference; `rate_source` parameter), each row rounded once in
-   the base currency. A base total is blank while any row lacks a rate (`missing_rates` names the
-   currencies; never a partial total); the rates used are returned and printed in files. Report
-   totals are the sum of the rows shown, so a sheet adds up; `/payments/ageing` rounds per
-   bucket total and may differ from the report's base total by less than one minor unit per row.
+4. **Base currency and rounding.** Base columns convert at the ADR 0103 report rate (most recent
+   within 31 days, direct or inverse, source preference; `rate_source` parameter). The rounding
+   rule is `payments.money.round_money`: half up (ties away from zero; Postgres `round(numeric)`
+   is the same for the non-negative amounts reports show) to the currency's ISO 4217 minor unit,
+   2 when unknown. **Every displayed figure is rounded once from exact values**:
+   - a row's base amount is `round(row amount × rate)`, its prorated balance value
+     `round(line total × balance ÷ quantity)` — never a rounded value rounded again;
+   - a group subtotal or total adds the *unrounded* values (each such column carries its exact
+     value in a helper column of the source, `<key>_exact`) and rounds the sum once, per
+     currency (or once in the base currency for base columns).
+   So the receivables-ageing report's totals equal `GET /payments/ageing` to the minor unit, in
+   each currency and in the base currency, ungrouped, by buyer and per bucket (the ageing engine
+   follows the same rule, ADR 0103 amendment 1); `tests/integration/reports/test_report_rounding.py`
+   builds rows whose conversions end in half a minor unit, across buckets and currencies, where
+   rounding per row (5970.65) or per bucket (5970.68) differs from rounding once (5970.67), and
+   asserts the equality. The consequence is the usual one: the row figures of a column need not
+   add up to its total to the last minor unit (the total is the exact figure, rounded once);
+   files show both as computed. A base total is blank while any row lacks a rate
+   (`missing_rates` names the currencies; never a partial total); the rates used are returned and
+   printed in files. Stored amounts (outstanding, invoice values, declared values, incentive
+   amounts) are summed as stored — they are already at the minor unit.
 5. **Jurisdiction from the pack** (hard rule 9). Labels for the declaration number, date, office
    and declared value, the cleared event and the realisation certificate come from the
    workspace's country pack (India: "Shipping bill number", "Port code", "FOB value", "e-BRC

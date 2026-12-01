@@ -8,11 +8,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import Date, Integer, Numeric, String, and_, case, cast, func, literal, null
 from sqlalchemy.sql.elements import ColumnElement
+
+from app.validators.iso import minor_units
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +72,27 @@ def rate_date_of(ctx: ReportSqlContext, currency: Any) -> ColumnElement[Any]:
     return case(*whens, else_=cast(null(), Date))
 
 
+def base_exact(ctx: ReportSqlContext, amount: Any, currency: Any) -> ColumnElement[Any]:
+    """`amount` in the base currency, not rounded: what totals add up before rounding once
+    (`payments.ageing.exact_base`); NULL without a rate."""
+    return case(
+        (currency == ctx.base_currency, cast(amount, Numeric)),
+        else_=cast(amount, Numeric) * rate_of(ctx, currency),
+    )
+
+
+def round_minor(value: Decimal, currency: str | None) -> Decimal:
+    """Round once, half up, to the currency's ISO 4217 minor unit (2 when unknown): the rule of
+    `payments.money.round_money`, which every money figure follows."""
+    places = minor_units(currency) if currency else None
+    quantum = Decimal(1).scaleb(-(2 if places is None else places))
+    return value.quantize(quantum, rounding=ROUND_HALF_UP)
+
+
 def to_base(ctx: ReportSqlContext, amount: Any, currency: Any) -> ColumnElement[Any]:
     """`amount` in the base currency, rounded once (`ageing.to_base`); NULL without a rate."""
     return case(
-        (currency == ctx.base_currency, cast(amount, Numeric)),
+        (currency == ctx.base_currency, money_round(amount, ctx.base_digits)),
         else_=money_round(amount * rate_of(ctx, currency), ctx.base_digits),
     )
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -32,6 +32,9 @@ from app.repositories.reports import (
     ReportSqlContext,
     ReportTotals,
 )
+from app.repositories.reports.context import round_minor
+from app.services.payments.ageing import ReportRate, exact_base
+from app.services.payments.money import round_money
 from app.services.report_service import ReportService, cell, group_key, pack_terms
 
 NOW = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -278,3 +281,27 @@ def test_pack_terms() -> None:
     bare = pack_terms(get_pack(None))
     assert not bare.realisation
     assert "certificate_number" not in bare.labels
+
+
+@pytest.mark.parametrize("currency", ["USD", "JPY", "KWD", "INR", "XXX", None])
+@pytest.mark.parametrize(
+    "value",
+    ["0.005", "0.015", "2.675", "832.9125", "1108.3333333333", "0.0005", "-0.005", "12345.6785"],
+)
+def test_report_totals_round_like_round_money(value: str, currency: str | None) -> None:
+    amount = Decimal(value)
+    expected = (
+        round_money(amount, currency or "USD")
+        if currency
+        else amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    )
+    assert round_minor(amount, currency) == expected
+
+
+def test_exact_base_is_unrounded() -> None:
+    rate = ReportRate(
+        "USD", Decimal("83.125"), date(2026, 11, 30), FxRateSource.BANK, uuid.uuid4(), False
+    )
+    assert exact_base(Decimal("10.02"), "USD", "INR", rate) == Decimal("832.91250")
+    assert exact_base(Decimal("10.02"), "INR", "INR", None) == Decimal("10.02")
+    assert exact_base(Decimal("10.02"), "EUR", "INR", None) is None

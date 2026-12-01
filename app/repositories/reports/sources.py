@@ -66,6 +66,7 @@ from app.repositories.payments import bucket_expr
 from app.repositories.reports.context import (
     ReportSqlContext,
     add_months,
+    base_exact,
     days_between,
     deadline_months,
     local_date,
@@ -160,10 +161,12 @@ def order_book(ctx: ReportSqlContext) -> Source:
         .lateral("moved")
     )
     balance = ln.quantity - ln.cancelled_qty - moved.c.shipped
-    balance_value = case(
-        (ln.quantity > 0, money_round(ln.line_total * balance / ln.quantity, _digits(cur))),
-        else_=null(),
+    # The unrounded share of the line total: rows round it once, totals add it up first.
+    balance_exact = case(
+        (ln.quantity > 0, cast(ln.line_total, Numeric) * balance / ln.quantity), else_=null()
     )
+    balance_value = money_round(balance_exact, _digits(cur))
+    cost_exact = cast(ln.unit_cost, Numeric) * balance
     late = and_(so.latest_ship_date.is_not(None), so.latest_ship_date < ctx.today)
     return (
         select(
@@ -187,7 +190,9 @@ def order_book(ctx: ReportSqlContext) -> Source:
             so.currency.label("currency"),
             ln.unit_price.label("unit_price"),
             balance_value.label("balance_value"),
-            to_base(ctx, balance_value, so.currency).label("balance_value_base"),
+            balance_exact.label("balance_value_exact"),
+            to_base(ctx, balance_exact, so.currency).label("balance_value_base"),
+            base_exact(ctx, balance_exact, so.currency).label("balance_value_base_exact"),
             so.latest_ship_date.label("latest_ship_date"),
             case((late, days_between(literal(ctx.today), so.latest_ship_date)), else_=0).label(
                 "days_late"
@@ -197,7 +202,8 @@ def order_book(ctx: ReportSqlContext) -> Source:
             ln.supplier_id.label("supplier_id"),
             _name(sup).label("supplier"),
             ln.unit_cost.label("unit_cost"),
-            money_round(ln.unit_cost * balance, _digits(cur)).label("balance_cost"),
+            money_round(cost_exact, _digits(cur)).label("balance_cost"),
+            cost_exact.label("balance_cost_exact"),
             so.margin_pct.label("margin_pct"),
         )
         .select_from(ln)
@@ -390,6 +396,7 @@ def receivables_ageing(ctx: ReportSqlContext) -> Source:
             in_bucket("90_plus").label("bucket_90_plus"),
             func.coalesce(s.lc_id.is_not(None), false()).label("lc_secured"),
             to_base(ctx, i.outstanding_amount, i.currency).label("outstanding_base"),
+            base_exact(ctx, i.outstanding_amount, i.currency).label("outstanding_base_exact"),
             rate_of(ctx, i.currency).label("base_rate"),
             rate_date_of(ctx, i.currency).label("base_rate_date"),
         )
@@ -497,6 +504,7 @@ def realisation_pending(ctx: ReportSqlContext) -> Source:
             i.outstanding_amount.label("outstanding"),
             rlz.c.awaiting.label("awaiting_certificate"),
             to_base(ctx, i.outstanding_amount, i.currency).label("outstanding_base"),
+            base_exact(ctx, i.outstanding_amount, i.currency).label("outstanding_base_exact"),
             deadline.label("deadline"),
             month_of(deadline).label("deadline_month"),
             days_between(deadline, literal(ctx.today)).label("days_left"),

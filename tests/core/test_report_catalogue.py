@@ -70,6 +70,10 @@ def test_every_report_is_consistent(key: ReportKey) -> None:
             assert c.base_currency
             assert c.base_of in keys
             assert c.strict_total
+        if c.exact_column is not None:
+            # Rounded per row: totals add the unrounded helper and round once.
+            assert c.type is ColumnType.MONEY, c.key
+            assert c.summable, c.key
         if c.summable:
             assert c.type in {ColumnType.MONEY, ColumnType.QUANTITY, ColumnType.INTEGER}, c.key
     for f in report.filters:
