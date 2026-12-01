@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     health,
     imports,
     inbox,
+    inbox_ai,
     integrations,
     letters_of_credit,
     orders,
@@ -48,6 +49,8 @@ api_router.include_router(outbox.router)
 api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
+api_router.include_router(inbox_ai.inbox_router)
+api_router.include_router(inbox_ai.orders_router)
 api_router.include_router(imports.router)
 api_router.include_router(composio_webhooks.router)
 api_router.include_router(clerk_webhooks.router)

@@ -75,8 +75,14 @@ async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: Timer
 
 
 def default_registry() -> TimerHandlerRegistry:
+    # Imported here: the Smart inbox handlers import `TimerJob` from this module.
+    from app.core.intake_constants import COMMITMENT_CHECK_TIMER, PRODUCT_INDEX_TIMER
+    from app.services.intake_timers import make_commitment_check, make_product_index
+
     registry = TimerHandlerRegistry()
     registry.register(TimerKind.CUTOFF_REMINDER.value, handle_cutoff_reminder)
+    registry.register(COMMITMENT_CHECK_TIMER, make_commitment_check())
+    registry.register(PRODUCT_INDEX_TIMER, make_product_index())
     return registry
 
 

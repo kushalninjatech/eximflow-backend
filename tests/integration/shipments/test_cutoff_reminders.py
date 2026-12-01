@@ -271,4 +271,8 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
 
 
 def test_default_registry_handles_cutoff_reminders() -> None:
-    assert default_registry().kinds() == {"shipment.cutoff_reminder"}
+    assert default_registry().kinds() == {
+        "shipment.cutoff_reminder",
+        "intake.commitment_check",
+        "products.index",
+    }

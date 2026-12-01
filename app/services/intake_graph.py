@@ -1024,17 +1024,10 @@ def _reply_subject(subject: str | None) -> str | None:
 
 
 async def _recipient(repos: IntakeRepositories, thread: MessageThread, msg: _Msg) -> Contact | None:
-    """The sender's own contact record, else the party's primary contact on this channel.
-    Always from master data; never an address typed in the message."""
     if thread.party_id is None:
         return None
-    contact = await repos.lookup.contact_for_address(thread.party_id, msg.from_address)
     channel = Channel.EMAIL if msg.channel == ThreadChannel.EMAIL.value else Channel.WHATSAPP
-    if contact is not None:
-        usable = contact.email if channel is Channel.EMAIL else contact.whatsapp
-        if usable:
-            return contact
-    return await repos.lookup.reachable_contact(thread.party_id, channel.value)
+    return await repos.lookup.reply_contact(thread.party_id, msg.from_address, channel.value)
 
 
 def local_due_label(at: datetime, tz: str) -> str:

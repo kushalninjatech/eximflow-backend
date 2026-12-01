@@ -19,8 +19,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import Channel
-from app.core.integration_constants import MessageDirection, ReferenceKind
 from app.core.intake_constants import CommitmentStatus, LinkTargetType
+from app.core.integration_constants import MessageDirection, ReferenceKind
 from app.core.order_constants import SalesOrderStatus
 from app.core.shipment_constants import ShipmentStage
 from app.models.document import Document
@@ -188,6 +188,22 @@ def _order_hit(
     )
 
 
+def _item(p: Product) -> CatalogueItem:
+    return CatalogueItem(
+        id=p.id,
+        sku=p.sku,
+        name=p.name,
+        hs_code=p.hs_code,
+        unit=p.unit,
+        category=p.category,
+        description=p.description,
+        default_packing=p.default_packing,
+        origin_country=p.origin_country,
+        attributes=dict(p.attributes or {}),
+        version=p.version,
+    )
+
+
 def _upper(values: Iterable[str]) -> list[str]:
     return sorted({v.upper() for v in values if v})
 
@@ -224,6 +240,18 @@ class IntakeLookupRepository(BaseRepository[Party]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def reply_contact(
+        self, party_id: uuid.UUID, sender: str | None, channel: str
+    ) -> Contact | None:
+        """Whom to write to: the sender's own contact record when it has an address on this
+        channel, else the party's primary contact on it. Master data only (hard rule 3)."""
+        contact = await self.contact_for_address(party_id, sender)
+        if contact is not None:
+            usable = contact.email if channel == Channel.EMAIL else contact.whatsapp
+            if usable:
+                return contact
+        return await self.reachable_contact(party_id, channel)
+
     async def catalogue(self) -> list[CatalogueItem]:
         stmt = (
             select(Product)
@@ -231,28 +259,18 @@ class IntakeLookupRepository(BaseRepository[Party]):
             .order_by(Product.sku)
             .limit(MAX_CATALOGUE)
         )
-        return [
-            CatalogueItem(
-                id=p.id,
-                sku=p.sku,
-                name=p.name,
-                hs_code=p.hs_code,
-                unit=p.unit,
-                category=p.category,
-                description=p.description,
-                default_packing=p.default_packing,
-                origin_country=p.origin_country,
-                attributes=dict(p.attributes or {}),
-                version=p.version,
-            )
-            for p in (await self.db.execute(stmt)).scalars()
-        ]
+        return [_item(p) for p in (await self.db.execute(stmt)).scalars()]
 
     async def products(self, ids: Sequence[uuid.UUID]) -> list[CatalogueItem]:
+        """Live products by id (deleted ones are left out)."""
         if not ids:
             return []
-        wanted = set(ids)
-        return [p for p in await self.catalogue() if p.id in wanted]
+        stmt = (
+            select(Product)
+            .where(Product.id.in_(list(ids)), Product.deleted_at.is_(None))
+            .order_by(Product.sku)
+        )
+        return [_item(p) for p in (await self.db.execute(stmt)).scalars()]
 
     # ------------------------------------------------------------ link candidates
 

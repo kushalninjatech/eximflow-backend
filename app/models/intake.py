@@ -23,7 +23,6 @@ from sqlalchemy import ForeignKey, Index, Numeric, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.integration_constants import RiskFlag
 from app.core.intake_constants import (
     AnalysisStatus,
     CommitmentStatus,
@@ -32,6 +31,7 @@ from app.core.intake_constants import (
     LinkTargetType,
     RequirementAnalysisStatus,
 )
+from app.core.integration_constants import RiskFlag
 from app.db.base import (
     Base,
     TenantMixin,

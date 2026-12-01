@@ -26,8 +26,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
-from app.core.integration_constants import ReferenceKind
 from app.core.intake_constants import LinkDecision, LinkTargetType
+from app.core.integration_constants import ReferenceKind
 
 AUTO_LINK_THRESHOLD = 0.80
 MIN_MARGIN = 0.15
@@ -144,9 +144,9 @@ def roll_up(candidates: Iterable[LinkCandidate]) -> list[LinkCandidate]:
     orders = {c.target_id: c for c in items if c.target_type is LinkTargetType.SALES_ORDER}
     shipments_of: dict[uuid.UUID, list[LinkCandidate]] = {}
     for c in items:
-        if c.target_type is LinkTargetType.SHIPMENT and c.sales_order_id is not None:
-            if c.sales_order_id in orders:
-                shipments_of.setdefault(c.sales_order_id, []).append(c)
+        so_id = c.sales_order_id
+        if c.target_type is LinkTargetType.SHIPMENT and so_id is not None and so_id in orders:
+            shipments_of.setdefault(so_id, []).append(c)
     out: list[LinkCandidate] = []
     absorbed: set[uuid.UUID] = set()
     for order_id, ships in shipments_of.items():

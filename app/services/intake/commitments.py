@@ -132,7 +132,7 @@ def resolve_due(
 ) -> DueTime | None:
     """Deterministic parse of the promise texts first, then the reader's suggestion."""
     for text in texts:
-        if text and (found := parse_due(text, sent_at, tz_name)) is not None:
-            if timedelta(0) < found.due_at - sent_at <= MAX_HORIZON:
-                return found
+        found = parse_due(text, sent_at, tz_name) if text else None
+        if found is not None and timedelta(0) < found.due_at - sent_at <= MAX_HORIZON:
+            return found
     return from_reader(due_local, sent_at, tz_name)

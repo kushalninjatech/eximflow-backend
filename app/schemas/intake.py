@@ -9,7 +9,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.core.integration_constants import LinkStatus, RiskFlag
 from app.core.intake_constants import (
     AnalysisStatus,
     CommitmentStatus,
@@ -21,6 +20,7 @@ from app.core.intake_constants import (
     SuggestedActionKind,
     TermDeviationKind,
 )
+from app.core.integration_constants import LinkStatus, RiskFlag
 from app.schemas.common import Decimal4, StrictModel
 
 # ---------------------------------------------------------------- Inbox card

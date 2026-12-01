@@ -178,8 +178,9 @@ class IntakeService:
         account_id: str | None,
     ) -> IngestOutcome:
         async with tenant_session(ctx, self._sessions) as s:
-            if await MessageKeyRepository(s).find(msg.provider.value, msg.provider_message_id):
-                return IngestOutcome(duplicate=True)
+            key = await MessageKeyRepository(s).find(msg.provider.value, msg.provider_message_id)
+            if key is not None:
+                return IngestOutcome(duplicate=True, message_id=key.message_id)
         if msg.needs_fetch and account_id is not None:
             msg = await self._fetch_full(msg, account_id)
         prepared = await self._store(ctx, msg, account_id)
