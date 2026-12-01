@@ -65,3 +65,19 @@ charges → allocate → ageing correct in USD and INR → credit note → undo 
 IRM allocated to the invoice and shipping bill → e-BRC file imported and matched → RoDTEP and IGST
 refund credits recorded → shipment closes; an earlier close attempt is refused naming the
 missing e-BRC and incentive credits.
+
+## Evidence
+
+- Acceptance: `tests/integration/e2e/test_money_india.py::test_money_and_india_post_shipment_acceptance`
+  passes over HTTP with every AI feature off (`PUT /ai/features/all {enabled: false}`; no `ai_runs`
+  row, no `government_filing` approval). The early close returns 409 with
+  `missing = [track:money:complete, track:regulatory:complete, realisation_certificate,
+  incentive_claims]`; after the e-BRC import only `[track:regulatory:complete, incentive_claims]`;
+  after the RoDTEP and IGST refund credits the shipment closes.
+- Ageing: USD 4,425.00 in 1-30 days = INR 371,700.00 at the listed bank rate 84.00 (2026-11-30);
+  after a USD 25.00 credit note, INR 369,600.00.
+- Tests added: 176 unit (pack reader and periods, balance, matching, file reading, report rates,
+  close obligations, schemas, cursors), 109 integration (lifecycle, notes, undo, FX, ageing,
+  reminders, IRMs, e-BRC import, country packs, RLS for the five new tables, e2e).
+- Migration 0055 round-trips on an empty database and matches the models
+  (`tests/integration/test_migrations.py`); `make api-coverage-check`: ok.

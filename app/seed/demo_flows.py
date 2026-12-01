@@ -834,11 +834,12 @@ class DemoFlows:
                 for status in ("claimed", "received"):
                     if claim["status"] in ("received", "rejected", "expired", "blocked"):
                         break
+                    body: dict[str, Any] = {"status": status}
+                    if status == "received":
+                        # A credit is recorded with its amount (ADR 0105).
+                        body["received_amount"] = claim["expected_amount"]
                     claim = await self.api.patch(
-                        f"incentives/{claim['id']}",
-                        {"status": status},
-                        claim["version"],
-                        user="finance",
+                        f"incentives/{claim['id']}", body, claim["version"], user="finance"
                     )
             await self.s.to(sid, "shipment", "closed")
             self.s.shipments[spec.number] = await self.api.get(f"shipments/{sid}")
