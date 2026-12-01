@@ -20,14 +20,27 @@ from app.models.reference import (
     Port,
     Unit,
 )
+from app.models.shipment import (
+    Booking,
+    Container,
+    ContainerContent,
+    Milestone,
+    Shipment,
+    ShipmentLine,
+)
+from app.models.task import Task
 from app.models.tenant import Tenant
 from app.models.user import AuthIdentity, User
+from app.models.view import SavedView, ViewPreference
 
 __all__ = [
     "AIRun",
     "AuditLog",
     "AuthIdentity",
+    "Booking",
     "Contact",
+    "Container",
+    "ContainerContent",
     "ContainerType",
     "Country",
     "Currency",
@@ -40,6 +53,7 @@ __all__ = [
     "Incoterm",
     "LLMCall",
     "Membership",
+    "Milestone",
     "NumberingSeries",
     "OutboxItem",
     "PackageType",
@@ -48,8 +62,13 @@ __all__ = [
     "Port",
     "Product",
     "ProductDGInfo",
+    "SavedView",
+    "Shipment",
+    "ShipmentLine",
+    "Task",
     "Tenant",
     "Timer",
     "Unit",
     "User",
+    "ViewPreference",
 ]

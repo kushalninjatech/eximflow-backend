@@ -1,0 +1,32 @@
+"""One tenant transaction with the repositories background handlers need, plus savepoints so one
+failing handler doesn't undo the others' work."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import cached_property
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.repositories.reliability import TimerRepository
+from app.repositories.shipment import ShipmentRepositories
+
+
+class UnitOfWork:
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    @cached_property
+    def timers(self) -> TimerRepository:
+        return TimerRepository(self._db)
+
+    @cached_property
+    def shipments(self) -> ShipmentRepositories:
+        return ShipmentRepositories.from_session(self._db)
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Everything inside is rolled back together if it raises; the outer transaction lives."""
+        async with self._db.begin_nested():
+            yield

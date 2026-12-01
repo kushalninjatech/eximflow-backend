@@ -1,0 +1,929 @@
+"""`ShipmentCoordinator`: the single writer of shipment state (ADR 0002, ADR 0021).
+
+Every change to a shipment, its lines, bookings, cut-offs, containers, milestones and tasks is a
+typed proposal applied here, inside the caller's tenant transaction:
+
+1. lock the shipment row (`SELECT … FOR UPDATE`) and check `If-Match` when given,
+2. apply the proposal (stage changes through the pure state machine and its guards),
+3. recompute risk, re-plan cut-off reminder timers,
+4. bump `version` by exactly one, write the audit entry and the domain event.
+
+A proposal that changes nothing (a duplicate reminder, an unchanged field) bumps nothing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from app.core import clock, copy
+from app.core.constants import AuditAction, MembershipStatus, TimerStatus, TradeDirection
+from app.core.diff import changes_between
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.http import ensure_version
+from app.core.shipment_constants import (
+    CUTOFF_DONE_MILESTONE,
+    TERMINAL_STAGES,
+    BookingStatus,
+    CutoffKind,
+    MilestoneCode,
+    ShipmentStage,
+    TaskAssigneeType,
+    TaskSource,
+    TaskStatus,
+    TimerKind,
+)
+from app.core.tenancy import TenantContext
+from app.models.shipment import Booking, Container, ContainerContent, Milestone, Shipment
+from app.models.shipment import ShipmentLine as LineRow
+from app.models.task import Task
+from app.repositories.shipment import ShipmentRepositories
+from app.schemas.shipment import ShipmentCreate, ShipmentRead
+from app.services.numbering_service import NumberingService
+from app.services.shipments import iso6346, reminders, risk, state
+from app.services.shipments.proposals import (
+    BookingConfirmed,
+    BookingRecorded,
+    BookingUpdated,
+    ContainerAdded,
+    ContainerContentAdded,
+    ContainerUpdated,
+    CutoffChanged,
+    CutoffReminderDue,
+    DetailsUpdated,
+    LineAdded,
+    LineRemoved,
+    LineUpdated,
+    MilestoneRecorded,
+    RiskRefreshRequested,
+    RiskSignalsUpdated,
+    ShipmentProposal,
+    TaskAdded,
+    TaskUpdated,
+    TransitionRequested,
+)
+
+SUBJECT = "shipment"
+# Milestones reported as "actual" can't be further in the future than this (clock skew).
+ACTUAL_TIME_TOLERANCE = timedelta(hours=1)
+DEAD_BOOKING_STATUSES = frozenset({BookingStatus.CANCELLED.value, BookingStatus.REJECTED.value})
+# Proposals that still make sense once a shipment is closed or cancelled.
+_TERMINAL_OK = (RiskRefreshRequested, CutoffReminderDue, RiskSignalsUpdated)
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    shipment: ShipmentRead
+    changed: bool
+    # The row the proposal created or changed (line, booking, container, task ...), if any.
+    subject_id: uuid.UUID | None = None
+
+
+@dataclass
+class _Outcome:
+    event: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    changes: dict[str, Any] = field(default_factory=dict)
+    subject_id: uuid.UUID | None = None
+    changed: bool = True
+
+
+_UNCHANGED = _Outcome(event="", changed=False)
+
+
+def _cutoff_column(kind: CutoffKind) -> str:
+    return f"{kind.value}_cutoff"
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+class ShipmentCoordinator:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: ShipmentRepositories,
+        numbering: NumberingService | None = None,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._numbering = numbering
+
+    # ---------------------------------------------------------------- create
+
+    async def create(self, data: ShipmentCreate) -> ShipmentRead:
+        if self._numbering is None:
+            raise RuntimeError("ShipmentCoordinator.create needs a NumberingService")
+        await self._check_parties(
+            data.customer_id, data.shipper_id, data.consignee_id, data.notify_party_id
+        )
+        if data.owner_user_id is not None:
+            await self._require_member(data.owner_user_id)
+        series = "shipment" if data.trade_direction is TradeDirection.EXPORT else "import_shipment"
+        ref = await self._numbering.next(series)
+        now = clock.now()
+        shipment = await self._r.shipments.add(
+            Shipment(
+                tenant_id=self._ctx.tenant_id,
+                ref=ref,
+                stage=ShipmentStage.PLANNING.value,
+                stage_changed_at=now,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **data.model_dump(),
+            )
+        )
+        await self._recompute_risk(shipment, now=now)
+        await self._r.shipments.flush()
+        await self._r.shipments.refresh(shipment)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=shipment.id,
+            summary=f"Created shipment {ref}",
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="shipment.created",
+            subject_type=SUBJECT,
+            subject_id=shipment.id,
+            payload={"ref": ref, "trade_direction": shipment.trade_direction},
+        )
+        return ShipmentRead.model_validate(shipment)
+
+    # ---------------------------------------------------------------- apply
+
+    async def apply(
+        self,
+        shipment_id: uuid.UUID,
+        proposal: ShipmentProposal,
+        *,
+        expected_version: int | None = None,
+    ) -> ApplyResult:
+        shipment = await self._r.shipments.get_live(shipment_id, lock=True)
+        if shipment is None:
+            raise NotFoundError(
+                copy.SHIPMENT["not_found"], context={"shipment_id": str(shipment_id)}
+            )
+        if expected_version is not None:
+            ensure_version(expected_version, shipment.version)
+        if shipment.stage in TERMINAL_STAGES and not isinstance(proposal, _TERMINAL_OK):
+            raise ConflictError(copy.SHIPMENT["closed"], details={"code": "shipment_closed"})
+
+        now = clock.now()
+        if isinstance(proposal, RiskRefreshRequested):
+            outcome = await self._risk_only(shipment, now=now)
+        else:
+            outcome = await self._dispatch(shipment, proposal, now=now)
+        if not outcome.changed:
+            return ApplyResult(ShipmentRead.model_validate(shipment), False, outcome.subject_id)
+
+        await self._r.shipments.flush()
+        if not isinstance(proposal, RiskRefreshRequested):
+            await self._recompute_risk(shipment, now=now)
+        await self._sync_timers(shipment, now=now)
+        shipment.version += 1
+        shipment.updated_by = self._ctx.actor_id
+        await self._r.shipments.flush()
+        await self._r.shipments.refresh(shipment)
+
+        label = copy.SHIPMENT_EVENTS.get(outcome.event, outcome.event)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=shipment.id,
+            summary=f"{shipment.ref}: {label}",
+            changes=outcome.changes,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type=outcome.event,
+            subject_type=SUBJECT,
+            subject_id=shipment.id,
+            payload={"ref": shipment.ref, **outcome.payload},
+        )
+        return ApplyResult(ShipmentRead.model_validate(shipment), True, outcome.subject_id)
+
+    async def _dispatch(self, s: Shipment, p: ShipmentProposal, *, now: datetime) -> _Outcome:
+        match p:
+            case TransitionRequested():
+                return await self._transition(s, p, now=now)
+            case DetailsUpdated():
+                return await self._update_details(s, p)
+            case LineAdded():
+                return await self._add_line(s, p)
+            case LineUpdated():
+                return await self._update_line(s, p)
+            case LineRemoved():
+                return await self._remove_line(s, p)
+            case BookingRecorded():
+                return await self._record_booking(s, p, now=now)
+            case BookingConfirmed():
+                return await self._confirm_booking(s, p, now=now)
+            case BookingUpdated():
+                return await self._update_booking(s, p)
+            case CutoffChanged():
+                return await self._change_cutoff(s, p)
+            case MilestoneRecorded():
+                return await self._record_milestone(s, p, now=now)
+            case ContainerAdded():
+                return await self._add_container(s, p)
+            case ContainerUpdated():
+                return await self._update_container(s, p)
+            case ContainerContentAdded():
+                return await self._add_content(s, p)
+            case TaskAdded():
+                return await self._add_task(s, p)
+            case TaskUpdated():
+                return await self._update_task(s, p, now=now)
+            case RiskSignalsUpdated():
+                return self._risk_signals(s, p)
+            case CutoffReminderDue():
+                return await self._cutoff_reminder(s, p)
+            case _:  # pragma: no cover - the union is exhaustive
+                raise BadRequestError("Unknown proposal.")
+
+    # ---------------------------------------------------------------- stage
+
+    async def facts(self, s: Shipment) -> state.ShipmentFacts:
+        booking = await self._r.bookings.current_for(s.id)
+        milestones = await self._r.milestones.for_shipment(s.id)
+        return state.ShipmentFacts(
+            stage=ShipmentStage(s.stage),
+            previous_stage=ShipmentStage(s.previous_stage) if s.previous_stage else None,
+            line_count=await self._r.lines.count_for_shipment(s.id),
+            has_confirmed_booking=booking is not None
+            and booking.status == BookingStatus.CONFIRMED.value,
+            milestones_done=frozenset(
+                MilestoneCode(m.code) for m in milestones if m.actual_at is not None
+            ),
+        )
+
+    async def _transition(self, s: Shipment, p: TransitionRequested, *, now: datetime) -> _Outcome:
+        try:
+            plan = state.decide(await self.facts(s), p.to, p.reason)
+        except state.TransitionError as exc:
+            raise ConflictError(
+                exc.message,
+                details={
+                    "code": exc.code,
+                    "from": s.stage,
+                    "to": p.to.value,
+                    "missing": list(exc.missing),
+                },
+            ) from exc
+        s.stage = plan.to_stage.value
+        s.previous_stage = plan.previous_stage.value if plan.previous_stage else None
+        s.hold_reason = plan.hold_reason
+        s.cancel_reason = plan.cancel_reason
+        s.stage_changed_at = now
+        reason = plan.hold_reason or plan.cancel_reason
+        return _Outcome(
+            event="shipment.stage_changed",
+            payload={
+                "from": plan.from_stage.value,
+                "to": plan.to_stage.value,
+                **({"reason": reason} if reason else {}),
+            },
+            changes={"stage": {"from": plan.from_stage.value, "to": plan.to_stage.value}},
+        )
+
+    # ---------------------------------------------------------------- details
+
+    async def _update_details(self, s: Shipment, p: DetailsUpdated) -> _Outcome:
+        data = p.changes
+        values = data.model_dump(exclude_unset=True)
+        await self._check_parties(
+            *(
+                values.get(k)
+                for k in ("customer_id", "shipper_id", "consignee_id", "notify_party_id")
+            )
+        )
+        if values.get("owner_user_id") is not None:
+            await self._require_member(values["owner_user_id"])
+        before = {k: _jsonable(getattr(s, k)) for k in values}
+        etd = values.get("etd", s.etd)
+        eta = values.get("eta", s.eta)
+        if etd is not None and eta is not None and eta < etd:
+            raise BadRequestError("ETA can't be before ETD.")
+        for key, value in values.items():
+            setattr(s, key, value)
+        after = {k: _jsonable(getattr(s, k)) for k in values}
+        diff = changes_between(before, after)
+        if not diff:
+            return _UNCHANGED
+        return _Outcome(event="shipment.updated", payload={"fields": sorted(diff)}, changes=diff)
+
+    # ---------------------------------------------------------------- lines
+
+    async def _add_line(self, s: Shipment, p: LineAdded) -> _Outcome:
+        line = p.line
+        if line.product_id is not None and await self._r.products.get_live(line.product_id) is None:
+            raise BadRequestError(
+                copy.SHIPMENT["product_not_found"], details={"field": "product_id"}
+            )
+        await self._check_currency(s, line.value_currency, ignore_line=None)
+        row = await self._r.lines.add(
+            LineRow(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                line_no=await self._r.lines.next_line_no(s.id),
+                **line.model_dump(exclude_none=False),
+            )
+        )
+        await self._refresh_value(s)
+        return _Outcome(
+            event="shipment.line_added",
+            payload={"line_id": str(row.id), "line_no": row.line_no},
+            subject_id=row.id,
+        )
+
+    async def _update_line(self, s: Shipment, p: LineUpdated) -> _Outcome:
+        row = await self._r.lines.get_for_shipment(s.id, p.line_id)
+        if row is None:
+            raise NotFoundError(copy.SHIPMENT["line_not_found"])
+        values = p.changes.model_dump(exclude_unset=True)
+        if (
+            values.get("product_id") is not None
+            and await self._r.products.get_live(values["product_id"]) is None
+        ):
+            raise BadRequestError(
+                copy.SHIPMENT["product_not_found"], details={"field": "product_id"}
+            )
+        if "value_currency" in values or "value_amount" in values:
+            amount = values.get("value_amount", row.value_amount)
+            currency = values.get("value_currency", row.value_currency)
+            if (amount is None) != (currency is None):
+                raise BadRequestError("Set the value and its currency together.")
+            await self._check_currency(s, currency, ignore_line=row.id)
+        before = {k: _jsonable(getattr(row, k)) for k in values}
+        for key, value in values.items():
+            setattr(row, key, value)
+        diff = changes_between(before, {k: _jsonable(getattr(row, k)) for k in values})
+        if not diff:
+            return _Outcome(event="", changed=False, subject_id=row.id)
+        await self._r.lines.flush()
+        await self._refresh_value(s)
+        return _Outcome(
+            event="shipment.line_updated",
+            payload={"line_id": str(row.id), "fields": sorted(diff)},
+            changes=diff,
+            subject_id=row.id,
+        )
+
+    async def _remove_line(self, s: Shipment, p: LineRemoved) -> _Outcome:
+        row = await self._r.lines.get_for_shipment(s.id, p.line_id)
+        if row is None:
+            raise NotFoundError(copy.SHIPMENT["line_not_found"])
+        if await self._r.contents.exists_for_line(row.id):
+            raise ConflictError(copy.SHIPMENT["line_has_contents"])
+        await self._r.lines.delete(row)
+        await self._refresh_value(s)
+        return _Outcome(
+            event="shipment.line_removed",
+            payload={"line_id": str(p.line_id), "line_no": row.line_no},
+            subject_id=p.line_id,
+        )
+
+    async def _check_currency(
+        self, s: Shipment, currency: str | None, *, ignore_line: uuid.UUID | None
+    ) -> None:
+        if currency is None:
+            return
+        for line in await self._r.lines.for_shipment(s.id):
+            if line.id == ignore_line or line.value_currency is None:
+                continue
+            if line.value_currency != currency:
+                raise ConflictError(
+                    copy.SHIPMENT["currency_mismatch"],
+                    details={"code": "currency_mismatch", "currency": line.value_currency},
+                )
+
+    async def _refresh_value(self, s: Shipment) -> None:
+        totals = await self._r.lines.value_totals(s.id)
+        if len(totals) == 1:
+            s.value_currency, s.value_amount = totals[0]
+        else:
+            s.value_currency, s.value_amount = None, None
+
+    # ---------------------------------------------------------------- bookings
+
+    async def _record_booking(self, s: Shipment, p: BookingRecorded, *, now: datetime) -> _Outcome:
+        data = p.booking
+        await self._check_parties(data.carrier_id, data.forwarder_id)
+        await self._r.bookings.clear_current(s.id)
+        booking = await self._r.bookings.add(
+            Booking(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                is_current=True,
+                confirmed_at=now if data.status is BookingStatus.CONFIRMED else None,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **{**data.model_dump(), "status": data.status.value},
+            )
+        )
+        self._copy_dates(s, booking)
+        return _Outcome(
+            event="shipment.booking_recorded",
+            payload={
+                "booking_id": str(booking.id),
+                "status": booking.status,
+                "booking_number": booking.booking_number,
+            },
+            subject_id=booking.id,
+        )
+
+    async def _confirm_booking(
+        self, s: Shipment, p: BookingConfirmed, *, now: datetime
+    ) -> _Outcome:
+        booking = await self._booking(s, p.booking_id)
+        if booking.status in DEAD_BOOKING_STATUSES:
+            raise ConflictError(copy.SHIPMENT["booking_cancelled"])
+        values = p.confirmation.model_dump(exclude_unset=True)
+        await self._check_parties(values.get("carrier_id"), values.get("forwarder_id"))
+        self._check_booking_dates(booking, values)
+        for key, value in values.items():
+            setattr(booking, key, value)
+        booking.status = BookingStatus.CONFIRMED.value
+        booking.confirmed_at = now
+        booking.updated_by = self._ctx.actor_id
+        if not booking.is_current:
+            await self._r.bookings.clear_current(s.id)
+            await self._r.bookings.flush()
+            booking.is_current = True
+        await self._r.bookings.flush()
+        self._copy_dates(s, booking)
+        return _Outcome(
+            event="shipment.booking_confirmed",
+            payload={
+                "booking_id": str(booking.id),
+                "booking_number": booking.booking_number,
+                "vessel_name": booking.vessel_name,
+            },
+            changes={"booking_status": {"to": BookingStatus.CONFIRMED.value}},
+            subject_id=booking.id,
+        )
+
+    async def _update_booking(self, s: Shipment, p: BookingUpdated) -> _Outcome:
+        booking = await self._booking(s, p.booking_id)
+        values = p.changes.model_dump(exclude_unset=True)
+        if "status" in values:
+            values["status"] = values["status"].value
+        await self._check_parties(values.get("carrier_id"), values.get("forwarder_id"))
+        self._check_booking_dates(booking, values)
+        before = {k: _jsonable(getattr(booking, k)) for k in values}
+        for key, value in values.items():
+            setattr(booking, key, value)
+        if booking.carrier_id is None and booking.forwarder_id is None:
+            raise BadRequestError("Choose the carrier or the forwarder.")
+        diff = changes_between(before, {k: _jsonable(getattr(booking, k)) for k in values})
+        if not diff:
+            return _Outcome(event="", changed=False, subject_id=booking.id)
+        if booking.status in DEAD_BOOKING_STATUSES:
+            booking.is_current = False
+        booking.updated_by = self._ctx.actor_id
+        await self._r.bookings.flush()
+        if booking.is_current:
+            self._copy_dates(s, booking)
+        return _Outcome(
+            event="shipment.booking_updated",
+            payload={"booking_id": str(booking.id), "fields": sorted(diff)},
+            changes=diff,
+            subject_id=booking.id,
+        )
+
+    async def _change_cutoff(self, s: Shipment, p: CutoffChanged) -> _Outcome:
+        booking = await self._booking(s, p.booking_id)
+        column = _cutoff_column(p.cutoff)
+        before: datetime | None = getattr(booking, column)
+        if before == p.at:
+            return _Outcome(event="", changed=False, subject_id=booking.id)
+        setattr(booking, column, p.at)
+        booking.updated_by = self._ctx.actor_id
+        await self._r.bookings.flush()
+        return _Outcome(
+            event="shipment.cutoff_changed",
+            payload={
+                "booking_id": str(booking.id),
+                "cutoff": p.cutoff.value,
+                "from": _iso(before),
+                "to": _iso(p.at),
+            },
+            changes={column: {"from": _iso(before), "to": _iso(p.at)}},
+            subject_id=booking.id,
+        )
+
+    async def _booking(self, s: Shipment, booking_id: uuid.UUID) -> Booking:
+        booking = await self._r.bookings.get_for_shipment(s.id, booking_id)
+        if booking is None:
+            raise NotFoundError(copy.SHIPMENT["booking_not_found"])
+        return booking
+
+    @staticmethod
+    def _check_booking_dates(booking: Booking, values: dict[str, Any]) -> None:
+        etd = values.get("etd", booking.etd)
+        eta = values.get("eta", booking.eta)
+        if etd is not None and eta is not None and eta < etd:
+            raise BadRequestError("ETA can't be before ETD.")
+
+    @staticmethod
+    def _copy_dates(s: Shipment, booking: Booking) -> None:
+        """The current booking's dates are the shipment's dates."""
+        if booking.etd is not None:
+            s.etd = booking.etd
+        if booking.eta is not None:
+            s.eta = booking.eta
+
+    # ---------------------------------------------------------------- milestones
+
+    async def _record_milestone(
+        self, s: Shipment, p: MilestoneRecorded, *, now: datetime
+    ) -> _Outcome:
+        m = p.milestone
+        if m.actual_at is not None and m.actual_at > now + ACTUAL_TIME_TOLERANCE:
+            raise BadRequestError(
+                "An actual time can't be in the future.", details={"field": "actual_at"}
+            )
+        values = m.model_dump(exclude_unset=True, exclude={"code"})
+        if "source" in values:
+            values["source"] = values["source"].value
+        row = await self._r.milestones.get_by_code(s.id, m.code.value)
+        if row is None:
+            row = await self._r.milestones.add(
+                Milestone(
+                    tenant_id=self._ctx.tenant_id,
+                    shipment_id=s.id,
+                    code=m.code.value,
+                    source=m.source.value,
+                    **{k: v for k, v in values.items() if k != "source"},
+                )
+            )
+        else:
+            before = {k: _jsonable(getattr(row, k)) for k in values}
+            for key, value in values.items():
+                setattr(row, key, value)
+            if not changes_between(before, {k: _jsonable(getattr(row, k)) for k in values}):
+                return _Outcome(event="", changed=False, subject_id=row.id)
+            await self._r.milestones.flush()
+        return _Outcome(
+            event="shipment.milestone_recorded",
+            payload={
+                "code": row.code,
+                "actual_at": _iso(row.actual_at),
+                "planned_at": _iso(row.planned_at),
+                "source": row.source,
+            },
+            subject_id=row.id,
+        )
+
+    # ---------------------------------------------------------------- containers
+
+    async def _add_container(self, s: Shipment, p: ContainerAdded) -> _Outcome:
+        c = p.container
+        await self._check_container(s, c.container_number, c.booking_id, except_id=None)
+        row = await self._r.containers.add(
+            Container(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                **{
+                    **c.model_dump(),
+                    "vgm_method": c.vgm_method.value if c.vgm_method else None,
+                },
+            )
+        )
+        return _Outcome(
+            event="shipment.container_added",
+            payload={"container_id": str(row.id), "container_number": row.container_number},
+            subject_id=row.id,
+        )
+
+    async def _update_container(self, s: Shipment, p: ContainerUpdated) -> _Outcome:
+        row = await self._r.containers.get_for_shipment(s.id, p.container_id)
+        if row is None:
+            raise NotFoundError(copy.SHIPMENT["container_not_found"])
+        values = p.changes.model_dump(exclude_unset=True)
+        if values.get("vgm_method") is not None:
+            values["vgm_method"] = values["vgm_method"].value
+        await self._check_container(
+            s,
+            values.get("container_number"),
+            values.get("booking_id"),
+            except_id=row.id,
+        )
+        before = {k: _jsonable(getattr(row, k)) for k in values}
+        for key, value in values.items():
+            setattr(row, key, value)
+        diff = changes_between(before, {k: _jsonable(getattr(row, k)) for k in values})
+        if not diff:
+            return _Outcome(event="", changed=False, subject_id=row.id)
+        await self._r.containers.flush()
+        return _Outcome(
+            event="shipment.container_updated",
+            payload={"container_id": str(row.id), "fields": sorted(diff)},
+            changes=diff,
+            subject_id=row.id,
+        )
+
+    async def _check_container(
+        self,
+        s: Shipment,
+        number: str | None,
+        booking_id: uuid.UUID | None,
+        *,
+        except_id: uuid.UUID | None,
+    ) -> None:
+        if number is not None:
+            if not iso6346.is_valid(number):
+                raise BadRequestError(
+                    copy.SHIPMENT["container_check_digit"],
+                    details={"field": "container_number"},
+                )
+            if await self._r.containers.number_taken(s.id, number, except_id=except_id):
+                raise ConflictError(
+                    "This container is already on the shipment.",
+                    details={"code": "container_exists"},
+                )
+        if booking_id is not None:
+            await self._booking(s, booking_id)
+
+    async def _add_content(self, s: Shipment, p: ContainerContentAdded) -> _Outcome:
+        container = await self._r.containers.get_for_shipment(s.id, p.container_id)
+        if container is None:
+            raise NotFoundError(copy.SHIPMENT["container_not_found"])
+        line = await self._r.lines.get_for_shipment(s.id, p.content.shipment_line_id)
+        if line is None:
+            raise NotFoundError(copy.SHIPMENT["line_not_found"])
+        row = await self._r.contents.add(
+            ContainerContent(
+                tenant_id=self._ctx.tenant_id,
+                container_id=container.id,
+                **p.content.model_dump(),
+            )
+        )
+        return _Outcome(
+            event="shipment.container_content_added",
+            payload={"container_id": str(container.id), "line_id": str(line.id)},
+            subject_id=row.id,
+        )
+
+    # ---------------------------------------------------------------- tasks
+
+    async def _add_task(self, s: Shipment, p: TaskAdded) -> _Outcome:
+        if p.dedupe_key is not None:
+            existing = await self._r.tasks.get_by_dedupe_key(p.dedupe_key)
+            if existing is not None:
+                return _Outcome(event="", changed=False, subject_id=existing.id)
+        if p.task.assignee_user_id is not None:
+            await self._require_member(p.task.assignee_user_id)
+        row = await self._r.tasks.add(
+            Task(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                source=p.source.value,
+                dedupe_key=p.dedupe_key,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **{**p.task.model_dump(), "assignee_type": p.task.assignee_type.value},
+            )
+        )
+        return _Outcome(
+            event="shipment.task_added",
+            payload={"task_id": str(row.id), "title": row.title, "due_at": _iso(row.due_at)},
+            subject_id=row.id,
+        )
+
+    async def _update_task(self, s: Shipment, p: TaskUpdated, *, now: datetime) -> _Outcome:
+        row = await self._r.tasks.get_for_shipment(s.id, p.task_id)
+        if row is None:
+            raise NotFoundError(copy.SHIPMENT["task_not_found"])
+        values = p.changes.model_dump(exclude_unset=True)
+        if "status" in values:
+            values["status"] = values["status"].value
+        if values.get("assignee_user_id") is not None:
+            await self._require_member(values["assignee_user_id"])
+        before = {k: _jsonable(getattr(row, k)) for k in values}
+        for key, value in values.items():
+            setattr(row, key, value)
+        diff = changes_between(before, {k: _jsonable(getattr(row, k)) for k in values})
+        if not diff:
+            return _Outcome(event="", changed=False, subject_id=row.id)
+        if "status" in diff:
+            closed = row.status in (TaskStatus.DONE.value, TaskStatus.CANCELLED.value)
+            row.completed_at = now if closed else None
+        row.updated_by = self._ctx.actor_id
+        await self._r.tasks.flush()
+        return _Outcome(
+            event="shipment.task_updated",
+            payload={"task_id": str(row.id), "fields": sorted(diff), "status": row.status},
+            changes=diff,
+            subject_id=row.id,
+        )
+
+    # ---------------------------------------------------------------- risk signals and reminders
+
+    def _risk_signals(self, s: Shipment, p: RiskSignalsUpdated) -> _Outcome:
+        before = {
+            "open_blocking_discrepancies": s.open_blocking_discrepancies,
+            "payment_overdue": s.payment_overdue,
+        }
+        if p.open_blocking_discrepancies is not None:
+            s.open_blocking_discrepancies = p.open_blocking_discrepancies
+        if p.payment_overdue is not None:
+            s.payment_overdue = p.payment_overdue
+        after = {
+            "open_blocking_discrepancies": s.open_blocking_discrepancies,
+            "payment_overdue": s.payment_overdue,
+        }
+        diff = changes_between(before, after)
+        if not diff:
+            return _UNCHANGED
+        return _Outcome(event="shipment.risk_signals_updated", payload=after, changes=diff)
+
+    async def _cutoff_reminder(self, s: Shipment, p: CutoffReminderDue) -> _Outcome:
+        """Create the reminder task, unless the reminder went stale (the cut-off moved, the
+        booking changed, the cut-off is done, or the shipment moved past it)."""
+        if s.stage in TERMINAL_STAGES:
+            return _UNCHANGED
+        booking = await self._r.bookings.current_for(s.id)
+        if booking is None or booking.id != p.booking_id:
+            return _UNCHANGED
+        if getattr(booking, _cutoff_column(p.cutoff)) != p.cutoff_at:
+            return _UNCHANGED
+        done = await self._done_milestones(s.id)
+        if CUTOFF_DONE_MILESTONE[p.cutoff] in done:
+            return _UNCHANGED
+        if self._effective_stage(s) not in risk.CUTOFF_STAGES:
+            return _UNCHANGED
+        if await self._r.tasks.get_by_dedupe_key(p.dedupe_key) is not None:
+            return _UNCHANGED
+        label = copy.CUTOFF_LABELS[p.cutoff.value]
+        task = await self._r.tasks.add(
+            Task(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                subject_type="booking",
+                subject_id=booking.id,
+                title=copy.REMINDERS["task_title"].format(
+                    label=label, ref=s.ref, hours=p.hours_before
+                ),
+                detail=copy.REMINDERS["task_detail"].format(
+                    label=label, at=p.cutoff_at.strftime("%Y-%m-%d %H:%M")
+                ),
+                assignee_type=TaskAssigneeType.HUMAN.value,
+                assignee_user_id=s.owner_user_id,
+                due_at=p.cutoff_at,
+                source=TaskSource.TIMER.value,
+                dedupe_key=p.dedupe_key,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        return _Outcome(
+            event="shipment.cutoff_reminder",
+            payload={
+                "cutoff": p.cutoff.value,
+                "cutoff_at": p.cutoff_at.isoformat(),
+                "hours_before": p.hours_before,
+                "task_id": str(task.id),
+            },
+            subject_id=task.id,
+        )
+
+    async def _risk_only(self, s: Shipment, *, now: datetime) -> _Outcome:
+        before = (s.risk_level, [r.get("code") for r in s.risk_reasons])
+        await self._recompute_risk(s, now=now)
+        after = (s.risk_level, [r.get("code") for r in s.risk_reasons])
+        if before == after:
+            return _UNCHANGED
+        return _Outcome(
+            event="shipment.risk_changed",
+            payload={"from": before[0], "to": after[0]},
+            changes={"risk_level": {"from": before[0], "to": after[0]}},
+        )
+
+    # ---------------------------------------------------------------- derived state
+
+    @staticmethod
+    def _effective_stage(s: Shipment) -> ShipmentStage:
+        if s.stage == ShipmentStage.ON_HOLD.value and s.previous_stage:
+            return ShipmentStage(s.previous_stage)
+        return ShipmentStage(s.stage)
+
+    async def _done_milestones(self, shipment_id: uuid.UUID) -> frozenset[MilestoneCode]:
+        return frozenset(
+            MilestoneCode(m.code)
+            for m in await self._r.milestones.for_shipment(shipment_id)
+            if m.actual_at is not None
+        )
+
+    @staticmethod
+    def cutoffs_of(
+        booking: Booking | None, done: frozenset[MilestoneCode]
+    ) -> tuple[risk.CutoffInfo, ...]:
+        if booking is None or booking.status in DEAD_BOOKING_STATUSES:
+            return ()
+        out: list[risk.CutoffInfo] = []
+        for kind in CutoffKind:
+            at: datetime | None = getattr(booking, _cutoff_column(kind))
+            if at is not None:
+                out.append(risk.CutoffInfo(kind, at, CUTOFF_DONE_MILESTONE[kind] in done))
+        return tuple(out)
+
+    async def _recompute_risk(self, s: Shipment, *, now: datetime) -> None:
+        booking = await self._r.bookings.current_for(s.id)
+        done = await self._done_milestones(s.id)
+        assessment = risk.assess(
+            risk.RiskInputs(
+                now=now,
+                stage=self._effective_stage(s),
+                etd=s.etd,
+                has_confirmed_booking=booking is not None
+                and booking.status == BookingStatus.CONFIRMED.value,
+                cutoffs=self.cutoffs_of(booking, done),
+                overdue_tasks=await self._r.tasks.count_overdue(s.id, now=now),
+                open_blocking_discrepancies=s.open_blocking_discrepancies,
+                payment_overdue=s.payment_overdue,
+            )
+        )
+        s.risk_level = assessment.level.value
+        s.risk_reasons = assessment.reasons_json()
+        s.risk_computed_at = now
+
+    async def _sync_timers(self, s: Shipment, *, now: datetime) -> None:
+        """Make the pending cut-off reminders match the current booking (ADR 0022)."""
+        if s.stage in TERMINAL_STAGES:
+            await self._r.timers.cancel_for_subject(SUBJECT, s.id)
+            return
+        booking = await self._r.bookings.current_for(s.id)
+        plan = reminders.plan_reminders(
+            s.id,
+            stage=self._effective_stage(s),
+            cutoffs=self.cutoffs_of(booking, await self._done_milestones(s.id)),
+            now=now,
+        )
+        wanted = {p.dedupe_key: p for p in plan}
+        for timer in await self._r.timers.pending_for_subject(SUBJECT, s.id):
+            if timer.kind == TimerKind.CUTOFF_REMINDER.value and timer.dedupe_key not in wanted:
+                timer.status = TimerStatus.CANCELLED.value
+        for p in plan:
+            assert booking is not None
+            payload: dict[str, Any] = {
+                "shipment_id": str(s.id),
+                "booking_id": str(booking.id),
+                "cutoff": p.kind.value,
+                "cutoff_at": p.cutoff_at.isoformat(),
+                "hours_before": p.hours_before,
+            }
+            timer = await self._r.timers.schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=TimerKind.CUTOFF_REMINDER.value,
+                subject_type=SUBJECT,
+                subject_id=s.id,
+                due_at=p.due_at,
+                payload=payload,
+                dedupe_key=p.dedupe_key,
+            )
+            if timer.status == TimerStatus.CANCELLED.value:
+                # Cancelled before it fired (the cut-off moved away and back): arm it again.
+                timer.status = TimerStatus.PENDING.value
+                timer.due_at = p.due_at
+                timer.payload = payload
+        await self._r.timers.flush()
+
+    # ---------------------------------------------------------------- reference checks
+
+    async def _check_parties(self, *ids: Any) -> None:
+        for raw in ids:
+            if raw is None:
+                continue
+            party_id = raw if isinstance(raw, uuid.UUID) else uuid.UUID(str(raw))
+            if await self._r.parties.get_live(party_id) is None:
+                raise BadRequestError(
+                    copy.SHIPMENT["party_not_found"], details={"party_id": str(party_id)}
+                )
+
+    async def _require_member(self, user_id: uuid.UUID) -> None:
+        member = await self._r.memberships.get_by_user(user_id)
+        if member is None or member.status != MembershipStatus.ACTIVE.value:
+            raise BadRequestError(
+                copy.SHIPMENT["user_not_found"], details={"user_id": str(user_id)}
+            )
+
+
+def _jsonable(value: Any) -> Any:
+    """Comparable, JSON-safe form of a column value for audit diffs."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    return value

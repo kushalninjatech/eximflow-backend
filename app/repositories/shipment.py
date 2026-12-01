@@ -1,0 +1,456 @@
+"""Shipment data access: the shipment, its lines, bookings, containers, milestones and tasks, plus
+the list/board, Gantt, calendar and map queries (tenant-scoped through RLS)."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    SQLColumnExpression,
+    String,
+    and_,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.shipment_constants import OPEN_TASK_STATUSES, ShipmentGroupBy
+from app.models.party import Party
+from app.models.product import Product
+from app.models.reference import Port
+from app.models.shipment import (
+    Booking,
+    Container,
+    ContainerContent,
+    Milestone,
+    Shipment,
+    ShipmentLine,
+)
+from app.models.task import Task
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.base import BaseRepository
+from app.repositories.identity import UserRepository
+from app.repositories.membership import MembershipRepository
+from app.repositories.party import PartyRepository
+from app.repositories.product import ProductRepository
+from app.repositories.reliability import TimerRepository
+from app.schemas.shipment import ShipmentFilters
+
+CUTOFF_COLUMNS = ("si_cutoff", "vgm_cutoff", "dg_cutoff", "cy_cutoff", "doc_cutoff")
+
+
+@dataclass(frozen=True)
+class GroupAggregate:
+    key: str | None
+    count: int
+    currency: str | None
+    amount: Decimal | None
+
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+class ShipmentRepository(BaseRepository[Shipment]):
+    model = Shipment
+
+    async def get_live(self, shipment_id: uuid.UUID, *, lock: bool = False) -> Shipment | None:
+        stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.deleted_at.is_(None))
+        if lock:
+            # Reload the row as locked: an earlier read in this session must not leave stale
+            # attributes (version!) in the identity map.
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    def _filtered(self, filters: ShipmentFilters) -> Select[Shipment]:
+        stmt = select(Shipment).where(Shipment.deleted_at.is_(None))
+        for cond in self._conditions(filters):
+            stmt = stmt.where(cond)
+        return stmt
+
+    def _conditions(self, f: ShipmentFilters) -> builtins.list[ColumnElement[bool]]:
+        conds: builtins.list[ColumnElement[bool]] = []
+        if f.stage:
+            conds.append(Shipment.stage.in_([s.value for s in f.stage]))
+        if f.risk:
+            conds.append(Shipment.risk_level.in_([r.value for r in f.risk]))
+        if f.customer_id is not None:
+            conds.append(Shipment.customer_id == f.customer_id)
+        if f.trade_direction is not None:
+            conds.append(Shipment.trade_direction == f.trade_direction.value)
+        if f.cargo is not None:
+            conds.append(
+                exists(
+                    select(ShipmentLine.id)
+                    .join(Product, Product.id == ShipmentLine.product_id)
+                    .where(
+                        ShipmentLine.shipment_id == Shipment.id,
+                        Product.category == f.cargo.value,
+                    )
+                )
+            )
+        if f.q:
+            pattern = f"%{_escape_like(f.q)}%"
+            conds.append(
+                or_(
+                    Shipment.ref.ilike(pattern, escape="\\"),
+                    exists(
+                        select(Party.id).where(
+                            Party.id == Shipment.customer_id,
+                            or_(
+                                Party.legal_name.ilike(pattern, escape="\\"),
+                                Party.display_name.ilike(pattern, escape="\\"),
+                            ),
+                        )
+                    ),
+                    exists(
+                        select(Booking.id).where(
+                            Booking.shipment_id == Shipment.id,
+                            or_(
+                                Booking.vessel_name.ilike(pattern, escape="\\"),
+                                Booking.booking_number.ilike(pattern, escape="\\"),
+                                Booking.booking_request_ref.ilike(pattern, escape="\\"),
+                            ),
+                        )
+                    ),
+                    exists(
+                        select(Container.id).where(
+                            Container.shipment_id == Shipment.id,
+                            Container.container_number.ilike(pattern, escape="\\"),
+                        )
+                    ),
+                )
+            )
+        return conds
+
+    async def search(
+        self, filters: ShipmentFilters, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[Shipment], str | None]:
+        """Newest first (UUIDv7 ids are time-ordered)."""
+        return await self.page(
+            self._filtered(filters), sort=[Shipment.id], cursor=cursor, limit=limit, descending=True
+        )
+
+    async def group_aggregates(
+        self, filters: ShipmentFilters, group_by: ShipmentGroupBy
+    ) -> builtins.list[GroupAggregate]:
+        """Count and value per group and currency over the whole filtered set."""
+        column: SQLColumnExpression[str] = {
+            ShipmentGroupBy.STAGE: Shipment.stage,
+            ShipmentGroupBy.RISK: Shipment.risk_level,
+            ShipmentGroupBy.CUSTOMER: cast(Shipment.customer_id, String),
+        }[group_by]
+        stmt: Select[str, int, str | None, Decimal | None] = (
+            select(
+                column.label("key"),
+                func.count(Shipment.id),
+                Shipment.value_currency,
+                func.sum(Shipment.value_amount),
+            )
+            .where(Shipment.deleted_at.is_(None), *self._conditions(filters))
+            .group_by(column, Shipment.value_currency)
+        )
+        rows = (await self.db.execute(stmt)).all()
+        return [GroupAggregate(r[0], int(r[1]), r[2], r[3]) for r in rows]
+
+    async def active_with_dates(self, *, start: datetime, end: datetime) -> builtins.list[Shipment]:
+        """Shipments with an ETD or ETA, or a current booking cut-off, inside [start, end)."""
+        in_window = or_(
+            and_(Shipment.etd >= start, Shipment.etd < end),
+            and_(Shipment.eta >= start, Shipment.eta < end),
+            and_(Shipment.etd < start, Shipment.eta >= end),
+            exists(
+                select(Booking.id).where(
+                    Booking.shipment_id == Shipment.id,
+                    Booking.is_current.is_(True),
+                    or_(
+                        *[
+                            and_(getattr(Booking, c) >= start, getattr(Booking, c) < end)
+                            for c in CUTOFF_COLUMNS
+                        ]
+                    ),
+                )
+            ),
+        )
+        stmt = (
+            select(Shipment)
+            .where(Shipment.deleted_at.is_(None), in_window)
+            .order_by(Shipment.etd.asc().nulls_last(), Shipment.id)
+            .limit(2000)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def active(self, *, stages: Sequence[str]) -> builtins.list[Shipment]:
+        stmt = (
+            select(Shipment)
+            .where(Shipment.deleted_at.is_(None), Shipment.stage.in_(list(stages)))
+            .order_by(Shipment.id)
+            .limit(5000)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def by_ids(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Shipment]:
+        if not ids:
+            return {}
+        stmt = select(Shipment).where(Shipment.id.in_(list(ids)))
+        return {s.id: s for s in (await self.db.execute(stmt)).scalars()}
+
+    async def party_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+        if not ids:
+            return {}
+        stmt = select(Party.id, Party.display_name, Party.legal_name).where(
+            Party.id.in_(list(set(ids)))
+        )
+        return {r[0]: (r[1] or r[2]) for r in (await self.db.execute(stmt)).all()}
+
+    async def ports(self, codes: Sequence[str]) -> dict[str, Port]:
+        """Reference ports by UN/LOCODE (global table; may be empty if not seeded)."""
+        if not codes:
+            return {}
+        stmt = select(Port).where(Port.unlocode.in_(list(set(codes))))
+        return {p.unlocode: p for p in (await self.db.execute(stmt)).scalars()}
+
+
+class ShipmentLineRepository(BaseRepository[ShipmentLine]):
+    model = ShipmentLine
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[ShipmentLine]:
+        stmt = (
+            select(ShipmentLine)
+            .where(ShipmentLine.shipment_id == shipment_id)
+            .order_by(ShipmentLine.line_no)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_for_shipment(
+        self, shipment_id: uuid.UUID, line_id: uuid.UUID
+    ) -> ShipmentLine | None:
+        stmt = select(ShipmentLine).where(
+            ShipmentLine.id == line_id, ShipmentLine.shipment_id == shipment_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def next_line_no(self, shipment_id: uuid.UUID) -> int:
+        stmt = select(func.coalesce(func.max(ShipmentLine.line_no), 0)).where(
+            ShipmentLine.shipment_id == shipment_id
+        )
+        return int((await self.db.execute(stmt)).scalar_one()) + 1
+
+    async def count_for_shipment(self, shipment_id: uuid.UUID) -> int:
+        stmt = select(func.count(ShipmentLine.id)).where(ShipmentLine.shipment_id == shipment_id)
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def value_totals(self, shipment_id: uuid.UUID) -> builtins.list[tuple[str, Decimal]]:
+        stmt = (
+            select(ShipmentLine.value_currency, func.sum(ShipmentLine.value_amount))
+            .where(ShipmentLine.shipment_id == shipment_id, ShipmentLine.value_amount.is_not(None))
+            .group_by(ShipmentLine.value_currency)
+        )
+        return [
+            (r[0], r[1])
+            for r in (await self.db.execute(stmt)).all()
+            if r[0] is not None and r[1] is not None
+        ]
+
+
+class BookingRepository(BaseRepository[Booking]):
+    model = Booking
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[Booking]:
+        stmt = (
+            select(Booking)
+            .where(Booking.shipment_id == shipment_id)
+            .order_by(Booking.is_current.desc(), Booking.created_at.desc(), Booking.id.desc())
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_for_shipment(
+        self, shipment_id: uuid.UUID, booking_id: uuid.UUID
+    ) -> Booking | None:
+        stmt = select(Booking).where(Booking.id == booking_id, Booking.shipment_id == shipment_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def current_for(self, shipment_id: uuid.UUID) -> Booking | None:
+        stmt = select(Booking).where(
+            Booking.shipment_id == shipment_id, Booking.is_current.is_(True)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def clear_current(self, shipment_id: uuid.UUID) -> None:
+        await self.db.execute(
+            update(Booking)
+            .where(Booking.shipment_id == shipment_id, Booking.is_current.is_(True))
+            .values(is_current=False)
+        )
+
+    async def current_for_shipments(
+        self, shipment_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, Booking]:
+        if not shipment_ids:
+            return {}
+        stmt = select(Booking).where(
+            Booking.shipment_id.in_(list(shipment_ids)), Booking.is_current.is_(True)
+        )
+        return {b.shipment_id: b for b in (await self.db.execute(stmt)).scalars()}
+
+
+class ContainerRepository(BaseRepository[Container]):
+    model = Container
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[Container]:
+        stmt = (
+            select(Container)
+            .where(Container.shipment_id == shipment_id)
+            .order_by(Container.created_at, Container.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_for_shipment(
+        self, shipment_id: uuid.UUID, container_id: uuid.UUID
+    ) -> Container | None:
+        stmt = select(Container).where(
+            Container.id == container_id, Container.shipment_id == shipment_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def number_taken(
+        self, shipment_id: uuid.UUID, number: str, *, except_id: uuid.UUID | None = None
+    ) -> bool:
+        stmt = select(Container.id).where(
+            Container.shipment_id == shipment_id, Container.container_number == number
+        )
+        if except_id is not None:
+            stmt = stmt.where(Container.id != except_id)
+        return (await self.db.execute(stmt)).first() is not None
+
+
+class ContainerContentRepository(BaseRepository[ContainerContent]):
+    model = ContainerContent
+
+    async def for_containers(
+        self, container_ids: Sequence[uuid.UUID]
+    ) -> builtins.list[ContainerContent]:
+        if not container_ids:
+            return []
+        stmt = (
+            select(ContainerContent)
+            .where(ContainerContent.container_id.in_(list(container_ids)))
+            .order_by(ContainerContent.created_at, ContainerContent.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def exists_for_line(self, line_id: uuid.UUID) -> bool:
+        stmt = select(ContainerContent.id).where(ContainerContent.shipment_line_id == line_id)
+        return (await self.db.execute(stmt)).first() is not None
+
+
+class MilestoneRepository(BaseRepository[Milestone]):
+    model = Milestone
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[Milestone]:
+        stmt = (
+            select(Milestone)
+            .where(Milestone.shipment_id == shipment_id)
+            .order_by(
+                func.coalesce(Milestone.actual_at, Milestone.planned_at).asc(), Milestone.code
+            )
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_by_code(self, shipment_id: uuid.UUID, code: str) -> Milestone | None:
+        stmt = select(Milestone).where(Milestone.shipment_id == shipment_id, Milestone.code == code)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+class TaskRepository(BaseRepository[Task]):
+    model = Task
+
+    async def for_shipment(
+        self, shipment_id: uuid.UUID, *, open_only: bool = False
+    ) -> builtins.list[Task]:
+        stmt = select(Task).where(Task.shipment_id == shipment_id)
+        if open_only:
+            stmt = stmt.where(Task.status.in_([s.value for s in OPEN_TASK_STATUSES]))
+        stmt = stmt.order_by(Task.due_at.asc().nulls_last(), Task.created_at, Task.id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_for_shipment(self, shipment_id: uuid.UUID, task_id: uuid.UUID) -> Task | None:
+        stmt = select(Task).where(Task.id == task_id, Task.shipment_id == shipment_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_by_dedupe_key(self, key: str) -> Task | None:
+        stmt = select(Task).where(Task.dedupe_key == key)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def count_overdue(self, shipment_id: uuid.UUID, *, now: datetime) -> int:
+        stmt = select(func.count(Task.id)).where(
+            Task.shipment_id == shipment_id,
+            Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
+            Task.due_at < now,
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def open_due_between(self, *, start: datetime, end: datetime) -> builtins.list[Task]:
+        stmt = (
+            select(Task)
+            .join(Shipment, Shipment.id == Task.shipment_id)
+            .where(
+                Shipment.deleted_at.is_(None),
+                Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
+                Task.due_at >= start,
+                Task.due_at < end,
+            )
+            .order_by(Task.due_at, Task.id)
+            .limit(2000)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+@dataclass(frozen=True)
+class ShipmentRepositories:
+    """Everything `ShipmentCoordinator` and `ShipmentService` touch, on one session."""
+
+    shipments: ShipmentRepository
+    lines: ShipmentLineRepository
+    bookings: BookingRepository
+    containers: ContainerRepository
+    contents: ContainerContentRepository
+    milestones: MilestoneRepository
+    tasks: TaskRepository
+    parties: PartyRepository
+    products: ProductRepository
+    memberships: MembershipRepository
+    users: UserRepository
+    timers: TimerRepository
+    audit: AuditRepository
+    events: EventRepository
+
+    @classmethod
+    def from_session(cls, db: AsyncSession) -> ShipmentRepositories:
+        return cls(
+            shipments=ShipmentRepository(db),
+            lines=ShipmentLineRepository(db),
+            bookings=BookingRepository(db),
+            containers=ContainerRepository(db),
+            contents=ContainerContentRepository(db),
+            milestones=MilestoneRepository(db),
+            tasks=TaskRepository(db),
+            parties=PartyRepository(db),
+            products=ProductRepository(db),
+            memberships=MembershipRepository(db),
+            users=UserRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        )

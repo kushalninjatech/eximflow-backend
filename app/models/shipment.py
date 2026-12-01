@@ -1,0 +1,341 @@
+"""The shipment (the deal file) and what hangs off it: cargo lines, carrier bookings with their
+cut-offs, containers and their contents, and milestones (schema_v0 §6, §7, §14).
+
+Every write to these tables goes through `ShipmentCoordinator` (ADR 0002): it locks the shipment
+row, applies one proposal and bumps `shipments.version`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.constants import TradeDirection
+from app.core.shipment_constants import (
+    BookingStatus,
+    IncotermCode,
+    MilestoneCode,
+    MilestoneSource,
+    PackingMaterial,
+    PaymentMethod,
+    RiskLevel,
+    ShipmentStage,
+    TransportMode,
+    VgmMethod,
+)
+from app.db.base import (
+    AuditMixin,
+    Base,
+    SoftDeleteMixin,
+    TenantMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+    VersionMixin,
+    enum_check,
+)
+
+UNLOCODE_CHECK = "~ '^[A-Z]{2}[A-Z2-9]{3}$'"
+
+
+def _unlocode(column: str) -> CheckConstraint:
+    return CheckConstraint(
+        f"{column} IS NULL OR {column} {UNLOCODE_CHECK}", name=f"{column}_format"
+    )
+
+
+def _money_pair(amount: str, currency: str, name: str) -> CheckConstraint:
+    return CheckConstraint(f"({amount} IS NULL) = ({currency} IS NULL)", name=name)
+
+
+class Shipment(
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    SoftDeleteMixin,
+    VersionMixin,
+    Base,
+):
+    __tablename__ = "shipments"
+    __table_args__ = (
+        enum_check("trade_direction", TradeDirection),
+        enum_check("mode", TransportMode),
+        enum_check("incoterm", IncotermCode),
+        enum_check("payment_method", PaymentMethod),
+        enum_check("packing_material", PackingMaterial, nullable=True),
+        enum_check("stage", ShipmentStage),
+        enum_check("previous_stage", ShipmentStage, nullable=True),
+        enum_check("risk_level", RiskLevel),
+        _unlocode("pol"),
+        _unlocode("pod"),
+        _money_pair("value_amount", "value_currency", "value_has_currency"),
+        CheckConstraint(
+            "stage <> 'on_hold' OR (previous_stage IS NOT NULL AND hold_reason IS NOT NULL)",
+            name="hold_has_reason",
+        ),
+        CheckConstraint("stage <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
+        CheckConstraint("open_blocking_discrepancies >= 0", name="discrepancies_not_negative"),
+        # Human references are unique among live shipments of a tenant.
+        Index(
+            "uq_shipments_tenant_ref_live",
+            "tenant_id",
+            "ref",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index("ix_shipments_tenant_stage", "tenant_id", "stage"),
+        Index("ix_shipments_tenant_customer", "tenant_id", "customer_id"),
+        Index("ix_shipments_tenant_created", "tenant_id", "created_at", "id"),
+    )
+
+    ref: Mapped[str] = mapped_column(String(40))
+    trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
+    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("parties.id"))
+    # Us, or the supplier when drop-shipped. NULL means the tenant itself.
+    shipper_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    consignee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    # The exact consignee block, e.g. "TO THE ORDER OF <bank>" under an LC.
+    consignee_text: Mapped[str | None] = mapped_column(Text, default=None)
+    notify_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id"), default=None
+    )
+    notify_text: Mapped[str | None] = mapped_column(Text, default=None)
+    mode: Mapped[str] = mapped_column(String(16), default=TransportMode.SEA)
+    origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    destination_country: Mapped[str] = mapped_column(String(2))
+    place_of_receipt: Mapped[str | None] = mapped_column(String(200), default=None)
+    pol: Mapped[str | None] = mapped_column(String(5), default=None)
+    pod: Mapped[str | None] = mapped_column(String(5), default=None)
+    place_of_delivery: Mapped[str | None] = mapped_column(String(200), default=None)
+    incoterm: Mapped[str] = mapped_column(String(3))
+    incoterm_place: Mapped[str | None] = mapped_column(String(200), default=None)
+    payment_method: Mapped[str] = mapped_column(String(16))
+    payment_terms_days: Mapped[int | None] = mapped_column(default=None)
+    # Built in parallel modules; foreign keys are added when those tables merge.
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
+    lc_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    packing_material: Mapped[str | None] = mapped_column(String(16), default=None)
+    is_fcl: Mapped[bool] = mapped_column(default=True)
+    stage: Mapped[str] = mapped_column(String(16), default=ShipmentStage.PLANNING)
+    # The stage a shipment on hold resumes to.
+    previous_stage: Mapped[str | None] = mapped_column(String(16), default=None)
+    stage_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    hold_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), default=None)
+    # Planned dates; overwritten from the current booking once there is one.
+    etd: Mapped[datetime | None] = mapped_column(default=None)
+    eta: Mapped[datetime | None] = mapped_column(default=None)
+    # Cargo value: the sum of the lines, all in one currency.
+    value_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    value_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # Computed by the coordinator, never typed by users (BUILD_PROMPT §4).
+    risk_level: Mapped[str] = mapped_column(String(16), default=RiskLevel.ON_TRACK)
+    risk_reasons: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    risk_computed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Signals other modules send as proposals (document check, payments).
+    open_blocking_discrepancies: Mapped[int] = mapped_column(default=0)
+    payment_overdue: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """What goes in the shipment (supports partial shipments of an order line)."""
+
+    __tablename__ = "shipment_lines"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("packages_count IS NULL OR packages_count >= 0", name="packages_count"),
+        CheckConstraint(
+            "(net_weight IS NULL AND gross_weight IS NULL) OR weight_unit IS NOT NULL",
+            name="weight_has_unit",
+        ),
+        CheckConstraint("volume IS NULL OR volume_unit IS NOT NULL", name="volume_has_unit"),
+        _money_pair("value_amount", "value_currency", "value_has_currency"),
+        Index("uq_shipment_lines_line_no", "shipment_id", "line_no", unique=True),
+    )
+
+    shipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), index=True
+    )
+    line_no: Mapped[int]
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id"), default=None)
+    sales_order_line_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    description: Mapped[str] = mapped_column(Text)
+    hs_code: Mapped[str | None] = mapped_column(String(12), default=None)
+    quantity: Mapped[Decimal]
+    # UN/ECE Rec 20 (KGM, MTR, C62 ...)
+    quantity_unit: Mapped[str] = mapped_column(String(8))
+    packages_count: Mapped[int | None] = mapped_column(default=None)
+    # UN/ECE Rec 21 (BG bags, DR drums, PX pallets, CT cartons ...)
+    package_type: Mapped[str | None] = mapped_column(String(8), default=None)
+    net_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    gross_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    weight_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+    volume: Mapped[Decimal | None] = mapped_column(default=None)
+    volume_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+    value_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    value_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    marks_and_numbers: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class Booking(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """A carrier booking (DCSA Booking 2.0). Re-bookings and rollovers keep history: only one is
+    current per shipment."""
+
+    __tablename__ = "bookings"
+    __table_args__ = (
+        enum_check("status", BookingStatus),
+        CheckConstraint(
+            "carrier_id IS NOT NULL OR forwarder_id IS NOT NULL", name="has_carrier_or_forwarder"
+        ),
+        CheckConstraint("etd IS NULL OR eta IS NULL OR eta >= etd", name="eta_after_etd"),
+        CheckConstraint(
+            "free_days_origin IS NULL OR free_days_origin >= 0", name="free_days_origin"
+        ),
+        CheckConstraint(
+            "free_days_destination IS NULL OR free_days_destination >= 0",
+            name="free_days_destination",
+        ),
+        Index(
+            "uq_bookings_current",
+            "shipment_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+        Index("ix_bookings_tenant_etd", "tenant_id", "etd"),
+    )
+
+    shipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), index=True
+    )
+    carrier_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    forwarder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
+    booking_request_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    booking_number: Mapped[str | None] = mapped_column(String(64), default=None)
+    service_contract_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    status: Mapped[str] = mapped_column(String(20), default=BookingStatus.REQUESTED)
+    vessel_name: Mapped[str | None] = mapped_column(String(120), default=None)
+    vessel_imo: Mapped[str | None] = mapped_column(String(7), default=None)
+    voyage_no: Mapped[str | None] = mapped_column(String(32), default=None)
+    service_code: Mapped[str | None] = mapped_column(String(32), default=None)
+    etd: Mapped[datetime | None] = mapped_column(default=None)
+    eta: Mapped[datetime | None] = mapped_column(default=None)
+    si_cutoff: Mapped[datetime | None] = mapped_column(default=None)
+    vgm_cutoff: Mapped[datetime | None] = mapped_column(default=None)
+    dg_cutoff: Mapped[datetime | None] = mapped_column(default=None)
+    # Gate-in / FCL delivery cut-off.
+    cy_cutoff: Mapped[datetime | None] = mapped_column(default=None)
+    doc_cutoff: Mapped[datetime | None] = mapped_column(default=None)
+    empty_pickup_depot: Mapped[str | None] = mapped_column(String(200), default=None)
+    free_days_origin: Mapped[int | None] = mapped_column(default=None)
+    free_days_destination: Mapped[int | None] = mapped_column(default=None)
+    confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
+    is_current: Mapped[bool] = mapped_column(default=True)
+
+
+class Container(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    __tablename__ = "containers"
+    __table_args__ = (
+        enum_check("vgm_method", VgmMethod, nullable=True),
+        # ISO 6346 shape; the check digit is validated in the service.
+        CheckConstraint(
+            "container_number IS NULL OR container_number ~ '^[A-Z]{3}[UJZ][0-9]{7}$'",
+            name="container_number_format",
+        ),
+        CheckConstraint(
+            "size_type IS NULL OR size_type ~ '^[0-9A-Z]{4}$'", name="size_type_format"
+        ),
+        CheckConstraint(
+            "(tare_weight IS NULL AND cargo_weight IS NULL AND vgm_weight IS NULL)"
+            " OR weight_unit IS NOT NULL",
+            name="weight_has_unit",
+        ),
+        Index(
+            "uq_containers_number",
+            "shipment_id",
+            "container_number",
+            unique=True,
+            postgresql_where=text("container_number IS NOT NULL"),
+        ),
+        Index("ix_containers_tenant_number", "tenant_id", "container_number"),
+    )
+
+    shipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), index=True
+    )
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="SET NULL"), default=None
+    )
+    container_number: Mapped[str | None] = mapped_column(String(11), default=None)
+    # ISO 6346 size-type: 22G1 (20' GP), 45G1 (40' HC), 22R1 (20' reefer) ...
+    size_type: Mapped[str | None] = mapped_column(String(4), default=None)
+    seal_numbers: Mapped[list[str]] = mapped_column(ARRAY(String(40)), default=list)
+    tare_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    cargo_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    # SOLAS verified gross mass.
+    vgm_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    weight_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+    vgm_method: Mapped[str | None] = mapped_column(String(16), default=None)
+    vgm_submitted_at: Mapped[datetime | None] = mapped_column(default=None)
+    is_reefer: Mapped[bool] = mapped_column(default=False)
+    reefer_temp_c: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), default=None)
+
+
+class ContainerContent(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """What went into each container (for the packing list, BL, VGM and DG declaration)."""
+
+    __tablename__ = "container_contents"
+    __table_args__ = (
+        CheckConstraint("packages_count >= 0", name="packages_count"),
+        CheckConstraint(
+            "(net_weight IS NULL AND gross_weight IS NULL) OR weight_unit IS NOT NULL",
+            name="weight_has_unit",
+        ),
+        CheckConstraint("volume IS NULL OR volume_unit IS NOT NULL", name="volume_has_unit"),
+    )
+
+    container_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("containers.id", ondelete="CASCADE"), index=True
+    )
+    shipment_line_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipment_lines.id", ondelete="CASCADE"), index=True
+    )
+    packages_count: Mapped[int]
+    net_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    gross_weight: Mapped[Decimal | None] = mapped_column(default=None)
+    weight_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+    volume: Mapped[Decimal | None] = mapped_column(default=None)
+    volume_unit: Mapped[str | None] = mapped_column(String(8), default=None)
+
+
+class Milestone(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """One per shipment and code; recording it again updates the times."""
+
+    __tablename__ = "milestones"
+    __table_args__ = (
+        enum_check("code", MilestoneCode),
+        enum_check("source", MilestoneSource),
+        _unlocode("location"),
+        CheckConstraint(
+            "planned_at IS NOT NULL OR actual_at IS NOT NULL", name="has_planned_or_actual"
+        ),
+        Index("uq_milestones_shipment_code", "shipment_id", "code", unique=True),
+    )
+
+    shipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), index=True
+    )
+    code: Mapped[str] = mapped_column(String(32))
+    planned_at: Mapped[datetime | None] = mapped_column(default=None)
+    actual_at: Mapped[datetime | None] = mapped_column(default=None)
+    location: Mapped[str | None] = mapped_column(String(5), default=None)
+    source: Mapped[str] = mapped_column(String(16), default=MilestoneSource.MANUAL)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
