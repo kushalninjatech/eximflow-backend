@@ -302,6 +302,19 @@ class Settings(BaseSettings):
     data_export_retention_days: int = 7
     workspace_delete_grace_days: int = Field(default=14, ge=0, le=90)
 
+    # Sanctions and denied-party screening (ADRs 0234, 0235). The lists the refresh job fetches,
+    # comma separated: us_csl, uk_sl, un_sc, eu_fsf, ca_sema, au_dfat, ch_seco (fake: development
+    # and test). UN and SECO stay off until their publishers confirm commercial reuse; the EU list
+    # needs SCREENING_EU_FSF_TOKEN (the token on its data.europa.eu dataset page, or a user's own).
+    screening_lists: str = "us_csl,uk_sl,eu_fsf,ca_sema,au_dfat"
+    screening_eu_fsf_token: SecretStr | None = None
+    screening_fetch_timeout_s: float = Field(default=180.0, gt=0)
+    screening_fetch_max_bytes: int = Field(default=256 * 1024 * 1024, ge=1024)
+    # Parties re-screened per timer run after a list update; the rest follow in the next run.
+    screening_rescreen_batch: int = Field(default=200, ge=1, le=5000)
+    # Listed names considered per screened name (after the index preselects them).
+    screening_candidate_limit: int = Field(default=300, ge=10, le=5000)
+
     @model_validator(mode="before")
     @classmethod
     def _blank_secrets_are_unset(cls, data: object) -> object:
@@ -345,6 +358,10 @@ class Settings(BaseSettings):
             ai_enabled=self.ai_enabled,
             features={f: bool(getattr(self, f"ai_{f.value}_enabled")) for f in AIFeature},
         )
+
+    @property
+    def screening_list_codes(self) -> list[str]:
+        return [c.strip().lower() for c in self.screening_lists.split(",") if c.strip()]
 
     @property
     def allows_fakes(self) -> bool:

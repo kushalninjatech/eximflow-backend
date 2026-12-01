@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Designations xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <DateGenerated>01/12/2026</DateGenerated>
+  <Designation>
+    <LastUpdated>15/11/2026</LastUpdated>
+    <DateDesignated>03/03/2022</DateDesignated>
+    <UniqueID>SYN0001</UniqueID>
+    <OFSIGroupID>90001</OFSIGroupID>
+    <UNReferenceNumber />
+    <Names>
+      <Name>
+        <Name6>Zorvanthe Petrotrade LLC</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+      <Name>
+        <Name6>Zorvanthe Petro-Trade</Name6>
+        <NameType>Primary name variation</NameType>
+      </Name>
+      <Name>
+        <Name6>Zorvan Petro Trading</Name6>
+        <NameType>Alias</NameType>
+        <AliasStrength>Good quality a.k.a</AliasStrength>
+      </Name>
+      <Name>
+        <Name6>ZPT</Name6>
+        <NameType>ALias</NameType>
+        <AliasStrength>Low quality a.k.a</AliasStrength>
+      </Name>
+    </Names>
+    <NonLatinNames>
+      <NonLatinName>
+        <NameNonLatinScript>Зорванте Петротрейд</NameNonLatinScript>
+        <NonLatinScriptType>Cyrillic</NonLatinScriptType>
+        <NonLatinScriptLanguage>Russian</NonLatinScriptLanguage>
+      </NonLatinName>
+    </NonLatinNames>
+    <RegimeName>Synthetic Regime</RegimeName>
+    <IndividualEntityShip>Entity</IndividualEntityShip>
+    <DesignationSource>UK</DesignationSource>
+    <SanctionsImposed>Asset freeze|Trust services sanctions</SanctionsImposed>
+    <OtherInformation>Synthetic entry for tests.</OtherInformation>
+    <Addresses>
+      <Address>
+        <AddressLine1>1 Example Street</AddressLine1>
+        <AddressCountry>Examplestan</AddressCountry>
+      </Address>
+    </Addresses>
+    <EntityDetails>
+      <Entity>
+        <TypeOfEntities><TypeOfEntity>Limited liability company</TypeOfEntity></TypeOfEntities>
+      </Entity>
+    </EntityDetails>
+  </Designation>
+  <Designation>
+    <LastUpdated>20/11/2026</LastUpdated>
+    <DateDesignated>10/10/2023</DateDesignated>
+    <UniqueID>SYN0002</UniqueID>
+    <Names>
+      <Name>
+        <Name1>Ivanor</Name1>
+        <Name2>Petrask</Name2>
+        <Name6>SERGEYEV</Name6>
+        <NameType>Primary name</NameType>
+      </Name>
+    </Names>
+    <RegimeName>Synthetic Regime</RegimeName>
+    <IndividualEntityShip>Individual</IndividualEntityShip>
+    <DesignationSource>UK|UN</DesignationSource>
+    <IndividualDetails>
+      <Individual>
+        <DOBs><DOB>dd/mm/1970</DOB><DOB>01/01/1971</DOB></DOBs>
+        <Nationalities><Nationality>Examplestan</Nationality></Nationalities>
+        <Genders><Gender>male</Gender></Genders>
+      </Individual>
+    </IndividualDetails>
+  </Designation>
+  <Designation>
+    <LastUpdated>20/11/2026</LastUpdated>
+    <DateDesignated>12/12/2024</DateDesignated>
+    <UniqueID>SYN0003</UniqueID>
+    <Names>
+      <Name>
+        <Name6>SYNTHETIC STAR</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+    </Names>
+    <RegimeName>Synthetic Regime</RegimeName>
+    <IndividualEntityShip>Ship</IndividualEntityShip>
+    <DesignationSource>UK</DesignationSource>
+    <ShipDetails><Ship><IMONumbers><IMONumber>9999999</IMONumber></IMONumbers></Ship></ShipDetails>
+  </Designation>
+</Designations>

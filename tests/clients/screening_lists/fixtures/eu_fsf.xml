@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<export xmlns="http://eu.europa.ec/fpi/fsd/export" generationDate="2026-11-27T12:03:46.168+01:00" globalFileId="900001">
+  <sanctionEntity designationDetails="" unitedNationId="" euReferenceNumber="EU.9001.01" logicalId="900101" designationDate="2022-03-01">
+    <remark>Synthetic entry for tests.</remark>
+    <regulation regulationType="regulation" organisationType="commission" publicationDate="2022-03-01" entryIntoForceDate="2022-03-01" numberTitle="2022/0001 (OJ L 1)" programme="SYN" logicalId="9001">
+      <publicationUrl>https://example.invalid/oj</publicationUrl>
+    </regulation>
+    <subjectType code="enterprise" classificationCode="E"/>
+    <nameAlias firstName="" middleName="" lastName="" wholeName="Zorvanthe Petrotrade LLC" function="" gender="" title="" nameLanguage="" strong="true" regulationLanguage="en" logicalId="900102">
+      <regulationSummary regulationType="regulation" publicationDate="2022-03-01" numberTitle="2022/0001" publicationUrl="https://example.invalid/oj"/>
+    </nameAlias>
+    <nameAlias firstName="" middleName="" lastName="" wholeName="ООО Зорванте Петротрейд" function="" gender="" title="" nameLanguage="RU" strong="true" regulationLanguage="en" logicalId="900103"/>
+    <nameAlias firstName="" middleName="" lastName="" wholeName="ZPT" function="" gender="" title="" nameLanguage="" strong="false" regulationLanguage="en" logicalId="900104"/>
+    <address city="Exampleville" street="1 Example Street" poBox="" zipCode="" region="" place="" asAtListingTime="false" regulationLanguage="en" countryIso2Code="XX" countryDescription="EXAMPLESTAN" logicalId="900105"/>
+  </sanctionEntity>
+  <sanctionEntity designationDetails="" unitedNationId="SYi.001" euReferenceNumber="EU.9002.02" logicalId="900201" designationDate="">
+    <regulation regulationType="amendment" organisationType="council" publicationDate="2023-10-10" entryIntoForceDate="2023-10-10" numberTitle="2023/0002" programme="SYN-UN" logicalId="9002"/>
+    <subjectType code="person" classificationCode="P"/>
+    <nameAlias firstName="Ivanor" middleName="Petrask" lastName="Sergeyev" wholeName="Ivanor Petrask Sergeyev" function="" gender="M" title="" nameLanguage="" strong="true" regulationLanguage="en" logicalId="900202"/>
+    <nameAlias firstName="Ivanor" middleName="" lastName="Sergeev" wholeName="" function="" gender="M" title="" nameLanguage="" strong="true" regulationLanguage="en" logicalId="900203"/>
+    <citizenship region="" countryIso2Code="XX" countryDescription="EXAMPLESTAN" regulationLanguage="en" logicalId="900204"/>
+    <birthdate circa="false" calendarType="GREGORIAN" city="" zipCode="" birthdate="1970-01-01" dayOfMonth="1" monthOfYear="1" year="1970" region="" place="" countryIso2Code="00" countryDescription="UNKNOWN" regulationLanguage="en" logicalId="900205"/>
+  </sanctionEntity>
+</export>

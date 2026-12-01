@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<swiss-sanctions-list list-type="whole-list" date="2026-11-20">
+  <sanctions-program ssid="1" version-date="2026-01-01" predecessor-version-date="2025-01-01">
+    <program-key lang="eng">SYN-CH</program-key>
+    <program-key lang="ger">SYN-CH</program-key>
+    <program-name lang="eng">Synthetic measures</program-name>
+    <sanctions-set ssid="11" lang="eng">Annex 1</sanctions-set>
+    <origin>EU</origin>
+  </sanctions-program>
+  <target ssid="1001">
+    <sanctions-set-id>11</sanctions-set-id>
+    <entity>
+      <identity ssid="2001" main="true">
+        <name ssid="2101" name-type="primary-name">
+          <name-part ssid="2111" order="1" name-part-type="whole-name">
+            <value>Zorvanthe Petrotrade LLC</value>
+            <spelling-variant lang="rus" script="CYRL">Зорванте Петротрейд</spelling-variant>
+          </name-part>
+        </name>
+        <name ssid="2102" name-type="alias" quality="low">
+          <name-part ssid="2112" order="1" name-part-type="whole-name"><value>ZPT</value></name-part>
+        </name>
+        <address ssid="2121" place-id="3001"><address-details>1 Example Street</address-details></address>
+      </identity>
+      <other-information>Synthetic entry for tests.</other-information>
+    </entity>
+    <modification ssid="4002" modification-type="amended" enactment-date="2024-01-01" publication-date="2024-01-02" effective-date="2024-01-02"/>
+    <modification ssid="4001" modification-type="listed" enactment-date="2022-03-01" publication-date="2022-03-02" effective-date="2022-03-02"/>
+  </target>
+  <target ssid="1002">
+    <sanctions-set-id>11</sanctions-set-id>
+    <individual sex="male">
+      <identity ssid="2002" main="true">
+        <name ssid="2201" name-type="primary-name">
+          <name-part ssid="2211" order="2" name-part-type="family-name"><value>Sergeyev</value></name-part>
+          <name-part ssid="2212" order="1" name-part-type="given-name"><value>Ivanor</value></name-part>
+        </name>
+        <name ssid="2202" name-type="formerly-known-as">
+          <name-part ssid="2213" order="1" name-part-type="whole-name"><value>Ivanor Sergeev</value></name-part>
+        </name>
+        <day-month-year day="1" month="1" year="1970"/>
+        <day-month-year year="1971" quality="approximately"/>
+        <nationality><country iso-code="XX">Examplestan</country></nationality>
+      </identity>
+    </individual>
+    <modification ssid="4011" modification-type="listed" enactment-date="2023-10-10" publication-date="2023-10-10" effective-date="2023-10-10"/>
+  </target>
+  <target ssid="1003">
+    <sanctions-set-id>11</sanctions-set-id>
+    <entity>
+      <identity ssid="2003" main="true">
+        <name ssid="2301" name-type="primary-name">
+          <name-part ssid="2311" order="1" name-part-type="whole-name"><value>Delista Korval Holdings</value></name-part>
+        </name>
+      </identity>
+    </entity>
+    <modification ssid="4022" modification-type="de-listed" enactment-date="2025-05-05" publication-date="2025-05-05" effective-date="2025-05-05"/>
+    <modification ssid="4021" modification-type="listed" enactment-date="2015-01-01" publication-date="2015-01-01" effective-date="2015-01-01"/>
+  </target>
+  <target ssid="1004">
+    <sanctions-set-id>11</sanctions-set-id>
+    <object object-type="vessel">
+      <identity ssid="2004" main="true">
+        <name ssid="2401" name-type="primary-name">
+          <name-part ssid="2411" order="1" name-part-type="whole-name"><value>SYNTHETIC STAR</value></name-part>
+        </name>
+      </identity>
+    </object>
+    <modification ssid="4031" modification-type="listed"/>
+  </target>
+  <place ssid="3001">
+    <location>Exampleville</location>
+    <country iso-code="XX">Examplestan</country>
+  </place>
+</swiss-sanctions-list>
