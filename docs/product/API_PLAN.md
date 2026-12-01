@@ -211,7 +211,8 @@ Rules added by this plan:
 | `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | new |
 | `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | new |
 | `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | new |
-| `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags) | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | new |
+| `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | new |
+| `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | new |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | new |
 
 ## 9. Letters of credit and bank (K)

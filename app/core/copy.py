@@ -2507,3 +2507,82 @@ RECORD_EVENT_LINES: Final[dict[str, str]] = {
     "document_template.restored": "Template restored",
 }
 EVENT_LINES.update(RECORD_EVENT_LINES)
+
+# ---------------------------------------------------------------- customs, LC and bank (C4)
+
+SUBJECT_LABELS.update(
+    {"customs_declaration": "Customs declaration", "bank_submission": "Bank submission"}
+)
+MATCHED_ON_LABELS.update({"declaration_number": "Declaration number"})
+
+# Declaration validation (ADR 0098). Pack-specific messages live in the pack.
+CUSTOMS_ISSUES: Final[dict[str, str]] = {
+    "line_duplicate": "Two lines have the same line number.",
+    "number_and_date": "Give the declaration number and its date together.",
+    "number_format": "{label} doesn't look right: {hint}.",
+    "number_unusual": "{label} is unusual ({hint}); check it against the filed copy.",
+    "office_required": "{label} is needed once the declaration is filed.",
+    "office_format": "{label} doesn't look right: {hint}.",
+    "rate_required": "Give the exchange rate used on the declaration.",
+    "base_value_mismatch": (
+        "Value times rate is {expected} {currency}; the value in {currency} doesn't match."
+    ),
+    "lines_total_mismatch": "The lines add up to {total}; the declaration says {value}.",
+    "field_unknown": "{key} isn't a field of this declaration.",
+    "field_required": "{label} is required.",
+    "field_invalid": "{label} must be {hint}.",
+}
+
+CUSTOMS: Final[dict[str, str]] = {
+    # customs job and checklist (CUS-02/03)
+    "job_saved": "{ref}: customs broker job saved",
+    "document_not_found": "One of those documents doesn't exist in this workspace.",
+    "broker_not_found": "Choose a customs broker from your parties.",
+    "broker_role": "That party isn't marked as a customs broker; add the role to it first.",
+    "checklist_source": "Upload the checklist file or choose a document we already hold (one).",
+    "checklist_duplicate": "This file is already checklist version {version}.",
+    "checklist_added": "{ref}: customs checklist version {version} received",
+    "checklist_not_found": "Checklist version not found.",
+    "checklist_decided": "This checklist version has already been decided.",
+    "checklist_not_latest": "A newer checklist version exists; review that one.",
+    "checklist_approved": "{ref}: customs checklist version {version} approved",
+    "checklist_returned": (
+        "{ref}: customs checklist version {version} returned with {count} correction(s)"
+    ),
+    # declarations (CUS-01/04/05)
+    "declaration_not_found": "Customs declaration not found.",
+    "shipment_not_found": "Choose a shipment from this workspace.",
+    "declaration_type_unknown": "{code} isn't a declaration type for {country}.",
+    "declaration_direction": "A {name} isn't used on {direction} shipments.",
+    "declaration_invalid": "Some fields of the {name} need attention.",
+    "number_taken": "Declaration {number} of that date is already recorded.",
+    "product_not_found": "One of those products doesn't exist in this workspace.",
+    "declaration_added": "{label} recorded for {ref}",
+    "declaration_updated": "{label} updated ({ref})",
+    "declaration_cleared": (
+        "This declaration is cleared: its number, date and type can't change. Record an "
+        "amendment instead."
+    ),
+    "declaration_cancelled_closed": "This declaration is cancelled and can't be changed.",
+    "declaration_not_filed": "Record the declaration's number and date before its events.",
+    "event_kind_unknown": "{kind} isn't an event of a {name}.",
+    "event_ref_required": "Give the {label}.",
+    "event_before_declaration": "The event can't be dated before the declaration.",
+    "event_before_clearance": "The goods can't exit before customs cleared them.",
+    "event_in_future": "The event can't be dated in the future.",
+    "already_cleared": "Clearance is already recorded for this declaration.",
+    "not_cleared": "Record the clearance before the exit.",
+    "already_exited": "The exit is already recorded for this declaration.",
+    "event_recorded": "{event}: {label} ({ref})",
+    "cancel_after_clearance": (
+        "A cleared declaration can't be cancelled here; record an amendment with customs."
+    ),
+    "declaration_cancelled": "{label} cancelled: {reason}",
+}
+_REQUIREMENT_LABELS.update(
+    {
+        "customs:filed": "a customs declaration filed",
+        "customs:cleared": "customs clearance recorded on the declaration",
+        "bank:lodged": "the documents lodged with a bank",
+    }
+)

@@ -86,4 +86,6 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "dg_declaration": ("DGD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "insurance_declaration": ("INS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "lc_presentation": ("LCP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Bills lodged with a bank: under an LC, D/P, D/A or direct (ADR 0100).
+    "bank_submission": ("BS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }

@@ -71,6 +71,15 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.customs import (
+    CustomsChecklistRepository,
+    CustomsDeclarationEventRepository,
+    CustomsDeclarationLineRepository,
+    CustomsDeclarationRepository,
+    CustomsJobChargeRepository,
+    CustomsJobRepository,
+    CustomsLookupRepository,
+)
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.export import ExportRepository
@@ -162,6 +171,8 @@ from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.customs_declaration_service import CustomsDeclarationService
+from app.services.customs_job_service import CustomsJobService
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
@@ -1606,4 +1617,42 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+    )
+
+
+# ---------------------------------------------------------------- customs (C4, ADR 0098)
+
+
+def get_customs_job_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+) -> CustomsJobService:
+    return CustomsJobService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsJobChargeRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsDeclarationRepository(db),
+        CustomsLookupRepository(db),
+        documents,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_customs_declaration_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CustomsDeclarationService:
+    return CustomsDeclarationService(
+        ctx,
+        CustomsDeclarationRepository(db),
+        CustomsDeclarationLineRepository(db),
+        CustomsDeclarationEventRepository(db),
+        CustomsLookupRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
     )

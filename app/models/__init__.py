@@ -4,6 +4,12 @@ from app.models.ai_feature import AIFeatureSetting
 from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
+from app.models.bank_submission import (
+    BankDiscrepancy,
+    BankSubmission,
+    BankSubmissionDocument,
+    BankSubmissionShipment,
+)
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.comment import Comment, CommentRevision
 from app.models.company import (
@@ -13,6 +19,14 @@ from app.models.company import (
     PaymentTerm,
 )
 from app.models.compose import DocumentTemplate, GeneratedDocument
+from app.models.customs import (
+    CustomsChecklist,
+    CustomsDeclaration,
+    CustomsDeclarationEvent,
+    CustomsDeclarationLine,
+    CustomsJob,
+    CustomsJobCharge,
+)
 from app.models.data_rights import TenantDataRequest
 from app.models.delivery import OutboundSend
 from app.models.document import (
@@ -34,7 +48,14 @@ from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.interaction import Interaction
 from app.models.invitation import Invitation
-from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
+from app.models.letter_of_credit import (
+    LCAmendment,
+    LCCondition,
+    LCLink,
+    LCRequiredDocument,
+    LCScrutinyItem,
+    LetterOfCredit,
+)
 from app.models.membership import Membership
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
@@ -115,6 +136,10 @@ __all__ = [
     "AuditLog",
     "AuthIdentity",
     "AutonomyPolicy",
+    "BankDiscrepancy",
+    "BankSubmission",
+    "BankSubmissionDocument",
+    "BankSubmissionShipment",
     "Booking",
     "CanonicalField",
     "CheckRule",
@@ -130,6 +155,12 @@ __all__ = [
     "ContainerType",
     "Country",
     "Currency",
+    "CustomsChecklist",
+    "CustomsDeclaration",
+    "CustomsDeclarationEvent",
+    "CustomsDeclarationLine",
+    "CustomsJob",
+    "CustomsJobCharge",
     "Discrepancy",
     "DiscrepancyAIReview",
     "DocRequirementRule",
@@ -168,7 +199,9 @@ __all__ = [
     "Invoice",
     "LCAmendment",
     "LCCondition",
+    "LCLink",
     "LCRequiredDocument",
+    "LCScrutinyItem",
     "LLMCall",
     "LetterOfCredit",
     "Membership",

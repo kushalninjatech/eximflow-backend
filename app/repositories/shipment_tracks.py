@@ -12,7 +12,14 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.bank_constants import LODGED_STATUSES
+from app.core.customs_constants import (
+    CLEARED_DECLARATION_STATUSES,
+    LIVE_DECLARATION_STATUSES,
+)
 from app.core.payment_constants import IncentiveStatus, InvoiceStatus, RealisationStatus
+from app.models.bank_submission import BankSubmission, BankSubmissionShipment
+from app.models.customs import CustomsDeclaration
 from app.models.payments import IncentiveClaim, Invoice, RealisationRecord
 from app.models.shipment import ShipmentTrackChange
 from app.repositories.base import BaseRepository
@@ -33,6 +40,14 @@ class MoneyFacts:
     realisations: int = 0
     realisations_complete: int = 0
     incentive_claims_open: int = 0
+
+
+@dataclass(frozen=True)
+class CustomsFacts:
+    """ADR 0101: a declaration of the shipment's direction filed (number and date), cleared."""
+
+    filed: bool = False
+    cleared: bool = False
 
 
 class ShipmentTrackChangeRepository(BaseRepository[ShipmentTrackChange]):
@@ -111,3 +126,38 @@ class TrackFactsRepository:
             realisations_complete=int(realisations[1]),
             incentive_claims_open=int(claims),
         )
+
+    async def customs(self, shipment_id: uuid.UUID, trade_direction: str) -> CustomsFacts:
+        live = [s.value for s in LIVE_DECLARATION_STATUSES]
+        cleared = [s.value for s in CLEARED_DECLARATION_STATUSES]
+        row = (
+            await self.db.execute(
+                select(
+                    func.count(CustomsDeclaration.id).filter(
+                        CustomsDeclaration.status.in_(live)
+                    ),
+                    func.count(CustomsDeclaration.id).filter(
+                        CustomsDeclaration.status.in_(cleared)
+                    ),
+                ).where(
+                    CustomsDeclaration.shipment_id == shipment_id,
+                    CustomsDeclaration.trade_direction == trade_direction,
+                )
+            )
+        ).one()
+        return CustomsFacts(filed=int(row[0]) > 0, cleared=int(row[1]) > 0)
+
+    async def documents_lodged(self, shipment_id: uuid.UUID) -> bool:
+        """A bill covering the shipment went to the bank (ADR 0101: documents `released`)."""
+        stmt = (
+            select(func.count(BankSubmission.id))
+            .join(
+                BankSubmissionShipment,
+                BankSubmissionShipment.submission_id == BankSubmission.id,
+            )
+            .where(
+                BankSubmissionShipment.shipment_id == shipment_id,
+                BankSubmission.status.in_([s.value for s in LODGED_STATUSES]),
+            )
+        )
+        return int((await self.db.execute(stmt)).scalar_one()) > 0
