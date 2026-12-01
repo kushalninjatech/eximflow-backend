@@ -64,3 +64,17 @@ transaction (ADR 0073 §5). No new tables.
   workspace; templates downloaded; 50 parties (XLSX) + 30 products (CSV) with 2 invalid rows;
   mapping by hand; list → fix → confirm; 50 + 30 exist; confirm again creates nothing; a contacts
   file links to those parties; no AI run recorded.
+
+## Built (evidence)
+
+- Endpoints (all `x-screens: IMX-02`, mapped in API_PLAN §14): `POST /imports/{import_id}/confirm`
+  (new), `GET /imports/{import_id}/rows`, `PATCH /imports/{import_id}/rows/{row_number}`,
+  `GET /imports/templates/{kind}`; `confirm-mapping` now validates only; `GET /imports/{import_id}`
+  returns the typed summary without the row dump.
+- Code: `app/services/imports/{kinds,templates,links,importers}.py` (new), `values.py` (row
+  errors, a person's fixes, contacts), `dedupe.py` (reason codes, in-file rows, contacts),
+  `mapping.py` (contacts synonyms and exact-only words), `app/services/import_service.py`.
+- Tests: `tests/services/imports/test_{kinds,templates,contacts,importers}.py` and the updated
+  `test_dedupe_values.py`; `tests/api/test_imports_endpoints.py`;
+  `tests/integration/imports/test_{rows_and_fixes,contacts_import,migration_0056,acceptance_ai_off}.py`
+  and the updated `tests/integration/test_imports_api.py`.

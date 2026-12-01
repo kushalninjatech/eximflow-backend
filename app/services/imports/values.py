@@ -437,6 +437,10 @@ def check_party(v: Mapping[ImportField, str]) -> PartyRow:
     if result.party is None:
         return result
 
+    if F.CONTACT_NAME in v and not (email or phone or whatsapp):
+        # A contact needs a way to reach them (ContactCreate); say so plainly.
+        errors.append(row_error(F.EMAIL, "contact_unreachable"))
+        return result
     if F.CONTACT_NAME in v or email or phone or whatsapp:
         result.contact = _validated(
             ContactCreate,

@@ -453,3 +453,10 @@ def test_a_zero_weight_is_refused_by_the_product_schema() -> None:
     assert row.errors[0].field is F.NET_WEIGHT_PER_UNIT
     assert row.errors[0].code == "invalid"
     assert row.errors[0].message.startswith("Net weight isn't valid: ")
+
+
+def test_a_contact_without_email_or_phone_is_flagged_plainly() -> None:
+    row = build_party(PARTY_MAP, ("Acme", "IN", None, None, "Ravi"))
+    assert [(e.field, e.code, e.message) for e in row.errors] == [
+        (F.EMAIL, "contact_unreachable", "Add an email, phone or WhatsApp number for this contact.")
+    ]
