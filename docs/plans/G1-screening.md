@@ -26,8 +26,8 @@ re-screening). Migration 0143 (down 0057).*
 5. **Triggers**: party create/change/restore (in-transaction event hook), a list update (timer per
    tenant, re-screens every live party not yet screened against the current versions, in
    batches), by hand (`POST /parties/{id}/screenings`), and the holds below.
-6. **Holds**: confirming a sales order and finalising a document (by hand or through Approvals)
-   answer 409 `screening_unresolved` while a party of the record has an undecided match. An owner
+6. **Holds**: confirming a sales order, finalising a document (by hand or through Approvals) or
+   finalising an invoice answer 409 `screening_unresolved` while a party of the record has an undecided match. An owner
    or finance person clears or confirms each match with a reason (`screening:decide`), audited.
    Nothing is auto-rejected or reported.
 7. **API** (ADR 0081, screens PTY-10 and SCR-01): `GET /screening-lists`, `GET /screenings`,
@@ -54,3 +54,15 @@ OpenSanctions (owner decision 6), notifications for new hits (rules table belong
 - Matcher unit tests (transliteration, word order, punctuation, company suffixes, false-positive
   guards); ingestion tests per adapter from fixtures (idempotent, versioned); Docker integration
   incl. RLS isolation, permissions and audit.
+
+## Evidence
+
+| Acceptance item | Test |
+|---|---|
+| Near match blocks confirmation with 409 `screening_unresolved`; only owner/finance decide, with `If-Match` and a reason; then it confirms; audited | `tests/integration/screening/test_screening_api.py::test_near_match_holds_confirmation_until_an_owner_clears_it` |
+| A list update re-screens every live party (archived skipped); decisions carry over only while the entry is unchanged; results name list and version | `…::test_a_list_update_rescreens_every_live_party`, `…::test_rescreening_runs_in_batches` |
+| Document finalisation held by hand and through Approvals; invoice finalisation held | `tests/integration/screening/test_holds_and_isolation.py` |
+| RLS isolation of `screenings` and `screening_matches`; list tables global | `…::test_screening_results_are_isolated_per_workspace`, `tests/integration/test_rls_all_tables.py` |
+| Ingestion per adapter from fixtures: idempotent, versioned, purge | `tests/integration/screening/test_ingestion.py` |
+| Adapters read each publisher's format; hostile XML refused | `tests/clients/screening_lists/test_adapters.py` |
+| Matcher: transliteration, word order, punctuation, suffixes, false-positive guards | `tests/services/screening/test_matcher.py`, `test_names.py` |
