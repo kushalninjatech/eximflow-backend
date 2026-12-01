@@ -70,6 +70,8 @@ async def test_create_posts_a_member_invitation_and_returns_its_id() -> None:
     assert body["inviter_user_id"] == "user_owner"
     assert body["public_metadata"] == {"eximflow_invitation_id": "inv-1"}
     assert body["redirect_url"] == "https://app.example.test/invite"
+    # Documented: 1-365 days, Clerk's default is 30; we send ours.
+    assert body["expires_in_days"] == 7
 
 
 async def test_create_without_optional_fields() -> None:
@@ -119,6 +121,21 @@ async def test_answer_without_id_is_refused() -> None:
     directory, _ = clerk(lambda r: httpx.Response(200, json={}))
     with pytest.raises(DirectoryError):
         await directory.create_invitation(request())
+
+
+async def test_revoke_without_a_requesting_user_sends_an_empty_body() -> None:
+    """`requesting_user_id` is optional on revoke (e.g. a revoke by a system process)."""
+    directory, seen = clerk(lambda r: httpx.Response(200, json={"id": "orginv_1"}))
+    await directory.revoke_invitation("org_synth", "orginv_1", requesting_subject=None)
+    assert seen[0].method == "POST"
+    assert json.loads(seen[0].content) == {}
+
+
+async def test_remove_membership_surfaces_refusals() -> None:
+    directory, _ = clerk(lambda r: httpx.Response(403, json={"errors": [{"code": "forbidden"}]}))
+    with pytest.raises(DirectoryError, match="forbidden") as err:
+        await directory.remove_membership("org_synth", "user_x")
+    assert err.value.retryable is False
 
 
 async def test_revoke_and_remove_tolerate_missing_records() -> None:
