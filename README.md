@@ -115,6 +115,28 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   killed worker never sends twice (ADR 0027).
 - `GET /api/v1/stream` is the SSE feed of domain events (published after commit through
   `app/clients/stream`), with heartbeats and `Last-Event-ID` resume (ADR 0028).
+## Document drafting and follow-ups
+
+- `POST /api/v1/documents/generate {type, shipment_id|sales_order_id, template_id?}` drafts a PI,
+  CI, PL, SI, VGM declaration, CoO application data, DG declaration data, insurance declaration or
+  LC presentation cover letter from master data only: sandboxed Jinja2 (autoescape on) -> HTML ->
+  PDF with WeasyPrint (ADR 0052). Every shared field is read back from the HTML and must equal
+  master data byte for byte, the document check runs on the shipment's field matrix, and the
+  document is proposed as "finalize document"; a blocking discrepancy blocks that approval
+  (ADR 0053). `POST .../generate/preview` returns the HTML without side effects;
+  `/api/v1/generated-documents/{id}/html|export?format=docx|xlsx`.
+- WeasyPrint needs Pango >= 1.44 on the host (Debian: `libpango-1.0-0 libpangoft2-1.0-0
+  libharfbuzz-subset0`; macOS/Homebrew: `brew install pango` and start the process with
+  `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`). `PDF_RENDERER=html` (development/test) stores
+  HTML drafts instead.
+- `/api/v1/document-templates` (admins): workspace templates with letterhead and logo; built-in
+  defaults at `/document-templates/builtin`. Templates are test-rendered before they are saved.
+- Follow-ups (ADR 0054): cut-off reminders, required documents nobody has sent and commitments
+  found by intake open a chase that climbs reminder -> firmer -> notify owner -> suggest a call,
+  picks the contact, channel and language from master data and confirmed memory, respects quiet
+  hours in the recipient's zone and drafts through Approvals. `GET /api/v1/follow-ups`,
+  `POST /follow-ups/{id}/snooze|stop`.
+
 ## Integrations, inbox and imports
 
 - `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,
