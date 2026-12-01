@@ -86,6 +86,17 @@ LOCATION_REFS: dict[str, tuple[str, ...]] = {
 NOTIFICATION_KIND = ("notifications", "kind")
 ADDED_KINDS = ("expiry_reminder",)
 
+ORPHAN_DEFAULTS = """
+    INSERT INTO legal_entities (id, tenant_id, code, legal_name, country, base_currency,
+                                timezone, fiscal_year_start_month, is_default, version)
+    SELECT eximflow_uuid_v7(), r.tenant_id, 'MAIN', 'Default entity', 'ZZ', 'XXX', 'UTC', 1,
+           true, 1
+    FROM (SELECT DISTINCT tenant_id FROM {table}) AS r
+    WHERE NOT EXISTS (
+        SELECT 1 FROM legal_entities le WHERE le.tenant_id = r.tenant_id AND le.is_default
+    )
+"""
+
 FUNCTIONS = (
     # UUIDv7 in SQL (ADR 0006), for the default entity created on demand: the 48-bit Unix time in
     # milliseconds over a random v4 UUID, version nibble set to 7 (the variant bits stay RFC 4122).
@@ -787,6 +798,9 @@ def upgrade() -> None:
         op.add_column(table, sa.Column("entity_id", sa.Uuid(), nullable=True))
         _unforced(
             (table, "legal_entities"),
+            # Rows of a workspace whose tenants row is gone (never in production: tenants are
+            # tombstoned, not deleted) still get a default entity, so the column can be NOT NULL.
+            ORPHAN_DEFAULTS.format(table=table),
             f"UPDATE {table} AS r SET entity_id = le.id FROM legal_entities le "
             "WHERE le.tenant_id = r.tenant_id AND le.is_default",
         )

@@ -74,6 +74,19 @@ def test_0070_backfills_entities_and_extends_live_checks(empty_db: Config) -> No
             t=tenant,
         )
     )
+    # A row whose workspace row is gone still gets an entity (column NOT NULL).
+    orphan_tenant, orphan = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO requirements (id, tenant_id, ref, status, source_channel, received_at, "
+            "documents_requested, analysis, trade_direction, version) "
+            "VALUES (:r, :t, 'RFQ-9', 'new', 'manual', now(), '{}', '{}', 'export', 1)",
+            orphan_tenant,
+            r=orphan,
+            t=orphan_tenant,
+        )
+    )
     # Another branch extended the notification kinds from the same parent.
     before = _kinds(url) | {"other_branch_kind"}
     listed = ", ".join(f"'{v}'" for v in sorted(before))
@@ -101,6 +114,16 @@ def test_0070_backfills_entities_and_extends_live_checks(empty_db: Config) -> No
         _run(url, "SELECT entity_id FROM requirements WHERE id = :r", tenant, r=requirement)
     )
     assert backfilled == entity_id
+    [(code,)] = asyncio.run(
+        _run(
+            url,
+            "SELECT le.code FROM requirements r JOIN legal_entities le ON le.id = r.entity_id "
+            "WHERE r.id = :r",
+            orphan_tenant,
+            r=orphan,
+        )
+    )
+    assert code == "MAIN"
 
     command.downgrade(empty_db, PARENT)
     assert _kinds(url) == before
