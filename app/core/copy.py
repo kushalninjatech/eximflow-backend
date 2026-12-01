@@ -955,6 +955,9 @@ CORRECTIONS: Final[dict[str, str]] = {
 
 OPERATIONS: Final[dict[str, str]] = {
     "receivables_pending": "Receivables appear here once payments are connected.",
+    "receivables_none": "Nothing is owed to you right now.",
+    "receivables_clear": "{count} open invoice(s), none overdue.",
+    "receivables_overdue": "{overdue} of {count} open invoice(s) overdue.",
 }
 
 

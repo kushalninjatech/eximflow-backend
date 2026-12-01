@@ -1154,10 +1154,14 @@ def get_shipment_from_order_service(
     )
 
 
-def get_operations_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+async def get_operations_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    receivables: ReceivablesService = Depends(get_receivables_service),
 ) -> OperationsService:
-    return OperationsService(ctx, OperationsRepository(db), TenantRepository(db))
+    return OperationsService(
+        ctx, OperationsRepository(db), TenantRepository(db), receivables=receivables
+    )
 
 
 def get_shipment_check_service(

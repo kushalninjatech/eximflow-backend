@@ -222,7 +222,10 @@ async def test_operations_summary(client: httpx.AsyncClient, ws: Workspace) -> N
     docs = body["documents"]
     assert docs["awaited"] >= 2
     assert (docs["ready"], docs["mismatches"]) == (0, 0)
-    assert body["receivables"]["available"] is False
+    receivables = body["receivables"]
+    assert receivables["available"] is True
+    assert receivables["outstanding"] == []
+    assert receivables["message"] == "Nothing is owed to you right now."
     assert body["overnight"]["total"] >= 0
     for event in body["ai_feed"]:
         assert event["line"]
