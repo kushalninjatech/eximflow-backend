@@ -1,0 +1,106 @@
+# Country packs
+
+Jurisdiction-specific facts live in `app/packs/<iso2>/` (ADR 0003, ADR 0012). `get_pack(iso2)`
+returns the country's pack, the EU pack specialised for a member state (or `XI`), or `_global`.
+Facts below were checked on 2026-12-01; items marked **TODO(verify)** in code are listed at the
+end. Fiscal year = the default a tenant starts with (statutory where one exists).
+
+Check-digit column: **verified** = published algorithm, mismatch is an error; **unofficial** =
+widely used but unpublished, mismatch is a warning; **none** = no public check digit, format only.
+
+## Packs
+
+| Pack | Currency | FY starts | Tariff (import) | Tariff (export) | Tax ids (check digit) |
+|---|---|---|---|---|---|
+| `_global` | USD | Jan | HS 6 | HS 6 | — |
+| `IN` India | INR | Apr (statutory) | ITC-HS 8 | ITC-HS 8 | GSTIN (verified, mod-36 Luhn + state code), IEC (none; = PAN, legacy 10 digits), PAN (none; holder-type letter checked) |
+| `AE` UAE | AED | Jan | GCC Common Customs Tariff 8/12 | same | TRN (none, 15 digits) |
+| `EU` European Union | EUR (CZK, DKK, HUF, PLN, RON, SEK by member; GBP for XI) | Jan | TARIC 10 | Combined Nomenclature 8 | VAT (verified, 27 national algorithms + XI), EORI (none) |
+| `US` United States | USD | Jan | HTSUS 10 | Schedule B 10 | EIN (none; IRS campus prefixes checked) |
+| `CA` Canada | CAD | Jan | Customs Tariff 10 | Canadian Export Classification 8 | BN / BN15 program account (unofficial Luhn) |
+| `MX` Mexico | MXN | Jan (statutory) | TIGIE + NICO 10 | same | RFC (unofficial mod 11; date checked; generic RFCs accepted) |
+| `CN` China | CNY | Jan (statutory) | China Customs Tariff 10, 13 with CIQ | same | USCC (verified, GB 32100 mod 31) |
+| `VN` Vietnam | VND | Jan | AHTN 8 | same | MST 10 / 10+3 (unofficial mod 11); 12-digit personal id (none) |
+| `ID` Indonesia | IDR | Jan | BTKI 2022 8 | same | NPWP 16 / legacy 15 (unofficial Luhn; NIK-based none) |
+| `TH` Thailand | THB | Jan | AHTN 8, 11 with statistical code | same | TIN 13 (verified mod 11) |
+| `BD` Bangladesh | BDT | Jul (statutory) | Bangladesh Customs Tariff 8 | same | BIN 9+4 (none), e-TIN 12 (none) |
+| `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; tax-office prefix checked) |
+| `JP` Japan | JPY | Apr | Statistical code 9, 10 with NACCS | same | Corporate Number 13 (verified, NTA mod 9) |
+| `ZA` South Africa | ZAR | Mar | Schedule 1, 8 (+ check digit) | same | VAT 10 starting 4 (unofficial Luhn), income tax reference (verified Luhn) |
+| `KE` Kenya | KES | Jan | EAC CET 8 | same | KRA PIN (none) |
+| `NG` Nigeria | NGN | Jan | ECOWAS CET 10 | same | Tax ID 10–13 digits (none) |
+| `EG` Egypt | EGP | Jan | Egyptian Customs Tariff 8/10 | same | Tax registration number 9 (none; Arabic-Indic digits accepted) |
+| `MA` Morocco | MAD | Jan | Moroccan nomenclature 10 | same | ICE 15 (verified, divisible by 97) |
+
+## Customs declarations, systems and incentives
+
+| Pack | Export | Import | Systems | Incentive programmes |
+|---|---|---|---|---|
+| `_global` | Export declaration | Import declaration | — | — |
+| `IN` | Shipping bill | Bill of entry | ICEGATE, SWIFT | RoDTEP, RoSCTL, drawback, Advance Authorisation, EPCG, IGST refund, EOU/SEZ |
+| `AE` | Export declaration | Import / transit declaration | Mirsal 2 (Dubai), ATLP (Abu Dhabi) | Free zones, duty suspension, GCC re-export refund |
+| `EU` | Export declaration (MRN/EAD), exit summary | H1 customs declaration, ENS (ICS2), transit (NCTS) | AES, ICS2, NCTS, EU CSW-CERTEX, national systems | Inward/outward processing, customs warehousing, end-use, temporary admission, free zones, repayment/remission |
+| `US` | EEI (AESDirect) | CBP 3461, CBP 7501, ISF 10+2 | ACE | Drawback, FTZ, bonded warehouses, TIB |
+| `CA` | Export declaration (CERS) | Commercial Accounting Declaration (CARM) | CARM, CERS | Drawback, Duty Deferral, EDC, EOPS, bonded warehouses |
+| `MX` | Pedimento de exportación | Pedimento de importación, MVE | VUCEM, SAAI | IMMEX, PROSEC, Draw back, IVA/IEPS certification, RFE |
+| `CN` | 出口货物报关单 | 进口货物报关单 | Single Window, H2018 | Export VAT rebate, processing trade, bonded zones, FTZs |
+| `VN` | Export customs declaration | Import customs declaration | VNACCS/VCIS, NSW | Processing/export production, duty refund, EPEs, bonded warehouses |
+| `ID` | PEB (BC 3.0) | PIB (BC 2.0) | CEISA 4.0, INSW | KITE, Kawasan Berikat, KEK, FTZs |
+| `TH` | Export declaration | Import declaration | e-Customs, Thai NSW | BOI, IEAT free zones, Section 19 bis, bonded warehouses |
+| `BD` | Bill of export | Bill of entry | ASYCUDA World, BSW | Bonded warehouse, drawback (DEDO), cash incentives, EPZ |
+| `KR` | 수출신고 | 수입신고 | UNI-PASS | Drawback, bonded factories, FEZ/FTZ |
+| `JP` | 輸出申告 | 輸入申告 | NACCS | Drawback, processing relief, bonded areas |
+| `ZA` | SAD500 (export) | SAD500 (import) | SARS eFiling | Schedule 4 rebates, Schedule 5 drawbacks, SEZs |
+| `KE` | Export entry | Import entry | iCMS, KenTrade NESWS | EPZ, SEZ, MUB, duty remission |
+| `NG` | NXP, SGD | Form M, SGD | B'Odogwu, National Single Window | EEG, EPZ/free zones, drawback |
+| `EG` | Export declaration | ACI (ACID), import declaration | NAFEZA | Export Rebate Programme, temporary admission, drawback, free zones/SCZone |
+| `MA` | DUM | DUM | BADR, PortNet | Industrial acceleration zones, AT/ATPA, customs warehouses, drawback |
+
+Government filings are always drafted for a person or broker to file (CLAUDE.md hard rule 9).
+
+## EU member states
+
+All 27 resolve to the EU pack: AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT
+RO SE SI SK, plus `EL` (alias for GR, Greece's VAT prefix) and `XI` (Northern Ireland). VAT
+numbers are returned with their VIES prefix (`EL…` for Greece); EORI numbers use the ISO code
+(`GR…`). Personal-number VAT forms (BG 10 digits, CZ 9–10, LV starting 0–3, SK birth numbers) are
+checked for format only.
+
+## Sources
+
+- India: OECD India TIN sheet; DGFT IEC profile (IEC = PAN, Trade Notice 09/2018); DGFT
+  Notification 41/2026-27 (RoDTEP to 31 Dec 2026). GSTIN check: community-standard mod-36 Luhn,
+  cross-checked with python-stdnum.
+- UAE: PwC tax summaries (corporate tax period); OECD UAE TIN sheet.
+- EU: EC VIES number structures; EC EORI page; ECB (Bulgaria euro adoption 1 Jan 2026). National
+  VAT algorithms cross-checked against python-stdnum.
+- US: IRS "How EINs are assigned and valid EIN prefixes"; USITC HTS.
+- Canada: CRA business number / program accounts; CBSA CARM schedule.
+- Mexico: SAT Annex 3 check digit (via solucionfactible.com documentation); PwC/EY on the 2026
+  Ley Aduanera reform.
+- China: GB 32100-2015 (via zh.wikipedia); China Briefing on 10+3 digit codes.
+- Vietnam: Circular 86/2024/TT-BTC; PwC news brief on personal-id tax codes from 1 Jul 2025.
+- Indonesia: OECD Indonesia TIN sheet; DJP (pajak.go.id) on 16-digit NPWP.
+- Thailand: DBD juristic person numbers; DHL Thailand on 8+3 digit codes.
+- Bangladesh: PwC tax summaries (income year); NBR customs page.
+- Korea: UNI-PASS; BRN check digit from Korean e-invoicing practice (unofficial).
+- Japan: NTA corporate number check-digit spec (houjin-bangou.nta.go.jp); Japan Customs
+  statistical code page.
+- South Africa: SARS external BRS (income tax reference modulus 10); SARS Schedule 1.
+- Kenya: OECD Kenya TIN sheet; PwC tax summaries.
+- Nigeria: OECD Nigeria TIN sheet; NRS unified Tax ID notice (May 2026).
+- Egypt: NAFEZA ACI FAQ; Export Rebate Programme announcement (2025).
+- Morocco: ICE guide (ice.gov.ma); WCO News 94 on BADR/PortNet.
+- Reference tables: Debian iso-codes (ISO 3166-1), ISO 4217 list one (2026-01-01), SWIFT IBAN
+  Registry v101 — regenerated by `scripts/gen_reference_tables.py`.
+
+## Open items (TODO(verify) in code)
+
+- `AE`: whether every TRN starts with `100`; GCC tariff 8 vs 12 digits.
+- `IN`: special GSTIN registrations (TDS/TCS on TAN, UIN, NRTP, OIDAR; codes 96/99) are not accepted.
+- `VN`: MST format changes, if any, under Circular 90/2026/TT-BTC.
+- `TH`: 8 + 3 statistical digits (secondary sources).
+- `BD`: statistical suffix after the 8-digit H.S. code.
+- `ZA`: tariff check-digit algorithm; customs client number format.
+- `NG`: length of the unified Tax ID.
+- `EG`: national tariff line length (8 or 10).

@@ -45,10 +45,13 @@ app/
   db/             Base + mixins, engine, tenant_session (RLS), rls SQL helpers
   workers/        Celery app, TenantTask, tasks
   ai/             model router, readers, workflows (from M1)
-  packs/          country packs (ADR 0003)
+  validators/     deterministic validators: ISO 6346, UN/LOCODE, ISO 3166/4217, HS, IBAN/BIC,
+                  DG, Incoterms, dates, arithmetic, units, phone/email (ADR 0010)
+  packs/          country packs: _global, IN, AE, EU, US, CA, MX, CN, VN, ID, TH, BD, KR, JP,
+                  ZA, KE, NG, EG, MA (ADR 0003, 0012; docs/reference/country-packs.md)
 alembic/          migrations (owner role)
 tests/            mirrors app/; tests/integration/ needs Docker
-scripts/          export_openapi.py, …
+scripts/          export_openapi.py, gen_reference_tables.py, …
 ```
 
 ## AI core
