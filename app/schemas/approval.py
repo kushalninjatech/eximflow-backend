@@ -318,6 +318,8 @@ class ProposalOutcome(BaseModel):
     outbox_item_id: uuid.UUID | None = None
     # For automatic actions: until when the undo button works.
     undo_until: datetime | None = None
+    # Shadow mode (ADR 0212): the proposal was recorded as this shadow run, not as an approval.
+    shadow_run_id: uuid.UUID | None = None
 
 
 class PersonSendOutcome(BaseModel):

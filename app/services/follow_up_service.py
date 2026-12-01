@@ -275,7 +275,12 @@ class FollowUpService:
             )
             if row.steps_taken == 0 and row.status == FollowUpStatus.OPEN:
                 states.append(await self._graph.run(row.id, now=clock.now()))
-        # Keep looking once a day while the shipment is active.
+        await self.schedule_next_scan(shipment_id)
+        return states
+
+    async def schedule_next_scan(self, shipment_id: uuid.UUID) -> None:
+        """Keep looking once a day while the shipment is active (also in shadow mode, where the
+        scan itself is a dry run: ADR 0212)."""
         next_scan = clock.now() + MISSING_SCAN_INTERVAL
         await self._r.timers.schedule(
             tenant_id=self._ctx.tenant_id,
@@ -285,7 +290,6 @@ class FollowUpService:
             due_at=next_scan,
             dedupe_key=f"follow_up:scan:{shipment_id}:{next_scan:%Y%m%d}",
         )
-        return states
 
     async def open_commitment(
         self,

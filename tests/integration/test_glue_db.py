@@ -248,7 +248,9 @@ async def test_partitions_are_created_for_every_partitioned_table(ws: Workspace)
         "ensure_ai_log_partitions",
         "ensure_message_partitions",
         "ensure_log_partitions",
+        "ensure_shadow_partitions",
     }
+    assert created["ensure_shadow_partitions"] == 4  # shadow_runs, 4 months
     assert created["ensure_log_partitions"] == 8  # audit_log + domain_events, 4 months each
     again = await service.ensure_partitions(now=far)
     assert set(again.values()) == {0}
@@ -260,7 +262,7 @@ async def test_partitions_are_created_for_every_partitioned_table(ws: Workspace)
                 )
             ).scalars()
         )
-    for table in ("audit_log", "domain_events", "ai_runs", "llm_calls", "messages"):
+    for table in ("audit_log", "domain_events", "ai_runs", "llm_calls", "messages", "shadow_runs"):
         assert f"{table}_p204103" in names, table
         assert f"{table}_p204106" in names, table
 

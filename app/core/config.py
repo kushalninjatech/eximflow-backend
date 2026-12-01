@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -147,6 +147,12 @@ class Settings(BaseSettings):
     ai_memory_enabled: bool = True
     ai_skills_enabled: bool = True
     ai_import_mapping_enabled: bool = True
+    # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
+    # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
+    # `off`. The effective mode is the stricter of this and the workspace's own mode.
+    ai_default_mode: Literal["off", "shadow", "on"] = "on"
+    # Shadow runs and their comparisons are kept this long (they hold AI outputs, ADR 0212).
+    shadow_retention_days: int = Field(default=180, ge=30, le=730)
 
     # LLM providers (ADR 0004, 0013). A provider without a key is simply unavailable: the router
     # skips its models and degrades. `fake` (development/test only) scripts every provider.
@@ -339,11 +345,12 @@ class Settings(BaseSettings):
     @property
     def ai_switches(self) -> DeploymentSwitches:
         """The deployment side of every AI feature switch (ADR 0080)."""
-        from app.core.ai_features import AIFeature, DeploymentSwitches
+        from app.core.ai_features import AIFeature, AIMode, DeploymentSwitches
 
         return DeploymentSwitches(
             ai_enabled=self.ai_enabled,
             features={f: bool(getattr(self, f"ai_{f.value}_enabled")) for f in AIFeature},
+            default_mode=AIMode(self.ai_default_mode),
         )
 
     @property

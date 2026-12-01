@@ -15,17 +15,20 @@ from app.core import copy
 from app.core.ai_features import (
     MASTER_KEY,
     SETTING_KEYS,
+    SHADOW_FEATURES,
     AIFeature,
+    AIMode,
     DeploymentSwitches,
     FeatureDecision,
     FeatureReason,
     decide,
     disabled_error,
     master_decision,
+    master_mode,
 )
 from app.core.config import get_settings
 from app.core.constants import AuditAction
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker
@@ -47,17 +50,55 @@ def deployment_switches() -> DeploymentSwitches:
     return get_settings().ai_switches
 
 
+async def feature_decision(
+    repo: AIFeatureSettingRepository,
+    feature: AIFeature,
+    deployment: DeploymentSwitches | None = None,
+) -> FeatureDecision:
+    """For code already inside a tenant transaction (timer handlers, ingest). The deployment
+    check comes first, so a feature off everywhere costs no query."""
+    switches = deployment or deployment_switches()
+    if not switches.allows(feature):
+        return decide(feature, switches, {})
+    workspace, modes = await repo.state()
+    return decide(feature, switches, workspace, modes)
+
+
 async def feature_enabled(
     repo: AIFeatureSettingRepository,
     feature: AIFeature,
     deployment: DeploymentSwitches | None = None,
 ) -> bool:
-    """For code already inside a tenant transaction (timer handlers, ingest). The deployment
-    check comes first, so a feature off everywhere costs no query."""
-    switches = deployment or deployment_switches()
-    if not switches.allows(feature):
-        return False
-    return decide(feature, switches, await repo.switches()).enabled
+    """Is the feature `on`? (In `shadow` it is not: only shadow-aware code runs it.)"""
+    return (await feature_decision(repo, feature, deployment)).enabled
+
+
+async def feature_mode(
+    repo: AIFeatureSettingRepository,
+    feature: AIFeature,
+    deployment: DeploymentSwitches | None = None,
+) -> AIMode:
+    """`off`, `shadow` or `on` for code inside a tenant transaction (ADR 0212)."""
+    return (await feature_decision(repo, feature, deployment)).mode
+
+
+def _stored_mode(row: AIFeatureSetting | None) -> AIMode:
+    return row.effective_mode if row is not None else AIMode.ON
+
+
+def requested_mode(enabled: bool | None, mode: AIMode | None) -> AIMode:
+    """`PUT /ai/features/{key}` takes `enabled` (ADR 0080) or `mode` (ADR 0212)."""
+    if mode is None and enabled is None:
+        raise BadRequestError(
+            copy.AI_FEATURE_ERRORS["mode_missing"], details={"code": "ai_mode_missing"}
+        )
+    if mode is None:
+        return AIMode.ON if enabled else AIMode.OFF
+    if enabled is not None and enabled != (mode is not AIMode.OFF):
+        raise BadRequestError(
+            copy.AI_FEATURE_ERRORS["mode_conflict"], details={"code": "ai_mode_conflict"}
+        )
+    return mode
 
 
 class AIFeatureService:
@@ -75,20 +116,24 @@ class AIFeatureService:
         self._audit = audit
         self._events = events
         self._deployment = deployment or deployment_switches()
-        self._cache: dict[str, bool] | None = None
+        self._cache: tuple[dict[str, bool], dict[str, AIMode]] | None = None
 
-    async def _switches(self) -> Mapping[str, bool]:
+    async def _state(self) -> tuple[Mapping[str, bool], Mapping[str, AIMode]]:
         if self._cache is None:
-            self._cache = await self._repo.switches()
+            self._cache = await self._repo.state()
         return self._cache
 
     async def decision(self, feature: AIFeature) -> FeatureDecision:
         if not self._deployment.allows(feature):
             return decide(feature, self._deployment, {})
-        return decide(feature, self._deployment, await self._switches())
+        workspace, modes = await self._state()
+        return decide(feature, self._deployment, workspace, modes)
 
     async def enabled(self, feature: AIFeature) -> bool:
         return (await self.decision(feature)).enabled
+
+    async def mode(self, feature: AIFeature) -> AIMode:
+        return (await self.decision(feature)).mode
 
     async def require(self, feature: AIFeature) -> None:
         """Raise `AIFeatureDisabledError` (409, `ai_feature_disabled`) when the feature is off."""
@@ -99,10 +144,12 @@ class AIFeatureService:
     async def overview(self) -> AIFeaturesRead:
         rows = {r.feature: r for r in await self._repo.list(limit=len(SETTING_KEYS))}
         switches = {k: r.enabled for k, r in rows.items()}
-        master = master_decision(self._deployment, switches)
+        modes = {k: AIMode(r.mode) for k, r in rows.items() if r.mode is not None}
+        master = master_decision(self._deployment, switches, modes)
+        workspace_master = _stored_mode(rows.get(MASTER_KEY))
         features = []
         for feature in AIFeature:
-            d = decide(feature, self._deployment, switches)
+            d = decide(feature, self._deployment, switches, modes)
             row = rows.get(feature.value)
             features.append(
                 AIFeatureRead(
@@ -110,34 +157,56 @@ class AIFeatureService:
                     name=copy.AI_FEATURE_NAMES[feature.value],
                     description=copy.AI_FEATURE_DESCRIPTIONS[feature.value],
                     enabled=d.enabled,
+                    mode=d.mode,
+                    mode_label=copy.AI_MODE_LABELS[d.mode.value],
                     reason=d.reason,
                     reason_label=copy.AI_FEATURE_REASONS[d.reason.value],
                     deployment_enabled=d.deployment_enabled,
+                    deployment_mode=d.deployment_mode,
                     workspace_enabled=d.workspace_enabled,
+                    workspace_mode=_stored_mode(row),
                     can_enable=d.deployment_enabled,
+                    shadow_supported=feature in SHADOW_FEATURES,
                     manual=copy.AI_FEATURE_MANUAL[feature.value],
                     updated_at=row.updated_at if row else None,
                     updated_by=row.updated_by if row else None,
                 )
             )
+        mode = master_mode(self._deployment, switches, modes)
         return AIFeaturesRead(
             enabled=master is FeatureReason.ON,
+            mode=mode,
+            mode_label=copy.AI_MODE_LABELS[mode.value],
             reason=master,
             reason_label=copy.AI_FEATURE_REASONS[master.value],
             deployment_enabled=self._deployment.ai_enabled,
+            deployment_mode=self._deployment.default_mode
+            if self._deployment.ai_enabled
+            else AIMode.OFF,
             workspace_enabled=switches.get(MASTER_KEY, True),
+            workspace_mode=workspace_master,
             features=features,
         )
 
-    async def set(self, key: str, enabled: bool) -> AIFeaturesRead:
-        """Turn the workspace's switch for `key` (a feature, or `all`) on or off. Turning off
-        always works; turning on works only within what the deployment allows."""
+    async def set(
+        self, key: str, enabled: bool | None = None, *, mode: AIMode | None = None
+    ) -> AIFeaturesRead:
+        """Set the workspace's switch for `key` (a feature, or `all`) to `off`, `shadow` or `on`
+        (`enabled` is the older on/off form). Turning off always works; anything else works only
+        within what the deployment allows, and `shadow` only for features that can run in it."""
         if key not in SETTING_KEYS:
             raise NotFoundError(
                 copy.AI_FEATURE_ERRORS["unknown"].format(key=key[:40]),
                 details={"code": "ai_feature_unknown"},
             )
+        target = requested_mode(enabled, mode)
+        enabled = target is not AIMode.OFF
         name = copy.AI_FEATURE_NAMES[key]
+        if target is AIMode.SHADOW and key != MASTER_KEY and AIFeature(key) not in SHADOW_FEATURES:
+            raise ConflictError(
+                copy.AI_FEATURE_ERRORS["shadow_unsupported"].format(name=name),
+                details={"code": "ai_shadow_unsupported", "feature": key},
+            )
         if enabled:
             allowed = (
                 self._deployment.ai_enabled
@@ -158,40 +227,49 @@ class AIFeatureService:
                 )
         row = await self._repo.for_key(key, lock=True)
         before = row.enabled if row is not None else True
+        before_mode = _stored_mode(row)
         if row is None:
             row = await self._repo.add(
                 AIFeatureSetting(
                     tenant_id=self._ctx.tenant_id,
                     feature=key,
                     enabled=enabled,
+                    mode=target.value,
                     created_by=self._ctx.actor_id,
                     updated_by=self._ctx.actor_id,
                 )
             )
-        elif row.enabled != enabled:
+        elif row.enabled != enabled or row.mode != target.value:
             row.enabled = enabled
+            row.mode = target.value
             row.updated_by = self._ctx.actor_id
             await self._repo.flush()
-        if before != enabled:
-            line = copy.AI_FEATURE_ERRORS["turned_on" if enabled else "turned_off"].format(
-                name=name
-            )
+        if before_mode is not target:
+            verb = {
+                AIMode.ON: "turned_on",
+                AIMode.OFF: "turned_off",
+                AIMode.SHADOW: "turned_shadow",
+            }
+            line = copy.AI_FEATURE_ERRORS[verb[target]].format(name=name)
+            changes: dict[str, object] = {"mode": {"from": before_mode.value, "to": target.value}}
+            if before != enabled:
+                changes["enabled"] = {"from": before, "to": enabled}
             await self._audit.record(
                 self._ctx,
                 action=AuditAction.UPDATE.value,
                 subject_type=SUBJECT,
                 subject_id=row.id,
                 summary=line,
-                changes={"enabled": {"from": before, "to": enabled}},
+                changes=changes,
             )
             await self._events.append(
                 self._ctx,
                 type="ai_feature.changed",
                 subject_type=SUBJECT,
                 subject_id=row.id,
-                payload={"feature": key, "enabled": enabled, "line": line},
+                payload={"feature": key, "enabled": enabled, "mode": target.value, "line": line},
             )
-            log.info("ai_feature_changed", feature=key, enabled=enabled)
+            log.info("ai_feature_changed", feature=key, enabled=enabled, mode=target.value)
         self._cache = None
         await self._repo.refresh(row)
         return await self.overview()
@@ -222,10 +300,15 @@ class AIFeatureGate:
         if not switches.allows(feature):
             return decide(feature, switches, {})
         async with self._scope(ctx) as repo:
-            return decide(feature, switches, await repo.switches())
+            workspace, modes = await repo.state()
+        return decide(feature, switches, workspace, modes)
 
     async def enabled(self, ctx: TenantContext, feature: AIFeature) -> bool:
         return (await self.decision(ctx, feature)).enabled
+
+    async def mode(self, ctx: TenantContext, feature: AIFeature) -> AIMode:
+        """`off`, `shadow` or `on` (ADR 0212)."""
+        return (await self.decision(ctx, feature)).mode
 
     async def require(self, ctx: TenantContext, feature: AIFeature) -> None:
         decision = await self.decision(ctx, feature)

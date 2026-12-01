@@ -22,7 +22,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, AIMode
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.extraction_constants import ExtractionStatus, ExtractionTrigger
@@ -107,10 +107,13 @@ async def queue_after_render(
 ) -> uuid.UUID | None:
     """After pages are rendered: queue the document's first AI reading (not for documents we
     generated). Returns the run id, or None when the document isn't for reading or Document
-    reading is turned off (ADR 0080: the document stays stored and shown)."""
-    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_READING):
+    reading is turned off (ADR 0080: the document stays stored and shown). In shadow mode the
+    reading is queued as a shadow reading (ADR 0212): its fields go only to a shadow run."""
+    mode = await AIFeatureGate.on(sessions).mode(ctx, AIFeature.DOCUMENT_READING)
+    if mode is AIMode.OFF:
         log.info("extraction_not_queued", document_id=str(document_id), reason="ai_off")
         return None
+    trigger = ExtractionTrigger.SHADOW if mode is AIMode.SHADOW else ExtractionTrigger.RENDERED
     async with tenant_session(ctx, sessions) as session:
         service = ExtractionService(
             ctx,
@@ -119,7 +122,7 @@ async def queue_after_render(
             queue or get_task_queue(),
         )
         try:
-            run = await service.request(document_id, trigger=ExtractionTrigger.RENDERED)
+            run = await service.request(document_id, trigger=trigger)
         except (ConflictError, NotFoundError) as exc:
             log.info("extraction_not_queued", document_id=str(document_id), reason=str(exc))
             return None
@@ -129,11 +132,12 @@ async def queue_after_render(
 async def run_extraction(ctx: TenantContext, run_id: uuid.UUID) -> ExtractionStatus:
     sessions = session_factory()
     runner = build_runner(sessions)
-    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_READING):
+    mode = await AIFeatureGate.on(sessions).mode(ctx, AIFeature.DOCUMENT_READING)
+    if mode is AIMode.OFF:
         # Turned off after the run was queued: close it without a model call.
         await runner.skip(ctx, run_id, reason=AI_OFF_REASON)
         return ExtractionStatus.SKIPPED
-    return await runner.run(ctx, run_id)
+    return await runner.run(ctx, run_id, mode=mode)
 
 
 @celery_app.task(

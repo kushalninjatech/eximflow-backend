@@ -10,8 +10,13 @@ from typing import Any
 
 import pytest
 
-from app.core.ai_features import AIFeature, FeatureReason
-from app.core.exceptions import AIFeatureDisabledError, ConflictError, NotFoundError
+from app.core.ai_features import AIFeature, AIMode, FeatureReason
+from app.core.exceptions import (
+    AIFeatureDisabledError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
 from app.core.tenancy import TenantContext
 from app.models.ai_feature import AIFeatureSetting
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService, feature_enabled
@@ -26,6 +31,13 @@ class FakeRepo:
     async def switches(self) -> dict[str, bool]:
         self.queries += 1
         return {k: r.enabled for k, r in self.rows.items()}
+
+    async def state(self) -> tuple[dict[str, bool], dict[str, AIMode]]:
+        self.queries += 1
+        return (
+            {k: r.enabled for k, r in self.rows.items()},
+            {k: AIMode(r.mode) for k, r in self.rows.items() if r.mode is not None},
+        )
 
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         return self.rows.get(key)
@@ -87,7 +99,10 @@ async def test_turning_a_feature_off_is_audited_once_and_takes_effect(
     assert not await svc.enabled(AIFeature.PURSER)
     assert await svc.enabled(AIFeature.SMART_INBOX)
     assert len(audit.items) == 1
-    assert audit.items[0]["changes"] == {"enabled": {"from": True, "to": False}}
+    assert audit.items[0]["changes"] == {
+        "mode": {"from": "on", "to": "off"},
+        "enabled": {"from": True, "to": False},
+    }
     assert events.items[0]["type"] == "ai_feature.changed"
     # Setting the same value again changes nothing and records nothing.
     await svc.set("purser", False)
@@ -159,3 +174,89 @@ async def test_gate_reads_the_workspace_in_its_own_scope(tenant_a: TenantContext
     off = AIFeatureGate(scope, deployment=deployment(off={AIFeature.SKILLS}))  # type: ignore[arg-type]
     assert not await off.enabled(tenant_a, AIFeature.SKILLS)
     assert len(opened) == 3  # no scope opened for a deployment-level "off"
+
+
+# ---------------------------------------------------------------- modes (ADR 0212)
+
+
+async def test_setting_shadow_is_audited_and_runs_unseen(tenant_a: TenantContext) -> None:
+    repo = FakeRepo()
+    svc, audit, events = service(tenant_a, repo, deployment=deployment())
+    view = await svc.set("document_reading", mode=AIMode.SHADOW)
+    reading = next(f for f in view.features if f.key is AIFeature.DOCUMENT_READING)
+    assert reading.mode is AIMode.SHADOW
+    assert not reading.enabled
+    assert reading.workspace_mode is AIMode.SHADOW
+    assert reading.reason is FeatureReason.SHADOW_FOR_WORKSPACE
+    assert reading.shadow_supported
+    assert await svc.mode(AIFeature.DOCUMENT_READING) is AIMode.SHADOW
+    assert not await svc.enabled(AIFeature.DOCUMENT_READING)
+    assert repo.rows["document_reading"].enabled is True
+    assert repo.rows["document_reading"].mode == "shadow"
+    assert audit.items[-1]["changes"] == {"mode": {"from": "on", "to": "shadow"}}
+    assert events.items[-1]["payload"]["mode"] == "shadow"
+    with pytest.raises(AIFeatureDisabledError) as caught:
+        await svc.require(AIFeature.DOCUMENT_READING)
+    assert caught.value.reason == "shadow_for_workspace"
+    # Back on with the older on/off form.
+    await svc.set("document_reading", True)
+    assert await svc.mode(AIFeature.DOCUMENT_READING) is AIMode.ON
+
+
+async def test_shadow_is_refused_for_a_feature_that_cannot_run_unseen(
+    tenant_a: TenantContext,
+) -> None:
+    svc, audit, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    with pytest.raises(ConflictError) as caught:
+        await svc.set("purser", mode=AIMode.SHADOW)
+    assert caught.value.details is not None
+    assert caught.value.details["code"] == "ai_shadow_unsupported"
+    assert audit.items == []
+
+
+async def test_all_in_shadow_turns_unsupported_features_off(tenant_a: TenantContext) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    view = await svc.set("all", mode=AIMode.SHADOW)
+    assert view.mode is AIMode.SHADOW
+    assert view.reason is FeatureReason.SHADOW_FOR_WORKSPACE
+    modes = {f.key: f.mode for f in view.features}
+    assert modes[AIFeature.SMART_INBOX] is AIMode.SHADOW
+    assert modes[AIFeature.PURSER] is AIMode.OFF
+
+
+async def test_the_deployment_default_caps_every_workspace(tenant_a: TenantContext) -> None:
+    switches = deployment()
+    capped = type(switches)(switches.ai_enabled, switches.features, AIMode.SHADOW)
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=capped)
+    view = await svc.set("follow_ups", mode=AIMode.ON)
+    follow_ups = next(f for f in view.features if f.key is AIFeature.FOLLOW_UPS)
+    assert follow_ups.mode is AIMode.SHADOW
+    assert follow_ups.deployment_mode is AIMode.SHADOW
+    assert follow_ups.workspace_mode is AIMode.ON
+    assert view.deployment_mode is AIMode.SHADOW
+
+
+@pytest.mark.parametrize(
+    ("enabled", "mode", "code"),
+    [
+        (None, None, "ai_mode_missing"),
+        (False, AIMode.ON, "ai_mode_conflict"),
+        (True, AIMode.OFF, "ai_mode_conflict"),
+    ],
+)
+async def test_enabled_and_mode_must_agree(
+    tenant_a: TenantContext, enabled: bool | None, mode: AIMode | None, code: str
+) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment())
+    with pytest.raises(BadRequestError) as caught:
+        await svc.set("smart_inbox", enabled, mode=mode)
+    assert caught.value.details is not None
+    assert caught.value.details["code"] == code
+
+
+async def test_shadow_beyond_the_deployment_is_refused(tenant_a: TenantContext) -> None:
+    svc, _, _ = service(tenant_a, FakeRepo(), deployment=deployment(off={AIFeature.FREIGHT_QUOTES}))
+    with pytest.raises(ConflictError) as caught:
+        await svc.set("freight_quotes", mode=AIMode.SHADOW)
+    assert caught.value.details is not None
+    assert caught.value.details["code"] == "ai_feature_unavailable"

@@ -123,6 +123,7 @@ from app.models.sales import (
     SalesOrderLineCancellation,
     SalesOrderVersion,
 )
+from app.models.shadow import AIJobMetricDaily, ShadowMatch, ShadowRun
 from app.models.shipment import (
     Booking,
     Container,
@@ -155,6 +156,7 @@ from app.models.view import SavedView, ViewPreference
 
 __all__ = [
     "AIFeatureSetting",
+    "AIJobMetricDaily",
     "AIRun",
     "Approval",
     "ApprovalLimitSettings",
@@ -294,6 +296,8 @@ __all__ = [
     "SalesOrderLineCancellation",
     "SalesOrderVersion",
     "SavedView",
+    "ShadowMatch",
+    "ShadowRun",
     "Shipment",
     "ShipmentDocRequirement",
     "ShipmentException",

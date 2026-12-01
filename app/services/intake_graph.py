@@ -26,10 +26,13 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
+
+from pydantic import JsonValue
 
 from app.ai.confidence import ConfidenceSignals, combine
 from app.ai.readers.base import ReaderInput, UntrustedText
@@ -40,11 +43,12 @@ from app.ai.readers.intake import (
     quote_found,
 )
 from app.ai.schemas.intake import IntakeClassification
+from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, AIMode
 from app.core.approval_constants import ActionType, AutomationKey
-from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole
+from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole, TaskQueueName
 from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError, NotFoundError
 from app.core.intake_constants import (
@@ -66,6 +70,7 @@ from app.core.integration_constants import (
 )
 from app.core.logging import get_logger
 from app.core.order_constants import RequirementSource
+from app.core.shadow import ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.intake import Commitment, MessageAnalysis
@@ -77,10 +82,12 @@ from app.repositories.identity import TenantRepository
 from app.repositories.intake import CatalogueItem, IntakeRepositories, RefHit
 from app.repositories.message import MessageAttachmentRepository
 from app.repositories.reliability import TimerRepository
+from app.repositories.shadow import ShadowRunRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.document import DocumentUploadMeta, UploadedFile
 from app.schemas.orders import RequirementCreate
+from app.schemas.shadow import IntentShadowOutput, LinkShadowOutput, ShadowRunCreate
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.approval_service import ApprovalSettings
 from app.services.document_service import DocumentService
@@ -105,10 +112,13 @@ from app.services.intake.wiring import (
     follow_up_service,
     requirement_service,
 )
+from app.services.shadow.sink import DbShadowSink
 
 log = get_logger("intake.graph")
 
 SUBJECT = "message_thread"
+# The shadow payment suggestion task (app.workers.shadow; ADR 0212).
+SHADOW_PAYMENT_ADVICE_TASK = "eximflow.shadow.payment_advice"
 COMMITMENT_SUBJECT = "commitment"
 END = "end"
 MAX_STEPS = 12
@@ -152,6 +162,8 @@ class IntakeOutcome:
     approval_ids: tuple[uuid.UUID, ...] = ()
     held: bool = False
     link_decision: LinkDecision | None = None
+    # Shadow mode (ADR 0212): what the run would have done went to these shadow runs only.
+    shadow_run_ids: tuple[uuid.UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +222,8 @@ class _State:
     runs: dict[str, str] = field(default_factory=dict)
     attachments: list[_Att] = field(default_factory=list)
     outcome: IntakeOutcome | None = None
+    # Smart inbox in shadow mode (ADR 0212): nothing is written but shadow runs.
+    shadow: bool = False
 
     def sources(self) -> list[UntrustedText]:
         items = [UntrustedText(self.original, source=self._source(), ref=str(self.message_id))]
@@ -299,10 +313,14 @@ class IntakeGraph:
         requirements: RequirementAnalyser | None = None,
         settings: IntakeSettings | None = None,
         features: AIFeatureGate | None = None,
+        queue: TaskQueue | None = None,
     ) -> None:
         self._sessions = sessions
-        # Smart inbox switch (ADR 0080): off, a stored message stays in the inbox unanalysed.
+        # Smart inbox switch (ADR 0080): off, a stored message stays in the inbox unanalysed;
+        # in shadow (ADR 0212) it is analysed but only shadow runs are written.
         self._features = features
+        # Starts the shadow payment suggestion for a bank advice (Collections in shadow).
+        self._queue = queue
         self._storage = storage
         self._translator = translator
         self._classifier = classifier
@@ -323,23 +341,20 @@ class IntakeGraph:
     # ================================================================ runner
 
     async def run(self, ctx: TenantContext, message_id: uuid.UUID) -> IntakeOutcome:
-        if self._features is not None and not await self._features.enabled(
-            ctx, AIFeature.SMART_INBOX
-        ):
+        mode = AIMode.ON
+        if self._features is not None:
+            mode = await self._features.mode(ctx, AIFeature.SMART_INBOX)
+        if mode is AIMode.OFF:
             log.info("intake_skipped_ai_off", message_id=str(message_id))
             return IntakeOutcome(message_id, None, skipped=True)
-        state = _State(ctx=ctx, message_id=message_id)
-        node = "load"
-        for _ in range(MAX_STEPS):
-            if node == END:
-                break
-            node = await self._nodes[node](state)
-        else:  # pragma: no cover - the edges above always reach END
-            raise RuntimeError("intake graph did not terminate")
+        state = _State(ctx=ctx, message_id=message_id, shadow=mode is AIMode.SHADOW)
+        with shadow_scope(ShadowJob.INTAKE_INTENT) if state.shadow else nullcontext():
+            await self._walk(state)
         if state.outcome is not None:
             outcome = state.outcome
         else:
             outcome = IntakeOutcome(message_id, None, skipped=True)
+        await self._payment_advice_in_shadow(state)
         if outcome.requirement_id is not None and self._requirements is not None:
             try:
                 await self._requirements.analyse(ctx, outcome.requirement_id)
@@ -348,11 +363,44 @@ class IntakeGraph:
                 log.warning("requirement_analysis_failed", error=type(exc).__name__)
         return outcome
 
+    async def _walk(self, state: _State) -> None:
+        node = "load"
+        for _ in range(MAX_STEPS):
+            if node == END:
+                return
+            node = await self._nodes[node](state)
+        raise RuntimeError("intake graph did not terminate")  # pragma: no cover
+
+    async def _payment_advice_in_shadow(self, st: _State) -> None:
+        """A bank advice while Collections runs in shadow: start the shadow payment suggestion
+        (the person's own `POST /payments` is what it is compared with, ADR 0212)."""
+        cls = st.cls
+        if cls is None or st.held or self._queue is None or self._features is None:
+            return
+        if st.status is not AnalysisStatus.COMPLETED or st.outcome is None or st.outcome.skipped:
+            return
+        if IntakeIntent.PAYMENT_ADVICE not in (cls.intent, *cls.secondary_intents):
+            return
+        if await self._features.mode(st.ctx, AIFeature.COLLECTIONS) is not AIMode.SHADOW:
+            return
+        await self._queue.enqueue(
+            SHADOW_PAYMENT_ADVICE_TASK,
+            st.ctx,
+            {"message_id": str(st.message_id)},
+            queue=TaskQueueName.AI_FAST,
+        )
+
     # ================================================================ nodes
 
     async def _load(self, st: _State) -> str:
         async with tenant_session(st.ctx, self._sessions) as s:
             repos = IntakeRepositories(s)
+            if st.shadow and await ShadowRunRepository(s).by_dedupe_key(
+                _shadow_key(ShadowJob.INTAKE_INTENT, st.message_id)
+            ):
+                st.skipped = True  # analysed in shadow already (a redelivered task)
+                st.outcome = IntakeOutcome(st.message_id, None, skipped=True)
+                return END
             existing = await repos.analyses.by_message(st.message_id)
             if existing is not None:
                 if existing.status != AnalysisStatus.DEFERRED.value:
@@ -447,9 +495,12 @@ class IntakeGraph:
         if not out.is_english and out.english_text.strip():
             st.english = out.english_text[:MAX_BODY_CHARS]
             st.translated = True
-            key = f"messages/translations/{st.message_id}.en.txt"
-            await self._storage.put(st.ctx, key, st.english.encode(), "text/plain; charset=utf-8")
-            st.translation_key = key
+            if not st.shadow:  # in shadow the translation is used, never stored (ADR 0212)
+                key = f"messages/translations/{st.message_id}.en.txt"
+                await self._storage.put(
+                    st.ctx, key, st.english.encode(), "text/plain; charset=utf-8"
+                )
+                st.translation_key = key
         return "screen"
 
     async def _screen(self, st: _State) -> str:
@@ -535,7 +586,7 @@ class IntakeGraph:
         return "attachments"
 
     async def _prepare_attachments(self, st: _State) -> str:
-        if self._documents is None or st.held:
+        if self._documents is None or st.held or st.shadow:
             return "persist"
         loaded: list[_Att] = []
         for att in st.attachments:
@@ -558,6 +609,8 @@ class IntakeGraph:
 
     async def _persist(self, st: _State) -> str:
         assert st.msg is not None
+        if st.shadow:
+            return await self._persist_shadow(st)
         ctx = st.ctx
         new_docs: list[uuid.UUID] = []
         async with tenant_session(ctx, self._sessions) as s:
@@ -692,6 +745,113 @@ class IntakeGraph:
         # the render queues the first AI reading (feat/extraction, ADR 0046).
         log.info("intake_persisted", message_id=str(st.message_id), documents=len(new_docs))
         return END
+
+    async def _persist_shadow(self, st: _State) -> str:
+        """Shadow mode (ADR 0212): record what the card, the link and the suggestions would have
+        been. No analysis row, no thread change (flags, hold, summary, link), no commitment,
+        requirement, document or approval: staff see the message exactly as with Smart inbox off."""
+        assert st.msg is not None
+        if st.status is AnalysisStatus.DEFERRED:
+            # Nothing could be asked: the worker retries later; nothing to record yet.
+            st.outcome = IntakeOutcome(
+                st.message_id, AnalysisStatus.DEFERRED, retry_after_s=st.retry_after_s
+            )
+            return END
+        ids: list[uuid.UUID] = []
+        runs = sorted({uuid.UUID(r) for r in st.runs.values()}, key=str)
+        context: dict[str, JsonValue] = {
+            "message_id": str(st.message_id),
+            "thread_id": str(st.msg.thread_id),
+            "party_id": str(st.thread_party_id) if st.thread_party_id else None,
+            "message_at": (st.msg.sent_at or st.msg.created_at).isoformat(),
+        }
+        async with tenant_session(st.ctx, self._sessions) as s:
+            repos = IntakeRepositories(s)
+            sink = DbShadowSink(st.ctx, ShadowRunRepository(s))
+            link = st.link or LinkResult(LinkDecision.NEEDS_LINKING, None)
+            if link.decision is not LinkDecision.ALREADY_LINKED:
+                chosen = link.chosen if link.decision is LinkDecision.AUTO_LINKED else None
+                ref = await sink.record(
+                    ShadowRunCreate(
+                        job=ShadowJob.INTAKE_LINKING,
+                        subject_type=SUBJECT,
+                        subject_id=st.msg.thread_id,
+                        output=LinkShadowOutput(
+                            decision=link.decision.value,
+                            target_type=chosen.target_type.value if chosen else None,
+                            target_id=chosen.target_id if chosen else None,
+                            score=chosen.score if chosen else None,
+                            candidates=[c.target_id for c in link.ranked[:5]],
+                        ).model_dump(mode="json"),
+                        context=context,
+                        dedupe_key=_shadow_key(ShadowJob.INTAKE_LINKING, st.message_id),
+                    )
+                )
+                ids.append(ref.id)
+            cls = st.cls
+            if cls is not None:
+                ref = await sink.record(
+                    ShadowRunCreate(
+                        job=ShadowJob.INTAKE_INTENT,
+                        subject_type=SUBJECT,
+                        subject_id=st.msg.thread_id,
+                        output=(await self._intent_output(repos, st, cls)).model_dump(mode="json"),
+                        context=context,
+                        ai_run_ids=runs,
+                        model=st.model,
+                        prompt_version=st.prompt_version,
+                        confidence=Decimal(str(st.confidence))
+                        if st.confidence is not None
+                        else None,
+                        dedupe_key=_shadow_key(ShadowJob.INTAKE_INTENT, st.message_id),
+                    )
+                )
+                ids.append(ref.id)
+        st.outcome = IntakeOutcome(
+            st.message_id,
+            st.status,
+            held=st.held,
+            link_decision=link.decision,
+            shadow_run_ids=tuple(ids),
+        )
+        log.info("intake_shadow_recorded", message_id=str(st.message_id), runs=len(ids))
+        return END
+
+    async def _intent_output(
+        self, repos: IntakeRepositories, st: _State, cls: IntakeClassification
+    ) -> IntentShadowOutput:
+        assert st.msg is not None
+        intents = (cls.intent, *cls.secondary_intents)
+        completed = st.status is AnalysisStatus.COMPLETED and not st.held
+        acknowledge = False
+        if completed and cls.intent in ACK_INTENTS and st.thread_party_id is not None:
+            channel = (
+                Channel.EMAIL if st.msg.channel == ThreadChannel.EMAIL.value else Channel.WHATSAPP
+            )
+            contact = await repos.lookup.reply_contact(
+                st.thread_party_id, st.msg.from_address, channel.value
+            )
+            acknowledge = contact is not None
+        due_at = None
+        if cls.commitment is not None:
+            due = resolve_due(
+                [cls.commitment.due_text, cls.commitment.evidence],
+                cls.commitment.due_local,
+                st.msg.sent_at or st.msg.created_at,
+                st.tz,
+            )
+            due_at = due.due_at if due else None
+        return IntentShadowOutput(
+            intent=cls.intent.value,
+            secondary_intents=[i.value for i in cls.secondary_intents],
+            status=st.status.value,
+            would_hold=st.held,
+            risk_flags=[h.flag.value for h in st.hits],
+            acknowledge=acknowledge,
+            record_payment=completed and IntakeIntent.PAYMENT_ADVICE in intents,
+            create_requirement=completed and cls.intent is IntakeIntent.RFQ,
+            commitment_due_at=due_at,
+        )
 
     async def _write_deferred(
         self,
@@ -1022,6 +1182,10 @@ class IntakeGraph:
             return actions
         actions.append(_action(SuggestedActionKind.ACKNOWLEDGE, outcome.approval.id))
         return actions
+
+
+def _shadow_key(job: ShadowJob, message_id: uuid.UUID) -> str:
+    return f"{job.value}:{message_id}"
 
 
 def _action(kind: SuggestedActionKind, approval_id: uuid.UUID | None = None) -> dict[str, Any]:

@@ -5,11 +5,29 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 
-from app.core.ai_features import AIFeature, DeploymentSwitches, decide, disabled_error
+from app.core.ai_features import AIFeature, AIMode, DeploymentSwitches, decide, disabled_error
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.models.ai_feature import AIFeatureSetting
+
+
+async def set_mode(
+    sessions: SessionMaker, tenant_id: uuid.UUID, mode: AIMode, *features: AIFeature
+) -> None:
+    """Integration tests: put these features in `mode` for one workspace (as
+    `PUT /ai/features/{key}` with `{"mode": ...}` would, ADR 0212)."""
+    ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, sessions) as s:
+        s.add_all(
+            AIFeatureSetting(
+                tenant_id=tenant_id,
+                feature=f.value,
+                enabled=mode is not AIMode.OFF,
+                mode=mode.value,
+            )
+            for f in features
+        )
 
 
 async def turn_off(sessions: SessionMaker, tenant_id: uuid.UUID, *features: AIFeature) -> None:
@@ -32,25 +50,33 @@ class StubFeatures:
     """Stands in for `AIFeatureService` (request scope) and `AIFeatureGate` (workers): the
     features in `off` are turned off for the workspace."""
 
-    def __init__(self, off: Iterable[AIFeature] = ()) -> None:
+    def __init__(self, off: Iterable[AIFeature] = (), *, shadow: Iterable[AIFeature] = ()) -> None:
         self.off = set(off)
+        self.shadow = set(shadow) - self.off
         self.asked: list[AIFeature] = []
 
     def _decision(self, feature: AIFeature):  # type: ignore[no-untyped-def]
         workspace = {f.value: f not in self.off for f in AIFeature}
-        return decide(feature, deployment(), workspace)
+        modes = {f.value: AIMode.SHADOW for f in self.shadow}
+        return decide(feature, deployment(), workspace, modes)
+
+    async def mode(self, *args: object) -> AIMode:
+        feature = args[-1]
+        assert isinstance(feature, AIFeature)
+        self.asked.append(feature)
+        return self._decision(feature).mode
 
     async def enabled(self, *args: object) -> bool:
         feature = args[-1]
         assert isinstance(feature, AIFeature)
         self.asked.append(feature)
-        return feature not in self.off
+        return feature not in self.off and feature not in self.shadow
 
     async def require(self, *args: object) -> None:
         feature = args[-1]
         assert isinstance(feature, AIFeature)
         self.asked.append(feature)
-        if feature in self.off:
+        if feature in self.off or feature in self.shadow:
             raise disabled_error(self._decision(feature))
 
     async def decision(self, *args: object):  # type: ignore[no-untyped-def]

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.ai_features import AIMode
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.ai_feature import AIFeatureSetting
@@ -19,8 +20,21 @@ class AIFeatureSettingRepository(BaseRepository[AIFeatureSetting]):
 
     async def switches(self) -> dict[str, bool]:
         """Every switch the workspace has set: key -> on/off (one indexed query)."""
-        rows = await self.db.execute(select(AIFeatureSetting.feature, AIFeatureSetting.enabled))
-        return {feature: enabled for feature, enabled in rows.tuples()}
+        return (await self.state())[0]
+
+    async def state(self) -> tuple[dict[str, bool], dict[str, AIMode]]:
+        """Every switch and every mode the workspace has set (one indexed query): key -> on/off,
+        and key -> mode for rows that carry one (ADR 0212)."""
+        rows = await self.db.execute(
+            select(AIFeatureSetting.feature, AIFeatureSetting.enabled, AIFeatureSetting.mode)
+        )
+        switches: dict[str, bool] = {}
+        modes: dict[str, AIMode] = {}
+        for feature, enabled, mode in rows.tuples():
+            switches[feature] = enabled
+            if mode is not None:
+                modes[feature] = AIMode(mode)
+        return switches, modes
 
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         stmt = select(AIFeatureSetting).where(AIFeatureSetting.feature == key)

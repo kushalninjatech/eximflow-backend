@@ -41,7 +41,9 @@ from app.core.field_status import (
     status_after_correct,
 )
 from app.core.http import ensure_version
+from app.core.shadow import ShadowJob
 from app.core.tenancy import TenantContext
+from app.db.field_encryption import get_field_cipher, value_aad
 from app.models.approval import Feedback
 from app.models.document import (
     CanonicalField,
@@ -65,11 +67,16 @@ from app.schemas.document import (
     FieldRef,
     FieldSummary,
 )
+from app.schemas.shadow import ExtractionShadowOutput, ShadowField, ShadowRunCreate
 from app.services.cost_visibility import ensure_document_visible
 from app.services.document_guards import ensure_writable
 from app.services.document_render_service import words_from_json
+from app.services.shadow.sink import ShadowSink
 
 SUBJECT = "document"
+# Where encrypted shadow values live (their AAD binds them to it, ADR 0067).
+SHADOW_TABLE = "shadow_runs"
+SHADOW_COLUMN = "output"
 # Feedback rows about one extracted field (ADR 0042).
 FIELD_SUBJECT = "document_field"
 _GROUP_ORDER = {g: n for n, g in enumerate(FieldGroup)}
@@ -130,6 +137,15 @@ def mask(value: str | None) -> str | None:
         return None
     tail = "".join(c for c in value if c.isalnum())[-4:]
     return "\u2022\u2022\u2022\u2022" + (f" {tail}" if len(tail) == 4 else "")
+
+
+def _str(value: uuid.UUID | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _runs_key(run_ids: list[uuid.UUID]) -> str:
+    """One shadow run per reading: the AI runs that produced it identify it."""
+    return ",".join(str(r) for r in run_ids)[:150] or "manual"
 
 
 def _audit_key(key: str, row_index: int | None) -> str:
@@ -452,11 +468,21 @@ class DocumentFieldService:
     # ---------------------------------------------------------------- extraction
 
     async def write_extracted(
-        self, document_id: uuid.UUID, items: list[ExtractedFieldIn]
+        self,
+        document_id: uuid.UUID,
+        items: list[ExtractedFieldIn],
+        *,
+        shadow: ShadowSink | None = None,
+        document_type: str | None = None,
     ) -> ExtractionWriteResult:
         """Store what an AI reader produced, with evidence boxed only where the quote really is
-        on the page. Fields a person confirmed or corrected are left alone."""
-        doc = await self._require_document(document_id, lock=True)
+        on the page. Fields a person confirmed or corrected are left alone.
+
+        Shadow mode (ADR 0212): with a `shadow` sink the same checks run (registry, evidence
+        boxes, validators, the status each field would get) but nothing is written to the
+        document: no field, no evidence, no audit entry or event. One shadow run records every
+        field it would have written (bank details encrypted, ADR 0067)."""
+        doc = await self._require_document(document_id, lock=shadow is None)
         registry = await self._r.fields_registry.by_keys(i.field_key for i in items)
         for item in items:
             if item.field_key not in registry:
@@ -470,10 +496,13 @@ class DocumentFieldService:
         }
         written = auto = review = unboxed = 0
         skipped: list[str] = []
+        shadowed: list[ShadowField] = []
         for item in items:
             reg = registry[item.field_key]
-            field = await self._r.fields.get_field(
-                doc.id, item.field_key, item.row_index, lock=True
+            field = (
+                await self._r.fields.get_field(doc.id, item.field_key, item.row_index, lock=True)
+                if shadow is None
+                else None
             )
             if field is not None and not ai_may_overwrite(FieldStatus(field.status)):
                 skipped.append(_audit_key(item.field_key, item.row_index))
@@ -494,6 +523,13 @@ class DocumentFieldService:
                 has_boxed_evidence=any(m is not None and m.aligned for m in matches),
                 validators_passed=validators,
             )
+            if shadow is not None:
+                shadowed.append(
+                    self._shadow_field(item, normalized, status, sensitive=reg.is_sensitive)
+                )
+                auto += status is FieldStatus.AUTO_ACCEPTED
+                review += status is FieldStatus.NEEDS_REVIEW
+                continue
             is_new = field is None
             if field is None:
                 field = DocumentField(
@@ -525,6 +561,17 @@ class DocumentFieldService:
             auto += status is FieldStatus.AUTO_ACCEPTED
             review += status is FieldStatus.NEEDS_REVIEW
         run_ids = {i.ai_run_id for i in items if i.ai_run_id is not None}
+        if shadow is not None:
+            await self._record_shadow(
+                shadow, doc, items, shadowed, sorted(run_ids, key=str), document_type
+            )
+            return ExtractionWriteResult(
+                written=0,
+                auto_accepted=0,
+                needs_review=0,
+                skipped=skipped,
+                unboxed_evidence=unboxed,
+            )
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -548,6 +595,59 @@ class DocumentFieldService:
             needs_review=review,
             skipped=skipped,
             unboxed_evidence=unboxed,
+        )
+
+    def _shadow_field(
+        self,
+        item: ExtractedFieldIn,
+        normalized: JsonValue,
+        status: FieldStatus,
+        *,
+        sensitive: bool,
+    ) -> ShadowField:
+        value: str | None = item.value
+        if sensitive:
+            # Bank details never sit in plaintext outside the encrypted columns (ADR 0067).
+            value = get_field_cipher().encrypt_json(
+                {"value": item.value, "normalized": normalized},
+                aad=value_aad(self._ctx.tenant_id, SHADOW_TABLE, SHADOW_COLUMN),
+            )
+            normalized = None
+        return ShadowField(
+            key=item.field_key,
+            row=item.row_index,
+            value=value,
+            normalized=normalized,
+            sensitive=sensitive,
+            status=status.value,
+            confidence=item.confidence,
+        )
+
+    async def _record_shadow(
+        self,
+        shadow: ShadowSink,
+        doc: Document,
+        items: list[ExtractedFieldIn],
+        fields: list[ShadowField],
+        run_ids: list[uuid.UUID],
+        document_type: str | None,
+    ) -> None:
+        models = sorted({i.model for i in items})
+        prompts = sorted({i.prompt_version for i in items})
+        output = ExtractionShadowOutput(document_type=document_type, fields=fields)
+        await shadow.record(
+            ShadowRunCreate(
+                job=ShadowJob.DOCUMENT_READING,
+                subject_type=SUBJECT,
+                subject_id=doc.id,
+                output=output.model_dump(mode="json"),
+                context={"document_id": str(doc.id), "shipment_id": _str(doc.shipment_id)},
+                ai_run_ids=run_ids,
+                model=models[0][:100] if len(models) == 1 else None,
+                prompt_version=prompts[0][:64] if len(prompts) == 1 else None,
+                confidence=min((i.confidence for i in items), default=None),
+                dedupe_key=f"document_reading:{doc.id}:{_runs_key(run_ids)}",
+            )
         )
 
     def _evidence_row(

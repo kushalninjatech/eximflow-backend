@@ -55,8 +55,10 @@ class AIRunService:
         if not switches.allows(feature):
             return decide(feature, switches, {})
         async with self._scope(ctx) as repos:
-            stored = await repos.features.switches() if repos.features is not None else {}
-        return decide(feature, switches, stored)
+            if repos.features is None:
+                return decide(feature, switches, {})
+            stored, modes = await repos.features.state()
+        return decide(feature, switches, stored, modes)
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
         async with self._scope(ctx) as repos:

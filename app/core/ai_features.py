@@ -8,6 +8,13 @@ Pure. A feature runs only when every switch on its path is on:
 A workspace can turn a feature off, never on beyond what the deployment allows. A feature that is
 off never calls a model and never proposes anything on its own; the manual path for the same work
 keeps working (CLAUDE.md hard rule 12: every AI action has a manual twin).
+
+Modes (ADR 0210 §6, ADR 0212): a feature that runs is either `on` or in `shadow`. In shadow its jobs
+run on real events and call models, but write only `shadow_runs`: nothing reaches records, approvals
+or the outbox, and staff see nothing. The effective mode is the strictest of the deployment default
+(`AI_DEFAULT_MODE`) and the workspace's switches (`off` < `shadow` < `on`). `enabled` means `on`, so
+every code path that is not shadow-aware treats shadow as off. A feature whose jobs cannot run in
+shadow (`SHADOW_FEATURES`) is off while its mode resolves to shadow.
 """
 
 from __future__ import annotations
@@ -50,6 +57,37 @@ class AIFeature(StrEnum):
     IMPORT_MAPPING = "import_mapping"
 
 
+class AIMode(StrEnum):
+    """How a feature runs (ADR 0212). Ordered: `off` < `shadow` < `on`."""
+
+    OFF = "off"
+    SHADOW = "shadow"
+    ON = "on"
+
+
+_MODE_RANK: Final[dict[AIMode, int]] = {AIMode.OFF: 0, AIMode.SHADOW: 1, AIMode.ON: 2}
+
+
+def stricter(*modes: AIMode) -> AIMode:
+    """The strictest of the modes given (`off` wins over `shadow`, `shadow` over `on`)."""
+    if not modes:
+        raise ValueError("stricter() needs at least one mode")
+    return min(modes, key=_MODE_RANK.__getitem__)
+
+
+# Features whose jobs can run in shadow (ADR 0212): every job they own writes to a `ShadowSink`
+# instead of records, approvals or the outbox. For any other feature `shadow` means `off`.
+SHADOW_FEATURES: Final = frozenset(
+    {
+        AIFeature.SMART_INBOX,
+        AIFeature.DOCUMENT_READING,
+        AIFeature.FOLLOW_UPS,
+        AIFeature.FREIGHT_QUOTES,
+        AIFeature.LIVE_TRACKING,
+        AIFeature.COLLECTIONS,
+    }
+)
+
 # The workspace-wide switch (`PUT /ai/features/all`).
 MASTER_KEY: Final = "all"
 
@@ -65,6 +103,11 @@ class FeatureReason(StrEnum):
     FEATURE_OFF_FOR_DEPLOYMENT = "feature_off_for_deployment"
     AI_OFF_FOR_WORKSPACE = "ai_off_for_workspace"
     FEATURE_OFF_FOR_WORKSPACE = "feature_off_for_workspace"
+    # Running in shadow (ADR 0212): measured in the background, nobody sees its output.
+    SHADOW_FOR_DEPLOYMENT = "shadow_for_deployment"
+    SHADOW_FOR_WORKSPACE = "shadow_for_workspace"
+    # Shadow was asked for, but this feature's work can't run in the background: it is off.
+    SHADOW_UNSUPPORTED = "shadow_unsupported"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,9 +116,14 @@ class DeploymentSwitches:
 
     ai_enabled: bool
     features: Mapping[AIFeature, bool]
+    # `AI_DEFAULT_MODE`: the most a feature may do here (`shadow` for the design-partner phase).
+    default_mode: AIMode = AIMode.ON
 
     def allows(self, feature: AIFeature) -> bool:
         return self.ai_enabled and self.features.get(feature, True)
+
+    def mode_for(self, feature: AIFeature) -> AIMode:
+        return self.default_mode if self.allows(feature) else AIMode.OFF
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,49 +135,99 @@ class FeatureDecision:
     deployment_enabled: bool
     # The workspace's own switch for the feature (True when never set).
     workspace_enabled: bool
+    # Effective mode (ADR 0212): `enabled` is `mode is ON`.
+    mode: AIMode = AIMode.ON
+    # The most the deployment allows for this feature, and what the workspace asked for.
+    deployment_mode: AIMode = AIMode.ON
+    workspace_mode: AIMode = AIMode.ON
+
+    @property
+    def shadow(self) -> bool:
+        return self.mode is AIMode.SHADOW
+
+
+def _workspace_mode(key: str, workspace: Mapping[str, bool], modes: Mapping[str, AIMode]) -> AIMode:
+    if not workspace.get(key, True):
+        return AIMode.OFF
+    return modes.get(key, AIMode.ON)
 
 
 def decide(
     feature: AIFeature,
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],
+    modes: Mapping[str, AIMode] | None = None,
 ) -> FeatureDecision:
-    """The effective state of one feature. `workspace` maps setting keys to the stored switch;
-    a missing key means on (inherit the deployment)."""
-    workspace_ai = workspace.get(MASTER_KEY, True)
-    workspace_feature = workspace.get(feature.value, True)
-    if not deployment.ai_enabled:
+    """The effective state of one feature. `workspace` maps setting keys to the stored switch and
+    `modes` to the stored mode; a missing key means on (inherit the deployment)."""
+    stored = modes or {}
+    master_mode = _workspace_mode(MASTER_KEY, workspace, stored)
+    feature_mode = _workspace_mode(feature.value, workspace, stored)
+    workspace_mode = stricter(master_mode, feature_mode)
+    deployment_mode = deployment.mode_for(feature)
+    if not deployment.ai_enabled or deployment.default_mode is AIMode.OFF:
         reason = FeatureReason.AI_OFF_FOR_DEPLOYMENT
     elif not deployment.features.get(feature, True):
         reason = FeatureReason.FEATURE_OFF_FOR_DEPLOYMENT
-    elif not workspace_ai:
+    elif master_mode is AIMode.OFF:
         reason = FeatureReason.AI_OFF_FOR_WORKSPACE
-    elif not workspace_feature:
+    elif feature_mode is AIMode.OFF:
         reason = FeatureReason.FEATURE_OFF_FOR_WORKSPACE
+    elif deployment_mode is AIMode.SHADOW:
+        reason = FeatureReason.SHADOW_FOR_DEPLOYMENT
+    elif workspace_mode is AIMode.SHADOW:
+        reason = FeatureReason.SHADOW_FOR_WORKSPACE
     else:
         reason = FeatureReason.ON
+    mode = stricter(deployment_mode, workspace_mode)
+    if mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
+        mode, reason = AIMode.OFF, FeatureReason.SHADOW_UNSUPPORTED
     return FeatureDecision(
         feature=feature,
-        enabled=reason is FeatureReason.ON,
+        enabled=mode is AIMode.ON,
         reason=reason,
         deployment_enabled=deployment.allows(feature),
-        workspace_enabled=workspace_feature,
+        workspace_enabled=workspace.get(feature.value, True),
+        mode=mode,
+        deployment_mode=deployment_mode,
+        workspace_mode=workspace_mode,
     )
 
 
-def master_decision(deployment: DeploymentSwitches, workspace: Mapping[str, bool]) -> FeatureReason:
-    """The workspace-wide "AI" switch: on, or which side turned it off."""
-    if not deployment.ai_enabled:
+def master_decision(
+    deployment: DeploymentSwitches,
+    workspace: Mapping[str, bool],
+    modes: Mapping[str, AIMode] | None = None,
+) -> FeatureReason:
+    """The workspace-wide "AI" switch: on, which side turned it off, or which side keeps it in
+    shadow."""
+    if not deployment.ai_enabled or deployment.default_mode is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_DEPLOYMENT
-    if not workspace.get(MASTER_KEY, True):
+    master = _workspace_mode(MASTER_KEY, workspace, modes or {})
+    if master is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_WORKSPACE
+    if deployment.default_mode is AIMode.SHADOW:
+        return FeatureReason.SHADOW_FOR_DEPLOYMENT
+    if master is AIMode.SHADOW:
+        return FeatureReason.SHADOW_FOR_WORKSPACE
     return FeatureReason.ON
+
+
+def master_mode(
+    deployment: DeploymentSwitches,
+    workspace: Mapping[str, bool],
+    modes: Mapping[str, AIMode] | None = None,
+) -> AIMode:
+    """The workspace-wide mode: the stricter of the deployment default and the `all` switch."""
+    deployment_mode = deployment.default_mode if deployment.ai_enabled else AIMode.OFF
+    return stricter(deployment_mode, _workspace_mode(MASTER_KEY, workspace, modes or {}))
 
 
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    message = copy.AI_FEATURE_ERRORS["disabled"].format(
+    template = "disabled_shadow" if decision.mode is AIMode.SHADOW else "disabled"
+    message = copy.AI_FEATURE_ERRORS[template].format(
         name=copy.AI_FEATURE_NAMES[key], manual=copy.AI_FEATURE_MANUAL[key]
     )
     return AIFeatureDisabledError(key, decision.reason.value, message)

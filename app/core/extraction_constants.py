@@ -28,6 +28,9 @@ ACTIVE_EXTRACTION_STATUSES = frozenset({ExtractionStatus.QUEUED, ExtractionStatu
 class ExtractionTrigger(StrEnum):
     RENDERED = "rendered"  # automatically, after the pages were rendered
     MANUAL = "manual"  # POST /documents/{id}/extract
+    # Document reading in shadow mode (ADR 0212): read on upload, written only to `shadow_runs`;
+    # never shown as the document's reading.
+    SHADOW = "shadow"
 
 
 class TypeMethod(StrEnum):

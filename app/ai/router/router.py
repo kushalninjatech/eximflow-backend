@@ -64,6 +64,7 @@ from app.core.ai_features import disabled_error
 from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus
 from app.core.ids import new_id
 from app.core.logging import get_logger
+from app.core.shadow import in_shadow
 from app.core.tenancy import TenantContext
 from app.schemas.ai_run import AIRunCreate, AIRunFinish, AIRunRef, LLMCallCreate
 
@@ -193,9 +194,14 @@ class ModelRouter:
         a missed check from reaching a model (no `ai_runs` row, no provider call)."""
         if self._features is None:
             return
-        decision = await self._features.feature_decision(ctx, self._config.task(task_name).feature)
-        if not decision.enabled:
-            raise disabled_error(decision)
+        feature = self._config.task(task_name).feature
+        decision = await self._features.feature_decision(ctx, feature)
+        if decision.enabled:
+            return
+        # Shadow mode (ADR 0212): only a job running in shadow for this feature may call a model.
+        if decision.shadow and in_shadow(feature):
+            return
+        raise disabled_error(decision)
 
     # ------------------------------------------------------------------ structured
 

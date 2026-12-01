@@ -6,6 +6,7 @@ from app.api.ratelimits import webhook_limit
 from app.api.v1.endpoints import (
     access,
     activity,
+    ai_accuracy,
     ai_features,
     approvals,
     automations,
@@ -103,6 +104,7 @@ api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
 api_router.include_router(ai_features.router)
+api_router.include_router(ai_accuracy.router)
 api_router.include_router(outbox.router)
 api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)

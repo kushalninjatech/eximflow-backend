@@ -189,6 +189,7 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.sales import SalesRepositories
+from app.repositories.shadow import ShadowRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
@@ -290,6 +291,7 @@ from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
 from app.services.search_service import SearchService
+from app.services.shadow.accuracy import AccuracyService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
@@ -452,6 +454,16 @@ def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
 def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
     """The switches in short transactions of their own (services that hold none across calls)."""
     return AIFeatureGate.on(sessions)
+
+
+def get_accuracy_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> AccuracyService:
+    """The accuracy dashboard (ADR 0212): shadow runs, matches and daily metrics. Reads history
+    only, so it works with AI switched off."""
+    return AccuracyService(ctx, ShadowRepositories.for_session(db), features)
 
 
 # ---------------------------------------------------------------- services

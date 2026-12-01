@@ -39,6 +39,8 @@ async def list_ai_features(service: Service) -> AIFeaturesRead:
 async def set_ai_feature(
     key: FeatureKey, body: AIFeatureUpdate, service: Service
 ) -> AIFeaturesRead:
-    """Turn a feature (or `all`) on or off for this workspace. Turning on beyond what the
-    deployment allows is refused (409 `ai_feature_unavailable`)."""
-    return await service.set(key, body.enabled)
+    """Turn a feature (or `all`) on or off, or set it to measure in the background
+    (`{"mode": "shadow"}`, ADR 0212). Anything above what the deployment allows is refused
+    (409 `ai_feature_unavailable`); `shadow` for a feature that can't run unseen is 409
+    `ai_shadow_unsupported`."""
+    return await service.set(key, body.enabled, mode=body.mode)

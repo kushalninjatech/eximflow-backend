@@ -29,6 +29,19 @@ def discard(session: AsyncSession) -> None:
     session.info.pop(_KEY, None)
 
 
+def mark(session: AsyncSession) -> int:
+    """How many callbacks are registered now (see `discard_since`)."""
+    return len(session.info.get(_KEY, []))
+
+
+def discard_since(session: AsyncSession, marker: int) -> None:
+    """Drop callbacks registered after `mark` returned `marker`: work inside a rolled-back
+    SAVEPOINT must not publish (shadow dry runs, ADR 0212)."""
+    callbacks: list[Callback] | None = session.info.get(_KEY)
+    if callbacks is not None:
+        del callbacks[marker:]
+
+
 async def run_after_commit(session: AsyncSession) -> None:
     callbacks: list[Callback] = session.info.pop(_KEY, [])
     for callback in callbacks:
