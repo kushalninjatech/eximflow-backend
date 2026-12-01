@@ -278,3 +278,9 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
+
+Conventions (ADR 0065, `app/api/openapi.py`): `operationId` is the endpoint function's name
+(`list_shipments`, unique across the API), every operation has a summary and one tag, every error
+is `application/problem+json` with the `Problem` schema (statuses derived from each endpoint's
+dependencies, plus `default`), non-JSON bodies (HTML previews, Word/Excel exports, the SSE stream)
+have string schemas, and the export is byte-stable (sorted keys; `tests/api/test_openapi.py`).

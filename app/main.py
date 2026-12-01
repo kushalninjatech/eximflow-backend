@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.openapi import install_openapi, operation_id
 from app.api.v1.router import api_router
 from app.clients.storage.factory import get_storage
 from app.clients.vectors.factory import close_vector_store, get_vector_store
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url=None if settings.is_prod else "/docs",
         redoc_url=None,
+        generate_unique_id_function=operation_id,
     )
     install_error_handlers(app)
     app.add_middleware(
@@ -70,6 +72,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    install_openapi(app)
 
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
