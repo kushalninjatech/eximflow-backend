@@ -221,15 +221,23 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 ## Integrations, inbox and imports
 
 - `app/clients/composio/`: Gmail, Outlook and WhatsApp Business through Composio (connect links,
-  triggers, tool execution) with a fake. Set `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` and
-  `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription at
-  `/api/v1/webhooks/composio` (ADR 0035).
+  triggers, tool execution, file staging and downloads) with a fake. Set `COMPOSIO_API_KEY`,
+  `COMPOSIO_WEBHOOK_SECRET` and `COMPOSIO_AUTH_CONFIGS`; point the project's webhook subscription
+  at `/api/v1/webhooks/composio` (ADR 0035). Every tool runs at a pinned toolkit version
+  (`COMPOSIO_TOOLKIT_VERSIONS`, defaults gmail/outlook `20261120_00`, whatsapp `20261116_00`;
+  "latest" is refused). Before switching a project on, or after changing a pin, run
+  `uv run python scripts/composio_smoke.py --schemas-only`, then a dry run and `--send` to your own
+  test address with a connected account (ADR 0108).
 - `POST /api/v1/webhooks/composio` and `/webhooks/clerk`: signed (Standard Webhooks / Svix),
   replay-protected by `webhook_events`. Composio events are stored and handed to the `ingest`
   worker queue (`app/workers/ingest.py`), which normalises, stores bodies/attachments, runs the
   deterministic security screen (ADR 0036) and records the message once per provider message id.
 - `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
-  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
+  `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers. Attached
+  documents are read under the tenant, staged with Composio and sent with the message (Gmail up to
+  20 MiB together, Outlook up to 3 MiB until larger is verified); Outlook sends every recipient;
+  WhatsApp sends template variables, and one file inside the 24-hour window by media id, never by
+  a public link (ADR 0108).
 - `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
   the import wizard. Imports (parties, products, contacts) map columns deterministically first and
   use the `import_column_mapping` reader for the rest while it is switched on (ADR 0037, 0080).

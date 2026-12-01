@@ -4,6 +4,8 @@
 - Date: 2026-12-01
 - Extends: ADR 0026 (approvals), 0027 (outbox), 0035/0040 (Composio delivery), 0080 (manual twins)
 - Implements: API_PLAN §13 `POST /messages`, `GET /messages?subject…`; checklist §4.14; MSG-01
+- Amended by: ADR 0108 (§6: attachments are sent; §7: template variables are sent, and one
+  WhatsApp file inside the 24-hour window)
 
 ## Decision
 
