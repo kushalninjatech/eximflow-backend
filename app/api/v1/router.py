@@ -7,7 +7,10 @@ from app.api.v1.endpoints import (
     approvals,
     automations,
     checks,
+    compose,
+    document_templates,
     documents,
+    follow_ups,
     health,
     imports,
     inbox,
@@ -35,6 +38,9 @@ api_router.include_router(parties.router)
 api_router.include_router(products.router)
 api_router.include_router(activity.router)
 api_router.include_router(documents.registry_router)
+# Before documents.router: `/documents/generate` must not be read as a document id.
+api_router.include_router(compose.router)
+api_router.include_router(document_templates.router)
 api_router.include_router(documents.router)
 api_router.include_router(shipments.router)
 api_router.include_router(views.router)
@@ -45,6 +51,7 @@ api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
 api_router.include_router(outbox.router)
+api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
 api_router.include_router(integrations.router)
 api_router.include_router(inbox.router)
