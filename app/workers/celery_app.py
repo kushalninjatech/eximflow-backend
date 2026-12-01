@@ -67,6 +67,9 @@ def _init_process(**_: Any) -> None:
     from app.services.customs_links import install as install_customs_links
 
     install_customs_links()  # money records follow customs declarations (ADR 0104)
+    from app.services.screening.hooks import install as install_screening
+
+    install_screening()  # parties screened when created, renamed or restored (ADR 0235)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

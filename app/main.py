@@ -35,6 +35,7 @@ from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.notification_rules import install as install_notifications
+from app.services.screening.hooks import install as install_screening
 
 log = get_logger("startup")
 
@@ -108,6 +109,8 @@ def create_app() -> FastAPI:
     get_key_encryption_keys()
     # Notifications are produced from domain events in their transaction (ADR 0076).
     install_notifications()
+    # Parties are screened when created, renamed or restored (ADR 0235).
+    install_screening()
     # Money records follow customs declarations in the same transaction (ADR 0104 amendment 2).
     install_customs_links()
 

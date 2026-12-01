@@ -444,6 +444,24 @@ then the `If-Match` version (412).
 - `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
   along is cancelled through its transitions (409 `not_a_draft`).
 
+## Sanctions and denied-party screening (G1, ADRs 0234–0235)
+
+- **Lists** (`app/clients/screening_lists/`): US Consolidated Screening List, UK Sanctions List,
+  EU Financial Sanctions Files, Canada SEMA, Australia DFAT (on by default), UN Security Council
+  and Swiss SECO (built, off until their publishers confirm commercial reuse). `SCREENING_LISTS`
+  picks them; the EU list needs `SCREENING_EU_FSF_TOKEN`. Beat refreshes them every six hours
+  (`eximflow.screening.refresh_lists`); unchanged content is the same version, new content
+  supersedes it and every workspace re-screens through a `screening.rescreen` timer.
+- **Matching** (`app/services/screening/`): deterministic — transliteration, legal forms,
+  word order, Jaro-Winkler with consonant skeletons, thresholds. No model.
+- **Screening** on party create/rename/restore (event hook), after a list update, by hand
+  (`POST /parties/{id}/screenings`); every result names its list and version (`GET /screenings`).
+- **Holds**: confirming a sales order, finalising a document or an invoice answers 409
+  `screening_unresolved` until an owner or finance person clears or confirms each match with a
+  reason (`POST /screening-matches/{id}/decide`). Nothing is rejected or reported automatically.
+- Sign-up screening reuses `NameScreener.on(session).screen_names([...])` (no tenant, nothing
+  stored).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

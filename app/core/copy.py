@@ -3555,3 +3555,30 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
     "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
+
+# Sanctions and denied-party screening (ADRs 0234, 0235).
+SCREENING: Final[dict[str, str]] = {
+    "unresolved": (
+        "{names} may match a sanctions or denied-party list. An owner or finance person must "
+        "review the match and clear or confirm it with a reason before you {action}."
+    ),
+    "action_confirm_order": "confirm this order",
+    "action_finalize_document": "finalise this document",
+    "action_finalize_invoice": "finalise this invoice",
+    "match_not_found": "Screening match not found.",
+    "screening_not_found": "Screening not found.",
+    "match_superseded": (
+        "A newer screening of this party replaced this match. Review the party's latest screening."
+    ),
+    "reason_short": "Give a reason of at least {min} characters; it is kept with the decision.",
+    "no_lists": "No sanctions list is loaded yet, so nothing was screened.",
+    "screened_clear": "Screened {name} against {lists}: no match",
+    "screened_hits": "Screened {name} against {lists}: {count} possible match(es) to review",
+    "decided_cleared": "Cleared {list} entry {ref} ({listed}) for {name}: {reason}",
+    "decided_confirmed": "Confirmed {list} entry {ref} ({listed}) as {name}: {reason}",
+    "check_official": (
+        "Lists are copies of the publishers' files. Check the official publication before "
+        "acting on a match."
+    ),
+}
+TIMER_KIND_LABELS.update({"screening.rescreen": "a sanctions re-screen after a list update"})

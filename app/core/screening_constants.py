@@ -77,6 +77,8 @@ class MatchStatus(StrEnum):
     PENDING = "pending"  # nobody has decided yet: holds the party's records
     CLEARED = "cleared"  # not the listed party (a false positive)
     CONFIRMED = "confirmed"  # the listed party; the person decides what to do with the trade
+    # Undecided when a newer screening of the party replaced it: the newer one holds instead.
+    SUPERSEDED = "superseded"
 
 
 class MatchDecision(StrEnum):

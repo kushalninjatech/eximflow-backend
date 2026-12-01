@@ -29,6 +29,8 @@ REFERENCE_PREFIXES = (
     # Product registries, app role read-only (ADR 0031)
     "document_types",
     "canonical_fields",
+    # Official sanctions lists, maintained by the list ingestion job (ADR 0234)
+    "screening_list_",
 )
 
 

@@ -28,6 +28,7 @@ from app.models.compose import GeneratedDocument
 from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.compose import ComposeRepositories
+from app.services.screening.service import ScreeningService
 
 SUBJECT = "generated_document"
 
@@ -75,6 +76,8 @@ async def finalize_guard(
     if approval.action_type != ActionType.FINALIZE_DOCUMENT or approval.subject_id is None:
         return
     await ensure_finalizable(ComposeRepositories.on(repos.session), approval.subject_id)
+    # Sanctions holds (ADR 0235), on the Approvals path as on the manual one.
+    await ScreeningService.on(ctx, repos.session).ensure_document_clear(approval.subject_id)
 
 
 async def handle_finalize(
@@ -89,6 +92,7 @@ async def handle_finalize(
     gen = await ensure_finalizable(compose, uuid.UUID(str(raw)), lock=True)
     if gen is None or gen.status == GeneratedStatus.ISSUED:
         return
+    await ScreeningService.on(ctx, repos.session).ensure_document_clear(gen.document_id)
     now = clock.now()
     previous = gen.status
     gen.status = GeneratedStatus.ISSUED.value

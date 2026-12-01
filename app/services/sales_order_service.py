@@ -76,6 +76,7 @@ from app.services.order_support import (
     today,
 )
 from app.services.rule_pack_service import RulePackService
+from app.services.screening.service import ScreeningService
 from app.validators.units import IncompatibleUnitsError, convert
 
 SUBJECT = "sales_order"
@@ -199,9 +200,12 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
+        screening: ScreeningService | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
+        # Sanctions holds (ADR 0235): confirming waits while a party has an undecided match.
+        self._screening = screening
 
     # ------------------------------------------------------------ reads
 
@@ -350,6 +354,8 @@ class SalesOrderService(OrderBase):
         ensure_transition(
             "sales order", SALES_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
+        if data.to is SalesOrderStatus.CONFIRMED and self._screening is not None:
+            await self._screening.ensure_sales_order_clear(so.id)
         so.status = data.to.value
         if data.to is SalesOrderStatus.CONFIRMED:
             so.confirmed_at = clock.now()

@@ -289,6 +289,7 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.screening.service import ScreeningRepositories, ScreeningService
 from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
@@ -473,6 +474,13 @@ def get_party_service(
         dependents=DependentsRepository(db),
         permissions=current.permissions,
     )
+
+
+def get_screening_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ScreeningService:
+    """Sanctions and denied-party screening, holds and decisions (ADRs 0234, 0235)."""
+    return ScreeningService(ctx, ScreeningRepositories.on(db))
 
 
 def get_product_service(
@@ -1338,8 +1346,10 @@ async def get_sales_order_service(
     current: CurrentUser = Depends(get_current_user),
     compose: ComposeService = Depends(get_compose_service),
     rule_packs: RulePackService = Depends(get_rule_pack_service),
+    screening: ScreeningService = Depends(get_screening_service),
 ) -> SalesOrderService:
-    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089)."""
+    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089);
+    confirming waits for undecided sanctions matches (ADR 0235)."""
     return SalesOrderService(
         ctx,
         _order_repositories(db),
@@ -1347,6 +1357,7 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
+        screening=screening,
     )
 
 

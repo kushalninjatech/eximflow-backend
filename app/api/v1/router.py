@@ -51,6 +51,7 @@ from app.api.v1.endpoints import (
     remittances,
     rule_packs,
     sales,
+    screening,
     search,
     shipment_documents,
     shipments,
@@ -74,6 +75,7 @@ api_router.include_router(company.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
+api_router.include_router(screening.router)
 api_router.include_router(products.router)
 api_router.include_router(product_catalog.router)
 api_router.include_router(price_lists.router)

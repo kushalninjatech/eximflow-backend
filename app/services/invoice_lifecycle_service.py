@@ -57,6 +57,7 @@ from app.services.payments_support import (
 )
 from app.services.receivables_service import ReceivablesService
 from app.services.record_support import jsonable
+from app.services.screening.service import ScreeningService
 
 NOTE = SubjectType.INVOICE_NOTE.value
 _NOTE_SERIES = {InvoiceNoteKind.CREDIT: "credit_note", InvoiceNoteKind.DEBIT: "debit_note"}
@@ -194,6 +195,13 @@ class InvoiceLifecycleService:
         )
         if invoice.shipment_id is not None:
             await self._receivables.check_shipment(invoice.shipment_id, so)
+        # Sanctions holds (ADR 0235): not while a party of the trade has an undecided match.
+        await ScreeningService.on(self._ctx, self._r.invoices.db).ensure_invoice_clear(
+            invoice.id,
+            sales_order_id=invoice.sales_order_id,
+            shipment_id=invoice.shipment_id,
+            customer_id=invoice.customer_id,
+        )
         if data.issue_date is not None and data.issue_date != invoice.issue_date:
             invoice.issue_date = data.issue_date
             if invoice.payment_terms_days is not None:

@@ -158,6 +158,25 @@ Total size ≈ 0.75 MB.
   Appendix 4R with the Customs Tariff from 01.05.2025 and 01.05.2026; re-check these items against
   the current schedule.
 
+## Sanctions and denied-party lists (ADR 0234)
+
+Not shipped in the repository: the refresh job downloads each publisher's current file into the
+`screening_list_*` tables (fixtures under `tests/clients/screening_lists/fixtures/` are synthetic).
+Names and identifiers are kept as published (they are what a match must show); nothing is
+paraphrased. Each result names the list and version; the publisher's file stays authoritative.
+
+| List | Publisher and URL | Licence (as stated on the publisher's site, 2026-12-01/02) | Default |
+|---|---|---|---|
+| US Consolidated Screening List | ITA, `data.trade.gov/downloadable_consolidated_screening_list/v1/consolidated.json` | US public domain (ITA data catalogue `trade.gov/data.json`) | on |
+| UK Sanctions List | FCDO, `sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml` | Open Government Licence v3.0 (gov.uk); TODO(verify) for the downloads themselves | on |
+| EU Financial Sanctions Files | European Commission (DG FISMA), `webgate.ec.europa.eu/fsd/fsf/…xmlFullSanctionsList_1_1` (token) | Commission reuse notice, Decision 2011/833/EU (CC BY 4.0); credit the European Commission | on with a token |
+| Canadian Autonomous Sanctions List | Global Affairs Canada, `international.gc.ca/…/sanctions/sema-lmes.xml` | Open Government Licence – Canada 2.0; attribution "Contains information licensed under the Open Government Licence – Canada." | on |
+| Australian Sanctions Consolidated List | DFAT, `dfat.gov.au/sites/default/files/Australian_Sanctions_Consolidated_List.xlsx` | CC BY 4.0; attribution "Department of Foreign Affairs and Trade website – www.dfat.gov.au" | on |
+| UN Security Council Consolidated List | UN, `scsanctions.un.org/resources/xml/en/consolidated.xml` | UN terms of use: personal, non-commercial; TODO(verify) written permission | off |
+| Swiss sanctions list | SECO, `sesam.search.admin.ch/…/downloadXmlGesamtliste.xhtml` | admin.ch terms: reproduction needs written consent; TODO(verify) | off |
+
+The client apps show these credits on the "About / data sources" screen (ADR 0018 §3).
+
 ## Refreshing
 
 1. Download the sources listed above into one directory (names in the build script's docstring).

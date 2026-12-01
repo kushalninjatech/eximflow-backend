@@ -41,6 +41,8 @@ class Permission(StrEnum):
     # Finalise (lock) a document by hand (ADR 0095): the people who may approve the "finalize
     # document" approval, so the manual path and the Approvals path agree.
     DOCUMENTS_FINALIZE = "documents:finalize"
+    # Clear or confirm a possible sanctions/denied-party match (ADR 0235): owners and finance.
+    SCREENING_DECIDE = "screening:decide"
 
 
 _ALL = frozenset(Permission)
@@ -73,6 +75,7 @@ _FINANCE = frozenset(
         Permission.BANK_REVEAL,
         Permission.BANK_WRITE,
         Permission.BANK_VERIFY,
+        Permission.SCREENING_DECIDE,
     }
 )
 
@@ -88,6 +91,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.WORKSPACE_DATA,
         Permission.BANK_REVEAL,
         Permission.BANK_VERIFY,
+        Permission.SCREENING_DECIDE,
     },
     # Sales and operations share the coarse trade permissions in C0; per-entity permissions
     # (quotations vs shipments) arrive with custom roles (P1).
