@@ -877,7 +877,7 @@ def upgrade() -> None:
         "parties",
         ["merged_into_id"],
         ["id"],
-        ondelete="RESTRICT",
+        ondelete="SET NULL",
     )
 
     current = _live_values(*NOTIFICATION_KIND)

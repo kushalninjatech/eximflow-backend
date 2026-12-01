@@ -80,7 +80,7 @@ class Party(
     )
     # Set when this party was merged into another (the survivor): the redirect (ADR 0131).
     merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+        ForeignKey("parties.id", ondelete="SET NULL"), default=None
     )
     merged_at: Mapped[datetime | None] = mapped_column(default=None)
 
