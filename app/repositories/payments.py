@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
+from app.core.customs_constants import LIVE_DECLARATION_STATUSES
 from app.core.exceptions import BadRequestError
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.payment_constants import (
@@ -36,6 +37,7 @@ from app.core.payment_constants import (
     RealisationStatus,
 )
 from app.models.approval import Approval
+from app.models.customs import CustomsDeclaration
 from app.models.orders import SalesOrder
 from app.models.party import Party
 from app.models.payments import (
@@ -1054,6 +1056,33 @@ class CertificateRepository(BaseRepository[RealisationCertificate]):
             ),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+class ShippingBillLookupRepository:
+    """Read-only: which live export declarations carry a number (ADR 0104 §3). The customs module
+    owns the rows; the money module only finds them to link its records."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def ids_by_number(self, number: str, filed_on: date | None) -> builtins.list[uuid.UUID]:
+        key = "".join(c for c in number.upper() if c.isalnum())
+        if not key:
+            return []
+        stmt = (
+            select(CustomsDeclaration.id)
+            .where(
+                func.regexp_replace(func.upper(CustomsDeclaration.number), "[^A-Z0-9]", "", "g")
+                == key,
+                CustomsDeclaration.trade_direction == "export",
+                CustomsDeclaration.status.in_([s.value for s in LIVE_DECLARATION_STATUSES]),
+            )
+            .order_by(CustomsDeclaration.declaration_date, CustomsDeclaration.id)
+            .limit(20)
+        )
+        if filed_on is not None:
+            stmt = stmt.where(CustomsDeclaration.declaration_date == filed_on)
+        return list((await self.db.execute(stmt)).scalars())
 
 
 @dataclass(frozen=True)

@@ -1792,6 +1792,7 @@ PAYMENTS: Final[dict[str, str]] = {
     "remittance_invoice_not_issued": "Invoice {invoice} isn't issued.",
     "remittance_needs_target": "Name an invoice or a shipping bill for each line.",
     "declaration_not_found": "We couldn't find that customs declaration.",
+    "declaration_other_shipment": "That customs declaration belongs to another shipment.",
     "remittance_allocation_not_found": "We couldn't find that mapping on this remittance.",
     "remittance_allocation_reversed": "This mapping was already undone.",
     # Realisation certificates (ADR 0104).

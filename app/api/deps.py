@@ -144,7 +144,12 @@ from app.repositories.orders import (
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_summary import PartySummaryRepository
-from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
+from app.repositories.payments import (
+    InvoiceRepository,
+    PaymentLookups,
+    PaymentRepositories,
+    ShippingBillLookupRepository,
+)
 from app.repositories.price_history import PriceHistoryRepository
 from app.repositories.price_list import PriceListRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
@@ -209,6 +214,7 @@ from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
+from app.services.customs_shipping_bills import CustomsShippingBills
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
@@ -252,7 +258,7 @@ from app.services.payee_checks import BankVerificationApplier
 from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payment_term_service import PaymentTermService
-from app.services.payments.shipping_bills import NoShippingBills, ShippingBillDirectory
+from app.services.payments.shipping_bills import ShippingBillDirectory
 from app.services.payments_support import ShipmentSignals
 from app.services.pipeline_service import PipelineService
 from app.services.price_history_service import PriceHistoryService
@@ -1601,7 +1607,12 @@ def get_realisation_service(
 ) -> RealisationService:
     repos, lookups, signals = _payment_parts(db, ctx)
     return RealisationService(
-        ctx, repos, lookups, amounts_visible=_amounts_visible(current), signals=signals
+        ctx,
+        repos,
+        lookups,
+        amounts_visible=_amounts_visible(current),
+        signals=signals,
+        shipping_bills=get_shipping_bills(db, ctx),
     )
 
 
@@ -1610,7 +1621,14 @@ def get_payment_service(
 ) -> PaymentService:
     repos, lookups, signals = _payment_parts(db, ctx)
     # Only finance users reach payment endpoints, so realisation amounts are visible here.
-    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
+    realisation = RealisationService(
+        ctx,
+        repos,
+        lookups,
+        amounts_visible=True,
+        signals=signals,
+        shipping_bills=get_shipping_bills(db, ctx),
+    )
     return PaymentService(ctx, repos, lookups, realisation, signals)
 
 
@@ -1654,9 +1672,21 @@ def get_ageing_report_service(
     return AgeingReportService(ctx, repos, lookups, amounts_visible=_amounts_visible(current))
 
 
-def get_shipping_bills() -> ShippingBillDirectory:
-    """Seam to customs declarations (ADR 0104 §3): none recorded until that module lands."""
-    return NoShippingBills()
+def get_shipping_bills(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ShippingBillDirectory:
+    """Customs declarations as the money module reads them (ADR 0104 §3): read-only, so the
+    declarations service gets no track hook."""
+    declarations = CustomsDeclarationService(
+        ctx,
+        CustomsDeclarationRepository(db),
+        CustomsDeclarationLineRepository(db),
+        CustomsDeclarationEventRepository(db),
+        CustomsLookupRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+    return CustomsShippingBills(declarations, ShippingBillLookupRepository(db))
 
 
 def get_remittance_service(
@@ -1665,7 +1695,9 @@ def get_remittance_service(
     shipping_bills: ShippingBillDirectory = Depends(get_shipping_bills),
 ) -> RemittanceService:
     repos, lookups, signals = _payment_parts(db, ctx)
-    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
+    realisation = RealisationService(
+        ctx, repos, lookups, amounts_visible=True, signals=signals, shipping_bills=shipping_bills
+    )
     return RemittanceService(ctx, repos, lookups, realisation, shipping_bills)
 
 
@@ -1673,7 +1705,14 @@ def get_certificate_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> CertificateService:
     repos, lookups, signals = _payment_parts(db, ctx)
-    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
+    realisation = RealisationService(
+        ctx,
+        repos,
+        lookups,
+        amounts_visible=True,
+        signals=signals,
+        shipping_bills=get_shipping_bills(db, ctx),
+    )
     return CertificateService(ctx, repos, lookups, realisation)
 
 
@@ -1705,6 +1744,7 @@ async def get_incentive_service(
         amounts_visible=_amounts_visible(current),
         signals=signals,
         draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
+        shipping_bills=get_shipping_bills(db, ctx),
     )
 
 

@@ -40,6 +40,12 @@ from app.schemas.payments import (
 )
 from app.services.approval_service import ApprovalService
 from app.services.payments.money import fits_minor_unit
+from app.services.payments.shipping_bills import (
+    NoShippingBills,
+    ShippingBillDirectory,
+    ShippingBillRef,
+    single,
+)
 from app.services.payments_support import (
     INCENTIVE,
     ShipmentSignals,
@@ -64,6 +70,10 @@ MANUAL_STATUSES = frozenset(
 AUTO_STATUSES = frozenset({IncentiveStatus.ELIGIBLE, IncentiveStatus.BLOCKED})
 
 
+# Fields the customs link may set (audited as changes on update).
+_LINKED = ("customs_declaration_id", "declaration_ref", "declaration_date", "declaration_data")
+
+
 class IncentiveService:
     def __init__(
         self,
@@ -75,6 +85,7 @@ class IncentiveService:
         amounts_visible: bool,
         signals: ShipmentSignals | None = None,
         draft_amendments: bool = True,
+        shipping_bills: ShippingBillDirectory | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -84,6 +95,8 @@ class IncentiveService:
         self._signals = signals
         # Collections automations (ADR 0080): off, blockers are shown but no request is drafted.
         self._draft_amendments = draft_amendments
+        # Customs declarations (ADR 0104 §3): the shipping bill a claim names, and its facts.
+        self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -138,6 +151,12 @@ class IncentiveService:
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
             )
+        )
+        await self._link(
+            claim,
+            program,
+            declaration_id=data.customs_declaration_id,
+            sent="customs_declaration_id" in data.model_fields_set,
         )
         blockers = await self._evaluate(claim, program, invoice, tenant)
         await self._l.audit.record(
@@ -209,6 +228,17 @@ class IncentiveService:
                 copy.PAYMENTS["incentive_amounts_currency"],
                 details={"code": "incentive_amounts_currency"},
             )
+        linked_before = {f: _jsonable(getattr(claim, f)) for f in _LINKED}
+        await self._link(
+            claim,
+            program,
+            declaration_id=data.customs_declaration_id,
+            sent="customs_declaration_id" in sent,
+        )
+        for f in _LINKED:
+            after = _jsonable(getattr(claim, f))
+            if after != linked_before[f]:
+                changes[f] = {"from": changes.get(f, {}).get("from", linked_before[f]), "to": after}
         previous = [b["code"] for b in claim.blockers]
         tenant = await self._tenant()
         blockers = await self._evaluate(claim, program, invoice, tenant)
@@ -252,6 +282,76 @@ class IncentiveService:
                 await self._signals.tracks(claim.shipment_id)
         await self._r.incentives.refresh(claim)
         return (await self._reads([claim]))[0]
+
+    async def _link(
+        self,
+        claim: IncentiveClaim,
+        program: IncentiveProgram,
+        *,
+        declaration_id: uuid.UUID | None,
+        sent: bool,
+    ) -> None:
+        """Link the claim to its export declaration in customs (ADR 0104 §3): the one named by
+        id, else the shipment's declaration with the claim's free-text number, else the shipment's
+        only one when the claim names none. A linked claim takes the number, date and the
+        declaration facts the programme reads (India: RoDTEP / drawback claimed, EGM filed);
+        claims without a customs record keep working from what people typed."""
+        bill: ShippingBillRef | None
+        if sent:
+            if declaration_id is None:
+                claim.customs_declaration_id = None
+                return
+            bill = await self._bills.get(declaration_id)
+            if bill is None:
+                raise UnprocessableError(
+                    copy.PAYMENTS["declaration_not_found"],
+                    details={"code": "declaration_not_found"},
+                )
+            if bill.shipment_id != claim.shipment_id:
+                raise UnprocessableError(
+                    copy.PAYMENTS["declaration_other_shipment"],
+                    details={"code": "declaration_other_shipment"},
+                )
+            claim.declaration_ref = bill.number
+            claim.declaration_date = bill.filed_on
+        else:
+            bill = (
+                await self._bills.get(claim.customs_declaration_id)
+                if claim.customs_declaration_id is not None
+                else None
+            )
+            # A person changed the number: the old link no longer holds.
+            if (
+                bill is not None
+                and claim.declaration_ref
+                and not bill.same_number(claim.declaration_ref, claim.declaration_date)
+            ):
+                bill = None
+            if bill is None:
+                # Not linked yet, renumbered, or the linked declaration was cancelled.
+                claim.customs_declaration_id = None
+                bill = await self._find_bill(claim)
+        if bill is None:
+            return
+        claim.customs_declaration_id = bill.id
+        claim.declaration_ref = claim.declaration_ref or bill.number
+        claim.declaration_date = claim.declaration_date or bill.filed_on
+        facts = {
+            key: bill.facts[key]
+            for key in program.declaration_fields
+            if bill.facts.get(key) is not None
+        }
+        if facts:
+            claim.declaration_data = {**claim.declaration_data, **facts}
+
+    async def _find_bill(self, claim: IncentiveClaim) -> ShippingBillRef | None:
+        """The shipment's declaration with the claim's number, or its only one without a number."""
+        bills = await self._bills.for_shipment(claim.shipment_id)
+        if claim.declaration_ref:
+            bills = [
+                b for b in bills if b.same_number(claim.declaration_ref, claim.declaration_date)
+            ]
+        return single(bills)
 
     async def _invoice_for(
         self, shipment: Shipment, invoice_id: uuid.UUID | None
@@ -452,6 +552,7 @@ class IncentiveService:
                     invoice_id=c.invoice_id,
                     declaration_ref=c.declaration_ref,
                     declaration_date=c.declaration_date,
+                    customs_declaration_id=c.customs_declaration_id,
                     declaration_data=c.declaration_data,
                     declaration_fields=list(program.declaration_fields) if program else [],
                     currency=c.currency,

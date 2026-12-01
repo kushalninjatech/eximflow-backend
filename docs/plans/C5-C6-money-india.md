@@ -44,10 +44,10 @@ when the lead re-chains Build 2 migrations).
 
 ## Seams for other Build 2 work
 
-- `ShippingBillDirectory` (`app/services/payments/shipping_bills.py`): IRM allocations accept a
-  `customs_declaration_id` resolved through it. Main has no customs declarations yet, so the wired
-  implementation finds none (422 `declaration_not_found`) and allocations carry the shipping bill
-  number, date and port as text. customs-lc-bank wires a reader over `customs_declarations`.
+- `ShippingBillDirectory` (`app/services/payments/shipping_bills.py`), wired at the Build 2 merge to
+  `CustomsShippingBills` over the customs module's declarations (ADR 0104 amendment 1): IRM
+  mappings, realisation records and incentive claims link the shipping bill and read its number,
+  date, port and facts.
 
 ## Regulatory facts (verified 2026-12-01, primary sources in ADR 0104/0105)
 

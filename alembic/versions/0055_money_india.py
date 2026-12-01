@@ -15,6 +15,8 @@ Written by hand (ADR 0102-0105).
 - `payment_allocations`: reversal (who, when, why). `realisation_records`: status `cancelled`,
   `certificate_id`. `fx_rates`: `version`, `archived_at`; the pair/day/source unique index covers
   live rates only.
+- `realisation_records`, `incentive_claims` and IRM mappings link the export declaration in
+  `customs_declarations` (0054) when it is recorded there.
 - Record subjects gain `invoice_note`, `inward_remittance`, `realisation_certificate` on comments,
   file links, interactions, outbound messages and message templates. The subject CHECKs are read
   and extended (not rewritten from a fixed list), so this migration composes with others that add
@@ -48,6 +50,8 @@ NEW_TABLES = (
     "realisation_certificates",
     "workspace_country_packs",
 )
+# Money records that name the export declaration in customs (migration 0054's table).
+DECLARATION_LINKED = ("realisation_records", "incentive_claims")
 NEW_SUBJECTS = ("invoice_note", "inward_remittance", "realisation_certificate")
 SUBJECT_TABLES = ("comments", "file_links", "interactions", "outbound_messages")
 # Tables whose subject is optional (migration 0053's message templates).
@@ -442,6 +446,27 @@ def upgrade() -> None:
         op.f("ix_realisation_records_certificate_id"), "realisation_records", ["certificate_id"]
     )
 
+    # ---------------------------------------------------------------- links to customs (0054)
+    op.create_foreign_key(
+        op.f("fk_inward_remittance_allocations_customs_declaration_id_customs_declarations"),
+        "inward_remittance_allocations",
+        "customs_declarations",
+        ["customs_declaration_id"],
+        ["id"],
+        ondelete="RESTRICT",
+    )
+    for table in DECLARATION_LINKED:
+        op.add_column(table, sa.Column("customs_declaration_id", sa.Uuid(), nullable=True))
+        op.create_foreign_key(
+            op.f(f"fk_{table}_customs_declaration_id_customs_declarations"),
+            table,
+            "customs_declarations",
+            ["customs_declaration_id"],
+            ["id"],
+            ondelete="RESTRICT",
+        )
+        op.create_index(op.f(f"ix_{table}_customs_declaration_id"), table, ["customs_declaration_id"])
+
     # ---------------------------------------------------------------- workspace country packs
     op.create_table(
         "workspace_country_packs",
@@ -477,6 +502,15 @@ def downgrade() -> None:
         _unforced(table, f"DELETE FROM {table} WHERE subject_type IN ({subjects})")
         _set_subjects(table, [s for s in _subjects(table) if s not in NEW_SUBJECTS])
     _unforced("tasks", f"DELETE FROM tasks WHERE record_type IN ({subjects})")
+
+    for table in DECLARATION_LINKED:
+        op.drop_index(op.f(f"ix_{table}_customs_declaration_id"), table_name=table)
+        op.drop_constraint(
+            op.f(f"fk_{table}_customs_declaration_id_customs_declarations"),
+            table,
+            type_="foreignkey",
+        )
+        op.drop_column(table, "customs_declaration_id")
 
     op.drop_index("uq_workspace_country_packs_code", table_name="workspace_country_packs")
     op.drop_index(

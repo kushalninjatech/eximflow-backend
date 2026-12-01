@@ -644,6 +644,7 @@ class RealisationRead(BaseModel):
     deadline_passed: bool
     declaration_ref: str | None
     declaration_date: date | None
+    customs_declaration_id: uuid.UUID | None = None
     filing_name: str | None
     # Drafted data for a person to file; EximFlow never files it.
     filing_draft: dict[str, str | None] | None
@@ -694,6 +695,8 @@ class IncentiveCreate(_IncentiveAmounts):
     shipment_id: uuid.UUID
     programme_code: ProgrammeCode
     invoice_id: uuid.UUID | None = None
+    # The shipping bill recorded in customs; its number, date and facts are used (ADR 0104).
+    customs_declaration_id: uuid.UUID | None = None
     declaration_ref: Ref | None = None
     declaration_date: date | None = None
     declaration_data: Facts = Field(default_factory=dict)
@@ -708,6 +711,7 @@ class IncentiveUpdate(StrictModel):
     """Only the fields sent change (PATCH)."""
 
     invoice_id: uuid.UUID | None = None
+    customs_declaration_id: uuid.UUID | None = None
     declaration_ref: Ref | None = None
     declaration_date: date | None = None
     declaration_data: Facts | None = None
@@ -743,6 +747,7 @@ class IncentiveRead(BaseModel):
     declaration_date: date | None
     declaration_data: dict[str, JsonValue]
     declaration_fields: list[str]
+    customs_declaration_id: uuid.UUID | None = None
     currency: str | None
     amounts_visible: bool
     expected_amount: Decimal4 | None

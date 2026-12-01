@@ -33,6 +33,12 @@ from app.packs.registry import get_pack
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import RealisationRead, StageRead, StageRecord
+from app.services.payments.certificates import normalise_ref
+from app.services.payments.shipping_bills import (
+    NoShippingBills,
+    ShippingBillDirectory,
+    single,
+)
 from app.services.payments_support import (
     REALISATION,
     ShipmentSignals,
@@ -55,12 +61,14 @@ class RealisationService:
         *,
         amounts_visible: bool,
         signals: ShipmentSignals | None = None,
+        shipping_bills: ShippingBillDirectory | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._visible = amounts_visible
         self._signals = signals
+        self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -82,7 +90,7 @@ class RealisationService:
             if scheme is None:
                 continue
             first = scheme.stages[0]
-            declaration_ref, declaration_date = await self._declaration(invoice)
+            declaration_ref, declaration_date, declaration_id = await self._declaration(invoice)
             months = scheme.deadline_months_for(invoice.issue_date, invoice.currency)
             record = await self._r.realisation.add(
                 RealisationRecord(
@@ -105,6 +113,7 @@ class RealisationService:
                     deadline=add_months(invoice.issue_date, months) if months else None,
                     declaration_ref=declaration_ref,
                     declaration_date=declaration_date,
+                    customs_declaration_id=declaration_id,
                     created_by=self._ctx.actor_id,
                     updated_by=self._ctx.actor_id,
                 )
@@ -112,14 +121,20 @@ class RealisationService:
             created.append(record.id)
         return created
 
-    async def _declaration(self, invoice: Invoice) -> tuple[str | None, date | None]:
-        """The customs declaration of the invoice's shipment, if an incentive claim recorded it."""
+    async def _declaration(
+        self, invoice: Invoice
+    ) -> tuple[str | None, date | None, uuid.UUID | None]:
+        """The export declaration of the invoice's shipment: the one recorded in customs (when the
+        shipment has exactly one), else the reference an incentive claim recorded."""
         if invoice.shipment_id is None:
-            return None, None
+            return None, None, None
+        bill = single(await self._bills.for_shipment(invoice.shipment_id))
+        if bill is not None:
+            return bill.number, bill.filed_on, bill.id
         for claim in await self._r.incentives.for_shipment(invoice.shipment_id):
             if claim.declaration_ref:
-                return claim.declaration_ref, claim.declaration_date
-        return None, None
+                return claim.declaration_ref, claim.declaration_date, claim.customs_declaration_id
+        return None, None, None
 
     def _entry(
         self, stage: str, occurred_on: date, reference: str | None, *, auto: bool = False
@@ -296,16 +311,30 @@ class RealisationService:
             await self._signals.tracks(record.shipment_id)
 
     async def fill_declaration(
-        self, invoice_id: uuid.UUID, declaration_ref: str, declaration_date: date | None
+        self,
+        invoice_id: uuid.UUID,
+        declaration_ref: str,
+        declaration_date: date | None,
+        declaration_id: uuid.UUID | None = None,
     ) -> int:
         """Name the shipping bill on the invoice's open realisation records that have none (an
-        inward remittance was mapped to both, ADR 0104). Returns how many changed."""
+        inward remittance was mapped to both, ADR 0104), with its customs record when known.
+        Returns how many changed."""
         changed = 0
         for record in await self._r.realisation.open_for_invoice(invoice_id):
             if record.declaration_ref is not None:
+                if (
+                    declaration_id is not None
+                    and record.customs_declaration_id is None
+                    and normalise_ref(record.declaration_ref) == normalise_ref(declaration_ref)
+                ):
+                    record.customs_declaration_id = declaration_id
+                    record.version += 1
+                    changed += 1
                 continue
             record.declaration_ref = declaration_ref
             record.declaration_date = declaration_date
+            record.customs_declaration_id = declaration_id
             record.version += 1
             record.updated_by = self._ctx.actor_id
             changed += 1
@@ -408,6 +437,7 @@ class RealisationService:
             deadline_passed=bool(r.deadline and r.deadline < today and not complete),
             declaration_ref=r.declaration_ref,
             declaration_date=r.declaration_date,
+            customs_declaration_id=r.customs_declaration_id,
             filing_name=scheme.filing_name if scheme else None,
             filing_draft=r.filing_draft if self._visible else None,
             version=r.version,

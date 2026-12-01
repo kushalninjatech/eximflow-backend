@@ -426,6 +426,10 @@ class RealisationRecord(
     certificate_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("realisation_certificates.id", ondelete="RESTRICT"), default=None, index=True
     )
+    # The export declaration (shipping bill) it realises, when recorded in customs (ADR 0104).
+    customs_declaration_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customs_declarations.id", ondelete="RESTRICT"), default=None, index=True
+    )
 
 
 class IncentiveClaim(
@@ -466,6 +470,10 @@ class IncentiveClaim(
     )
     declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
     declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
+    # The declaration in customs that `declaration_ref` names, once it is recorded there (ADR 0104).
+    customs_declaration_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customs_declarations.id", ondelete="RESTRICT"), default=None, index=True
+    )
     # Pack-defined facts from the declaration ({"rodtep_claimed": true, ...}).
     declaration_data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     currency: Mapped[str | None] = mapped_column(String(3), default=None)
@@ -559,8 +567,10 @@ class RemittanceAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Aud
     shipment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("shipments.id", ondelete="RESTRICT"), default=None
     )
-    # Seam (ADR 0104 §3): the customs declaration, once customs declarations exist; no FK yet.
-    customs_declaration_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The customs declaration (shipping bill) when it is recorded in customs (ADR 0104 §3).
+    customs_declaration_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customs_declarations.id", ondelete="RESTRICT"), default=None
+    )
     declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
     declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
     port_code: Mapped[str | None] = mapped_column(String(16), default=None)

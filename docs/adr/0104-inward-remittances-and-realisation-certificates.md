@@ -66,3 +66,24 @@ parallel (customs-lc-bank) and are not on main.
 - The e-BRC value is compared with the realised amount of our records (payment net of bank
   charges). `TODO(verify)`: whether DGFT's "Total" or "Net realised value" is the comparable figure
   in the bulk file (the API's `realisedValueFCC` is used when present).
+
+## Amendment 1 (2026-12-01, Build 2 merge): the shipping-bill seam is wired
+
+Customs declarations landed (ADR 0098, migration 0054), so §3's seam reads them:
+
+- `ShippingBillDirectory` (`get`, `find` by number and date, `for_shipment`) is implemented by
+  `CustomsShippingBills` over `CustomsDeclarationService` (pack facts computed as the register
+  shows them) and a read-only number lookup. Only live export declarations (filed, cleared,
+  completed) count.
+- `realisation_records`, `incentive_claims` and IRM mappings carry `customs_declaration_id`
+  (FK to `customs_declarations`, migration 0055).
+- A realisation started by a payment match names the shipment's shipping bill when the shipment
+  has exactly one; else, as before, the one an incentive claim recorded.
+- IRM mappings: an id must name a live export declaration of the invoice's shipment (422
+  `declaration_not_found` / `declaration_other_shipment`); a typed number is linked when exactly
+  one declaration of that shipment matches, else kept as text.
+- Incentive claims link (explicit `customs_declaration_id`, else the shipment's declaration with
+  the claim's number, else the shipment's only one) and then take the declaration's number, date
+  and the facts the programme reads (India: `rodtep_claimed`, `drawback_claimed`, `egm_filed`),
+  which win over typed ones. A claim re-reads them on every write, so an EGM recorded later clears
+  `egm_pending` on the claim's next update. Claims without a customs record work as before.

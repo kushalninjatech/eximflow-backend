@@ -39,7 +39,7 @@ from app.schemas.payments import (
     RemittanceRead,
 )
 from app.services.payments.money import fits_minor_unit, fmt
-from app.services.payments.shipping_bills import ShippingBillDirectory
+from app.services.payments.shipping_bills import ShippingBillDirectory, single
 from app.services.payments_support import balance_of, pack_for
 from app.services.realisation_service import RealisationService
 
@@ -280,7 +280,10 @@ class RemittanceService:
         for row in rows:
             if row.invoice_id is not None and row.declaration_ref is not None:
                 await self._realisation.fill_declaration(
-                    row.invoice_id, row.declaration_ref, row.declaration_date
+                    row.invoice_id,
+                    row.declaration_ref,
+                    row.declaration_date,
+                    row.customs_declaration_id,
                 )
         targets = ", ".join(
             filter(None, (self._label(r, invoices.get(r.invoice_id) if r.invoice_id else None)
@@ -329,27 +332,38 @@ class RemittanceService:
     async def _row(
         self, remittance: InwardRemittance, line: RemittanceLine, invoice: Invoice | None
     ) -> RemittanceAllocation:
+        """The mapping row. A shipping bill named by id must be a live export declaration in
+        customs; one named by number is linked to its customs record when exactly one matches.
+        Either way it must belong to the invoice's shipment."""
         declaration_ref, declaration_date, port = (
             line.declaration_ref,
             line.declaration_date,
             line.port_code,
         )
         shipment_id = invoice.shipment_id if invoice else None
+        bill = None
         if line.customs_declaration_id is not None:
-            found = await self._shipping_bills.get(line.customs_declaration_id)
-            if found is None:
+            bill = await self._shipping_bills.get(line.customs_declaration_id)
+            if bill is None:
                 raise _unprocessable("declaration_not_found")
-            declaration_ref = declaration_ref or found.number
-            declaration_date = declaration_date or found.filed_on
-            port = port or found.port_code
-            shipment_id = shipment_id or found.shipment_id
+        elif declaration_ref is not None:
+            bill = single(await self._shipping_bills.find(declaration_ref, declaration_date))
+            if bill is not None and shipment_id is not None and bill.shipment_id != shipment_id:
+                bill = None  # the same number on another shipment: keep the text only
+        if bill is not None:
+            if shipment_id is not None and bill.shipment_id != shipment_id:
+                raise _unprocessable("declaration_other_shipment")
+            declaration_ref = declaration_ref or bill.number
+            declaration_date = declaration_date or bill.filed_on
+            port = port or bill.port_code
+            shipment_id = bill.shipment_id
         return await self._r.remittance_allocations.add(
             RemittanceAllocation(
                 tenant_id=self._ctx.tenant_id,
                 remittance_id=remittance.id,
                 invoice_id=invoice.id if invoice else None,
                 shipment_id=shipment_id,
-                customs_declaration_id=line.customs_declaration_id,
+                customs_declaration_id=bill.id if bill is not None else None,
                 declaration_ref=declaration_ref,
                 declaration_date=declaration_date,
                 port_code=port,
