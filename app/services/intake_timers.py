@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from app.clients.embeddings.factory import get_embeddings
 from app.clients.vectors.factory import get_vector_store
@@ -20,6 +21,7 @@ from app.core import clock, copy
 from app.core.approval_constants import ActionType, AutomationKey
 from app.core.config import get_settings
 from app.core.constants import Channel
+from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError
 from app.core.intake_constants import CommitmentStatus
 from app.core.integration_constants import ThreadChannel
@@ -34,7 +36,9 @@ from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.intake.commitments import zone
 from app.services.intake.drafts import follow_up_body, local_label
 from app.services.product_index_service import ProductIndexService
-from app.services.timer_handlers import TimerHandler, TimerJob
+
+if TYPE_CHECKING:  # timer_handlers imports this module to build its registry
+    from app.services.timer_handlers import TimerHandler, TimerJob
 
 log = get_logger("intake.timers")
 
@@ -96,7 +100,10 @@ def make_commitment_check(
         tenant = await TenantRepository(uow.timers.db).get(ctx.tenant_id)
         party = await repos.lookup.party(party_id)
         name = (party.display_name or party.legal_name) if party else ""
-        tz = tenant.timezone if tenant else "UTC"
+        # The promise was made in the sender's zone; say it back in that zone.
+        tz = recipient_time_zone(
+            party.country if party else None, tenant.timezone if tenant else "UTC"
+        )
         due = local_label(commitment.due_at.astimezone(zone(tz)))
         what = "the promised documents" if commitment.involves_document else "the promised update"
         proposal = ProposalCreate(

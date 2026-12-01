@@ -122,7 +122,7 @@ FIELD_KEYS: tuple[str, ...] = (
     "currency",
 )
 MIN_FIELD_CONFIDENCE = 0.5
-SEMANTIC_MIN_SCORE = 0.80
+SEMANTIC_MIN_SCORE = 0.70  # cosine; to be calibrated on the RFQ golden set (ADR 0051)
 UNVERIFIED_EVIDENCE_FACTOR = 0.5
 _LOCODE = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}$")
 

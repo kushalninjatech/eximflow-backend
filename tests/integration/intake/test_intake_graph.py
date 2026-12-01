@@ -10,22 +10,22 @@ from sqlalchemy import func, select
 
 from app.clients.llm.base import ProviderUnavailableError
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
-from app.core.integration_constants import LinkStatus, RiskFlag, ThreadChannel
 from app.core.intake_constants import (
     COMMITMENT_CHECK_TIMER,
     AnalysisStatus,
     CommitmentStatus,
     LinkDecision,
 )
+from app.core.integration_constants import LinkStatus, RiskFlag, ThreadChannel
 from app.db.session import tenant_session
 from app.models.audit import DomainEvent
 from app.models.document import Document
 from app.models.message import MessageAttachment
 from app.models.orders import Requirement
 from app.models.outbox import OutboxItem, Timer
-from tests.integration.conftest import Workspace
-from tests.integration.intake.support import ANNA, FORWARDER, PDF, make_env
 from tests.intake_fixtures import classification, intake_harness, translation
+from tests.integration.conftest import Workspace
+from tests.integration.intake.support import ANNA, PDF, make_env
 
 QUERY = "Hello, could you share the status of container CSQU3054383? We need the ETA."
 
@@ -56,8 +56,10 @@ async def test_query_is_classified_linked_and_carded(ws: Workspace) -> None:
         {"quote": "could you share the status of container CSQU3054383?", "found": True}
     ]
     assert row.facts[0]["found"] is True
-    assert row.confidence is not None and row.confidence > 0
-    assert row.model and row.prompt_version == "v1"
+    assert row.confidence is not None
+    assert row.confidence > 0
+    assert row.model
+    assert row.prompt_version == "v1"
     assert row.link_candidates[0]["signals"] == ["container", "active"]
     assert row.linked_target_id == env.seeded.shipments["exp418"]
     thread = await env.thread_of(outcome.message_id)
@@ -104,7 +106,8 @@ async def test_malformed_output_needs_review_and_proposes_nothing(ws: Workspace)
     outcome = await env.run("Please find our purchase order PO No. PO-4471 attached.", sender=ANNA)
     assert outcome.status is AnalysisStatus.NEEDS_REVIEW
     row = await env.analysis(outcome.message_id)
-    assert row.intent is None and row.summary is None
+    assert row.intent is None
+    assert row.summary is None
     assert row.reason == "no_valid_output"
     # Linking is deterministic and still runs.
     assert outcome.link_decision is LinkDecision.AUTO_LINKED
@@ -340,7 +343,8 @@ async def test_providers_down_defer_then_retry_completes(ws: Workspace) -> None:
     first = await env.graph().run(env.ctx, stored.message_id)
     assert first.status is AnalysisStatus.DEFERRED
     row = await env.analysis(stored.message_id)
-    assert row.status == "deferred" and row.attempts == 1
+    assert row.status == "deferred"
+    assert row.attempts == 1
     env.harness.a.push("intake_classify", classification(evidence=[]))
     second = await env.graph().run(env.ctx, stored.message_id)
     assert second.status is AnalysisStatus.COMPLETED
@@ -377,4 +381,5 @@ async def test_hinglish_is_translated_and_the_original_kept(ws: Workspace) -> No
 async def test_outbound_messages_are_not_analysed(ws: Workspace) -> None:
     env = await make_env(ws)
     outcome = await env.graph().run(env.ctx, __import__("uuid").uuid4())
-    assert outcome.skipped and outcome.status is None
+    assert outcome.skipped
+    assert outcome.status is None

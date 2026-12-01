@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from evals.suites.intake.runner import Seeded, seed_world
+from evals.synth.messages import SynthWorld, generate
 from sqlalchemy import select
 
 from app.ai.readers.intake import IntakeClassifyReader, RequirementExtractReader, TranslationReader
@@ -20,7 +22,7 @@ from app.core.constants import ActorType
 from app.core.integration_constants import IntegrationProvider, ThreadChannel
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
-from app.db.vectors import VectorRepository
+from app.db.vectors import VectorRepository, ensure_vector_collections
 from app.models.approval import Approval
 from app.models.intake import Commitment, MessageAnalysis
 from app.models.message import MessageThread
@@ -31,10 +33,8 @@ from app.services.intake_graph import IntakeGraph, IntakeOutcome
 from app.services.intake_service import IngestOutcome, IntakeService
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import RequirementAnalysisService
-from evals.suites.intake.runner import Seeded, seed_world
-from evals.synth.messages import SynthWorld, generate
-from tests.integration.conftest import Workspace
 from tests.intake_fixtures import IntakeHarness, intake_harness
+from tests.integration.conftest import Workspace
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 SENT = datetime(2026, 11, 30, 9, 15, tzinfo=UTC)
@@ -161,4 +161,6 @@ class Env:
 
 async def make_env(ws: Workspace, harness: IntakeHarness | None = None) -> Env:
     seeded = await seed_world(WORLD, ctx_of(ws), ws.sessions)
-    return Env(ws, WORLD, seeded, harness or intake_harness())
+    env = Env(ws, WORLD, seeded, harness or intake_harness())
+    await ensure_vector_collections(env.vectors, dense_size=env.embeddings.dimensions)
+    return env
