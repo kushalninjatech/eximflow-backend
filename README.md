@@ -13,6 +13,7 @@ uv sync
 cp .env.example .env
 make up          # postgres, redis, qdrant, rustfs (S3)
 make migrate
+uv run python -m app.seed reference   # countries, currencies, ports, HS ... (idempotent)
 make run         # http://localhost:8000/api/v1/readyz · /docs
 make worker      # Celery, all queues (another terminal)
 make beat        # RedBeat scheduler (another terminal)
