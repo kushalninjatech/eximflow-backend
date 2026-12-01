@@ -192,6 +192,7 @@ from app.repositories.sales import SalesRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
+from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
@@ -1013,6 +1014,8 @@ async def get_cost_sheet_service(
         _order_repositories(db),
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
+        # Export incentive rates from country-pack data (ADR 0138).
+        tariff_codes=TariffCodeRepository(db),
     )
 
 

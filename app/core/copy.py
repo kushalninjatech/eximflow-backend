@@ -314,6 +314,23 @@ COSTING: Final[dict[str, str]] = {
     "sheet_lines": "Cost each line of the quotation at most once, by its line id.",
     "sheet_line_unknown": "Line {line} isn't on this quotation.",
     "apply_needs_draft": "Only a draft quotation takes prices from its cost sheet.",
+    # Rates from country-pack data (ADR 0138).
+    "incentive_rate_or_lines": "{code} takes one rate on the total or a rate per line, not both.",
+    "incentive_line_unknown": "{code} names line {line}, which isn't on this cost sheet.",
+    "incentive_cap_currency": "A cap on {code} needs its amount and its currency together.",
+    "incentive_manual_needs_rate": "Enter the rate of {code}, or take it from your country pack.",
+    "incentive_pack_no_rate": "{code} comes from your country pack: don't type a rate for it.",
+    "incentive_pack_no_data": "Your country pack has no {code} rates to take.",
+}
+
+# Why a pack rate was or wasn't applied to a cost-sheet line (ADR 0138).
+INCENTIVE_RATE_STATUS: Final[dict[str, str]] = {
+    "applied": "Applied",
+    "unverified": "Not applied: the rate still has to be confirmed against its source",
+    "no_code": "No export tariff code on this product for your country",
+    "no_rate": "No rate in force for this code, date and destination",
+    "cap_unit": "Not applied: the rate's cap is per a unit this line can't be converted to",
+    "fx_missing": "Not applied: no exchange rate for the cap's currency",
 }
 
 # Where a quotation line's cost came from when a cost sheet set it.
