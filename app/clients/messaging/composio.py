@@ -62,6 +62,11 @@ class ComposioOutboundSender:
         if message.channel is Channel.WHATSAPP and len(message.to) != 1:
             raise MessagingError("one_recipient_only", retryable=False)
 
+        if message.whatsapp_parameters:
+            # TODO(verify): the `components` shape of Composio's WHATSAPP_SEND_TEMPLATE_MESSAGE
+            # for body variables (docs.composio.dev lists `components` without its schema);
+            # refusing beats sending a template with blank variables.
+            raise MessagingError("template_parameters_unsupported", retryable=False)
         connection_id = await self._connections.for_channel(message.tenant_id, message.channel)
         if connection_id is None:
             raise MessagingError("no_connection", retryable=False)
@@ -116,14 +121,26 @@ class ComposioOutboundSender:
 def _payload(message: OutboundMessage, connection_id: object) -> Mapping[str, JsonValue]:
     """The channel adapter's payload. Its models validate it again (malformed = permanent)."""
     if message.channel is Channel.WHATSAPP:
+        if message.whatsapp_template_name is not None:
+            # Outside the 24-hour window only an approved template may be sent (Meta's
+            # customer service window, verified 2026-12-01; ADR 0096).
+            return {
+                "connection_id": str(connection_id),
+                "to_number": message.to[0],
+                "template_name": message.whatsapp_template_name,
+                "language_code": message.whatsapp_language,
+            }
         return {
             "connection_id": str(connection_id),
             "to_number": message.to[0],
             "text": message.body,
         }
-    return {
+    payload: dict[str, JsonValue] = {
         "connection_id": str(connection_id),
         "to": list(message.to),
         "subject": message.subject or "",
         "body_text": message.body,
     }
+    if message.reply_thread_id and message.reply_connection_id == connection_id:
+        payload["reply_to_thread_id"] = message.reply_thread_id
+    return payload

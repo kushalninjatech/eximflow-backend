@@ -319,6 +319,7 @@ class ShipmentCoordinator:
         booking = await self._r.bookings.current_for(s.id)
         documents = await self.requirements.document_facts(s.id)
         money = await self._r.track_facts.money(s.id)
+        customs = await self._r.track_facts.customs(s.id, s.trade_direction)
         return tracks.TrackFacts(
             snapshot=snapshot_of(s),
             line_count=await self._r.lines.count_for_shipment(s.id),
@@ -335,6 +336,9 @@ class ShipmentCoordinator:
             realisations=money.realisations,
             realisations_complete=money.realisations_complete,
             incentive_claims_open=money.incentive_claims_open,
+            customs_filed=customs.filed,
+            customs_cleared=customs.cleared,
+            documents_lodged=await self._r.track_facts.documents_lodged(s.id),
         )
 
     async def _transition(self, s: Shipment, p: TransitionRequested, *, now: datetime) -> _Outcome:

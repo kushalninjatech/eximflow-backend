@@ -37,6 +37,10 @@ class ValidationCode(StrEnum):
     HS_CHAPTER = "hs.chapter"
     HS_IMPLAUSIBLE = "hs.implausible"
 
+    # CAS Registry Numbers (chemicals)
+    CAS_FORMAT = "cas.format"
+    CAS_CHECK_DIGIT = "cas.check_digit"
+
     # Banking
     IBAN_FORMAT = "iban.format"
     IBAN_COUNTRY = "iban.country"

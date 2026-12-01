@@ -2,7 +2,7 @@
 realisation certificates (e-BRC), workspace country packs
 
 Revision ID: 0055
-Revises: 0040
+Revises: 0051
 Create Date: 2026-12-01
 
 Written by hand (ADR 0102-0105).
@@ -15,9 +15,10 @@ Written by hand (ADR 0102-0105).
 - `payment_allocations`: reversal (who, when, why). `realisation_records`: status `cancelled`,
   `certificate_id`. `fx_rates`: `version`, `archived_at`; the pair/day/source unique index covers
   live rates only.
-- Record subjects gain `invoice_note`, `inward_remittance`, `realisation_certificate`. The subject
-  CHECKs are read and extended (not rewritten from a fixed list), so this migration composes with
-  others that add subjects whatever order they are chained in.
+- Record subjects gain `invoice_note`, `inward_remittance`, `realisation_certificate` on comments,
+  file links, interactions, outbound messages and message templates. The subject CHECKs are read
+  and extended (not rewritten from a fixed list), so this migration composes with others that add
+  subjects whatever order they are chained in; the downgrade removes only these three.
 
 FORCE ROW LEVEL SECURITY hides rows even from the owner, so the backfills lift it for their
 statement inside this migration's transaction and put it back.
@@ -36,7 +37,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0055"
-down_revision: str | None = "0040"
+down_revision: str | None = "0051"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -48,7 +49,9 @@ NEW_TABLES = (
     "workspace_country_packs",
 )
 NEW_SUBJECTS = ("invoice_note", "inward_remittance", "realisation_certificate")
-SUBJECT_TABLES = ("comments", "file_links", "interactions")
+SUBJECT_TABLES = ("comments", "file_links", "interactions", "outbound_messages")
+# Tables whose subject is optional (migration 0053's message templates).
+NULLABLE_SUBJECT_TABLES = ("message_templates",)
 
 INVOICE_STATUSES = "'draft', 'open', 'partially_paid', 'paid', 'credited', 'cancelled'"
 OLD_INVOICE_STATUSES = "'open', 'partially_paid', 'paid', 'cancelled'"
@@ -114,14 +117,17 @@ def _subjects(table: str) -> list[str]:
         )
         .scalar_one()
     )
-    return re.findall(r"'([a-z_]+)'", str(definition))
+    return list(dict.fromkeys(re.findall(r"'([a-z_]+)'", str(definition))))
 
 
 def _set_subjects(table: str, values: Sequence[str]) -> None:
     name = f"ck_{table}_subject_type_valid"
     listed = ", ".join(f"'{v}'" for v in values)
+    expr = f"subject_type IN ({listed})"
+    if table in NULLABLE_SUBJECT_TABLES:
+        expr = f"subject_type IS NULL OR {expr}"
     op.execute(f"ALTER TABLE {table} DROP CONSTRAINT {name}")
-    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK (subject_type IN ({listed}))")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({expr})")
 
 
 def upgrade() -> None:
@@ -460,14 +466,14 @@ def upgrade() -> None:
         for stmt in tenant_rls_sql(table):
             op.execute(stmt)
 
-    for table in SUBJECT_TABLES:
+    for table in (*SUBJECT_TABLES, *NULLABLE_SUBJECT_TABLES):
         current = _subjects(table)
         _set_subjects(table, [*current, *(s for s in NEW_SUBJECTS if s not in current)])
 
 
 def downgrade() -> None:
     subjects = ", ".join(f"'{s}'" for s in NEW_SUBJECTS)
-    for table in SUBJECT_TABLES:
+    for table in (*SUBJECT_TABLES, *NULLABLE_SUBJECT_TABLES):
         _unforced(table, f"DELETE FROM {table} WHERE subject_type IN ({subjects})")
         _set_subjects(table, [s for s in _subjects(table) if s not in NEW_SUBJECTS])
     _unforced("tasks", f"DELETE FROM tasks WHERE record_type IN ({subjects})")

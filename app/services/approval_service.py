@@ -25,6 +25,7 @@ from app.core import clock, copy, metrics
 from app.core.access_constants import RISK_LARGE_PAYMENT
 from app.core.approval_constants import (
     LEVEL_LADDER,
+    MANUAL_AUTOMATION,
     ActionType,
     ApprovalRoute,
     ApprovalStatus,
@@ -73,6 +74,8 @@ from app.schemas.approval import (
     MoneyIn,
     MoneyRead,
     OutboxItemRead,
+    PersonSendCreate,
+    PersonSendOutcome,
     ProposalCreate,
     ProposalOutcome,
     RecipientRead,
@@ -486,8 +489,10 @@ class ApprovalService:
             approval.reject_reason = "undone"
             approval.version += 1
             await self._r.approvals.flush()
-            await self._feedback(approval, FeedbackKind.REJECT, actor, reason="undone")
-            await self._learn(approval, FeedbackKind.REJECT, now)
+            if approval.automation != MANUAL_AUTOMATION:
+                # A person taking back their own message teaches no automation anything.
+                await self._feedback(approval, FeedbackKind.REJECT, actor, reason="undone")
+                await self._learn(approval, FeedbackKind.REJECT, now)
             await self._record(
                 approval,
                 AuditAction.UPDATE,
@@ -541,6 +546,150 @@ class ApprovalService:
             )
             settled.append(approval.id)
         return settled
+
+    # ================================================================ a person's own send
+
+    async def record_person_send(
+        self,
+        data: PersonSendCreate,
+        actor: CurrentUser,
+        *,
+        confirm_first_contact: bool,
+        send_at: datetime | None = None,
+    ) -> PersonSendOutcome:
+        """A message a person wrote and sends themselves (composer, inbox reply; ADR 0096).
+
+        Their send is the approval (hard rule 2): it is recorded as an approval decided by them
+        (route `sent_by_person`, automation `manual`, never a policy), so every outbox item still
+        traces to a person. Recipients are resolved from master data; a first message to a contact
+        needs `confirm_first_contact`; the outbound scanner runs as for any draft and every
+        finding refuses the send (edit it first). The outbox item waits for the undo window, or
+        until `send_at`; the dispatcher re-checks recipients and content when it sends."""
+        if data.dedupe_key is not None:
+            existing = await self._r.approvals.by_dedupe_key(data.dedupe_key)
+            if existing is not None and existing.outbox_item_id is not None:
+                item = await self._r.outbox.get(existing.outbox_item_id)
+                return PersonSendOutcome(
+                    approval=await self._read(existing),
+                    outbox_item_id=existing.outbox_item_id,
+                    undo_until=(item.not_before if item and item.not_before else clock.now()),
+                )
+        recipient = await self._resolve(
+            party_id=data.recipient_party_id,
+            contact_ids=data.recipient_contact_ids,
+            channel=data.channel.value,
+            action_type=data.action_type,
+            sends_message=True,
+            error=ConflictError,
+        )
+        if recipient.first_contact and not confirm_first_contact:
+            already = await self._r.outbox.contacts_already_sent_to(
+                [c.id for c in recipient.contacts]
+            )
+            new = [c for c in recipient.contacts if c.id not in already]
+            raise ConflictError(
+                copy.MESSAGES["first_contact"].format(names=", ".join(c.name for c in new)),
+                details={
+                    "code": "first_contact_unconfirmed",
+                    "contacts": [{"id": str(c.id), "name": c.name} for c in new],
+                },
+            )
+        payload: dict[str, Any] = dict(data.payload)
+        excerpts = self._excerpts(data.inbound_excerpts)
+        scan = await self._scan(payload, recipient, excerpts)
+        if scan.blocked:
+            labels = [copy.SCAN_FINDING_LABELS[c].lower() for c in scan.codes]
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["blocked"].format(reasons="; ".join(labels)),
+                details={"code": "scan_blocked", "findings": scan.codes},
+            )
+        now = clock.now()
+        undo_until = now + self._settings.undo_window
+        if send_at is not None and send_at > undo_until:
+            undo_until = send_at
+        flags = [RiskFlag.FIRST_CONTACT.value] if recipient.first_contact else []
+        approval = await self._r.approvals.add(
+            Approval(
+                tenant_id=self._ctx.tenant_id,
+                automation=MANUAL_AUTOMATION,
+                action_type=data.action_type.value,
+                summary=data.summary,
+                subject_type=data.subject_type,
+                subject_id=data.subject_id,
+                channel=data.channel.value,
+                recipient_party_id=data.recipient_party_id,
+                recipient_contact_ids=list(data.recipient_contact_ids),
+                recipient_class=recipient.recipient_class.value,
+                first_contact=recipient.first_contact,
+                payload=payload,
+                reasoning=data.reasoning.model_dump(),
+                risk_flags=flags,
+                scan_findings=[],
+                inbound_excerpts=excerpts,
+                route=ApprovalRoute.SENT_BY_PERSON.value,
+                route_reason=RouteReason.SENT_BY_PERSON.value,
+                status=ApprovalStatus.APPROVED.value,
+                decided_by=actor.user_id,
+                decided_at=now,
+                final_payload=dict(payload),
+                dedupe_key=data.dedupe_key,
+            )
+        )
+        item_id = await self._enqueue(
+            approval, payload, recipient, not_before=undo_until, automatic=False
+        )
+        approval.outbox_item_id = item_id
+        await self._r.approvals.flush()
+        await self._record(
+            approval, AuditAction.APPROVE, "approval.sent_by_person", "approval_sent_by_person"
+        )
+        return PersonSendOutcome(
+            approval=await self._read(approval), outbox_item_id=item_id, undo_until=undo_until
+        )
+
+    async def close_pending(
+        self,
+        subject_type: str,
+        subject_id: uuid.UUID,
+        action_type: ActionType,
+        *,
+        actor: CurrentUser | None,
+        done: bool,
+        reason: str,
+    ) -> builtins.list[uuid.UUID]:
+        """The subject was dealt with on its own screen, so its pending approvals of this action
+        are closed without carrying them out again (ADR 0095): `done=True` (a person finalized
+        the document themselves) records them approved by that person; `done=False` (the document
+        was archived) cancels them. No outbox item is written either way."""
+        closed: builtins.list[uuid.UUID] = []
+        for approval in await self._r.approvals.pending_for_subject(subject_type, subject_id):
+            if approval.action_type != action_type.value:
+                continue
+            now = clock.now()
+            before = approval.status
+            if done and actor is not None:
+                approval.status = ApprovalStatus.APPROVED.value
+                approval.decided_by = actor.user_id
+                approval.decided_at = now
+                approval.final_payload = dict(approval.payload)
+            else:
+                approval.status = ApprovalStatus.CANCELLED.value
+                approval.reject_reason = reason[:1000]
+            approval.version += 1
+            await self._r.approvals.flush()
+            if done and actor is not None:
+                await self._feedback(approval, FeedbackKind.APPROVE_AS_IS, actor)
+                await self._learn(approval, FeedbackKind.APPROVE_AS_IS, now)
+            await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
+            await self._record(
+                approval,
+                AuditAction.APPROVE if done else AuditAction.UPDATE,
+                "approval.approved" if done else "approval.cancelled",
+                "approval_approved" if done else "approval_cancelled",
+                changes={"status": {"from": before, "to": approval.status}},
+            )
+            closed.append(approval.id)
+        return closed
 
     async def _apply_internal(
         self, approval: Approval, actor: CurrentUser, *, approved: bool
@@ -950,6 +1099,12 @@ class ApprovalService:
                         "subject": final.get("subject"),
                         "body": final["body"],
                         "attachments": [str(a) for a in final.get("attachments") or []],
+                        **(
+                            {"whatsapp_template": final["whatsapp_template"]}
+                            if final.get("whatsapp_template")
+                            else {}
+                        ),
+                        **({"in_thread": final["in_thread"]} if final.get("in_thread") else {}),
                     },
                     "time_zone": recipient.time_zone,
                     # Quiet hours hold automatic sends; a person approving chose "now".
@@ -1022,6 +1177,7 @@ def to_read(
     approval: Approval, parties: dict[uuid.UUID, str], contacts: dict[uuid.UUID, str]
 ) -> ApprovalRead:
     action = ActionType(approval.action_type)
+    manual = approval.automation == MANUAL_AUTOMATION
     recipient_class = RecipientClass(approval.recipient_class) if approval.recipient_class else None
     effective = (
         effective_recipient_class(recipient_class, approval.first_contact)
@@ -1035,8 +1191,11 @@ def to_read(
     )
     return ApprovalRead(
         id=approval.id,
-        automation=AutomationKey(approval.automation),
-        automation_name=copy.AUTOMATION_NAMES[approval.automation],
+        automation=None if manual else AutomationKey(approval.automation),
+        automation_name=copy.MESSAGES["sent_by_person"]
+        if manual
+        else copy.AUTOMATION_NAMES[approval.automation],
+        sent_by_person=manual,
         action_type=action,
         action_label=copy.ACTION_LABELS[action.value],
         summary=approval.summary,

@@ -26,13 +26,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
-from app.api.deps import get_document_field_service, get_document_service, require
+from app.api.deps import (
+    get_document_field_service,
+    get_document_record_service,
+    get_document_service,
+    require,
+)
 from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.document_constants import DocumentSource, DocumentStatus
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
+from app.core.subjects import SubjectType
 from app.schemas.document import (
     CanonicalFieldRead,
     DocumentDetail,
@@ -40,6 +46,7 @@ from app.schemas.document import (
     DocumentRead,
     DocumentReview,
     DocumentTypeRead,
+    DocumentUpdate,
     DocumentUploadMeta,
     FieldCorrectionIn,
     FieldRead,
@@ -48,6 +55,7 @@ from app.schemas.document import (
 )
 from app.schemas.pagination import Page
 from app.services.document_field_service import DocumentFieldService
+from app.services.document_record_service import DocumentRecordService
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -109,7 +117,12 @@ async def upload_document(
     doc_number: Annotated[str | None, Form(max_length=100)] = None,
     issued_on: Annotated[date | None, Form()] = None,
     received_via_message_id: Annotated[uuid.UUID | None, Form()] = None,
-    service: DocumentService = Depends(get_document_service),
+    subject_type: Annotated[
+        SubjectType | None,
+        Form(description="Attach to any record (party, product, LC, invoice...) with subject_id"),
+    ] = None,
+    subject_id: Annotated[uuid.UUID | None, Form()] = None,
+    service: DocumentRecordService = Depends(get_document_record_service),
 ) -> DocumentRead:
     try:
         meta = DocumentUploadMeta(
@@ -128,7 +141,12 @@ async def upload_document(
             [{**e, "loc": ("body", *e["loc"])} for e in exc.errors(include_url=False)]
         ) from None
     data = await read_capped(file, get_settings().document_max_bytes)
-    result = await service.upload(meta, UploadedFile(file.filename, file.content_type, data))
+    result = await service.upload(
+        meta,
+        UploadedFile(file.filename, file.content_type, data),
+        subject_type=subject_type,
+        subject_id=subject_id,
+    )
     if not result.created:
         response.status_code = status.HTTP_200_OK
     return result.document
@@ -147,9 +165,12 @@ async def list_documents(
     document_type_code: Annotated[str | None, Query(max_length=32)] = None,
     status_: Annotated[DocumentStatus | None, Query(alias="status")] = None,
     include_superseded: bool = False,
+    include_archived: Annotated[
+        bool, Query(description="Archived documents too (owners and admins)")
+    ] = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
-    service: DocumentService = Depends(get_document_service),
+    service: DocumentRecordService = Depends(get_document_record_service),
 ) -> Page[DocumentRead]:
     return await service.list(
         shipment_id=shipment_id,
@@ -158,6 +179,7 @@ async def list_documents(
         document_type_code=document_type_code.upper() if document_type_code else None,
         status=status_,
         include_superseded=include_superseded,
+        include_archived=include_archived,
         cursor=cursor,
         limit=limit,
     )
@@ -170,9 +192,50 @@ async def list_documents(
     openapi_extra=screens("DOC-01", "DOC-02", "DOC-05"),
 )
 async def get_document(
-    document_id: uuid.UUID, service: DocumentService = Depends(get_document_service)
+    document_id: uuid.UUID,
+    response: Response,
+    service: DocumentService = Depends(get_document_service),
 ) -> DocumentDetail:
-    return await service.get(document_id)
+    document = await service.get(document_id)
+    response.headers["ETag"] = etag_for(document.row_version)
+    return document
+
+
+@router.patch(
+    "/{document_id}",
+    response_model=DocumentRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-02", "DOC-05"),
+)
+async def update_document(
+    document_id: uuid.UUID,
+    body: DocumentUpdate,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+    service: DocumentRecordService = Depends(get_document_record_service),
+) -> DocumentRead:
+    """Change a document's type, number, date, issuer or the shipment / order it belongs to.
+    Type and links apply to every version; finalised documents are read-only (409)."""
+    document = await service.update(document_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(document.row_version)
+    return document
+
+
+@router.delete(
+    "/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-02", "DOC-05"),
+)
+async def archive_document(
+    document_id: uuid.UUID,
+    service: DocumentRecordService = Depends(get_document_record_service),
+) -> Response:
+    """Archive the document (every version). Refused while a waiting message sends it, or once
+    it is finalised (revise it instead)."""
+    await service.archive(document_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

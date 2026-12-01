@@ -9,10 +9,12 @@ from decimal import Decimal
 from app.core.compose_constants import ComposeDocType
 from app.services.compose.context import (
     AddressSnap,
+    BillSnap,
     BookingSnap,
     ComposeContext,
     ContainerSnap,
     DGSnap,
+    EnclosureSnap,
     LCSnap,
     LineSnap,
     MasterSnapshot,
@@ -171,7 +173,47 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
 
 
 def sample_context(doc_type: ComposeDocType) -> ComposeContext:
-    master = sample_master(with_totals=doc_type is ComposeDocType.PI)
+    priced = doc_type in (ComposeDocType.PI, ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+    master = sample_master(with_totals=priced)
+    if doc_type is ComposeDocType.QUOTATION:
+        master = master.model_copy(
+            update={
+                "subject": "quotation",
+                "quotation_ref": "QT-SAMPLE-0001",
+                "quotation_revision": 2,
+                "valid_until": date(2026, 12, 31),
+                "consignee_lines": master.buyer.block(),
+            }
+        )
+    elif doc_type is ComposeDocType.SUPPLIER_PO:
+        master = master.model_copy(
+            update={
+                "subject": "purchase_order",
+                "purchase_order_ref": "PO-SAMPLE-0001",
+                "cargo_ready_date": date(2026, 12, 20),
+                "incoterm": "FCA",
+                "incoterm_place": "Vapi",
+            }
+        )
+    elif doc_type in (ComposeDocType.DRAFT, ComposeDocType.LC_COVER):
+        master = master.model_copy(
+            update={
+                "bill": BillSnap(
+                    tenor="AT SIGHT",
+                    drawee_lines=["SYNTHETIC BANK AG", "HAMBURG"],
+                    payee="THE ORDER OF SYNTHETIC EXPORT BANK",
+                    drawn_under="DRAWN UNDER DOCUMENTARY CREDIT NO. SYNLC0001",
+                    collection_terms="LC",
+                    instructions=["Please credit the proceeds to our account with you."],
+                ),
+                "enclosures": [
+                    EnclosureSnap(
+                        type_code="DRAFT", name="Bill of exchange", originals=2, copies=0
+                    ),
+                    EnclosureSnap(type_code="CI", name="Commercial invoice", number="INV-1"),
+                ],
+            }
+        )
     goods = master.lc.goods_description if master.lc else None
     return ComposeContext(
         doc_type=doc_type,

@@ -323,7 +323,13 @@ async def test_m5_demo_path(client: httpx.AsyncClient, ws: Workspace, storage: F
 
     # ---------------------------------------------------------------- the operations screen
     summary = (await client.get("/api/v1/operations/summary", headers=ws.headers())).json()
-    assert summary["decisions"]["count"] == 0
+    # Accepting the quotation issued the PI and drafted its document (ADR 0089 amendment 1):
+    # finalizing that PI is the one decision waiting.
+    pending = (
+        await client.get("/api/v1/approvals", params={"status": "pending"}, headers=ws.headers())
+    ).json()["items"]
+    assert [a["action_type"] for a in pending] == ["finalize_document"]
+    assert summary["decisions"]["count"] == 1
     lines = [e["line"] for e in summary["ai_feed"]]
     assert any(line.startswith("Sent:") for line in lines)
     assert all("agent" not in line.lower() for line in lines)

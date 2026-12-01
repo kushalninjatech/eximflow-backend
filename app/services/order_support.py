@@ -17,15 +17,21 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, PartyRole
-from app.core.exceptions import ConflictError, UnprocessableError
+from app.core.compose_constants import ComposeDocType, GeneratedStatus
+from app.core.constants import AuditAction, PartyRole, Role
+from app.core.exceptions import BadRequestError, ConflictError, UnprocessableError
+from app.core.http import ensure_version, parse_if_match
 from app.core.order_constants import (
     IncotermCode,
     PricingStatus,
     RequirementStatus,
+    SalesOrderStatus,
 )
 from app.core.pagination import encode_cursor
+from app.core.permissions import Permission
+from app.core.sales_constants import MarginApprovalStatus
 from app.core.tenancy import TenantContext
+from app.models.compose import GeneratedDocument
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -36,7 +42,8 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.repositories.activity import AuditRepository, EventRepository
-from app.repositories.company import PaymentTermRepository
+from app.repositories.archive import Dependents
+from app.repositories.company import ApprovalLimitSettingsRepository, PaymentTermRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.orders import (
     GroupStat,
@@ -53,6 +60,8 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.reliability import TimerRepository
+from app.repositories.sales import SalesRepositories
+from app.schemas.compose import GeneratedDocumentRead, GenerateRequest
 from app.schemas.orders import (
     Board,
     CurrencyTotal,
@@ -69,8 +78,20 @@ from app.schemas.orders import (
     SalesOrderLineRead,
     SalesOrderRead,
 )
+from app.schemas.sales import (
+    GeneratedDocumentRef,
+    MarginApprovalRead,
+    QuotationResponseLineRead,
+    QuotationResponseRead,
+)
 from app.services.numbering_service import NumberingService
-from app.services.order_states import REQUIREMENT_TRANSITIONS, can_transition, label
+from app.services.order_states import (
+    REQUIREMENT_TRANSITIONS,
+    SALES_ORDER_TRANSITIONS,
+    can_transition,
+    ensure_transition,
+    label,
+)
 from app.services.payment_term_service import PaymentTermSnapshots
 from app.services.pricing import (
     DEFAULT_COVER_PCT,
@@ -83,6 +104,7 @@ from app.services.pricing import (
     price_line,
     round_money,
 )
+from app.services.record_support import ensure_no_dependents
 from app.validators.incoterms import validate_incoterm
 
 DEFAULT_VALIDITY_DAYS = 30
@@ -110,6 +132,46 @@ class OrderRepositories:
     timers: TimerRepository
     # Payment terms catalogue (ADR 0078); None where no transaction takes terms.
     payment_terms: PaymentTermRepository | None = None
+    # Cost sheets, responses, versions, cancellations and the cross-module reads of C1 (ADRs
+    # 0086-0089); None for callers that only run the M8 paths (timers, intake).
+    sales: SalesRepositories | None = None
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Who is calling, for decisions that depend on the person and their role (ADR 0087)."""
+
+    role: Role
+    membership_id: uuid.UUID | None
+    permissions: frozenset[Permission]
+
+
+class DocumentDrafter(Protocol):
+    """The document engine (compose, ADR 0052): a PI, quotation or PO is a generated document."""
+
+    async def generate(self, req: GenerateRequest) -> GeneratedDocumentRead: ...
+
+
+@dataclass(frozen=True)
+class MarginGate:
+    """Whether a quotation's margin may leave the company (QUO-07, ADR 0087)."""
+
+    floor_pct: Decimal | None
+    below_floor: bool
+    # Below the floor and not covered by an approval of at least this margin.
+    required: bool
+
+
+def margin_gate(q: Quotation, floor_pct: Decimal | None) -> MarginGate:
+    margin = q.margin_pct
+    below = floor_pct is not None and margin is not None and margin < floor_pct
+    approved = (
+        q.margin_approval_status == MarginApprovalStatus.APPROVED.value
+        and q.margin_approval_pct is not None
+        and margin is not None
+        and margin >= q.margin_approval_pct
+    )
+    return MarginGate(floor_pct, below, below and not approved)
 
 
 class _HasLineInputs(Protocol):
@@ -155,11 +217,14 @@ class OrderBase:
         numbering: NumberingService,
         *,
         costs_visible: bool,
+        drafter: DocumentDrafter | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
         self._costs_visible = costs_visible
+        # The document engine: issuing a PI drafts its document (ADR 0089).
+        self._drafter = drafter
 
     # ------------------------------------------------------------ audit + events
 
@@ -193,6 +258,211 @@ class OrderBase:
     def _touch(self, obj: Requirement | PricedHeader) -> None:
         obj.version += 1
         obj.updated_by = self._ctx.actor_id
+
+    @property
+    def _sales(self) -> SalesRepositories:
+        if self._r.sales is None:  # pragma: no cover - wiring error
+            raise RuntimeError("the sales repositories are not wired for this service")
+        return self._r.sales
+
+    # ------------------------------------------------------------ archive (ADR 0089)
+
+    @staticmethod
+    def _ensure_live(obj: Requirement | PricedHeader) -> None:
+        """Archived records are read-only (ADR 0074 amendment 1)."""
+        if obj.archived_at is not None:
+            raise ConflictError(
+                copy.RECORDS["subject_archived"], details={"code": "subject_archived"}
+            )
+
+    async def _archive_record(
+        self,
+        obj: Requirement | PricedHeader,
+        *,
+        subject_type: str,
+        kind: str,
+        draft: bool,
+        refused: str,
+        dependents: Sequence[Dependents],
+        expected_version: int | None,
+    ) -> None:
+        """Archive a draft: 409 when archived already, further along than a draft or still used,
+        then the `If-Match` version (412/428), last so a refusal leaks nothing about versions."""
+        self._ensure_live(obj)
+        if not draft:
+            raise ConflictError(refused, details={"code": "not_a_draft", "status": obj.status})
+        ensure_no_dependents(dependents)
+        ensure_version(
+            expected_version if expected_version is not None else parse_if_match(None),
+            obj.version,
+        )
+        obj.archived_at = clock.now()
+        self._touch(obj)
+        await self._cancel_timers(subject_type, obj.id)
+        await self._log(
+            action=AuditAction.ARCHIVE,
+            subject_type=subject_type,
+            subject_id=obj.id,
+            summary=f"Archived {kind} {obj.ref}",
+            event=f"{subject_type}.archived",
+            payload={"ref": obj.ref},
+            changes={"archived_at": {"from": None, "to": obj.archived_at.isoformat()}},
+        )
+
+    async def _restore_record(
+        self, obj: Requirement | PricedHeader, *, subject_type: str, kind: str
+    ) -> None:
+        """Bring an archived draft back (owners and admins, `records:archived`, ADR 0089)."""
+        if obj.archived_at is None:
+            raise BadRequestError(copy.ARCHIVE["not_archived"])
+        before = obj.archived_at.isoformat()
+        obj.archived_at = None
+        self._touch(obj)
+        await self._log(
+            action=AuditAction.RESTORE,
+            subject_type=subject_type,
+            subject_id=obj.id,
+            summary=f"Restored {kind} {obj.ref}",
+            event=f"{subject_type}.restored",
+            payload={"ref": obj.ref},
+            changes={"archived_at": {"from": before, "to": None}},
+        )
+
+    # ------------------------------------------------------------ proforma invoice (PI-01)
+
+    async def _issue_proforma(self, so: SalesOrder, *, pi_date: date | None) -> None:
+        """The one way a PI is issued (the issue-proforma action, and accepting a quotation with
+        `issue_pi`): checks, the PI number, the status, audit and event, then the PI document
+        drafted through compose in the same transaction (ADR 0024 §4, ADR 0089)."""
+        if so.pi_number is not None:
+            raise ConflictError(copy.ORDERS["pi_already_issued"].format(number=so.pi_number))
+        current = SalesOrderStatus(so.status)
+        ensure_transition(
+            "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.PI_ISSUED
+        )
+        if so.pricing_status != PricingStatus.COMPLETE.value:
+            raise ConflictError(
+                copy.ORDERS["pi_needs_lines"],
+                details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
+            )
+        self._ensure_named_place(so.incoterm, so.incoterm_place)
+        so.pi_number = await self._numbering.next("proforma")
+        so.pi_date = pi_date or today()
+        so.status = SalesOrderStatus.PI_ISSUED.value
+        self._touch(so)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type="sales_order",
+            subject_id=so.id,
+            summary=f"Issued proforma invoice {so.pi_number}",
+            event="sales_order.pi_issued",
+            payload={"ref": so.ref, "pi_number": so.pi_number},
+            changes={
+                "status": {"from": current.value, "to": so.status},
+                "pi_number": {"from": None, "to": so.pi_number},
+            },
+        )
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        await self._draft_proforma(so)
+
+    async def _draft_proforma(self, so: SalesOrder) -> None:
+        """Draft (or re-draft, after an amendment) the order's PI document."""
+        if self._drafter is None or so.pi_number is None:
+            return
+        await self._drafter.generate(
+            GenerateRequest(type=ComposeDocType.PI, sales_order_id=so.id, doc_date=so.pi_date)
+        )
+
+    # ------------------------------------------------------------ generated documents
+
+    async def _doc_ref(
+        self,
+        doc_type: ComposeDocType,
+        *,
+        sales_order_id: uuid.UUID | None = None,
+        quotation_id: uuid.UUID | None = None,
+        purchase_order_id: uuid.UUID | None = None,
+    ) -> GeneratedDocumentRef | None:
+        if self._r.sales is None:
+            return None
+        gen = await self._sales.queries.latest_generated(
+            doc_type.value,
+            sales_order_id=sales_order_id,
+            quotation_id=quotation_id,
+            purchase_order_id=purchase_order_id,
+        )
+        return await self._generated_ref(gen) if gen is not None else None
+
+    async def _generated_ref(self, gen: GeneratedDocument) -> GeneratedDocumentRef:
+        versions = await self._sales.queries.document_versions([gen.document_id])
+        return GeneratedDocumentRef(
+            generated_document_id=gen.id,
+            document_id=gen.document_id,
+            document_type_code=ComposeDocType(gen.document_type_code),
+            doc_number=gen.doc_number,
+            document_version=versions.get(gen.document_id, 1),
+            status=GeneratedStatus(gen.status),
+            created_at=gen.created_at,
+        )
+
+    # ------------------------------------------------------------ margin floor (ADR 0087)
+
+    async def _margin_floor(self) -> Decimal | None:
+        limits = await ApprovalLimitSettingsRepository(self._r.quotations.db).current()
+        return limits.margin_floor_pct if limits is not None else None
+
+    async def _ensure_margin_cleared(self, q: Quotation) -> None:
+        """A quotation below the margin floor can't be sent or accepted until approved."""
+        gate = margin_gate(q, await self._margin_floor())
+        if not gate.required:
+            return
+        assert q.margin_pct is not None
+        assert gate.floor_pct is not None
+        raise ConflictError(
+            copy.SALES["below_margin_floor"].format(
+                margin=format(q.margin_pct.normalize(), "f"),
+                floor=format(gate.floor_pct.normalize(), "f"),
+            ),
+            details={
+                "code": "below_margin_floor",
+                "margin_pct": format(q.margin_pct, "f"),
+                "floor_pct": format(gate.floor_pct, "f"),
+                "approval_status": q.margin_approval_status,
+            },
+        )
+
+    def _margin_approval_read(self, q: Quotation, gate: MarginGate) -> MarginApprovalRead:
+        status = (
+            MarginApprovalStatus(q.margin_approval_status) if q.margin_approval_status else None
+        )
+        visible = self._costs_visible
+        return MarginApprovalRead(
+            status=status,
+            label=copy.MARGIN_APPROVAL_LABELS.get(status.value) if status else None,
+            approved_margin_pct=q.margin_approval_pct if visible else None,
+            note=q.margin_approval_note,
+            by=q.margin_approval_by,
+            at=q.margin_approval_at,
+            floor_pct=gate.floor_pct if visible else None,
+            below_floor=gate.below_floor,
+            required=gate.required,
+        )
+
+    def _reset_stale_approval(self, q: Quotation) -> dict[str, Any]:
+        """An approval covers the margin it approved; a lower margin needs a new one."""
+        if (
+            q.margin_approval_status == MarginApprovalStatus.APPROVED.value
+            and q.margin_approval_pct is not None
+            and (q.margin_pct is None or q.margin_pct < q.margin_approval_pct)
+        ):
+            q.margin_approval_status = None
+            q.margin_approval_pct = None
+            q.margin_approval_note = None
+            q.margin_approval_by = None
+            q.margin_approval_at = None
+            return {"margin_approval_status": {"from": "approved", "to": None}}
+        return {}
 
     # ------------------------------------------------------------ master data
 
@@ -360,12 +630,52 @@ class OrderBase:
         lines = await self._r.quotation_lines.for_parent(q.id)
         revisions = await self._r.quotations.revisions(q.ref)
         so = await self._r.sales_orders.by_quotation(q.id)
+        margin = None
+        responses: list[QuotationResponseRead] = []
+        if self._r.sales is not None:
+            margin = self._margin_approval_read(q, margin_gate(q, await self._margin_floor()))
+            responses = await self._responses(q.id)
         return QuotationDetail(
             **self.quotation_read(q, names).model_dump(),
             lines=[self._redact_line(QuotationLineRead.model_validate(ln)) for ln in lines],
-            revisions=[QuotationRevision.model_validate(r) for r in revisions],
+            revisions=[
+                QuotationRevision.model_validate(r) for r in revisions if r.archived_at is None
+            ],
             sales_order_id=so.id if so else None,
+            margin_approval=margin,
+            responses=responses,
+            document=await self._doc_ref(ComposeDocType.QUOTATION, quotation_id=q.id),
         )
+
+    async def _responses(self, quotation_id: uuid.UUID) -> list[QuotationResponseRead]:
+        rows = await self._sales.responses.for_quotation(quotation_id)
+        lines = await self._sales.response_lines.for_responses([r.id for r in rows])
+        return [
+            QuotationResponseRead(
+                id=r.id,
+                quotation_id=r.quotation_id,
+                outcome=r.outcome,
+                outcome_label=copy.RESPONSE_LABELS.get(r.outcome, r.outcome),
+                channel=r.channel,
+                received_at=r.received_at,
+                note=r.note,
+                lines=[
+                    QuotationResponseLineRead(
+                        line_id=ln.quotation_line_id,
+                        line_no=ln.line_no,
+                        decision=ln.decision,
+                        decision_label=copy.RESPONSE_LABELS.get(ln.decision, ln.decision),
+                        counter_unit_price=ln.counter_unit_price,
+                        counter_quantity=ln.counter_quantity,
+                        note=ln.note,
+                    )
+                    for ln in lines.get(r.id, [])
+                ],
+                created_at=r.created_at,
+                created_by=r.created_by,
+            )
+            for r in rows
+        ]
 
     def sales_order_read(self, so: SalesOrder, names: dict[uuid.UUID, str]) -> SalesOrderRead:
         balance = (
@@ -391,6 +701,7 @@ class OrderBase:
             **self.sales_order_read(so, names).model_dump(),
             lines=[self._redact_line(SalesOrderLineRead.model_validate(ln)) for ln in lines],
             purchase_orders=refs,
+            proforma_document=await self._doc_ref(ComposeDocType.PI, sales_order_id=so.id),
         )
 
     def purchase_order_read(
@@ -440,7 +751,11 @@ class OrderBase:
                 )
                 for ln in lines
             ]
-        return PurchaseOrderDetail(**self.purchase_order_read(po, names).model_dump(), lines=lines)
+        return PurchaseOrderDetail(
+            **self.purchase_order_read(po, names).model_dump(),
+            lines=lines,
+            document=await self._doc_ref(ComposeDocType.SUPPLIER_PO, purchase_order_id=po.id),
+        )
 
     # ------------------------------------------------------------ boards
 

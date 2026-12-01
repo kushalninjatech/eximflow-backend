@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, not_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.integration_constants import LinkStatus
@@ -94,8 +94,31 @@ class MessageThreadRepository(BaseRepository[MessageThread]):
         channel: str | None,
         cursor: str | None,
         limit: int | None,
+        assigned_to: uuid.UUID | None = None,
+        mine: bool = False,
+        unread: bool = False,
+        archived: bool = False,
     ) -> tuple[list[MessageThread], str | None]:
         stmt: Select[MessageThread] = select(MessageThread)
+        # Archived conversations come back when a newer message arrives (ADR 0097).
+        is_archived = and_(
+            MessageThread.archived_at.is_not(None),
+            or_(
+                MessageThread.last_message_at.is_(None),
+                MessageThread.last_message_at <= MessageThread.archived_at,
+            ),
+        )
+        stmt = stmt.where(is_archived if archived else not_(is_archived))
+        if mine:
+            stmt = stmt.where(MessageThread.assigned_to == assigned_to)
+        if unread:
+            stmt = stmt.where(
+                MessageThread.last_message_at.is_not(None),
+                or_(
+                    MessageThread.read_at.is_(None),
+                    MessageThread.read_at < MessageThread.last_message_at,
+                ),
+            )
         if needs_linking:
             stmt = stmt.where(MessageThread.link_status == LinkStatus.NEEDS_LINKING.value)
         if risky:

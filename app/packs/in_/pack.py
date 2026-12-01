@@ -14,6 +14,7 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.in_.customs import BILL_OF_ENTRY, SHIPPING_BILL
 from app.packs.in_.payments import (
     DECLARATION_FIELDS,
     DECLARATION_ONLY,
@@ -74,8 +75,8 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("SHIPPING_BILL", "Shipping bill", EXPORT, "ICEGATE"),
-        DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ICEGATE"),
+        DeclarationType("SHIPPING_BILL", "Shipping bill", EXPORT, "ICEGATE", SHIPPING_BILL),
+        DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ICEGATE", BILL_OF_ENTRY),
     ),
     incentive_programs=(
         IncentiveProgram(

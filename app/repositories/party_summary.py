@@ -62,7 +62,9 @@ class PartySummaryRepository:
             (
                 await self.db.execute(
                     select(func.count(Quotation.id)).where(
-                        Quotation.customer_id == party_id, Quotation.status.in_(OPEN_QUOTATIONS)
+                        Quotation.customer_id == party_id,
+                        Quotation.status.in_(OPEN_QUOTATIONS),
+                        Quotation.archived_at.is_(None),
                     )
                 )
             ).scalar_one()
@@ -77,6 +79,7 @@ class PartySummaryRepository:
                 .where(
                     SalesOrder.customer_id == party_id,
                     SalesOrder.status.not_in(CLOSED_SALES_ORDERS),
+                    SalesOrder.archived_at.is_(None),
                 )
                 .group_by(SalesOrder.currency)
                 .order_by(SalesOrder.currency)
@@ -93,6 +96,7 @@ class PartySummaryRepository:
                     select(func.count(PurchaseOrder.id)).where(
                         PurchaseOrder.supplier_id == party_id,
                         PurchaseOrder.status.not_in(CLOSED_PURCHASE_ORDERS),
+                        PurchaseOrder.archived_at.is_(None),
                     )
                 )
             ).scalar_one()

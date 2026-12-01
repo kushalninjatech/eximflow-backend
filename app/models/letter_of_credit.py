@@ -7,12 +7,23 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.bank_constants import LCLinkType, ScrutinyDecision
 from app.core.rules_constants import LCAmendmentStatus, LCConditionKind, LCStatus, ShipmentTerm
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
     TenantMixin,
@@ -93,10 +104,75 @@ class LetterOfCredit(
     instructions: Mapped[str | None] = mapped_column(Text, default=None)  # 78
     sender_to_receiver: Mapped[str | None] = mapped_column(Text, default=None)  # 72Z
     # The message as received and every tag verbatim: nothing is lost if a field isn't typed.
-    raw_text: Mapped[str] = mapped_column(Text)
+    # None for an LC entered by hand (ADR 0099).
+    raw_text: Mapped[str | None] = mapped_column(Text, default=None)
     tags: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     parse_warnings: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     amendment_count: Mapped[int] = mapped_column(default=0)
+    # Lifecycle (ADR 0099): why it was cancelled or closed, and when the status last changed.
+    status_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    status_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The scrutiny's own ETag (`GET/PUT /letters-of-credit/{id}/scrutiny`).
+    scrutiny_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+
+
+class LCLink(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, Base):
+    """An LC covers sales orders and shipments (LC-06). Archived on unlink, never deleted."""
+
+    __tablename__ = "lc_links"
+    __table_args__ = (
+        enum_check("link_type", LCLinkType),
+        CheckConstraint(
+            "(link_type = 'sales_order' AND sales_order_id IS NOT NULL AND shipment_id IS NULL)"
+            " OR (link_type = 'shipment' AND shipment_id IS NOT NULL AND sales_order_id IS NULL)",
+            name="one_target",
+        ),
+        Index(
+            "uq_lc_links_sales_order",
+            "lc_id",
+            "sales_order_id",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL AND sales_order_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_lc_links_shipment",
+            "lc_id",
+            "shipment_id",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL AND shipment_id IS NOT NULL"),
+        ),
+    )
+
+    lc_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("letters_of_credit.id", ondelete="CASCADE"), index=True
+    )
+    link_type: Mapped[str] = mapped_column(String(16))
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+
+
+class LCScrutinyItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """A person's decision on one clause of the LC (LC-03c), with the clause text it was made on."""
+
+    __tablename__ = "lc_scrutiny_items"
+    __table_args__ = (
+        enum_check("decision", ScrutinyDecision),
+        UniqueConstraint("lc_id", "clause_key", name="uq_lc_scrutiny_items_clause"),
+    )
+
+    lc_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("letters_of_credit.id", ondelete="CASCADE"), index=True
+    )
+    clause_key: Mapped[str] = mapped_column(String(16))
+    decision: Mapped[str] = mapped_column(String(16))
+    comment: Mapped[str | None] = mapped_column(Text, default=None)
+    # The wording we want instead (decision `amend`), for the amendment request (LC-04).
+    proposed_text: Mapped[str | None] = mapped_column(Text, default=None)
+    clause_text: Mapped[str] = mapped_column(Text)
 
 
 class LCRequiredDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

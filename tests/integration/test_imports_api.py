@@ -1,4 +1,5 @@
-"""Imports API end to end: upload parties_2026.xlsx, confirm, dedupe, row errors, permissions."""
+"""Imports API end to end: upload parties_2026.xlsx, map, validate, confirm, dedupe, row errors,
+permissions (ADR 0037, 0106)."""
 
 from __future__ import annotations
 
@@ -99,6 +100,43 @@ def confirm_body(proposal: list[dict[str, object]], *, notify: str = "ignore") -
     return {"columns": columns}
 
 
+async def map_and_confirm(
+    client: httpx.AsyncClient, ws: Workspace, created: dict[str, object]
+) -> dict[str, object]:
+    """Confirm the proposed mapping (rows validated), then confirm the import (rows created)."""
+    import_id = created["id"]
+    mapped = await client.post(
+        f"{URL}/{import_id}/confirm-mapping",
+        json=confirm_body(created["proposal"]),  # type: ignore[arg-type]
+        headers=ws.headers(),
+    )
+    assert mapped.status_code == 200, mapped.text
+    assert mapped.json()["status"] == "validated"
+    done = await client.post(f"{URL}/{import_id}/confirm", headers=ws.headers())
+    assert done.status_code == 200, done.text
+    return done.json()  # type: ignore[no-any-return]
+
+
+async def all_rows(
+    client: httpx.AsyncClient, ws: Workspace, import_id: object
+) -> dict[int, dict[str, object]]:
+    r = await client.get(f"{URL}/{import_id}/rows", params={"limit": 200}, headers=ws.headers())
+    assert r.status_code == 200, r.text
+    return {row["row_number"]: row for row in r.json()["items"]}
+
+
+def summary(**counts: int) -> dict[str, int]:
+    return {
+        "pending": 0,
+        "valid": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "created": 0,
+        "skipped": 0,
+        **counts,
+    }
+
+
 async def test_upload_proposes_a_mapping(
     client: httpx.AsyncClient, ws: Workspace, mapper: ScriptedMapper
 ) -> None:
@@ -120,25 +158,45 @@ async def test_upload_proposes_a_mapping(
     assert body["proposal"][6]["examples"][0] == "anna.keller@rhein-chemie.example"
 
 
-async def test_confirm_imports_parties_with_dedupe_and_row_errors(
+async def test_mapping_validates_and_confirm_imports_with_dedupe_and_row_errors(
     client: httpx.AsyncClient, ws: Workspace, mapper: ScriptedMapper
 ) -> None:
     proposal = (await upload(client, ws)).json()
-    r = await client.post(
+    assert proposal["summary"] == summary(pending=10)
+    mapped = await client.post(
         f"{URL}/{proposal['id']}/confirm-mapping",
         json=confirm_body(proposal["proposal"]),
         headers=ws.headers(),
     )
+    assert mapped.status_code == 200, mapped.text
+    validated = mapped.json()
+    assert validated["status"] == "validated"
+    assert validated["summary"] == summary(valid=8, duplicate=1, invalid=1)
+    assert validated["message"] == "8 rows ready, 1 to fix, 1 already exist"
+    # Nothing is created before the confirm.
+    listed = await client.get("/api/v1/parties", headers=ws.headers())
+    assert listed.json()["items"] == []
+    preview = await all_rows(client, ws, proposal["id"])
+    assert preview[10]["status"] == "duplicate"
+    assert preview[10]["duplicate_reason"] == "Same tax ID as row 2 of this file"
+    assert preview[10]["entity_id"] is None
+    assert preview[11]["status"] == "invalid"
+    assert preview[11]["errors"] == [
+        {"field": "country", "column": 3, "code": "required", "message": "Country is empty."}
+    ]
+
+    r = await client.post(f"{URL}/{proposal['id']}/confirm", headers=ws.headers())
     assert r.status_code == 200, r.text
     result = r.json()
     assert result["status"] == "completed"
-    assert result["summary"] == {"created": 8, "duplicate": 1, "error": 1, "skipped": 0}
-    rows = {row["row_number"]: row for row in result["rows"]}
+    assert result["summary"] == summary(created=8, duplicate=1, invalid=1)
+    assert result["completed_at"] is not None
+    rows = await all_rows(client, ws, proposal["id"])
     assert rows[10]["status"] == "duplicate"
-    assert rows[10]["duplicate_reason"] == "same tax id"
+    # Decided again at confirm: row 2 now exists, so row 10 duplicates that party.
+    assert rows[10]["duplicate_reason"] == "Same tax ID as Rhein Chemie Synthetic GmbH"
     assert rows[10]["entity_id"] == rows[2]["entity_id"]
-    assert rows[11]["status"] == "error"
-    assert rows[11]["errors"] == ["Country is empty."]
+    assert rows[11]["status"] == "invalid"
 
     parties = (
         await client.get("/api/v1/parties", params={"limit": 50}, headers=ws.headers())
@@ -160,32 +218,36 @@ async def test_confirm_imports_parties_with_dedupe_and_row_errors(
 
     # The same file again: every valid row is now a duplicate of what exists.
     again = (await upload(client, ws)).json()
-    r2 = await client.post(
-        f"{URL}/{again['id']}/confirm-mapping",
-        json=confirm_body(again["proposal"]),
-        headers=ws.headers(),
-    )
-    assert r2.json()["summary"] == {"created": 0, "duplicate": 9, "error": 1, "skipped": 0}
+    second = await map_and_confirm(client, ws, again)
+    assert second["summary"] == summary(duplicate=9, invalid=1)
+    again_rows = await all_rows(client, ws, again["id"])
+    assert again_rows[2]["duplicate_reason"] == "Same tax ID as Rhein Chemie Synthetic GmbH"
+    assert again_rows[2]["entity_id"] == rows[2]["entity_id"]
 
-    listed = (await client.get(URL, headers=ws.headers())).json()["items"]
-    assert [i["id"] for i in listed] == [again["id"], proposal["id"]]
+    listed_imports = (await client.get(URL, headers=ws.headers())).json()["items"]
+    assert [i["id"] for i in listed_imports] == [again["id"], proposal["id"]]
+    assert "rows" not in listed_imports[0]
 
 
-async def test_confirm_twice_is_409(
+async def test_confirm_is_idempotent_and_mapping_is_closed_after_it(
     client: httpx.AsyncClient, ws: Workspace, mapper: ScriptedMapper
 ) -> None:
     proposal = (await upload(client, ws)).json()
     body = confirm_body(proposal["proposal"])
+    path = f"{URL}/{proposal['id']}"
+    assert (await client.post(f"{path}/confirm", headers=ws.headers())).status_code == 409
     assert (
-        await client.post(
-            f"{URL}/{proposal['id']}/confirm-mapping", json=body, headers=ws.headers()
-        )
+        await client.post(f"{path}/confirm-mapping", json=body, headers=ws.headers())
     ).status_code == 200
-    assert (
-        await client.post(
-            f"{URL}/{proposal['id']}/confirm-mapping", json=body, headers=ws.headers()
-        )
-    ).status_code == 409
+    first = await client.post(f"{path}/confirm", headers=ws.headers())
+    second = await client.post(f"{path}/confirm", headers=ws.headers())
+    assert first.status_code == second.status_code == 200
+    assert second.json() == first.json()
+    parties = (await client.get("/api/v1/parties", headers=ws.headers())).json()["items"]
+    assert len(parties) == 8
+    again = await client.post(f"{path}/confirm-mapping", json=body, headers=ws.headers())
+    assert again.status_code == 409
+    assert again.json()["details"]["code"] == "already_done"
 
 
 @pytest.mark.parametrize(
@@ -229,15 +291,19 @@ async def test_products_import_from_csv(
     proposal = r.json()
     assert proposal["message"] == "Mapped 6 of 6 columns"
     assert mapper.calls == []
-    result = (
-        await client.post(
-            f"{URL}/{proposal['id']}/confirm-mapping",
-            json=confirm_body(proposal["proposal"]),
-            headers=ws.headers(),
-        )
-    ).json()
-    assert result["summary"] == {"created": 2, "duplicate": 1, "error": 1, "skipped": 0}
-    assert result["rows"][3]["errors"] == ["Unknown unit 'bushels'."]
+    result = await map_and_confirm(client, ws, proposal)
+    assert result["summary"] == summary(created=2, duplicate=1, invalid=1)
+    rows = await all_rows(client, ws, proposal["id"])
+    assert rows[4]["duplicate_reason"] == "Same SKU as CUM-01"
+    assert rows[5]["errors"] == [
+        {
+            "field": "unit",
+            "column": 2,
+            "code": "unit_unknown",
+            "message": "We don't recognise the unit 'bushels'. Use kg, pcs, MT, litre or a "
+            "UN/ECE code.",
+        }
+    ]
     products = (await client.get("/api/v1/products", headers=ws.headers())).json()["items"]
     assert sorted(p["sku"] for p in products) == ["CUM-01", "TUR-02"]
 
@@ -286,3 +352,25 @@ async def test_permissions_and_isolation(
         )
     ).status_code == 404
     assert (await client.get(URL, headers=other_ws.headers())).json()["items"] == []
+    # Mapped in its own workspace, the import's rows stay invisible to the other one.
+    assert (
+        await client.post(f"{URL}/{import_id}/confirm-mapping", json=body, headers=ops)
+    ).status_code == 200
+    other = other_ws.headers()
+    assert (await client.get(f"{URL}/{import_id}/rows", headers=other)).status_code == 404
+    assert (
+        await client.patch(
+            f"{URL}/{import_id}/rows/2",
+            json={"values": {"country": "DE"}},
+            headers={**other, "If-Match": '"1"'},
+        )
+    ).status_code == 404
+    assert (await client.post(f"{URL}/{import_id}/confirm", headers=other)).status_code == 404
+    for method, path in [
+        ("GET", f"{URL}/{import_id}/rows"),
+        ("POST", f"{URL}/{import_id}/confirm"),
+        ("GET", f"{URL}/templates/parties"),
+    ]:
+        assert (await client.request(method, path, headers=viewer)).status_code == 403
+    # Nothing was created by the refused calls.
+    assert (await client.get("/api/v1/parties", headers=ws.headers())).json()["items"] == []

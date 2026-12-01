@@ -4,12 +4,15 @@ and raise purchase orders to suppliers (one per supplier) from the order's lines
 from __future__ import annotations
 
 import builtins
+import re
 import uuid
+from decimal import Decimal
+from typing import Any
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, PartyRole
+from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.order_constants import (
     CostSource,
@@ -18,29 +21,62 @@ from app.core.order_constants import (
     PurchaseOrderStatus,
     SalesOrderStatus,
 )
+from app.core.rules_constants import PaymentMethod as RulePaymentMethod
+from app.core.rules_constants import ProductFlag, TransportMode
+from app.core.sales_constants import CancellationKind
+from app.core.shipment_constants import OpsState, ShipmentStatus
+from app.core.tenancy import TenantContext
 from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine
+from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
+from app.repositories.sales import DocumentFact, ShipmentLineFact
+from app.rules.requirements import ShipmentFacts as RuleFacts
 from app.schemas.orders import (
     Board,
     ProformaIssue,
     PurchaseOrderSplit,
     PurchaseOrderSplitRequest,
+    SalesOrderAmend,
+    SalesOrderAmendLine,
     SalesOrderCreate,
     SalesOrderDetail,
     SalesOrderLineIn,
+    SalesOrderLineRead,
     SalesOrderRead,
     SalesOrderTransition,
     SalesOrderUpdate,
     SkippedLine,
 )
 from app.schemas.pagination import Page
+from app.schemas.sales import (
+    Fulfilment,
+    FulfilmentLine,
+    FulfilmentShipment,
+    LineCancellationRead,
+    LineCancelRequest,
+    OrderRequiredDocument,
+    OrderRequirementFacts,
+    OrderRequirements,
+    SalesOrderVersionRead,
+    SalesOrderVersions,
+)
+from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     SALES_ORDER_OPEN,
     SALES_ORDER_PRICES_EDITABLE,
     SALES_ORDER_TRANSITIONS,
     ensure_transition,
 )
-from app.services.order_support import BOARD_PER_GROUP, OrderBase, missing_text, today
+from app.services.order_support import (
+    BOARD_PER_GROUP,
+    DocumentDrafter,
+    OrderBase,
+    OrderRepositories,
+    missing_text,
+    today,
+)
+from app.services.rule_pack_service import RulePackService
+from app.validators.units import IncompatibleUnitsError, convert
 
 SUBJECT = "sales_order"
 
@@ -64,6 +100,53 @@ PRICE_FIELDS = frozenset(
 )
 # Sales order statuses from which suppliers may be ordered: the buyer has committed.
 PURCHASABLE = frozenset({SalesOrderStatus.CONFIRMED, SalesOrderStatus.PARTIALLY_SHIPPED})
+# An order changes through an amendment (with a reason) once it was agreed (ADR 0088).
+AMENDABLE = frozenset(
+    {
+        SalesOrderStatus.DRAFT.value,
+        SalesOrderStatus.PI_ISSUED.value,
+        SalesOrderStatus.CONFIRMED.value,
+        SalesOrderStatus.PARTIALLY_SHIPPED.value,
+    }
+)
+# Lines are cancelled or short-closed on orders the buyer agreed (a draft is just edited).
+CANCELLABLE = frozenset(
+    {
+        SalesOrderStatus.PI_ISSUED.value,
+        SalesOrderStatus.CONFIRMED.value,
+        SalesOrderStatus.PARTIALLY_SHIPPED.value,
+        SalesOrderStatus.SHIPPED.value,
+    }
+)
+# Cargo counts as shipped once it has sailed (left the origin port, ADR 0071).
+SHIPPED_STATES = frozenset(
+    {OpsState.SAILED.value, OpsState.ARRIVED.value, OpsState.DELIVERED.value}
+)
+# Line fields an amendment may change; cost fields are redacted for roles that can't see costs.
+LINE_FIELDS = (
+    "product_id",
+    "description",
+    "quantity",
+    "unit",
+    "packing",
+    "unit_price",
+    "discount_pct",
+    "unit_cost",
+    "supplier_id",
+)
+COST_KEYS = frozenset(
+    {
+        "unit_cost",
+        "cost_source",
+        "cost_source_ref",
+        "supplier_id",
+        "cost_total",
+        "margin_amount",
+        "margin_pct",
+    }
+)
+_PAYMENT = {"cad": RulePaymentMethod.DP}
+UNKNOWN_COUNTRY = "ZZ"
 
 
 def build_lines(
@@ -91,7 +174,35 @@ def build_lines(
     ]
 
 
+def _redact(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        leaf = key.rsplit(".", 1)[-1]
+        if leaf in COST_KEYS:
+            continue
+        if isinstance(value, dict):
+            out[key] = _redact(value)
+        elif isinstance(value, list):
+            out[key] = [_redact(v) if isinstance(v, dict) else v for v in value]
+        else:
+            out[key] = value
+    return out
+
+
 class SalesOrderService(OrderBase):
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: OrderRepositories,
+        numbering: NumberingService,
+        *,
+        costs_visible: bool,
+        drafter: DocumentDrafter | None = None,
+        rule_packs: RulePackService | None = None,
+    ) -> None:
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
+        self._rule_packs = rule_packs
+
     # ------------------------------------------------------------ reads
 
     async def list(
@@ -174,6 +285,7 @@ class SalesOrderService(OrderBase):
         self, sales_order_id: uuid.UUID, data: SalesOrderUpdate, *, expected_version: int
     ) -> SalesOrderDetail:
         so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
         ensure_version(expected_version, so.version)
         touched = set(data.model_fields_set)
         if touched & PRICE_FIELDS:
@@ -231,6 +343,7 @@ class SalesOrderService(OrderBase):
                 sales_order_id, ProformaIssue(), expected_version=expected_version
             )
         so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
         if expected_version is not None:
             ensure_version(expected_version, so.version)
         current = SalesOrderStatus(so.status)
@@ -265,44 +378,17 @@ class SalesOrderService(OrderBase):
         self, sales_order_id: uuid.UUID, data: ProformaIssue, *, expected_version: int | None
     ) -> SalesOrderDetail:
         so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
         if expected_version is not None:
             ensure_version(expected_version, so.version)
-        if so.pi_number is not None:
-            raise ConflictError(copy.ORDERS["pi_already_issued"].format(number=so.pi_number))
-        current = SalesOrderStatus(so.status)
-        ensure_transition(
-            "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.PI_ISSUED
-        )
-        if so.pricing_status != PricingStatus.COMPLETE.value:
-            raise ConflictError(
-                copy.ORDERS["pi_needs_lines"],
-                details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
-            )
-        self._ensure_named_place(so.incoterm, so.incoterm_place)
-        so.pi_number = await self._numbering.next("proforma")
-        so.pi_date = data.pi_date or today()
-        so.status = SalesOrderStatus.PI_ISSUED.value
-        self._touch(so)
-        await self._log(
-            action=AuditAction.UPDATE,
-            subject_type=SUBJECT,
-            subject_id=so.id,
-            summary=f"Issued proforma invoice {so.pi_number}",
-            event="sales_order.pi_issued",
-            payload={"ref": so.ref, "pi_number": so.pi_number},
-            changes={
-                "status": {"from": current.value, "to": so.status},
-                "pi_number": {"from": None, "to": so.pi_number},
-            },
-        )
-        await self._r.sales_orders.flush()
-        await self._r.sales_orders.refresh(so)
+        await self._issue_proforma(so, pi_date=data.pi_date)
         return await self.sales_order_detail(so)
 
     async def create_purchase_orders(
         self, sales_order_id: uuid.UUID, data: PurchaseOrderSplitRequest
     ) -> PurchaseOrderSplit:
         so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
         if SalesOrderStatus(so.status) not in PURCHASABLE:
             raise ConflictError(
                 copy.ORDERS["purchase_needs_confirmed"], details={"status": so.status}
@@ -383,6 +469,532 @@ class SalesOrderService(OrderBase):
             skipped=skipped,
         )
 
+    # ------------------------------------------------------------ archive (ADR 0089)
+
+    async def archive(self, sales_order_id: uuid.UUID, *, expected_version: int | None) -> None:
+        """A draft typed in by hand is archived. An order from an accepted quotation, or one
+        further along, is cancelled with a reason instead."""
+        so = await self._require(sales_order_id, lock=True)
+        from_quotation = so.quotation_id is not None
+        await self._archive_record(
+            so,
+            subject_type=SUBJECT,
+            kind="sales order",
+            draft=so.status == SalesOrderStatus.DRAFT.value and not from_quotation,
+            refused=copy.SALES["from_quotation" if from_quotation else "not_a_draft"].format(
+                kind="sales order"
+            ),
+            dependents=await self._sales.queries.sales_order_dependents(so.id),
+            expected_version=expected_version,
+        )
+
+    async def restore(self, sales_order_id: uuid.UUID) -> SalesOrderDetail:
+        so = await self._require(sales_order_id, lock=True)
+        await self._restore_record(so, subject_type=SUBJECT, kind="sales order")
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        return await self.sales_order_detail(so)
+
+    # ------------------------------------------------------------ amendments (SO-04)
+
+    async def amend(
+        self, sales_order_id: uuid.UUID, data: SalesOrderAmend, *, expected_version: int
+    ) -> SalesOrderDetail:
+        """Change an agreed order with a reason: a new version with field-level changes. Lines
+        keep their ids (and their shipments and purchase orders); a PI already issued is drafted
+        again with the same number (ADR 0088)."""
+        so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
+        ensure_version(expected_version, so.version)
+        if so.status not in AMENDABLE:
+            raise ConflictError(
+                copy.SALES["amend_status"], details={"code": "amend_status", "status": so.status}
+            )
+        lines = await self._r.sales_order_lines.for_parent(so.id)
+        before_header = self._header_json(so)
+        before_lines = {ln.id: self._line_json(ln) for ln in lines}
+        changes = data.changes
+        header = changes.model_dump(
+            exclude_unset=True, exclude={"lines", "advance_pct", "advance_amount"}
+        )
+        await self._payment_term(header, customer_id=None, default_from_party=False)
+        for field, value in header.items():
+            setattr(so, field, value)
+        if changes.lines is not None:
+            lines = await self._amend_lines(so, lines, changes.lines)
+        self._reprice(so, lines)
+        if {"advance_pct", "advance_amount"} & changes.model_fields_set:
+            self._apply_advance(so, pct=changes.advance_pct, amount=changes.advance_amount)
+        else:
+            self._apply_advance(so, pct=so.advance_pct, amount=so.advance_amount)
+        if so.pi_number is not None and so.pricing_status != PricingStatus.COMPLETE.value:
+            raise ConflictError(
+                copy.ORDERS["pi_needs_lines"],
+                details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
+            )
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        after_lines = {ln.id: self._line_json(ln) for ln in lines}
+        after_header = self._header_json(so)
+        diff = changes_between(before_header, after_header)
+        diff |= _line_diff(before_lines, after_lines)
+        if not diff:
+            raise ConflictError(copy.SALES["amend_nothing"], details={"code": "amend_nothing"})
+        so.amendment_no += 1
+        if so.amendment_no == 1:
+            await self._add_version(
+                so, 0, None, {}, {"order": before_header, "lines": list(before_lines.values())}
+            )
+        await self._add_version(
+            so,
+            so.amendment_no,
+            data.reason,
+            diff,
+            {"order": after_header, "lines": list(after_lines.values())},
+        )
+        self._touch(so)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=so.id,
+            summary=f"Amended sales order {so.ref} (amendment {so.amendment_no}): {data.reason}"[
+                :500
+            ],
+            event="sales_order.amended",
+            payload={
+                "ref": so.ref,
+                "amendment_no": so.amendment_no,
+                "reason": data.reason,
+                "fields": sorted(k for k in diff if k.rsplit(".", 1)[-1] not in COST_KEYS),
+            },
+            changes={**diff, "reason": {"from": None, "to": data.reason}},
+        )
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        await self._draft_proforma(so)
+        return await self.sales_order_detail(so)
+
+    @staticmethod
+    def _header_json(so: SalesOrder) -> dict[str, Any]:
+        data = SalesOrderRead.model_validate(so).model_dump(mode="json")
+        for key in ("version", "created_at", "updated_at", "costs_visible", "amendment_no"):
+            data.pop(key, None)
+        return data
+
+    @staticmethod
+    def _line_json(ln: SalesOrderLine) -> dict[str, Any]:
+        return SalesOrderLineRead.model_validate(ln).model_dump(mode="json")
+
+    async def _add_version(
+        self,
+        so: SalesOrder,
+        version_no: int,
+        reason: str | None,
+        changes: dict[str, Any],
+        snapshot: dict[str, Any],
+    ) -> None:
+        await self._sales.versions.add(
+            SalesOrderVersion(
+                tenant_id=self._ctx.tenant_id,
+                sales_order_id=so.id,
+                version_no=version_no,
+                reason=reason,
+                changes=changes,
+                snapshot=snapshot,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+
+    async def _amend_lines(
+        self,
+        so: SalesOrder,
+        lines: builtins.list[SalesOrderLine],
+        wanted: builtins.list[SalesOrderAmendLine],
+    ) -> builtins.list[SalesOrderLine]:
+        await self._products(ln.product_id for ln in wanted)
+        await self._suppliers(ln.supplier_id for ln in wanted)
+        self._check_line_currency(so.currency, wanted)
+        existing = {ln.id: ln for ln in lines}
+        allocated, unconverted = self._allocated(
+            lines, await self._sales.queries.shipment_lines(list(existing))
+        )
+        on_po = await self._r.purchase_order_lines.ordered_sales_lines(list(existing))
+        seen: set[uuid.UUID] = set()
+        next_no = max((ln.line_no for ln in lines), default=0) + 1
+        out: list[SalesOrderLine] = []
+        for item in wanted:
+            if item.id is None:
+                line = SalesOrderLine(
+                    tenant_id=self._ctx.tenant_id,
+                    sales_order_id=so.id,
+                    line_no=next_no,
+                    cancelled_qty=Decimal(0),
+                    cost_source=CostSource.MANUAL.value if item.unit_cost is not None else None,
+                )
+                next_no += 1
+                self._set_line(line, item)
+                out.append(await self._r.sales_order_lines.add(line))
+                continue
+            line_or_none = existing.get(item.id)
+            if line_or_none is None:
+                raise UnprocessableError(
+                    copy.SALES["amend_line_unknown"].format(line=item.id),
+                    details={"code": "amend_line_unknown"},
+                )
+            line = line_or_none
+            if item.id in seen:
+                raise UnprocessableError(
+                    copy.SALES["amend_line_twice"].format(line=line.line_no),
+                    details={"code": "amend_line_twice"},
+                )
+            seen.add(item.id)
+            in_use = item.id in on_po or item.id in allocated or item.id in unconverted
+            if in_use and (item.product_id != line.product_id or item.unit != line.unit):
+                raise ConflictError(
+                    copy.SALES["amend_product_in_use"].format(line=line.line_no),
+                    details={"code": "line_in_use", "line_no": line.line_no},
+                )
+            floor = line.cancelled_qty + allocated.get(item.id, Decimal(0))
+            if item.quantity < floor:
+                raise ConflictError(
+                    copy.SALES["amend_qty_below"].format(
+                        line=line.line_no, qty=format(floor.normalize(), "f"), unit=line.unit
+                    ),
+                    details={
+                        "code": "quantity_below_committed",
+                        "line_no": line.line_no,
+                        "minimum": format(floor, "f"),
+                    },
+                )
+            if item.unit_cost != line.unit_cost:
+                line.cost_source = CostSource.MANUAL.value if item.unit_cost is not None else None
+                line.cost_source_ref = None
+            self._set_line(line, item)
+            out.append(line)
+        for line_id, line in existing.items():
+            if line_id in seen:
+                continue
+            if (
+                line_id in on_po
+                or line_id in allocated
+                or line_id in unconverted
+                or line.cancelled_qty > 0
+            ):
+                raise ConflictError(
+                    copy.SALES["amend_line_in_use"].format(line=line.line_no),
+                    details={"code": "line_in_use", "line_no": line.line_no},
+                )
+            await self._r.sales_order_lines.delete(line)
+        return sorted(out, key=lambda ln: ln.line_no)
+
+    @staticmethod
+    def _set_line(line: SalesOrderLine, item: SalesOrderAmendLine) -> None:
+        line.product_id = item.product_id
+        line.description = item.description
+        line.quantity = item.quantity
+        line.unit = item.unit
+        line.packing = item.packing
+        line.unit_price = item.unit_price
+        line.discount_pct = item.discount_pct
+        line.unit_cost = item.unit_cost
+        line.supplier_id = item.supplier_id
+
+    async def versions(self, sales_order_id: uuid.UUID) -> SalesOrderVersions:
+        so = await self._require(sales_order_id)
+        rows = await self._sales.versions.for_order(so.id)
+        visible = self._costs_visible
+        return SalesOrderVersions(
+            sales_order_id=so.id,
+            ref=so.ref,
+            amendment_no=so.amendment_no,
+            versions=[
+                SalesOrderVersionRead(
+                    version_no=r.version_no,
+                    reason=r.reason,
+                    changes=r.changes if visible else _redact(r.changes),
+                    snapshot=r.snapshot if visible else _redact(r.snapshot),
+                    created_at=r.created_at,
+                    created_by=r.created_by,
+                )
+                for r in rows
+            ],
+        )
+
+    # ------------------------------------------------------------ cancel / short-close (SO-05)
+
+    async def cancel_line(
+        self,
+        sales_order_id: uuid.UUID,
+        line_id: uuid.UUID,
+        data: LineCancelRequest,
+        *,
+        expected_version: int | None,
+    ) -> SalesOrderDetail:
+        """Cancel part of a line, or (without a quantity) short-close its open balance: what is
+        neither cancelled nor on a live shipment. The priced quantity stays (ADR 0088)."""
+        so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
+        if expected_version is not None:
+            ensure_version(expected_version, so.version)
+        if so.status not in CANCELLABLE:
+            raise ConflictError(
+                copy.SALES["cancel_status"], details={"code": "cancel_status", "status": so.status}
+            )
+        lines = await self._r.sales_order_lines.for_parent(so.id)
+        line = next((ln for ln in lines if ln.id == line_id), None)
+        if line is None:
+            raise NotFoundError(copy.SALES["line_not_found"])
+        allocated, _ = self._allocated([line], await self._sales.queries.shipment_lines([line.id]))
+        open_qty = line.quantity - line.cancelled_qty - allocated.get(line.id, Decimal(0))
+        kind = CancellationKind.SHORT_CLOSE if data.qty is None else CancellationKind.CANCEL
+        qty = open_qty if data.qty is None else data.qty
+        if open_qty <= 0:
+            raise ConflictError(
+                copy.SALES["nothing_to_cancel"].format(line=line.line_no),
+                details={"code": "nothing_to_cancel", "line_no": line.line_no},
+            )
+        if qty > open_qty:
+            raise ConflictError(
+                copy.SALES["cancel_too_much"].format(
+                    qty=format(open_qty.normalize(), "f"), unit=line.unit, line=line.line_no
+                ),
+                details={
+                    "code": "cancel_too_much",
+                    "line_no": line.line_no,
+                    "open": format(open_qty, "f"),
+                },
+            )
+        before = line.cancelled_qty
+        line.cancelled_qty = before + qty
+        await self._sales.cancellations.add(
+            SalesOrderLineCancellation(
+                tenant_id=self._ctx.tenant_id,
+                sales_order_id=so.id,
+                sales_order_line_id=line.id,
+                kind=kind.value,
+                quantity=qty,
+                unit=line.unit,
+                reason=data.reason,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        self._touch(so)
+        verb = "Short-closed" if kind is CancellationKind.SHORT_CLOSE else "Cancelled"
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=so.id,
+            summary=f"{verb} {format(qty.normalize(), 'f')} {line.unit} of line {line.line_no} "
+            f"on sales order {so.ref}: {data.reason}"[:500],
+            event="sales_order.line_cancelled",
+            payload={
+                "ref": so.ref,
+                "line_no": line.line_no,
+                "kind": kind.value,
+                "quantity": format(qty, "f"),
+                "unit": line.unit,
+                "reason": data.reason,
+            },
+            changes={
+                f"lines.{line.line_no}.cancelled_qty": {
+                    "from": format(before, "f"),
+                    "to": format(line.cancelled_qty, "f"),
+                }
+            },
+        )
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        return await self.sales_order_detail(so)
+
+    # ------------------------------------------------------------ fulfilment (SO-02b, RPT-03)
+
+    @staticmethod
+    def _allocated(
+        lines: builtins.list[SalesOrderLine], facts: builtins.list[ShipmentLineFact]
+    ) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, set[str]]]:
+        """Quantities on live shipments per order line, in the line's unit; and the shipment
+        units that couldn't be converted (those lines count as in use)."""
+        units = {ln.id: ln.unit for ln in lines}
+        allocated: dict[uuid.UUID, Decimal] = {}
+        unconverted: dict[uuid.UUID, set[str]] = {}
+        for f in facts:
+            target = units.get(f.sales_order_line_id)
+            if target is None:
+                continue
+            qty = _in_unit(f.quantity, f.unit, target)
+            if qty is None:
+                unconverted.setdefault(f.sales_order_line_id, set()).add(f.unit)
+                continue
+            allocated[f.sales_order_line_id] = (
+                allocated.get(f.sales_order_line_id, Decimal(0)) + qty
+            )
+        return allocated, unconverted
+
+    async def fulfilment(self, sales_order_id: uuid.UUID) -> Fulfilment:
+        so = await self._require(sales_order_id)
+        lines = await self._r.sales_order_lines.for_parent(so.id)
+        ids = [ln.id for ln in lines]
+        facts = await self._sales.queries.shipment_lines(ids)
+        purchased = await self._sales.queries.purchased(ids)
+        cancellations = await self._sales.cancellations.for_order(so.id)
+        out: list[FulfilmentLine] = []
+        for ln in lines:
+            mine = [f for f in facts if f.sales_order_line_id == ln.id]
+            allocated = shipped = Decimal(0)
+            bad: set[str] = set()
+            shipments: list[FulfilmentShipment] = []
+            for f in mine:
+                is_shipped = (
+                    f.ops_state in SHIPPED_STATES
+                    or f.shipment_status == ShipmentStatus.CLOSED.value
+                )
+                shipments.append(
+                    FulfilmentShipment(
+                        shipment_id=f.shipment_id,
+                        ref=f.shipment_ref,
+                        status=f.shipment_status,
+                        ops_state=f.ops_state,
+                        quantity=f.quantity,
+                        unit=f.unit,
+                        shipped=is_shipped,
+                    )
+                )
+                qty = _in_unit(f.quantity, f.unit, ln.unit)
+                if qty is None:
+                    bad.add(f.unit)
+                    continue
+                allocated += qty
+                if is_shipped:
+                    shipped += qty
+            bought = Decimal(0)
+            for qty, unit in purchased.get(ln.id, []):
+                converted = _in_unit(qty, unit, ln.unit)
+                if converted is None:
+                    bad.add(unit)
+                else:
+                    bought += converted
+            out.append(
+                FulfilmentLine(
+                    line_id=ln.id,
+                    line_no=ln.line_no,
+                    product_id=ln.product_id,
+                    description=ln.description,
+                    unit=ln.unit,
+                    ordered=ln.quantity,
+                    cancelled=ln.cancelled_qty,
+                    allocated=allocated,
+                    shipped=shipped,
+                    balance=ln.quantity - ln.cancelled_qty - shipped,
+                    unallocated=ln.quantity - ln.cancelled_qty - allocated,
+                    purchased=bought,
+                    shipments=shipments,
+                    cancellations=[
+                        LineCancellationRead.model_validate(c)
+                        for c in cancellations
+                        if c.sales_order_line_id == ln.id
+                    ],
+                    unconverted_units=sorted(bad),
+                )
+            )
+        return Fulfilment(
+            sales_order_id=so.id,
+            ref=so.ref,
+            status=so.status,
+            fully_shipped=bool(out) and all(line.balance <= 0 for line in out),
+            lines=out,
+        )
+
+    # ------------------------------------------------------------ required documents (SO-02c)
+
+    async def requirements(
+        self, sales_order_id: uuid.UUID, *, mode: TransportMode = TransportMode.SEA
+    ) -> OrderRequirements:
+        """What the rule packs require for this order, computed by the same engine as a
+        shipment's (ADR 0032; never by a model), with the status of the order's documents."""
+        if self._rule_packs is None:  # pragma: no cover - wiring error
+            raise RuntimeError("rule packs are not wired for this service")
+        so = await self._require(sales_order_id)
+        facts = await self._rule_facts(so, mode)
+        preview = await self._rule_packs.preview(facts)
+        shipments = await self._sales.queries.live_shipment_ids(so.id)
+        documents = await self._sales.queries.order_documents(so.id, shipments)
+        out: list[OrderRequiredDocument] = []
+        for doc in preview.documents:
+            status, document_id = _document_status(doc.document_type_code, documents)
+            out.append(
+                OrderRequiredDocument(**doc.model_dump(), status=status, document_id=document_id)
+            )
+        return OrderRequirements(
+            sales_order_id=so.id,
+            source=preview.source,
+            packs=preview.packs,
+            facts=OrderRequirementFacts(
+                trade_direction=facts.trade_direction.value,
+                origin_country=facts.origin_country,
+                destination_country=facts.destination_country,
+                transport_mode=facts.transport_mode.value,
+                incoterm=facts.incoterm,
+                payment_method=facts.payment_method.value if facts.payment_method else None,
+                lc_present=facts.lc_present,
+                hs_codes=list(facts.hs_codes),
+                product_categories=[c.value for c in facts.product_categories],
+                product_flags=[f.value for f in facts.product_flags],
+            ),
+            documents=out,
+        )
+
+    async def _rule_facts(self, so: SalesOrder, mode: TransportMode) -> RuleFacts:
+        lines = await self._r.sales_order_lines.for_parent(so.id)
+        products = await self._sales.queries.product_facts([ln.product_id for ln in lines])
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        home = (tenant.country if tenant is not None else None) or UNKNOWN_COUNTRY
+        customer = (await self._r.lookups.parties([so.customer_id])).get(so.customer_id)
+        abroad = (customer.country if customer is not None else None) or UNKNOWN_COUNTRY
+        direction = TradeDirection(so.trade_direction)
+        origin, destination = (
+            (home, abroad) if direction is TradeDirection.EXPORT else (UNKNOWN_COUNTRY, home)
+        )
+        payment = _PAYMENT.get(so.payment_method or "")
+        if (
+            payment is None
+            and so.payment_method is not None
+            and so.payment_method in RulePaymentMethod.__members__.values()
+        ):
+            payment = RulePaymentMethod(so.payment_method)
+        hs = sorted(
+            {
+                digits
+                for p in products
+                if p.hs_code
+                and re.fullmatch(r"\d{4,12}", digits := re.sub(r"[\s.\-]", "", p.hs_code))
+            }
+        )
+        categories = sorted(
+            {
+                ProductCategory(p.category)
+                for p in products
+                if p.category is not None and p.category in ProductCategory.__members__.values()
+            }
+        )
+        flags: set[ProductFlag] = set()
+        for p in products:
+            if p.is_dg:
+                flags.add(ProductFlag.DANGEROUS_GOODS)
+            flags.update(ProductFlag(f) for f in p.flags if f in ProductFlag.__members__.values())
+        return RuleFacts(
+            trade_direction=direction,
+            origin_country=origin,
+            destination_country=destination,
+            transport_mode=mode,
+            incoterm=so.incoterm,
+            payment_method=payment,
+            hs_codes=hs,
+            product_categories=categories,
+            product_flags=sorted(flags),
+        )
+
     # ------------------------------------------------------------ helpers
 
     async def _require(self, sales_order_id: uuid.UUID, *, lock: bool = False) -> SalesOrder:
@@ -397,3 +1009,64 @@ class SalesOrderService(OrderBase):
     async def _reads(self, rows: builtins.list[SalesOrder]) -> builtins.list[SalesOrderRead]:
         names = await self._names(r.customer_id for r in rows)
         return [self.sales_order_read(r, names) for r in rows]
+
+
+def _in_unit(qty: Decimal, from_unit: str, to_unit: str) -> Decimal | None:
+    try:
+        return convert(qty, from_unit, to_unit)
+    except (IncompatibleUnitsError, ValueError):
+        return None
+
+
+def _line_diff(
+    before: dict[uuid.UUID, dict[str, Any]], after: dict[uuid.UUID, dict[str, Any]]
+) -> dict[str, Any]:
+    """Field-level changes per line (`lines.<line_no>.<field>`); added and removed lines whole."""
+    out: dict[str, Any] = {}
+    for line_id in sorted(set(before) | set(after), key=str):
+        old, new = before.get(line_id), after.get(line_id)
+        if old is None and new is not None:
+            out[f"lines.{new['line_no']}"] = {"from": None, "to": _line_summary(new)}
+        elif new is None and old is not None:
+            out[f"lines.{old['line_no']}"] = {"from": _line_summary(old), "to": None}
+        elif old is not None and new is not None:
+            for field in (*LINE_FIELDS, "line_total"):
+                if old.get(field) != new.get(field):
+                    out[f"lines.{new['line_no']}.{field}"] = {
+                        "from": old.get(field),
+                        "to": new.get(field),
+                    }
+    return out
+
+
+def _line_summary(line: dict[str, Any]) -> dict[str, Any]:
+    return {k: line.get(k) for k in ("description", "quantity", "unit", "unit_price", "line_total")}
+
+
+_DOC_STATUS = {
+    "draft": "received",
+    "in_review": "in_review",
+    "discrepancy": "in_review",
+    "approved": "approved",
+    "issued": "approved",
+    "submitted": "approved",
+    "accepted": "approved",
+}
+_RANK = {"missing": 0, "received": 1, "in_review": 2, "approved": 3}
+
+
+def _document_status(
+    code: str, documents: builtins.list[DocumentFact]
+) -> tuple[str, uuid.UUID | None]:
+    """The best status among the order's current documents of this type (as for shipments)."""
+    best: tuple[int, Any, DocumentFact] | None = None
+    for doc in documents:
+        if doc.document_type_code != code:
+            continue
+        status = _DOC_STATUS.get(doc.status, "missing")
+        key = (_RANK[status], doc.created_at, doc)
+        if best is None or key[:2] > best[:2]:
+            best = key
+    if best is None:
+        return "missing", None
+    return _DOC_STATUS.get(best[2].status, "missing"), best[2].id

@@ -1,0 +1,116 @@
+"""India (IN): export policy and incentive rates per ITC-HS tariff item (ADR 0084).
+
+Export policy. FTP 2023 para 2.01(a): "Exports and Imports shall be 'Free' except when regulated
+by way of 'Prohibition', 'Restriction' or 'Exclusive trading through State Trading Enterprises
+(STEs)' as laid down in [ITC(HS)]" (DGFT, Foreign Trade Policy chapter 2, retrieved 2026-12-01).
+The regulated entries of ITC(HS) Schedule 2 are not loaded yet, so `rules_complete` is False and
+the product screen asks the person to confirm the policy of their code.
+TODO(verify): load ITC(HS) 2022 Schedule 2 (Export Policy) regulated entries with their dates.
+
+RoDTEP rates. A verified sample of Appendix 4R "RoDTEP Schedule for DTA Exports w.e.f. 10.10.2024"
+(DGFT Notification No. 32 dated 30.09.2024): rate as % of FOB, cap in INR per unit of quantity
+(UQC). Only the lines of the reference sample (`app/seed/reference/tariff_lines.csv`) are here.
+TODO(verify): DGFT re-aligned the schedule with the Customs Tariff from 01.05.2025 (Notification
+No. 10/2025-26) and from 01.05.2026 (Notification No. 15 dated 30.04.2026); confirm these items and
+rates against the current Appendix 4R and load the full schedule.
+TODO(verify): Notification No. 60/2025-26 dated 23.02.2026 (corrigendum 24.02.2026) limits RoDTEP
+to 50% of the notified rates and caps for items outside ITC-HS chapters 1-24 (reported by EY's
+tax alert of 25.02.2026; the effective date assumed here is the notification date). Confirm
+against the DGFT notification.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from app.packs.tariff import ExportPolicy, IncentiveRate, RateAdjustment, TariffData
+
+FTP_2_01 = "https://content.dgft.gov.in/Website/Chapter_2_Revised_FTP_v1.2.2.pdf"
+APPENDIX_4R_2024 = "https://content.dgft.gov.in/Website/Appendix+4R+wef+10th+October+2024.pdf"
+NOTIFICATION_60_2025 = (
+    "https://www.ey.com/en_in/technical/alerts-hub/2026/02/"
+    "dgft-restricts-rodtep-benefits-to-50pc-of-notified-rates-and-value-caps-on-exported-products"
+)
+_FROM = date(2024, 10, 10)
+
+# (tariff item, rate % of FOB, cap INR per unit or None, cap unit) from Appendix 4R (10.10.2024).
+_RODTEP_4R_2024: tuple[tuple[str, str, str | None, str], ...] = (
+    ("03061720", "3", "42", "KGM"),
+    ("08013210", "2.4", "8.5", "KGM"),
+    ("08013220", "2.4", "8.5", "KGM"),
+    ("09024020", "1.4", None, "KGM"),
+    ("09041130", "0.9", None, "KGM"),
+    ("09041140", "0.9", None, "KGM"),
+    ("09083120", "1", None, "KGM"),
+    ("09093129", "1", None, "KGM"),
+    ("09093200", "1", None, "KGM"),
+    ("09103020", "1", None, "KGM"),
+    ("09103030", "1", None, "KGM"),
+    ("10063010", "0.9", None, "KGM"),
+    ("10063020", "0.9", None, "KGM"),
+    ("10063090", "0.9", None, "KGM"),
+    ("29023000", "0.7", None, "KGM"),
+    ("29051100", "0.7", None, "KGM"),
+    ("29051220", "0.7", None, "KGM"),
+    ("29141100", "0.7", None, "KGM"),
+    ("29141200", "0.7", None, "KGM"),
+    ("29152100", "0.8", None, "KGM"),
+    ("30049099", "0.7", None, "KGM"),
+    ("39011010", "1.5", "1", "KGM"),
+    ("39011020", "1.5", "1", "KGM"),
+    ("39021000", "1.4", None, "KGM"),
+    ("40111010", "1.3", None, "C62"),
+    ("42033000", "1.1", None, "KGM"),
+    ("52084290", "3.5", "8.5", "MTK"),
+    ("64039990", "1.2", None, "PR"),
+    ("68022390", "1.7", "1", "KGM"),
+    ("69072100", "0.9", None, "MTK"),
+    ("73181600", "0.9", None, "KGM"),
+    ("84133090", "0.9", None, "C62"),
+    ("84818090", "0.9", None, "KGM"),
+    ("87089900", "0.5", None, "KGM"),
+    ("94036000", "0.7", None, "C62"),
+)
+
+
+def _rodtep(code: str, rate: str, cap: str | None, unit: str) -> IncentiveRate:
+    return IncentiveRate(
+        programme="RODTEP",
+        prefix=code,
+        rate_pct=Decimal(rate),
+        valid_from=_FROM,
+        cap_amount=Decimal(cap) if cap is not None else None,
+        cap_currency="INR" if cap is not None else None,
+        cap_unit=unit if cap is not None else None,
+        source=APPENDIX_4R_2024,
+    )
+
+
+DATA = TariffData(
+    country="IN",
+    policy_default=ExportPolicy.FREE,
+    policy_default_basis=(
+        "FTP 2023 para 2.01(a): exports are free unless ITC(HS) Schedule 2 prohibits, restricts "
+        f"or channels them through a State Trading Enterprise ({FTP_2_01})."
+    ),
+    policy_rules=(),
+    rules_complete=False,
+    rates=tuple(_rodtep(*row) for row in _RODTEP_4R_2024),
+    adjustments=(
+        RateAdjustment(
+            programme="RODTEP",
+            factor=Decimal("0.5"),
+            valid_from=date(2026, 2, 23),
+            excluded_chapters=frozenset(range(1, 25)),
+            note="Limited to 50% of the notified rate and cap (DGFT Notification 60/2025-26).",
+            source=NOTIFICATION_60_2025,
+            verified=False,
+        ),
+    ),
+    notes=(
+        "Rates are a % of the FOB value; a cap limits the amount per unit of quantity.",
+        "Export policy: confirm restricted, prohibited and STE items in ITC(HS) Schedule 2.",
+    ),
+    sources=(FTP_2_01, APPENDIX_4R_2024, NOTIFICATION_60_2025),
+)

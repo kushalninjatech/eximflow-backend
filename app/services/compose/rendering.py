@@ -61,7 +61,10 @@ _NAMES = {
     ComposeDocType.COO: "Certificate of origin application data",
     ComposeDocType.DGD: "Dangerous goods declaration data",
     ComposeDocType.INS: "Insurance declaration",
-    ComposeDocType.LC_COVER: "LC presentation cover letter",
+    ComposeDocType.LC_COVER: "Bank covering letter (LC presentation or collection)",
+    ComposeDocType.DRAFT: "Bill of exchange",
+    ComposeDocType.QUOTATION: "Quotation",
+    ComposeDocType.SUPPLIER_PO: "Purchase order to supplier",
 }
 
 

@@ -16,12 +16,16 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from app.core.constants import TradeDirection
 from app.core.payment_constants import CertificateStatus
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
+
+if TYPE_CHECKING:
+    from app.packs.customs import DeclarationSchema
 
 type TaxIdValidator = Callable[[str], Result[str]]
 
@@ -79,6 +83,8 @@ class DeclarationType:
     name: str
     direction: TradeDirection
     system: str | None = None
+    # Fields, shapes, rules and event kinds (ADR 0098); None: the generic schema for the direction.
+    schema: DeclarationSchema | None = None
 
 
 # ---------------------------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from pydantic import (
     JsonValue,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from app.core.document_constants import (
@@ -119,6 +120,9 @@ class GeneratedFile:
     doc_number: str
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
+    # A quotation or a supplier purchase order (ADR 0089).
+    quotation_id: uuid.UUID | None = None
+    purchase_order_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +149,7 @@ class DocumentRead(BaseModel):
     shipment_id: uuid.UUID | None
     sales_order_id: uuid.UUID | None
     purchase_order_id: uuid.UUID | None
+    quotation_id: uuid.UUID | None = None
     doc_number: str | None
     issued_on: date | None
     received_at: datetime | None
@@ -161,6 +166,42 @@ class DocumentRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     created_by: uuid.UUID | None
+    # Documents as records (ADR 0094/0095).
+    issuer_party_id: uuid.UUID | None = None
+    issuer_name: str | None = None
+    # ETag of `PATCH /documents/{id}` (the lineage's `version` numbers the versions).
+    row_version: int = 1
+    archived_at: datetime | None = None
+    # Finalised: read-only; `POST /documents/{id}/revise` makes the next version.
+    locked_at: datetime | None = None
+    locked_by: uuid.UUID | None = None
+    revision_reason: str | None = None
+
+
+class DocumentUpdate(StrictModel):
+    """Metadata a person may change on a document (DOC-02, DOC-05). Only the fields sent change;
+    send `null` to clear one. Type and links belong to the whole document (every version)."""
+
+    document_type_code: Annotated[
+        str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=32)
+    ] = "OTHER"
+    doc_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = (
+        None
+    )
+    issued_on: date | None = None
+    issuer_party_id: uuid.UUID | None = None
+    issuer_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = (
+        None
+    )
+    shipment_id: uuid.UUID | None = None
+    sales_order_id: uuid.UUID | None = None
+    purchase_order_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> DocumentUpdate:
+        if not self.model_fields_set:
+            raise ValueError("Send at least one field to change.")
+        return self
 
 
 class DocumentUploadResult(BaseModel):
@@ -186,6 +227,8 @@ class DocumentVersionRef(BaseModel):
     sha256: str
     created_at: datetime
     created_by: uuid.UUID | None
+    locked_at: datetime | None = None
+    revision_reason: str | None = None
 
 
 class DocumentDetail(DocumentRead):

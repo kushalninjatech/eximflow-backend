@@ -11,7 +11,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.deps import get_current_user, get_document_field_service, get_document_service
+from app.api.deps import (
+    get_current_user,
+    get_document_field_service,
+    get_document_record_service,
+    get_document_service,
+)
 from app.core.constants import Role
 from app.core.document_constants import FieldDataType, FieldGroup, FieldStatus
 from app.core.permissions import permissions_for
@@ -92,9 +97,18 @@ class StubDocuments:
     def __init__(self) -> None:
         self.created = True
         self.uploads: list[tuple[DocumentUploadMeta, UploadedFile]] = []
+        self.subjects: list[tuple[object, object]] = []
 
-    async def upload(self, meta: DocumentUploadMeta, file: UploadedFile) -> DocumentUploadResult:
+    async def upload(
+        self,
+        meta: DocumentUploadMeta,
+        file: UploadedFile,
+        *,
+        subject_type: object = None,
+        subject_id: object = None,
+    ) -> DocumentUploadResult:
         self.uploads.append((meta, file))
+        self.subjects.append((subject_type, subject_id))
         return DocumentUploadResult(document=document(), created=self.created)
 
     async def page_image_url(self, document_id: uuid.UUID, page: int) -> SignedUrlRead:
@@ -147,6 +161,8 @@ def stubs(app: FastAPI, role: Role) -> tuple[StubDocuments, StubFields]:
     )
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_document_service] = lambda: docs
+    # Uploads go through the record service (any subject, ADR 0094); the stub stands for both.
+    app.dependency_overrides[get_document_record_service] = lambda: docs
     app.dependency_overrides[get_document_field_service] = lambda: fields
     return docs, fields
 
@@ -180,6 +196,31 @@ async def test_upload_returns_201_with_the_parsed_form(
     assert meta.source == "manual"
     assert file.filename == "bl.pdf"
     assert file.data.startswith(b"%PDF-")
+
+
+async def test_upload_passes_any_subject_through(
+    client: httpx.AsyncClient, stubs: tuple[StubDocuments, StubFields]
+) -> None:
+    party = uuid.uuid4()
+    r = await client.post(
+        URL,
+        files={"file": ("kyc.pdf", pdf(), "application/pdf")},
+        data={"subject_type": "party", "subject_id": str(party)},
+    )
+    assert r.status_code == 201, r.text
+    assert stubs[0].subjects == [("party", party)]
+
+
+async def test_upload_refuses_an_unknown_subject_type(
+    client: httpx.AsyncClient, stubs: tuple[StubDocuments, StubFields]
+) -> None:
+    r = await client.post(
+        URL,
+        files={"file": ("kyc.pdf", pdf(), "application/pdf")},
+        data={"subject_type": "spaceship", "subject_id": str(uuid.uuid4())},
+    )
+    assert r.status_code == 422
+    assert stubs[0].uploads == []
 
 
 async def test_upload_of_a_known_file_is_200(

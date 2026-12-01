@@ -73,6 +73,10 @@ class Requirement:
     INCENTIVE_CLAIMS = "incentive_claims"
     # A realisation record still waits for its certificate (India: the e-BRC), ADR 0105.
     REALISATION_CERTIFICATE = "realisation_certificate"
+    # Facts recorded by the customs and bank modules (ADR 0101), shown as evidence.
+    CUSTOMS_FILED = "customs:filed"
+    CUSTOMS_CLEARED = "customs:cleared"
+    BANK_LODGED = "bank:lodged"
 
     @staticmethod
     def milestone(code: MilestoneCode) -> str:
@@ -122,6 +126,11 @@ class TrackFacts:
     realisations: int = 0
     realisations_complete: int = 0
     incentive_claims_open: int = 0
+    # Customs declarations of the shipment's direction (ADR 0101): one filed, one cleared.
+    customs_filed: bool = False
+    customs_cleared: bool = False
+    # A bill covering the shipment was lodged with a bank (ADR 0101).
+    documents_lodged: bool = False
 
     def with_snapshot(self, snapshot: TrackSnapshot) -> TrackFacts:
         return dataclasses.replace(self, snapshot=snapshot)
@@ -217,7 +226,8 @@ def _evidence(facts: TrackFacts, track: Track, state: str) -> tuple[str, ...]:
                     ready = facts.required_documents > 0 and not facts.documents_outstanding
                     return ("documents_approved",) if ready else ()
                 case DocumentsState.RELEASED:
-                    return _milestones(facts, M.DOCS_TO_BANK)
+                    lodged = (Requirement.BANK_LODGED,) if facts.documents_lodged else ()
+                    return _milestones(facts, M.DOCS_TO_BANK) or lodged
         case Track.MONEY:
             match state:
                 case MoneyState.INVOICED:
@@ -230,8 +240,12 @@ def _evidence(facts: TrackFacts, track: Track, state: str) -> tuple[str, ...]:
                 case MoneyState.REALISED:
                     return (Requirement.REALISATION,) if _realised(facts) else ()
         case Track.REGULATORY:
-            cleared = _milestones(facts, _clearance(s))
+            cleared = _milestones(facts, _clearance(s)) or (
+                (Requirement.CUSTOMS_CLEARED,) if facts.customs_cleared else ()
+            )
             match state:
+                case RegulatoryState.FILED:
+                    return (Requirement.CUSTOMS_FILED,) if facts.customs_filed else ()
                 case RegulatoryState.CLEARED:
                     return cleared
                 case RegulatoryState.POST_SHIPMENT | RegulatoryState.COMPLETE:
@@ -351,7 +365,7 @@ def _regulatory_requirements(facts: TrackFacts, to: str) -> list[str]:
     if to == RegulatoryState.FILED:
         return missing
     clearance = _clearance(s)
-    if not facts.done(clearance):
+    if not facts.done(clearance) and not facts.customs_cleared:
         missing.append(Requirement.milestone(clearance))
     if to == RegulatoryState.CLEARED:
         return missing
