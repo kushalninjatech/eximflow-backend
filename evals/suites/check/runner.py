@@ -253,10 +253,15 @@ def run_check_eval(
 # ---------------------------------------------------------------- the CheckGraph in memory
 
 
-def discrepancy_read(shipment_id: uuid.UUID, run_id: uuid.UUID, f: Finding) -> DiscrepancyRead:
+def discrepancy_read(
+    shipment_id: uuid.UUID,
+    run_id: uuid.UUID,
+    f: Finding,
+    discrepancy_id: uuid.UUID | None = None,
+) -> DiscrepancyRead:
     now = clock.now()
     return DiscrepancyRead(
-        id=uuid.uuid4(),
+        id=discrepancy_id or uuid.uuid4(),
         shipment_id=shipment_id,
         check_run_id=run_id,
         last_check_run_id=run_id,
@@ -290,6 +295,8 @@ class InMemoryCheckPorts:
         self.reviews: list[DiscrepancyReviewCreate] = []
         self.proposals: list[ProposalCreate] = []
         self.requests: list[CheckRunRequest] = []
+        # Like the discrepancies table: one id per fingerprint across re-runs.
+        self.ids: dict[str, uuid.UUID] = {}
 
     async def collect(self, shipment_id: uuid.UUID) -> CollectedShipment | None:
         return self.collected if shipment_id == self.collected.shipment_id else None
@@ -317,7 +324,15 @@ class InMemoryCheckPorts:
             blocking_count=sum(f.severity is Severity.BLOCKING for f in findings),
             warning_count=sum(f.severity is Severity.WARNING for f in findings),
             info_count=sum(f.severity is Severity.INFO for f in findings),
-            discrepancies=[discrepancy_read(request.shipment_id, run_id, f) for f in findings],
+            discrepancies=[
+                discrepancy_read(
+                    request.shipment_id,
+                    run_id,
+                    f,
+                    self.ids.setdefault(f.fingerprint, uuid.uuid4()),
+                )
+                for f in findings
+            ],
         )
 
     async def has_review(self, discrepancy_id: uuid.UUID, fingerprint: str) -> bool:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import random
+import re
 from collections.abc import Sequence
 
 import pypdfium2 as pdfium
@@ -25,6 +26,7 @@ LAYOUTS = ("stacked", "two_column", "boxed")
 FONTS = ("Helvetica", "Times-Roman", "Courier")
 MARGIN = 40.0
 WIDTH, HEIGHT = A4
+_PDF_DATE = re.compile(rb"(/(?:CreationDate|ModDate) )\(D:\d{14}Z\)")
 
 
 class _Page:
@@ -148,8 +150,9 @@ def degrade(pdf: bytes, rng: random.Random, *, dpi: int = 110) -> bytes:
             img = bitmap.to_pil().convert("L")
             angle = rng.uniform(-1.5, 1.5)
             img = img.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=255)
-            noise = Image.effect_noise(img.size, rng.uniform(8, 22))
-            img = Image.blend(img, noise, 0.12)
+            # Seeded speckle (Image.effect_noise is not seedable): the same seed, the same scan.
+            noise = Image.frombytes("L", img.size, rng.randbytes(img.width * img.height))
+            img = Image.blend(img, noise, rng.uniform(0.06, 0.14))
             if rng.random() < 0.5:
                 img = img.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 0.8)))
             if rng.random() < 0.5:
@@ -166,8 +169,15 @@ def degrade(pdf: bytes, rng: random.Random, *, dpi: int = 110) -> bytes:
     finally:
         document.close()
     out = io.BytesIO()
-    pages[0].save(out, format="PDF", resolution=float(dpi), save_all=True, append_images=pages[1:])
-    return out.getvalue()
+    pages[0].save(
+        out,
+        format="PDF",
+        resolution=float(dpi),
+        save_all=True,
+        append_images=pages[1:],
+    )
+    # Pillow stamps the wall clock; pin it so the same seed gives the same bytes.
+    return _PDF_DATE.sub(rb"\1(D:20261201000000Z)", out.getvalue())
 
 
 def pick_style(rng: random.Random) -> tuple[str, str]:
