@@ -168,3 +168,12 @@ def test_merge_helpers() -> None:
         ("Sales orders", 2),
         ("X table", 3),
     ]
+
+
+def test_every_notification_kind_has_a_label_and_a_text() -> None:
+    from app.core import copy
+    from app.core.record_constants import NotificationKind
+
+    for kind in NotificationKind:
+        assert kind.value in copy.NOTIFICATION_KIND_LABELS, kind
+        assert kind.value in copy.NOTIFICATION_TEXT, kind

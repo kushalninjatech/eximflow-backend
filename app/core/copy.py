@@ -3027,6 +3027,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "payment_overdue": "Overdue payments",
     "shipment_alert": "Shipment alerts",
     "export_ready": "Exports ready",
+    "expiry_reminder": "KYC files and registrations expiring",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
