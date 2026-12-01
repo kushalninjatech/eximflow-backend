@@ -381,6 +381,22 @@ changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner`
 prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
 AI steps skipped).
 
+## Workspace setup: tax ids, onboarding, two-factor, screening (ADRs 0119–0120)
+
+- Party tax ids carry a status from the party's country pack (`verified`, `format_checked`,
+  `unverified`, `invalid`); invalid ones are refused with field errors, old ones are flagged by
+  `uv run python scripts/recheck_tax_ids.py` (run after a pack's tax-id rules change) and listed
+  with `GET /api/v1/parties?tax_id_status=invalid`.
+- `GET /api/v1/onboarding` computes each wizard step from the workspace's records;
+  `POST /api/v1/onboarding/steps/{step}/complete|skip`.
+- `PUT /api/v1/workspace/security {"require_two_factor": true}` makes every request need a second
+  factor (Clerk's `fva` claim; fake tokens `fake:<org>:<subject>:mfa`). SSO is Clerk configuration
+  (`docs/runbooks/sso-and-two-factor.md`).
+- Sign-up screening refuses workspaces in restricted jurisdictions (dated list in
+  `app/packs/_global/sanctions.py`) and flags others for review (`docs/runbooks/sanctions-review.md`).
+- **End-to-end suites**: `POST /api/v1/dev/workspaces {"seed": "empty"|"demo"}` (development and
+  test with `AUTH_PROVIDER=fake` only; 404 elsewhere) returns a fresh workspace and a token per role.
+
 ## Products and pricing (ADR 0082–0084)
 
 - Product master: customs description, technical name, CAS no. (check digit), grade, images as
