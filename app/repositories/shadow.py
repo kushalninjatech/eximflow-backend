@@ -110,7 +110,7 @@ class ShadowRunRepository(BaseRepository[ShadowRun]):
         )
         return [
             (d, job, action, klass, int(n))
-            for d, job, action, klass, n in (await self.db.execute(stmt)).tuples()
+            for d, job, action, klass, n in (await self.db.execute(stmt)).all()
         ]
 
     async def samples(
@@ -210,7 +210,7 @@ class ShadowMatchRepository(BaseRepository[ShadowMatch]):
         out: dict[tuple[date, str, str, str], MatchTotals] = {}
         for d, job, action, klass, verdict, n, critical, scored, matched in (
             await self.db.execute(stmt)
-        ).tuples():
+        ).all():
             key = (d, job, action, klass)
             current = out.get(key)
             verdicts = dict(current.verdicts) if current else {}
@@ -483,7 +483,7 @@ class ShadowObservationRepository:
         stmt = select(Document.document_type_code, Document.created_at).where(
             or_(Document.received_via_message_id == message_id, Document.id.in_(saved))
         )
-        return [(code, at) for code, at in (await self.db.execute(stmt)).tuples()]
+        return [(code, at) for code, at in (await self.db.execute(stmt)).all()]
 
     async def payments_received(
         self, *, payer_party_id: uuid.UUID | None, since: datetime, until: datetime
@@ -503,7 +503,7 @@ class ShadowObservationRepository:
             PaymentAllocation.reversed_at.is_(None),
         )
         by_payment: dict[uuid.UUID, set[uuid.UUID]] = {}
-        for payment_id, invoice_id in (await self.db.execute(alloc)).tuples():
+        for payment_id, invoice_id in (await self.db.execute(alloc)).all():
             by_payment.setdefault(payment_id, set()).add(invoice_id)
         return [
             PersonPayment(

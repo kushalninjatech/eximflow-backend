@@ -30,7 +30,7 @@ class AIFeatureSettingRepository(BaseRepository[AIFeatureSetting]):
         )
         switches: dict[str, bool] = {}
         modes: dict[str, AIMode] = {}
-        for feature, enabled, mode in rows.tuples():
+        for feature, enabled, mode in rows:
             switches[feature] = enabled
             if mode is not None:
                 modes[feature] = AIMode(mode)
