@@ -2730,6 +2730,9 @@ def all_strings() -> list[str]:
         *PERMISSION_LABELS.values(),
         *ACCESS.values(),
         *COMPANY.values(),
+        *SETUP.values(),
+        *ONBOARDING_STEPS.values(),
+        *ONBOARDING_STEP_HINTS.values(),
         *BANK.values(),
         *PAYMENT_TERMS.values(),
     ]
@@ -2856,6 +2859,7 @@ COMPANY: Final[dict[str, str]] = {
     "claims. Upload the renewed certificate and update the expiry date.",
     "tax_id_type_unknown": "{type} is not a tax id used in {country}. Use one of: {allowed}.",
     "tax_id_invalid": "{type}: {message}",
+    "tax_ids_invalid": "{count} tax ids need attention.",
 }
 
 BANK: Final[dict[str, str]] = {
@@ -3555,3 +3559,67 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
     "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
+
+
+# Workspace setup (ADRs 0119-0120): tax-id review, onboarding, two-factor policy, screening.
+SETUP: Final[dict[str, str]] = {
+    "tax_ids_flagged": "Tax ids flagged for review: {types}",
+    "tax_ids_rechecked": "Tax ids rechecked",
+    "onboarding_step_unknown": "{step} is not an onboarding step.",
+    "onboarding_step_required": "{label} can't be skipped: documents need the company's details.",
+    "onboarding_step_incomplete": "{label} isn't finished yet: {missing}",
+    "onboarding_completed": "Onboarding step completed: {label}",
+    "onboarding_skipped": "Onboarding step skipped: {label}",
+    "two_factor_required": (
+        "This workspace requires two-factor sign-in. Turn on two-factor authentication in your "
+        "account security settings, then sign in again."
+    ),
+    "two_factor_enable_first": (
+        "Turn on two-factor authentication for your own account and sign in with it before "
+        "requiring it for everyone."
+    ),
+    "security_updated": "Sign-in security changed",
+    "jurisdiction_restricted": (
+        "EximFlow can't be offered to companies in {jurisdiction} because of international "
+        "sanctions. If this is wrong, contact support."
+    ),
+    "jurisdiction_review": "Workspace flagged for a sanctions review: {jurisdiction}",
+    "workspace_refused": (
+        "This workspace couldn't be opened because of international sanctions. If this is wrong, "
+        "contact support."
+    ),
+}
+
+ONBOARDING_STEPS: Final[dict[str, str]] = {
+    "company": "Company details",
+    "registrations": "Registrations",
+    "bank": "Bank account",
+    "team": "Team",
+    "data_import": "Import data",
+    "channels": "Email and WhatsApp",
+    "trade_lanes": "Trade lanes",
+}
+
+# What a step still needs (shown when it isn't done, and in 409 onboarding_step_incomplete).
+ONBOARDING_STEP_HINTS: Final[dict[str, str]] = {
+    "company.legal_name": "add the company's legal name",
+    "company.address": "add the registered address",
+    "company.country": "choose the company's country",
+    "company.currency": "choose the base currency",
+    "registrations": "add at least one registration (tax id, export licence...)",
+    "bank": "add the bank account buyers pay into",
+    "team": "invite a colleague",
+    "data_import": "import or add your parties and products",
+    "channels": "connect an email or WhatsApp account",
+    "trade_lanes": "install the document rules for your trade lanes",
+}
+
+EVENT_LINES.update(
+    {
+        "party.tax_ids_flagged": "Tax ids flagged for review",
+        "onboarding.step_completed": "Onboarding: {label} done",
+        "onboarding.step_skipped": "Onboarding: {label} skipped",
+        "workspace.security_updated": "Sign-in security changed",
+        "workspace.screening_flagged": "Workspace flagged for a sanctions review",
+    }
+)

@@ -19,6 +19,15 @@ class PartyRepository(BaseRepository[Party]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def with_tax_ids_after(self, after: uuid.UUID | None, limit: int) -> list[Party]:
+        """The next `limit` parties (archived too) that hold tax ids, by id, locked so a
+        concurrent edit waits for the recheck instead of being overwritten (ADR 0119)."""
+        stmt = select(Party).where(func.jsonb_array_length(Party.tax_ids) > 0)
+        if after is not None:
+            stmt = stmt.where(Party.id > after)
+        stmt = stmt.order_by(Party.id).limit(limit).with_for_update()
+        return list((await self.db.execute(stmt)).scalars())
+
     @staticmethod
     def _where(
         *,
@@ -27,8 +36,13 @@ class PartyRepository(BaseRepository[Party]):
         q: str | None,
         include_inactive: bool,
         include_archived: bool = False,
+        tax_id_status: str | None = None,
     ) -> list[ColumnElement[bool]]:
         clauses: list[ColumnElement[bool]] = []
+        if tax_id_status:
+            # Statuses stored at write time / by the recheck (ADR 0119); containment uses no index,
+            # but it runs inside the tenant's rows only.
+            clauses.append(Party.tax_ids.contains([{"status": tax_id_status}]))
         if not include_archived:
             clauses.append(Party.archived_at.is_(None))
         if role:
@@ -58,6 +72,7 @@ class PartyRepository(BaseRepository[Party]):
         cursor: str | None,
         limit: int | None,
         include_archived: bool = False,
+        tax_id_status: str | None = None,
     ) -> tuple[list[Party], str | None]:
         where = self._where(
             role=role,
@@ -65,6 +80,7 @@ class PartyRepository(BaseRepository[Party]):
             q=q,
             include_inactive=include_inactive,
             include_archived=include_archived,
+            tax_id_status=tax_id_status,
         )
         stmt = select(Party).where(*where)
         return await self.page(stmt, sort=[Party.legal_name, Party.id], cursor=cursor, limit=limit)

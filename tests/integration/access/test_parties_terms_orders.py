@@ -54,7 +54,9 @@ async def test_party_tax_ids_are_validated_by_the_country_pack(
         headers=ws.headers(),
     )
     assert ok.status_code == 201
-    assert ok.json()["tax_ids"] == [{"type": "GSTIN", "value": GSTIN}]
+    assert [(t["type"], t["value"], t["status"]) for t in ok.json()["tax_ids"]] == [
+        ("GSTIN", GSTIN, "verified")
+    ]
     bad = await client.post(
         PARTIES,
         json={**base, "tax_ids": [{"type": "GSTIN", "value": "27AAPFU0939F1ZX"}]},

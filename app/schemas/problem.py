@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ValidationIssue(BaseModel):
-    """One field that needs attention (422 from request validation)."""
+    """One field that needs attention (422): from request validation, or from a business rule
+    that checks a field (a tax id its country pack refuses), in the same shape."""
 
     loc: list[str | int] = Field(description="Where the value is: body, query, path or header.")
     msg: str
@@ -49,5 +50,7 @@ class Problem(BaseModel):
         default=None, description="Machine-readable specifics, e.g. {'code': 'already_booked'}."
     )
     errors: list[ValidationIssue] | None = Field(
-        default=None, description="Request validation only (422)."
+        default=None,
+        description="Fields that need attention (422): request validation, and field-level "
+        "business rules such as tax ids checked by the country pack.",
     )

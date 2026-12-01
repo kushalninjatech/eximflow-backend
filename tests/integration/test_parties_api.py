@@ -47,7 +47,16 @@ async def test_create_returns_201_with_etag(client: httpx.AsyncClient, ws: Works
     assert body["version"] == 1
     assert body["roles"] == ["customer"]
     # Validated and normalised by the DE pack (ADR 0078).
-    assert body["tax_ids"] == [{"type": "VAT", "value": "DE987654328"}]
+    assert body["tax_ids"] == [
+        {
+            "type": "VAT",
+            "value": "DE987654328",
+            "status": "verified",
+            "check": "check_digit",
+            "name": "VAT identification number",
+            "issue": None,
+        }
+    ]
     assert body["is_active"] is True
     uuid.UUID(body["id"])
 
