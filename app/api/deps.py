@@ -246,6 +246,7 @@ def get_product_service(
         ProductDGRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        TimerRepository(db),
     )
 
 
@@ -572,7 +573,14 @@ def get_import_service(
             audit,
             events,
         ),
-        ProductService(ctx, ProductRepository(db), ProductDGRepository(db), audit, events),
+        ProductService(
+            ctx,
+            ProductRepository(db),
+            ProductDGRepository(db),
+            audit,
+            events,
+            TimerRepository(db),
+        ),
         audit,
         events,
         storage=storage,

@@ -119,6 +119,58 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.02"
     allow_bank_details: false
+  # Smart inbox (ADR 0049): only run when the deterministic detector isn't sure it is English.
+  message_translate:
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: message_translation.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  intake_classify:
+    # Intent + evidence + card facts + promises, for every inbound message.
+    tier: decide
+    mode: structured
+    prompt_version: v1
+    output_schema: intake_classification.v1
+    temperature: 0
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  requirement_extract:
+    # Orders "AI analysis" (ADR 0051): the RFQ field by field; normalised by validators after.
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: requirement_extraction.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  reply_draft:
+    # A reply's text for a person's instruction; proposed to Approvals, scanned on the way out.
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: reply_draft.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
   import_column_mapping:
     # Onboarding: headers + a few sample cells of an uploaded sheet -> field per column.
     tier: fast

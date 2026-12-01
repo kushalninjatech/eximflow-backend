@@ -14,6 +14,7 @@ from app.models.document import (
     FieldEvidence,
 )
 from app.models.imports import Import, ImportRow
+from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
 from app.models.membership import Membership
@@ -75,6 +76,7 @@ __all__ = [
     "CanonicalField",
     "CheckRule",
     "CheckRun",
+    "Commitment",
     "Contact",
     "Container",
     "ContainerContent",
@@ -108,6 +110,7 @@ __all__ = [
     "LetterOfCredit",
     "Membership",
     "Message",
+    "MessageAnalysis",
     "MessageAttachment",
     "MessageKey",
     "MessageThread",
@@ -125,6 +128,7 @@ __all__ = [
     "Quotation",
     "QuotationLine",
     "Requirement",
+    "RequirementAnalysis",
     "RequirementLine",
     "RulePack",
     "RulePackVersion",

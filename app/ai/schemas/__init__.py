@@ -9,11 +9,21 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
+from app.ai.schemas.intake import (
+    IntakeClassification,
+    MessageTranslation,
+    ReplyDraft,
+    RequirementExtraction,
+)
 from app.ai.schemas.message_intent import MessageIntent
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "message_intent.v1": MessageIntent,
     "import_column_mapping.v1": ImportColumnMapping,
+    "message_translation.v1": MessageTranslation,
+    "intake_classification.v1": IntakeClassification,
+    "requirement_extraction.v1": RequirementExtraction,
+    "reply_draft.v1": ReplyDraft,
 }
 
 

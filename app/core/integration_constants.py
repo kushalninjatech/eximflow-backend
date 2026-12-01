@@ -54,6 +54,10 @@ class RiskFlag(StrEnum):
     BANK_DETAIL_CHANGE = "bank_detail_change"
     URGENCY_PRESSURE = "urgency_pressure"
     RISKY_ATTACHMENT = "risky_attachment"
+    # Added by the intake workflow (ADR 0049): deterministic phrases or the decide-tier reader's
+    # signals. They can only add a flag, never clear one; both hold the thread.
+    PROMPT_INJECTION = "prompt_injection"
+    SUSPECTED_PHISHING = "suspected_phishing"
 
 
 class ReferenceKind(StrEnum):

@@ -249,6 +249,11 @@ _INSTRUCTION_CUE = re.compile(
 _SHINGLE = 8
 
 
+def injection_phrases(text: str) -> list[str]:
+    """Prompt-injection phrases in any text (also used to screen inbound messages, ADR 0049)."""
+    return [_clip(m.group(0)) for m in _INJECTION.finditer(text)]
+
+
 def _injection(text: str) -> list[Finding]:
     return [
         Finding(FindingCode.INJECTED_INSTRUCTIONS, _clip(m.group(0)))
