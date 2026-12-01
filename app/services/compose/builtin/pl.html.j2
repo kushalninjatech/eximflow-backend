@@ -27,10 +27,21 @@
   <tr><td>{{ l.no }}</td><td>{{ l.marks }}</td><td>{{ m.f("lines." ~ i ~ ".description", l.description) }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ i ~ ".hs_code", l.hs_code) }}{% endif %}</td><td class="num">{{ m.f("lines." ~ i ~ ".quantity", l.quantity) }}</td><td>{{ m.f("lines." ~ i ~ ".unit", l.unit) }}</td><td class="num">{% if l.packages %}{{ m.f("lines." ~ i ~ ".packages", l.packages) }}{% endif %}</td><td>{% if l.package_type %}{{ m.f("lines." ~ i ~ ".package_type", l.package_type) }}{% endif %}</td><td class="num">{% if l.net_weight %}{{ m.f("lines." ~ i ~ ".net_weight", l.net_weight) }}{% endif %}</td><td class="num">{% if l.gross_weight %}{{ m.f("lines." ~ i ~ ".gross_weight", l.gross_weight) }}{% endif %}</td><td>{% if l.weight_unit %}{{ m.f("lines." ~ i ~ ".weight_unit", l.weight_unit) }}{% endif %}</td></tr>
   {% endfor %}
 </table>
+{% if packages %}
+<h3 style="margin-top:5mm">Packages</h3>
+{% if packing and packing.shipping_marks %}<p><strong>Shipping marks:</strong> {{ packing.shipping_marks }}</p>{% endif %}
+<table class="grid">
+  <tr><th>Package nos.</th><th class="num">Qty</th><th>Type</th><th>Line</th><th>Marks</th><th>Batch</th><th>Pallet</th><th>Container</th><th class="num">Contents</th><th class="num">Net (kg)</th><th class="num">Gross (kg)</th><th>Dimensions</th><th class="num">CBM</th></tr>
+  {% for p in packages %}
+  <tr><td>{{ p.numbers }}</td><td class="num">{{ p.count }}</td><td>{{ p.package_type }}</td><td>{{ p.line_no }}</td><td>{{ p.marks }}</td><td>{{ p.batch }}</td><td>{{ p.pallet_no }}</td><td>{{ p.container }}</td><td class="num">{{ p.quantity }} {{ p.quantity_unit }}</td><td class="num">{{ p.net_weight_kg }}</td><td class="num">{{ p.gross_weight_kg }}</td><td>{{ p.dimensions }}</td><td class="num">{{ p.volume_m3 }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
 <table class="totals grid">
   {% if totals.packages %}<tr><th>Total packages</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
   {% if totals.net_weight_kg %}<tr><th>Total net weight (kg)</th><td class="num">{{ m.f("totals.net_weight_kg", totals.net_weight_kg) }}</td></tr>{% endif %}
   {% if totals.gross_weight_kg %}<tr><th>Total gross weight (kg)</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
+  {% if totals.volume_m3 %}<tr><th>Total volume (m³)</th><td class="num">{{ totals.volume_m3 }}</td></tr>{% endif %}
 </table>
 {% if containers %}
 <h3 style="margin-top:5mm">Containers</h3>

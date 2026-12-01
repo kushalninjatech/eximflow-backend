@@ -17,9 +17,8 @@ from __future__ import annotations
 
 import math
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
@@ -68,7 +67,10 @@ from app.repositories.shipment import ShipmentRepositories
 from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
 from app.services.numbering_service import NumberingService
 from app.services.shipments import reminders, risk, tracks
+from app.services.shipments.execution import ExecutionHandlers
+from app.services.shipments.outcome import UNCHANGED, Outcome, jsonable
 from app.services.shipments.proposals import (
+    EXECUTION_PROPOSALS,
     BookingConfirmed,
     BookingRecorded,
     BookingUpdated,
@@ -95,6 +97,7 @@ from app.services.shipments.proposals import (
     TransitionRequested,
 )
 from app.services.shipments.requirements import FACT_FIELDS, RequirementSync, SyncResult
+from app.services.shipments.terms import with_incoterm_defaults
 
 SUBJECT = "shipment"
 # Milestones reported as "actual" can't be further in the future than this (clock skew).
@@ -113,16 +116,8 @@ class ApplyResult:
     subject_id: uuid.UUID | None = None
 
 
-@dataclass
-class _Outcome:
-    event: str
-    payload: dict[str, Any] = field(default_factory=dict)
-    changes: dict[str, Any] = field(default_factory=dict)
-    subject_id: uuid.UUID | None = None
-    changed: bool = True
-
-
-_UNCHANGED = _Outcome(event="", changed=False)
+_Outcome = Outcome
+_UNCHANGED = UNCHANGED
 
 
 def _cutoff_column(kind: CutoffKind) -> str:
@@ -133,7 +128,7 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-class ShipmentCoordinator:
+class ShipmentCoordinator(ExecutionHandlers):
     def __init__(
         self,
         ctx: TenantContext,
@@ -152,8 +147,14 @@ class ShipmentCoordinator:
         if self._numbering is None:
             raise RuntimeError("ShipmentCoordinator.create needs a NumberingService")
         await self._check_parties(
-            data.customer_id, data.shipper_id, data.consignee_id, data.notify_party_id
+            data.customer_id,
+            data.shipper_id,
+            data.consignee_id,
+            data.notify_party_id,
+            data.forwarder_id,
+            data.cha_id,
         )
+        data = with_incoterm_defaults(data)
         if data.owner_user_id is not None:
             await self._require_member(data.owner_user_id)
         await self._check_ports(data.pol, data.pod)
@@ -178,7 +179,15 @@ class ShipmentCoordinator:
                 realisation_required=await self._realisation_required(data.trade_direction),
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
-                **data.model_dump(),
+                **{
+                    **data.model_dump(),
+                    "freight_terms": data.freight_terms.value if data.freight_terms else None,
+                    "insurance_responsibility": (
+                        data.insurance_responsibility.value
+                        if data.insurance_responsibility
+                        else None
+                    ),
+                },
             )
         )
         await self._r.shipments.flush()
@@ -205,6 +214,22 @@ class ShipmentCoordinator:
         return ShipmentRead.model_validate(shipment)
 
     # ---------------------------------------------------------------- apply
+
+    async def lock(
+        self, shipment_id: uuid.UUID, *, expected_version: int | None = None
+    ) -> Shipment:
+        """Lock the shipment row for a write that spans several steps (draft a document, then
+        apply the proposal that records it), checking `If-Match` and that it is still open."""
+        shipment = await self._r.shipments.get_live(shipment_id, lock=True)
+        if shipment is None:
+            raise NotFoundError(
+                copy.SHIPMENT["not_found"], context={"shipment_id": str(shipment_id)}
+            )
+        if expected_version is not None:
+            ensure_version(expected_version, shipment.version)
+        if shipment.status in TERMINAL_STATUSES:
+            raise ConflictError(copy.SHIPMENT["closed"], details={"code": "shipment_closed"})
+        return shipment
 
     async def apply(
         self,
@@ -309,6 +334,8 @@ class ShipmentCoordinator:
                 return await self._unwaive(s, p)
             case ScheduleUpdated():
                 return await self._update_schedule(s, p)
+            case _ if isinstance(p, EXECUTION_PROPOSALS):
+                return await self._execute(s, p, now=now)
             case _:  # pragma: no cover - the union is exhaustive
                 raise BadRequestError("Unknown proposal.")
 
@@ -335,6 +362,7 @@ class ShipmentCoordinator:
             realisations=money.realisations,
             realisations_complete=money.realisations_complete,
             incentive_claims_open=money.incentive_claims_open,
+            transport_released=await self._r.transport_documents.any_released(s.id),
         )
 
     async def _transition(self, s: Shipment, p: TransitionRequested, *, now: datetime) -> _Outcome:
@@ -458,9 +486,19 @@ class ShipmentCoordinator:
         await self._check_parties(
             *(
                 values.get(k)
-                for k in ("customer_id", "shipper_id", "consignee_id", "notify_party_id")
+                for k in (
+                    "customer_id",
+                    "shipper_id",
+                    "consignee_id",
+                    "notify_party_id",
+                    "forwarder_id",
+                    "cha_id",
+                )
             )
         )
+        for key in ("freight_terms", "insurance_responsibility"):
+            if values.get(key) is not None:
+                values[key] = values[key].value
         if values.get("owner_user_id") is not None:
             await self._require_member(values["owner_user_id"])
         await self._check_ports(values.get("pol"), values.get("pod"))
@@ -548,6 +586,10 @@ class ShipmentCoordinator:
             raise NotFoundError(copy.SHIPMENT["line_not_found"])
         if await self._r.contents.exists_for_line(row.id):
             raise ConflictError(copy.SHIPMENT["line_has_contents"])
+        if await self._r.packages.exists_for_line(row.id):
+            raise ConflictError(
+                copy.EXECUTION["line_has_packages"], details={"code": "line_has_packages"}
+            )
         await self._r.lines.delete(row)
         await self._refresh_value(s)
         return _Outcome(
@@ -731,12 +773,16 @@ class ShipmentCoordinator:
                 )
             )
         else:
+            times = (row.planned_at, row.actual_at)
             before = {k: _jsonable(getattr(row, k)) for k in values}
             for key, value in values.items():
                 setattr(row, key, value)
             if not changes_between(before, {k: _jsonable(getattr(row, k)) for k in values}):
                 return _Outcome(event="", changed=False, subject_id=row.id)
             await self._r.milestones.flush()
+            # Recording it again keeps the earlier times (ETA revisions, ADR 0090).
+            await self._revise(s, row, times, remark=m.note, source=m.source, now=now)
+        self.eta_follows(s, row)
         return _Outcome(
             event="shipment.milestone_recorded",
             payload={
@@ -770,9 +816,7 @@ class ShipmentCoordinator:
         )
 
     async def _update_container(self, s: Shipment, p: ContainerUpdated) -> _Outcome:
-        row = await self._r.containers.get_for_shipment(s.id, p.container_id)
-        if row is None:
-            raise NotFoundError(copy.SHIPMENT["container_not_found"])
+        row = await self._live_container(s, p.container_id)
         values = p.changes.model_dump(exclude_unset=True)
         if values.get("vgm_method") is not None:
             values["vgm_method"] = values["vgm_method"].value
@@ -816,9 +860,7 @@ class ShipmentCoordinator:
             await self._booking(s, booking_id)
 
     async def _add_content(self, s: Shipment, p: ContainerContentAdded) -> _Outcome:
-        container = await self._r.containers.get_for_shipment(s.id, p.container_id)
-        if container is None:
-            raise NotFoundError(copy.SHIPMENT["container_not_found"])
+        container = await self._live_container(s, p.container_id)
         line = await self._r.lines.get_for_shipment(s.id, p.content.shipment_line_id)
         if line is None:
             raise NotFoundError(copy.SHIPMENT["line_not_found"])
@@ -829,6 +871,7 @@ class ShipmentCoordinator:
                 **p.content.model_dump(),
             )
         )
+        await self.check_allocation(s, line.id)
         return _Outcome(
             event="shipment.container_content_added",
             payload={"container_id": str(container.id), "line_id": str(line.id)},
@@ -1233,14 +1276,4 @@ class ShipmentCoordinator:
             )
 
 
-def _jsonable(value: Any) -> Any:
-    """Comparable, JSON-safe form of a column value for audit diffs."""
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    if isinstance(value, Decimal):
-        return format(value.normalize(), "f")
-    if isinstance(value, list):
-        return [_jsonable(v) for v in value]
-    return value
+_jsonable = jsonable

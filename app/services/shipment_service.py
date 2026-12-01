@@ -18,6 +18,7 @@ from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
 from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
 from app.core.shipment_constants import (
     PHASE_ORDER,
+    REQUIREMENT_DONE,
     RISK_ORDER,
     TRACK_STATES,
     CalendarItemKind,
@@ -31,18 +32,22 @@ from app.core.shipment_constants import (
     Track,
 )
 from app.core.tenancy import TenantContext
-from app.models.shipment import Booking, Container, Shipment
+from app.models.shipment import Booking, Container, Milestone, Shipment
 from app.repositories.identity import TenantRepository
 from app.repositories.shipment import GroupAggregate, ShipmentRepositories
 from app.schemas.shipment import (
+    BookingCancel,
     BookingConfirm,
     BookingCreate,
     BookingRead,
+    BookingRolloverRead,
+    BookingRolloverRequest,
     BookingUpdate,
     CalendarDay,
     CalendarItem,
     ContainerContentCreate,
     ContainerContentRead,
+    ContainerContentUpdate,
     ContainerCreate,
     ContainerRead,
     ContainerUpdate,
@@ -53,6 +58,8 @@ from app.schemas.shipment import (
     MapShipment,
     MilestoneRead,
     MilestoneRecord,
+    MilestoneRevisionRead,
+    MilestoneUpdate,
     MoneyTotal,
     ShipmentCalendar,
     ShipmentCreate,
@@ -75,8 +82,10 @@ from app.schemas.shipment import (
     TrackChangeRead,
     TransitionOptionRead,
     TransitionRequest,
+    VgmDeclarationRead,
     tracks_of,
 )
+from app.schemas.shipment_execution import RequirementCreate, RequirementUpdate
 from app.schemas.shipment_requirement import (
     RequiredDocumentRead,
     ShipmentRequirements,
@@ -86,11 +95,16 @@ from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.services.shipments import tracks
 from app.services.shipments.coordinator import ApplyResult, ShipmentCoordinator
 from app.services.shipments.proposals import (
+    BookingCancelled,
     BookingConfirmed,
     BookingRecorded,
+    BookingRolledOver,
     BookingUpdated,
     ContainerAdded,
+    ContainerArchived,
     ContainerContentAdded,
+    ContainerContentRemoved,
+    ContainerContentUpdated,
     ContainerUpdated,
     CutoffChanged,
     DetailsUpdated,
@@ -98,8 +112,12 @@ from app.services.shipments.proposals import (
     LineRemoved,
     LineUpdated,
     MilestoneRecorded,
+    MilestoneRemoved,
+    MilestoneUpdated,
+    RequirementAdded,
     RequirementsRefreshRequested,
     RequirementUnwaived,
+    RequirementUpdated,
     RequirementWaived,
     ShipmentProposal,
     TransitionRequested,
@@ -267,11 +285,11 @@ class ShipmentService:
                 "phase_label": copy.PHASE_LABELS[s.phase],
                 "transitions": [_option(o) for o in tracks.options(facts)],
                 "lines": [ShipmentLineRead.model_validate(x) for x in lines],
-                "bookings": [BookingRead.model_validate(b) for b in bookings],
-                "current_booking": BookingRead.model_validate(current) if current else None,
+                "bookings": await self._bookings_read(bookings),
+                "current_booking": (await self._bookings_read([current]))[0] if current else None,
                 "cutoffs": self._cutoffs(current, facts.milestones_done),
                 "containers": await self._containers(s.id),
-                "milestones": [MilestoneRead.model_validate(m) for m in milestones],
+                "milestones": await self._milestones_read(milestones),
                 "open_tasks": [
                     TaskRead.model_validate(t)
                     for t in await self._r.tasks.for_shipment(s.id, open_only=True)
@@ -323,8 +341,9 @@ class ShipmentService:
         """Required documents with live statuses from the documents (no write on read)."""
         s = await self._require(shipment_id)
         rows = await self._r.requirements.for_shipment(s.id, only_required=True)
-        documents = await self._r.requirements.current_documents(s.id)
+        documents = await self._coordinator.requirements.documents(s.id)
         outstanding = set(await self._coordinator.requirements.outstanding(s.id))
+        now = clock.now()
         items: builtins.list[RequiredDocumentRead] = []
         for row in rows:
             status, document_id = live_status(row, documents)
@@ -348,6 +367,14 @@ class ShipmentService:
                     notes=list(row.notes),
                     sources=list(row.sources),
                     depends_on=list(row.depends_on),
+                    added_manually=row.added_manually,
+                    owner_user_id=row.owner_user_id,
+                    due_at=row.due_at,
+                    overdue=row.due_at is not None
+                    and row.due_at < now
+                    and status not in REQUIREMENT_DONE,
+                    note=row.note,
+                    buyer_instructions=row.buyer_instructions,
                 )
             )
         items.sort(
@@ -389,6 +416,29 @@ class ShipmentService:
             expected_version=expected_version,
         )
         return await self.requirements(shipment_id)
+
+    async def add_requirement(
+        self, shipment_id: uuid.UUID, body: RequirementCreate, *, expected_version: int | None
+    ) -> Versioned[ShipmentRequirements]:
+        result = await self._apply(
+            shipment_id, RequirementAdded(requirement=body), expected_version=expected_version
+        )
+        return await self.requirements(shipment_id), result.shipment.version
+
+    async def update_requirement(
+        self,
+        shipment_id: uuid.UUID,
+        document_type_code: str,
+        body: RequirementUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ShipmentRequirements]:
+        result = await self._apply(
+            shipment_id,
+            RequirementUpdated(document_type_code=document_type_code, changes=body),
+            expected_version=expected_version,
+        )
+        return await self.requirements(shipment_id), result.shipment.version
 
     async def refresh_requirements(
         self, shipment_id: uuid.UUID, *, expected_version: int | None
@@ -468,6 +518,13 @@ class ShipmentService:
             for x in await self._r.lines.for_shipment(shipment_id)
         ]
 
+    async def get_line(self, shipment_id: uuid.UUID, line_id: uuid.UUID) -> ShipmentLineRead:
+        await self._require(shipment_id)
+        row = await self._r.lines.get_for_shipment(shipment_id, line_id)
+        if row is None:
+            raise NotFoundError(copy.SHIPMENT["line_not_found"])
+        return ShipmentLineRead.model_validate(row)
+
     async def add_line(
         self, shipment_id: uuid.UUID, data: ShipmentLineCreate, *, expected_version: int | None
     ) -> Versioned[ShipmentLineRead]:
@@ -509,9 +566,51 @@ class ShipmentService:
 
     async def list_bookings(self, shipment_id: uuid.UUID) -> builtins.list[BookingRead]:
         await self._require(shipment_id)
+        return await self._bookings_read(await self._r.bookings.for_shipment(shipment_id))
+
+    async def _bookings_read(self, rows: Sequence[Booking]) -> builtins.list[BookingRead]:
+        """Bookings with their roll-over history (one query for all of them)."""
+        rolls = await self._r.rollovers.for_bookings([b.id for b in rows])
         return [
-            BookingRead.model_validate(b) for b in await self._r.bookings.for_shipment(shipment_id)
+            BookingRead.model_validate(b).model_copy(
+                update={
+                    "rollovers": [
+                        BookingRolloverRead.model_validate(r) for r in rolls.get(b.id, [])
+                    ]
+                }
+            )
+            for b in rows
         ]
+
+    async def roll_over(
+        self,
+        shipment_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        data: BookingRolloverRequest,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id,
+            BookingRolledOver(booking_id=booking_id, rollover=data),
+            expected_version=expected_version,
+        )
+        return await self._booking(result), result.shipment.version
+
+    async def cancel_booking(
+        self,
+        shipment_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        data: BookingCancel,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[BookingRead]:
+        result = await self._apply(
+            shipment_id,
+            BookingCancelled(booking_id=booking_id, reason=data.reason),
+            expected_version=expected_version,
+        )
+        return await self._booking(result), result.shipment.version
 
     async def add_booking(
         self, shipment_id: uuid.UUID, data: BookingCreate, *, expected_version: int | None
@@ -571,7 +670,7 @@ class ShipmentService:
         assert result.subject_id is not None
         row = await self._r.bookings.get_for_shipment(result.shipment.id, result.subject_id)
         assert row is not None
-        return BookingRead.model_validate(row)
+        return (await self._bookings_read([row]))[0]
 
     # ---------------------------------------------------------------- containers
 
@@ -617,6 +716,41 @@ class ShipmentService:
         )
         return await self._container(result.shipment.id, container_id), result.shipment.version
 
+    async def archive_container(
+        self, shipment_id: uuid.UUID, container_id: uuid.UUID, *, expected_version: int | None
+    ) -> int:
+        result = await self._apply(
+            shipment_id,
+            ContainerArchived(container_id=container_id),
+            expected_version=expected_version,
+        )
+        return result.shipment.version
+
+    async def update_content(
+        self,
+        shipment_id: uuid.UUID,
+        content_id: uuid.UUID,
+        data: ContainerContentUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ContainerRead]:
+        result = await self._apply(
+            shipment_id,
+            ContainerContentUpdated(content_id=content_id, changes=data),
+            expected_version=expected_version,
+        )
+        return await self._container(result.shipment.id, result.subject_id), result.shipment.version
+
+    async def remove_content(
+        self, shipment_id: uuid.UUID, content_id: uuid.UUID, *, expected_version: int | None
+    ) -> int:
+        result = await self._apply(
+            shipment_id,
+            ContainerContentRemoved(content_id=content_id),
+            expected_version=expected_version,
+        )
+        return result.shipment.version
+
     async def _containers(self, shipment_id: uuid.UUID) -> builtins.list[ContainerRead]:
         containers = await self._r.containers.for_shipment(shipment_id)
         return await self._with_contents(containers)
@@ -633,11 +767,21 @@ class ShipmentService:
         self, containers: builtins.list[Container]
     ) -> builtins.list[ContainerRead]:
         contents = await self._r.contents.for_containers([c.id for c in containers])
+        declared = await self._r.vgm.current_for_containers([c.id for c in containers])
         by_container: dict[uuid.UUID, builtins.list[ContainerContentRead]] = defaultdict(list)
         for item in contents:
             by_container[item.container_id].append(ContainerContentRead.model_validate(item))
         return [
-            ContainerRead.model_validate(c).model_copy(update={"contents": by_container[c.id]})
+            ContainerRead.model_validate(c).model_copy(
+                update={
+                    "contents": by_container[c.id],
+                    "vgm_declaration": (
+                        VgmDeclarationRead.model_validate(declared[c.id])
+                        if c.id in declared
+                        else None
+                    ),
+                }
+            )
             for c in containers
         ]
 
@@ -645,9 +789,20 @@ class ShipmentService:
 
     async def list_milestones(self, shipment_id: uuid.UUID) -> builtins.list[MilestoneRead]:
         await self._require(shipment_id)
+        return await self._milestones_read(await self._r.milestones.for_shipment(shipment_id))
+
+    async def _milestones_read(self, rows: Sequence[Milestone]) -> builtins.list[MilestoneRead]:
+        """Milestones with their revision history (ETA revisions), one query for all."""
+        revisions = await self._r.milestone_revisions.for_milestones([m.id for m in rows])
         return [
-            MilestoneRead.model_validate(m)
-            for m in await self._r.milestones.for_shipment(shipment_id)
+            MilestoneRead.model_validate(m).model_copy(
+                update={
+                    "revisions": [
+                        MilestoneRevisionRead.model_validate(r) for r in revisions.get(m.id, [])
+                    ]
+                }
+            )
+            for m in rows
         ]
 
     async def record_milestone(
@@ -658,7 +813,34 @@ class ShipmentService:
         )
         row = await self._r.milestones.get_by_code(shipment_id, data.code.value)
         assert row is not None
-        return MilestoneRead.model_validate(row), result.shipment.version
+        return (await self._milestones_read([row]))[0], result.shipment.version
+
+    async def update_milestone(
+        self,
+        shipment_id: uuid.UUID,
+        milestone_id: uuid.UUID,
+        data: MilestoneUpdate,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[MilestoneRead]:
+        result = await self._apply(
+            shipment_id,
+            MilestoneUpdated(milestone_id=milestone_id, changes=data),
+            expected_version=expected_version,
+        )
+        row = await self._r.milestones.get_for_shipment(shipment_id, milestone_id)
+        assert row is not None
+        return (await self._milestones_read([row]))[0], result.shipment.version
+
+    async def remove_milestone(
+        self, shipment_id: uuid.UUID, milestone_id: uuid.UUID, *, expected_version: int | None
+    ) -> int:
+        result = await self._apply(
+            shipment_id,
+            MilestoneRemoved(milestone_id=milestone_id),
+            expected_version=expected_version,
+        )
+        return result.shipment.version
 
     # ---------------------------------------------------------------- Gantt
 
@@ -882,6 +1064,10 @@ class ShipmentService:
         return await self._coordinator.apply(
             shipment_id, proposal, expected_version=expected_version
         )
+
+    async def version(self, shipment_id: uuid.UUID) -> int:
+        """The shipment's current version (the ETag of its sub-resources)."""
+        return (await self._require(shipment_id)).version
 
     async def _require(self, shipment_id: uuid.UUID) -> Shipment:
         s = await self._r.shipments.get_live(shipment_id)

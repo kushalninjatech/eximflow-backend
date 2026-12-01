@@ -44,6 +44,7 @@ from app.models.party import Party
 from app.models.payments import Invoice, PaymentReceived
 from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
+from app.models.shipment_execution import TransportDocument
 from app.models.task import Task
 from app.models.tracking import TrackingSubscription
 
@@ -323,6 +324,12 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
                 TrackingSubscription.ref_value,
                 TrackingSubscription.shipment_id,
                 TrackingSubscription.ref_type == TrackingRefType.BILL_OF_LADING.value,
+            ),
+            # BL / AWB / CMR numbers recorded on the shipment's transport documents (ADR 0090).
+            _via_shipment(
+                "transport_document_number",
+                TransportDocument.number,
+                TransportDocument.shipment_id,
             ),
         ],
         SubjectType.DOCUMENT: [

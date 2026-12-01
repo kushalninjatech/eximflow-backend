@@ -10,9 +10,12 @@ from datetime import datetime
 
 from sqlalchemy import func, select
 
+from app.core.document_constants import DocumentStatus
+from app.core.execution_constants import TransportDocumentStatus
 from app.models.document import Document
 from app.models.product import Product
 from app.models.shipment import ShipmentLine
+from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.base import BaseRepository
 
@@ -25,6 +28,28 @@ class DocumentFact:
     document_type_code: str
     status: str
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class RequirementFact:
+    """Something else that counts as a document of a type for the checklist: a transport document
+    (no document id when it was recorded without a file, ADR 0090), or the per-container VGM
+    coverage (ADR 0091)."""
+
+    id: uuid.UUID | None
+    document_type_code: str
+    status: str
+    created_at: datetime
+
+
+# A transport document's status as a document status (ADR 0090): under our review until the
+# carrier issues it; issued and released count as approved.
+TRANSPORT_AS_DOCUMENT: dict[str, str] = {
+    TransportDocumentStatus.DRAFT.value: DocumentStatus.IN_REVIEW.value,
+    TransportDocumentStatus.DRAFT_APPROVED.value: DocumentStatus.IN_REVIEW.value,
+    TransportDocumentStatus.ISSUED.value: DocumentStatus.ISSUED.value,
+    TransportDocumentStatus.RELEASED.value: DocumentStatus.ISSUED.value,
+}
 
 
 @dataclass(frozen=True)
@@ -75,6 +100,25 @@ class ShipmentDocRequirementRepository(BaseRepository[ShipmentDocRequirement]):
             .order_by(Document.created_at, Document.id)
         )
         return [DocumentFact(*row) for row in (await self.db.execute(stmt)).all()]
+
+    async def transport_facts(self, shipment_id: uuid.UUID) -> builtins.list[RequirementFact]:
+        """The shipment's transport documents as document facts (ADR 0090): the issued copy or
+        the draft when there is a file, else no document id."""
+        facts: list[RequirementFact] = []
+        transport = (
+            select(
+                TransportDocument.document_id,
+                TransportDocument.draft_document_id,
+                TransportDocument.document_type_code,
+                TransportDocument.status,
+                TransportDocument.updated_at,
+            )
+            .where(TransportDocument.shipment_id == shipment_id)
+            .order_by(TransportDocument.draft_received_at, TransportDocument.id)
+        )
+        for issued, draft, code, status, at in (await self.db.execute(transport)).all():
+            facts.append(RequirementFact(issued or draft, code, TRANSPORT_AS_DOCUMENT[status], at))
+        return facts
 
     async def cargo(self, shipment_id: uuid.UUID) -> builtins.list[CargoFact]:
         stmt = (

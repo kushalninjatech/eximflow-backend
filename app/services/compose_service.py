@@ -22,7 +22,7 @@ import hashlib
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
 from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
@@ -67,7 +67,7 @@ from app.services.brand_images import load_image
 from app.services.check_service import CheckService
 from app.services.compose import exports
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
-from app.services.compose.context import ComposeContext, build_view, shared_fields
+from app.services.compose.context import ComposeContext, VgmSnap, build_view, shared_fields
 from app.services.compose.finalize import blocking_rules, doc_name
 from app.services.compose.loader import Loaded, SnapshotLoader
 from app.services.compose.matrix import (
@@ -126,6 +126,18 @@ class ResolvedTemplate:
     template_id: uuid.UUID | None
     letterhead_lines: tuple[str, ...]
     logo_document_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class ContainerScope:
+    """Draft a document for one container of the shipment (a VGM declaration, ADR 0091): the
+    snapshot keeps only that container, the document keeps the container's number and lineage."""
+
+    container_id: uuid.UUID
+    vgm: VgmSnap
+    # The container's current document of this type (a new version of it), or None.
+    previous_document_id: uuid.UUID | None = None
+    doc_number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -214,7 +226,9 @@ class ComposeService:
 
     # ================================================================ generate
 
-    async def generate(self, req: GenerateRequest) -> GeneratedDocumentRead:
+    async def generate(
+        self, req: GenerateRequest, *, container: ContainerScope | None = None
+    ) -> GeneratedDocumentRead:
         doc_type = req.type
         explicit = await self._explicit_template(req.template_id, doc_type)
         letterhead = tuple(explicit.letterhead_lines) if explicit else ()
@@ -225,6 +239,7 @@ class ComposeService:
             sales_order_id=req.sales_order_id,
             letterhead_lines=letterhead,
         )
+        loaded = await self._scoped(doc_type, loaded, container)
         assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
         template = explicit or await self._pick_template(doc_type, loaded, assist.variant)
         if explicit is None and template.letterhead_lines:
@@ -234,8 +249,12 @@ class ComposeService:
                 sales_order_id=req.sales_order_id,
                 letterhead_lines=template.letterhead_lines,
             )
+            loaded = await self._scoped(doc_type, loaded, container)
         shipment = loaded.shipment
-        number = await self._number(doc_type, loaded)
+        if container is not None:
+            number = container.doc_number or await self._numbering.next(SERIES[doc_type])
+        else:
+            number = await self._number(doc_type, loaded)
         lc = loaded.master.lc
         goods = None
         if doc_type in LC_DESCRIPTION_TYPES and lc is not None and lc.goods_description:
@@ -259,6 +278,8 @@ class ComposeService:
                 doc_number=number,
                 shipment_id=shipment.id if shipment else None,
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
+                own_lineage=container is not None,
+                lineage_document_id=container.previous_document_id if container else None,
             )
         )
         document = stored.document
@@ -322,6 +343,29 @@ class ComposeService:
             },
         )
         return await self._read(gen)
+
+    async def _scoped(
+        self, doc_type: ComposeDocType, loaded: Loaded, container: ContainerScope | None
+    ) -> Loaded:
+        """One container's document (VGM per container, ADR 0091). A shipment-wide VGM is refused
+        once VGM is declared per container, so the two never share a lineage."""
+        shipment = loaded.shipment
+        if container is None:
+            per_container = (
+                doc_type is ComposeDocType.VGM
+                and shipment is not None
+                and await self._r.shipments.vgm.any_for_shipment(shipment.id)
+            )
+            if per_container:
+                raise ConflictError(
+                    copy.EXECUTION["vgm_per_container"], details={"code": "vgm_per_container"}
+                )
+            return loaded
+        kept = [c for c in loaded.master.containers if c.id == container.container_id]
+        if not kept:
+            raise NotFoundError(copy.SHIPMENT["container_not_found"])
+        master = loaded.master.model_copy(update={"containers": kept, "vgm": container.vgm})
+        return replace(loaded, master=master)
 
     async def preview(self, req: GenerateRequest) -> str:
         """The HTML exactly as `generate` would render it, with nothing stored, numbered or

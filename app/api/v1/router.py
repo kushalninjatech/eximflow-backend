@@ -35,12 +35,14 @@ from app.api.v1.endpoints import (
     outbox,
     parties,
     party_banking,
+    party_document_requirements,
     payments,
     products,
     purser,
     reference,
     rule_packs,
     search,
+    shipment_documents,
     shipments,
     skills,
     stream,
@@ -61,6 +63,7 @@ api_router.include_router(access.router)
 api_router.include_router(company.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
+api_router.include_router(party_document_requirements.router)
 api_router.include_router(products.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)
@@ -71,6 +74,7 @@ api_router.include_router(document_templates.router)
 api_router.include_router(documents.router)
 api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
+api_router.include_router(shipment_documents.router)
 api_router.include_router(tracking.router)
 api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)

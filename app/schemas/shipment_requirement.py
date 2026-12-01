@@ -39,6 +39,15 @@ class RequiredDocumentRead(BaseModel):
     notes: list[str]
     sources: list[str]
     depends_on: list[dict[str, Any]]
+    # DOC-12 (ADR 0093): a person added it; who owns it and by when; their note.
+    added_manually: bool = False
+    owner_user_id: uuid.UUID | None = None
+    due_at: datetime | None = None
+    # Due and not approved or waived yet.
+    overdue: bool = False
+    note: str | None = None
+    # From the customer's document rules: originals, copies, legalisation, wording, labelling.
+    buyer_instructions: dict[str, Any] | None = None
 
 
 class ShipmentRequirements(BaseModel):

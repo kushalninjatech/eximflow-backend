@@ -29,11 +29,15 @@ from app.services.compose.context import (
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
+    PackageSnap,
+    PackingTotalsSnap,
     PartySnap,
     SignatorySnap,
     TaxIdSnap,
     kg,
 )
+from app.services.shipments import packing
+from app.services.shipments.execution import row_facts
 
 # Documents that tell the buyer where to pay (ADR 0078).
 BANK_DOC_TYPES = frozenset({ComposeDocType.PI, ComposeDocType.CI})
@@ -377,6 +381,11 @@ class SnapshotLoader:
         )
         lc = await self._lc(shipment.lc_id) if shipment.lc_id else None
         self._require(doc_type, lines, containers, booking, lc)
+        packages, packing_totals = (
+            await self._packing(shipment.id, rows, containers)
+            if doc_type is ComposeDocType.PL
+            else ([], None)
+        )
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
         master = MasterSnapshot(
@@ -411,6 +420,8 @@ class SnapshotLoader:
             containers=containers,
             booking=booking,
             lc=lc,
+            packages=packages,
+            packing=packing_totals,
             latest_ship_date=so.latest_ship_date if so else None,
             partial_shipment_allowed=so.partial_shipment_allowed if so else None,
             transhipment_allowed=so.transhipment_allowed if so else None,
@@ -503,6 +514,7 @@ class SnapshotLoader:
 
             out.append(
                 ContainerSnap(
+                    id=c.id,
                     number=c.container_number,
                     size_type=c.size_type,
                     seals=list(c.seal_numbers),
@@ -518,6 +530,66 @@ class SnapshotLoader:
                 )
             )
         return out
+
+    async def _packing(
+        self,
+        shipment_id: uuid.UUID,
+        lines: Sequence[ShipmentLine],
+        containers: Sequence[ContainerSnap],
+    ) -> tuple[list[PackageSnap], PackingTotalsSnap | None]:
+        """The packing list's package ranges and declared totals (ADR 0092), when one exists."""
+        pl = await self._r.shipments.packing_lists.for_shipment(shipment_id)
+        if pl is None:
+            return [], None
+        rows = await self._r.shipments.packages.for_list(pl.id)
+        by_line = {line.id: line for line in lines}
+        numbers = {c.id: c.number for c in containers}
+        out: list[PackageSnap] = []
+        facts: list[packing.RowTotals] = []
+        for row in rows:
+            t = packing.row_totals(row_facts(row))
+            facts.append(t)
+            line = by_line.get(row.shipment_line_id)
+            dims = None
+            if row.length is not None and row.width is not None and row.height is not None:
+                dims = (
+                    f"{_plain(row.length)} x {_plain(row.width)} x {_plain(row.height)}"
+                    f" {row.dimension_unit}"
+                )
+            out.append(
+                PackageSnap(
+                    package_from=row.package_from,
+                    package_to=row.package_to,
+                    count=t.count,
+                    line_no=line.line_no if line else None,
+                    description=line.description if line else None,
+                    package_type=row.package_type,
+                    marks=row.marks or pl.shipping_marks,
+                    batch=row.batch,
+                    pallet_no=row.pallet_no,
+                    container=numbers.get(row.container_id) if row.container_id else None,
+                    quantity=t.quantity,
+                    quantity_unit=row.quantity_unit,
+                    net_weight_kg=t.net_kg,
+                    gross_weight_kg=t.gross_kg,
+                    volume_m3=t.volume_m3,
+                    dimensions=dims,
+                )
+            )
+        computed = packing.totals(facts)
+        return out, PackingTotalsSnap(
+            packages=computed.packages,
+            net_weight_kg=(
+                pl.total_net_weight_kg if pl.total_net_weight_kg is not None else computed.net_kg
+            ),
+            gross_weight_kg=(
+                pl.total_gross_weight_kg
+                if pl.total_gross_weight_kg is not None
+                else computed.gross_kg
+            ),
+            volume_m3=pl.total_volume_m3 if pl.total_volume_m3 is not None else computed.volume_m3,
+            shipping_marks=pl.shipping_marks,
+        )
 
     async def _lc(self, lc_id: uuid.UUID) -> LCSnap | None:
         lc = await self._r.lookups.letter_of_credit(lc_id)
@@ -546,3 +618,7 @@ class SnapshotLoader:
                 for d in required
             ],
         )
+
+
+def _plain(value: Decimal) -> str:
+    return format(value.normalize(), "f")

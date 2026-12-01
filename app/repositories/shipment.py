@@ -45,6 +45,7 @@ from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.party import PartyRepository
+from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
 from app.repositories.product import ProductRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.rule_pack import (
@@ -53,6 +54,14 @@ from app.repositories.rule_pack import (
     RulePackRepository,
     RulePackVersionRepository,
     RuleSuggestionRepository,
+)
+from app.repositories.shipment_execution import (
+    BookingRolloverRepository,
+    MilestoneRevisionRepository,
+    PackingListPackageRepository,
+    PackingListRepository,
+    TransportDocumentRepository,
+    VgmDeclarationRepository,
 )
 from app.repositories.shipment_requirement import ShipmentDocRequirementRepository
 from app.repositories.shipment_tracks import ShipmentTrackChangeRepository, TrackFactsRepository
@@ -344,9 +353,10 @@ class ContainerRepository(BaseRepository[Container]):
     model = Container
 
     async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[Container]:
+        """The shipment's live containers (archived ones are removed from it, ADR 0090)."""
         stmt = (
             select(Container)
-            .where(Container.shipment_id == shipment_id)
+            .where(Container.shipment_id == shipment_id, Container.archived_at.is_(None))
             .order_by(Container.created_at, Container.id)
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -363,7 +373,9 @@ class ContainerRepository(BaseRepository[Container]):
         self, shipment_id: uuid.UUID, number: str, *, except_id: uuid.UUID | None = None
     ) -> bool:
         stmt = select(Container.id).where(
-            Container.shipment_id == shipment_id, Container.container_number == number
+            Container.shipment_id == shipment_id,
+            Container.container_number == number,
+            Container.archived_at.is_(None),
         )
         if except_id is not None:
             stmt = stmt.where(Container.id != except_id)
@@ -389,6 +401,40 @@ class ContainerContentRepository(BaseRepository[ContainerContent]):
         stmt = select(ContainerContent.id).where(ContainerContent.shipment_line_id == line_id)
         return (await self.db.execute(stmt)).first() is not None
 
+    async def get_for_shipment(
+        self, shipment_id: uuid.UUID, content_id: uuid.UUID
+    ) -> ContainerContent | None:
+        stmt = (
+            select(ContainerContent)
+            .join(Container, Container.id == ContainerContent.container_id)
+            .where(ContainerContent.id == content_id, Container.shipment_id == shipment_id)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def for_line(self, line_id: uuid.UUID) -> builtins.list[ContainerContent]:
+        """Everything of one cargo line packed into the shipment's live containers."""
+        stmt = (
+            select(ContainerContent)
+            .join(Container, Container.id == ContainerContent.container_id)
+            .where(ContainerContent.shipment_line_id == line_id, Container.archived_at.is_(None))
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[ContainerContent]:
+        stmt = (
+            select(ContainerContent)
+            .join(Container, Container.id == ContainerContent.container_id)
+            .where(Container.shipment_id == shipment_id, Container.archived_at.is_(None))
+            .order_by(ContainerContent.created_at, ContainerContent.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def count_for_container(self, container_id: uuid.UUID) -> int:
+        stmt = select(func.count(ContainerContent.id)).where(
+            ContainerContent.container_id == container_id
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
 
 class MilestoneRepository(BaseRepository[Milestone]):
     model = Milestone
@@ -405,6 +451,14 @@ class MilestoneRepository(BaseRepository[Milestone]):
 
     async def get_by_code(self, shipment_id: uuid.UUID, code: str) -> Milestone | None:
         stmt = select(Milestone).where(Milestone.shipment_id == shipment_id, Milestone.code == code)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_for_shipment(
+        self, shipment_id: uuid.UUID, milestone_id: uuid.UUID
+    ) -> Milestone | None:
+        stmt = select(Milestone).where(
+            Milestone.id == milestone_id, Milestone.shipment_id == shipment_id
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
 
@@ -485,6 +539,14 @@ class ShipmentRepositories:
     # Status tracks (ADR 0071): their history and the facts other modules record.
     track_changes: ShipmentTrackChangeRepository
     track_facts: TrackFactsRepository
+    # Shipment execution (C2, ADRs 0090-0093).
+    rollovers: BookingRolloverRepository
+    milestone_revisions: MilestoneRevisionRepository
+    vgm: VgmDeclarationRepository
+    packing_lists: PackingListRepository
+    packages: PackingListPackageRepository
+    transport_documents: TransportDocumentRepository
+    buyer_rules: PartyDocumentRequirementRepository
 
     @classmethod
     def from_session(cls, db: AsyncSession) -> ShipmentRepositories:
@@ -512,4 +574,11 @@ class ShipmentRepositories:
             tenants=TenantRepository(db),
             track_changes=ShipmentTrackChangeRepository(db),
             track_facts=TrackFactsRepository(db),
+            rollovers=BookingRolloverRepository(db),
+            milestone_revisions=MilestoneRevisionRepository(db),
+            vgm=VgmDeclarationRepository(db),
+            packing_lists=PackingListRepository(db),
+            packages=PackingListPackageRepository(db),
+            transport_documents=TransportDocumentRepository(db),
+            buyer_rules=PartyDocumentRequirementRepository(db),
         )

@@ -113,6 +113,7 @@ from app.repositories.orders import (
 )
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.party_bank import PartyBankAccountRepository
+from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
 from app.repositories.product import ProductDGRepository, ProductRepository
@@ -144,6 +145,7 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
@@ -193,6 +195,8 @@ from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import OrderRepositories
+from app.services.packing_list_service import PackingListService
+from app.services.party_document_requirement_service import PartyDocumentRequirementService
 from app.services.party_service import PartyService
 from app.services.party_summary_service import PartySummaryService
 from app.services.payee_checks import BankVerificationApplier
@@ -224,6 +228,7 @@ from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
+from app.services.shipment_summary_service import ShipmentSummaryService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.signals import TrackSignals
 from app.services.skill_service import SkillService
@@ -234,6 +239,8 @@ from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
 from app.services.tracking_sync_service import TrackingSyncService
 from app.services.tracking_wiring import build_tracking_service, tracking_settings
+from app.services.transport_document_service import TransportDocumentService
+from app.services.vgm_service import VgmService
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
 
@@ -782,6 +789,43 @@ def get_shipment_service(
     )
 
 
+def get_shipment_summary_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ShipmentSummaryService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentSummaryService(
+        repos,
+        ShipmentCoordinator(ctx, repos),
+        ShipmentSummaryRepository(db),
+        money_visible=Permission.FINANCE_READ in current.permissions,
+    )
+
+
+def get_transport_document_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> TransportDocumentService:
+    repos = ShipmentRepositories.from_session(db)
+    return TransportDocumentService(repos, ShipmentCoordinator(ctx, repos))
+
+
+def get_party_document_requirement_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PartyDocumentRequirementService:
+    return PartyDocumentRequirementService(
+        ctx,
+        PartyDocumentRequirementRepository(db),
+        PartyRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db)),
+        permissions=current.permissions,
+    )
+
+
 def get_view_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -1103,6 +1147,32 @@ async def get_compose_service(
             logo_max_bytes=settings.compose_logo_max_bytes,
         ),
     )
+
+
+def get_packing_list_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    compose: ComposeService = Depends(get_compose_service),
+) -> PackingListService:
+    repos = ShipmentRepositories.from_session(db)
+    return PackingListService(repos, ShipmentCoordinator(ctx, repos), compose)
+
+
+def get_packing_list_reader(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> PackingListService:
+    """Reads and saves of the packing list don't need the document engine."""
+    repos = ShipmentRepositories.from_session(db)
+    return PackingListService(repos, ShipmentCoordinator(ctx, repos))
+
+
+def get_vgm_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    compose: ComposeService = Depends(get_compose_service),
+) -> VgmService:
+    repos = ShipmentRepositories.from_session(db)
+    return VgmService(repos, ShipmentCoordinator(ctx, repos), compose)
 
 
 def get_document_template_service(

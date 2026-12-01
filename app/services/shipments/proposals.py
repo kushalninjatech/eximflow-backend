@@ -7,25 +7,39 @@ API endpoints, timers and (later) AI workflows build one of these and hand it to
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, model_validator
 
-from app.core.shipment_constants import TRACK_STATES, CutoffKind, TaskSource, Track
+from app.core.execution_constants import VgmMassUnit
+from app.core.shipment_constants import TRACK_STATES, CutoffKind, TaskSource, Track, VgmMethod
 from app.schemas.common import StrictModel
 from app.schemas.shipment import (
     BookingConfirm,
     BookingCreate,
+    BookingRolloverRequest,
     BookingUpdate,
     ContainerContentCreate,
+    ContainerContentUpdate,
     ContainerCreate,
     ContainerUpdate,
     MilestoneRecord,
+    MilestoneUpdate,
     ShipmentLineCreate,
     ShipmentLineUpdate,
     ShipmentUpdate,
     TaskCreate,
     TaskUpdate,
+)
+from app.schemas.shipment_execution import (
+    PackingListWrite,
+    RequirementCreate,
+    RequirementUpdate,
+    TransportDocumentCreate,
+    TransportDocumentIssue,
+    TransportDocumentRelease,
+    TransportDocumentUpdate,
 )
 
 
@@ -187,6 +201,135 @@ class RequirementsRefreshRequested(StrictModel):
     kind: Literal["requirements_refresh"] = "requirements_refresh"
 
 
+# ---------------------------------------------------------------- shipment execution (C2)
+
+
+class BookingRolledOver(StrictModel):
+    """The carrier rolled the booking to another sailing (ADR 0090)."""
+
+    kind: Literal["booking_rolled_over"] = "booking_rolled_over"
+    booking_id: uuid.UUID
+    rollover: BookingRolloverRequest
+
+
+class BookingCancelled(StrictModel):
+    kind: Literal["booking_cancelled"] = "booking_cancelled"
+    booking_id: uuid.UUID
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class ContainerArchived(StrictModel):
+    """Remove a container from the shipment (archive; refused while anything points at it)."""
+
+    kind: Literal["container_archived"] = "container_archived"
+    container_id: uuid.UUID
+
+
+class ContainerContentUpdated(StrictModel):
+    kind: Literal["container_content_updated"] = "container_content_updated"
+    content_id: uuid.UUID
+    changes: ContainerContentUpdate
+
+
+class ContainerContentRemoved(StrictModel):
+    kind: Literal["container_content_removed"] = "container_content_removed"
+    content_id: uuid.UUID
+
+
+class MilestoneUpdated(StrictModel):
+    kind: Literal["milestone_updated"] = "milestone_updated"
+    milestone_id: uuid.UUID
+    changes: MilestoneUpdate
+
+
+class MilestoneRemoved(StrictModel):
+    kind: Literal["milestone_removed"] = "milestone_removed"
+    milestone_id: uuid.UUID
+
+
+class RequirementAdded(StrictModel):
+    """A person adds a document the rules don't ask for (DOC-12, ADR 0093)."""
+
+    kind: Literal["requirement_added"] = "requirement_added"
+    requirement: RequirementCreate
+
+
+class RequirementUpdated(StrictModel):
+    kind: Literal["requirement_updated"] = "requirement_updated"
+    document_type_code: Annotated[str, Field(min_length=2, max_length=32)]
+    changes: RequirementUpdate
+
+
+class VgmFacts(StrictModel):
+    """A VGM declaration as the VGM service validated and computed it (ADR 0091)."""
+
+    method: VgmMethod
+    mass_unit: VgmMassUnit
+    verified_gross_mass: Decimal
+    tare_mass: Decimal | None = None
+    cargo_mass: Decimal | None = None
+    packing_mass: Decimal | None = None
+    max_gross_mass: Decimal | None = None
+    weighed_at: AwareDatetime | None = None
+    weighing_place: str | None = None
+    weighing_reference: str | None = None
+    method_approval_reference: str | None = None
+    signatory_name: str
+    signatory_position: str | None = None
+    signed_at: AwareDatetime
+    submitted_at: AwareDatetime | None = None
+    doc_number: str | None = None
+    document_id: uuid.UUID | None = None
+    generated_document_id: uuid.UUID | None = None
+
+
+class VgmDeclared(StrictModel):
+    kind: Literal["vgm_declared"] = "vgm_declared"
+    container_id: uuid.UUID
+    declaration: VgmFacts
+
+
+class PackingListSaved(StrictModel):
+    """The packing list's packages and header replaced (SHP-11, ADR 0092)."""
+
+    kind: Literal["packing_list_saved"] = "packing_list_saved"
+    packing_list: PackingListWrite
+
+
+class PackingListFinalized(StrictModel):
+    kind: Literal["packing_list_finalized"] = "packing_list_finalized"
+    document_id: uuid.UUID | None = None
+    generated_document_id: uuid.UUID | None = None
+
+
+class TransportDocumentRecorded(StrictModel):
+    kind: Literal["transport_document_recorded"] = "transport_document_recorded"
+    document: TransportDocumentCreate
+
+
+class TransportDocumentUpdated(StrictModel):
+    kind: Literal["transport_document_updated"] = "transport_document_updated"
+    transport_document_id: uuid.UUID
+    changes: TransportDocumentUpdate
+
+
+class TransportDocumentDraftApproved(StrictModel):
+    kind: Literal["transport_document_draft_approved"] = "transport_document_draft_approved"
+    transport_document_id: uuid.UUID
+
+
+class TransportDocumentIssued(StrictModel):
+    kind: Literal["transport_document_issued"] = "transport_document_issued"
+    transport_document_id: uuid.UUID
+    issue: TransportDocumentIssue
+
+
+class TransportDocumentReleased(StrictModel):
+    kind: Literal["transport_document_released"] = "transport_document_released"
+    transport_document_id: uuid.UUID
+    release: TransportDocumentRelease
+
+
 ShipmentProposal = Annotated[
     TransitionRequested
     | DetailsUpdated
@@ -210,6 +353,44 @@ ShipmentProposal = Annotated[
     | RequirementUnwaived
     | RequirementsRefreshRequested
     | TracksRefreshRequested
-    | ScheduleUpdated,
+    | ScheduleUpdated
+    | BookingRolledOver
+    | BookingCancelled
+    | ContainerArchived
+    | ContainerContentUpdated
+    | ContainerContentRemoved
+    | MilestoneUpdated
+    | MilestoneRemoved
+    | RequirementAdded
+    | RequirementUpdated
+    | VgmDeclared
+    | PackingListSaved
+    | PackingListFinalized
+    | TransportDocumentRecorded
+    | TransportDocumentUpdated
+    | TransportDocumentDraftApproved
+    | TransportDocumentIssued
+    | TransportDocumentReleased,
     Field(discriminator="kind"),
 ]
+
+# Proposals handled by the execution handlers (`app/services/shipments/execution.py`).
+EXECUTION_PROPOSALS = (
+    BookingRolledOver,
+    BookingCancelled,
+    ContainerArchived,
+    ContainerContentUpdated,
+    ContainerContentRemoved,
+    MilestoneUpdated,
+    MilestoneRemoved,
+    RequirementAdded,
+    RequirementUpdated,
+    VgmDeclared,
+    PackingListSaved,
+    PackingListFinalized,
+    TransportDocumentRecorded,
+    TransportDocumentUpdated,
+    TransportDocumentDraftApproved,
+    TransportDocumentIssued,
+    TransportDocumentReleased,
+)

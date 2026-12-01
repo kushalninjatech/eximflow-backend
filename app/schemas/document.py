@@ -119,6 +119,11 @@ class GeneratedFile:
     doc_number: str
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
+    # One subject can hold several documents of a type (a VGM declaration per container, ADR
+    # 0091): `own_lineage` keeps this one apart from the subject's other documents of the type. It
+    # becomes a new version of `lineage_document_id`'s lineage, or starts a new lineage.
+    own_lineage: bool = False
+    lineage_document_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

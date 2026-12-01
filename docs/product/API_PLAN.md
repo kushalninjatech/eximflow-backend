@@ -109,7 +109,7 @@ Rules added by this plan:
 | `GET/POST /parties/{id}/bank-accounts` · `GET/PATCH/DELETE …/{bank_account_id}` | Party bank accounts | PTY-03d, PTY-06 | C0 | main |
 | `POST /parties/{id}/bank-accounts/{bank_account_id}/verify` | Second-person verification (verifier ≠ editor; any change resets it) | PTY-07 | C0 | main |
 | `GET /parties/{id}/summary` | Counts and totals: open orders, shipments in transit, receivables, last contact | PTY-03a, PTY-03g/h | C1 | main |
-| `GET/POST /parties/{id}/document-requirements` · `PATCH/DELETE …/{rule_id}` | Per-buyer document rules feeding the shipment checklist | PTY-03f, PTY-08 | C2 | new |
+| `GET/POST /parties/{id}/document-requirements` · `PATCH/DELETE …/{rule_id}` | Per-buyer document rules feeding the shipment checklist | PTY-03f, PTY-08 | C2 | main |
 | `POST /parties/{id}/merge {into_party_id}` | Merge duplicates and re-point records | PTY-09 | P1 | new |
 | `GET/POST /parties/{id}/screenings` | Sanctions/denied-party screening log | PTY-10, SCR-01 | P1 | new |
 | `GET/POST /parties/{id}/credit-limits` · `PATCH …/{id}` · `GET /parties/{id}/exposure` | Credit limits and exposure check | PTY-11, SO-08 | P1 | new |
@@ -175,23 +175,23 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /shipments` · `GET/PATCH /shipments/{id}` | Shipments, list views, file | SHP-01–03 | C2 | change (parties block: forwarder, CHA, freight terms, insurance responsibility; status tracks done: `tracks`, `phase`, `?phase=&ops=&documents=&money=&regulatory=`, `group_by` per track, ADR 0071) |
+| `GET/POST /shipments` · `GET/PATCH /shipments/{id}` | Shipments, list views, file | SHP-01–03 | C2 | main (parties block: forwarder, CHA, freight terms, insurance responsibility, defaults from the Incoterm, ADR 0090; status tracks: `tracks`, `phase`, `?phase=&ops=&documents=&money=&regulatory=`, `group_by` per track, ADR 0071) |
 | `POST /shipments/{id}/transitions` · `GET /shipments/{id}/track-changes` | Status changes with guards; status history | SHP-16, SHP-03m | C2 | main (`{track, to, reason}`, ADR 0071) |
 | `GET /shipments/timeline` · `/calendar` · `/map` · `GET /shipments/{id}/timeline` | Views | SHP-01, SHP-03 | C2 | main |
-| `/shipments/{id}/lines` CRUD | Cargo lines | SHP-03c, SHP-05 | C2 | change — missing: `GET /shipments/{id}/lines/{id}` |
+| `/shipments/{id}/lines` CRUD | Cargo lines | SHP-03c, SHP-05 | C2 | main |
 | `/shipments/{id}/bookings` list/create/patch + `/confirm` + `PUT …/cutoffs/{kind}` | Booking and cut-offs | SHP-03d, SHP-06/07 | C2 | main |
-| `POST /shipments/{id}/bookings/{bid}/rollover {vessel, voyage, etd, reason}` | Roll-over, keeping history | SHP-08 | C2 | new |
-| `POST /shipments/{id}/bookings/{bid}/cancel` | Cancel a booking | SHP-06 | C2 | new |
+| `POST /shipments/{id}/bookings/{bid}/rollover {vessel, voyage, etd, reason}` | Roll-over, keeping history | SHP-08 | C2 | main |
+| `POST /shipments/{id}/bookings/{bid}/cancel` | Cancel a booking | SHP-06 | C2 | main |
 | `/shipments/{id}/containers` list/create/patch + `POST …/contents` | Containers and contents | SHP-03e, SHP-09/10 | C2 | main |
-| `DELETE /shipments/{id}/containers/{cid}` · `PATCH/DELETE …/contents/{content_id}` | Remove a container, re-allocate cargo | SHP-09/10 | C2 | new |
-| `POST /shipments/{id}/containers/{cid}/vgm {method, weights, signatory}` | VGM calculation; creates the VGM declaration document | SHP-12 | C2 | new |
-| `GET/PUT /shipments/{id}/packing-list` · `POST …/packing-list/finalize` | Package ranges, weights, CBM, marks, batches; totals | SHP-11 | C2 | new (needs a packages table) |
-| `GET/POST /shipments/{id}/transport-documents` · `PATCH …/{tid}` | BL/AWB record | SHP-14 | C2 | new |
-| `POST …/transport-documents/{tid}/approve-draft` · `/issue` · `/release` | BL draft → issued → released | SHP-14 | C2 | new |
-| `/shipments/{id}/milestones` list/create | Milestones | SHP-03h, SHP-15 | C2 | change (add PATCH and DELETE; ETA revision history) |
+| `DELETE /shipments/{id}/containers/{cid}` · `PATCH/DELETE …/contents/{content_id}` | Remove a container, re-allocate cargo | SHP-09/10 | C2 | main |
+| `POST /shipments/{id}/containers/{cid}/vgm {method, weights, signatory}` | VGM calculation; creates the VGM declaration document | SHP-12 | C2 | main |
+| `GET/PUT /shipments/{id}/packing-list` · `POST …/packing-list/finalize` | Package ranges, weights, CBM, marks, batches; totals; consistency with lines and containers; finalize drafts the PL document (ADR 0092) | SHP-11 | C2 | main |
+| `GET/POST /shipments/{id}/transport-documents` · `GET/PATCH …/{tid}` | BL/AWB record | SHP-14 | C2 | main |
+| `POST …/transport-documents/{tid}/approve-draft` · `/issue` · `/release` | BL draft → issued → released | SHP-14 | C2 | main |
+| `/shipments/{id}/milestones` list/create/patch/delete | Milestones; each change of a time kept in `revisions` (ETA revisions, ADR 0090) | SHP-03h, SHP-15 | C2 | main |
 | `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` | Required documents checklist | SHP-03f | C2 | main |
-| `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | new |
-| `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | new |
+| `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | main |
+| `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | main |
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
@@ -348,14 +348,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **346 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **372 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 255 |
-| `change` (exists in part, or needs work) | 68 |
-| `new` | 291 |
-| **Total the screens need** | **614** |
+| `main` (exists, serves the screen) | 291 |
+| `change` (exists in part, or needs work) | 58 |
+| `new` | 268 |
+| **Total the screens need** | **617** |
 
 New endpoints by phase:
 
@@ -363,13 +363,13 @@ New endpoints by phase:
 |---|---|
 | C0 | 5 |
 | C1 | 35 |
-| C2 | 26 |
+| C2 | 3 |
 | C3 | 16 |
 | C4 | 24 |
 | C5 | 11 |
 | C6 | 7 |
 | C7 | 10 |
-| **Core v1 (C0–C7)** | **134** |
+| **Core v1 (C0–C7)** | **111** |
 | P1 | 131 |
 | P2 | 23 |
 | AI | 3 |

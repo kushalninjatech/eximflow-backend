@@ -255,10 +255,13 @@ class DocumentService:
         if subject_id is None:
             raise BadRequestError(copy.COMPOSE["subject_required"])
         code = data.document_type_code
-        await self._r.documents.lock_key(f"{tenant}:{subject}:{subject_id}:{code}")
-        previous = await self._r.documents.current_for_subject(
-            subject=subject, subject_id=subject_id, type_code=code
-        )
+        if data.own_lineage:
+            previous = await self._lineage_current(data)
+        else:
+            await self._r.documents.lock_key(f"{tenant}:{subject}:{subject_id}:{code}")
+            previous = await self._r.documents.current_for_subject(
+                subject=subject, subject_id=subject_id, type_code=code
+            )
         sha = sha256_hex(data.data)
         if previous is not None and previous.sha256 == sha:
             return DocumentUploadResult(
@@ -328,6 +331,28 @@ class DocumentService:
             await self._enqueue_render(doc.id)
         await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=DocumentRead.model_validate(doc), created=True)
+
+    async def _lineage_current(self, data: GeneratedFile) -> Document | None:
+        """The current version of an explicit lineage (`own_lineage`, ADR 0091), locked; None to
+        start a new one. A lineage of another subject or type is never continued."""
+        if data.lineage_document_id is None:
+            return None
+        first = await self._r.documents.get_doc(data.lineage_document_id)
+        if first is None:
+            return None
+        await self._r.documents.lock_key(f"{self._ctx.tenant_id}:lineage:{first.lineage_id}")
+        current = next(
+            (d for d in await self._r.documents.versions(first.lineage_id) if d.is_current), None
+        )
+        if current is None:
+            return None
+        same_subject = (current.shipment_id, current.sales_order_id) == (
+            data.shipment_id,
+            data.sales_order_id,
+        )
+        if current.document_type_code != data.document_type_code or not same_subject:
+            return None
+        return await self._r.documents.get_doc(current.id, lock=True)
 
     async def _type_code(self, meta: DocumentUploadMeta) -> str:
         code = meta.document_type_code or OTHER_DOCUMENT_TYPE

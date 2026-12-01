@@ -8,6 +8,23 @@
   <tr><th>Vessel / voyage</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>VGM cut-off</th><td>{{ transport.vgm_cutoff }}</td></tr>
   {% if transport.pol %}<tr><th>Port of loading</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th></th><td></td></tr>{% endif %}
 </table>
+{% if vgm %}
+<table class="grid">
+  <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">VERIFIED GROSS MASS</th><th>Unit</th><th>Method</th></tr>
+  <tr><td>{{ m.f("containers.0.number", vgm.container_number) }}</td><td>{{ vgm.size_type }}</td><td>{{ vgm.seals }}</td><td class="num"><strong>{{ m.f("containers.0.vgm_weight", vgm.verified_gross_mass) }}</strong></td><td>{{ vgm.mass_unit }}</td><td>{{ vgm.method_label }}</td></tr>
+</table>
+<table class="meta">
+  {% if vgm.tare_mass %}<tr><th>Container tare</th><td>{{ vgm.tare_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.cargo_mass %}<tr><th>Packages and cargo items</th><td>{{ vgm.cargo_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.packing_mass %}<tr><th>Packing and securing material</th><td>{{ vgm.packing_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.max_gross_mass %}<tr><th>Maximum gross mass (CSC plate)</th><td>{{ vgm.max_gross_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.weighed_at %}<tr><th>Weighed</th><td>{{ vgm.weighed_at }} {{ vgm.weighing_place }}</td></tr>{% endif %}
+  {% if vgm.weighing_reference %}<tr><th>Weighbridge ticket / certificate</th><td>{{ vgm.weighing_reference }}</td></tr>{% endif %}
+  {% if vgm.method_approval_reference %}<tr><th>Method approval</th><td>{{ vgm.method_approval_reference }}</td></tr>{% endif %}
+</table>
+<p class="declaration">The shipper declares that the gross mass stated above is the VERIFIED GROSS MASS of the packed container, obtained by {{ vgm.method_label }} in accordance with SOLAS Chapter VI, Regulation 2.</p>
+<div class="signature">Signed for {{ seller.name }} by {{ vgm.signatory_name }}{% if vgm.signatory_position %}, {{ vgm.signatory_position }}{% endif %} on {{ vgm.signed_at }}</div>
+{% else %}
 <table class="grid">
   <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">Verified gross mass</th><th>Unit</th><th>Method</th><th class="num">Tare</th><th class="num">Cargo</th></tr>
   {% for c in containers %}{% set i = loop.index0 %}
@@ -16,4 +33,5 @@
 </table>
 <p class="declaration">The shipper declares that the verified gross mass stated above was obtained by the method shown, in accordance with SOLAS Chapter VI, Regulation 2.</p>
 <div class="signature">Authorised person: ______________________ &nbsp; For {{ seller.name }}</div>
+{% endif %}
 {% endblock %}

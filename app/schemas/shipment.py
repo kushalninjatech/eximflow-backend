@@ -23,6 +23,7 @@ from pydantic import (
 from app.core import copy
 from app.core.constants import ActorType, ProductCategory, TradeDirection
 from app.core.copy import MILESTONE_LABELS
+from app.core.execution_constants import FreightTerms, InsuranceResponsibility, VgmMassUnit
 from app.core.shipment_constants import (
     PARALLEL_TRACKS,
     TRACK_STATES,
@@ -138,6 +139,11 @@ class ShipmentCreate(StrictModel):
     consignee_text: LongText | None = None
     notify_party_id: uuid.UUID | None = None
     notify_text: LongText | None = None
+    # The parties block (SHP-03b): freight terms and insurance default from the Incoterm.
+    forwarder_id: uuid.UUID | None = None
+    cha_id: uuid.UUID | None = None
+    freight_terms: FreightTerms | None = None
+    insurance_responsibility: InsuranceResponsibility | None = None
     mode: TransportMode = TransportMode.SEA
     origin_country: CountryCode | None = None
     destination_country: CountryCode
@@ -179,6 +185,10 @@ class ShipmentUpdate(StrictModel):
     consignee_text: LongText | None = None
     notify_party_id: uuid.UUID | None = None
     notify_text: LongText | None = None
+    forwarder_id: uuid.UUID | None = None
+    cha_id: uuid.UUID | None = None
+    freight_terms: FreightTerms | None = None
+    insurance_responsibility: InsuranceResponsibility | None = None
     mode: TransportMode | None = None
     origin_country: CountryCode | None = None
     destination_country: CountryCode | None = None
@@ -296,6 +306,10 @@ class ShipmentRead(BaseModel):
     consignee_text: str | None
     notify_party_id: uuid.UUID | None
     notify_text: str | None
+    forwarder_id: uuid.UUID | None = None
+    cha_id: uuid.UUID | None = None
+    freight_terms: FreightTerms | None = None
+    insurance_responsibility: InsuranceResponsibility | None = None
     mode: TransportMode
     origin_country: str | None
     destination_country: str
@@ -574,6 +588,49 @@ class BookingConfirm(_BookingFields):
         return self
 
 
+_CUTOFF_FIELDS = ("si_cutoff", "vgm_cutoff", "dg_cutoff", "cy_cutoff", "doc_cutoff")
+
+
+class BookingRolloverRequest(StrictModel):
+    """The carrier rolled the cargo to another vessel or sailing (SHP-08). Cut-offs not given
+    move with the ETD; the booking keeps its number and the roll-over is kept as history."""
+
+    vessel_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    vessel_imo: Annotated[str, StringConstraints(pattern=r"^[0-9]{7}$")] | None = None
+    voyage_no: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+    etd: AwareDatetime
+    eta: AwareDatetime | None = None
+    reason: Reason
+    si_cutoff: AwareDatetime | None = None
+    vgm_cutoff: AwareDatetime | None = None
+    dg_cutoff: AwareDatetime | None = None
+    cy_cutoff: AwareDatetime | None = None
+    doc_cutoff: AwareDatetime | None = None
+    # Move the cut-offs not given by the change of ETD (they are set relative to the sailing).
+    shift_cutoffs: bool = True
+
+    @model_validator(mode="after")
+    def _valid(self) -> BookingRolloverRequest:
+        _eta_after_etd(self.etd, self.eta)
+        for name in _CUTOFF_FIELDS:
+            at = getattr(self, name)
+            if at is not None and at > self.etd:
+                raise ValueError(f"{name} can't be after the new ETD.")
+        return self
+
+    def cutoffs(self) -> dict[str, datetime]:
+        """The cut-offs the carrier gave for the new sailing."""
+        return {n: getattr(self, n) for n in _CUTOFF_FIELDS if getattr(self, n) is not None}
+
+
+class BookingCancel(StrictModel):
+    """Cancel a booking with the reason (SHP-06). It stops being the current booking."""
+
+    reason: Reason
+
+
 class CutoffWrite(StrictModel):
     """Set or clear (null) one cut-off of a booking."""
 
@@ -585,6 +642,28 @@ class CutoffRead(BaseModel):
     label: str
     at: datetime
     done: bool
+
+
+class BookingRolloverRead(BaseModel):
+    """One roll-over: the sailing the booking was on, the one it moved to, and why."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    booking_id: uuid.UUID
+    from_vessel_name: str | None
+    from_voyage_no: str | None
+    from_etd: datetime | None
+    from_eta: datetime | None
+    to_vessel_name: str | None
+    to_voyage_no: str | None
+    to_etd: datetime | None
+    to_eta: datetime | None
+    cutoffs_before: dict[str, Any]
+    cutoffs_after: dict[str, Any]
+    reason: str
+    rolled_at: datetime
+    created_by: uuid.UUID | None
 
 
 class BookingRead(BaseModel):
@@ -614,7 +693,11 @@ class BookingRead(BaseModel):
     free_days_destination: int | None
     confirmed_at: datetime | None
     is_current: bool
+    cancel_reason: str | None = None
+    cancelled_at: datetime | None = None
     created_at: datetime
+    # Roll-overs of this booking, newest first (SHP-03d, ADR 0090).
+    rollovers: list[BookingRolloverRead] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- containers
@@ -698,6 +781,27 @@ class ContainerContentCreate(StrictModel):
         return self
 
 
+class ContainerContentUpdate(StrictModel):
+    """Re-allocate cargo (SHP-10): change the packages or weights, or move it to another container
+    of the shipment. The cargo line stays; remove the content and add another for that."""
+
+    container_id: uuid.UUID | None = None
+    packages_count: Count | None = None
+    net_weight: Measure | None = None
+    gross_weight: Measure | None = None
+    weight_unit: UnitCode | None = None
+    volume: Measure | None = None
+    volume_unit: UnitCode | None = None
+
+    @model_validator(mode="after")
+    def _units(self) -> ContainerContentUpdate:
+        for name in ("container_id", "packages_count"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be empty.")
+        _weights_have_unit(self.net_weight, self.gross_weight, self.weight_unit, partial=True)
+        return self
+
+
 class ContainerContentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -710,6 +814,38 @@ class ContainerContentRead(BaseModel):
     weight_unit: str | None
     volume: Decimal4 | None
     volume_unit: str | None
+
+
+class VgmDeclarationRead(BaseModel):
+    """A container's verified gross mass as the shipper declared it (SHP-12, ADR 0091)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    shipment_id: uuid.UUID
+    container_id: uuid.UUID
+    container_number: str
+    method: VgmMethod
+    verified_gross_mass: Decimal4
+    mass_unit: VgmMassUnit
+    tare_mass: Decimal4 | None
+    cargo_mass: Decimal4 | None
+    packing_mass: Decimal4 | None
+    max_gross_mass: Decimal4 | None
+    weighed_at: datetime | None
+    weighing_place: str | None
+    weighing_reference: str | None
+    method_approval_reference: str | None
+    signatory_name: str
+    signatory_position: str | None
+    signed_at: datetime
+    submitted_at: datetime | None
+    is_current: bool
+    superseded_at: datetime | None
+    doc_number: str | None
+    document_id: uuid.UUID | None
+    generated_document_id: uuid.UUID | None
+    created_at: datetime
 
 
 class ContainerRead(BaseModel):
@@ -730,6 +866,8 @@ class ContainerRead(BaseModel):
     is_reefer: bool
     reefer_temp_c: Decimal | None
     contents: list[ContainerContentRead] = Field(default_factory=list)
+    # The current VGM declaration (method, signatory, document), when one was made.
+    vgm_declaration: VgmDeclarationRead | None = None
 
 
 # ---------------------------------------------------------------- milestones
@@ -750,6 +888,37 @@ class MilestoneRecord(StrictModel):
         return self
 
 
+class MilestoneUpdate(StrictModel):
+    """Change a recorded milestone: a revised ETA, a corrected time (SHP-15). Each change of a time
+    is kept as a revision with its remark."""
+
+    planned_at: AwareDatetime | None = None
+    actual_at: AwareDatetime | None = None
+    location: Unlocode | None = None
+    note: LongText | None = None
+    # Why the time changed ("carrier advised new ETA"): kept on the revision.
+    remark: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+        | None
+    ) = None
+    source: MilestoneSource = MilestoneSource.MANUAL
+
+
+class MilestoneRevisionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    planned_before: datetime | None
+    planned_after: datetime | None
+    actual_before: datetime | None
+    actual_after: datetime | None
+    remark: str | None
+    source: MilestoneSource
+    actor_type: ActorType
+    actor_id: uuid.UUID | None
+    revised_at: datetime
+
+
 class MilestoneRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -762,6 +931,8 @@ class MilestoneRead(BaseModel):
     location: str | None
     source: MilestoneSource
     note: str | None
+    # Earlier times of this milestone (ETA revisions), newest first.
+    revisions: list[MilestoneRevisionRead] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _label(self) -> MilestoneRead:

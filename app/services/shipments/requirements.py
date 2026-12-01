@@ -12,6 +12,11 @@ have changed, and derives each row's status from the shipment's current document
 
 Statuses are always computed from the documents when read (no write on read paths); the stored
 status is refreshed whenever the coordinator applies a proposal.
+
+C2 (ADRs 0090, 0091, 0093): transport documents count as documents of their type (a BL draft is in
+review, an issued BL approved); when VGM is declared per container the VGM requirement is the worst
+of the live containers' VGM documents (one container without a VGM keeps it missing); the
+customer's document rules are one more rule pack (`buyer`); rows a person added stay required.
 """
 
 from __future__ import annotations
@@ -20,27 +25,39 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
+from pydantic import ValidationError
+
+from app.core import copy
 from app.core.constants import ProductCategory, TradeDirection
 from app.core.document_constants import DocumentStatus
 from app.core.rules_constants import (
+    GLOBAL_JURISDICTION,
     STAGE_ORDER,
     PackingMaterial,
     PaymentMethod,
     ProductFlag,
     RequirementLevel,
     RequirementStage,
+    RuleProvider,
     TransportMode,
 )
 from app.core.shipment_constants import REQUIREMENT_DONE, RequiredDocStatus
 from app.core.tenancy import TenantContext
+from app.models.party_document_requirement import PartyDocumentRequirement
 from app.models.shipment import Shipment
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.shipment import ShipmentRepositories
-from app.repositories.shipment_requirement import CargoFact, DocumentFact
-from app.rules.requirements import RequiredDocument, required_documents
+from app.repositories.shipment_requirement import CargoFact, RequirementFact
+from app.rules.requirements import (
+    PackSnapshot,
+    RequiredDocument,
+    RuleConditions,
+    RuleSpec,
+    required_documents,
+)
 from app.rules.requirements import ShipmentFacts as RuleFacts
 from app.services.rule_pack_service import RulePackService
 
@@ -90,11 +107,31 @@ _PACKING_MIXED = {"mixed": PackingMaterial.MIXED}
 UNKNOWN_COUNTRY = "ZZ"
 
 
+class StatusFact(Protocol):
+    """A document (or what counts as one) the requirement status reads."""
+
+    @property
+    def id(self) -> uuid.UUID | None: ...
+    @property
+    def document_type_code(self) -> str: ...
+    @property
+    def status(self) -> str: ...
+    @property
+    def created_at(self) -> datetime: ...
+
+
+# The customer's document rules, as a rule pack of their own (ADR 0093).
+BUYER_PACK = "buyer"
+MANUAL_SOURCE = "manual"
+VGM_CODE = "VGM"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
 def document_status(
-    code: str, documents: Iterable[DocumentFact]
+    code: str, documents: Iterable[StatusFact]
 ) -> tuple[RequiredDocStatus, uuid.UUID | None]:
     """The best status among the current documents of this type (ties: the newest)."""
-    best: tuple[int, datetime, DocumentFact] | None = None
+    best: tuple[int, datetime, StatusFact] | None = None
     for doc in documents:
         if doc.document_type_code != code:
             continue
@@ -108,8 +145,85 @@ def document_status(
     return status, best[2].id
 
 
+def with_vgm_coverage(
+    documents: Sequence[StatusFact],
+    coverage: Sequence[tuple[uuid.UUID | None, str | None]] | None,
+) -> list[StatusFact]:
+    """When VGM is declared per container (ADR 0091), the shipment's VGM is as far as its least
+    advanced container: one fact standing for the worst container replaces the VGM documents."""
+    if coverage is None:
+        return list(documents)
+    others = [d for d in documents if d.document_type_code != VGM_CODE]
+    if not coverage:
+        return others
+    worst = min(
+        coverage,
+        key=lambda c: _RANK[_DOC_STATUS.get(c[1] or "", RequiredDocStatus.MISSING)],
+    )
+    status = worst[1] or DocumentStatus.NOT_STARTED.value
+    return [*others, RequirementFact(worst[0], VGM_CODE, status, _EPOCH)]
+
+
+def buyer_pack(rules: Sequence[PartyDocumentRequirement]) -> PackSnapshot | None:
+    """The customer's live, active document rules as one global rule pack. They lead the merge
+    (priority 0: their provider wins) and their instructions become the note. A rule whose stored
+    conditions no longer validate is left out rather than failing the shipment."""
+    specs: list[RuleSpec] = []
+    for rule in rules:
+        try:
+            specs.append(
+                RuleSpec(
+                    rule_key=f"buyer.{rule.id.hex}",
+                    name=copy.BUYER_RULES["rule_name"],
+                    document_type_code=rule.document_type_code,
+                    conditions=RuleConditions.model_validate(rule.conditions or {}),
+                    provider=RuleProvider(rule.provider),
+                    needed_by_stage=RequirementStage(rule.needed_by_stage),
+                    level=RequirementLevel(rule.level),
+                    lead_time_days=rule.lead_time_days,
+                    priority=0,
+                    note=buyer_note(rule),
+                    source_citation=copy.BUYER_RULES["source"],
+                )
+            )
+        except (ValidationError, ValueError):
+            continue
+    if not specs:
+        return None
+    return PackSnapshot(pack_code=BUYER_PACK, jurisdiction=GLOBAL_JURISDICTION, rules=specs)
+
+
+def buyer_note(rule: PartyDocumentRequirement) -> str | None:
+    """The buyer's instructions in one line for the checklist note."""
+    t = copy.BUYER_RULES
+    parts: list[str] = []
+    if rule.originals is not None or rule.copies is not None:
+        parts.append(t["sets"].format(originals=rule.originals or 0, copies=rule.copies or 0))
+    if rule.legalisation and rule.legalisation != "none":
+        parts.append(t["legalised"].format(how=copy.LEGALISATION_LABELS.get(rule.legalisation)))
+    if rule.wording:
+        parts.append(t["wording"].format(text=rule.wording))
+    if rule.labelling:
+        parts.append(t["labelling"].format(text=rule.labelling))
+    if rule.notes:
+        parts.append(rule.notes)
+    return " · ".join(parts)[:2000] if parts else None
+
+
+def buyer_instructions(rule: PartyDocumentRequirement) -> dict[str, Any]:
+    return {
+        "rule_id": str(rule.id),
+        "originals": rule.originals,
+        "copies": rule.copies,
+        "legalisation": rule.legalisation,
+        "wording": rule.wording,
+        "labelling": rule.labelling,
+        "notes": rule.notes,
+    }
+
+
 def live_status(
-    row: ShipmentDocRequirement, documents: Sequence[DocumentFact]
+    row: ShipmentDocRequirement, documents: Sequence[StatusFact]
 ) -> tuple[RequiredDocStatus, uuid.UUID | None]:
     status, document_id = document_status(row.document_type_code, documents)
     if row.waived_reason is not None:
@@ -206,15 +320,27 @@ class RequirementSync:
             r.events,
         )
 
+    async def documents(self, shipment_id: uuid.UUID) -> list[StatusFact]:
+        """The facts requirement statuses come from: current documents, transport documents, and
+        the per-container VGM coverage."""
+        documents = await self._r.requirements.current_documents(shipment_id)
+        transport = await self._r.requirements.transport_facts(shipment_id)
+        return with_vgm_coverage([*documents, *transport], await self._r.vgm.coverage(shipment_id))
+
     async def recompute(self, s: Shipment, *, now: datetime) -> SyncResult:
-        """Materialise what the rules require now; keep rows that dropped out (not required)."""
+        """Materialise what the rules require now; keep rows that dropped out (not required) and
+        rows a person added (still required)."""
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         facts = rule_facts(
             s, await self._r.requirements.cargo(s.id), tenant.country if tenant else None
         )
         source, snapshots = await self._packs().snapshots()
-        wanted = {d.document_type_code: d for d in required_documents(facts, snapshots)}
-        documents = await self._r.requirements.current_documents(s.id)
+        rules = await self._r.buyer_rules.live_for_party(s.customer_id)
+        buyer = buyer_pack(rules)
+        packs = [*snapshots, buyer] if buyer is not None else list(snapshots)
+        by_rule = {f"buyer.{r.id.hex}": r for r in rules}
+        wanted = {d.document_type_code: d for d in required_documents(facts, packs)}
+        documents = await self.documents(s.id)
         existing = {r.document_type_code: r for r in await self._r.requirements.for_shipment(s.id)}
         added: list[str] = []
         removed: list[str] = []
@@ -232,6 +358,14 @@ class RequirementSync:
                 "depends_on": [d.model_dump(mode="json") for d in doc.depends_on],
                 "rules_source": source,
                 "computed_at": now,
+                "buyer_instructions": next(
+                    (
+                        buyer_instructions(by_rule[hit.rule_key])
+                        for hit in doc.reasons
+                        if hit.pack_code == BUYER_PACK and hit.rule_key in by_rule
+                    ),
+                    None,
+                ),
             }
             if row is None:
                 row = await self._r.requirements.add(
@@ -252,7 +386,10 @@ class RequirementSync:
                     added.append(code)
             self._apply_status(row, documents)
         for code, row in existing.items():
-            if code not in wanted and row.is_required:
+            if code in wanted:
+                continue
+            row.buyer_instructions = None
+            if row.is_required and not row.added_manually:
                 row.is_required = False
                 row.computed_at = now
                 removed.append(code)
@@ -266,7 +403,7 @@ class RequirementSync:
 
     async def refresh_statuses(self, s: Shipment) -> bool:
         """Store the live statuses; True when any changed."""
-        documents = await self._r.requirements.current_documents(s.id)
+        documents = await self.documents(s.id)
         changed = False
         for row in await self._r.requirements.for_shipment(s.id):
             changed |= self._apply_status(row, documents)
@@ -274,7 +411,7 @@ class RequirementSync:
         return changed
 
     @staticmethod
-    def _apply_status(row: ShipmentDocRequirement, documents: Sequence[DocumentFact]) -> bool:
+    def _apply_status(row: ShipmentDocRequirement, documents: Sequence[StatusFact]) -> bool:
         status, document_id = live_status(row, documents)
         changed = False
         if row.status != status.value:
@@ -292,7 +429,7 @@ class RequirementSync:
 
     async def document_facts(self, shipment_id: uuid.UUID) -> DocumentFacts:
         """Live (read-only) document facts for the status tracks."""
-        documents = await self._r.requirements.current_documents(shipment_id)
+        documents = await self.documents(shipment_id)
         rows = await self._r.requirements.for_shipment(shipment_id, only_required=True)
         started = 0
         outstanding: list[tuple[int, str]] = []

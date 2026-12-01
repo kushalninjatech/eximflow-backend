@@ -321,6 +321,24 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.requirement_waived": "Required document waived",
     "shipment.requirement_unwaived": "Waiver withdrawn",
     "shipment.schedule_changed": "Sailing schedule changed",
+    # Shipment execution (C2, ADRs 0090-0093)
+    "shipment.booking_rolled_over": "Booking rolled to another sailing",
+    "shipment.booking_cancelled": "Booking cancelled",
+    "shipment.container_archived": "Container removed",
+    "shipment.container_content_updated": "Container cargo changed",
+    "shipment.container_content_removed": "Cargo taken out of a container",
+    "shipment.milestone_updated": "Milestone changed",
+    "shipment.milestone_removed": "Milestone removed",
+    "shipment.requirement_added": "Required document added",
+    "shipment.requirement_updated": "Required document updated",
+    "shipment.vgm_declared": "VGM declared",
+    "shipment.packing_list_saved": "Packing list saved",
+    "shipment.packing_list_finalized": "Packing list finalized",
+    "shipment.transport_document_recorded": "Transport document draft recorded",
+    "shipment.transport_document_updated": "Transport document updated",
+    "shipment.transport_document_draft_approved": "Transport document draft approved",
+    "shipment.transport_document_issued": "Transport document issued",
+    "shipment.transport_document_released": "Transport document released",
 }
 
 SHIPMENT: Final[dict[str, str]] = {
@@ -380,6 +398,107 @@ REQUIRED_DOC_STATUS_LABELS: Final[dict[str, str]] = {
 REMINDERS: Final[dict[str, str]] = {
     "task_title": "{label} for {ref} in {hours} h",
     "task_detail": "{label} is at {at} UTC. Make sure it is done in time.",
+}
+
+# ---------------------------------------------------------------- shipment execution (C2)
+
+EXECUTION: Final[dict[str, str]] = {
+    "content_not_found": "We couldn't find that cargo in the container.",
+    "milestone_not_found": "Milestone not found.",
+    "container_archived": "This container was removed from the shipment. Add it again instead.",
+    "container_has_dependents": "This container still holds cargo, packing-list packages or a"
+    " VGM declaration. Take them out first.",
+    "over_allocated": "Line {line} has {available} {what} left to put in containers; this would"
+    " put {allocated} in.",
+    "booking_not_current": "Only the shipment's current booking can be rolled over.",
+    "booking_dead": "This booking is cancelled, rejected or completed.",
+    "already_sailed": "The cargo has sailed: it can't be rolled over any more.",
+    "rollover_unchanged": "Give a different vessel, voyage or ETD for the roll-over.",
+    "booking_already_cancelled": "This booking is already cancelled.",
+    "line_has_packages": "This cargo line is on the packing list. Take it off the packing list"
+    " first.",
+    "milestone_actual_future": "An actual time can't be in the future.",
+    "milestone_needs_time": "A milestone needs a planned or an actual time.",
+    "requirement_exists": "This shipment already needs that document. Change its owner or due"
+    " date instead.",
+    "requirement_rule_fields": "The rules decide this document's name, level, stage and provider;"
+    " only owner, due date and note can change.",
+    "vgm_no_number": "Give the container its number before declaring its VGM.",
+    "vgm_per_container": "VGM is declared per container on this shipment: use the container's"
+    " VGM action.",
+    "packing_list_final": "The packing list is final. Give a reason to revise it.",
+    "packing_list_empty": "Add the packages before finalizing the packing list.",
+    "packing_list_inconsistent": "The packing list doesn't agree with the cargo lines or the"
+    " containers yet.",
+    "packing_list_not_found": "This shipment has no packing list yet.",
+    "package_line_not_found": "A package row names a cargo line that isn't on this shipment.",
+    "package_container_not_found": "A package row names a container that isn't on this shipment.",
+    "transport_document_not_found": "Transport document not found.",
+    "transport_document_issued": "The transport document is issued: only its notes and issued"
+    " copy can change.",
+    "transport_document_transition": "A transport document can't go from {from_} to {to}.",
+    "transport_document_number": "Give the transport document's number to issue it.",
+    "transport_document_number_taken": "This shipment already has a {type} with number {number}.",
+    "document_not_on_shipment": "That document isn't one of this shipment's documents.",
+    "buyer_rule_exists": "This customer already has a rule for that document. Change it instead.",
+    "buyer_rule_not_found": "Document rule not found.",
+    "buyer_rule_customer_only": "Document rules are kept for customers (parties with the"
+    " customer role).",
+}
+
+PACKING_CHECKS: Final[dict[str, str]] = {
+    "no_packages": "No packages on the packing list yet.",
+    "line_not_packed": "Line {line} has no packages on the packing list.",
+    "line_packages": "Line {line}: {packed} packages on the packing list, {expected} on the cargo"
+    " line.",
+    "line_weight": "Line {line}: {kind} weight {packed} kg on the packing list, {expected} kg on"
+    " the cargo line.",
+    "line_quantity": "Line {line}: the packages hold {packed} {unit}, the cargo line says"
+    " {expected} {unit}.",
+    "unallocated": "{count} package row(s) aren't in a container, but the containers are packed.",
+    "container_contents": "Container {container}, line {line}: {packed} packages on the packing"
+    " list, {stuffed} stuffed.",
+    "container_unnumbered": "(no number yet)",
+    "gap": "Package numbers missing: {missing}.",
+    "override": "Declared {total} {declared} instead of the computed {computed}.",
+}
+
+TRANSPORT_DOCUMENT_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft received",
+    "draft_approved": "Draft approved",
+    "issued": "Issued",
+    "released": "Released",
+}
+
+DEADLINE_LABELS: Final[dict[str, str]] = {
+    "document_due": "{name} due",
+    "sailing": "Sails",
+    "arrival": "Arrives",
+    "invoice_due": "Invoice {ref} due",
+    "realisation_due": "Realisation due",
+    "task_due": "{title}",
+}
+
+BUYER_RULES: Final[dict[str, str]] = {
+    "rule_name": "Required by the customer",
+    "source": "Customer document requirements",
+    "sets": "{originals} original(s), {copies} copy(ies)",
+    "legalised": "legalised: {how}",
+    "wording": "wording: {text}",
+    "labelling": "labelling: {text}",
+}
+
+LEGALISATION_LABELS: Final[dict[str, str]] = {
+    "none": "Not legalised",
+    "chamber_of_commerce": "Chamber of commerce",
+    "apostille": "Apostille",
+    "embassy": "Embassy",
+    "consulate": "Consulate",
+    "notary": "Notary",
+}
+
+ROLLOVER: Final[dict[str, str]] = {
+    "remark": "Rolled to {vessel} {voyage}: {reason}",
 }
 
 
@@ -2240,6 +2359,10 @@ SUBJECT_LABELS: Final[dict[str, str]] = {
     "document_template": "Template",
     "saved_view": "Saved view",
     "company_registration": "Registration",
+    # Parts of a container that keep it from being removed (ADR 0090).
+    "container_content": "Cargo in the container",
+    "packing_list_package": "Packing-list packages",
+    "vgm_declaration": "VGM declaration",
 }
 
 ARCHIVE: Final[dict[str, str]] = {
@@ -2445,6 +2568,7 @@ MATCHED_ON_LABELS: Final[dict[str, str]] = {
     "booking_number": "Booking number",
     "container_number": "Container number",
     "bl_number": "BL number",
+    "transport_document_number": "BL / AWB number",
     "doc_number": "Document number",
     "lc_number": "LC number",
     "buyer_reference": "Buyer reference",

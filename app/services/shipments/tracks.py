@@ -120,6 +120,8 @@ class TrackFacts:
     realisations: int = 0
     realisations_complete: int = 0
     incentive_claims_open: int = 0
+    # A transport document (BL, AWB …) was released to the buyer or bank (ADR 0090).
+    transport_released: bool = False
 
     def with_snapshot(self, snapshot: TrackSnapshot) -> TrackFacts:
         return dataclasses.replace(self, snapshot=snapshot)
@@ -215,7 +217,8 @@ def _evidence(facts: TrackFacts, track: Track, state: str) -> tuple[str, ...]:
                     ready = facts.required_documents > 0 and not facts.documents_outstanding
                     return ("documents_approved",) if ready else ()
                 case DocumentsState.RELEASED:
-                    return _milestones(facts, M.DOCS_TO_BANK)
+                    released = ("transport_document_released",) if facts.transport_released else ()
+                    return _milestones(facts, M.DOCS_TO_BANK) or released
         case Track.MONEY:
             match state:
                 case MoneyState.INVOICED:

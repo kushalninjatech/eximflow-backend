@@ -98,6 +98,7 @@ class LineSnap(_Frozen):
 
 
 class ContainerSnap(_Frozen):
+    id: uuid.UUID | None = None
     number: str | None = None
     size_type: str | None = None
     seals: list[str] = Field(default_factory=list)
@@ -110,6 +111,59 @@ class ContainerSnap(_Frozen):
     net_weight: Decimal | None = None
     gross_weight: Decimal | None = None
     content_weight_unit: str | None = None
+
+
+class PackageSnap(_Frozen):
+    """One package range of the packing list (SHP-11, ADR 0092), with its row totals."""
+
+    package_from: int
+    package_to: int
+    count: int
+    line_no: int | None = None
+    description: str | None = None
+    package_type: str | None = None
+    marks: str | None = None
+    batch: str | None = None
+    pallet_no: str | None = None
+    container: str | None = None
+    quantity: Decimal | None = None
+    quantity_unit: str | None = None
+    net_weight_kg: Decimal | None = None
+    gross_weight_kg: Decimal | None = None
+    volume_m3: Decimal | None = None
+    dimensions: str | None = None
+
+
+class PackingTotalsSnap(_Frozen):
+    """What the packing list declares in total (a person's override wins over the sum)."""
+
+    packages: int
+    net_weight_kg: Decimal | None = None
+    gross_weight_kg: Decimal | None = None
+    volume_m3: Decimal | None = None
+    shipping_marks: str | None = None
+
+
+class VgmSnap(_Frozen):
+    """One container's verified gross mass declaration (SOLAS VI/2, ADR 0091)."""
+
+    container_number: str
+    size_type: str | None = None
+    seals: list[str] = Field(default_factory=list)
+    method: str
+    verified_gross_mass: Decimal
+    mass_unit: str
+    tare_mass: Decimal | None = None
+    cargo_mass: Decimal | None = None
+    packing_mass: Decimal | None = None
+    max_gross_mass: Decimal | None = None
+    weighed_at: datetime | None = None
+    weighing_place: str | None = None
+    weighing_reference: str | None = None
+    method_approval_reference: str | None = None
+    signatory_name: str
+    signatory_position: str | None = None
+    signed_at: datetime
 
 
 class BookingSnap(_Frozen):
@@ -223,6 +277,10 @@ class MasterSnapshot(_Frozen):
     # Company setup (ADR 0078): the account buyers pay into and who signs.
     bank: BankSnap | None = None
     signatory: SignatorySnap | None = None
+    # The packing list (ADR 0092) and a container's VGM declaration (ADR 0091), when drafted.
+    packages: list[PackageSnap] = Field(default_factory=list)
+    packing: PackingTotalsSnap | None = None
+    vgm: VgmSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -373,6 +431,13 @@ def build_view(
     lc = m.lc
     t = m.totals
     packages = packages_total(m.lines)
+    volume: Decimal | None = None
+    if m.packing is not None:
+        # The packing list's declared totals are what a packing list prints.
+        packages = m.packing.packages
+        net_kg = m.packing.net_weight_kg if m.packing.net_weight_kg is not None else net_kg
+        gross_kg = m.packing.gross_weight_kg if m.packing.gross_weight_kg is not None else gross_kg
+        volume = m.packing.volume_m3
     return {
         "doc": {
             "type": ctx.doc_type.value,
@@ -451,7 +516,13 @@ def build_view(
             "gross_weight_kg": _measure(gross_kg),
             "packages": str(packages) if packages is not None else "",
             "container_count": str(len(m.containers)),
+            "volume_m3": _measure(volume),
         },
+        "packages": [_package_view(p) for p in m.packages],
+        "packing": (
+            {"shipping_marks": m.packing.shipping_marks or ""} if m.packing is not None else None
+        ),
+        "vgm": _vgm_view(m.vgm),
         "lc": (
             {
                 "number": lc.lc_number,
@@ -471,6 +542,53 @@ def build_view(
             if lc
             else None
         ),
+    }
+
+
+def _package_view(p: PackageSnap) -> dict[str, Any]:
+    numbers = str(p.package_from) if p.count == 1 else f"{p.package_from}-{p.package_to}"
+    return {
+        "numbers": numbers,
+        "count": str(p.count),
+        "line_no": str(p.line_no) if p.line_no is not None else "",
+        "description": p.description or "",
+        "package_type": p.package_type or "",
+        "marks": p.marks or "",
+        "batch": p.batch or "",
+        "pallet_no": p.pallet_no or "",
+        "container": p.container or "",
+        "quantity": _measure(p.quantity),
+        "quantity_unit": p.quantity_unit or "",
+        "net_weight_kg": _measure(p.net_weight_kg),
+        "gross_weight_kg": _measure(p.gross_weight_kg),
+        "volume_m3": _measure(p.volume_m3),
+        "dimensions": p.dimensions or "",
+    }
+
+
+def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
+    if v is None:
+        return None
+    return {
+        "container_number": v.container_number,
+        "size_type": v.size_type or "",
+        "seals": ", ".join(v.seals),
+        "method": v.method,
+        "method_label": "Method 1" if v.method == "method_1" else "Method 2",
+        "verified_gross_mass": _measure(v.verified_gross_mass),
+        "mass_unit": v.mass_unit,
+        "tare_mass": _measure(v.tare_mass),
+        "cargo_mass": _measure(v.cargo_mass),
+        "packing_mass": _measure(v.packing_mass),
+        "max_gross_mass": _measure(v.max_gross_mass),
+        "weighed_at": fmt.iso_datetime(v.weighed_at) if v.weighed_at else "",
+        "weighing_place": v.weighing_place or "",
+        "weighing_reference": v.weighing_reference or "",
+        "method_approval_reference": v.method_approval_reference or "",
+        # MSC.1/Circ.1475 §6.2: the authorised person's name in capitals stands for a signature.
+        "signatory_name": v.signatory_name.upper(),
+        "signatory_position": v.signatory_position or "",
+        "signed_at": fmt.iso_date(v.signed_at),
     }
 
 

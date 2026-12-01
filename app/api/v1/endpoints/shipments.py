@@ -13,7 +13,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
-from app.api.deps import get_idempotency_service, get_shipment_service, require
+from app.api.deps import (
+    get_idempotency_service,
+    get_shipment_service,
+    get_shipment_summary_service,
+    require,
+)
 from app.api.screens import screens
 from app.core.constants import ProductCategory, TradeDirection
 from app.core.http import etag_for, parse_if_match
@@ -30,17 +35,21 @@ from app.core.shipment_constants import (
     Track,
 )
 from app.schemas.shipment import (
+    BookingCancel,
     BookingConfirm,
     BookingCreate,
     BookingRead,
+    BookingRolloverRequest,
     BookingUpdate,
     ContainerContentCreate,
+    ContainerContentUpdate,
     ContainerCreate,
     ContainerRead,
     ContainerUpdate,
     CutoffWrite,
     MilestoneRead,
     MilestoneRecord,
+    MilestoneUpdate,
     ShipmentCalendar,
     ShipmentCreate,
     ShipmentDetail,
@@ -57,9 +66,11 @@ from app.schemas.shipment import (
     TrackChangePage,
     TransitionRequest,
 )
+from app.schemas.shipment_execution import RequirementCreate, RequirementUpdate, ShipmentSummary
 from app.schemas.shipment_requirement import ShipmentRequirements, WaiveRequest
 from app.services.idempotency_service import IdempotencyService
 from app.services.shipment_service import ShipmentService
+from app.services.shipment_summary_service import ShipmentSummaryService
 
 router = APIRouter(prefix="/shipments", tags=["shipments"])
 
@@ -271,6 +282,27 @@ async def shipment_timeline(shipment_id: uuid.UUID, service: Service) -> Shipmen
     return await service.timeline(shipment_id)
 
 
+@router.get(
+    "/{shipment_id}/summary",
+    response_model=ShipmentSummary,
+    dependencies=READ,
+    summary="Shipment at a glance",
+    description=(
+        "The four tracks, documents progress (% approved or waived), money (amounts for"
+        " finance:read only), regulatory obligations and the next deadlines across tracks."
+    ),
+    openapi_extra=screens("SHP-03", "SHP-03a"),
+)
+async def shipment_summary(
+    shipment_id: uuid.UUID,
+    response: Response,
+    summaries: Annotated[ShipmentSummaryService, Depends(get_shipment_summary_service)],
+) -> ShipmentSummary:
+    summary = await summaries.summary(shipment_id)
+    response.headers["ETag"] = etag_for(summary.version)
+    return summary
+
+
 # ---------------------------------------------------------------- cargo lines
 
 
@@ -303,6 +335,18 @@ async def add_line(
     )
     response.headers["ETag"] = etag_for(version)
     return line
+
+
+@router.get(
+    "/{shipment_id}/lines/{line_id}",
+    response_model=ShipmentLineRead,
+    dependencies=READ,
+    openapi_extra=screens("SHP-03c", "SHP-05"),
+)
+async def get_line(
+    shipment_id: uuid.UUID, line_id: uuid.UUID, service: Service
+) -> ShipmentLineRead:
+    return await service.get_line(shipment_id, line_id)
 
 
 @router.patch(
@@ -421,6 +465,55 @@ async def confirm_booking(
     return booking
 
 
+@router.post(
+    "/{shipment_id}/bookings/{booking_id}/rollover",
+    response_model=BookingRead,
+    dependencies=WRITE,
+    summary="Roll a booking over to another sailing",
+    description=(
+        "The carrier moved the cargo to another vessel or voyage. The booking keeps its number;"
+        " the roll-over is kept in `rollovers`. Cut-offs not given move with the ETD and their"
+        " reminders are re-planned; planned sailing and arrival milestones follow (ADR 0090)."
+    ),
+    openapi_extra=screens("SHP-08"),
+)
+async def rollover_booking(
+    shipment_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    body: BookingRolloverRequest,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> BookingRead:
+    booking, version = await service.roll_over(
+        shipment_id, booking_id, body, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+    return booking
+
+
+@router.post(
+    "/{shipment_id}/bookings/{booking_id}/cancel",
+    response_model=BookingRead,
+    dependencies=WRITE,
+    summary="Cancel a booking",
+    openapi_extra=screens("SHP-06"),
+)
+async def cancel_booking(
+    shipment_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    body: BookingCancel,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> BookingRead:
+    booking, version = await service.cancel_booking(
+        shipment_id, booking_id, body, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+    return booking
+
+
 @router.put(
     "/{shipment_id}/bookings/{booking_id}/cutoffs/{kind}",
     response_model=BookingRead,
@@ -498,6 +591,31 @@ async def update_container(
     return container
 
 
+@router.delete(
+    "/{shipment_id}/containers/{container_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Remove (archive) a container",
+    description=(
+        "Archives the container. Refused (409 `has_dependents`) while cargo, packing-list"
+        " packages or a submitted VGM point at it; an archived container is 409"
+        " `subject_archived` (ADR 0074)."
+    ),
+    openapi_extra=screens("SHP-09", "SHP-10"),
+)
+async def archive_container(
+    shipment_id: uuid.UUID,
+    container_id: uuid.UUID,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> None:
+    version = await service.archive_container(
+        shipment_id, container_id, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+
+
 @router.post(
     "/{shipment_id}/containers/{container_id}/contents",
     response_model=ContainerRead,
@@ -518,6 +636,50 @@ async def add_container_content(
     )
     response.headers["ETag"] = etag_for(version)
     return container
+
+
+@router.patch(
+    "/{shipment_id}/containers/{container_id}/contents/{content_id}",
+    response_model=ContainerRead,
+    dependencies=WRITE,
+    summary="Re-allocate cargo in a container",
+    openapi_extra=screens("SHP-09", "SHP-10"),
+)
+async def update_container_content(
+    shipment_id: uuid.UUID,
+    container_id: uuid.UUID,
+    content_id: uuid.UUID,
+    body: ContainerContentUpdate,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ContainerRead:
+    container, version = await service.update_content(
+        shipment_id, content_id, body, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+    return container
+
+
+@router.delete(
+    "/{shipment_id}/containers/{container_id}/contents/{content_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Take cargo out of a container",
+    openapi_extra=screens("SHP-09", "SHP-10"),
+)
+async def remove_container_content(
+    shipment_id: uuid.UUID,
+    container_id: uuid.UUID,
+    content_id: uuid.UUID,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> None:
+    version = await service.remove_content(
+        shipment_id, content_id, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
 
 
 # ---------------------------------------------------------------- milestones
@@ -553,6 +715,49 @@ async def record_milestone(
     return milestone
 
 
+@router.patch(
+    "/{shipment_id}/milestones/{milestone_id}",
+    response_model=MilestoneRead,
+    dependencies=WRITE,
+    summary="Change a milestone (revised ETA, corrected time)",
+    description="Each change of a planned or actual time is kept in `revisions` (ADR 0090).",
+    openapi_extra=screens("SHP-03h", "SHP-15"),
+)
+async def update_milestone(
+    shipment_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    body: MilestoneUpdate,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> MilestoneRead:
+    milestone, version = await service.update_milestone(
+        shipment_id, milestone_id, body, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+    return milestone
+
+
+@router.delete(
+    "/{shipment_id}/milestones/{milestone_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Remove a milestone recorded by mistake",
+    openapi_extra=screens("SHP-03h", "SHP-15"),
+)
+async def remove_milestone(
+    shipment_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> None:
+    version = await service.remove_milestone(
+        shipment_id, milestone_id, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(version)
+
+
 # ---------------------------------------------------------------- required documents (ADR 0041)
 
 
@@ -564,6 +769,77 @@ async def record_milestone(
 )
 async def shipment_requirements(shipment_id: uuid.UUID, service: Service) -> ShipmentRequirements:
     return await service.requirements(shipment_id)
+
+
+@router.post(
+    "/{shipment_id}/requirements",
+    response_model=ShipmentRequirements,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    summary="Add a required document by hand",
+    description=(
+        "A document the rules don't ask for but this shipment needs (DOC-12, ADR 0093). It"
+        " stays required whatever the rules say; mark it not needed with a waiver."
+    ),
+    openapi_extra=screens("DOC-12"),
+)
+async def add_shipment_requirement(
+    shipment_id: uuid.UUID,
+    body: RequirementCreate,
+    request: Request,
+    response: Response,
+    service: Service,
+    idempotency: Annotated[IdempotencyService, Depends(get_idempotency_service)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+    if_match: IfMatch = None,
+) -> ShipmentRequirements:
+    version: list[int] = []
+
+    async def call() -> ShipmentRequirements:
+        result, v = await service.add_requirement(
+            shipment_id, body, expected_version=_optional_version(if_match)
+        )
+        version.append(v)
+        return result
+
+    result = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=call,
+        model=ShipmentRequirements,
+    )
+    response.headers["ETag"] = etag_for(
+        version[0] if version else await service.version(shipment_id)
+    )
+    return result
+
+
+@router.patch(
+    "/{shipment_id}/requirements/{document_type_code}",
+    response_model=ShipmentRequirements,
+    dependencies=WRITE,
+    summary="Set a required document's owner, due date or note",
+    openapi_extra=screens("DOC-12"),
+)
+async def update_shipment_requirement(
+    shipment_id: uuid.UUID,
+    document_type_code: str,
+    body: RequirementUpdate,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ShipmentRequirements:
+    result, version = await service.update_requirement(
+        shipment_id,
+        document_type_code.upper(),
+        body,
+        expected_version=_optional_version(if_match),
+    )
+    response.headers["ETag"] = etag_for(version)
+    return result
 
 
 @router.post(
