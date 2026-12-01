@@ -160,6 +160,7 @@ from app.repositories.orders import (
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
+from app.repositories.party_kyc import PartyKycRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import (
     FxRateRepository,
@@ -276,6 +277,7 @@ from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
 from app.services.packing_list_service import PackingListService
 from app.services.party_document_requirement_service import PartyDocumentRequirementService
+from app.services.party_kyc_service import PartyKycService
 from app.services.party_service import PartyService
 from app.services.party_summary_service import PartySummaryService
 from app.services.payee_checks import BankVerificationApplier
@@ -1454,6 +1456,23 @@ def credit_service(db: AsyncSession, ctx: TenantContext, current: CurrentUser) -
         audit=AuditRepository(db),
         events=EventRepository(db),
         actor=_actor(current),
+    )
+
+
+def get_party_kyc_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PartyKycService:
+    return PartyKycService(
+        ctx,
+        documents=PartyKycRepository(db),
+        parties=PartyRepository(db),
+        tenants=TenantRepository(db),
+        timers=TimerRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
     )
 
 

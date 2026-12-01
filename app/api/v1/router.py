@@ -45,6 +45,7 @@ from app.api.v1.endpoints import (
     parties,
     party_banking,
     party_document_requirements,
+    party_kyc,
     payments,
     price_lists,
     product_catalog,
@@ -77,6 +78,7 @@ api_router.include_router(company.router)
 api_router.include_router(entities.router)
 api_router.include_router(locations.router)
 api_router.include_router(credit.router)
+api_router.include_router(party_kyc.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
