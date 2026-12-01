@@ -9,7 +9,7 @@
 1. **Ageing buckets**: current (due today or later), 1-30, 31-60, 61-90, 90+ days past due, per
    currency, never summed across currencies, computed with the tenant's local date. The same CASE
    runs in SQL (`repositories/payments.bucket_expr`) and in Python (`services/payments/ageing`);
-   a test checks they agree for every day around each boundary.
+   tests check both at each boundary (unit: every day around them; API: filters and board).
 2. **Payment pattern**: from the buyer's last 12 settled invoices, `settled_on - due_date`;
    average (1 dp), median, on-time share; "on time" within ±1 day; at least 3 settled invoices,
    else "Not enough payment history yet". Expected payment date = due date + typical days.
