@@ -32,7 +32,8 @@ def pdf(
 ) -> bytes:
     """One page per entry; each line drawn at the left margin, top down."""
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=pagesize, encrypt=password)
+    # invariant: no timestamps or random ids, so the same content gives the same bytes (sha256).
+    c = canvas.Canvas(buf, pagesize=pagesize, encrypt=password, invariant=True)
     for lines in pages:
         if rotation:
             c.setPageRotation(rotation)
@@ -49,7 +50,7 @@ def pdf(
 def scanned_pdf() -> bytes:
     """A page with only a drawing on it: no text layer."""
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=A4)
+    c = canvas.Canvas(buf, pagesize=A4, invariant=True)
     c.rect(72, 600, 300, 100, fill=1)
     c.showPage()
     c.save()

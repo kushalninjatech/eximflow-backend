@@ -69,6 +69,20 @@ scripts/          export_openapi.py, …
 - `app/db/vectors.py`: `VectorRepository` for tenant-forced hybrid search on Qdrant (ADR 0005,
   0014).
 
+## Documents
+
+- `POST /api/v1/documents` (multipart) stores a file once per tenant by SHA-256, versions it per
+  shipment/order and type, and queues page rendering on the `ingest` queue (ADR 0030). Run a worker
+  (`make worker`) for pages to appear.
+- `app/clients/rendering/`: PDF pages to PNG plus text-layer word boxes with pypdfium2 (PyMuPDF is
+  AGPL, ADR 0029); `app/clients/scanning/`: the virus-scan hook (`VIRUS_SCANNER=none` by default).
+- `document_types` and `canonical_fields` are global registries seeded by migration 0013;
+  `app/core/field_normalizers.py` normalises values, `app/core/evidence.py` boxes quotes on the page
+  and never guesses (ADR 0031).
+- Document review: `GET /documents/{id}/fields` (grouped, with evidence and confidence),
+  `PATCH /documents/{id}/fields/{key}` and `POST .../confirm` with `If-Match`; every review writes a
+  `field_corrections` row and an audit entry.
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
