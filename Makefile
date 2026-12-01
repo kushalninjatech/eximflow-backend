@@ -36,6 +36,13 @@ openapi:  ## the contract the frontend and app repos generate types from (ADR 00
 migrate-check:  ## upgrade 0001->head->base->head on an empty DB + `alembic check` (testcontainers)
 	EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest -q tests/integration/test_migrations.py
 
+restore-drill:  ## PITR backup/restore drill in throwaway Postgres containers (docs/runbooks)
+	scripts/restore_drill.sh
+
+loadtest:  ## scaled-down load test against a running API (API_URL, default the compose `app` profile)
+	uv run python -m loadtests.generate --scale $${SCALE:-0.02}
+	uv run locust -f loadtests/locustfile.py --host $${API_URL:-http://localhost:8000} --headless -u 40 -r 10 -t 3m --csv loadtests/results/run --only-summary
+
 audit:  ## known vulnerabilities in the locked dependencies (pip-audit), part of CI
 	@tmp=$$(mktemp) && uv export --frozen --no-emit-project --format requirements-txt -o $$tmp >/dev/null && \
 	  uv run pip-audit -r $$tmp --disable-pip --progress-spinner off; status=$$?; rm -f $$tmp; exit $$status
@@ -51,4 +58,4 @@ up-app:  ## local stack + migrate + api/worker/beat from the image (compose prof
 
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check image up-app audit secrets migrate-check
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi check image up-app audit secrets migrate-check restore-drill loadtest
