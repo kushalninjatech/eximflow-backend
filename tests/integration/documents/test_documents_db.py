@@ -275,11 +275,7 @@ async def insert_rows(
                 FieldEvidence(
                     tenant_id=a.tenant_id,
                     document_field_id=added[0].id,
-                    page_number=1,
-                    quote="q",
-                    source="text",
-                    boxes=[],
-                    **evidence,
+                    **{"page_number": 1, "quote": "q", "source": "text", "boxes": [], **evidence},
                 )
             )
             await s.flush()
