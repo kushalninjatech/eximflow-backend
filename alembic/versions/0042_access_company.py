@@ -458,7 +458,11 @@ def upgrade() -> None:
             op.execute(stmt)
 
     op.drop_constraint(op.f("ck_memberships_role_valid"), "memberships", type_="check")
+    # memberships has FORCE ROW LEVEL SECURITY: even its owner sees no rows without a tenant, so
+    # lift it for this one statement (same transaction) and put it back.
+    op.execute("ALTER TABLE memberships NO FORCE ROW LEVEL SECURITY")
     op.execute("UPDATE memberships SET role = 'operations' WHERE role = 'ops'")
+    op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
     op.create_check_constraint(
         op.f("ck_memberships_role_valid"), "memberships", f"role IN ({NEW_ROLES})"
     )
@@ -483,9 +487,11 @@ def downgrade() -> None:
     op.drop_constraint(op.f("ck_parties_default_incoterm_valid"), "parties", type_="check")
     op.drop_constraint(op.f("ck_memberships_role_valid"), "memberships", type_="check")
     # The roles 0031 knew: operations, sales and purchasing all become ops.
+    op.execute("ALTER TABLE memberships NO FORCE ROW LEVEL SECURITY")
     op.execute(
         "UPDATE memberships SET role = 'ops' WHERE role IN ('operations', 'sales', 'purchasing')"
     )
+    op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
     op.create_check_constraint(
         op.f("ck_memberships_role_valid"), "memberships", f"role IN ({OLD_ROLES})"
     )
