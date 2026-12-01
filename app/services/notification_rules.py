@@ -191,6 +191,28 @@ async def approval_waiting(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     ]
 
 
+async def margin_approval_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A quotation's margin below the floor waits for an approver (QUO-07, ADR 0087). The
+    requester is dropped like every actor; who may finally approve is checked on the quotation."""
+    if event.subject_id is None:
+        return []
+    deciders = await rc.roles_with(Permission.APPROVALS_DECIDE)
+    return [
+        Draft(
+            NotificationKind.APPROVAL_WAITING,
+            [m.user_id for m in deciders],
+            SubjectType.QUOTATION.value,
+            event.subject_id,
+            key=f"margin_approval:{event.subject_id}:{event.id}",
+            params={
+                "summary": str(event.payload.get("summary") or "")[:200],
+                "record": await rc.label(SubjectType.QUOTATION.value, event.subject_id),
+            },
+            requires=Permission.APPROVALS_DECIDE,
+        )
+    ]
+
+
 async def cutoff_near(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     task_id = _uuid(event.payload.get("task_id"))
     task = await rc.tasks.get_live(task_id) if task_id else None
@@ -311,6 +333,7 @@ RULES: dict[str, Rule] = {
     "comment.created": mention,
     "comment.updated": mention,
     "approval.created": approval_waiting,
+    "quotation.margin_approval_requested": margin_approval_requested,
     "shipment.cutoff_reminder": cutoff_near,
     "invoice.overdue": payment_overdue,
     "tracking.alert": shipment_alert,

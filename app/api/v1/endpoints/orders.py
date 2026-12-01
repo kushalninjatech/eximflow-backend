@@ -51,6 +51,7 @@ from app.schemas.orders import (
     QuotationDraftRequest,
     QuotationRead,
     QuotationReject,
+    QuotationReviseRequest,
     QuotationTransition,
     QuotationUpdate,
     RequirementCreate,
@@ -187,6 +188,24 @@ async def update_requirement(
     result = await service.update(requirement_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+@router.delete(
+    "/requirements/{requirement_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a new enquiry",
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
+)
+async def delete_requirement(
+    requirement_id: uuid.UUID,
+    if_match: IfMatch = None,
+    service: RequirementService = Depends(get_requirement_service),
+) -> None:
+    """Archive a draft (ADR 0089). 409 `not_a_draft` once it moved on (cancel it with a reason
+    instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
+    archived already; `If-Match` is required."""
+    await service.archive(requirement_id, expected_version=_optional_version(if_match))
 
 
 @router.post(
@@ -341,6 +360,24 @@ async def update_quotation(
     return result
 
 
+@router.delete(
+    "/quotations/{quotation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a draft quotation",
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
+)
+async def delete_quotation(
+    quotation_id: uuid.UUID,
+    if_match: IfMatch = None,
+    service: QuotationService = Depends(get_quotation_service),
+) -> None:
+    """Archive a draft (ADR 0089). 409 `not_a_draft` once it moved on (cancel it with a reason
+    instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
+    archived already; `If-Match` is required."""
+    await service.archive(quotation_id, expected_version=_optional_version(if_match))
+
+
 @router.post(
     "/quotations/{quotation_id}/transitions",
     response_model=QuotationDetail,
@@ -372,19 +409,23 @@ async def revise_quotation(
     quotation_id: uuid.UUID,
     request: Request,
     response: Response,
+    body: QuotationReviseRequest | None = None,
     if_match: IfMatch = None,
     idempotency_key: IdemKey = None,
     service: QuotationService = Depends(get_quotation_service),
     idempotency: IdempotencyService = Depends(get_idempotency_service),
 ) -> QuotationDetail:
+    """A new revision (QUO-05) with an optional reason; `response_id` starts it from the buyer's
+    counter-offer."""
     expected = _optional_version(if_match)
+    options = body or QuotationReviseRequest()
     result = await idempotency.run(
         idempotency_key,
         method="POST",
         path=request.url.path,
-        body=None,
+        body=options,
         status=status.HTTP_201_CREATED,
-        call=lambda: service.revise(quotation_id, expected_version=expected),
+        call=lambda: service.revise(quotation_id, options, expected_version=expected),
         model=QuotationDetail,
     )
     response.headers["ETag"] = etag_for(result.version)
@@ -533,6 +574,24 @@ async def update_sales_order(
     return result
 
 
+@router.delete(
+    "/sales-orders/{sales_order_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a draft sales order",
+    openapi_extra=screens("SO-01", "SO-02"),
+)
+async def delete_sales_order(
+    sales_order_id: uuid.UUID,
+    if_match: IfMatch = None,
+    service: SalesOrderService = Depends(get_sales_order_service),
+) -> None:
+    """Archive a draft (ADR 0089). 409 `not_a_draft` once it moved on (cancel it with a reason
+    instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
+    archived already; `If-Match` is required."""
+    await service.archive(sales_order_id, expected_version=_optional_version(if_match))
+
+
 @router.post(
     "/sales-orders/{sales_order_id}/transitions",
     response_model=SalesOrderDetail,
@@ -566,6 +625,8 @@ async def issue_proforma(
     if_match: IfMatch = None,
     service: SalesOrderService = Depends(get_sales_order_service),
 ) -> SalesOrderDetail:
+    """Allocate the PI number and draft the proforma invoice through the document engine; the
+    order's `proforma_document` points at it (PI-01, ADR 0089)."""
     result = await service.issue_pi(
         sales_order_id, body or ProformaIssue(), expected_version=_optional_version(if_match)
     )
@@ -702,6 +763,24 @@ async def update_purchase_order(
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+@router.delete(
+    "/purchase-orders/{purchase_order_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Archive a draft purchase order",
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
+)
+async def delete_purchase_order(
+    purchase_order_id: uuid.UUID,
+    if_match: IfMatch = None,
+    service: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> None:
+    """Archive a draft (ADR 0089). 409 `not_a_draft` once it moved on (cancel it with a reason
+    instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
+    archived already; `If-Match` is required."""
+    await service.archive(purchase_order_id, expected_version=_optional_version(if_match))
 
 
 @router.post(

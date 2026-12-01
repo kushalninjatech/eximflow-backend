@@ -40,6 +40,7 @@ from app.api.v1.endpoints import (
     purser,
     reference,
     rule_packs,
+    sales,
     search,
     shipments,
     skills,
@@ -76,6 +77,8 @@ api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
 api_router.include_router(order_shipments.router)
+api_router.include_router(sales.router)
+api_router.include_router(sales.costing_router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
 api_router.include_router(letters_of_credit.router)

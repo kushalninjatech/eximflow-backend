@@ -50,6 +50,7 @@ from app.schemas.common import (
     UnitCode,
 )
 from app.schemas.company import PaymentTermSnapshot
+from app.schemas.sales import GeneratedDocumentRef, MarginApprovalRead, QuotationResponseRead
 from app.validators.iso import validate_currency
 
 # ---------------------------------------------------------------- field types
@@ -229,6 +230,7 @@ class RequirementRead(_ReadModel):
     notes: str | None
     analysis: AnalysisRead
     version: int
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -293,6 +295,8 @@ class _PricedRead(_ReadModel):
     margin_amount: Decimal4 | None = None
     margin_pct: Decimal4 | None = None
     version: int
+    # Set when a draft was archived (ADR 0089); archived records refuse writes.
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -398,6 +402,10 @@ class QuotationRead(_PricedRead):
     sent_at: datetime | None
     decided_at: datetime | None
     decision_reason: str | None
+    # Why this revision was made (QUO-05).
+    revision_reason: str | None = None
+    # Sign-off of a margin below the floor (QUO-07): requested, approved or rejected.
+    margin_approval_status: str | None = None
 
 
 class QuotationRevision(_ReadModel):
@@ -412,6 +420,19 @@ class QuotationDetail(QuotationRead):
     lines: list[QuotationLineRead]
     revisions: list[QuotationRevision]
     sales_order_id: uuid.UUID | None = None
+    margin_approval: MarginApprovalRead | None = None
+    # The buyer's responses (QUO-08), oldest first.
+    responses: list[QuotationResponseRead] = []
+    # The latest generated quotation document (QUO-04).
+    document: GeneratedDocumentRef | None = None
+
+
+class QuotationReviseRequest(StrictModel):
+    """QUO-05: why the quotation is revised; optionally start the revision from the buyer's
+    counter-offer (a response recorded on this quotation)."""
+
+    reason: Reason | None = None
+    response_id: uuid.UUID | None = None
 
 
 class QuotationReject(StrictModel):
@@ -495,6 +516,8 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
 class SalesOrderLineRead(_CostedLineRead):
     product_id: uuid.UUID
     quotation_line_id: uuid.UUID | None
+    # Cancelled or short-closed (SO-05); the ordered quantity stays as priced.
+    cancelled_qty: Decimal4 = Decimal(0)
 
 
 class SalesOrderRead(_PricedRead):
@@ -518,6 +541,8 @@ class SalesOrderRead(_PricedRead):
     transhipment_allowed: bool | None
     confirmed_at: datetime | None
     status_reason: str | None
+    # Amendments since the order was first agreed (SO-04).
+    amendment_no: int = 0
 
 
 class PurchaseOrderRef(_ReadModel):
@@ -530,6 +555,44 @@ class PurchaseOrderRef(_ReadModel):
 class SalesOrderDetail(SalesOrderRead):
     lines: list[SalesOrderLineRead]
     purchase_orders: list[PurchaseOrderRef]
+    # The latest generated proforma invoice (PI-01/02).
+    proforma_document: GeneratedDocumentRef | None = None
+
+
+class SalesOrderAmendLine(_CostedLineIn):
+    """A line after the amendment: `id` keeps an existing line (and its links to shipments and
+    purchase orders); without `id` the line is new; existing lines left out are removed."""
+
+    id: uuid.UUID | None = None
+    product_id: uuid.UUID
+
+
+class SalesOrderAmendChanges(_Charges, _SalesOrderTerms):
+    """What changes. The currency stays (a different currency is a different order)."""
+
+    incoterm: IncotermCode | None = None
+    incoterm_place: ShortText | None = None
+    insurance_cover_pct: CoverPct | None = None
+    payment_terms: Terms | None = None
+    payment_term_id: uuid.UUID | None = None
+    notes: Notes | None = None
+    lines: Annotated[list[SalesOrderAmendLine], Field(min_length=1, max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def _required_stay_set(self) -> SalesOrderAmendChanges:
+        for name in ("incoterm", "insurance_cover_pct"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be empty.")
+        if not self.model_fields_set:
+            raise ValueError("Say what changes.")
+        return self
+
+
+class SalesOrderAmend(StrictModel):
+    """SO-04: change an order after it was agreed, with a reason; a new version is recorded."""
+
+    reason: Reason
+    changes: SalesOrderAmendChanges
 
 
 class ProformaIssue(StrictModel):
@@ -575,6 +638,8 @@ class PurchaseOrderUpdate(_Charges):
     insurance_cover_pct: CoverPct | None = None
     order_date: date | None = None
     cargo_ready_date: date | None = None
+    # PO-04: the date the supplier confirmed the order (moves an issued order to acknowledged).
+    acknowledged_on: date | None = None
     payment_terms: Terms | None = None
     notes: Notes | None = None
     lines: Annotated[list[PurchaseOrderLineIn], Field(min_length=1, max_length=200)] | None = None
@@ -599,11 +664,14 @@ class PurchaseOrderRead(_PricedRead):
     sales_order_id: uuid.UUID | None
     order_date: date
     cargo_ready_date: date | None
+    acknowledged_on: date | None = None
     status_reason: str | None
 
 
 class PurchaseOrderDetail(PurchaseOrderRead):
     lines: list[PurchaseOrderLineRead]
+    # The latest generated purchase order document (PO-03).
+    document: GeneratedDocumentRef | None = None
 
 
 class SkippedLine(BaseModel):

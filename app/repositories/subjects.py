@@ -92,12 +92,19 @@ def _kinds() -> dict[SubjectType, _Kind]:
         SubjectType.PRODUCT: _Kind(
             Product, Product.id, Product.sku, Product.name, Product.archived_at
         ),
-        SubjectType.REQUIREMENT: _Kind(Requirement, Requirement.id, Requirement.ref, None),
-        SubjectType.QUOTATION: _Kind(Quotation, Quotation.id, Quotation.ref, None),
-        SubjectType.SALES_ORDER: _Kind(
-            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number
+        # Drafts of the commercial documents can be archived (ADR 0089).
+        SubjectType.REQUIREMENT: _Kind(
+            Requirement, Requirement.id, Requirement.ref, None, Requirement.archived_at
         ),
-        SubjectType.PURCHASE_ORDER: _Kind(PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None),
+        SubjectType.QUOTATION: _Kind(
+            Quotation, Quotation.id, Quotation.ref, None, Quotation.archived_at
+        ),
+        SubjectType.SALES_ORDER: _Kind(
+            SalesOrder, SalesOrder.id, SalesOrder.ref, SalesOrder.pi_number, SalesOrder.archived_at
+        ),
+        SubjectType.PURCHASE_ORDER: _Kind(
+            PurchaseOrder, PurchaseOrder.id, PurchaseOrder.ref, None, PurchaseOrder.archived_at
+        ),
         SubjectType.SHIPMENT: _Kind(
             Shipment, Shipment.id, Shipment.ref, None, Shipment.archived_at
         ),

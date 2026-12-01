@@ -10,11 +10,17 @@ from __future__ import annotations
 import builtins
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, PartyRole
+from app.core.constants import AuditAction, PartyRole, Role
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
 from app.core.order_constants import (
     CostSource,
@@ -25,8 +31,17 @@ from app.core.order_constants import (
     RequirementStatus,
     SalesOrderStatus,
 )
+from app.core.permissions import Permission
+from app.core.sales_constants import (
+    FX_MAX_AGE_DAYS,
+    MarginApprovalStatus,
+    MarginDecision,
+    ResponseDecision,
+    ResponseOutcome,
+)
+from app.core.tenancy import TenantContext
 from app.models.orders import Quotation, QuotationLine
-from app.repositories.company import ApprovalLimitSettingsRepository
+from app.models.sales import QuotationResponse, QuotationResponseLine
 from app.repositories.orders import ListFilters
 from app.schemas.orders import (
     AcceptResult,
@@ -37,10 +52,19 @@ from app.schemas.orders import (
     QuotationLineIn,
     QuotationRead,
     QuotationReject,
+    QuotationReviseRequest,
     QuotationTransition,
     QuotationUpdate,
 )
 from app.schemas.pagination import Page
+from app.schemas.sales import (
+    MarginApprovalRequest,
+    QuotationResponseCreate,
+    QuotationResponseRead,
+    QuotationVersionRead,
+    QuotationVersions,
+)
+from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     QUOTATION_EDITABLE,
     QUOTATION_LIVE,
@@ -52,10 +76,15 @@ from app.services.order_states import (
 from app.services.order_support import (
     BOARD_PER_GROUP,
     DEFAULT_VALIDITY_DAYS,
+    Actor,
     OrderBase,
+    OrderRepositories,
+    margin_gate,
     missing_text,
     today,
 )
+from app.services.payments.matching import FxRate, find_rate
+from app.services.pricing import round_money
 
 SUBJECT = "quotation"
 
@@ -102,7 +131,34 @@ def _copy_line(ln: QuotationLine) -> QuotationLine:
     )
 
 
+# Margin approval applies while the quotation can still be sent or accepted.
+MARGIN_STATUSES = frozenset({QuotationStatus.DRAFT.value, QuotationStatus.SENT.value})
+
+
+def response_outcome(decisions: builtins.list[ResponseDecision]) -> ResponseOutcome:
+    kinds = set(decisions)
+    if kinds == {ResponseDecision.ACCEPTED}:
+        return ResponseOutcome.ACCEPTED
+    if kinds == {ResponseDecision.REJECTED}:
+        return ResponseOutcome.REJECTED
+    if ResponseDecision.COUNTER in kinds and ResponseDecision.ACCEPTED not in kinds:
+        return ResponseOutcome.COUNTERED
+    return ResponseOutcome.MIXED
+
+
 class QuotationService(OrderBase):
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: OrderRepositories,
+        numbering: NumberingService,
+        *,
+        costs_visible: bool,
+        actor: Actor | None = None,
+    ) -> None:
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible)
+        self._actor = actor
+
     # ------------------------------------------------------------ reads
 
     def _filters(
@@ -170,6 +226,7 @@ class QuotationService(OrderBase):
             requirement = await self._r.requirements.get_one(data.requirement_id)
             if requirement is None:
                 raise NotFoundError(copy.ORDERS["requirement_not_found"])
+            self._ensure_live(requirement)
         await self._products(ln.product_id for ln in data.lines)
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
@@ -200,6 +257,7 @@ class QuotationService(OrderBase):
         self, quotation_id: uuid.UUID, data: QuotationUpdate, *, expected_version: int
     ) -> QuotationDetail:
         quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
         ensure_version(expected_version, quotation.version)
         self._ensure_not_terminal("quotation", quotation.status, QUOTATION_EDITABLE)
         before = QuotationRead.model_validate(quotation).model_dump(mode="json")
@@ -220,6 +278,7 @@ class QuotationService(OrderBase):
                 ln.quotation_id = quotation.id
             lines = await self._r.quotation_lines.replace(quotation.id, new)
         self._reprice(quotation, lines)
+        self._reset_stale_approval(quotation)
         self._touch(quotation)
         await self._r.quotations.flush()
         await self._r.quotations.refresh(quotation)
@@ -255,6 +314,7 @@ class QuotationService(OrderBase):
             case QuotationStatus.SUPERSEDED:
                 raise ConflictError(copy.ORDERS["use_action"].format(action="Revise"))
         quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
         if expected_version is not None:
             ensure_version(expected_version, quotation.version)
         current = QuotationStatus(quotation.status)
@@ -283,31 +343,12 @@ class QuotationService(OrderBase):
             raise ConflictError(copy.ORDERS["expiry_needs_date"])
         if quotation.valid_until < today():
             raise ConflictError(copy.ORDERS["validity_past"])
-        await self._check_margin_floor(quotation)
+        await self._ensure_margin_cleared(quotation)
         quotation.status = QuotationStatus.SENT.value
         quotation.sent_at = clock.now()
         await self._expire_timer(quotation)
         await self._advance_requirement(
             quotation.requirement_id, RequirementStatus.QUOTED, why=f"quotation {quotation.ref}"
-        )
-
-    async def _check_margin_floor(self, quotation: Quotation) -> None:
-        """A quotation whose known margin is below the workspace's floor isn't sent (SET-08).
-        TODO(C1, QUO-07): route it to an approver instead of refusing."""
-        limits = await ApprovalLimitSettingsRepository(self._r.quotations.db).current()
-        floor = limits.margin_floor_pct if limits is not None else None
-        margin = quotation.margin_pct
-        if floor is None or margin is None or margin >= floor:
-            return
-        raise ConflictError(
-            copy.ACCESS["below_margin_floor"].format(
-                margin=format(margin.normalize(), "f"), floor=format(floor.normalize(), "f")
-            ),
-            details={
-                "code": "below_margin_floor",
-                "margin_pct": format(margin, "f"),
-                "floor_pct": format(floor, "f"),
-            },
         )
 
     async def expire(self, quotation_id: uuid.UUID) -> QuotationDetail | None:
@@ -325,6 +366,7 @@ class QuotationService(OrderBase):
         self, quotation_id: uuid.UUID, data: QuotationReject, *, expected_version: int | None
     ) -> QuotationDetail:
         quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
         if expected_version is not None:
             ensure_version(expected_version, quotation.version)
         current = QuotationStatus(quotation.status)
@@ -341,9 +383,15 @@ class QuotationService(OrderBase):
         return await self.quotation_detail(quotation)
 
     async def revise(
-        self, quotation_id: uuid.UUID, *, expected_version: int | None
+        self,
+        quotation_id: uuid.UUID,
+        data: QuotationReviseRequest | None = None,
+        *,
+        expected_version: int | None,
     ) -> QuotationDetail:
+        data = data or QuotationReviseRequest()
         old = await self._require(quotation_id, lock=True)
+        self._ensure_live(old)
         if expected_version is not None:
             ensure_version(expected_version, old.version)
         current = QuotationStatus(old.status)
@@ -351,7 +399,9 @@ class QuotationService(OrderBase):
             raise ConflictError(copy.ORDERS["revise_from"], details={"status": old.status})
         ensure_transition("quotation", QUOTATION_TRANSITIONS, current, QuotationStatus.SUPERSEDED)
         revision = max(q.revision for q in await self._r.quotations.revisions(old.ref)) + 1
-        lines = await self._r.quotation_lines.for_parent(old.id)
+        lines = [_copy_line(ln) for ln in await self._r.quotation_lines.for_parent(old.id)]
+        if data.response_id is not None:
+            await self._apply_counter_offer(old, data.response_id, lines)
         new, _ = await self._insert_quotation(
             Quotation(
                 ref=old.ref,
@@ -375,8 +425,9 @@ class QuotationService(OrderBase):
                 discount_pct=old.discount_pct,
                 discount_amount=old.discount_amount,
                 valid_until=today() + timedelta(days=DEFAULT_VALIDITY_DAYS),
+                revision_reason=data.reason,
             ),
-            [_copy_line(ln) for ln in lines],
+            lines,
         )
         old.status = QuotationStatus.SUPERSEDED.value
         self._touch(old)
@@ -388,7 +439,13 @@ class QuotationService(OrderBase):
             subject_id=new.id,
             summary=f"Revised quotation {new.ref}: revision {revision}",
             event="quotation.revised",
-            payload={"ref": new.ref, "revision": revision, "supersedes_id": str(old.id)},
+            payload={
+                "ref": new.ref,
+                "revision": revision,
+                "supersedes_id": str(old.id),
+                "reason": data.reason,
+                "from_response_id": str(data.response_id) if data.response_id else None,
+            },
         )
         await self._r.quotations.flush()
         return await self.quotation_detail(new)
@@ -397,6 +454,7 @@ class QuotationService(OrderBase):
         self, quotation_id: uuid.UUID, data: QuotationAccept, *, expected_version: int | None
     ) -> AcceptResult:
         quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
         if expected_version is not None:
             ensure_version(expected_version, quotation.version)
         current = QuotationStatus(quotation.status)
@@ -405,6 +463,7 @@ class QuotationService(OrderBase):
             raise ConflictError(
                 copy.ORDERS["quotation_expired"].format(date=quotation.valid_until.isoformat())
             )
+        await self._ensure_margin_cleared(quotation)
         lines = await self._r.quotation_lines.for_parent(quotation.id)
         unmatched = [ln.line_no for ln in lines if ln.product_id is None]
         if unmatched:
@@ -463,6 +522,336 @@ class QuotationService(OrderBase):
             quotation=self.quotation_read(quotation, names),
             sales_order=await self.sales_order_detail(so),
         )
+
+    # ------------------------------------------------------------ archive (ADR 0089)
+
+    async def archive(self, quotation_id: uuid.UUID, *, expected_version: int | None) -> None:
+        """A draft is archived; a sent quotation is rejected, expired or revised instead. When the
+        draft was a revision, the revision it superseded comes back as it was."""
+        quotation = await self._require(quotation_id, lock=True)
+        await self._archive_record(
+            quotation,
+            subject_type=SUBJECT,
+            kind="quotation",
+            draft=quotation.status == QuotationStatus.DRAFT.value,
+            refused=copy.SALES["not_a_draft"].format(kind="quotation"),
+            dependents=await self._sales.queries.quotation_dependents(quotation.id),
+            expected_version=expected_version,
+        )
+        if quotation.supersedes_id is not None:
+            await self._reinstate(quotation.supersedes_id, archived=quotation)
+
+    async def _reinstate(self, previous_id: uuid.UUID, *, archived: Quotation) -> None:
+        """Undo a revision: the superseded quotation returns to rejected (it carries the buyer's
+        reason), expired (its validity has passed) or sent."""
+        previous = await self._require(previous_id, lock=True)
+        if previous.status != QuotationStatus.SUPERSEDED.value or previous.archived_at is not None:
+            return
+        if previous.decided_at is not None and previous.decision_reason:
+            target = QuotationStatus.REJECTED
+        elif previous.valid_until is not None and previous.valid_until < today():
+            target = QuotationStatus.EXPIRED
+        else:
+            target = QuotationStatus.SENT
+        previous.status = target.value
+        self._touch(previous)
+        if target is QuotationStatus.SENT:
+            await self._expire_timer(previous)
+        await self._status_logged(
+            previous,
+            QuotationStatus.SUPERSEDED,
+            target,
+            f"revision {archived.revision} archived",
+        )
+
+    # ------------------------------------------------------------ versions (QUO-05)
+
+    async def versions(self, quotation_id: uuid.UUID) -> QuotationVersions:
+        quotation = await self._require(quotation_id)
+        rows = await self._r.quotations.revisions(quotation.ref)
+        lines = await self._r.quotation_lines.for_parents([r.id for r in rows])
+        visible = self._costs_visible
+        return QuotationVersions(
+            ref=quotation.ref,
+            versions=[
+                QuotationVersionRead(
+                    id=r.id,
+                    revision=r.revision,
+                    status=r.status,
+                    status_label=copy.ORDER_STATUS_LABELS.get(r.status, r.status),
+                    revision_reason=r.revision_reason,
+                    supersedes_id=r.supersedes_id,
+                    valid_until=r.valid_until,
+                    sent_at=r.sent_at,
+                    decided_at=r.decided_at,
+                    decision_reason=r.decision_reason,
+                    currency=r.currency,
+                    total_amount=r.total_amount,
+                    costs_visible=visible,
+                    margin_pct=r.margin_pct if visible else None,
+                    line_count=len(lines.get(r.id, [])),
+                    archived_at=r.archived_at,
+                    created_at=r.created_at,
+                    created_by=r.created_by,
+                    requested=r.id == quotation.id,
+                )
+                for r in rows
+            ],
+        )
+
+    # ------------------------------------------------------------ margin approval (QUO-07)
+
+    async def decide_margin(
+        self,
+        quotation_id: uuid.UUID,
+        data: MarginApprovalRequest,
+        *,
+        expected_version: int | None,
+    ) -> QuotationDetail:
+        """Request, approve or reject a margin below the workspace floor (ADR 0087)."""
+        actor = self._actor
+        assert actor is not None, "margin decisions need the caller"
+        quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
+        if expected_version is not None:
+            ensure_version(expected_version, quotation.version)
+        if quotation.status not in MARGIN_STATUSES:
+            raise ConflictError(
+                copy.SALES["margin_status"],
+                details={"code": "margin_status", "status": quotation.status},
+            )
+        gate = margin_gate(quotation, await self._margin_floor())
+        before = quotation.margin_approval_status
+        if data.decision is MarginDecision.REQUEST:
+            if Permission.TRADE_WRITE not in actor.permissions:
+                raise PermissionDeniedError(copy.SALES["margin_cannot_decide"])
+            self._ensure_below_floor(quotation, gate.below_floor)
+            if not gate.required:
+                raise ConflictError(
+                    copy.SALES["margin_already"].format(status="approved"),
+                    details={"code": "margin_already"},
+                )
+            status, pct = MarginApprovalStatus.REQUESTED, None
+        else:
+            if Permission.APPROVALS_DECIDE not in actor.permissions:
+                raise PermissionDeniedError(copy.SALES["margin_cannot_decide"])
+            if data.decision is MarginDecision.REJECT:
+                if quotation.margin_approval_status != MarginApprovalStatus.REQUESTED.value:
+                    raise ConflictError(
+                        copy.SALES["margin_not_requested"], details={"code": "margin_not_requested"}
+                    )
+            else:
+                self._ensure_below_floor(quotation, gate.below_floor)
+                if not gate.required:
+                    raise ConflictError(
+                        copy.SALES["margin_already"].format(status="approved"),
+                        details={"code": "margin_already"},
+                    )
+            await self._ensure_may_approve(quotation, actor)
+            if data.decision is MarginDecision.APPROVE:
+                status, pct = MarginApprovalStatus.APPROVED, quotation.margin_pct
+            else:
+                status, pct = MarginApprovalStatus.REJECTED, None
+        quotation.margin_approval_status = status.value
+        quotation.margin_approval_pct = pct
+        quotation.margin_approval_note = data.note
+        quotation.margin_approval_by = self._ctx.actor_id
+        quotation.margin_approval_at = clock.now()
+        self._touch(quotation)
+        action = {
+            MarginApprovalStatus.APPROVED: AuditAction.APPROVE,
+            MarginApprovalStatus.REJECTED: AuditAction.REJECT,
+        }.get(status, AuditAction.UPDATE)
+        label = copy.MARGIN_APPROVAL_LABELS[status.value]
+        await self._log(
+            action=action,
+            subject_type=SUBJECT,
+            subject_id=quotation.id,
+            summary=f"Margin of quotation {quotation.ref} r{quotation.revision}: {label}",
+            event=f"quotation.margin_approval_{status.value}",
+            # Events never carry margins (ADR 0025): the approver opens the quotation.
+            payload={
+                "ref": quotation.ref,
+                "revision": quotation.revision,
+                "status": status.value,
+                "summary": copy.SALES["margin_request_summary"].format(
+                    ref=quotation.ref, revision=quotation.revision
+                ),
+            },
+            changes={
+                "margin_approval_status": {"from": before, "to": status.value},
+                "margin_approval_note": {"from": None, "to": data.note},
+            },
+        )
+        await self._r.quotations.flush()
+        await self._r.quotations.refresh(quotation)
+        return await self.quotation_detail(quotation)
+
+    @staticmethod
+    def _ensure_below_floor(quotation: Quotation, below: bool) -> None:
+        if quotation.margin_pct is None:
+            raise ConflictError(copy.SALES["margin_unknown"], details={"code": "margin_unknown"})
+        if not below:
+            raise ConflictError(
+                copy.SALES["margin_not_below_floor"], details={"code": "margin_not_below_floor"}
+            )
+
+    async def _ensure_may_approve(self, quotation: Quotation, actor: Actor) -> None:
+        """Owners always may. Anyone else needs an approval limit (their own, else their role's,
+        from the approval-limit settings) at least the quotation's total, and must not be the
+        person who prepared it or asked for the approval (ADR 0077, 0087)."""
+        if actor.role is Role.OWNER:
+            return
+        me = self._ctx.actor_id
+        requester = (
+            quotation.margin_approval_by
+            if quotation.margin_approval_status == MarginApprovalStatus.REQUESTED.value
+            else None
+        )
+        if me is not None and me in {quotation.created_by, requester}:
+            raise PermissionDeniedError(copy.SALES["margin_self"], details={"code": "margin_self"})
+        limit = await self._approval_limit(actor)
+        if limit is None:
+            raise PermissionDeniedError(
+                copy.SALES["margin_no_limit"], details={"code": "margin_no_limit"}
+            )
+        amount, currency = limit
+        total = quotation.total_amount
+        assert total is not None  # a known margin means complete pricing
+        if quotation.currency != currency:
+            rate = await self._rate(quotation.currency, currency)
+            if rate is None:
+                raise ConflictError(
+                    copy.SALES["margin_needs_rate"].format(base=quotation.currency, quote=currency),
+                    details={"code": "fx_rate_missing"},
+                )
+            total = round_money(total * rate.rate, currency)
+        if total > amount:
+            raise PermissionDeniedError(
+                copy.SALES["margin_over_limit"].format(
+                    amount=f"{quotation.currency} {quotation.total_amount:,}",
+                    limit=f"{currency} {amount:,}",
+                ),
+                details={"code": "above_approval_limit"},
+            )
+
+    async def _approval_limit(self, actor: Actor) -> tuple[Decimal, str] | None:
+        if actor.membership_id is not None:
+            member = await self._sales.memberships.get(actor.membership_id)
+            if (
+                member is not None
+                and member.approval_limit_amount is not None
+                and member.approval_limit_currency is not None
+            ):
+                return member.approval_limit_amount, member.approval_limit_currency
+        settings = await self._sales.approval_limits.current()
+        for row in settings.role_limits if settings is not None else []:
+            if str(row.get("role")) == actor.role.value and row.get("amount") is not None:
+                return Decimal(str(row["amount"])), str(row["currency"])
+        return None
+
+    async def _rate(self, base: str, quote: str) -> FxRate | None:
+        on = today()
+        rows = await self._sales.fx_rates.around([base, quote], on=on, max_age_days=FX_MAX_AGE_DAYS)
+        return find_rate(
+            [FxRate(r.base, r.quote, r.rate_date, r.rate, r.id) for r in rows],
+            base,
+            quote,
+            on,
+            max_age_days=FX_MAX_AGE_DAYS,
+        )
+
+    # ------------------------------------------------------------ buyer responses (QUO-08)
+
+    async def record_response(
+        self, quotation_id: uuid.UUID, data: QuotationResponseCreate
+    ) -> QuotationResponseRead:
+        quotation = await self._require(quotation_id, lock=True)
+        self._ensure_live(quotation)
+        if quotation.status != QuotationStatus.SENT.value:
+            raise ConflictError(
+                copy.SALES["response_needs_sent"],
+                details={"code": "response_needs_sent", "status": quotation.status},
+            )
+        lines = {ln.id: ln for ln in await self._r.quotation_lines.for_parent(quotation.id)}
+        seen: set[uuid.UUID] = set()
+        for answer in data.lines:
+            if answer.line_id in seen:
+                raise UnprocessableError(
+                    copy.SALES["response_lines"], details={"code": "response_lines"}
+                )
+            seen.add(answer.line_id)
+            if answer.line_id not in lines:
+                raise UnprocessableError(
+                    copy.SALES["response_line_unknown"].format(line=answer.line_id),
+                    details={"code": "response_line_unknown"},
+                )
+        outcome = response_outcome([a.decision for a in data.lines])
+        response = await self._sales.responses.add(
+            QuotationResponse(
+                tenant_id=self._ctx.tenant_id,
+                quotation_id=quotation.id,
+                outcome=outcome.value,
+                channel=data.channel.value if data.channel else None,
+                received_at=data.received_at or clock.now(),
+                note=data.note,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._sales.response_lines.add_all(
+            [
+                QuotationResponseLine(
+                    tenant_id=self._ctx.tenant_id,
+                    response_id=response.id,
+                    quotation_line_id=a.line_id,
+                    line_no=lines[a.line_id].line_no,
+                    decision=a.decision.value,
+                    counter_unit_price=a.counter_unit_price,
+                    counter_quantity=a.counter_quantity,
+                    note=a.note,
+                )
+                for a in sorted(data.lines, key=lambda a: lines[a.line_id].line_no)
+            ]
+        )
+        await self._log(
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=quotation.id,
+            summary=f"Recorded the buyer's response to {quotation.ref} r{quotation.revision}: "
+            f"{copy.RESPONSE_LABELS[outcome.value].lower()}",
+            event="quotation.response_recorded",
+            payload={
+                "ref": quotation.ref,
+                "revision": quotation.revision,
+                "response_id": str(response.id),
+                "outcome": outcome.value,
+                "lines": len(data.lines),
+            },
+            changes={"responses": {"from": None, "to": outcome.value}},
+        )
+        found = [r for r in await self._responses(quotation.id) if r.id == response.id]
+        return found[0]
+
+    async def _apply_counter_offer(
+        self, old: Quotation, response_id: uuid.UUID, lines: builtins.list[QuotationLine]
+    ) -> None:
+        """Start a revision from the buyer's counter-offer: countered prices and quantities."""
+        responses = {r.id: r for r in await self._sales.responses.for_quotation(old.id)}
+        if response_id not in responses:
+            raise NotFoundError(copy.SALES["response_not_found"])
+        answers = (await self._sales.response_lines.for_responses([response_id]))[response_id]
+        by_no = {ln.line_no: ln for ln in lines}
+        for answer in answers:
+            line = by_no.get(answer.line_no)
+            if line is None or answer.decision != ResponseDecision.COUNTER.value:
+                continue
+            if answer.counter_unit_price is not None:
+                line.unit_price = answer.counter_unit_price
+                line.price_source = PriceSource.MANUAL.value
+                line.price_source_ref = copy.SALES["counter_offer_ref"].format(ref=old.ref)[:120]
+            if answer.counter_quantity is not None:
+                line.quantity = answer.counter_quantity
 
     # ------------------------------------------------------------ helpers
 

@@ -55,6 +55,8 @@ from app.services.order_support import (
 )
 
 SUBJECT = "requirement"
+# Enquiries that haven't reached a quotation: archived rather than cancelled (ADR 0089).
+ARCHIVABLE = frozenset({RequirementStatus.NEW.value, RequirementStatus.ANALYSING.value})
 
 
 def _lines(
@@ -182,6 +184,7 @@ class RequirementService(OrderBase):
         self, requirement_id: uuid.UUID, data: RequirementUpdate, *, expected_version: int
     ) -> RequirementDetail:
         requirement = await self._require(requirement_id, lock=True)
+        self._ensure_live(requirement)
         ensure_version(expected_version, requirement.version)
         self._ensure_not_terminal("requirement", requirement.status, REQUIREMENT_EDITABLE)
         before = RequirementRead.model_validate(requirement).model_dump(mode="json")
@@ -229,6 +232,7 @@ class RequirementService(OrderBase):
         expected_version: int | None,
     ) -> RequirementDetail:
         requirement = await self._require(requirement_id, lock=True)
+        self._ensure_live(requirement)
         if expected_version is not None:
             ensure_version(expected_version, requirement.version)
         await self._move(requirement, data.to, reason=data.reason)
@@ -259,6 +263,7 @@ class RequirementService(OrderBase):
         self, requirement_id: uuid.UUID, data: QuotationDraftRequest
     ) -> QuotationDetail:
         requirement = await self._require(requirement_id, lock=True)
+        self._ensure_live(requirement)
         self._ensure_not_terminal("requirement", requirement.status, REQUIREMENT_EDITABLE)
         if requirement.customer_id is None:
             raise ConflictError(copy.ORDERS["needs_customer"])
@@ -358,6 +363,20 @@ class RequirementService(OrderBase):
             },
         )
         return await self.quotation_detail(quotation)
+
+    async def archive(self, requirement_id: uuid.UUID, *, expected_version: int | None) -> None:
+        """An enquiry not yet quoted (new or analysing) is archived; one further along is marked
+        lost or cancelled with a reason instead (ADR 0089)."""
+        requirement = await self._require(requirement_id, lock=True)
+        await self._archive_record(
+            requirement,
+            subject_type=SUBJECT,
+            kind="enquiry",
+            draft=requirement.status in ARCHIVABLE,
+            refused=copy.SALES["requirement_not_new"],
+            dependents=await self._sales.queries.requirement_dependents(requirement.id),
+            expected_version=expected_version,
+        )
 
     # ------------------------------------------------------------ helpers
 

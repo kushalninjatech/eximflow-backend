@@ -115,21 +115,33 @@ class DependentsRepository:
                 Requirement.ref,
                 Requirement.id,
                 [],
-                [Requirement.customer_id == party_id, Requirement.status.in_(_OPEN_REQUIREMENT)],
+                [
+                    Requirement.customer_id == party_id,
+                    Requirement.status.in_(_OPEN_REQUIREMENT),
+                    Requirement.archived_at.is_(None),
+                ],
             ),
             (
                 SubjectType.QUOTATION,
                 Quotation.ref,
                 Quotation.id,
                 [],
-                [Quotation.customer_id == party_id, Quotation.status.in_(_OPEN_QUOTATION)],
+                [
+                    Quotation.customer_id == party_id,
+                    Quotation.status.in_(_OPEN_QUOTATION),
+                    Quotation.archived_at.is_(None),
+                ],
             ),
             (
                 SubjectType.SALES_ORDER,
                 SalesOrder.ref,
                 SalesOrder.id,
                 [],
-                [SalesOrder.customer_id == party_id, SalesOrder.status.in_(_OPEN_SALES_ORDER)],
+                [
+                    SalesOrder.customer_id == party_id,
+                    SalesOrder.status.in_(_OPEN_SALES_ORDER),
+                    SalesOrder.archived_at.is_(None),
+                ],
             ),
             (
                 SubjectType.PURCHASE_ORDER,
@@ -139,6 +151,7 @@ class DependentsRepository:
                 [
                     PurchaseOrder.supplier_id == party_id,
                     PurchaseOrder.status.in_(_OPEN_PURCHASE_ORDER),
+                    PurchaseOrder.archived_at.is_(None),
                 ],
             ),
             (
@@ -158,7 +171,11 @@ class DependentsRepository:
                 Quotation.ref,
                 Quotation.id,
                 [(QuotationLine, QuotationLine.quotation_id == Quotation.id)],
-                [QuotationLine.product_id == product_id, Quotation.status.in_(_OPEN_QUOTATION)],
+                [
+                    QuotationLine.product_id == product_id,
+                    Quotation.status.in_(_OPEN_QUOTATION),
+                    Quotation.archived_at.is_(None),
+                ],
             ),
             (
                 SubjectType.SALES_ORDER,
@@ -168,6 +185,7 @@ class DependentsRepository:
                 [
                     SalesOrderLine.product_id == product_id,
                     SalesOrder.status.in_(_OPEN_SALES_ORDER),
+                    SalesOrder.archived_at.is_(None),
                 ],
             ),
             (
@@ -178,6 +196,7 @@ class DependentsRepository:
                 [
                     PurchaseOrderLine.product_id == product_id,
                     PurchaseOrder.status.in_(_OPEN_PURCHASE_ORDER),
+                    PurchaseOrder.archived_at.is_(None),
                 ],
             ),
             (

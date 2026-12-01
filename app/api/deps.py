@@ -143,6 +143,7 @@ from app.repositories.rule_pack import (
     RulePackVersionRepository,
     RuleSuggestionRepository,
 )
+from app.repositories.sales import SalesRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.subjects import SubjectRepository
 from app.repositories.tracking_unit import TrackingUnit
@@ -162,6 +163,7 @@ from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.cost_sheet_service import CostSheetService
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
@@ -192,7 +194,7 @@ from app.services.memory_service import MemoryService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
 from app.services.operations_service import OperationsService
-from app.services.order_support import OrderRepositories
+from app.services.order_support import Actor, OrderRepositories
 from app.services.party_service import PartyService
 from app.services.party_summary_service import PartySummaryService
 from app.services.payee_checks import BankVerificationApplier
@@ -200,6 +202,7 @@ from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payment_term_service import PaymentTermService
 from app.services.payments_support import ShipmentSignals
+from app.services.pipeline_service import PipelineService
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.profile_service import ProfileService, ProfileSettings
@@ -815,6 +818,13 @@ def _order_repositories(db: AsyncSession) -> OrderRepositories:
         events=EventRepository(db),
         timers=TimerRepository(db),
         payment_terms=PaymentTermRepository(db),
+        sales=SalesRepositories.on(db),
+    )
+
+
+def _actor(current: CurrentUser) -> Actor:
+    return Actor(
+        role=current.role, membership_id=current.membership_id, permissions=current.permissions
     )
 
 
@@ -841,15 +851,29 @@ async def get_quotation_service(
         _order_repositories(db),
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
+        actor=_actor(current),
     )
 
 
-async def get_sales_order_service(
+async def get_cost_sheet_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
-) -> SalesOrderService:
-    return SalesOrderService(
+) -> CostSheetService:
+    return CostSheetService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_pipeline_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PipelineService:
+    return PipelineService(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
@@ -1086,6 +1110,7 @@ async def get_compose_service(
     pdf: PdfRenderer = Depends(get_pdf),
     storage: ObjectStorage = Depends(get_object_storage),
     assist: ComposeAssistReader | None = Depends(get_compose_assist),
+    current: CurrentUser = Depends(get_current_user),
 ) -> ComposeService:
     settings = get_settings()
     return ComposeService(
@@ -1101,7 +1126,26 @@ async def get_compose_service(
         settings=ComposeSettings(
             ai_assist_enabled=assist is not None,
             logo_max_bytes=settings.compose_logo_max_bytes,
+            costs_visible=can_see_costs(current.permissions),
         ),
+    )
+
+
+async def get_sales_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    compose: ComposeService = Depends(get_compose_service),
+    rule_packs: RulePackService = Depends(get_rule_pack_service),
+) -> SalesOrderService:
+    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089)."""
+    return SalesOrderService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        drafter=compose,
+        rule_packs=rule_packs,
     )
 
 
