@@ -74,6 +74,8 @@ async def preview_document(
 async def list_generated_documents(
     shipment_id: uuid.UUID | None = None,
     sales_order_id: uuid.UUID | None = None,
+    quotation_id: uuid.UUID | None = None,
+    purchase_order_id: uuid.UUID | None = None,
     type: ComposeDocType | None = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
@@ -82,6 +84,8 @@ async def list_generated_documents(
     return await service.search(
         shipment_id=shipment_id,
         sales_order_id=sales_order_id,
+        quotation_id=quotation_id,
+        purchase_order_id=purchase_order_id,
         document_type_code=type,
         cursor=cursor,
         limit=limit,

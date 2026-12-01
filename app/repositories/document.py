@@ -70,6 +70,7 @@ SUBJECT_COLUMNS = {
     "shipment": Document.shipment_id,
     "sales_order": Document.sales_order_id,
     "purchase_order": Document.purchase_order_id,
+    "quotation": Document.quotation_id,
 }
 
 

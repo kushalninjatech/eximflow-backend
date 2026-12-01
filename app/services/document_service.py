@@ -247,10 +247,18 @@ class DocumentService:
         if not data.data:
             raise BadRequestError(copy.DOCUMENTS["empty_file"])
         tenant = self._ctx.tenant_id
-        subject, subject_id = (
-            ("shipment", data.shipment_id)
-            if data.shipment_id is not None
-            else ("sales_order", data.sales_order_id)
+        subject, subject_id = next(
+            (
+                (name, value)
+                for name, value in (
+                    ("shipment", data.shipment_id),
+                    ("sales_order", data.sales_order_id),
+                    ("quotation", data.quotation_id),
+                    ("purchase_order", data.purchase_order_id),
+                )
+                if value is not None
+            ),
+            ("sales_order", None),
         )
         if subject_id is None:
             raise BadRequestError(copy.COMPOSE["subject_required"])
@@ -286,6 +294,8 @@ class DocumentService:
                 status=DocumentStatus.DRAFT.value,
                 shipment_id=data.shipment_id,
                 sales_order_id=data.sales_order_id,
+                quotation_id=data.quotation_id,
+                purchase_order_id=data.purchase_order_id,
                 doc_number=data.doc_number,
                 issued_on=None,
                 storage_key=key,

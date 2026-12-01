@@ -171,7 +171,28 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
 
 
 def sample_context(doc_type: ComposeDocType) -> ComposeContext:
-    master = sample_master(with_totals=doc_type is ComposeDocType.PI)
+    priced = doc_type in (ComposeDocType.PI, ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+    master = sample_master(with_totals=priced)
+    if doc_type is ComposeDocType.QUOTATION:
+        master = master.model_copy(
+            update={
+                "subject": "quotation",
+                "quotation_ref": "QT-SAMPLE-0001",
+                "quotation_revision": 2,
+                "valid_until": date(2026, 12, 31),
+                "consignee_lines": master.buyer.block(),
+            }
+        )
+    elif doc_type is ComposeDocType.SUPPLIER_PO:
+        master = master.model_copy(
+            update={
+                "subject": "purchase_order",
+                "purchase_order_ref": "PO-SAMPLE-0001",
+                "cargo_ready_date": date(2026, 12, 20),
+                "incoterm": "FCA",
+                "incoterm_place": "Vapi",
+            }
+        )
     goods = master.lc.goods_description if master.lc else None
     return ComposeContext(
         doc_type=doc_type,

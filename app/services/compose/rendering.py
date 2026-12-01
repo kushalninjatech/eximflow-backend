@@ -62,6 +62,8 @@ _NAMES = {
     ComposeDocType.DGD: "Dangerous goods declaration data",
     ComposeDocType.INS: "Insurance declaration",
     ComposeDocType.LC_COVER: "LC presentation cover letter",
+    ComposeDocType.QUOTATION: "Quotation",
+    ComposeDocType.SUPPLIER_PO: "Purchase order to supplier",
 }
 
 

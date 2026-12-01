@@ -39,7 +39,9 @@ from app.core.order_constants import (
     RequirementStatus,
     SalesOrderStatus,
 )
+from app.core.sales_constants import MarginApprovalStatus
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
     TenantMixin,
@@ -65,8 +67,11 @@ def _percent(column: str) -> CheckConstraint:
     )
 
 
-class _Header(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin):
-    """Columns every commercial document shares."""
+class _Header(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, ArchiveMixin
+):
+    """Columns every commercial document shares. A draft is archived, never deleted; anything
+    further along is cancelled through its transitions (ADR 0089)."""
 
     ref: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(24))
@@ -261,7 +266,16 @@ class Quotation(_PricedHeader, Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "ref", "revision", name="uq_quotations_tenant_ref_revision"),
         enum_check("status", QuotationStatus),
+        enum_check("margin_approval_status", MarginApprovalStatus, nullable=True),
         CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint(
+            "(margin_approval_status IS NULL) = (margin_approval_at IS NULL)",
+            name="margin_approval_has_time",
+        ),
+        CheckConstraint(
+            "margin_approval_status IS DISTINCT FROM 'approved' OR margin_approval_pct IS NOT NULL",
+            name="margin_approval_has_pct",
+        ),
         *_priced_checks("quotations"),
     )
 
@@ -285,6 +299,16 @@ class Quotation(_PricedHeader, Base):
         ForeignKey("payment_terms.id", ondelete="SET NULL"), default=None
     )
     payment_term_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # Why this revision was made (QUO-05); NULL on the first revision.
+    revision_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Sign-off for a margin below the workspace floor (QUO-07, ADR 0087): requested by whoever
+    # prepared it, approved or rejected by an approver within their limit. `margin_approval_pct`
+    # is the margin approved: a later edit that lowers the margin needs a new approval.
+    margin_approval_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    margin_approval_pct: Mapped[Decimal | None] = mapped_column(default=None)
+    margin_approval_note: Mapped[str | None] = mapped_column(String(500), default=None)
+    margin_approval_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    margin_approval_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class QuotationLine(_PricedLine, Base):
@@ -356,6 +380,8 @@ class SalesOrder(_PricedHeader, Base):
         ForeignKey("payment_terms.id", ondelete="SET NULL"), default=None
     )
     payment_term_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # Amendments after the order was drafted (SO-04, ADR 0088): 0 = as first agreed.
+    amendment_no: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
 
 class SalesOrderLine(_PricedLine, Base):
@@ -363,6 +389,9 @@ class SalesOrderLine(_PricedLine, Base):
     __table_args__ = (
         UniqueConstraint("sales_order_id", "line_no", name="uq_sales_order_lines_line_no"),
         *_priced_line_checks(),
+        CheckConstraint(
+            "cancelled_qty >= 0 AND cancelled_qty <= quantity", name="cancelled_qty_range"
+        ),
     )
 
     sales_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -371,6 +400,8 @@ class SalesOrderLine(_PricedLine, Base):
     quotation_line_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("quotation_lines.id", ondelete="SET NULL"), default=None
     )
+    # Cancelled or short-closed in the line's unit (SO-05, ADR 0088); the priced quantity stays.
+    cancelled_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
     # Documents (PI, CI, PL) are generated from catalogued products.
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True
@@ -398,6 +429,8 @@ class PurchaseOrder(_PricedHeader, Base):
     )
     order_date: Mapped[date] = mapped_column(Date)
     cargo_ready_date: Mapped[date | None] = mapped_column(Date, default=None)
+    # The date the supplier confirmed the order (PO-04).
+    acknowledged_on: Mapped[date | None] = mapped_column(Date, default=None)
     status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
 
 

@@ -96,6 +96,9 @@ class GenerateRequest(StrictModel):
     type: ComposeDocType
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
+    # A quotation (type QUOTATION) or a supplier purchase order (type SUPPLIER_PO), ADR 0089.
+    quotation_id: uuid.UUID | None = None
+    purchase_order_id: uuid.UUID | None = None
     template_id: uuid.UUID | None = None
     # The document date; today (UTC) when omitted.
     doc_date: date | None = None
@@ -105,8 +108,21 @@ class GenerateRequest(StrictModel):
 
     @model_validator(mode="after")
     def _one_subject(self) -> Self:
-        if (self.shipment_id is None) == (self.sales_order_id is None):
-            raise ValueError("Give exactly one of shipment_id or sales_order_id.")
+        given = [
+            s
+            for s in (
+                self.shipment_id,
+                self.sales_order_id,
+                self.quotation_id,
+                self.purchase_order_id,
+            )
+            if s is not None
+        ]
+        if len(given) != 1:
+            raise ValueError(
+                "Give exactly one of shipment_id, sales_order_id, quotation_id or "
+                "purchase_order_id."
+            )
         return self
 
 
@@ -129,6 +145,8 @@ class GeneratedDocumentRead(BaseModel):
     document_type_name: str
     shipment_id: uuid.UUID | None
     sales_order_id: uuid.UUID | None
+    quotation_id: uuid.UUID | None = None
+    purchase_order_id: uuid.UUID | None = None
     doc_number: str
     doc_date: date
     status: GeneratedStatus

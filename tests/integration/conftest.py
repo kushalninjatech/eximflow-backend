@@ -24,7 +24,10 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
-from app.api.deps import get_session_factory
+from app.api.deps import get_object_storage, get_pdf, get_queue, get_session_factory
+from app.clients.pdf.fake import HtmlOnlyRenderer
+from app.clients.queue.fake import FakeTaskQueue
+from app.clients.storage.fake import FakeStorage
 from app.core.config import Settings
 from app.core.constants import AppEnv, Role
 from app.db.session import create_engine
@@ -194,9 +197,17 @@ def api_sessions(api_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
 
 @pytest.fixture
 def app(api_sessions: async_sessionmaker[AsyncSession]) -> FastAPI:
-    """Overrides the hermetic `app` fixture: same app, sessions on the container database."""
+    """Overrides the hermetic `app` fixture: same app, sessions on the container database.
+
+    Object storage, the PDF renderer and the task queue default to fakes, so a flow that drafts a
+    document on the way (issuing a proforma invoice, ADR 0089) never reaches a developer's local
+    services; suites that test those (documents, e2e, compose) override them again."""
     application = create_app()
     application.dependency_overrides[get_session_factory] = lambda: api_sessions
+    storage, queue = FakeStorage(), FakeTaskQueue()
+    application.dependency_overrides[get_object_storage] = lambda: storage
+    application.dependency_overrides[get_pdf] = HtmlOnlyRenderer
+    application.dependency_overrides[get_queue] = lambda: queue
     return application
 
 
