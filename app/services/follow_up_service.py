@@ -236,6 +236,13 @@ class FollowUpService:
 
     async def scan_missing_documents(self, shipment_id: uuid.UUID) -> list[FollowUpState]:
         """Chase required documents (rule-pack engine) that third parties haven't provided."""
+        now = clock.now()
+        # Close chases whose item arrived (a document uploaded, a cut-off done) since their last
+        # step: nothing else would wake them.
+        for open_row in await self._r.follow_ups.open_for_shipment(shipment_id):
+            locked = await self._r.follow_ups.get_locked(open_row.id)
+            if locked is not None and not await self._graph.still_needed(locked, now):
+                await self._graph.resolve(locked, now=now)
         shipment = await self._r.shipments.shipments.get_live(shipment_id)
         if shipment is None or shipment.stage in ("closed", "cancelled"):
             return []

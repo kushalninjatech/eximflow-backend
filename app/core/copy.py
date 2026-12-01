@@ -824,7 +824,7 @@ FOLLOW_UPS: Final[dict[str, str]] = {
     "not_open": "This follow-up is already {status}.",
     "snooze_range": "Snooze for between 1 hour and {days} days.",
     "snooze_one": "Give either a time or a number of hours.",
-    "cutoff_title": "{cutoff} cut-off for {ref}",
+    "cutoff_title": "{cutoff} for {ref}",
     "missing_title": "{document} for {ref}",
     "commitment_title": "{item} promised for {ref}",
     "owner_notified": "Follow-up needs you: {title}. {count} reminder(s) sent, no answer yet.",

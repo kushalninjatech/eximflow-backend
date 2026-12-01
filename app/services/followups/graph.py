@@ -118,7 +118,7 @@ class FollowUpGraph:
         if fu is None or not await self._gate(fu, state):
             state.outcome = FollowUpStepOutcome.SKIPPED
             return state
-        if not await self._still_needed(fu, now):
+        if not await self.still_needed(fu, now):
             await self.resolve(fu, now=now)
             state.outcome = FollowUpStepOutcome.SKIPPED
             return state
@@ -146,7 +146,7 @@ class FollowUpGraph:
             fu.snoozed_until = None
         return fu.status == FollowUpStatus.OPEN
 
-    async def _still_needed(self, fu: FollowUp, now: datetime) -> bool:
+    async def still_needed(self, fu: FollowUp, now: datetime) -> bool:
         """Deterministic: is the awaited thing still missing?"""
         if fu.shipment_id is None:
             return True
