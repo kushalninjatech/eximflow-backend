@@ -24,7 +24,9 @@
      sum of its line values); a shipment with no value is listed as unvalued, never guessed;
    - *open orders*: confirmed and partly shipped orders (plus the order being confirmed) at their
      total less what is already invoiced or counted as shipped-not-invoiced for them, never below
-     zero. So each amount is counted once.
+     zero. So each amount is counted once. An order not fully priced yet (a CIF order without
+     its freight) counts at the value of its priced lines, never at zero; the approval-limit
+     check uses the same value.
    Every currency converts with the newest recorded rate within 30 days; amounts without a rate
    are listed in `unconverted`. Each active limit converts to base and reports headroom; the
    binding limit is the smallest. Status: `no_limit`, `within_limit`, `over_limit`, or `unknown`

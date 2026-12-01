@@ -343,8 +343,9 @@ class CreditService:
             )
         status, binding = self._status(limit_reads, unconverted, total)
         order_amount = None
-        if order is not None and order.total_amount is not None:
-            converted = converter.convert(order.total_amount, order.currency)
+        if order is not None:
+            value = next((o.total for o in orders if o.id == order.id), Decimal(0))
+            converted = converter.convert(value, order.currency)
             order_amount = converted.amount if converted else None
         return ExposureRead(
             party_id=party.id,
@@ -555,7 +556,8 @@ class CreditService:
                 copy.CREDIT["no_limit"], details={"code": "no_approval_limit"}
             )
         amount, currency = limit
-        total = so.total_amount or Decimal(0)
+        value = await self._exposure.order_value(so.id)
+        total = value
         if so.currency != currency:
             on = clock.now().date()
             rates = await self._fx_rates.around(
@@ -573,7 +575,7 @@ class CreditService:
         if total > amount:
             raise PermissionDeniedError(
                 copy.CREDIT["over_limit"].format(
-                    amount=f"{so.currency} {so.total_amount:,}", limit=f"{currency} {amount:,}"
+                    amount=f"{so.currency} {value:,}", limit=f"{currency} {amount:,}"
                 ),
                 details={"code": "above_approval_limit"},
             )

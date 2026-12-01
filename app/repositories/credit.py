@@ -22,7 +22,7 @@ from app.core.payment_constants import ISSUED_INVOICE_STATUSES, OPEN_INVOICE_STA
 from app.core.shipment_constants import OpsState, ShipmentStatus
 from app.db.entities import ENTITY_SCOPE_OPTION
 from app.models.credit import PartyCreditLimit, SalesOrderCreditHold
-from app.models.orders import SalesOrder
+from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.payments import Invoice
 from app.models.shipment import Shipment, ShipmentLine
 from app.repositories.base import BaseRepository
@@ -239,8 +239,20 @@ class ExposureRepository:
         )
         if include is not None:
             condition = or_(condition, SalesOrder.id == include)
+        # An order not fully priced yet (a CIF order without freight) counts at the value of its
+        # priced lines: never less than what is known.
+        lines_value = (
+            select(func.coalesce(func.sum(SalesOrderLine.line_total), 0))
+            .where(SalesOrderLine.sales_order_id == SalesOrder.id)
+            .scalar_subquery()
+        )
         stmt = (
-            select(SalesOrder.id, SalesOrder.ref, SalesOrder.currency, SalesOrder.total_amount)
+            select(
+                SalesOrder.id,
+                SalesOrder.ref,
+                SalesOrder.currency,
+                func.coalesce(SalesOrder.total_amount, lines_value),
+            )
             .where(SalesOrder.customer_id == party_id, condition)
             .order_by(SalesOrder.ref)
             .execution_options(**_ALL_ENTITIES)
@@ -249,6 +261,20 @@ class ExposureRepository:
             OpenOrder(r[0], r[1], r[2], Decimal(str(r[3] or 0)))
             for r in (await self.db.execute(stmt)).all()
         ]
+
+    async def order_value(self, sales_order_id: uuid.UUID) -> Decimal:
+        """The order's total, or the value of its priced lines while it isn't fully priced."""
+        stmt = select(
+            func.coalesce(
+                select(SalesOrder.total_amount)
+                .where(SalesOrder.id == sales_order_id)
+                .scalar_subquery(),
+                select(func.coalesce(func.sum(SalesOrderLine.line_total), 0))
+                .where(SalesOrderLine.sales_order_id == sales_order_id)
+                .scalar_subquery(),
+            )
+        ).execution_options(**_ALL_ENTITIES)
+        return Decimal(str((await self.db.execute(stmt)).scalar_one() or 0))
 
     async def invoiced_per_order(
         self, order_ids: Sequence[uuid.UUID]
