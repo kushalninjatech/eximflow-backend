@@ -402,7 +402,7 @@ The approvals and integrations branches are already built. Merge them in C0, the
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | First segment | India-based exporters and merchant exporters, sea FCL + air, export first; import side in the P1 wave |
+| D1 | Market | **Decided (owner, 2 Dec 2026):** global from day 1. Exporters, importers and merchant traders in any country, sea FCL + air, both trade directions; India is one country pack among many. Depth per country (Deep / Standard / Basic) and waves G1–G5 are in [GLOBAL_PLAN.md](GLOBAL_PLAN.md) |
 | D2 | Inventory depth | Light: lots/batches, allocation, expiry. No WMS or production planning |
 | D3 | Accounting | No general ledger. Tally (then Zoho) voucher sync |
 | D4 | Templates | P0: a fixed, high-quality template per document with tenant letterhead and field overrides. P1: per-buyer variants. P2: designer |
