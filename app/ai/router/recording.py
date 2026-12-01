@@ -1,0 +1,36 @@
+"""Where the router writes `ai_runs` / `llm_calls`. `AIRunService` is the database implementation;
+`InMemoryRecorder` serves tests and evals."""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+from app.core.tenancy import TenantContext
+from app.schemas.ai_run import AIRunCreate, AIRunFinish, AIRunRef, LLMCallCreate
+
+
+class AIRunRecorder(Protocol):
+    async def start_run(self, ctx: TenantContext, run: AIRunCreate) -> AIRunRef: ...
+
+    async def record_call(self, ctx: TenantContext, call: LLMCallCreate) -> None: ...
+
+    async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None: ...
+
+
+class InMemoryRecorder:
+    def __init__(self) -> None:
+        self.runs: dict[AIRunRef, tuple[TenantContext, AIRunCreate]] = {}
+        self.calls: list[tuple[TenantContext, LLMCallCreate]] = []
+        self.finished: dict[AIRunRef, AIRunFinish] = {}
+
+    async def start_run(self, ctx: TenantContext, run: AIRunCreate) -> AIRunRef:
+        self.runs[run.ref] = (ctx, run)
+        return run.ref
+
+    async def record_call(self, ctx: TenantContext, call: LLMCallCreate) -> None:
+        self.calls.append((ctx, call))
+
+    async def finish_run(self, ctx: TenantContext, ref: AIRunRef, finish: AIRunFinish) -> None:
+        if ref not in self.runs:
+            raise KeyError(ref)
+        self.finished[ref] = finish

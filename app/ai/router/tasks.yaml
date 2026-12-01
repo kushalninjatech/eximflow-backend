@@ -1,0 +1,132 @@
+# Model routing (BUILD_PROMPT §7, ADR 0013). Prices are USD per 1M tokens, as strings (Decimal).
+# `input` = uncached input, `cached_input` = cache read, `cache_write` = cache write (Anthropic only;
+# OpenAI and Gemini bill implicit caching as cached input only). Verified 2026-12-01 against:
+#   Anthropic  https://platform.claude.com/docs/en/about-claude/pricing (cache read 0.1x input,
+#              Opus 5.5 0.05x; 5-minute cache write 1.25x input)
+#   OpenAI     https://developers.openai.com/api/docs/pricing
+#   Google     https://aistudio.google.com/docs/pricing
+# Unverifiable prices carry `price_verified: false`; the cost of their calls is recorded as an
+# estimate and they are never chosen to save money.
+
+models:
+  claude-opus-5-5:
+    provider: anthropic
+    input: "4.00"
+    cached_input: "0.20"
+    cache_write: "5.00"
+    output: "20.00"
+    supports_temperature: false   # API version 2026-10-21 rejects sampling parameters
+    supports_images: true
+  claude-sonnet-5-5:
+    provider: anthropic
+    input: "2.00"
+    cached_input: "0.20"
+    cache_write: "2.50"
+    output: "10.00"
+    supports_temperature: false
+    supports_images: true
+  claude-haiku-5-5:
+    provider: anthropic
+    input: "0.10"
+    cached_input: "0.01"
+    cache_write: "0.125"
+    output: "0.50"
+    supports_temperature: false
+    supports_images: true
+    notes: "Prompts over 100K tokens are billed at $0.50/$2.50; the router's ceiling uses the base rate."
+  gpt-6.2-astra:
+    provider: openai
+    input: "8.00"
+    cached_input: "0.40"
+    cache_write: "0"
+    output: "40.00"
+    supports_temperature: false   # docs: omit temperature/top_p on GPT-6.2 models
+    supports_images: true
+  gpt-6.1-terra:
+    provider: openai
+    input: "1.00"
+    cached_input: "0.05"
+    cache_write: "0"
+    output: "5.00"
+    supports_temperature: false   # TODO(verify): whether GPT-6.1 accepts temperature
+    supports_images: true
+  gpt-6-luna:
+    provider: openai
+    input: "0.10"
+    cached_input: "0.01"
+    cache_write: "0"
+    output: "0.50"
+    supports_temperature: false   # TODO(verify): whether GPT-6 Luna accepts temperature
+    supports_images: true
+  gemini-4-carbon:
+    provider: google
+    input: "4.00"
+    cached_input: "0.20"
+    cache_write: "0"
+    output: "20.00"
+    supports_temperature: true
+    supports_images: true
+  gemini-3.8-flash:
+    provider: google
+    input: "0.75"
+    cached_input: "0.075"
+    cache_write: "0"
+    output: "3.75"
+    supports_temperature: true
+    supports_images: true
+    notes: "Promotional price until 2026-12-31; $1.50/$0.15/$7.50 from 2027-01-01."
+  gemini-3.5-flash-lite:
+    provider: google
+    input: "0.30"
+    cached_input: "0.03"
+    cache_write: "0"
+    output: "2.50"
+    supports_temperature: true
+    supports_images: true
+  jev-latest:
+    provider: jev
+    input: "0"
+    cached_input: "0"
+    cache_write: "0"
+    output: "0"
+    supports_temperature: false
+    supports_images: false
+    price_verified: false   # TODO(verify): Jev pricing is not published
+    notes: "Decision fields only (Literal/StrEnum/bool); see app/clients/llm/jev.py."
+
+# Default candidates per tier; a task may override them.
+tiers:
+  decide:
+    primary: claude-haiku-5-5
+    fallbacks: [gemini-3.5-flash-lite, gpt-6-luna]
+  fast:
+    primary: claude-haiku-5-5
+    fallbacks: [gemini-3.8-flash, gpt-6.1-terra]
+  frontier:
+    primary: claude-opus-5-5
+    fallbacks: [gpt-6.2-astra, gemini-4-carbon]
+
+tasks:
+  message_intent:
+    tier: decide
+    mode: structured
+    prompt_version: v1
+    output_schema: message_intent.v1
+    temperature: 0
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  purser_chat:
+    tier: frontier
+    mode: chat
+    prompt_version: v1
+    output_schema: null
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
+    allow_bank_details: false
