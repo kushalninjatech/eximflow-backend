@@ -71,6 +71,7 @@ from app.schemas.orders import (
 from app.services.numbering_service import NumberingService
 from app.services.order_states import REQUIREMENT_TRANSITIONS, can_transition, label
 from app.services.pricing import (
+    DEFAULT_COVER_PCT,
     IncompletePricingError,
     LineInput,
     PricingError,
@@ -565,19 +566,28 @@ class OrderBase:
                     copy.ORDERS["advance_too_large"], details={"code": "advance_too_large"}
                 )
 
+    def _price_new(self, header: PricedHeader, lines: Sequence[PricedLine]) -> None:
+        """Price unsaved rows BEFORE the insert, so inconsistent input is a 422 from pricing rather
+        than a CHECK violation. Column defaults only apply at insert, so set them here."""
+        if header.insurance_cover_pct is None:
+            header.insurance_cover_pct = DEFAULT_COVER_PCT
+        header.pricing_missing = []
+        for ln in lines:
+            if ln.discount_pct is None:
+                ln.discount_pct = Decimal(0)
+        self._reprice(header, lines)
+
     async def _insert_purchase_order(
         self, po: PurchaseOrder, lines: Sequence[PurchaseOrderLine]
     ) -> tuple[PurchaseOrder, list[PurchaseOrderLine]]:
         po.tenant_id = self._ctx.tenant_id
         po.created_by = po.updated_by = self._ctx.actor_id
-        po.pricing_missing = []
+        self._price_new(po, lines)
         order = await self._r.purchase_orders.add(po)
         for ln in lines:
             ln.tenant_id = self._ctx.tenant_id
             ln.purchase_order_id = order.id
         saved = await self._r.purchase_order_lines.replace(order.id, lines)
-        self._reprice(order, saved)
-        await self._r.purchase_orders.flush()
         await self._r.purchase_orders.refresh(order)
         return order, saved
 
@@ -587,25 +597,34 @@ class OrderBase:
         """Persist a new quotation (any revision) with its lines, priced."""
         q.tenant_id = self._ctx.tenant_id
         q.created_by = q.updated_by = self._ctx.actor_id
-        q.pricing_missing = []
+        self._price_new(q, lines)
         quotation = await self._r.quotations.add(q)
         for ln in lines:
             ln.tenant_id = self._ctx.tenant_id
             ln.quotation_id = quotation.id
         saved = await self._r.quotation_lines.replace(quotation.id, lines)
-        self._reprice(quotation, saved)
-        await self._r.quotations.flush()
         await self._r.quotations.refresh(quotation)
         return quotation, saved
+
+    async def _insert_sales_order(
+        self, so: SalesOrder, lines: Sequence[SalesOrderLine]
+    ) -> tuple[SalesOrder, list[SalesOrderLine]]:
+        so.tenant_id = self._ctx.tenant_id
+        so.created_by = so.updated_by = self._ctx.actor_id
+        self._price_new(so, lines)
+        order = await self._r.sales_orders.add(so)
+        for ln in lines:
+            ln.tenant_id = self._ctx.tenant_id
+            ln.sales_order_id = order.id
+        saved = await self._r.sales_order_lines.replace(order.id, lines)
+        await self._r.sales_orders.refresh(order)
+        return order, saved
 
     async def _new_sales_order_from_quotation(
         self, q: Quotation, lines: Sequence[QuotationLine], *, status: str
     ) -> tuple[SalesOrder, list[SalesOrderLine]]:
-        so = await self._r.sales_orders.add(
+        return await self._insert_sales_order(
             SalesOrder(
-                tenant_id=self._ctx.tenant_id,
-                created_by=self._ctx.actor_id,
-                updated_by=self._ctx.actor_id,
                 ref=await self._numbering.next("sales_order"),
                 status=status,
                 quotation_id=q.id,
@@ -622,16 +641,10 @@ class OrderBase:
                 insurance_cover_pct=q.insurance_cover_pct,
                 discount_pct=q.discount_pct,
                 discount_amount=q.discount_amount,
-                pricing_missing=[],
                 notes=q.notes,
-            )
-        )
-        so_lines = await self._r.sales_order_lines.replace(
-            so.id,
+            ),
             [
                 SalesOrderLine(
-                    tenant_id=self._ctx.tenant_id,
-                    sales_order_id=so.id,
                     quotation_line_id=ln.id,
                     line_no=ln.line_no,
                     product_id=ln.product_id,
@@ -649,10 +662,6 @@ class OrderBase:
                 for ln in lines
             ],
         )
-        self._reprice(so, so_lines)
-        await self._r.sales_orders.flush()
-        await self._r.sales_orders.refresh(so)
-        return so, so_lines
 
 
 def _party_of(obj: object) -> object:

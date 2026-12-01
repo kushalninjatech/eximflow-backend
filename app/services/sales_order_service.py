@@ -67,7 +67,9 @@ PURCHASABLE = frozenset({SalesOrderStatus.CONFIRMED, SalesOrderStatus.PARTIALLY_
 
 
 def build_lines(
-    data: builtins.list[SalesOrderLineIn], tenant_id: uuid.UUID, sales_order_id: uuid.UUID
+    data: builtins.list[SalesOrderLineIn],
+    tenant_id: uuid.UUID,
+    sales_order_id: uuid.UUID | None,
 ) -> builtins.list[SalesOrderLine]:
     return [
         SalesOrderLine(
@@ -147,24 +149,16 @@ class SalesOrderService(OrderBase):
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
-        so = await self._r.sales_orders.add(
-            SalesOrder(
-                tenant_id=self._ctx.tenant_id,
-                created_by=self._ctx.actor_id,
-                updated_by=self._ctx.actor_id,
-                ref=await self._numbering.next("sales_order"),
-                status=SalesOrderStatus.DRAFT.value,
-                pricing_missing=[],
-                **header,
-            )
+        draft = SalesOrder(
+            ref=await self._numbering.next("sales_order"),
+            status=SalesOrderStatus.DRAFT.value,
+            **header,
         )
-        lines = await self._r.sales_order_lines.replace(
-            so.id, build_lines(data.lines, self._ctx.tenant_id, so.id)
-        )
-        self._reprice(so, lines)
-        self._apply_advance(so, pct=data.advance_pct, amount=data.advance_amount)
-        await self._r.sales_orders.flush()
-        await self._r.sales_orders.refresh(so)
+        lines = build_lines(data.lines, self._ctx.tenant_id, None)
+        # Price and check the advance on the unsaved rows, so bad input never reaches the DB.
+        self._price_new(draft, lines)
+        self._apply_advance(draft, pct=data.advance_pct, amount=data.advance_amount)
+        so, _ = await self._insert_sales_order(draft, lines)
         await self._log(
             action=AuditAction.CREATE,
             subject_type=SUBJECT,

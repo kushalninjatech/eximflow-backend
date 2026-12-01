@@ -865,7 +865,14 @@ async def test_sales_order_pipeline_and_pi_via_transition(
         headers=ws.headers(),
     )
     url = f"{SO}/{r.json()['id']}"
+    # A PI states the Incoterm with its named place.
     r = await transition(client, ws, url, "pi_issued")
+    assert r.status_code == 409
+    assert r.json()["details"] == {"code": "incoterm.place_required"}
+    r = await client.patch(url, json={"incoterm_place": "Nhava Sheva"}, headers=if_match(ws, 1))
+    assert r.status_code == 200, r.text
+    r = await transition(client, ws, url, "pi_issued")
+    assert r.status_code == 200, r.text
     assert r.json()["pi_number"] is not None
     for target in ("confirmed", "partially_shipped", "shipped", "closed"):
         r = await transition(client, ws, url, target)
