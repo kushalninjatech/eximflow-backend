@@ -195,7 +195,7 @@ def _seed(dsn: str) -> dict[str, uuid.UUID]:
                 "INSERT INTO invoices (id, tenant_id, ref, kind, status, trade_direction,"
                 " shipment_id, customer_id, currency, issue_date, due_date, total_amount,"
                 " settled_amount, outstanding_amount, version) VALUES (:id, :t, :ref,"
-                " 'commercial', :st, 'export', :s, :p, 'USD', :d, :d, 100, :set, 100 - :set, 1)",
+                " 'commercial', :st, 'export', :s, :p, 'USD', :d, :d, 100, CAST(:set AS numeric), 100 - CAST(:set AS numeric), 1)",
                 id=uuid.uuid4(),
                 t=TENANT_IN,
                 ref=f"INV-{n}",
