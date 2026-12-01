@@ -49,8 +49,10 @@ fix a milestone, or record a bill of lading.
    (409 `over_allocated`, also on `POST …/contents`).
 6. **Milestones**: `PATCH`/`DELETE …/milestones/{id}`. Every change of a planned or actual time,
    by PATCH or by recording the code again, appends a `milestone_revisions` row (before/after,
-   remark, source, who, when) — the ETA revision history of SHP-03h. A revised planned ARRIVED
-   becomes the shipment's ETA until it arrives. Removing a milestone doesn't move a track back
+   remark, source, who, when) — the ETA revision history of SHP-03h. A planned ARRIVED revised
+   by a person becomes the shipment's ETA until it arrives; live tracking's milestones don't (it
+   moves the ETA itself and measures the delay against the first ETA it saw, ADR 0056). The
+   milestone's `source` is whoever changed it last. Removing a milestone doesn't move a track back
    (ADR 0072 §4); a person corrects the track with a reason.
 7. **Transport documents** (`transport_documents`: BL, AWB, CMR, CIM; master or house; BL form
    order/straight/sea waybill; number, issuer, originals/copies, freight terms, place and date of

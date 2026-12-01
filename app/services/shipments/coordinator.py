@@ -782,7 +782,7 @@ class ShipmentCoordinator(ExecutionHandlers):
             await self._r.milestones.flush()
             # Recording it again keeps the earlier times (ETA revisions, ADR 0090).
             await self._revise(s, row, times, remark=m.note, source=m.source, now=now)
-        self.eta_follows(s, row)
+        self.eta_follows(s, row, m.source)
         return _Outcome(
             event="shipment.milestone_recorded",
             payload={

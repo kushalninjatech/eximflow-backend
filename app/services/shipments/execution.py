@@ -440,11 +440,11 @@ class ExecutionHandlers:
         }
         if not diff:
             return unchanged(row.id)
-        if "source" in p.changes.model_fields_set:
-            row.source = p.changes.source.value
+        # Whoever changed it last reported it (a person, unless the update says otherwise).
+        row.source = p.changes.source.value
         await self._r.milestones.flush()
         await self._revise(s, row, times, remark=p.changes.remark, source=p.changes.source, now=now)
-        self.eta_follows(s, row)
+        self.eta_follows(s, row, p.changes.source)
         return Outcome(
             event="shipment.milestone_updated",
             payload={
@@ -514,9 +514,13 @@ class ExecutionHandlers:
         )
 
     @staticmethod
-    def eta_follows(s: Shipment, row: Milestone) -> None:
-        """A revised planned arrival is the shipment's ETA (SHP-15), until it has arrived."""
-        if row.code != M.ARRIVED.value or row.actual_at is not None or row.planned_at is None:
+    def eta_follows(s: Shipment, row: Milestone, source: MilestoneSource) -> None:
+        """A person's revised planned arrival is the shipment's ETA (SHP-15), until it has
+        arrived. Live tracking moves the ETA itself (`ScheduleUpdated`, which measures the delay
+        against the first ETA it saw, ADR 0056), so its milestones don't."""
+        if source is not MilestoneSource.MANUAL or row.code != M.ARRIVED.value:
+            return
+        if row.actual_at is not None or row.planned_at is None:
             return
         if s.etd is not None and row.planned_at < s.etd:
             raise BadRequestError("ETA can't be before ETD.", details={"field": "planned_at"})

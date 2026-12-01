@@ -105,3 +105,33 @@ async def test_remove_a_milestone(client: httpx.AsyncClient, ws: Workspace) -> N
     events = (await call(client, ws, "GET", f"{URL}/{sid}/timeline"))["items"]
     removed = next(e for e in events if e["type"] == "shipment.milestone_removed")
     assert removed["payload"]["code"] == "CARGO_READY"
+
+
+async def test_only_a_persons_revision_moves_the_eta(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Live tracking moves the ETA itself (ScheduleUpdated measures the delay, ADR 0056)."""
+    w = await booked(client, ws)
+    sid = w["id"]
+    eta = (await call(client, ws, "GET", f"{URL}/{sid}"))["eta"]
+    m = await call(
+        client,
+        ws,
+        "POST",
+        f"{URL}/{sid}/milestones",
+        {"code": "ARRIVED", "planned_at": later(40), "source": "carrier_api"},
+    )
+    assert same((await call(client, ws, "GET", f"{URL}/{sid}"))["eta"], eta)
+    await call(
+        client,
+        ws,
+        "PATCH",
+        f"{URL}/{sid}/milestones/{m['id']}",
+        {"planned_at": later(41), "source": "carrier_api"},
+    )
+    assert same((await call(client, ws, "GET", f"{URL}/{sid}"))["eta"], eta)
+    revised = await call(
+        client, ws, "PATCH", f"{URL}/{sid}/milestones/{m['id']}", {"planned_at": later(42)}
+    )
+    assert revised["source"] == "manual"
+    assert same((await call(client, ws, "GET", f"{URL}/{sid}"))["eta"], later(42))
