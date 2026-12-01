@@ -19,6 +19,7 @@ from app.core.ai_features import AIFeature, AIMode
 from app.core.constants import TaskQueueName
 from app.core.intake_constants import INTAKE_TASK
 from app.core.logging import get_logger
+from app.core.shadow import SHADOW_FREIGHT_QUOTE_TASK
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker
 from app.services.ai_feature_service import AIFeatureGate
@@ -29,9 +30,6 @@ from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
 log = get_logger("worker.ingest")
-
-# The shadow freight reading task (app.workers.shadow; ADR 0212).
-SHADOW_FREIGHT_QUOTE_TASK = "eximflow.shadow.freight_quote"
 
 
 class ShadowTriggers(Protocol):

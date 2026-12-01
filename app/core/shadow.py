@@ -22,6 +22,10 @@ from typing import Final
 
 from app.core.ai_features import AIFeature
 
+# Event-driven shadow jobs (app.workers.shadow): what a person would have asked for, in shadow.
+SHADOW_PAYMENT_ADVICE_TASK: Final = "eximflow.shadow.payment_advice"
+SHADOW_FREIGHT_QUOTE_TASK: Final = "eximflow.shadow.freight_quote"
+
 
 class ShadowJob(StrEnum):
     """The jobs that run in shadow (AG1). Each has a comparator in

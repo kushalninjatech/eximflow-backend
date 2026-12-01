@@ -24,11 +24,11 @@ from app.ai.router.factory import build_model_router
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import clock, tenancy
+from app.core.shadow import SHADOW_FREIGHT_QUOTE_TASK, SHADOW_PAYMENT_ADVICE_TASK
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.services.ai_run_service import AIRunService
-from app.services.intake_graph import SHADOW_PAYMENT_ADVICE_TASK
 from app.services.shadow.compare import (
     COMPARE_TENANT_TASK,
     ROLLUP_TENANT_TASK,
@@ -38,7 +38,6 @@ from app.services.shadow.compare import (
 from app.services.shadow.jobs import ShadowJobs
 from app.workers.base import SystemTask, TenantTask
 from app.workers.celery_app import celery_app
-from app.workers.ingest import SHADOW_FREIGHT_QUOTE_TASK
 from app.workers.runner import run_async
 from app.workers.tasks import session_factory
 

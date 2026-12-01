@@ -70,7 +70,7 @@ from app.core.integration_constants import (
 )
 from app.core.logging import get_logger
 from app.core.order_constants import RequirementSource
-from app.core.shadow import ShadowJob, shadow_scope
+from app.core.shadow import SHADOW_PAYMENT_ADVICE_TASK, ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.intake import Commitment, MessageAnalysis
@@ -117,8 +117,6 @@ from app.services.shadow.sink import DbShadowSink
 log = get_logger("intake.graph")
 
 SUBJECT = "message_thread"
-# The shadow payment suggestion task (app.workers.shadow; ADR 0212).
-SHADOW_PAYMENT_ADVICE_TASK = "eximflow.shadow.payment_advice"
 COMMITMENT_SUBJECT = "commitment"
 END = "end"
 MAX_STEPS = 12
