@@ -153,3 +153,16 @@ async def milestone(
         headers=ws.headers(),
     )
     assert r.status_code == 200, r.text
+
+
+async def waive_all(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> None:
+    """Waive every required document still holding the shipment in docs (ADR 0041)."""
+    r = await client.get(f"{URL}/{shipment_id}/requirements", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    for code in r.json()["outstanding_for_customs"]:
+        w = await client.post(
+            f"{URL}/{shipment_id}/requirements/{code}/waive",
+            json={"reason": "Synthetic: not needed for this test"},
+            headers=ws.headers(),
+        )
+        assert w.status_code == 200, w.text

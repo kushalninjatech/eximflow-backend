@@ -254,7 +254,9 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
     registry.register("synthetic.boom", boom)
     registry.register("synthetic.ok", ok)
     report = await TimerDispatchService(ws.sessions, registry).fire_due(system_ctx(ws), now=T)
-    assert report == FireReport(fired=1, failed=1, unhandled=1)
+    # Kinds without a handler are never claimed (other claimers may own them), so they stay
+    # pending without counting as unhandled.
+    assert report == FireReport(fired=1, failed=1, unhandled=0)
     assert seen == ["synthetic.ok"]
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         rows = dict(

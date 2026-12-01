@@ -17,6 +17,7 @@ from tests.integration.shipments.conftest import (
     make_shipment,
     milestone,
     transition,
+    waive_all,
 )
 
 
@@ -51,9 +52,17 @@ async def test_full_path_from_planning_to_closed(client: httpx.AsyncClient, ws: 
     assert r.json()["status"] == "confirmed"
     assert r.json()["confirmed_at"] is not None
 
-    for stage in ("docs", "customs"):
-        r = await transition(client, ws, sid, stage)
-        assert r.status_code == 200, r.text
+    r = await transition(client, ws, sid, "docs")
+    assert r.status_code == 200, r.text
+    # docs -> customs needs every mandatory document approved or waived (ADR 0041)
+    r = await transition(client, ws, sid, "customs")
+    assert r.status_code == 409
+    missing = r.json()["details"]["missing"]
+    assert "document:CI" in missing
+    assert "document:PL" in missing
+    await waive_all(client, ws, sid)
+    r = await transition(client, ws, sid, "customs")
+    assert r.status_code == 200, r.text
 
     # customs -> at_sea needs CUSTOMS_CLEARED and SAILED
     r = await transition(client, ws, sid, "at_sea")

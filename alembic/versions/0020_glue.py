@@ -411,12 +411,6 @@ def upgrade() -> None:
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["document_type_code"],
-            ["document_types.code"],
-            name=op.f("fk_shipment_doc_requirements_document_type_code_document_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
             ["current_document_id"],
             ["documents.id"],
             name=op.f("fk_shipment_doc_requirements_current_document_id_documents"),

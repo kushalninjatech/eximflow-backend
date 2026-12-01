@@ -768,6 +768,13 @@ ACTIVITY: Final[dict[str, str]] = {
     "message_sent": "Sent: {summary}",
     "message_failed": "Couldn't send: {summary}",
     "action_done": "Done: {summary}",
+    "timer_parked": "Stopped retrying {what} after {attempts} failed attempts. Check it.",
+}
+
+TIMER_KIND_LABELS: Final[dict[str, str]] = {
+    "shipment.cutoff_reminder": "a cut-off reminder",
+    "approval.expire": "an approval expiry",
+    "quotation.expire": "a quotation expiry",
 }
 
 # What a non-message outbox item does, when it carries no summary of its own.
@@ -855,6 +862,7 @@ def all_strings() -> list[str]:
         *APPROVAL_ERRORS.values(),
         *OUTBOX_ERRORS.values(),
         *OUTBOX_KIND_LABELS.values(),
+        *TIMER_KIND_LABELS.values(),
         *INTEGRATIONS.values(),
         *RISK.values(),
         *INBOX.values(),

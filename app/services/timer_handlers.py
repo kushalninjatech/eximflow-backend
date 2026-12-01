@@ -17,7 +17,24 @@ from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
+from app.repositories.identity import TenantRepository
+from app.repositories.numbering import NumberingRepository
+from app.repositories.orders import (
+    OrderLookupRepository,
+    PurchaseOrderLineRepository,
+    PurchaseOrderRepository,
+    QuotationLineRepository,
+    QuotationRepository,
+    RequirementLineRepository,
+    RequirementRepository,
+    SalesOrderLineRepository,
+    SalesOrderRepository,
+)
 from app.repositories.unit_of_work import UnitOfWork
+from app.services.approval_service import EXPIRY_TIMER, ApprovalService
+from app.services.numbering_service import NumberingService
+from app.services.order_support import QUOTATION_EXPIRE_TIMER, OrderRepositories
+from app.services.quotation_service import QuotationService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import CutoffReminderDue
 
@@ -35,6 +52,8 @@ class TimerJob:
     due_at: datetime
     payload: dict[str, Any] = field(default_factory=dict)
     dedupe_key: str | None = None
+    # Failed runs so far (ADR 0042).
+    attempts: int = 0
 
 
 TimerHandler = Callable[[TenantContext, UnitOfWork, TimerJob], Awaitable[None]]
@@ -74,9 +93,52 @@ async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: Timer
         log.info("cutoff_reminder_shipment_gone", timer_id=str(job.id))
 
 
+async def handle_approval_expiry(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """An approval nobody decided in time (ADR 0026 §11). Idempotent: only a pending approval
+    past its `expires_at` changes."""
+    await ApprovalService(ctx, uow.approvals).expire(job.subject_id)
+
+
+async def handle_quotation_expiry(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """A sent quotation whose validity ended (ADR 0024 §7). Idempotent: anything but a sent,
+    out-of-date quotation is left alone."""
+    tenant = await uow.repo(TenantRepository).get(ctx.tenant_id)
+    numbering = NumberingService(
+        ctx,
+        uow.repo(NumberingRepository),
+        uow.audit,
+        fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
+    )
+    try:
+        service = QuotationService(ctx, order_repositories(uow), numbering, costs_visible=False)
+        await service.expire(job.subject_id)
+    except NotFoundError:
+        log.info("quotation_expiry_gone", timer_id=str(job.id))
+
+
+def order_repositories(uow: UnitOfWork) -> OrderRepositories:
+    return OrderRepositories(
+        requirements=uow.repo(RequirementRepository),
+        requirement_lines=uow.repo(RequirementLineRepository),
+        quotations=uow.repo(QuotationRepository),
+        quotation_lines=uow.repo(QuotationLineRepository),
+        sales_orders=uow.repo(SalesOrderRepository),
+        sales_order_lines=uow.repo(SalesOrderLineRepository),
+        purchase_orders=uow.repo(PurchaseOrderRepository),
+        purchase_order_lines=uow.repo(PurchaseOrderLineRepository),
+        lookups=uow.repo(OrderLookupRepository),
+        tenants=uow.repo(TenantRepository),
+        audit=uow.audit,
+        events=uow.events,
+        timers=uow.timers,
+    )
+
+
 def default_registry() -> TimerHandlerRegistry:
     registry = TimerHandlerRegistry()
     registry.register(TimerKind.CUTOFF_REMINDER.value, handle_cutoff_reminder)
+    registry.register(EXPIRY_TIMER, handle_approval_expiry)
+    registry.register(QUOTATION_EXPIRE_TIMER, handle_quotation_expiry)
     return registry
 
 

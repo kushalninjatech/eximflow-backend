@@ -12,10 +12,12 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from decimal import Decimal
+from typing import Any
 
 from pydantic import JsonValue
 
 from app.core import clock, copy
+from app.core.approval_constants import AutomationKey, FeedbackKind
 from app.core.constants import AuditAction
 from app.core.document_constants import (
     FieldDataType,
@@ -40,6 +42,7 @@ from app.core.field_status import (
 )
 from app.core.http import ensure_version
 from app.core.tenancy import TenantContext
+from app.models.approval import Feedback
 from app.models.document import (
     CanonicalField,
     Document,
@@ -64,7 +67,50 @@ from app.schemas.document import (
 from app.services.document_render_service import words_from_json
 
 SUBJECT = "document"
+# Feedback rows about one extracted field (ADR 0042).
+FIELD_SUBJECT = "document_field"
 _GROUP_ORDER = {g: n for n, g in enumerate(FieldGroup)}
+
+
+def field_feedback(correction: FieldCorrection, *, sensitive: bool) -> Feedback:
+    """The `feedback` row mirroring a field confirmation/correction (ADR 0042), so learning reads
+    one table. Sensitive values (bank details) stay only in `field_corrections`."""
+    diff: dict[str, Any] = {
+        "document_id": str(correction.document_id),
+        "field_key": correction.field_key,
+        "row_index": correction.row_index,
+        "previous_status": correction.previous_status,
+        "confidence": format(correction.confidence, "f")
+        if correction.confidence is not None
+        else None,
+        "model": correction.model,
+        "prompt_version": correction.prompt_version,
+    }
+    if sensitive:
+        diff["sensitive"] = True
+    else:
+        diff |= {
+            "previous_value": correction.previous_value,
+            "new_value": correction.new_value,
+            "previous_normalized": correction.previous_normalized,
+            "new_normalized": correction.new_normalized,
+        }
+    return Feedback(
+        tenant_id=correction.tenant_id,
+        subject_type=FIELD_SUBJECT,
+        subject_id=correction.document_field_id,
+        kind=(
+            FeedbackKind.FIELD_CONFIRMED
+            if correction.kind == FieldFeedbackKind.CONFIRM.value
+            else FeedbackKind.FIELD_CORRECTED
+        ).value,
+        diff={k: v for k, v in diff.items() if v is not None},
+        reason=correction.reason,
+        user_id=correction.actor_id,
+        automation=AutomationKey.DOCUMENT_READING.value,
+        ai_run_id=correction.ai_run_id,
+        field_correction_id=correction.id,
+    )
 
 
 def _as_float(value: Decimal | None) -> float | None:
@@ -338,7 +384,7 @@ class DocumentFieldService:
         previous_normalized: JsonValue,
         reason: str | None,
     ) -> None:
-        await self._r.corrections.add(
+        correction = await self._r.corrections.add(
             FieldCorrection(
                 tenant_id=self._ctx.tenant_id,
                 document_id=doc.id,
@@ -359,6 +405,7 @@ class DocumentFieldService:
                 actor_id=self._ctx.actor_id,
             )
         )
+        await self._r.feedback.add(field_feedback(correction, sensitive=registry.is_sensitive))
         label = _field_label(registry, field.row_index)
         audit_key = _audit_key(field.field_key, field.row_index)
         changes: dict[str, dict[str, object]] = {}

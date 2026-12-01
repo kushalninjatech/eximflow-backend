@@ -38,9 +38,9 @@ class ShipmentDocRequirement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, B
 
     # RESTRICT: requirements are part of the shipment's history (never cascaded away).
     shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id", ondelete="RESTRICT"))
-    document_type_code: Mapped[str] = mapped_column(
-        String(32), ForeignKey("document_types.code", ondelete="RESTRICT")
-    )
+    # No foreign key to `document_types`: rule packs name pack-specific types (ENS, ISF...)
+    # beyond the global registry (ADR 0041).
+    document_type_code: Mapped[str] = mapped_column(String(32))
     name: Mapped[str] = mapped_column(String(200))
     provider: Mapped[str] = mapped_column(String(24))
     needed_by_stage: Mapped[str] = mapped_column(String(16))

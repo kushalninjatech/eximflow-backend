@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.clients.queue.base import TaskQueue
-from app.core.constants import ActorType
+from app.core import copy
+from app.core.constants import ActorType, AuditAction, TimerStatus
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
@@ -34,12 +35,34 @@ class FireReport:
     failed: int = 0
     # No handler registered for the kind: left pending, never silently dropped.
     unhandled: int = 0
+    # Failed `max_attempts` times in a row: parked for a person (ADR 0042).
+    parked: int = 0
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    max_attempts: int = 8
+    backoff_base_s: float = 30.0
+    backoff_cap_s: float = 3600.0
+
+    def delay(self, attempts: int) -> timedelta:
+        """Exponential: 30 s, 1 min, 2 min ... capped at one hour."""
+        return timedelta(
+            seconds=min(self.backoff_cap_s, self.backoff_base_s * 2 ** max(attempts - 1, 0))
+        )
 
 
 class TimerDispatchService:
-    def __init__(self, sessions: SessionMaker, handlers: TimerHandlerRegistry = registry) -> None:
+    def __init__(
+        self,
+        sessions: SessionMaker,
+        handlers: TimerHandlerRegistry = registry,
+        *,
+        retry: RetryPolicy | None = None,
+    ) -> None:
         self._sessions = sessions
         self._handlers = handlers
+        self._retry = retry or RetryPolicy()
 
     async def tenants_with_due(self, *, now: datetime) -> list[uuid.UUID]:
         async with system_session(self._sessions) as s:
@@ -58,7 +81,7 @@ class TimerDispatchService:
     async def fire_due(
         self, ctx: TenantContext, *, now: datetime, limit: int = BATCH_SIZE
     ) -> FireReport:
-        fired = failed = unhandled = 0
+        fired = failed = unhandled = parked = 0
         async with tenant_session(ctx, self._sessions) as session:
             uow = UnitOfWork(session)
             # Only claim kinds this registry handles: other modules (approval expiry, ...) run
@@ -80,15 +103,50 @@ class TimerDispatchService:
                     due_at=timer.due_at,
                     payload=dict(timer.payload),
                     dedupe_key=timer.dedupe_key,
+                    attempts=timer.attempts,
                 )
                 try:
                     async with uow.savepoint():
                         await handler(ctx, uow, job)
                         await uow.timers.mark_fired(timer, now=now)
-                except Exception:  # one bad timer must not block the rest
-                    # Stays pending; the next scan retries it.
+                except Exception as exc:  # one bad timer must not block the rest
                     log.exception("timer_handler_failed", kind=job.kind, timer_id=str(job.id))
                     failed += 1
+                    if await self._record_failure(ctx, uow, job, exc, now=now):
+                        parked += 1
                 else:
                     fired += 1
-        return FireReport(fired=fired, failed=failed, unhandled=unhandled)
+        return FireReport(fired=fired, failed=failed, unhandled=unhandled, parked=parked)
+
+    async def _record_failure(
+        self, ctx: TenantContext, uow: UnitOfWork, job: TimerJob, exc: Exception, *, now: datetime
+    ) -> bool:
+        """Count the failure and back off; park the timer after `max_attempts`. True if parked."""
+        error = f"{type(exc).__name__}: {exc}"[:500]
+        attempts, status = await uow.timers.record_failure(
+            job.id,
+            error=error,
+            retry_at=now + self._retry.delay(job.attempts + 1),
+            max_attempts=self._retry.max_attempts,
+        )
+        if status != TimerStatus.PARKED.value:
+            return False
+        line = copy.ACTIVITY["timer_parked"].format(
+            what=copy.TIMER_KIND_LABELS.get(job.kind, job.kind), attempts=attempts
+        )
+        await uow.audit.record(
+            ctx,
+            action=AuditAction.UPDATE,
+            subject_type=job.subject_type,
+            subject_id=job.subject_id,
+            summary=line[:500],
+            changes={"timer": {"from": "pending", "to": "parked"}, "error": {"to": error}},
+        )
+        await uow.events.append(
+            ctx,
+            type="timer.parked",
+            subject_type=job.subject_type,
+            subject_id=job.subject_id,
+            payload={"timer_id": str(job.id), "kind": job.kind, "attempts": attempts, "line": line},
+        )
+        return True
