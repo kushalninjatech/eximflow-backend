@@ -60,11 +60,13 @@ from app.core.exceptions import (
     PermissionDeniedError,
 )
 from app.core.outbound_scanner import PriceFact, ScanContext, ScanResult, scan_outbound
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.party import Contact, Party
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
+from app.repositories.subjects import SubjectRepository
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalRead,
@@ -87,6 +89,7 @@ from app.schemas.auth import CurrentUser
 from app.services.approval_guards import ApprovalGuards
 from app.services.approval_guards import guards as default_guards
 from app.services.payee_checks import payee_risk_flags
+from app.services.subject_access import SubjectAccess
 
 SUBJECT = "approval"
 POLICY_SUBJECT = "autonomy_policy"
@@ -394,6 +397,8 @@ class ApprovalService:
         await self._guards.check(self._ctx, self._r, approval)
 
         final, diff = self._apply_edits(approval, request)
+        if spec.sends_message:
+            await self._check_attachments(final, actor)
         recipient = await self._resolve(
             party_id=approval.recipient_party_id,
             contact_ids=approval.recipient_contact_ids,
@@ -832,6 +837,16 @@ class ApprovalService:
         )
         if violation is not None:
             raise BadRequestError(copy.APPROVAL_ERRORS["allow_similar_never"])
+
+    async def _check_attachments(self, final: Mapping[str, Any], actor: CurrentUser) -> None:
+        """A person sends only documents they may read, as in the composer (ADR 0096, 0108):
+        record access and, for supplier-cost documents, cost visibility (403 `costs_hidden`)."""
+        ids = final.get("attachments") or []
+        if not ids:
+            return
+        access = SubjectAccess(actor.permissions, SubjectRepository(self._r.session))
+        for raw in ids:
+            await access.require(SubjectType.DOCUMENT, uuid.UUID(str(raw)))
 
     def _apply_edits(
         self, approval: Approval, request: ApproveRequest

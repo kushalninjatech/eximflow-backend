@@ -1418,6 +1418,9 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "attachments_too_large": (
         "Not sent: the attachments are too large for this account. Send fewer or smaller files."
     ),
+    "costs_hidden": (
+        "Not sent: the person who sent this can no longer see a supplier-cost document it attaches."
+    ),
     "attachment_type_unsupported": (
         "Not sent: WhatsApp takes PDF, Word, Excel and PowerPoint files and JPEG or PNG images."
     ),

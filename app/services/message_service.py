@@ -389,7 +389,9 @@ class MessageService:
             )
 
     async def _attachments(self, ids: builtins.list[uuid.UUID]) -> builtins.list[Document]:
-        """Documents the sender may read, current and not archived, within the size limit."""
+        """Documents the sender may read, current and not archived, within the size limit.
+        "May read" is the record framework's check: the document's own record access and, for
+        a document that shows supplier costs, cost visibility (403 `costs_hidden`, ADR 0025)."""
         docs: builtins.list[Document] = []
         for document_id in ids:
             self._access.require_kind(SubjectType.DOCUMENT)
@@ -399,6 +401,7 @@ class MessageService:
                     copy.MESSAGES["attachment_missing"],
                     details={"field": "document_ids", "document_id": str(document_id)},
                 )
+            await self._access.require(SubjectType.DOCUMENT, doc.id)
             name = copy.DOCUMENT_TYPES.get(doc.document_type_code, doc.original_filename)
             if doc.archived_at is not None:
                 raise ConflictError(

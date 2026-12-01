@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.clients.channels.composio import ComposioMessagingSender
 from app.clients.composio.base import ToolResult, Tools
@@ -24,21 +24,28 @@ from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.approval_constants import MESSAGE_OUTBOX_KIND, ActionType
-from app.core.constants import ActorType
+from app.core.constants import ActorType, Role
+from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.integration_constants import ConnectionHealth, ConnectionStatus
+from app.core.permissions import ROLE_PERMISSIONS, Permission
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import DomainEvent
 from app.models.delivery import OutboundSend
 from app.models.document import Document
 from app.models.integration import IntegrationConnection
+from app.models.membership import Membership
 from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.document import DocumentRepository
+from app.repositories.subjects import SubjectRepository
 from app.schemas.approval import ApproveRequest
 from app.services.approval_service import ApprovalService
 from app.services.delivery_service import DocumentAttachments, SendingConnections, SentKeyService
 from app.services.integration_service import connection_resolver
+from app.services.message_service import MessageService
 from app.services.outbox_dispatcher import DispatchSettings, OutboxDispatcher
+from app.services.subject_access import SubjectAccess
 from tests.integration.approvals.conftest import (
     Recipient,
     actor,
@@ -302,6 +309,7 @@ async def stored_document(
     mime: str = "application/pdf",
     archived: bool = False,
     tamper: bool = False,
+    code: str = "CI",
 ) -> uuid.UUID:
     doc_id = uuid.uuid4()
     digest = hashlib.sha256(content).hexdigest()
@@ -313,7 +321,7 @@ async def stored_document(
                 id=doc_id,
                 tenant_id=ws.tenant_id,
                 lineage_id=doc_id,
-                document_type_code="CI",
+                document_type_code=code,
                 source="received",
                 status="in_review",
                 storage_key=key,
@@ -327,7 +335,12 @@ async def stored_document(
     return doc_id
 
 
-async def approved_with(ws: Workspace, r: Recipient, documents: list[uuid.UUID]) -> uuid.UUID:
+async def approved_with(
+    ws: Workspace,
+    r: Recipient,
+    documents: list[uuid.UUID],
+    approver: dict[str, str] | None = None,
+) -> uuid.UUID:
     data = proposal(
         r,
         action_type=ActionType.SEND_MESSAGE,
@@ -338,11 +351,11 @@ async def approved_with(ws: Workspace, r: Recipient, documents: list[uuid.UUID])
         },
     )
     a = (await propose(ws, data)).approval
-    owner = await actor(ws)
-    ctx = human_ctx(ws, owner)
+    person = await actor(ws, approver)
+    ctx = human_ctx(ws, person)
     async with tenant_session(ctx, ws.sessions) as s:
         read = await ApprovalService(ctx, ApprovalRepositories.on(s)).approve(
-            a.id, ApproveRequest(), owner
+            a.id, ApproveRequest(), person
         )
     assert read.outbox_item_id is not None
     return read.outbox_item_id
@@ -528,3 +541,86 @@ async def test_document_attachments_read_only_the_tenants_live_documents(
     assert await load(sys_ctx(ws), archived) is None
     assert await load(sys_ctx(ws), foreign) is None  # RLS: another tenant's document
     assert await load(sys_ctx(ws), uuid.uuid4()) is None
+
+
+# ---------------------------------------------------------------- supplier costs (ADR 0025)
+
+NO_COSTS = ROLE_PERMISSIONS[Role.OPERATIONS] - {Permission.TRADE_WRITE, Permission.FINANCE_READ}
+
+
+async def test_a_supplier_po_goes_out_when_its_sender_may_see_costs(
+    ws: Workspace, forwarder: Recipient
+) -> None:
+    await gmail_connection(ws)
+    storage = FakeStorage()
+    po = await stored_document(ws, storage, b"%PDF supplier PO", code="SUPPLIER_PO")
+    ops = await ws.add_member(Role.OPERATIONS)
+    item_id = await approved_with(ws, forwarder, [po], approver=ops)
+    composio = FakeComposioClient()
+    report = await dispatcher(ws, composio, storage=storage).dispatch_tenant(ws.tenant_id)
+    assert report.sent == 1
+    assert [s.content for s in composio.staged] == [b"%PDF supplier PO"]
+    assert (await outbox_item(ws, item_id)).status == "sent"
+
+
+async def test_a_supplier_po_is_not_sent_once_its_sender_may_not_see_costs(
+    ws: Workspace, forwarder: Recipient
+) -> None:
+    """A scheduled or delayed send outlives a role change; the adapter reads documents as the
+    system, so the dispatcher re-checks the person who decided before anything is staged."""
+    await gmail_connection(ws)
+    storage = FakeStorage()
+    po = await stored_document(ws, storage, b"%PDF supplier PO", code="SUPPLIER_PO")
+    invoice = await stored_document(ws, storage, b"%PDF invoice")
+    ops_headers = await ws.add_member(Role.OPERATIONS)
+    ops = await actor(ws, ops_headers)
+    blocked = await approved_with(ws, forwarder, [invoice, po], approver=ops_headers)
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(Membership)
+            .where(Membership.user_id == ops.user_id)
+            .values(role=Role.VIEWER.value)
+        )
+    composio = FakeComposioClient()
+
+    report = await dispatcher(ws, composio, storage=storage).dispatch_tenant(ws.tenant_id)
+
+    assert report.failed == 1
+    failed = await outbox_item(ws, blocked)
+    assert (failed.status, failed.last_error) == ("failed", "costs_hidden")
+    assert composio.staged == []
+    assert composio.executed == []
+
+
+async def test_a_person_who_may_not_see_costs_can_neither_attach_nor_approve_a_supplier_po(
+    ws: Workspace,
+) -> None:
+    """With today's roles only viewers lack cost visibility and they can't send; the composer and
+    the approval still read attachments through the record framework's check."""
+    storage = FakeStorage()
+    po = await stored_document(ws, storage, b"%PDF supplier PO", code="SUPPLIER_PO")
+    invoice = await stored_document(ws, storage, b"%PDF invoice")
+    owner = await actor(ws)
+    limited = owner.model_copy(update={"permissions": NO_COSTS})
+    ctx = human_ctx(ws, owner)
+    async with tenant_session(ctx, ws.sessions) as s:
+
+        def composer(permissions: frozenset[Permission]) -> MessageService:
+            return MessageService(
+                ctx, owner, SubjectAccess(permissions, SubjectRepository(s)),
+                None, None, None, None, None, DocumentRepository(s), None, None,  # type: ignore[arg-type]
+            )  # fmt: skip
+
+        with pytest.raises(PermissionDeniedError) as denied:
+            await composer(NO_COSTS)._attachments([po])
+        assert denied.value.details == {"code": "costs_hidden"}
+        assert [d.id for d in await composer(NO_COSTS)._attachments([invoice])] == [invoice]
+        assert [d.id for d in await composer(owner.permissions)._attachments([po])] == [po]
+
+        approvals = ApprovalService(ctx, ApprovalRepositories.on(s))
+        with pytest.raises(PermissionDeniedError):
+            await approvals._check_attachments({"attachments": [str(invoice), str(po)]}, limited)
+        await approvals._check_attachments({"attachments": [str(invoice)]}, limited)
+        await approvals._check_attachments({"attachments": [str(po)]}, owner)
+        with pytest.raises(NotFoundError):
+            await approvals._check_attachments({"attachments": [str(uuid.uuid4())]}, owner)

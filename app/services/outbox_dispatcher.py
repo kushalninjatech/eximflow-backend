@@ -43,10 +43,13 @@ from app.core.delivery import backoff_delay, quiet_hours_end
 from app.core.exceptions import ConflictError
 from app.core.logging import get_logger
 from app.core.outbound_scanner import ScanContext, scan_outbound
+from app.core.permissions import can_see_costs, permissions_for
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session
 from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories, approval_repositories
+from app.repositories.cost_documents import CostDocumentRepository
+from app.repositories.records import MemberDirectory
 from app.repositories.reliability import OutboxRepository
 from app.services.approval_service import contact_address, link_domains
 from app.services.notification_delivery import is_member_email, recipient_problem
@@ -360,6 +363,9 @@ class OutboxDispatcher:
         if scan.blocked:
             await self._fail(ctx, repos, item, "blocked", report)
             return None
+        if envelope.message.attachments and await self._attachments_hidden(repos, envelope):
+            await self._fail(ctx, repos, item, "costs_hidden", report)
+            return None
         if envelope.respect_quiet_hours:
             resume = quiet_hours_end(
                 now, envelope.time_zone, self._settings.quiet_start, self._settings.quiet_end
@@ -407,6 +413,26 @@ class OutboxDispatcher:
                 reply_thread_id=thread.external_thread_id if thread else None,
             ),
         )
+
+    @staticmethod
+    async def _attachments_hidden(repos: ApprovalRepositories, envelope: MessageEnvelope) -> bool:
+        """The person who decided this send must still be allowed to see the supplier-cost
+        documents it attaches (ADR 0025, 0108): a scheduled send can outlive their role, and the
+        channel adapter reads documents as the system. A policy-decided send has no person; the
+        owner who set the policy chose that action."""
+        if envelope.approval_id is None:
+            return False
+        approval = await repos.approvals.get(envelope.approval_id)
+        decider = approval.decided_by if approval is not None else None
+        if decider is None:
+            return False
+        costly = await CostDocumentRepository(repos.session).cost_bearing(
+            envelope.message.attachments
+        )
+        if not costly:
+            return False
+        member = (await MemberDirectory(repos.session).by_ids([decider])).get(decider)
+        return member is None or not can_see_costs(permissions_for(member.role))
 
     async def _run_action(
         self,

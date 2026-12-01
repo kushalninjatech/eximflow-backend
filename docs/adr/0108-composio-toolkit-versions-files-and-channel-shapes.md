@@ -82,9 +82,18 @@ with the wrong argument).
    name and type are ignored: bytes are stored under their hash and screened as before
    (ADR 0036). A refused download leaves the attachment listed, not downloaded; an unavailable
    one fails the ingest task, which is retried.
-9. **New outbox error codes** a person can act on: `attachment_unavailable`,
+9. **Attachments respect cost visibility** (ADR 0025, ADR 0089 amendment 1). The composer and
+   `ApprovalService.approve` read every attachment through `SubjectAccess.require(DOCUMENT, id)`,
+   the record framework's check: record access, and 403 `costs_hidden` for a supplier-cost
+   document when the person's role may not see costs (an approver's edits can't add one either).
+   The channel adapter reads documents as the system, so the dispatcher re-checks before
+   anything is staged: when an item attaches a cost-bearing document and the person who decided
+   it can no longer see costs (role changed, or left, before a delayed or scheduled send), it
+   fails `costs_hidden`. A policy-decided send has no person to check. With today's roles only
+   viewers lack cost visibility, and they can't send; the dispatcher case is the reachable one.
+10. **New outbox error codes** a person can act on: `attachment_unavailable`,
    `attachments_too_large`, `attachment_type_unsupported`, `one_attachment_only`,
-   `whatsapp_file_outside_window`, `caption_too_long`. `attachments_unsupported` and
+   `whatsapp_file_outside_window`, `caption_too_long`, `costs_hidden`. `attachments_unsupported` and
    `template_parameters_unsupported` are no longer produced (their copy stays for older items).
 
 ## Consequences
