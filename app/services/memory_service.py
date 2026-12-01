@@ -3,7 +3,8 @@
 - `propose` stores a memory as `proposed`. Proposed memories are NEVER used: retrieval only returns
   `confirmed` rows, checked in Postgres even when the vector index answered.
 - `confirm` / `reject` are a person's decision (the "Learned from your history" panel); a
-  confirmed memory is indexed in Qdrant after commit. When the memory was proposed through an
+  confirmed memory is indexed in Qdrant after commit, unless Memory and learning is off (ADR 0080):
+  then it is kept in Postgres only and the nightly consolidation indexes it once the feature is on. When the memory was proposed through an
   approval (Purser), that approval is settled the same way, and approving it confirms the memory
   (`apply`, the `confirm_memory` applier).
 - `retrieve` is hybrid: vector search (tenant-forced in `VectorRepository`) narrowed by Postgres
@@ -25,6 +26,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from app.core import clock, copy
+from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.constants import AuditAction
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError, PermissionDeniedError
@@ -34,6 +36,7 @@ from app.core.purser_constants import MemoryScope, MemoryStatus
 from app.core.tenancy import TenantContext
 from app.models.memory import MemoryItem
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.memory import MemoryItemRepository, ScopeKey
 from app.repositories.party import PartyRepository
 from app.repositories.product import ProductRepository
@@ -45,6 +48,7 @@ from app.schemas.memory import (
     MemoryRead,
     MemoryScopeRef,
 )
+from app.services.ai_feature_service import feature_enabled
 from app.services.approval_service import InternalDecision
 from app.services.memory_index import TENANT_SCOPE_ID, IndexEntry, MemoryIndex
 
@@ -114,6 +118,7 @@ class MemoryService:
         *,
         index: MemoryIndex | None = None,
         settler: ApprovalSettler | None = None,
+        features: AIFeatureSettingRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._items = items
@@ -123,6 +128,9 @@ class MemoryService:
         self._events = events
         self._index = index
         self._settler = settler
+        # Memory and learning switch (ADR 0080), read before a confirmed fact is embedded;
+        # None = on (callers that already checked it: the nightly jobs, Purser).
+        self._features = features
 
     # ---------------------------------------------------------------- propose
 
@@ -235,7 +243,7 @@ class MemoryService:
             "confirmed" if approved else "rejected",
             changes={"status": {"from": before, "to": item.status}},
         )
-        if approved and self._index is not None:
+        if approved and self._index is not None and await self._memory_on():
             # Indexed now; a failure is logged and the nightly consolidation retries. A point
             # whose confirmation rolls back is harmless: every hit is re-checked in Postgres.
             await self._index_now([item])
@@ -425,6 +433,11 @@ class MemoryService:
         if item is None:
             raise NotFoundError(copy.MEMORY["not_found"])
         return item
+
+    async def _memory_on(self) -> bool:
+        """Off (ADR 0080): a fact a person confirms is not sent to the embedding model; it stays
+        unindexed (`indexed_at` null) until the nightly consolidation runs with the feature on."""
+        return self._features is None or await feature_enabled(self._features, AIFeature.MEMORY)
 
     async def _index_now(self, items: Sequence[MemoryItem]) -> None:
         assert self._index is not None

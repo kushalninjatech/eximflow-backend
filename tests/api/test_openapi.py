@@ -111,7 +111,9 @@ def test_error_statuses_follow_the_dependencies(
 def test_non_json_bodies_have_schemas(spec: dict[str, Any]) -> None:
     stream = op(spec, "get", "/stream")["responses"]["200"]["content"]
     assert stream["text/event-stream"]["schema"]["type"] == "string"
-    export = op(spec, "get", "/generated-documents/{generated_id}/export")["responses"]["200"]
+    export = op(spec, "get", "/generated-documents/{generated_document_id}/export")["responses"][
+        "200"
+    ]
     assert export["content"]["application/octet-stream"]["schema"]["format"] == "binary"
     page = op(spec, "get", "/documents/{document_id}/pages/{page_number}.png")["responses"]["307"]
     assert "Location" in page["headers"]

@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Header, Query, Response
 
 from app.api.deps import get_check_service, require
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.rules_constants import DiscrepancyStatus, Severity
@@ -30,42 +31,70 @@ MANAGE = [Depends(require(Permission.SETTINGS_MANAGE))]
 Service = Annotated[CheckService, Depends(get_check_service)]
 
 
-@router.post("/checks/run", response_model=CheckRunRead, dependencies=WRITE)
-async def run_checks(body: CheckRunRequest, service: Service) -> CheckRunRead:
+@router.post(
+    "/check-runs",
+    response_model=CheckRunRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
+)
+async def create_check_run(body: CheckRunRequest, service: Service) -> CheckRunRead:
     return await service.run(body)
 
 
-@router.get("/check-runs/{run_id}", response_model=CheckRunRead, dependencies=READ)
-async def get_check_run(run_id: uuid.UUID, service: Service) -> CheckRunRead:
-    return await service.get_run(run_id)
+@router.get(
+    "/check-runs/{check_run_id}",
+    response_model=CheckRunRead,
+    dependencies=READ,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
+)
+async def get_check_run(check_run_id: uuid.UUID, service: Service) -> CheckRunRead:
+    return await service.get_run(check_run_id)
 
 
-@router.get("/check-rules", response_model=list[CheckRuleRead], dependencies=READ)
+@router.get(
+    "/check-rules",
+    response_model=list[CheckRuleRead],
+    dependencies=READ,
+    openapi_extra=screens("SET-12"),
+)
 async def list_check_rules(service: Service) -> list[CheckRuleRead]:
     return await service.list_rules()
 
 
 @router.post(
-    "/check-rules/install-starter", response_model=list[CheckRuleRead], dependencies=MANAGE
+    "/check-rules/install-starter",
+    response_model=list[CheckRuleRead],
+    dependencies=MANAGE,
+    openapi_extra=screens("SET-12"),
 )
 async def install_starter_check_rules(service: Service) -> list[CheckRuleRead]:
     return await service.install_starter()
 
 
-@router.patch("/check-rules/{rule_id}", response_model=CheckRuleRead, dependencies=MANAGE)
+@router.patch(
+    "/check-rules/{check_rule_id}",
+    response_model=CheckRuleRead,
+    dependencies=MANAGE,
+    openapi_extra=screens("SET-12"),
+)
 async def update_check_rule(
-    rule_id: uuid.UUID,
+    check_rule_id: uuid.UUID,
     body: CheckRuleUpdate,
     response: Response,
     service: Service,
     if_match: Annotated[str | None, Header()] = None,
 ) -> CheckRuleRead:
-    rule = await service.update_rule(rule_id, body, expected_version=parse_if_match(if_match))
+    rule = await service.update_rule(check_rule_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(rule.version)
     return rule
 
 
-@router.get("/discrepancies", response_model=Page[DiscrepancyRead], dependencies=READ)
+@router.get(
+    "/discrepancies",
+    response_model=Page[DiscrepancyRead],
+    dependencies=READ,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
+)
 async def list_discrepancies(
     service: Service,
     shipment_id: uuid.UUID | None = None,
@@ -83,13 +112,21 @@ async def list_discrepancies(
     )
 
 
-@router.get("/discrepancies/{discrepancy_id}", response_model=DiscrepancyRead, dependencies=READ)
+@router.get(
+    "/discrepancies/{discrepancy_id}",
+    response_model=DiscrepancyRead,
+    dependencies=READ,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
+)
 async def get_discrepancy(discrepancy_id: uuid.UUID, service: Service) -> DiscrepancyRead:
     return await service.get_discrepancy(discrepancy_id)
 
 
 @router.post(
-    "/discrepancies/{discrepancy_id}/accept", response_model=DiscrepancyRead, dependencies=WRITE
+    "/discrepancies/{discrepancy_id}/accept",
+    response_model=DiscrepancyRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
 )
 async def accept_discrepancy(
     discrepancy_id: uuid.UUID,
@@ -100,7 +137,10 @@ async def accept_discrepancy(
 
 
 @router.post(
-    "/discrepancies/{discrepancy_id}/dismiss", response_model=DiscrepancyRead, dependencies=WRITE
+    "/discrepancies/{discrepancy_id}/dismiss",
+    response_model=DiscrepancyRead,
+    dependencies=WRITE,
+    openapi_extra=screens("DOC-09", "SHP-03f"),
 )
 async def dismiss_discrepancy(
     discrepancy_id: uuid.UUID,

@@ -42,6 +42,7 @@ from app.ai.readers.intake import (
 from app.ai.schemas.intake import IntakeClassification
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
+from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType, AutomationKey
 from app.core.constants import AIRunStatus, AuditAction, Channel, PartyRole
 from app.core.delivery import recipient_time_zone
@@ -80,6 +81,7 @@ from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.document import DocumentUploadMeta, UploadedFile
 from app.schemas.orders import RequirementCreate
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.approval_service import ApprovalSettings
 from app.services.document_service import DocumentService
 from app.services.intake.commitments import resolve_due, zone
@@ -296,8 +298,11 @@ class IntakeGraph:
         documents: DocumentFactory | None = None,
         requirements: RequirementAnalyser | None = None,
         settings: IntakeSettings | None = None,
+        features: AIFeatureGate | None = None,
     ) -> None:
         self._sessions = sessions
+        # Smart inbox switch (ADR 0080): off, a stored message stays in the inbox unanalysed.
+        self._features = features
         self._storage = storage
         self._translator = translator
         self._classifier = classifier
@@ -318,6 +323,11 @@ class IntakeGraph:
     # ================================================================ runner
 
     async def run(self, ctx: TenantContext, message_id: uuid.UUID) -> IntakeOutcome:
+        if self._features is not None and not await self._features.enabled(
+            ctx, AIFeature.SMART_INBOX
+        ):
+            log.info("intake_skipped_ai_off", message_id=str(message_id))
+            return IntakeOutcome(message_id, None, skipped=True)
         state = _State(ctx=ctx, message_id=message_id)
         node = "load"
         for _ in range(MAX_STEPS):

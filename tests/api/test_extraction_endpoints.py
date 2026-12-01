@@ -191,7 +191,7 @@ async def test_viewers_can_read_status_but_not_rerun(
 ) -> None:
     assert (await client.get(f"/api/v1/documents/{DOC}/extraction")).status_code == 200
     assert (await client.post(f"/api/v1/documents/{DOC}/extract")).status_code == 403
-    assert (await client.post(f"/api/v1/shipments/{uuid.uuid4()}/check")).status_code == 403
+    assert (await client.post(f"/api/v1/shipments/{uuid.uuid4()}/ai-check")).status_code == 403
 
 
 @pytest.mark.parametrize("role", [Role.OPS, Role.FINANCE, Role.VIEWER])
@@ -268,7 +268,7 @@ async def test_run_check_now(
     client: httpx.AsyncClient, stubs: tuple[StubExtraction, StubCheck]
 ) -> None:
     shipment = uuid.uuid4()
-    r = await client.post(f"/api/v1/shipments/{shipment}/check")
+    r = await client.post(f"/api/v1/shipments/{shipment}/ai-check")
     assert r.status_code == 200
     ctx, sid, trigger = stubs[1].calls[0]
     assert sid == shipment

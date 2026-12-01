@@ -34,6 +34,7 @@ from app.api.deps import (
     require,
     require_any,
 )
+from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError
@@ -90,7 +91,7 @@ IdemKey = Annotated[str | None, Header()]
 
 payments_router = APIRouter(prefix="/payments", tags=["payments"])
 invoices_router = APIRouter(prefix="/invoices", tags=["payments"])
-realisation_router = APIRouter(prefix="/realisation", tags=["payments"])
+realisation_router = APIRouter(prefix="/realisations", tags=["payments"])
 incentives_router = APIRouter(prefix="/incentives", tags=["payments"])
 fx_router = APIRouter(prefix="/fx-rates", tags=["payments"])
 
@@ -102,14 +103,24 @@ def _optional_version(if_match: str | None) -> int | None:
 # ---------------------------------------------------------------- summary and settings
 
 
-@payments_router.get("/summary", response_model=PaymentsSummary, dependencies=STATUS_READ)
+@payments_router.get(
+    "/summary",
+    response_model=PaymentsSummary,
+    dependencies=STATUS_READ,
+    openapi_extra=screens("PAY-01", "RCP-01", "RCP-02"),
+)
 async def payments_summary(
     service: ReceivablesService = Depends(get_receivables_service),
 ) -> PaymentsSummary:
     return await service.summary()
 
 
-@payments_router.get("/settings", response_model=PaymentSettingsRead, dependencies=FINANCE_READ)
+@payments_router.get(
+    "/settings",
+    response_model=PaymentSettingsRead,
+    dependencies=FINANCE_READ,
+    openapi_extra=screens("RCP-01", "RCP-02"),
+)
 async def get_payment_settings(
     response: Response, service: PaymentService = Depends(get_payment_service)
 ) -> PaymentSettingsRead:
@@ -133,7 +144,12 @@ async def update_payment_settings(
 # ---------------------------------------------------------------- invoices
 
 
-@invoices_router.get("", response_model=Page[InvoiceRead] | InvoiceBoard, dependencies=STATUS_READ)
+@invoices_router.get(
+    "",
+    response_model=Page[InvoiceRead] | InvoiceBoard,
+    dependencies=STATUS_READ,
+    openapi_extra=screens("INV-01", "INV-02"),
+)
 async def list_invoices(
     status_: Annotated[list[InvoiceStatus] | None, Query(alias="status")] = None,
     bucket: AgeingBucket | None = None,
@@ -174,6 +190,7 @@ async def list_invoices(
     response_model=InvoiceDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INV-01", "INV-02"),
 )
 async def create_invoice(
     body: InvoiceCreate,
@@ -196,7 +213,12 @@ async def create_invoice(
     return result
 
 
-@invoices_router.get("/{invoice_id}", response_model=InvoiceDetail, dependencies=STATUS_READ)
+@invoices_router.get(
+    "/{invoice_id}",
+    response_model=InvoiceDetail,
+    dependencies=STATUS_READ,
+    openapi_extra=screens("INV-01", "INV-02"),
+)
 async def get_invoice(
     invoice_id: uuid.UUID,
     response: Response,
@@ -212,6 +234,7 @@ async def get_invoice(
     response_model=ReminderOutcome,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
+    openapi_extra=screens("REM-01"),
 )
 async def draft_reminder(
     invoice_id: uuid.UUID, service: CollectionsService = Depends(get_collections_service)
@@ -223,7 +246,12 @@ async def draft_reminder(
 # ---------------------------------------------------------------- payments
 
 
-@payments_router.get("", response_model=Page[PaymentRead], dependencies=FINANCE_READ)
+@payments_router.get(
+    "",
+    response_model=Page[PaymentRead],
+    dependencies=FINANCE_READ,
+    openapi_extra=screens("RCP-01", "RCP-02"),
+)
 async def list_payments(
     status_: Annotated[list[PaymentStatus] | None, Query(alias="status")] = None,
     payer_party_id: uuid.UUID | None = None,
@@ -241,6 +269,7 @@ async def list_payments(
     response_model=PaymentDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
+    openapi_extra=screens("RCP-01", "RCP-02"),
 )
 async def record_payment(
     body: PaymentCreate,
@@ -268,6 +297,7 @@ async def record_payment(
     response_model=StatementImportResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
+    openapi_extra=screens("RCP-02"),
 )
 async def import_statement(
     file: Annotated[UploadFile, File()],
@@ -280,7 +310,12 @@ async def import_statement(
     return await service.import_statement(data, default_currency=currency)
 
 
-@payments_router.get("/{payment_id}", response_model=PaymentDetail, dependencies=FINANCE_READ)
+@payments_router.get(
+    "/{payment_id}",
+    response_model=PaymentDetail,
+    dependencies=FINANCE_READ,
+    openapi_extra=screens("RCP-01", "RCP-02"),
+)
 async def get_payment(
     payment_id: uuid.UUID,
     response: Response,
@@ -292,7 +327,10 @@ async def get_payment(
 
 
 @payments_router.get(
-    "/{payment_id}/suggestions", response_model=SuggestionList, dependencies=FINANCE_READ
+    "/{payment_id}/suggestions",
+    response_model=SuggestionList,
+    dependencies=FINANCE_READ,
+    openapi_extra=screens("RCP-03"),
 )
 async def payment_suggestions(
     payment_id: uuid.UUID, service: PaymentService = Depends(get_payment_service)
@@ -301,7 +339,10 @@ async def payment_suggestions(
 
 
 @payments_router.post(
-    "/{payment_id}/allocate", response_model=AllocateResult, dependencies=FINANCE_WRITE
+    "/{payment_id}/allocate",
+    response_model=AllocateResult,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("RCP-03"),
 )
 async def allocate_payment(
     payment_id: uuid.UUID,
@@ -319,7 +360,9 @@ async def allocate_payment(
 # ---------------------------------------------------------------- FX rates
 
 
-@fx_router.get("", response_model=Page[FxRateRead], dependencies=FINANCE_READ)
+@fx_router.get(
+    "", response_model=Page[FxRateRead], dependencies=FINANCE_READ, openapi_extra=screens("FX-01")
+)
 async def list_fx_rates(
     base: CurrencyCode | None = None,
     quote: CurrencyCode | None = None,
@@ -331,7 +374,11 @@ async def list_fx_rates(
 
 
 @fx_router.post(
-    "", response_model=FxRateRead, status_code=status.HTTP_201_CREATED, dependencies=FINANCE_WRITE
+    "",
+    response_model=FxRateRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("FX-01"),
 )
 async def record_fx_rate(
     body: FxRateCreate, service: PaymentService = Depends(get_payment_service)
@@ -343,8 +390,13 @@ async def record_fx_rate(
 # ---------------------------------------------------------------- realisation
 
 
-@realisation_router.get("", response_model=Page[RealisationRead], dependencies=STATUS_READ)
-async def list_realisation(
+@realisation_router.get(
+    "",
+    response_model=Page[RealisationRead],
+    dependencies=STATUS_READ,
+    openapi_extra=screens("RLS-01", "RLS-04"),
+)
+async def list_realisations(
     status_: Annotated[list[RealisationStatus] | None, Query(alias="status")] = None,
     stage: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{1,47}$")] = None,
     invoice_id: uuid.UUID | None = None,
@@ -364,10 +416,13 @@ async def list_realisation(
 
 
 @realisation_router.post(
-    "/{record_id}/stages", response_model=RealisationRead, dependencies=FINANCE_WRITE
+    "/{realisation_id}/stages",
+    response_model=RealisationRead,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("RLS-01", "RLS-04"),
 )
 async def record_realisation_stage(
-    record_id: uuid.UUID,
+    realisation_id: uuid.UUID,
     body: StageRecord,
     response: Response,
     if_match: IfMatch = None,
@@ -375,7 +430,7 @@ async def record_realisation_stage(
 ) -> RealisationRead:
     """Record the next step (e.g. FIRA received, e-BRC filed). EximFlow never files anything."""
     result = await service.record_stage(
-        record_id, body, expected_version=_optional_version(if_match)
+        realisation_id, body, expected_version=_optional_version(if_match)
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
@@ -384,7 +439,12 @@ async def record_realisation_stage(
 # ---------------------------------------------------------------- incentives
 
 
-@incentives_router.get("", response_model=Page[IncentiveRead], dependencies=STATUS_READ)
+@incentives_router.get(
+    "",
+    response_model=Page[IncentiveRead],
+    dependencies=STATUS_READ,
+    openapi_extra=screens("INC-01", "INC-02"),
+)
 async def list_incentives(
     status_: Annotated[list[IncentiveStatus] | None, Query(alias="status")] = None,
     programme: Annotated[str | None, Query(max_length=48)] = None,
@@ -403,6 +463,7 @@ async def list_incentives(
     response_model=IncentiveRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INC-01", "INC-02"),
 )
 async def create_incentive(
     body: IncentiveCreate,
@@ -414,26 +475,36 @@ async def create_incentive(
     return result
 
 
-@incentives_router.get("/{claim_id}", response_model=IncentiveRead, dependencies=STATUS_READ)
+@incentives_router.get(
+    "/{incentive_id}",
+    response_model=IncentiveRead,
+    dependencies=STATUS_READ,
+    openapi_extra=screens("INC-01", "INC-02"),
+)
 async def get_incentive(
-    claim_id: uuid.UUID,
+    incentive_id: uuid.UUID,
     response: Response,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> IncentiveRead:
-    result = await service.get(claim_id)
+    result = await service.get(incentive_id)
     response.headers["ETag"] = etag_for(result.version)
     return result
 
 
-@incentives_router.patch("/{claim_id}", response_model=IncentiveRead, dependencies=FINANCE_WRITE)
+@incentives_router.patch(
+    "/{incentive_id}",
+    response_model=IncentiveRead,
+    dependencies=FINANCE_WRITE,
+    openapi_extra=screens("INC-01", "INC-02"),
+)
 async def update_incentive(
-    claim_id: uuid.UUID,
+    incentive_id: uuid.UUID,
     body: IncentiveUpdate,
     response: Response,
     if_match: IfMatch = None,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> IncentiveRead:
-    result = await service.update(claim_id, body, expected_version=parse_if_match(if_match))
+    result = await service.update(incentive_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
 

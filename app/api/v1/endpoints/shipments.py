@@ -14,6 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_shipment_service, require
+from app.api.screens import screens
 from app.core.constants import ProductCategory, TradeDirection
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -68,7 +69,12 @@ def _optional_version(if_match: str | None) -> int | None:
 # ---------------------------------------------------------------- collection views
 
 
-@router.get("", response_model=ShipmentList, dependencies=READ)
+@router.get(
+    "",
+    response_model=ShipmentList,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def list_shipments(
     service: Service,
     stage: Annotated[list[ShipmentStage] | None, Query()] = None,
@@ -95,7 +101,12 @@ async def list_shipments(
     )
 
 
-@router.get("/timeline", response_model=ShipmentGantt, dependencies=READ)
+@router.get(
+    "/timeline",
+    response_model=ShipmentGantt,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def shipments_gantt(
     service: Service,
     start: Annotated[datetime, Query(alias="from")],
@@ -104,7 +115,12 @@ async def shipments_gantt(
     return await service.gantt(start, end)
 
 
-@router.get("/calendar", response_model=ShipmentCalendar, dependencies=READ)
+@router.get(
+    "/calendar",
+    response_model=ShipmentCalendar,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def shipments_calendar(
     service: Service,
     week: Annotated[str | None, Query(max_length=10, description="ISO week, e.g. 2026-W49")] = None,
@@ -112,7 +128,12 @@ async def shipments_calendar(
     return await service.calendar(week)
 
 
-@router.get("/map", response_model=ShipmentMap, dependencies=READ)
+@router.get(
+    "/map",
+    response_model=ShipmentMap,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def shipments_map(service: Service) -> ShipmentMap:
     return await service.map()
 
@@ -121,7 +142,11 @@ async def shipments_map(service: Service) -> ShipmentMap:
 
 
 @router.post(
-    "", response_model=ShipmentRead, status_code=status.HTTP_201_CREATED, dependencies=WRITE
+    "",
+    response_model=ShipmentRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
 )
 async def create_shipment(
     body: ShipmentCreate,
@@ -144,7 +169,12 @@ async def create_shipment(
     return shipment
 
 
-@router.get("/{shipment_id}", response_model=ShipmentDetail, dependencies=READ)
+@router.get(
+    "/{shipment_id}",
+    response_model=ShipmentDetail,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def get_shipment(
     shipment_id: uuid.UUID, response: Response, service: Service
 ) -> ShipmentDetail:
@@ -153,7 +183,12 @@ async def get_shipment(
     return shipment
 
 
-@router.patch("/{shipment_id}", response_model=ShipmentRead, dependencies=WRITE)
+@router.patch(
+    "/{shipment_id}",
+    response_model=ShipmentRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-01", "SHP-02", "SHP-03"),
+)
 async def update_shipment(
     shipment_id: uuid.UUID,
     body: ShipmentUpdate,
@@ -166,7 +201,12 @@ async def update_shipment(
     return shipment
 
 
-@router.post("/{shipment_id}/transitions", response_model=ShipmentRead, dependencies=WRITE)
+@router.post(
+    "/{shipment_id}/transitions",
+    response_model=ShipmentRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-16"),
+)
 async def transition_shipment(
     shipment_id: uuid.UUID,
     body: TransitionRequest,
@@ -181,7 +221,12 @@ async def transition_shipment(
     return shipment
 
 
-@router.get("/{shipment_id}/timeline", response_model=ShipmentTimeline, dependencies=READ)
+@router.get(
+    "/{shipment_id}/timeline",
+    response_model=ShipmentTimeline,
+    dependencies=READ,
+    openapi_extra=screens("SHP-01", "SHP-03"),
+)
 async def shipment_timeline(shipment_id: uuid.UUID, service: Service) -> ShipmentTimeline:
     return await service.timeline(shipment_id)
 
@@ -189,7 +234,12 @@ async def shipment_timeline(shipment_id: uuid.UUID, service: Service) -> Shipmen
 # ---------------------------------------------------------------- cargo lines
 
 
-@router.get("/{shipment_id}/lines", response_model=list[ShipmentLineRead], dependencies=READ)
+@router.get(
+    "/{shipment_id}/lines",
+    response_model=list[ShipmentLineRead],
+    dependencies=READ,
+    openapi_extra=screens("SHP-03c", "SHP-05"),
+)
 async def list_lines(shipment_id: uuid.UUID, service: Service) -> list[ShipmentLineRead]:
     return await service.list_lines(shipment_id)
 
@@ -199,6 +249,7 @@ async def list_lines(shipment_id: uuid.UUID, service: Service) -> list[ShipmentL
     response_model=ShipmentLineRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03c", "SHP-05"),
 )
 async def add_line(
     shipment_id: uuid.UUID,
@@ -214,7 +265,12 @@ async def add_line(
     return line
 
 
-@router.patch("/{shipment_id}/lines/{line_id}", response_model=ShipmentLineRead, dependencies=WRITE)
+@router.patch(
+    "/{shipment_id}/lines/{line_id}",
+    response_model=ShipmentLineRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-03c", "SHP-05"),
+)
 async def update_line(
     shipment_id: uuid.UUID,
     line_id: uuid.UUID,
@@ -234,6 +290,7 @@ async def update_line(
     "/{shipment_id}/lines/{line_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03c", "SHP-05"),
 )
 async def remove_line(
     shipment_id: uuid.UUID,
@@ -251,7 +308,12 @@ async def remove_line(
 # ---------------------------------------------------------------- bookings and cut-offs
 
 
-@router.get("/{shipment_id}/bookings", response_model=list[BookingRead], dependencies=READ)
+@router.get(
+    "/{shipment_id}/bookings",
+    response_model=list[BookingRead],
+    dependencies=READ,
+    openapi_extra=screens("SHP-03d", "SHP-06", "SHP-07"),
+)
 async def list_bookings(shipment_id: uuid.UUID, service: Service) -> list[BookingRead]:
     return await service.list_bookings(shipment_id)
 
@@ -261,6 +323,7 @@ async def list_bookings(shipment_id: uuid.UUID, service: Service) -> list[Bookin
     response_model=BookingRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03d", "SHP-06", "SHP-07"),
 )
 async def add_booking(
     shipment_id: uuid.UUID,
@@ -277,7 +340,10 @@ async def add_booking(
 
 
 @router.patch(
-    "/{shipment_id}/bookings/{booking_id}", response_model=BookingRead, dependencies=WRITE
+    "/{shipment_id}/bookings/{booking_id}",
+    response_model=BookingRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-03d", "SHP-06", "SHP-07"),
 )
 async def update_booking(
     shipment_id: uuid.UUID,
@@ -298,6 +364,7 @@ async def update_booking(
     "/{shipment_id}/bookings/{booking_id}/confirm",
     response_model=BookingRead,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03d", "SHP-06", "SHP-07"),
 )
 async def confirm_booking(
     shipment_id: uuid.UUID,
@@ -318,6 +385,7 @@ async def confirm_booking(
     "/{shipment_id}/bookings/{booking_id}/cutoffs/{kind}",
     response_model=BookingRead,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03d", "SHP-06", "SHP-07"),
 )
 async def set_cutoff(
     shipment_id: uuid.UUID,
@@ -338,7 +406,12 @@ async def set_cutoff(
 # ---------------------------------------------------------------- containers
 
 
-@router.get("/{shipment_id}/containers", response_model=list[ContainerRead], dependencies=READ)
+@router.get(
+    "/{shipment_id}/containers",
+    response_model=list[ContainerRead],
+    dependencies=READ,
+    openapi_extra=screens("SHP-03e", "SHP-09", "SHP-10"),
+)
 async def list_containers(shipment_id: uuid.UUID, service: Service) -> list[ContainerRead]:
     return await service.list_containers(shipment_id)
 
@@ -348,6 +421,7 @@ async def list_containers(shipment_id: uuid.UUID, service: Service) -> list[Cont
     response_model=ContainerRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03e", "SHP-09", "SHP-10"),
 )
 async def add_container(
     shipment_id: uuid.UUID,
@@ -364,7 +438,10 @@ async def add_container(
 
 
 @router.patch(
-    "/{shipment_id}/containers/{container_id}", response_model=ContainerRead, dependencies=WRITE
+    "/{shipment_id}/containers/{container_id}",
+    response_model=ContainerRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-03e", "SHP-09", "SHP-10"),
 )
 async def update_container(
     shipment_id: uuid.UUID,
@@ -386,6 +463,7 @@ async def update_container(
     response_model=ContainerRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03e", "SHP-09", "SHP-10"),
 )
 async def add_container_content(
     shipment_id: uuid.UUID,
@@ -405,12 +483,22 @@ async def add_container_content(
 # ---------------------------------------------------------------- milestones
 
 
-@router.get("/{shipment_id}/milestones", response_model=list[MilestoneRead], dependencies=READ)
+@router.get(
+    "/{shipment_id}/milestones",
+    response_model=list[MilestoneRead],
+    dependencies=READ,
+    openapi_extra=screens("SHP-03h", "SHP-15"),
+)
 async def list_milestones(shipment_id: uuid.UUID, service: Service) -> list[MilestoneRead]:
     return await service.list_milestones(shipment_id)
 
 
-@router.post("/{shipment_id}/milestones", response_model=MilestoneRead, dependencies=WRITE)
+@router.post(
+    "/{shipment_id}/milestones",
+    response_model=MilestoneRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-03h", "SHP-15"),
+)
 async def record_milestone(
     shipment_id: uuid.UUID,
     body: MilestoneRecord,
@@ -428,7 +516,12 @@ async def record_milestone(
 # ---------------------------------------------------------------- tasks
 
 
-@router.get("/{shipment_id}/tasks", response_model=list[TaskRead], dependencies=READ)
+@router.get(
+    "/{shipment_id}/tasks",
+    response_model=list[TaskRead],
+    dependencies=READ,
+    openapi_extra=screens("SHP-03k"),
+)
 async def list_tasks(
     shipment_id: uuid.UUID, service: Service, open_only: bool = False
 ) -> list[TaskRead]:
@@ -440,6 +533,7 @@ async def list_tasks(
     response_model=TaskRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03k"),
 )
 async def add_task(
     shipment_id: uuid.UUID,
@@ -455,7 +549,12 @@ async def add_task(
     return task
 
 
-@router.patch("/{shipment_id}/tasks/{task_id}", response_model=TaskRead, dependencies=WRITE)
+@router.patch(
+    "/{shipment_id}/tasks/{task_id}",
+    response_model=TaskRead,
+    dependencies=WRITE,
+    openapi_extra=screens("SHP-03k"),
+)
 async def update_task(
     shipment_id: uuid.UUID,
     task_id: uuid.UUID,
@@ -474,7 +573,12 @@ async def update_task(
 # ---------------------------------------------------------------- required documents (ADR 0041)
 
 
-@router.get("/{shipment_id}/requirements", response_model=ShipmentRequirements, dependencies=READ)
+@router.get(
+    "/{shipment_id}/requirements",
+    response_model=ShipmentRequirements,
+    dependencies=READ,
+    openapi_extra=screens("SHP-03f"),
+)
 async def shipment_requirements(shipment_id: uuid.UUID, service: Service) -> ShipmentRequirements:
     return await service.requirements(shipment_id)
 
@@ -483,6 +587,7 @@ async def shipment_requirements(shipment_id: uuid.UUID, service: Service) -> Shi
     "/{shipment_id}/requirements/refresh",
     response_model=ShipmentRequirements,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03f"),
 )
 async def refresh_shipment_requirements(
     shipment_id: uuid.UUID, service: Service, if_match: IfMatch = None
@@ -496,6 +601,7 @@ async def refresh_shipment_requirements(
     "/{shipment_id}/requirements/{document_type_code}/waive",
     response_model=ShipmentRequirements,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03f"),
 )
 async def waive_shipment_requirement(
     shipment_id: uuid.UUID,
@@ -516,6 +622,7 @@ async def waive_shipment_requirement(
     "/{shipment_id}/requirements/{document_type_code}/waive",
     response_model=ShipmentRequirements,
     dependencies=WRITE,
+    openapi_extra=screens("SHP-03f"),
 )
 async def unwaive_shipment_requirement(
     shipment_id: uuid.UUID,

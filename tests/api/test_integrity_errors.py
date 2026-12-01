@@ -63,8 +63,8 @@ async def test_other_integrity_errors_stay_409(client: httpx.AsyncClient) -> Non
     [
         ("GET", "/api/v1/operations/summary"),
         ("GET", "/api/v1/shipments/01a00000-0000-7000-8000-000000000001/requirements"),
-        ("POST", "/api/v1/shipments/01a00000-0000-7000-8000-000000000001/checks"),
-        ("POST", "/api/v1/sales-orders/01a00000-0000-7000-8000-000000000001/shipments"),
+        ("POST", "/api/v1/shipments/01a00000-0000-7000-8000-000000000001/check-runs"),
+        ("POST", "/api/v1/orders/sales-orders/01a00000-0000-7000-8000-000000000001/shipments"),
         ("POST", "/api/v1/documents/01a00000-0000-7000-8000-000000000001/review"),
     ],
 )

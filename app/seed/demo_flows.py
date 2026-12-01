@@ -499,7 +499,7 @@ class DemoFlows:
         self.ai.document = None
         # Document check across the shipment's documents: HS code and consignee mismatches,
         # a correction request to BlueWave waiting in Approvals.
-        await self.api.post(f"shipments/{sid}/check", expect=(200,))
+        await self.api.post(f"shipments/{sid}/ai-check", expect=(200,))
         self.s.bump("documents_read")
 
     def _queued_runs(self) -> list[uuid.UUID]:

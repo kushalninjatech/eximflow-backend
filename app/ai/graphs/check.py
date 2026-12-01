@@ -141,6 +141,9 @@ class CorrectionDraft(BaseModel):
 class CheckState(BaseModel):
     shipment_id: uuid.UUID
     trigger: CheckRunTrigger = CheckRunTrigger.MANUAL
+    # False when the Document check's AI review is turned off (ADR 0080): the deterministic
+    # check runs, nothing is explained by a model and no correction is drafted on its own.
+    ai_review: bool = True
     found: bool = True
     shipment_ref: str | None = None
     collected: CollectedShipment | None = None
@@ -175,7 +178,7 @@ class CheckGraph:
             },
             routes={
                 "collect": lambda s: "check" if s.found else END,
-                "check": always("explain"),
+                "check": lambda s: "explain" if s.ai_review else END,
                 "explain": always("draft_corrections"),
                 "draft_corrections": always(END),
             },

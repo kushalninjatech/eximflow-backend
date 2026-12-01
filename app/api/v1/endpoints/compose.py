@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import HTMLResponse
 
 from app.api.deps import get_compose_service, require
+from app.api.screens import screens
 from app.core.compose_constants import ComposeDocType, ExportFormat
 from app.core.permissions import Permission
 from app.schemas.compose import GeneratedDocumentPage, GeneratedDocumentRead, GenerateRequest
@@ -41,6 +42,7 @@ def html_response(body: str) -> HTMLResponse:
     response_model=GeneratedDocumentRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
+    openapi_extra=screens("DOC-03"),
 )
 async def generate_document(
     data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
@@ -54,6 +56,7 @@ async def generate_document(
     response_class=HTMLResponse,
     dependencies=READ,
     responses={200: {"content": {"text/html": {}}}},
+    openapi_extra=screens("DOC-04", "PI-02", "PO-03", "QUO-04"),
 )
 async def preview_document(
     data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
@@ -62,7 +65,12 @@ async def preview_document(
     return html_response(await service.preview(data))
 
 
-@router.get("/generated-documents", response_model=GeneratedDocumentPage, dependencies=READ)
+@router.get(
+    "/generated-documents",
+    response_model=GeneratedDocumentPage,
+    dependencies=READ,
+    openapi_extra=screens("DOC-03"),
+)
 async def list_generated_documents(
     shipment_id: uuid.UUID | None = None,
     sales_order_id: uuid.UUID | None = None,
@@ -81,41 +89,44 @@ async def list_generated_documents(
 
 
 @router.get(
-    "/generated-documents/{generated_id}",
+    "/generated-documents/{generated_document_id}",
     response_model=GeneratedDocumentRead,
     dependencies=READ,
+    openapi_extra=screens("DOC-03"),
 )
 async def get_generated_document(
-    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+    generated_document_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
 ) -> GeneratedDocumentRead:
-    return await service.get(generated_id)
+    return await service.get(generated_document_id)
 
 
 @router.get(
-    "/generated-documents/{generated_id}/html",
+    "/generated-documents/{generated_document_id}/html",
     response_class=HTMLResponse,
     dependencies=READ,
     responses={200: {"content": {"text/html": {}}}},
+    openapi_extra=screens("DOC-04", "PI-02", "PO-03", "QUO-04"),
 )
 async def generated_document_html(
-    generated_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+    generated_document_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
 ) -> HTMLResponse:
-    return html_response(await service.html(generated_id))
+    return html_response(await service.html(generated_document_id))
 
 
 @router.get(
-    "/generated-documents/{generated_id}/export",
+    "/generated-documents/{generated_document_id}/export",
     dependencies=READ,
     response_class=Response,
     responses={200: {"content": {"application/octet-stream": {}}}},
+    openapi_extra=screens("DOC-03"),
 )
 async def export_generated_document(
-    generated_id: uuid.UUID,
+    generated_document_id: uuid.UUID,
     format: ExportFormat,
     service: ComposeService = Depends(get_compose_service),
 ) -> Response:
     """Word or Excel copy of an invoice or packing list, from the same data as the PDF."""
-    export = await service.export(generated_id, format)
+    export = await service.export(generated_document_id, format)
     return Response(
         content=export.data,
         media_type=export.media_type,

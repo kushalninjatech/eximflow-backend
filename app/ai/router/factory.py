@@ -6,7 +6,7 @@ from app.ai.prompts.registry import get_prompt_registry
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import get_router_config
 from app.ai.router.health import ProviderHealth
-from app.ai.router.recording import AIRunRecorder
+from app.ai.router.recording import AIRunRecorder, FeatureGate
 from app.ai.router.router import ModelRouter
 from app.clients.budget.factory import get_budget_store
 from app.clients.llm.factory import get_llm_providers
@@ -17,7 +17,8 @@ _health: ProviderHealth | None = None
 
 
 def build_model_router(recorder: AIRunRecorder) -> ModelRouter:
-    """Workers pass an `AIRunService` bound to their session factory as the recorder."""
+    """Workers pass an `AIRunService` bound to their session factory as the recorder; it is also
+    the router's AI-switch backstop (ADR 0080)."""
     global _health
     settings = get_settings()
     if _health is None:
@@ -37,4 +38,5 @@ def build_model_router(recorder: AIRunRecorder) -> ModelRouter:
         ),
         tracer=get_llm_tracer(),
         health=_health,
+        features=recorder if isinstance(recorder, FeatureGate) else None,
     )

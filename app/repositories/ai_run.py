@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.ai_run import AIRun, LLMCall
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.base import BaseRepository
 from app.schemas.ai_run import AIRunCreate, AIRunFinish, AIRunRef, LLMCallCreate
 
@@ -80,6 +81,8 @@ class LLMCallRepository(BaseRepository[LLMCall]):
 class AIRunRepositories:
     runs: AIRunRepository
     calls: LLMCallRepository
+    # The workspace's AI switches, for the router's backstop check (ADR 0080).
+    features: AIFeatureSettingRepository | None = None
 
 
 @asynccontextmanager
@@ -88,4 +91,8 @@ async def ai_run_repositories(
 ) -> AsyncIterator[AIRunRepositories]:
     """One tenant transaction with both repositories (commits on exit)."""
     async with tenant_session(ctx, factory) as session:
-        yield AIRunRepositories(AIRunRepository(session), LLMCallRepository(session))
+        yield AIRunRepositories(
+            AIRunRepository(session),
+            LLMCallRepository(session),
+            AIFeatureSettingRepository(session),
+        )

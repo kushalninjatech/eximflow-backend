@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_automation_service, require
+from app.api.screens import screens
 from app.core.approval_constants import AutomationKey
 from app.core.permissions import Permission
 from app.schemas.automation import (
@@ -19,7 +20,10 @@ router = APIRouter(prefix="/automations", tags=["automations"])
 
 
 @router.get(
-    "", response_model=list[AutomationRead], dependencies=[Depends(require(Permission.TRADE_READ))]
+    "",
+    response_model=list[AutomationRead],
+    dependencies=[Depends(require(Permission.TRADE_READ))],
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
 )
 async def list_automations(
     service: AutomationService = Depends(get_automation_service),
@@ -43,6 +47,7 @@ async def list_autonomy_suggestions(
     "/{key}/policy",
     response_model=PolicyRead,
     dependencies=[Depends(require(Permission.AUTOMATIONS_MANAGE))],
+    openapi_extra=screens("AI-02", "AI-03", "AI-04", "AI-05", "AI-06"),
 )
 async def put_policy(
     key: AutomationKey,

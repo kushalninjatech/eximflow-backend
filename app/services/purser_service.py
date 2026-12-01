@@ -39,6 +39,7 @@ from app.ai.router.router import ModelRouter, RunContext
 from app.clients.llm.base import LLMMessage
 from app.clients.stream.base import StreamMessage
 from app.core import clock, copy
+from app.core.ai_features import AIFeature
 from app.core.constants import ActorType
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.ids import new_id
@@ -65,6 +66,7 @@ from app.schemas.purser import (
     PurserMessagePage,
     PurserMessageRead,
 )
+from app.services.ai_feature_service import AIFeatureGate
 from app.services.approval_service import ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -108,6 +110,10 @@ def human_ctx(user: CurrentUser) -> TenantContext:
     )
 
 
+# Offered only while Memory and learning is on (ADR 0080).
+PROPOSE_MEMORY_TOOL = "propose_memory"
+
+
 class PurserService:
     def __init__(
         self,
@@ -120,8 +126,11 @@ class PurserService:
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
         sources: ModuleDataSource | None = None,
+        features: AIFeatureGate | None = None,
     ) -> None:
         self._scope = scope
+        # AI switches (ADR 0080): skills and memory each have their own; None = both on (tests).
+        self._features = features
         self._sessions = sessions
         self._router = router
         self._publish = publish
@@ -141,6 +150,7 @@ class PurserService:
         approval_settings: ApprovalSettings | None = None,
         memory_index: MemoryIndex | None = None,
         sources: ModuleDataSource | None = None,
+        features: AIFeatureGate | None = None,
     ) -> PurserService:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[PurserStoreRepositories]:
             return purser_store_repositories(ctx, sessions)
@@ -154,13 +164,23 @@ class PurserService:
             approval_settings=approval_settings,
             memory_index=memory_index,
             sources=sources,
+            features=features,
         )
+
+    async def _feature_on(self, ctx: TenantContext, feature: AIFeature) -> bool:
+        return self._features is None or await self._features.enabled(ctx, feature)
+
+    async def _require_skills(self, ctx: TenantContext) -> None:
+        if self._features is not None:
+            await self._features.require(ctx, AIFeature.SKILLS)
 
     # ================================================================ conversations
 
     async def create_conversation(
         self, user: CurrentUser, body: ConversationCreate
     ) -> ConversationRead:
+        if body.skill is not None:
+            await self._require_skills(human_ctx(user))
         async with self._scope(human_ctx(user)) as r:
             skill_id: uuid.UUID | None = None
             if body.skill is not None:
@@ -228,9 +248,15 @@ class PurserService:
         self, user: CurrentUser, conversation_id: uuid.UUID, body: AskRequest
     ) -> PurserMessageRead:
         ctx = human_ctx(user)
-        prepared = await self._prepare(ctx, user, conversation_id, body.content)
+        use_memory = await self._feature_on(ctx, AIFeature.MEMORY)
+        skills_on = await self._feature_on(ctx, AIFeature.SKILLS)
+        prepared = await self._prepare(
+            ctx, user, conversation_id, body.content, use_memory=use_memory, skills_on=skills_on
+        )
         answer_id = new_id()
         tools = permitted_tools(user.permissions, prepared.allowlist)
+        if not use_memory:
+            tools = tuple(t for t in tools if t.name != PROPOSE_MEMORY_TOOL)
         toolbox = PurserToolbox.on_sessions(
             ToolContext(
                 ctx=ctx,
@@ -243,6 +269,7 @@ class PurserService:
             approval_settings=self._approval_settings,
             memory_index=self._memory_index,
             sources=self._sources,
+            use_memory=use_memory,
         )
         planner = PurserPlanner(self._router, toolbox, tools, settings=self._settings.planner)
         result = PlannerResult()
@@ -302,7 +329,14 @@ class PurserService:
         return await self._store_answer(ctx, user, prepared, answer_id, result)
 
     async def _prepare(
-        self, ctx: TenantContext, user: CurrentUser, conversation_id: uuid.UUID, question: str
+        self,
+        ctx: TenantContext,
+        user: CurrentUser,
+        conversation_id: uuid.UUID,
+        question: str,
+        *,
+        use_memory: bool = True,
+        skills_on: bool = True,
     ) -> _Prepared:
         async with self._scope(ctx) as r:
             conversation = await self._own(r, user, conversation_id, lock=True)
@@ -335,6 +369,8 @@ class PurserService:
             skill_text = ""
             skill_version_id: uuid.UUID | None = None
             if conversation.skill_id is not None:
+                if not skills_on and self._features is not None:
+                    await self._features.require(ctx, AIFeature.SKILLS)
                 skill = await r.skills.get(conversation.skill_id)
                 version = (
                     await r.skill_versions.get(skill.active_version_id)
@@ -356,8 +392,10 @@ class PurserService:
                 r.events,
                 index=self._memory_index,
             )
-            memories = await memory.retrieve(
-                question, None, limit=self._settings.memories_in_prompt
+            memories = (
+                await memory.retrieve(question, None, limit=self._settings.memories_in_prompt)
+                if use_memory
+                else []
             )
             tenant = await r.tenants.get(user.tenant_id)
             user_name = await r.lookups.user_name(user.user_id)

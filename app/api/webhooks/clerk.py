@@ -10,13 +10,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import get_webhook_service
+from app.api.screens import screens
 from app.schemas.integration import WebhookReceipt
 from app.services.webhook_service import WebhookService
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 
-@router.post("/clerk", response_model=WebhookReceipt)
+@router.post(
+    "/clerk",
+    response_model=WebhookReceipt,
+    openapi_extra=screens("ACC-01", "ACC-02", "ACC-03", "ACC-04"),
+)
 async def clerk_webhook(
     request: Request, service: WebhookService = Depends(get_webhook_service)
 ) -> WebhookReceipt:

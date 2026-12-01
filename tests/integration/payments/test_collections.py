@@ -12,12 +12,14 @@ import pytest
 from sqlalchemy import text
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import ActorType
 from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.services.timer_dispatch_service import FireReport, TimerDispatchService
 from app.services.timer_handlers import TimerHandlerRegistry, handle_invoice_collection
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace
 from tests.integration.payments.support import (
     API,
@@ -217,6 +219,32 @@ async def test_reminders_can_be_turned_off(client: httpx.AsyncClient, ws: Worksp
         detail = ok(await client.get(f"{INVOICES}/{rec.invoice['id']}", headers=ws.headers()))
     assert detail["reminders"] == []
     assert detail["days_overdue"] == 1
+
+
+async def test_collections_off_flags_overdue_and_a_person_reminds_by_hand(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """ADR 0080: with Collections off the timers still flag the shipment overdue (deterministic)
+    but draft no reminder; the manual twin, a reminder a person asks for, still works."""
+    with clock.frozen_at(NOW):
+        cust = await customer(client, ws)
+        so = await sales_order(client, ws, cust)
+        ship = await shipment(client, ws, cust, so["id"])
+        inv = await invoice(client, ws, so["id"], shipment_id=ship["id"])
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.COLLECTIONS)
+    await fire(ws, NOW)
+    assert (await fire(ws, datetime(2026, 12, 28, 12, 0, tzinfo=UTC))).fired == 1
+    assert (await fire(ws, datetime(2027, 1, 1, 12, 0, tzinfo=UTC))).fired == 1
+    with clock.frozen_at(datetime(2027, 1, 1, 12, 0, tzinfo=UTC)):
+        detail = ok(await client.get(f"{INVOICES}/{inv['id']}", headers=ws.headers()))
+        shipment_now = ok(await client.get(f"{API}/shipments/{ship['id']}", headers=ws.headers()))
+        assert detail["reminders"] == []
+        assert shipment_now["payment_overdue"] is True
+        assert await approvals_of(ws, "send_payment_reminder") == []
+        out = await remind(client, ws, inv["id"])
+    assert out["route"] == "require_approval"
+    assert out["reminder"]["days_overdue"] == 1
+    assert len(await approvals_of(ws, "send_payment_reminder")) == 1
 
 
 async def test_payment_pattern_is_learned(client: httpx.AsyncClient, ws: Workspace) -> None:
