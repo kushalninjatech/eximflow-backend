@@ -79,6 +79,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
             rf"{p}/shipments/[^/]+/customs-job/checklists", settings.document_max_bytes + extra
         ),
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
+        # A Tally bridge result may carry every ledger and stock item name of a company.
+        BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
     ]
 
 

@@ -283,6 +283,8 @@ class Settings(BaseSettings):
     tally_bridge_requests_per_minute: int = Field(default=120, ge=10)
     # A bridge not seen for this long shows as offline.
     tally_offline_after_s: int = Field(default=300, ge=60)
+    # A result body may list a company's master names (up to 20,000 per kind).
+    tally_result_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024 * 1024)
 
     # Readiness: how long each dependency check may take.
     readiness_timeout_s: float = 2.0

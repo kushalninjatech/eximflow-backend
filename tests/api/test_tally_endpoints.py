@@ -343,3 +343,29 @@ def test_lease_and_result_round_trip_money_exactly() -> None:
     dumped = LeaseResponse.model_validate(raw).model_dump(mode="json")
     entries = dumped["jobs"][0]["items"][0]["voucher"]["entries"]
     assert [e["amount"] for e in entries] == ["1000000.10", "1000000.10"]
+
+
+async def test_a_large_names_export_fits_the_result_body_limit(
+    client: httpx.AsyncClient, bridge: FakeBridge
+) -> None:
+    names = [
+        {"name": f"Synthetic Ledger {n:05d} " + "x" * 60, "parent": "Sundry Debtors"}
+        for n in range(15_000)
+    ]
+    body = {
+        "items": [
+            {
+                "id": str(uuid.uuid4()),
+                "outcome": "exported",
+                "masters": {"ledger": names, "group": [], "voucher_type": [], "stock_item": []},
+            }
+        ]
+    }
+    r = await client.post(f"{BRIDGE}/jobs/{uuid.uuid4()}/result", json=body)
+    assert r.status_code == 200, r.text[:200]
+    # Other bridge routes keep the default 1 MB.
+    big = await client.post(
+        f"{BRIDGE}/register",
+        json={"machine_name": "PC", "bridge_version": "1", "companies": ["x" * 2_000_000]},
+    )
+    assert big.status_code == 413
