@@ -1,6 +1,6 @@
-"""ISO 3166-1 country codes. GENERATED from Debian iso-codes (via pycountry 26.2.16); do not edit by hand.
+"""ISO 3166-1 country codes, from Debian iso-codes (pycountry 26.2.16).
 
-Regenerate with the script in docs/reference/country-packs.md when ISO publishes changes.
+Regenerate with scripts/gen_reference_tables.py; do not edit by hand.
 """
 
 from __future__ import annotations

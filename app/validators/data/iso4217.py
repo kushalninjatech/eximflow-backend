@@ -1,7 +1,7 @@
-"""ISO 4217 currency codes and minor units. GENERATED from the ISO 4217 list one published 2026-01-01
-(via the `iso4217` package 1.16.20260101); do not edit by hand.
+"""ISO 4217 currency codes and minor units, from list one published 2026-01-01
+(iso4217 package 1.16.20260101). `minor_units` is None where ISO says N.A.
 
-`minor_units` is None where ISO says N.A. (funds, precious metals, XXX).
+Regenerate with scripts/gen_reference_tables.py; do not edit by hand.
 """
 
 from __future__ import annotations

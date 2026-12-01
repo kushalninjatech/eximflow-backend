@@ -1,7 +1,8 @@
-"""IBAN structure per country. GENERATED from the SWIFT IBAN Registry (iban-registry-v101.txt, via python-stdnum 2.2);
-do not edit by hand.
+"""IBAN BBAN structure per country, from the SWIFT IBAN Registry (iban-registry-v101.txt, as bundled by
+python-stdnum 2.2). Notation: <length>!<n|a|c> (digits, upper-case
+letters, alphanumeric).
 
-`bban` uses the registry notation: <length>!<n|a|c> (n digits, a upper-case letters, c alphanumeric).
+Regenerate with scripts/gen_reference_tables.py; do not edit by hand.
 """
 
 from __future__ import annotations

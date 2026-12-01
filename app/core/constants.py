@@ -44,3 +44,10 @@ class DependencyName(StrEnum):
     REDIS = "redis"
     VECTORS = "vectors"
     STORAGE = "storage"
+
+
+class TradeDirection(StrEnum):
+    """ADR 0003: imports and exports share one model."""
+
+    EXPORT = "export"
+    IMPORT = "import"
