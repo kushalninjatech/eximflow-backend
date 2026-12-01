@@ -30,7 +30,12 @@ def test_every_builtin_renders_on_synthetic_data(doc_type: ComposeDocType) -> No
     assert check_agreement(shared_fields(ctx, view), html) == []
 
 
-@pytest.mark.parametrize("doc_type", sorted(AGREEMENT_TYPES))
+# Commercial documents print parties, terms and amounts; a certificate of analysis prints the
+# batch and its results instead (ADR 0135, tested below).
+COMMERCIAL_AGREEMENT_TYPES = sorted(AGREEMENT_TYPES - {ComposeDocType.COA})
+
+
+@pytest.mark.parametrize("doc_type", COMMERCIAL_AGREEMENT_TYPES)
 def test_agreement_types_print_parties_terms_and_amounts(doc_type: ComposeDocType) -> None:
     ctx = sample_context(doc_type)
     expected = shared_fields(ctx)
@@ -47,6 +52,21 @@ def test_agreement_types_print_parties_terms_and_amounts(doc_type: ComposeDocTyp
     if doc_type is not ComposeDocType.PL:
         assert expected["invoice.amount"]
         assert expected["invoice.currency"] == "USD"
+
+
+def test_a_certificate_of_analysis_agrees_on_the_batch_and_every_result() -> None:
+    ctx = sample_context(ComposeDocType.COA)
+    expected = shared_fields(ctx)
+    assert expected["seller.name"] == "Synthetic Exports & Co. Pvt Ltd"
+    assert expected["analysis.product"] == "Acetone 99.5% (synthetic)"
+    assert expected["analysis.batch_number"] == "B-SAMPLE-01"
+    analysis = ctx.master.analysis
+    assert analysis is not None
+    for i, row in enumerate(analysis.rows):
+        assert expected[f"analysis.rows.{i}.parameter"] == row.parameter
+        assert expected[f"analysis.rows.{i}.specification"] == row.specification
+    # Nothing is sold on a CoA: no consignee, terms or amounts.
+    assert not {"consignee.text", "incoterm", "invoice.amount"} & set(expected)
 
 
 def test_builtin_registry_covers_every_type_with_a_stable_ref() -> None:
