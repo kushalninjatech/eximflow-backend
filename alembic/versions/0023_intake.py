@@ -242,6 +242,10 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in reversed(TENANT_TABLES):
         op.drop_table(table)
+    # Rows of every tenant must be narrowed, and the owner is subject to FORCE'd RLS too:
+    # lift the force for the duration of this migration transaction only.
+    for table in ("message_threads", "messages"):
+        op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
     op.execute(
         "UPDATE message_threads SET risk_flags = ARRAY(SELECT unnest(risk_flags) "
         f"INTERSECT SELECT unnest(ARRAY[{_in(OLD_FLAGS)}]::varchar[]))::varchar[] "
@@ -257,4 +261,6 @@ def downgrade() -> None:
         "UPDATE message_threads SET hold_reason = NULL "
         "WHERE hold_reason IN ('prompt_injection', 'suspected_phishing')"
     )
+    for table in ("message_threads", "messages"):
+        op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     _replace_flag_checks(OLD_FLAGS)
