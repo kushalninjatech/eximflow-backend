@@ -62,6 +62,9 @@ a switch (`COMPOSE_AI_ASSIST`); every other AI step ran whenever a provider key 
      only; Follow-ups, collection reminders, broker amendment requests, tracking automations,
      free-time and exception follow-up timers and the nightly memory jobs propose nothing. The
      overdue flag on an invoice and the cut-off reminder task (both deterministic) still happen.
+   - *Embeddings count as model calls*: with Smart inbox off products are not indexed; with
+     Memory off a fact a person confirms is kept in Postgres but not embedded (`indexed_at` stays
+     null) until the nightly consolidation runs with the feature back on.
    - *The model router refuses* a task whose feature is off (`tasks.yaml` maps every task to a
      feature; `AIRunService` is the router's `FeatureGate`). It raises `AIFeatureDisabledError`
      before any `ai_runs` row or provider call, so a missed check fails loudly instead of calling a

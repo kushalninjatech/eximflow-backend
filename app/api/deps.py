@@ -660,6 +660,7 @@ def _memory_service(
         AuditRepository(db),
         EventRepository(db),
         index=index,
+        features=AIFeatureSettingRepository(db),
     )
 
 
@@ -693,6 +694,7 @@ def get_memory_service(
         EventRepository(db),
         index=index,
         settler=ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        features=AIFeatureSettingRepository(db),
     )
 
 
