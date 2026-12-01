@@ -108,8 +108,9 @@ def proposal(r: Recipient | None, **overrides: Any) -> ProposalCreate:
         "automation": AutomationKey.FOLLOW_UPS,
         "action_type": ActionType.SEND_REMINDER,
         "summary": "SI reminder for EXP-0418",
-        "subject_type": "shipment",
-        "subject_id": uuid.UUID("01890000-0000-7000-8000-000000000418"),
+        # Typed subjects (shipment, document...) must exist (ADR 0040); these tests don't need one.
+        "subject_type": None,
+        "subject_id": None,
         "channel": "email",
         "recipient_party_id": r.party_id if r else None,
         "recipient_contact_ids": [r.contact_id] if r else [],

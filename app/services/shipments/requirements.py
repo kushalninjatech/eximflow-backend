@@ -16,6 +16,7 @@ status is refreshed whenever the coordinator applies a proposal.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -126,7 +127,7 @@ def rule_facts(s: Shipment, cargo: Sequence[CargoFact], tenant_country: str | No
     if payment is None and s.payment_method in PaymentMethod.__members__.values():
         payment = PaymentMethod(s.payment_method)
     packing = _PACKING.get(s.packing_material or "") or _PACKING_MIXED.get(s.packing_material or "")
-    hs_codes = sorted({c.hs_code for c in cargo if c.hs_code})
+    hs_codes = sorted({re.sub(r"[\s.\-]", "", c.hs_code) for c in cargo if c.hs_code})
     categories = sorted(
         {
             ProductCategory(c.product_category)

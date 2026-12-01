@@ -531,6 +531,7 @@ INBOX: Final[dict[str, str]] = {
     "thread_not_found": "We couldn't find that conversation.",
     "message_not_found": "We couldn't find that message.",
     "body_missing": "The text of this message isn't available.",
+    "link_target_missing": "We couldn't find that shipment or order in your workspace.",
 }
 
 IMPORTS: Final[dict[str, str]] = {

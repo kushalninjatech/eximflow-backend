@@ -17,6 +17,7 @@ from app.repositories.document import DocumentRepositories, document_scope
 from app.services.document_render_service import DocumentRenderService, RenderOutcome
 from tests.integration.conftest import Workspace
 from tests.integration.documents.conftest import URL, ctx_for, render, uploaded
+from tests.integration.links_support import new_shipment
 from tests.synthetic_documents import BL_LINES, image, pdf, scanned_pdf
 
 
@@ -89,8 +90,12 @@ async def test_the_same_file_is_rendered_once(
     client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
 ) -> None:
     renderer = CountingRenderer()
-    a = await uploaded(client, ws, document_type_code="COA", shipment_id=uuid.uuid4())
-    b = await uploaded(client, ws, document_type_code="COA", shipment_id=uuid.uuid4())
+    a = await uploaded(
+        client, ws, document_type_code="COA", shipment_id=await new_shipment(client, ws)
+    )
+    b = await uploaded(
+        client, ws, document_type_code="COA", shipment_id=await new_shipment(client, ws)
+    )
     assert await render(ws, storage, a["id"], renderer) is RenderOutcome.RENDERED
     assert await render(ws, storage, b["id"], renderer) is RenderOutcome.COPIED
     assert await render(ws, storage, b["id"], renderer) is RenderOutcome.ALREADY_DONE

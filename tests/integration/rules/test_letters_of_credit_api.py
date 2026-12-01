@@ -8,6 +8,7 @@ import httpx
 
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
+from tests.integration.links_support import new_shipment
 from tests.integration.rules.helpers import create_lc
 from tests.rules.samples import MT700_FULL, MT700_MINIMAL, MT707_EXTEND
 
@@ -15,7 +16,7 @@ URL = "/api/v1/letters-of-credit"
 
 
 async def test_create_from_mt700(client: httpx.AsyncClient, ws: Workspace) -> None:
-    shipment = str(uuid.uuid4())
+    shipment = str(await new_shipment(client, ws))
     lc = await create_lc(client, ws, shipment_id=shipment)
     assert (lc["lc_number"], lc["currency"], lc["amount"]) == (
         "LC-SYN-2026-0042",

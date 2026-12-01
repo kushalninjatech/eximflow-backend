@@ -313,6 +313,11 @@ class CheckService:
         }
         touched: list[Discrepancy] = []
         seen: set[str] = set()
+        # A finding links to its subject document only when that document is ours (ADR 0040);
+        # the ids the caller sent stay in `sources` either way.
+        known_documents = await self._discrepancies.existing_documents(
+            {s.document_id for f in findings for s in f.sources if s.document_id}
+        )
         for f in findings:
             seen.add(f.fingerprint)
             values = {
@@ -326,7 +331,11 @@ class CheckService:
                 "subject_source": f.subject_source,
                 # The document the finding is about (ADR 0040: a foreign key to documents).
                 "subject_document_id": next(
-                    (s.document_id for s in f.sources if s.role == "subject" and s.document_id),
+                    (
+                        s.document_id
+                        for s in f.sources
+                        if s.role == "subject" and s.document_id in known_documents
+                    ),
                     None,
                 ),
                 "sources": [s.model_dump(mode="json") for s in f.sources],

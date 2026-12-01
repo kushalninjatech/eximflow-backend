@@ -82,7 +82,6 @@ async def test_requirement_create_and_get(
         client,
         ws,
         m.customer,
-        source_message_id=str(uuid.uuid4()),
         delivery_from="2027-01-10",
         delivery_to="2027-01-31",
         analysis={

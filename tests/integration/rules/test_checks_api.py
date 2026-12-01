@@ -9,6 +9,7 @@ import httpx
 
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
+from tests.integration.links_support import new_shipment
 from tests.integration.rules.helpers import create_lc, if_match, matrix, run_body
 
 RUN = "/api/v1/checks/run"
@@ -28,7 +29,7 @@ def keyed(result: dict[str, Any]) -> dict[tuple[str, str | None], dict[str, Any]
 async def test_run_finds_the_wrong_hs_code_with_both_sources_and_a_fix(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     result = await run(client, ws, run_body(shipment))
     assert result["rules_source"] == "starter"
     assert result["blocking_count"] == 2
@@ -56,7 +57,7 @@ async def test_run_finds_the_wrong_hs_code_with_both_sources_and_a_fix(
 async def test_rerun_keeps_decisions_fixes_what_is_gone_and_reopens_regressions(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    shipment = uuid.uuid4()
+    shipment = await new_shipment(client, ws)
     first = keyed(await run(client, ws, run_body(shipment)))
     hs, notify = first[("hs.consistent", "BL_DRAFT")], first[("notify.present", "BL_DRAFT")]
     r = await client.post(
@@ -104,7 +105,7 @@ async def test_rerun_keeps_decisions_fixes_what_is_gone_and_reopens_regressions(
 
 
 async def test_accept_and_dismiss_rules(client: httpx.AsyncClient, ws: Workspace) -> None:
-    found = keyed(await run(client, ws, run_body(uuid.uuid4())))
+    found = keyed(await run(client, ws, run_body(await new_shipment(client, ws))))
     hs = found[("hs.consistent", "BL_DRAFT")]
     r = await client.post(f"{DISC}/{hs['id']}/accept", headers=ws.headers())
     assert (r.status_code, r.json()["status"]) == (200, "accepted")
@@ -135,9 +136,11 @@ async def test_lc_terms_are_checked_when_an_lc_is_given(
             "goods.hs_code": {"MASTER": "52052310", "CI": "5205.23"},
         }
     )
-    without = keyed(await run(client, ws, run_body(uuid.uuid4(), fields=fields)))
+    without = keyed(await run(client, ws, run_body(await new_shipment(client, ws), fields=fields)))
     assert not any(k[0].startswith("lc.") for k in without)
-    result = await run(client, ws, run_body(uuid.uuid4(), fields=fields, lc_id=lc["id"]))
+    result = await run(
+        client, ws, run_body(await new_shipment(client, ws), fields=fields, lc_id=lc["id"])
+    )
     found = keyed(result)
     amount = found[("lc.amount_within_tolerance", "CI")]
     assert amount["reference"] == "UCP 600 Art. 18(b), 30"
@@ -175,7 +178,7 @@ async def test_tenant_check_rules_replace_the_starters(
     assert (
         await client.patch(f"/api/v1/check-rules/{uuid.uuid4()}", json={}, headers=if_match(ws, 1))
     ).status_code == 404
-    result = await run(client, ws, run_body(uuid.uuid4()))
+    result = await run(client, ws, run_body(await new_shipment(client, ws)))
     assert result["rules_source"] == "tenant"
     found = keyed(result)
     assert ("hs.consistent", "BL_DRAFT") not in found
@@ -218,6 +221,6 @@ async def test_values_carry_document_ids_and_evidence(
             }
         }
     )
-    found = keyed(await run(client, ws, run_body(uuid.uuid4(), fields=fields)))
+    found = keyed(await run(client, ws, run_body(await new_shipment(client, ws), fields=fields)))
     subject = found[("hs.consistent", "BL_DRAFT")]["sources"][1]
     assert (subject["document_id"], subject["evidence_ref"]) == (doc, "page 1, box 12")
