@@ -73,6 +73,8 @@ weigh 0.25. Index keys are the distinctive tokens and their consonant skeletons 
 ### 4. Matching (`app/services/screening/matcher.py`)
 
 - **Exact (1.0)**: the same tokens in any order, or the same once spaces are removed.
+- Two adjacent tokens that the other name writes as one word are joined first ("Petro Trade"
+  inside "Petrotrade Kolvex Holdings").
 - Otherwise tokens pair one to one with their best partner: equal; Jaro-Winkler ≥ 0.90 for tokens
   of 4+ letters; or the same consonant skeleton with Jaro-Winkler ≥ 0.80 (0.92). Shorter tokens
   and numbers pair only when equal.

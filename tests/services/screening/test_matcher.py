@@ -13,6 +13,7 @@ from app.services.screening.matcher import (
     classify,
     compare,
     jaro_winkler,
+    merge_compounds,
     score,
     token_similarity,
 )
@@ -190,3 +191,21 @@ def test_jaro_winkler(a: str, b: str, expected: float) -> None:
 )
 def test_token_similarity(a: str, b: str, positive: bool) -> None:
     assert (token_similarity(a, b) > 0) is positive
+
+
+@pytest.mark.parametrize(
+    ("tokens", "other", "expected"),
+    [
+        (("petro", "trade", "kolvex"), ("petrotrade",), ("petrotrade", "kolvex")),
+        (("petrotrade",), ("petro", "trade"), ("petrotrade",)),
+        (("kolvex", "orvanto"), ("orvanto",), ("kolvex", "orvanto")),
+    ],
+)
+def test_merge_compounds(
+    tokens: tuple[str, ...], other: tuple[str, ...], expected: tuple[str, ...]
+) -> None:
+    assert merge_compounds(tokens, other) == expected
+
+
+def test_a_compound_written_apart_still_pairs_inside_a_longer_name() -> None:
+    assert _type("Zorvanthe Petro-Trade Ltd", "Zorvanthe Petrotrade Kolvex Holdings") is P

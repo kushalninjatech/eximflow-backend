@@ -4,6 +4,8 @@
 
 - **1.0** when the names are the same after normalisation, in any word order, or the same once
   spaces are removed ("Petro Trade" / "Petrotrade").
+- Two adjacent tokens that the other name writes as one word are joined first ("Petro Trade" /
+  "Petrotrade Kolvex").
 - Otherwise tokens are paired one to one, each with its best unused partner: equal (1.0), close
   in spelling (Jaro-Winkler ≥ 0.90 for tokens of 4+ letters) or the same consonant skeleton with a
   Jaro-Winkler ≥ 0.80 (0.92: Mohammed / Muhammad). Generic business words weigh 0.25.
@@ -112,6 +114,22 @@ def _pairs(query: tuple[str, ...], candidate: tuple[str, ...]) -> list[tuple[str
     return out
 
 
+def merge_compounds(tokens: tuple[str, ...], other: tuple[str, ...]) -> tuple[str, ...]:
+    """Join two adjacent tokens that the other name writes as one word ("petro trade" against
+    "petrotrade"), so a compound pairs as one token."""
+    words = set(other)
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if i + 1 < len(tokens) and tokens[i] + tokens[i + 1] in words:
+            out.append(tokens[i] + tokens[i + 1])
+            i += 2
+        else:
+            out.append(tokens[i])
+            i += 1
+    return tuple(out)
+
+
 def same_name(query: NormalisedName, candidate: NormalisedName) -> bool:
     if query.is_empty or candidate.is_empty:
         return False
@@ -123,11 +141,13 @@ def score(query: NormalisedName, candidate: NormalisedName) -> float:
         return 0.0
     if same_name(query, candidate):
         return EXACT
-    pairs = _pairs(query.tokens, candidate.tokens)
+    q_tokens = merge_compounds(query.tokens, candidate.tokens)
+    c_tokens = merge_compounds(candidate.tokens, q_tokens)
+    pairs = _pairs(q_tokens, c_tokens)
     if not pairs:
         return 0.0
-    w_q = sum(weight(t) for t in query.tokens)
-    w_c = sum(weight(t) for t in candidate.tokens)
+    w_q = sum(weight(t) for t in q_tokens)
+    w_c = sum(weight(t) for t in c_tokens)
     matched = sum(min(weight(q), weight(c)) * sim for q, c, sim in pairs)
     dice = 2 * matched / (w_q + w_c)
     distinctive_pairs = [p for p in pairs if weight(p[0]) == 1.0 and weight(p[1]) == 1.0]
