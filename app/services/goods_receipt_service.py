@@ -517,7 +517,7 @@ class GoodsReceiptService(BuyingBase):
 
         now = clock.now()
         for lot in lots:
-            qty = lot.on_hand_qty
+            qty, was = lot.on_hand_qty, lot.status
             lot.status = LotStatus.REVERSED.value
             lot.on_hand_qty = Decimal(0)
             self._touch(lot)
@@ -541,7 +541,7 @@ class GoodsReceiptService(BuyingBase):
                 event="lot.reversed",
                 payload={"ref": lot.ref, "goods_receipt_id": str(receipt.id)},
                 changes={
-                    "status": {"from": LotStatus.AVAILABLE.value, "to": LotStatus.REVERSED.value},
+                    "status": {"from": was, "to": LotStatus.REVERSED.value},
                     "on_hand_qty": {"from": fmt(qty), "to": "0"},
                 },
             )
