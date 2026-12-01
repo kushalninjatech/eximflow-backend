@@ -50,25 +50,25 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET /audit?subject_type=&subject_id=` | Record history | W-06, every History tab | C0 | change (add field-level old→new diff in the response) |
+| `GET /audit?subject_type=&subject_id=` | Record history with field-level old→new diffs; open to whoever may read the record (the workspace-wide log needs `audit:read`) | W-06, every History tab | C0 | main |
 | `GET /activity` | Activity feed | HOM-01, HOM-03 | C0 | main |
 | `GET /stream` | Live updates (SSE) | shell, approvals, notifications | C0 | main |
 | `GET/PUT/DELETE /me/view-preferences/{page}` · `GET/PUT /view-preferences/{page}/team` | Remembered layout, grouping and filters per list (mine and the team default) | SHP-01, PTY-01, DOC-01 | C0 | main |
-| `GET /search?q=&types=` | Search across records, including BL, container, SB and invoice numbers | SH-03, SH-04 | C0 (lookup) / P1 (page) | new |
-| `GET /lookup?ref=` | Open a record by its number (EXP-0418, QT-26-114) | SH-03 | C0 | new |
-| `GET /files?subject_type=&subject_id=` | Files on any record | W-07 | C0 | new (generalise documents' links to any subject) |
-| `POST /exports` | Export a list (resource, filters, columns, CSV/XLSX) as a job | IMX-03, every list | C0 | new |
-| `GET /exports/{id}` | Export status and signed download URL | IMX-01, IMX-03 | C0 | new |
-| `GET /exports` | Export history | IMX-01 | C7 | new |
-| `GET /notifications` | Notifications for me (cursor, unread filter) | SH-05 | C2 | new |
-| `POST /notifications/{id}/read` · `POST /notifications/read-all` | Mark read | SH-05 | C2 | new |
-| `GET/PUT /me/notification-preferences` | Channels per event type, daily digest | SH-07 | C2 | new |
+| `GET /search?q=&types=` | Search across records, including BL, container, SB and invoice numbers | SH-03, SH-04 | C0 (lookup) / P1 (page) | main |
+| `GET /lookup?ref=` | Open a record by its number (EXP-0418, QT-26-114) | SH-03 | C0 | main |
+| `GET/POST /files?subject_type=&subject_id=` · `POST /file-links` · `PATCH/DELETE /file-links/{id}` | Files on any record: list, upload, attach an existing document, relabel, remove (the document stays) | W-07 | C0 | main |
+| `POST /exports` | Export a list (resource, filters, columns, CSV/XLSX) as a job | IMX-03, every list | C0 | main |
+| `GET /exports/{id}` | Export status and signed download URL | IMX-01, IMX-03 | C0 | main |
+| `GET /exports` | Export history | IMX-01 | C7 | main |
+| `GET /notifications` | Notifications for me (cursor, unread filter) | SH-05 | C2 | main |
+| `POST /notifications/{id}/read` · `POST /notifications/read-all` | Mark read | SH-05 | C2 | main |
+| `GET/PUT /me/notification-preferences` | Channels per event type, daily digest | SH-07 | C2 | main |
 | `PATCH /me` | Profile: name, phone, time zone, language | SH-07 | C0 | new (`GET /me` exists) |
 | `PUT /me/signature` | Upload signature image used on documents | SH-07 | C0 | new |
-| `GET /tasks?assignee=&status=&due_before=&subject_type=&subject_id=` | My tasks and team tasks across records | TSK-01 | C2 | new (today tasks exist only under a shipment) |
-| `POST /tasks` · `PATCH /tasks/{id}` · `DELETE /tasks/{id}` | Tasks on any record | TSK-02, SHP-03k | C2 | new (generalise `/shipments/{id}/tasks`) |
-| `GET/POST /comments?subject_type=&subject_id=` · `PATCH/DELETE /comments/{id}` | Notes with @mentions | W-08 | P1 | new |
-| `POST /interactions` · `GET /interactions?subject…` | Log a call, meeting or follow-up | ENQ-05, INB-05 | C1 | new |
+| `GET /tasks?assignee=&status=&due_before=&subject_type=&subject_id=` | My tasks, team tasks and a record's tasks | TSK-01, SHP-03k | C2 | main |
+| `POST /tasks` · `GET/PATCH/DELETE /tasks/{id}` · `POST /tasks/{id}/restore` · `POST /tasks/{id}/checklist-items` · `PATCH/DELETE /tasks/{id}/checklist-items/{id}` | Tasks on any record: create, open, edit, archive, restore, checklist (shipment tasks go through the coordinator) | TSK-02, SHP-03k | C2 | main |
+| `GET/POST /comments?subject_type=&subject_id=` · `PATCH/DELETE /comments/{id}` · `GET /comments/{id}/revisions` | Notes with @mentions; edit history | W-08 | P1 | main |
+| `POST /interactions` · `GET /interactions?subject…` | Log a call, meeting or follow-up | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | new (`/shipments/calendar` covers shipments only) |
 | `GET/POST /playbooks` · `PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | new |
@@ -103,8 +103,9 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` | Party CRUD | PTY-01–03 | C0 | change (validate `tax_ids` with the country pack; add terms fields: Incoterm, payment term id, preferred language; `group_by` for board) |
+| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | change (validate `tax_ids` with the country pack; add terms fields: Incoterm, payment term id, preferred language; `group_by` for board) |
 | `…/addresses` · `…/contacts` (CRUD) | Addresses and contacts | PTY-03b/c, PTY-04/05 | C0 | change — missing: `GET /…/addresses/{id}`, `GET /…/contacts/{id}` |
+| `POST /parties/{id}/contacts/{id}/restore` | Restore an archived contact (admins, ADR 0074) | PTY-03b | C0 | main |
 | `GET/POST /parties/{id}/bank-accounts` · `PATCH/DELETE …/{bank_id}` | Party bank accounts | PTY-03d, PTY-06 | C0 | new |
 | `POST /parties/{id}/bank-accounts/{bank_id}/verify` | Second-person verification (verifier ≠ editor; any change resets it) | PTY-07 | C0 | new |
 | `GET /parties/{id}/summary` | Counts and totals: open orders, shipments in transit, receivables, last contact | PTY-03a, PTY-03g/h | C1 | new |
@@ -118,7 +119,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` | Product CRUD | PRD-01–03a | C1 | change (customs description, CAS no., grade, images; group_by) |
+| `GET/POST /products` · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | Product CRUD; `DELETE` archives (409 lists open work), admins restore | PRD-01–03a | C1 | change (customs description, CAS no., grade, images; group_by) |
 | `GET/PUT /products/{id}/dangerous-goods` | DG data | PRD-03d | C1 | main |
 | `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | new |
 | `GET/PUT /products/{id}/classifications/{country}` | National tariff codes, export policy and incentive rates per pack | PRD-03b | C1 | new |
@@ -191,8 +192,8 @@ Rules added by this plan:
 | `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` | Required documents checklist | SHP-03f | C2 | main |
 | `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | new |
 | `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | new |
-| `GET/POST /shipments/{id}/tasks` · `PATCH …/{task_id}` | Tasks on a shipment (to be generalised, §1) | SHP-03k | C2 | main |
-| `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
+| `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
+| `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
 | `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | new |
 | `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-18 | P1 | new |
@@ -249,7 +250,7 @@ Rules added by this plan:
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` | Bundle and merge PDFs | DOC-10 | P1 | new |
 | `/courier-dispatches` CRUD | Courier record | DOC-11 | P1 | new |
-| `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
+| `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | new |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
 
@@ -306,7 +307,7 @@ Rules added by this plan:
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | new |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | new |
-| `POST /exports {report: key}` | Report to XLSX/PDF | RPT-02 | C7 | new (§1) |
+| `POST /exports {report: key}` | Report to XLSX/PDF | RPT-02 | C7 | change (list exports exist, §1; the `report` key comes with the reports) |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
 | `GET/POST /imports` · `GET /imports/{id}` · `POST …/confirm-mapping` | Import wizard | IMX-02 | C0 | change (add kinds: contacts, price lists, open orders, shipments, invoices, realisation entries, LCs) |
@@ -346,29 +347,29 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **272 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **306 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 157 |
-| `change` (exists in part, or needs work) | 84 |
-| `new` | 346 |
-| **Total the screens need** | **587** |
+| `main` (exists, serves the screen) | 192 |
+| `change` (exists in part, or needs work) | 86 |
+| `new` | 324 |
+| **Total the screens need** | **602** |
 
 New endpoints by phase:
 
 | Phase | New endpoints |
 |---|---|
-| C0 | 36 |
-| C1 | 42 |
-| C2 | 35 |
+| C0 | 31 |
+| C1 | 40 |
+| C2 | 26 |
 | C3 | 16 |
 | C4 | 24 |
 | C5 | 11 |
 | C6 | 7 |
-| C7 | 12 |
-| **Core v1 (C0–C7)** | **183** |
-| P1 | 137 |
+| C7 | 10 |
+| **Core v1 (C0–C7)** | **165** |
+| P1 | 133 |
 | P2 | 23 |
 | AI | 3 |
 

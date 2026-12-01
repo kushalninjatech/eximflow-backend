@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Header, Query, Response, status
 from pydantic import AwareDatetime
 
 from app.api.deps import get_current_user, get_task_service
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.shipment_constants import TaskStatus
 from app.core.subjects import SubjectType
@@ -39,7 +40,12 @@ def _etag(response: Response, task: TaskRead) -> TaskRead:
     return task
 
 
-@router.get("", response_model=Page[TaskRead], summary="My tasks, team tasks or a record's tasks")
+@router.get(
+    "",
+    response_model=Page[TaskRead],
+    summary="My tasks, team tasks or a record's tasks",
+    openapi_extra=screens("SHP-03k", "TSK-01"),
+)
 async def list_tasks(
     service: Service,
     current: Annotated[CurrentUser, Depends(get_current_user)],
@@ -80,17 +86,22 @@ async def list_tasks(
     )
 
 
-@router.post("", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=TaskRead,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=screens("SHP-03k", "TSK-02"),
+)
 async def create_task(body: TaskCreate, response: Response, service: Service) -> TaskRead:
     return _etag(response, await service.create(body))
 
 
-@router.get("/{task_id}", response_model=TaskRead)
+@router.get("/{task_id}", response_model=TaskRead, openapi_extra=screens("SHP-03k", "TSK-02"))
 async def get_task(task_id: uuid.UUID, response: Response, service: Service) -> TaskRead:
     return _etag(response, await service.get(task_id))
 
 
-@router.patch("/{task_id}", response_model=TaskRead)
+@router.patch("/{task_id}", response_model=TaskRead, openapi_extra=screens("SHP-03k", "TSK-02"))
 async def update_task(
     task_id: uuid.UUID,
     body: TaskUpdate,
@@ -102,12 +113,22 @@ async def update_task(
     return _etag(response, task)
 
 
-@router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Archive a task")
+@router.delete(
+    "/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Archive a task",
+    openapi_extra=screens("SHP-03k", "TSK-02"),
+)
 async def archive_task(task_id: uuid.UUID, service: Service, if_match: IfMatch = None) -> None:
     await service.archive(task_id, expected_version=parse_if_match(if_match))
 
 
-@router.post("/{task_id}/restore", response_model=TaskRead, summary="Restore an archived task")
+@router.post(
+    "/{task_id}/restore",
+    response_model=TaskRead,
+    summary="Restore an archived task",
+    openapi_extra=screens("SHP-03k", "TSK-02"),
+)
 async def restore_task(task_id: uuid.UUID, response: Response, service: Service) -> TaskRead:
     return _etag(response, await service.restore(task_id))
 
@@ -117,6 +138,7 @@ async def restore_task(task_id: uuid.UUID, response: Response, service: Service)
     response_model=TaskRead,
     status_code=status.HTTP_201_CREATED,
     summary="Add a checklist item",
+    openapi_extra=screens("SHP-03k", "TSK-02"),
 )
 async def add_checklist_item(
     task_id: uuid.UUID,
@@ -133,6 +155,7 @@ async def add_checklist_item(
     "/{task_id}/checklist-items/{checklist_item_id}",
     response_model=TaskRead,
     summary="Rename, tick or move a checklist item",
+    openapi_extra=screens("SHP-03k", "TSK-02"),
 )
 async def update_checklist_item(
     task_id: uuid.UUID,
@@ -152,6 +175,7 @@ async def update_checklist_item(
     "/{task_id}/checklist-items/{checklist_item_id}",
     response_model=TaskRead,
     summary="Remove a checklist item",
+    openapi_extra=screens("SHP-03k", "TSK-02"),
 )
 async def remove_checklist_item(
     task_id: uuid.UUID,

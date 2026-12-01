@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_search_service
+from app.api.screens import screens
 from app.core.subjects import SubjectType
 from app.schemas.search import LookupRead, SearchPage
 from app.services.search_service import SearchService
@@ -20,6 +21,7 @@ Service = Annotated[SearchService, Depends(get_search_service)]
     "/lookup",
     response_model=LookupRead,
     summary="Open a record by its number (EXP-0418, QT-26-114, PI, invoice, BL, container...)",
+    openapi_extra=screens("SH-03"),
 )
 async def lookup_record(
     ref: Annotated[str, Query(min_length=2, max_length=100)], service: Service
@@ -27,7 +29,12 @@ async def lookup_record(
     return await service.lookup(ref)
 
 
-@router.get("/search", response_model=SearchPage, summary="Search names, references and numbers")
+@router.get(
+    "/search",
+    response_model=SearchPage,
+    summary="Search names, references and numbers",
+    openapi_extra=screens("SH-03", "SH-04"),
+)
 async def search_records(
     q: Annotated[str, Query(min_length=2, max_length=100)],
     service: Service,

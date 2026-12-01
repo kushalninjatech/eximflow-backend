@@ -147,6 +147,7 @@ async def delete_party(
     response_model=PartyRead,
     dependencies=WRITE,
     summary="Restore an archived party",
+    openapi_extra=screens("PTY-01", "PTY-02", "PTY-03"),
 )
 async def restore_party(
     party_id: uuid.UUID, response: Response, service: PartyService = Depends(get_party_service)
@@ -271,6 +272,7 @@ async def delete_contact(
     response_model=ContactRead,
     dependencies=WRITE,
     summary="Restore an archived contact",
+    openapi_extra=screens("PTY-03b"),
 )
 async def restore_contact(
     party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)

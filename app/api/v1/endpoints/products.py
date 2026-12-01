@@ -132,6 +132,7 @@ async def delete_product(
     response_model=ProductRead,
     dependencies=WRITE,
     summary="Restore an archived product",
+    openapi_extra=screens("PRD-01", "PRD-02", "PRD-03", "PRD-03a"),
 )
 async def restore_product(
     product_id: uuid.UUID,

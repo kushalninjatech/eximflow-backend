@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from app.api.deps import get_file_service
+from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.subjects import SubjectType
@@ -26,7 +27,12 @@ links_router = APIRouter(prefix="/file-links", tags=["files"])
 Service = Annotated[FileService, Depends(get_file_service)]
 
 
-@router.get("", response_model=Page[FileRead], summary="Files on a record, newest first")
+@router.get(
+    "",
+    response_model=Page[FileRead],
+    summary="Files on a record, newest first",
+    openapi_extra=screens("W-07"),
+)
 async def list_files(
     subject_type: SubjectType,
     subject_id: uuid.UUID,
@@ -43,6 +49,7 @@ async def list_files(
     status_code=status.HTTP_201_CREATED,
     responses={200: {"model": FileRead, "description": "This file was already on the record"}},
     summary="Upload a file to a record",
+    openapi_extra=screens("W-07"),
 )
 async def upload_file(
     response: Response,
@@ -80,12 +87,18 @@ async def upload_file(
     response_model=FileRead,
     status_code=status.HTTP_201_CREATED,
     summary="Attach an existing document to a record",
+    openapi_extra=screens("W-07"),
 )
 async def link_file(body: FileLinkCreate, service: Service) -> FileRead:
     return await service.link(body)
 
 
-@links_router.patch("/{file_link_id}", response_model=FileRead, summary="Change a file's label")
+@links_router.patch(
+    "/{file_link_id}",
+    response_model=FileRead,
+    summary="Change a file's label",
+    openapi_extra=screens("W-07"),
+)
 async def update_file_link(
     file_link_id: uuid.UUID, body: FileLinkUpdate, service: Service
 ) -> FileRead:
@@ -96,6 +109,7 @@ async def update_file_link(
     "/{file_link_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a file from a record (the document is kept)",
+    openapi_extra=screens("W-07"),
 )
 async def unlink_file(file_link_id: uuid.UUID, service: Service) -> None:
     await service.unlink(file_link_id)

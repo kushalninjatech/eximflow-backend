@@ -162,6 +162,7 @@ async def archive_rule_pack(
     response_model=RulePackDetail,
     dependencies=MANAGE,
     summary="Restore an archived rule pack",
+    openapi_extra=screens("ONB-06", "SET-12"),
 )
 async def restore_rule_pack(
     rule_pack_id: uuid.UUID, response: Response, service: Service

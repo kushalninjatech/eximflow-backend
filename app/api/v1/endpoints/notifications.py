@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Response
 
 from app.api.deps import get_notification_service
+from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.schemas.notification import (
     NotificationPage,
@@ -25,7 +26,10 @@ Service = Annotated[NotificationService, Depends(get_notification_service)]
 
 
 @router.get(
-    "/notifications", response_model=NotificationPage, summary="My notifications, newest first"
+    "/notifications",
+    response_model=NotificationPage,
+    summary="My notifications, newest first",
+    openapi_extra=screens("SH-05"),
 )
 async def list_notifications(
     service: Service,
@@ -36,17 +40,27 @@ async def list_notifications(
     return await service.list(unread=unread, cursor=cursor, limit=limit)
 
 
-@router.post("/notifications/read-all", response_model=ReadAllResult)
+@router.post(
+    "/notifications/read-all", response_model=ReadAllResult, openapi_extra=screens("SH-05")
+)
 async def mark_all_notifications_read(service: Service) -> ReadAllResult:
     return await service.mark_all_read()
 
 
-@router.post("/notifications/{notification_id}/read", response_model=NotificationRead)
+@router.post(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationRead,
+    openapi_extra=screens("SH-05"),
+)
 async def mark_notification_read(notification_id: uuid.UUID, service: Service) -> NotificationRead:
     return await service.mark_read(notification_id)
 
 
-@router.get("/me/notification-preferences", response_model=NotificationPreferencesRead)
+@router.get(
+    "/me/notification-preferences",
+    response_model=NotificationPreferencesRead,
+    openapi_extra=screens("SH-07"),
+)
 async def get_notification_preferences(
     response: Response, service: Service
 ) -> NotificationPreferencesRead:
@@ -59,6 +73,7 @@ async def get_notification_preferences(
     "/me/notification-preferences",
     response_model=NotificationPreferencesRead,
     summary="Channels per notification type and the daily digest",
+    openapi_extra=screens("SH-07"),
 )
 async def put_notification_preferences(
     body: NotificationPreferencesWrite,

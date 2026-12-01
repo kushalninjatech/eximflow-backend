@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.deps import get_current_user, get_export_service
+from app.api.screens import screens
 from app.schemas.export import ExportCreate, ExportRead, ExportResourceRead
 from app.schemas.pagination import Page
 from app.services.export_service import ExportService
@@ -22,17 +23,28 @@ Service = Annotated[ExportService, Depends(get_export_service)]
     "/resources",
     response_model=list[ExportResourceRead],
     summary="Lists I can export, with their columns and filters",
+    openapi_extra=screens("IMX-01", "IMX-03"),
 )
 async def list_export_resources(service: Service) -> list[ExportResourceRead]:
     return service.resources()
 
 
-@router.post("", response_model=ExportRead, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    response_model=ExportRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra=screens("IMX-03", "RPT-02"),
+)
 async def create_export(body: ExportCreate, service: Service) -> ExportRead:
     return await service.create(body)
 
 
-@router.get("", response_model=Page[ExportRead], summary="My past exports, newest first")
+@router.get(
+    "",
+    response_model=Page[ExportRead],
+    summary="My past exports, newest first",
+    openapi_extra=screens("IMX-01"),
+)
 async def list_exports(
     service: Service,
     cursor: str | None = None,
@@ -41,7 +53,12 @@ async def list_exports(
     return await service.list(cursor=cursor, limit=limit)
 
 
-@router.get("/{export_id}", response_model=ExportRead, summary="Export status and download link")
+@router.get(
+    "/{export_id}",
+    response_model=ExportRead,
+    summary="Export status and download link",
+    openapi_extra=screens("IMX-01", "IMX-03"),
+)
 async def get_export(export_id: uuid.UUID, response: Response, service: Service) -> ExportRead:
     response.headers["Cache-Control"] = "no-store"
     return await service.get(export_id)

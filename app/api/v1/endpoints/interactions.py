@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import get_interaction_service
+from app.api.screens import screens
 from app.core.subjects import SubjectType
 from app.schemas.pagination import Page
 from app.schemas.records import InteractionCreate, InteractionRead
@@ -18,13 +19,21 @@ router = APIRouter(prefix="/interactions", tags=["interactions"])
 Service = Annotated[InteractionService, Depends(get_interaction_service)]
 
 
-@router.post("", response_model=InteractionRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=InteractionRead,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=screens("ENQ-05", "INB-05"),
+)
 async def log_interaction(body: InteractionCreate, service: Service) -> InteractionRead:
     return await service.log(body)
 
 
 @router.get(
-    "", response_model=Page[InteractionRead], summary="Interactions on a record, newest first"
+    "",
+    response_model=Page[InteractionRead],
+    summary="Interactions on a record, newest first",
+    openapi_extra=screens("ENQ-05", "INB-05"),
 )
 async def list_interactions(
     subject_type: SubjectType,

@@ -136,6 +136,7 @@ async def delete_template(
     "/{document_template_id}/restore",
     response_model=DocumentTemplateRead,
     summary="Restore an archived template",
+    openapi_extra=screens("TPL-01", "TPL-02"),
 )
 async def restore_template(
     document_template_id: uuid.UUID,
