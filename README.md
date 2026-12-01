@@ -231,8 +231,12 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
 - `app/clients/channels/`: the `MessagingSender` the outbox dispatcher calls for `email.send`,
   `whatsapp.send` and `integration.disconnect`. Nothing is sent from request handlers.
 - `/api/v1/inbox/*`, `/api/v1/integrations/*`, `/api/v1/imports/*`: Inbox, Integrations and
-  Onboarding import screens. Imports map columns deterministically first and use the
-  `import_column_mapping` reader for the rest (ADR 0037).
+  the import wizard. Imports (parties, products, contacts) map columns deterministically first and
+  use the `import_column_mapping` reader for the rest while it is switched on (ADR 0037, 0080).
+  Confirming the mapping checks every row; invalid rows are fixed in place
+  (`PATCH /imports/{import_id}/rows/{row_number}`), then `POST /imports/{import_id}/confirm`
+  creates the valid ones, idempotently. Templates come from the same field specs the checks use
+  (`GET /imports/templates/{kind}`; ADR 0106, 0107).
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 

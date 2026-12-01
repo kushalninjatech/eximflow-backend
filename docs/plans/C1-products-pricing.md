@@ -3,7 +3,7 @@
 Screens: PRD-01–05, PRL-01–04, QUO-02 (price pre-fill). API_PLAN §4 (C1 rows; specs and suppliers
 are P1). Checklist §4.3. Decisions: ADR 0082 (product master: fields, classifications per pack,
 units, packings), 0083 (price lists and the price lookup), 0084 (national tariff reference and pack
-tariff data). Migration `0050` (down `0040`). Paths follow ADR 0081.
+tariff data). Migration `0050` (down `0056` after the Build 2 re-chain; `0040` on the branch). Paths follow ADR 0081.
 
 ## Scope
 

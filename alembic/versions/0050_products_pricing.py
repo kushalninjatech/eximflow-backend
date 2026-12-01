@@ -1,7 +1,7 @@
 """products and pricing: classifications, units, packings, price lists, national tariff lines
 
 Revision ID: 0050
-Revises: 0040
+Revises: 0056
 Create Date: 2026-12-01
 
 ADRs 0082-0084.
@@ -27,7 +27,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import reference_table_sql, tenant_rls_sql
 
 revision: str = "0050"
-down_revision: str | None = "0040"
+down_revision: str | None = "0056"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
