@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader
 from app.ai.router.factory import build_model_router
 from app.clients.auth.base import AuthProvider
@@ -45,6 +46,7 @@ from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.document import DocumentRepositories
+from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.imports import (
     ImportRepository,
@@ -106,8 +108,10 @@ from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
+from app.services.check_workflow_service import CheckWorkflowService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
+from app.services.extraction_service import ExtractionService
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
@@ -283,6 +287,36 @@ def get_document_field_service(
     # Bank details on documents are shown in full only to people with finance access.
     return DocumentFieldService(
         ctx, repos, reveal_sensitive=Permission.FINANCE_READ in current.permissions
+    )
+
+
+def get_extraction_service(
+    db: AsyncSession = DB,
+    repos: DocumentRepositories = Depends(get_document_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    queue: TaskQueue = Depends(get_queue),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExtractionService:
+    return ExtractionService(
+        ctx,
+        repos,
+        ExtractionRepositories.for_session(db),
+        queue,
+        reveal_sensitive=Permission.FINANCE_READ in current.permissions,
+    )
+
+
+def get_check_workflow_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> CheckWorkflowService:
+    """No request transaction: the workflow opens short ones and holds none across model calls."""
+
+    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
+        return ai_run_repositories(ctx, sessions)
+
+    router = build_model_router(AIRunService(scope))
+    return CheckWorkflowService(
+        workflow_scope(sessions), NameEquivalenceReader(router), approvals=approval_settings()
     )
 
 

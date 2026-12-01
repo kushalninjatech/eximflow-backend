@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
 from app.ai.schemas.message_intent import MessageIntent
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "message_intent.v1": MessageIntent,
     "import_column_mapping.v1": ImportColumnMapping,
+    "document_type.v1": DocumentTypeGuess,
+    "document_reading.v1": DocumentReading,
+    "name_equivalence.v1": NameEquivalence,
 }
 
 

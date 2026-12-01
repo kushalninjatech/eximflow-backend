@@ -658,6 +658,48 @@ DOCUMENTS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- document reading and check
+
+EXTRACTION: Final[dict[str, str]] = {
+    "not_rendered": "This document's pages aren't ready yet. Try again in a moment.",
+    "generated": "Documents drafted by EximFlow are built from your records, so there is nothing to read.",
+    "run_not_found": "This document hasn't been read yet.",
+    "threshold_not_found": "There's no auto-accept threshold for {key}.",
+    "threshold_too_low": "An auto-accept threshold must be at least {minimum}.",
+    "threshold_set": "Set the auto-accept threshold for {label} to {threshold}",
+    "threshold_removed": "Removed the auto-accept threshold for {label}; its values now need review",
+    "calibrated": "Calibrated auto-accept thresholds for {count} field types",
+    "queued": "Queued AI reading of {name}",
+}
+
+CHECK_WORKFLOW: Final[dict[str, str]] = {
+    "shipment_not_found": "Shipment not found.",
+    "ai_review_title": "AI analysis",
+    "correction_summary": "Request a correction of the {document} for {shipment}",
+    "correction_subject": "Correction needed: {document} for {shipment}",
+    "correction_greeting": "Hello,",
+    "correction_intro": (
+        "Please correct the {document} for our shipment {shipment}. Our document check found:"
+    ),
+    "correction_closing": "Please send the corrected {document}. Thank you.",
+    "correction_trigger": "Document check found {count} blocking issues on the {document}.",
+    "correction_reasoning": (
+        "The issues were found by deterministic check rules comparing the {document} with our "
+        "records and the other documents of {shipment}."
+    ),
+    "correction_if_approved": (
+        "The request goes to {party} by {channel}; the check runs again when the corrected "
+        "document arrives."
+    ),
+    "skip_no_recipient": "No contact in your records for this document's issuer.",
+    "skip_internal": "This is our own document: fix it in EximFlow, no request is needed.",
+    "skip_no_contact": (
+        "The forwarder or carrier in your records has no contact with an email address or "
+        "WhatsApp number."
+    ),
+}
+
+
 # ---------------------------------------------------------------- approvals and automations
 
 ACTION_LABELS: Final[dict[str, str]] = {
@@ -801,6 +843,8 @@ def all_strings() -> list[str]:
         *VALIDATION_MESSAGES.values(),
         *FIELD_GROUPS.values(),
         *DOCUMENTS.values(),
+        *EXTRACTION.values(),
+        *CHECK_WORKFLOW.values(),
         *ACTION_LABELS.values(),
         *RECIPIENT_CLASS_LABELS.values(),
         *LEVEL_LABELS.values(),

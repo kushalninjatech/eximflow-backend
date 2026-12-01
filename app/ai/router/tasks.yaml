@@ -132,6 +132,87 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.05"
     allow_bank_details: false
+  # ---- Document reading (ADR 0046). Untrusted document text; readers only, no tools.
+  document_type:
+    # Only when the layout/keyword features can't tell the type of an uploaded document.
+    tier: decide
+    mode: structured
+    prompt_version: v1
+    output_schema: document_type.v1
+    temperature: 0
+    effort: low
+    max_tokens: 512
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  document_fields:
+    # Canonical fields from a document's text (PDF text layer or OCR), value + quote per field.
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: document_reading.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: false
+  document_fields_payment:
+    # Payment advices: the one document whose job is the bank account, so it is not redacted.
+    tier: fast
+    mode: structured
+    prompt_version: v1
+    output_schema: document_reading.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: true
+  document_fields_vision:
+    # Scans with no usable text (no OCR): a vision model reads the page images.
+    tier: frontier
+    mode: structured
+    prompt_version: v1
+    output_schema: document_reading.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  document_fields_second_opinion:
+    # High-stakes fields below threshold or failing validators, read again by another model
+    # family (BUILD_PROMPT 8.2 step 5). The graph checks the provider differs from the first read.
+    tier: frontier
+    mode: structured
+    prompt_version: v1
+    output_schema: document_reading.v1
+    primary: gpt-6.2-astra
+    fallbacks: [gemini-4-carbon]
+    effort: medium
+    max_tokens: 4096
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  name_equivalence:
+    # Document check: do two printed names/addresses/descriptions mean the same thing? Explains a
+    # deterministic finding; never creates or clears a blocking one (ADR 0047).
+    tier: decide
+    mode: structured
+    prompt_version: v1
+    output_schema: name_equivalence.v1
+    temperature: 0
+    effort: low
+    max_tokens: 512
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
   purser_chat:
     tier: frontier
     mode: chat

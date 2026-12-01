@@ -70,6 +70,16 @@ class Settings(BaseSettings):
     document_renderer: str = "pdfium"
     virus_scanner: str = "none"
 
+    # OCR for scans without a text layer (ADR 0048): tesseract | fake | none. Tesseract is a system
+    # binary; when it is missing, OCR is unavailable and scans fall back to vision reading.
+    ocr_provider: str = "tesseract"
+    ocr_languages: str = "eng"
+    ocr_timeout_s: float = 60.0
+    tesseract_cmd: str | None = None
+    # Document reading (ADRs 0046-0048).
+    extraction_min_type_confidence: float = 0.7
+    extraction_second_opinion: bool = True
+
     # Auth: fake (development/test only) | clerk | oidc. Clerk is OIDC with Clerk's claim layout.
     auth_provider: str = "fake"
     auth_issuer: str | None = (

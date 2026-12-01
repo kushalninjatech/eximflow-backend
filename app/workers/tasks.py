@@ -40,5 +40,6 @@ def fire_due_timers() -> int:
 from app.workers import (  # noqa: E402
     approval_tasks,  # noqa: F401
     documents,  # noqa: F401
+    extraction,  # noqa: F401
     ingest,  # noqa: F401
 )

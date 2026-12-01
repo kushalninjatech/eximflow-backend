@@ -13,6 +13,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
 from app.models.imports import Import, ImportRow
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
@@ -82,6 +83,7 @@ __all__ = [
     "Country",
     "Currency",
     "Discrepancy",
+    "DiscrepancyAIReview",
     "DocRequirementRule",
     "Document",
     "DocumentDependency",
@@ -89,6 +91,8 @@ __all__ = [
     "DocumentPage",
     "DocumentType",
     "DomainEvent",
+    "ExtractionRun",
+    "ExtractionThreshold",
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
