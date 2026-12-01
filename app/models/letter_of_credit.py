@@ -43,9 +43,13 @@ class LetterOfCredit(
         CheckConstraint("presentation_days BETWEEN 0 AND 365", name="presentation_days_range"),
     )
 
-    # Links to other modules are plain ids (shipments and orders live elsewhere).
-    shipment_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
-    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # RESTRICT: an LC is a bank record; it is never cascaded away (ADR 0040).
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None
+    )
     status: Mapped[str] = mapped_column(String(24), default=LCStatus.RECEIVED)
     lc_number: Mapped[str] = mapped_column(String(35))  # 20
     sequence: Mapped[str | None] = mapped_column(String(10), default=None)  # 27

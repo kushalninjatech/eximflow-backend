@@ -148,7 +148,7 @@ class OutboxRepository(BaseRepository[OutboxItem]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def mark_sent(
-        self, item_id: uuid.UUID, *, attempt: int, provider_message_id: str, now: datetime
+        self, item_id: uuid.UUID, *, attempt: int, provider_message_id: str | None, now: datetime
     ) -> OutboxItem | None:
         item = await self._owned(item_id, attempt)
         if item is not None:

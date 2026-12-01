@@ -59,7 +59,15 @@ class ComposioError(Exception):
 
 
 class ComposioUnavailableError(ComposioError):
-    """Transient: network, timeout, rate limit, 5xx. Retry later."""
+    """Transient: network, timeout, rate limit, 5xx. Retry later.
+
+    `not_sent` is True only when the request certainly did nothing (rate limited before it was
+    processed). A timeout or a dropped connection may have reached the provider (ADR 0040).
+    """
+
+    def __init__(self, message: str = "", *, not_sent: bool = False) -> None:
+        super().__init__(message)
+        self.not_sent = not_sent
 
 
 class ComposioRejectedError(ComposioError):

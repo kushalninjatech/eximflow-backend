@@ -81,7 +81,11 @@ class ComposioMessagingSender:
         except ValidationError as exc:
             raise SendError(f"invalid {kind} payload", retryable=False) from exc
         except ComposioUnavailableError as exc:
-            raise SendError(f"{kind}: provider unavailable", retryable=True) from exc
+            raise SendError(
+                f"{kind}: provider unavailable",
+                retryable=True,
+                delivered_unknown=not exc.not_sent,
+            ) from exc
         except ComposioRejectedError as exc:
             raise SendError(f"{kind}: provider rejected the request", retryable=False) from exc
         raise SendError(f"unsupported outbox kind {kind}", retryable=False)

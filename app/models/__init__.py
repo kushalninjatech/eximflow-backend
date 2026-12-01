@@ -4,6 +4,7 @@ from app.models.ai_run import AIRun, LLMCall
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
+from app.models.delivery import OutboundSend
 from app.models.document import (
     CanonicalField,
     Document,
@@ -60,6 +61,7 @@ from app.models.shipment import (
     Shipment,
     ShipmentLine,
 )
+from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.task import Task
 from app.models.tenant import Tenant
 from app.models.user import AuthIdentity, User
@@ -113,6 +115,7 @@ __all__ = [
     "MessageThread",
     "Milestone",
     "NumberingSeries",
+    "OutboundSend",
     "OutboxItem",
     "PackageType",
     "Party",
@@ -133,6 +136,7 @@ __all__ = [
     "SalesOrderLine",
     "SavedView",
     "Shipment",
+    "ShipmentDocRequirement",
     "ShipmentLine",
     "Task",
     "Tenant",

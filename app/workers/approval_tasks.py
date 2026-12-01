@@ -6,7 +6,7 @@ Beat runs the two scans; each fans out one task per tenant with due work.
 
 from __future__ import annotations
 
-from app.clients.messaging.factory import get_messaging_sender
+from app.clients.messaging.factory import get_action_senders, get_messaging_sender
 from app.clients.queue.factory import get_task_queue
 from app.clients.ratelimit.factory import get_rate_limiter
 from app.core import tenancy
@@ -49,6 +49,7 @@ def dispatch_tenant() -> int:
             sender=get_messaging_sender(),
             limiter=get_rate_limiter(),
             settings=get_settings(),
+            actions=get_action_senders(),
         )
     )
     return report.sent

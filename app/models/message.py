@@ -49,15 +49,24 @@ class MessageThread(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
 
     channel: Mapped[str] = mapped_column(String(16))
     provider: Mapped[str] = mapped_column(String(16))
-    connection_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("integration_connections.id", ondelete="SET NULL"), default=None
+    )
     # Gmail threadId, Outlook conversationId, WhatsApp sender number; NULL starts a new thread.
     external_thread_id: Mapped[str | None] = mapped_column(String(255), default=None)
     subject: Mapped[str | None] = mapped_column(String(500), default=None)
     participants: Mapped[list[str]] = mapped_column(ARRAY(String(320)), default=list)
-    # Matched by sender domain against parties; plain ids (orders/shipments arrive in other modules).
-    party_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    shipment_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    order_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Matched by sender domain against parties. Links are SET NULL: a conversation outlives them.
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="SET NULL"), default=None
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="SET NULL"), default=None
+    )
+    # The customer's order (a sales order, ADR 0040).
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="SET NULL"), default=None
+    )
     link_status: Mapped[str] = mapped_column(String(16), default=LinkStatus.NEEDS_LINKING)
     linked_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     linked_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -127,6 +136,8 @@ class MessageKey(UUIDPrimaryKeyMixin, TenantMixin, Base):
     __table_args__ = (
         enum_check("provider", IntegrationProvider),
         UniqueConstraint("tenant_id", "provider", "provider_message_id"),
+        # One key per message: other tables reference a message through it (ADR 0040).
+        UniqueConstraint("message_id"),
     )
 
     provider: Mapped[str] = mapped_column(String(16))
@@ -151,6 +162,8 @@ class MessageAttachment(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     sha256: Mapped[str | None] = mapped_column(String(64), default=None)
     storage_key: Mapped[str | None] = mapped_column(String(300), default=None)
     provider_ref: Mapped[str | None] = mapped_column(String(500), default=None)
-    # The extracted document, once Document reading has processed it (plain id, later module).
-    document_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The extracted document, once Document reading has processed it.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), default=None
+    )
     risk_reason: Mapped[str | None] = mapped_column(String(120), default=None)

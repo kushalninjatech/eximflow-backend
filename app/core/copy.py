@@ -741,6 +741,12 @@ ACTIVITY: Final[dict[str, str]] = {
     "policy_updated": '{automation} now set to "{level}" for {action}',
     "message_sent": "Sent: {summary}",
     "message_failed": "Couldn't send: {summary}",
+    "action_done": "Done: {summary}",
+}
+
+# What a non-message outbox item does, when it carries no summary of its own.
+OUTBOX_KIND_LABELS: Final[dict[str, str]] = {
+    "integration.disconnect": "Revoke a disconnected app's access",
 }
 
 APPROVAL_ERRORS: Final[dict[str, str]] = {
@@ -769,6 +775,16 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
     "blocked": "Not sent: the outbound check found a problem.",
     "no_handler": "Not sent: nothing can carry out this kind of action yet.",
     "rate_limiter_down": "Waiting: send limits can't be checked right now.",
+    "no_connection": "Not sent: connect an email or WhatsApp account in Integrations first.",
+    "channel_unsupported": "Not sent: this channel can't send messages yet.",
+    "attachments_unsupported": "Not sent: sending attachments isn't available yet.",
+    "one_recipient_only": "Not sent: a WhatsApp message goes to one number at a time.",
+    "provider_rejected": "Not sent: the email or WhatsApp service refused it.",
+    "provider_unavailable": "Waiting: the email or WhatsApp service isn't answering.",
+    "send_in_progress": "Waiting: this message is being sent right now.",
+    "delivery_unconfirmed": (
+        "We couldn't confirm this was delivered. Check your sent folder before sending it again."
+    ),
 }
 
 
@@ -811,6 +827,7 @@ def all_strings() -> list[str]:
         *ACTIVITY.values(),
         *APPROVAL_ERRORS.values(),
         *OUTBOX_ERRORS.values(),
+        *OUTBOX_KIND_LABELS.values(),
         *INTEGRATIONS.values(),
         *RISK.values(),
         *INBOX.values(),

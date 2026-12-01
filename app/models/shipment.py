@@ -117,9 +117,13 @@ class Shipment(
     incoterm_place: Mapped[str | None] = mapped_column(String(200), default=None)
     payment_method: Mapped[str] = mapped_column(String(16))
     payment_terms_days: Mapped[int | None] = mapped_column(default=None)
-    # Built in parallel modules; foreign keys are added when those tables merge.
-    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
-    lc_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # letters_of_credit.shipment_id points back here: created after both tables (use_alter).
+    lc_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("letters_of_credit.id", ondelete="RESTRICT", use_alter=True), default=None
+    )
     packing_material: Mapped[str | None] = mapped_column(String(16), default=None)
     is_fcl: Mapped[bool] = mapped_column(default=True)
     stage: Mapped[str] = mapped_column(String(16), default=ShipmentStage.PLANNING)
@@ -166,7 +170,9 @@ class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     )
     line_no: Mapped[int]
     product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id"), default=None)
-    sales_order_line_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    sales_order_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_order_lines.id", ondelete="SET NULL"), default=None
+    )
     description: Mapped[str] = mapped_column(Text)
     hs_code: Mapped[str | None] = mapped_column(String(12), default=None)
     quantity: Mapped[Decimal]

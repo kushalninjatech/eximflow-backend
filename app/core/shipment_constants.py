@@ -254,3 +254,17 @@ class TimelineItemKind(StrEnum):
 
 # Reminders before each cut-off (BUILD_PROMPT §8.4).
 CUTOFF_REMINDER_HOURS: tuple[int, ...] = (48, 24, 6)
+
+
+class RequiredDocStatus(StrEnum):
+    """Where one required document of a shipment stands (ADR 0041), from the documents module."""
+
+    MISSING = "missing"  # nothing on file (or only a rejected / requested-but-not-received copy)
+    RECEIVED = "received"  # a file is on the shipment, nobody is reviewing it yet (draft)
+    IN_REVIEW = "in_review"  # being reviewed, or a mismatch was found
+    APPROVED = "approved"  # approved, issued, submitted or accepted
+    WAIVED = "waived"  # a person decided this shipment doesn't need it (with a reason)
+
+
+# The statuses that satisfy the docs -> customs guard.
+REQUIREMENT_DONE = frozenset({RequiredDocStatus.APPROVED, RequiredDocStatus.WAIVED})

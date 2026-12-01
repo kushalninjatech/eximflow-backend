@@ -160,14 +160,23 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     )
     source: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16))
-    # Subjects. Plain UUIDs: the shipments and orders modules add the foreign keys when merged.
-    shipment_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Subjects (ADR 0040: RESTRICT, a document is never cascaded away with its subject).
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None
+    )
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None
+    )
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="RESTRICT"), default=None
+    )
     doc_number: Mapped[str | None] = mapped_column(String(100), default=None)
     issued_on: Mapped[date | None] = mapped_column(default=None)
     received_at: Mapped[datetime | None] = mapped_column(default=None)
-    received_via_message_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Messages are partitioned; their one-row-per-message key table carries the reference.
+    received_via_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("message_keys.message_id", ondelete="SET NULL"), default=None
+    )
     # The file
     storage_key: Mapped[str] = mapped_column(String(300))
     sha256: Mapped[str] = mapped_column(String(64))

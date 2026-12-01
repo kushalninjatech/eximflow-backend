@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -28,6 +28,8 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from app.clients.channels.base import MessagingSender as ActionSender
+from app.clients.channels.base import SendError
 from app.clients.messaging.base import MessagingError, MessagingSender, OutboundMessage
 from app.clients.ratelimit.base import RateLimiter, RateLimiterUnavailableError
 from app.core import clock, copy
@@ -106,6 +108,18 @@ class _Ready:
     envelope: MessageEnvelope
 
 
+@dataclass(frozen=True)
+class _ReadyAction:
+    """A non-message outbox item a channel adapter carries out (connection revocation)."""
+
+    item_id: uuid.UUID
+    attempt: int
+    idempotency_key: str
+    kind: str
+    payload: dict[str, Any]
+    summary: str
+
+
 def system_context(tenant_id: uuid.UUID) -> TenantContext:
     return TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
 
@@ -119,12 +133,15 @@ class OutboxDispatcher:
         *,
         settings: DispatchSettings | None = None,
         rand: Callable[[], float] | None = None,
+        actions: Mapping[str, ActionSender] | None = None,
     ) -> None:
         self._scope = scope
         self._sender = sender
         self._limiter = limiter
         self._settings = settings or DispatchSettings()
         self._rand = rand or secrets.SystemRandom().random
+        # Outbox kinds other than messages, by kind (ADR 0040: integration.disconnect).
+        self._actions = dict(actions or {})
 
     @classmethod
     def on_sessions(
@@ -135,27 +152,126 @@ class OutboxDispatcher:
         *,
         settings: DispatchSettings | None = None,
         rand: Callable[[], float] | None = None,
+        actions: Mapping[str, ActionSender] | None = None,
     ) -> OutboxDispatcher:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[ApprovalRepositories]:
             return approval_repositories(ctx, sessions)
 
-        return cls(scope, sender, limiter, settings=settings, rand=rand)
+        return cls(scope, sender, limiter, settings=settings, rand=rand, actions=actions)
 
     async def dispatch_tenant(self, tenant_id: uuid.UUID) -> DispatchReport:
         ctx = system_context(tenant_id)
         report = DispatchReport()
-        ready: list[_Ready] = []
+        ready: list[_Ready | _ReadyAction] = []
         async with self._scope(ctx) as repos:
             now = clock.now()
             items = await repos.outbox.claim_for_dispatch(now=now, limit=self._settings.batch_size)
             report.claimed = len(items)
             for item in items:
-                prepared = await self._prepare(ctx, repos, item, now, report)
+                prepared: _Ready | _ReadyAction | None
+                if item.kind != MESSAGE_OUTBOX_KIND and item.kind in self._actions:
+                    prepared = await self._prepare_action(repos, item, now)
+                else:
+                    prepared = await self._prepare(ctx, repos, item, now, report)
                 if prepared is not None:
                     ready.append(prepared)
         for prepared in ready:
-            await self._deliver(ctx, prepared, report)
+            if isinstance(prepared, _ReadyAction):
+                await self._carry_out(ctx, prepared, report)
+            else:
+                await self._deliver(ctx, prepared, report)
         return report
+
+    # ---------------------------------------------------------------- non-message actions
+
+    async def _prepare_action(
+        self, repos: ApprovalRepositories, item: OutboxItem, now: datetime
+    ) -> _ReadyAction:
+        attempt = await repos.outbox.begin_attempt(item, lease_until=now + self._settings.lease)
+        summary = item.payload.get("summary") if isinstance(item.payload, dict) else None
+        return _ReadyAction(
+            item_id=item.id,
+            attempt=attempt,
+            idempotency_key=item.idempotency_key,
+            kind=item.kind,
+            payload=dict(item.payload),
+            summary=str(summary or copy.OUTBOX_KIND_LABELS.get(item.kind, item.kind)),
+        )
+
+    async def _carry_out(
+        self, ctx: TenantContext, ready: _ReadyAction, report: DispatchReport
+    ) -> None:
+        sender = self._actions[ready.kind]
+        envelope_summary = ready.summary
+        try:
+            result = await sender.send(
+                ctx, ready.kind, ready.payload, idempotency_key=ready.idempotency_key
+            )
+        except SendError as exc:
+            await self._action_error(
+                ctx,
+                ready,
+                "provider_rejected" if not exc.retryable else "provider_unavailable",
+                retryable=exc.retryable,
+                report=report,
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 - an adapter bug is retried, never lost
+            await self._action_error(ctx, ready, type(exc).__name__, retryable=True, report=report)
+            return
+        async with self._scope(ctx) as repos:
+            item = await repos.outbox.mark_sent(
+                ready.item_id,
+                attempt=ready.attempt,
+                provider_message_id=result.provider_message_id,
+                now=clock.now(),
+            )
+            if item is None:
+                return
+            self._note(report, item.id, "sent")
+            line = copy.ACTIVITY["action_done"].format(summary=envelope_summary)
+            await repos.audit.record(
+                ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=item.id,
+                summary=line[:500],
+                changes={"status": {"from": "dispatching", "to": "sent"}},
+            )
+            await repos.events.append(
+                ctx,
+                type="outbox.sent",
+                subject_type=SUBJECT,
+                subject_id=item.id,
+                payload=self._event_payload(item, item.approval_id, line),
+            )
+
+    async def _action_error(
+        self,
+        ctx: TenantContext,
+        ready: _ReadyAction,
+        code: str,
+        *,
+        retryable: bool,
+        report: DispatchReport,
+    ) -> None:
+        async with self._scope(ctx) as repos:
+            if retryable and ready.attempt < self._settings.max_attempts:
+                delay = backoff_delay(
+                    ready.attempt,
+                    base_s=self._settings.backoff_base_s,
+                    cap_s=self._settings.backoff_cap_s,
+                    rand=self._rand,
+                )
+                if await repos.outbox.retry_later(
+                    ready.item_id, attempt=ready.attempt, at=clock.now() + delay, error=code[:500]
+                ):
+                    self._note(report, ready.item_id, "retried")
+                return
+            item = await repos.outbox.mark_failed(ready.item_id, attempt=ready.attempt, error=code)
+            if item is not None:
+                await self._failed_event(ctx, repos, item, ready.summary, code)
+                self._note(report, item.id, "failed")
 
     # ---------------------------------------------------------------- step 1: claim
 
