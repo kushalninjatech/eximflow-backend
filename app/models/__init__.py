@@ -19,6 +19,7 @@ from app.models.company import (
     PaymentTerm,
 )
 from app.models.compose import DocumentDataOverride, DocumentTemplate, GeneratedDocument
+from app.models.country_pack import WorkspaceCountryPack
 from app.models.customs import (
     CustomsChecklist,
     CustomsDeclaration,
@@ -79,11 +80,15 @@ from app.models.payments import (
     FxRateRecord,
     IncentiveClaim,
     Invoice,
+    InvoiceNote,
+    InwardRemittance,
     PaymentAllocation,
     PaymentReceived,
     PaymentReminder,
     PaymentSettings,
+    RealisationCertificate,
     RealisationRecord,
+    RemittanceAllocation,
 )
 from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, PriceListLine
 from app.models.product import Product, ProductDGInfo
@@ -209,6 +214,8 @@ __all__ = [
     "Interaction",
     "Invitation",
     "Invoice",
+    "InvoiceNote",
+    "InwardRemittance",
     "LCAmendment",
     "LCCondition",
     "LCLink",
@@ -259,7 +266,9 @@ __all__ = [
     "QuotationLine",
     "QuotationResponse",
     "QuotationResponseLine",
+    "RealisationCertificate",
     "RealisationRecord",
+    "RemittanceAllocation",
     "Requirement",
     "RequirementAnalysis",
     "RequirementLine",
@@ -291,6 +300,7 @@ __all__ = [
     "VesselPositionRow",
     "ViewPreference",
     "WebhookEvent",
+    "WorkspaceCountryPack",
 ]
 
 # Bank details on document fields are encrypted at rest (ADR 0067): ORM events on these models.

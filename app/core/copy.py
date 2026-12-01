@@ -628,6 +628,7 @@ _REQUIREMENT_LABELS: Final[dict[str, str]] = {
     "invoices_paid": "every invoice paid",
     "realisation": "the realisation of every payment recorded",
     "incentive_claims": "its incentive claims settled",
+    "realisation_certificate": "the realisation certificate of every payment recorded",
 }
 
 
@@ -1556,10 +1557,53 @@ OPERATIONS: Final[dict[str, str]] = {
 # ---------------------------------------------------------------- payments (ADR 0043-0045)
 
 INVOICE_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
     "open": "Open",
     "partially_paid": "Partly paid",
     "paid": "Paid",
+    "credited": "Fully credited",
     "cancelled": "Cancelled",
+}
+
+INVOICE_NOTE_KIND_LABELS: Final[dict[str, str]] = {
+    "credit": "Credit note",
+    "debit": "Debit note",
+}
+
+INVOICE_NOTE_STATUS_LABELS: Final[dict[str, str]] = {
+    "issued": "Issued",
+    "cancelled": "Cancelled",
+}
+
+REMITTANCE_STATUS_LABELS: Final[dict[str, str]] = {
+    "unallocated": "Not mapped yet",
+    "partially_allocated": "Partly mapped",
+    "allocated": "Mapped",
+}
+
+CERTIFICATE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Active",
+    "cancelled": "Cancelled by the issuer",
+}
+
+CERTIFICATE_MATCH_LABELS: Final[dict[str, str]] = {
+    "matched": "Matched",
+    "unmatched": "Not matched yet",
+    "ambiguous": "Matches more than one way",
+    "skipped": "Not matched (cancelled)",
+}
+
+# Why an imported certificate isn't matched (ADR 0104).
+CERTIFICATE_MATCH_NOTES: Final[dict[str, str]] = {
+    "no_record": "No open realisation has this shipping bill or invoice number in {currency}.",
+    "amount_mismatch": "The realised value doesn't add up to the open realisations it names.",
+    "ambiguous": "More than one set of realisations adds up to this value; record it by hand.",
+    "cancelled": "The issuer cancelled this certificate.",
+}
+
+REMINDER_STATE_LABELS: Final[dict[str, str]] = {
+    "due": "Due soon",
+    "overdue": "Overdue",
 }
 
 PAYMENT_STATUS_LABELS: Final[dict[str, str]] = {
@@ -1665,6 +1709,7 @@ REMINDER_TEMPLATES: Final[dict[str, dict[str, str]]] = {
 REALISATION_STATUS_LABELS: Final[dict[str, str]] = {
     "open": "In progress",
     "complete": "Complete",
+    "cancelled": "Cancelled (payment match undone)",
 }
 
 PAYMENTS: Final[dict[str, str]] = {
@@ -1713,6 +1758,73 @@ PAYMENTS: Final[dict[str, str]] = {
     "status_computed": "Ready to claim and Blocked follow from the blockers.",
     "claim_blocked": "Resolve the blockers before claiming.",
     "invoice_other_shipment": "That invoice belongs to another shipment.",
+    # Invoice lifecycle and notes (ADR 0102).
+    "invoice_locked": "This invoice is issued and locked. Use a credit or debit note instead.",
+    "invoice_not_draft": "Only a draft invoice can be finalised.",
+    "invoice_cancelled": "This invoice is cancelled.",
+    "invoice_is_draft": "Finalise the invoice before adding notes to it.",
+    "invoice_has_allocations": "Undo the payments matched to this invoice before cancelling it.",
+    "invoice_has_notes": "Cancel the credit and debit notes of this invoice first.",
+    "invoice_has_remittances": "Undo the inward remittances mapped to this invoice first.",
+    "cancel_reason_required": "Give a reason for cancelling.",
+    "note_not_found": "We couldn't find that note.",
+    "note_cancelled": "This note is cancelled.",
+    "credit_exceeds_outstanding": (
+        "A credit note can't be more than is still owed ({outstanding}). A larger credit is a "
+        "refund."
+    ),
+    "note_tax_exceeds_amount": "The tax part can't be more than the note's amount.",
+    "note_reduces_below_settled": (
+        "That would leave less on the invoice than has already been received ({settled})."
+    ),
+    # Undoing allocations (ADR 0102).
+    "allocation_not_found": "We couldn't find that match on this payment.",
+    "allocation_reversed": "This match was already undone.",
+    "realisation_in_progress": (
+        "A realisation step after the payment is already recorded for this match. Correct the "
+        "realisation (and the certificate, if one was issued) first."
+    ),
+    # FX rates (ADR 0102).
+    "fx_rate_not_found": "We couldn't find that exchange rate.",
+    "fx_rate_in_use": (
+        "This rate was used to match payments ({refs}). Undo those matches before changing it."
+    ),
+    "fx_rate_archived": "This exchange rate is archived.",
+    "fx_rate_taken": "A rate for this pair, day and source is already recorded.",
+    # Ageing (ADR 0103).
+    "rate_source_unknown": "Choose a rate source: manual, bank or reference.",
+    # Inward remittances (ADR 0104).
+    "remittances_not_in_pack": "Your country pack has no inward remittance messages.",
+    "remittance_not_found": "We couldn't find that inward remittance.",
+    "duplicate_remittance": "An inward remittance with this reference is already recorded.",
+    "remittance_reference_format": "{label} doesn't look right.",
+    "remittance_bank_code_format": "{label} doesn't look right.",
+    "remittance_branch_code_format": "{label} doesn't look right.",
+    "remittance_purpose_format": "Purpose codes look like P0102.",
+    "remittance_payment_currency": "That payment is in another currency.",
+    "remittance_exceeds_available": (
+        "These lines add up to more than is left on the remittance ({available})."
+    ),
+    "remittance_currency": "{invoice} is in {currency}; map remittances in the same currency.",
+    "remittance_exceeds_invoice": "That maps more to {invoice} than its value.",
+    "remittance_invoice_not_issued": "Invoice {invoice} isn't issued.",
+    "remittance_needs_target": "Name an invoice or a shipping bill for each line.",
+    "declaration_not_found": "We couldn't find that customs declaration.",
+    "declaration_other_shipment": "That customs declaration belongs to another shipment.",
+    "remittance_allocation_not_found": "We couldn't find that mapping on this remittance.",
+    "remittance_allocation_reversed": "This mapping was already undone.",
+    # Realisation certificates (ADR 0104).
+    "certificates_not_in_pack": "Your country pack has no realisation certificate to import.",
+    "certificate_unreadable": "We couldn't read this file: {detail}",
+    "certificate_columns": "This file doesn't have the certificate columns we expect: {detail}",
+    "certificate_too_large": "The file is larger than {limit_mb} MB.",
+    "certificate_empty": "This file has no certificates.",
+    # Incentive credits (ADR 0105).
+    "credit_amount_required": "Record the amount credited before marking the claim received.",
+    # Country packs (ADR 0105).
+    "pack_not_found": "We don't have a country pack for {code}.",
+    "pack_is_home": "{code} is your own country's pack; it is always on.",
+    "too_many_packs": "Enable up to {limit} destination packs.",
 }
 
 # Activity feed lines (domain events).
@@ -1728,6 +1840,24 @@ PAYMENT_EVENTS: Final[dict[str, str]] = {
     "incentive.recorded": "Incentive claim recorded",
     "incentive.blocked": "Incentive claim blocked",
     "incentive.amendment_drafted": "Amendment request drafted for the customs broker",
+    "invoice.drafted": "Invoice drafted",
+    "invoice.updated": "Draft invoice changed",
+    "invoice.cancelled": "Invoice cancelled",
+    "invoice.credited": "Invoice settled by credit notes",
+    "invoice.reopened": "Invoice reopened",
+    "invoice_note.issued": "Credit or debit note issued",
+    "invoice_note.updated": "Credit or debit note changed",
+    "invoice_note.cancelled": "Credit or debit note cancelled",
+    "payment.allocation_reversed": "Payment match undone",
+    "fx_rate.updated": "Exchange rate corrected",
+    "fx_rate.archived": "Exchange rate archived",
+    "remittance.recorded": "Inward remittance recorded",
+    "remittance.allocated": "Inward remittance mapped",
+    "remittance.allocation_reversed": "Inward remittance mapping undone",
+    "certificates.imported": "Realisation certificates imported",
+    "realisation.certified": "Realisation completed by its certificate",
+    "realisation.cancelled": "Realisation cancelled",
+    "workspace.country_packs_changed": "Country packs changed",
 }
 
 APPROVAL_REASONING: Final[dict[str, str]] = {
@@ -2663,6 +2793,9 @@ SUBJECT_LABELS: Final[dict[str, str]] = {
     "document_template": "Template",
     "saved_view": "Saved view",
     "company_registration": "Registration",
+    "invoice_note": "Credit or debit note",
+    "inward_remittance": "Inward remittance",
+    "realisation_certificate": "Realisation certificate",
     "price_list": "Price list",
 }
 

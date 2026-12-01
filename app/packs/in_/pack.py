@@ -24,6 +24,7 @@ from app.packs.in_.payments import (
     RODTEP_RULES,
 )
 from app.packs.in_.registrations import REGISTRATIONS
+from app.packs.in_.remittance import PARAMETERS, REMITTANCE
 from app.packs.in_.tax_ids import validate_gstin, validate_iec, validate_pan
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -119,4 +120,6 @@ PACK = CountryPack(
     ),
     record_retention=_RETENTION,
     registrations=REGISTRATIONS,
+    remittance=REMITTANCE,
+    parameters=PARAMETERS,
 )

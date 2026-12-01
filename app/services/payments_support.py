@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -19,16 +19,21 @@ from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.core.payment_constants import (
     OPEN_INVOICE_STATUSES,
+    SETTLED_INVOICE_STATUSES,
     AllocationMethod,
     InvoiceKind,
+    InvoiceNoteKind,
+    InvoiceNoteStatus,
     InvoiceStatus,
     PaymentSource,
     PaymentStatus,
+    TimerKind,
 )
 from app.core.tenancy import TenantContext
 from app.models.party import Contact
 from app.models.payments import (
     Invoice,
+    InvoiceNote,
     PaymentAllocation,
     PaymentReceived,
     PaymentSettings,
@@ -36,17 +41,24 @@ from app.models.payments import (
 from app.models.tenant import Tenant
 from app.packs.base import CountryPack
 from app.packs.registry import get_pack
-from app.repositories.payments import InvoiceRepository, PaymentSettingsRepository
+from app.repositories.payments import (
+    InvoiceRepository,
+    PaymentLookups,
+    PaymentSettingsRepository,
+)
 from app.schemas.payments import (
     AllocationRead,
+    InvoiceNoteRead,
     InvoiceRead,
     PatternRead,
     PaymentRead,
     PaymentSettingsRead,
 )
 from app.services.payments.ageing import bucket_for, days_overdue
+from app.services.payments.balance import Balance
 from app.services.payments.matching import DEFAULT_CHARGES_CAPS, MatchSettings
 from app.services.payments.patterns import PatternKind, PaymentPattern
+from app.services.payments.reminders import TIMER_OFFSETS
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import RiskSignalsUpdated, TracksRefreshRequested
 
@@ -135,6 +147,85 @@ def is_open(invoice: Invoice) -> bool:
     return InvoiceStatus(invoice.status) in OPEN_INVOICE_STATUSES
 
 
+def balance_of(invoice: Invoice) -> Balance:
+    return Balance(
+        total=invoice.total_amount,
+        debited=invoice.debited_amount,
+        credited=invoice.credited_amount,
+        settled=invoice.settled_amount,
+    )
+
+
+def rebalance(invoice: Invoice) -> InvoiceStatus:
+    """Recompute the outstanding amount and, for an issued invoice, its status (ADR 0102).
+    Returns the status before."""
+    before = InvoiceStatus(invoice.status)
+    balance = balance_of(invoice)
+    invoice.outstanding_amount = balance.outstanding
+    if before not in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
+        invoice.status = balance.status().value
+    return before
+
+
+async def schedule_collection(
+    ctx: TenantContext,
+    lookups: PaymentLookups,
+    invoice: Invoice,
+    tenant: Tenant | None,
+    *,
+    rearm: bool = False,
+) -> None:
+    """One timer per reminder step (ADR 0044); steps already past are skipped. `rearm` brings
+    back the steps cancelled when the invoice was settled (it reopened)."""
+    now_utc = local_morning(tenant, tenant_today(tenant))
+    for offset in TIMER_OFFSETS:
+        due_at = local_morning(tenant, invoice.due_date + timedelta(days=offset))
+        if due_at < now_utc:
+            continue
+        await lookups.timers.schedule(
+            tenant_id=ctx.tenant_id,
+            kind=TimerKind.INVOICE_COLLECTION.value,
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            due_at=due_at,
+            payload={"offset_days": offset},
+            dedupe_key=f"invoice:{invoice.id}:collection:{offset}",
+            rearm=rearm,
+        )
+
+
+async def settlement_changed(
+    ctx: TenantContext,
+    lookups: PaymentLookups,
+    invoice: Invoice,
+    before: InvoiceStatus,
+    *,
+    settled_on: date | None,
+    tenant: Tenant | None,
+) -> None:
+    """Follow-ups when an invoice becomes settled or reopens: collection timers, `settled_on`
+    (for the buyer's payment pattern) and the domain event."""
+    after = InvoiceStatus(invoice.status)
+    was, now = before in SETTLED_INVOICE_STATUSES, after in SETTLED_INVOICE_STATUSES
+    if now and not was:
+        invoice.settled_on = settled_on if after is InvoiceStatus.PAID else None
+        await lookups.timers.cancel_for_subject(INVOICE, invoice.id)
+        event = "invoice.paid" if after is InvoiceStatus.PAID else "invoice.credited"
+    elif was and not now:
+        invoice.settled_on = None
+        await schedule_collection(ctx, lookups, invoice, tenant, rearm=True)
+        event = "invoice.reopened"
+    else:
+        return
+    await lookups.events.append(
+        ctx,
+        type=event,
+        subject_type=INVOICE,
+        subject_id=invoice.id,
+        payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS[event]},
+    )
+
+
 def invoice_read(
     invoice: Invoice, *, customer_name: str | None, today: date, visible: bool
 ) -> InvoiceRead:
@@ -167,6 +258,32 @@ def invoice_read(
         settled_on=invoice.settled_on,
         created_at=invoice.created_at,
         version=invoice.version,
+        credited_amount=invoice.credited_amount if visible else None,
+        debited_amount=invoice.debited_amount if visible else None,
+        adjusted_total=balance_of(invoice).adjusted if visible else None,
+        finalized_at=invoice.finalized_at,
+        cancel_reason=invoice.cancel_reason,
+    )
+
+
+def note_read(n: InvoiceNote) -> InvoiceNoteRead:
+    return InvoiceNoteRead(
+        id=n.id,
+        invoice_id=n.invoice_id,
+        kind=InvoiceNoteKind(n.kind),
+        kind_label=copy.INVOICE_NOTE_KIND_LABELS[n.kind],
+        ref=n.ref,
+        status=InvoiceNoteStatus(n.status),
+        status_label=copy.INVOICE_NOTE_STATUS_LABELS[n.status],
+        note_date=n.note_date,
+        currency=n.currency,
+        amount=n.amount,
+        tax_amount=n.tax_amount,
+        reason=n.reason,
+        cancel_reason=n.cancel_reason,
+        cancelled_at=n.cancelled_at,
+        created_at=n.created_at,
+        version=n.version,
     )
 
 
@@ -201,7 +318,7 @@ def allocation_read(
     a: PaymentAllocation,
     *,
     payment_currency: str,
-    invoices: Mapping[uuid.UUID, tuple[str, str]],
+    invoices: Mapping[uuid.UUID, tuple[str | None, str]],
 ) -> AllocationRead:
     ref, currency = invoices.get(a.invoice_id, (None, None))
     return AllocationRead(
@@ -219,6 +336,9 @@ def allocation_read(
         method=AllocationMethod(a.method),
         confidence=a.confidence,
         created_at=a.created_at,
+        reversed_at=a.reversed_at,
+        reversed_by=a.reversed_by,
+        reversal_reason=a.reversal_reason,
     )
 
 

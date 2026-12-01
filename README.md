@@ -288,6 +288,20 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   e-BRC data, and checks RoDTEP / drawback / IGST-refund claims (`/incentives`) for blockers; a
   blocker the customs broker must fix becomes a correction request in Approvals. Nothing is ever
   filed automatically; countries without a scheme simply have none.
+- Invoice lifecycle and corrections (ADR 0102): `POST /invoices {draft: true}` drafts without a
+  number, `PATCH /invoices/{id}` edits the draft, `POST /invoices/{id}/finalize` numbers and locks
+  it, `POST /invoices/{id}/transitions {to: cancelled, reason}` cancels; credit and debit notes
+  (`/invoices/{id}/notes`, numbered `CN/…`, `DN/…`) move what is owed exactly. A wrong match is
+  undone with `DELETE /payments/{id}/allocations/{allocation_id}` (kept as reversed). FX rates are
+  corrected or archived (`PATCH/DELETE /fx-rates/{id}`) only while no match used them.
+- `GET /payments/ageing?group_by=buyer&currency=` gives the buckets per currency and in the base
+  currency at the listed rates (ADR 0103); `GET /reminders` lists due and overdue invoices with
+  their reminders.
+- India post-shipment (ADR 0104, 0105): IRMs (`/irms`) are mapped to invoices and shipping bills;
+  `POST /ebrcs/import` reads DGFT e-BRC data (JSON, CSV, XLSX) and completes the matching
+  realisation records; `GET /country-packs/{code}` shows each pack's effective-dated parameters
+  (RBI realisation periods) and `PUT /workspace/country-packs` enables destination packs. A
+  realising shipment closes only once every e-BRC and incentive credit is recorded.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
 - Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/suggest-payment` reads the email

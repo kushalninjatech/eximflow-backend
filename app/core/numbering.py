@@ -78,6 +78,9 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "sales_order": ("SO/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "purchase_order": ("PO/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "invoice": ("INV/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Credit and debit notes against invoices (ADR 0102).
+    "credit_note": ("CN/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "debit_note": ("DN/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "packing_list": ("PL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     # Documents drafted from master data (ADR 0052).
     "shipping_instructions": ("SI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),

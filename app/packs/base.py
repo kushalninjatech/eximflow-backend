@@ -11,7 +11,7 @@ Packs import only `app.core` and `app.validators`. No database, no vendor SDKs.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from app.core.constants import TradeDirection
+from app.core.payment_constants import CertificateStatus
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -179,15 +180,109 @@ type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]
 
 
 @dataclass(frozen=True, slots=True)
+class RealisationPeriod:
+    """How long exporters have to realise proceeds, for invoices dated in a window (ADR 0105).
+    A period with a `currency` applies only to invoices in that currency and wins over a general
+    one for the same date."""
+
+    months: int
+    basis: str  # what the period is counted from, in the regulation's words
+    sources: tuple[str, ...]
+    effective_from: date | None = None  # inclusive; None: since ever
+    effective_to: date | None = None  # inclusive; None: until further notice
+    currency: str | None = None
+    # What still needs a primary source before relying on this row (shown with it).
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.months <= 60:
+            raise ValueError("a realisation period is 1-60 months")
+        if self.effective_from and self.effective_to and self.effective_to < self.effective_from:
+            raise ValueError("a period can't end before it starts")
+
+    def applies(self, on: date, currency: str) -> bool:
+        if self.currency is not None and self.currency != currency:
+            return False
+        if self.effective_from is not None and on < self.effective_from:
+            return False
+        return self.effective_to is None or on <= self.effective_to
+
+
+# ---------------------------------------------------------------------------------------------
+# Realisation certificates (ADR 0104): the pack reads the certificate data a person uploads
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateRow:
+    """One certificate as the pack read it from an uploaded file (all values checked)."""
+
+    line_no: int
+    number: str
+    issued_on: date
+    status: CertificateStatus
+    currency: str
+    amount: Decimal
+    realised_on: date
+    declaration_ref: str | None = None
+    declaration_date: date | None = None
+    bill_ref: str | None = None
+    port_code: str | None = None
+    utilisation: str | None = None
+    raw: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class RowIssue:
+    line_no: int
+    code: str  # stable: missing_value, bad_date, bad_amount, bad_currency, ...
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateParse:
+    rows: tuple[CertificateRow, ...]
+    issues: tuple[RowIssue, ...]
+
+
+class CertificateFormatError(ValueError):
+    """The file's columns aren't the certificate format the pack knows (nothing is imported)."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+# (headers, [(line number, cells)]) -> rows and per-line issues; raises CertificateFormatError.
+type CertificateReader = Callable[
+    [Sequence[str], Sequence[tuple[int, Sequence[str | None]]]], CertificateParse
+]
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateFormat:
+    name: str  # what people call the certificate ("e-BRC")
+    reader: CertificateReader
+    # The realisation stage a certificate proves (its number is that stage's reference).
+    completes_stage: str
+    sources: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class RealisationScheme:
     name: str
     stages: tuple[RealisationStage, ...]
     filing_name: str | None = None
     filing_draft: FilingDraftBuilder | None = None
-    # Proceeds must be realised within this many months of the invoice date (None: no rule).
+    # Fallback: proceeds realised within this many months of the invoice date (None: no rule).
     deadline_months: int | None = None
     directions: tuple[TradeDirection, ...] = (TradeDirection.EXPORT,)
     notes: tuple[str, ...] = field(default=())
+    # Effective-dated periods (ADR 0105); they win over `deadline_months` when one applies.
+    periods: tuple[RealisationPeriod, ...] = ()
+    # The certificate people import to complete realisation (ADR 0104), if the pack has one.
+    certificate: CertificateFormat | None = None
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
@@ -195,12 +290,78 @@ class RealisationScheme:
         codes = [s.code for s in self.stages]
         if len(codes) != len(set(codes)):
             raise ValueError("realisation stage codes must be unique")
+        if self.certificate is not None and self.certificate.completes_stage != codes[-1]:
+            raise ValueError("a certificate completes the last realisation stage")
 
     def stage(self, code: str) -> RealisationStage | None:
         return next((s for s in self.stages if s.code == code), None)
 
     def index(self, code: str) -> int:
         return next(n for n, s in enumerate(self.stages) if s.code == code)
+
+    def period_for(self, on: date, currency: str) -> RealisationPeriod | None:
+        """The period in force on `on` for an invoice in `currency` (currency-specific first)."""
+        found = [p for p in self.periods if p.applies(on, currency)]
+        specific = [p for p in found if p.currency is not None]
+        candidates = specific or found
+        return candidates[0] if candidates else None
+
+    def deadline_months_for(self, on: date, currency: str) -> int | None:
+        period = self.period_for(on, currency)
+        return period.months if period is not None else self.deadline_months
+
+
+# ---------------------------------------------------------------------------------------------
+# Inward remittances (ADR 0104): the bank's message about money received from abroad
+
+
+@dataclass(frozen=True, slots=True)
+class PurposeCode:
+    code: str
+    name: str
+    # The certificate (e-BRC) can be generated from a remittance with this purpose.
+    certificate_eligible: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RemittanceScheme:
+    name: str  # "Inward remittance message (IRM)"
+    short_name: str  # "IRM"
+    reference_label: str
+    reference_pattern: re.Pattern[str]
+    bank_code_label: str
+    bank_code_pattern: re.Pattern[str]
+    branch_code_label: str
+    branch_code_pattern: re.Pattern[str]
+    purpose_pattern: re.Pattern[str]
+    purpose_codes: tuple[PurposeCode, ...] = ()
+    sources: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+    def purpose(self, code: str) -> PurposeCode | None:
+        return next((p for p in self.purpose_codes if p.code == code), None)
+
+    def certificate_eligible(self, code: str | None) -> bool:
+        """Unknown or missing purpose codes are not assumed eligible."""
+        found = self.purpose(code) if code else None
+        return found is not None and found.certificate_eligible
+
+
+# ---------------------------------------------------------------------------------------------
+# Effective-dated parameters a pack publishes (SET-11, ADR 0105)
+
+
+@dataclass(frozen=True, slots=True)
+class PackParameter:
+    key: str
+    label: str
+    value: str
+    sources: tuple[str, ...]
+    unit: str | None = None
+    effective_from: date | None = None
+    effective_to: date | None = None
+    applies_to: str | None = None
+    verify: str | None = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -308,6 +469,10 @@ class CountryPack:
     record_retention: RecordRetention | None = None
     # Registrations beyond the tax ids (ADR 0078): export licences, bank codes, certifications.
     registrations: tuple[RegistrationType, ...] = ()
+    # Inward remittance messages people map to invoices and declarations (ADR 0104).
+    remittance: RemittanceScheme | None = None
+    # Effective-dated parameters shown on SET-11 (ADR 0105).
+    parameters: tuple[PackParameter, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:

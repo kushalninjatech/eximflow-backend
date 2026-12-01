@@ -70,7 +70,13 @@ checked for format only.
 
 - India: OECD India TIN sheet; DGFT IEC profile (IEC = PAN, Trade Notice 09/2018); DGFT
   Notification 41/2026-27 (RoDTEP to 31 Dec 2026). GSTIN check: community-standard mod-36 Luhn,
-  cross-checked with python-stdnum.
+  cross-checked with python-stdnum. Realisation periods (ADR 0105, verified 2026-12-01 on
+  rbi.org.in): FEMA 23(R)/2015-RB Reg 9, amendments FEMA 23(R)/(7)/2025-RB and (8)/2026-RB, and
+  the 2026 Export and Import Regulations (FEMA 23(R)/2026-RB as amended by (1)/2026-RB: 9 months,
+  12 when invoiced in INR, from 01-10-2026). IRMs and e-BRCs (ADR 0104): DGFT Trade Notice
+  33/2023-24, the eBRC technical specification v1.3 and the e-BRC rules page (purpose codes).
+  `TODO(verify)`: the columns of DGFT's e-BRC bulk-download file; "date of shipment" in the 2026
+  Regulations; whether exports made 14-11-2025 → 04-06-2026 keep 15 months.
 - UAE: PwC tax summaries (corporate tax period); OECD UAE TIN sheet.
 - EU: EC VIES number structures; EC EORI page; ECB (Bulgaria euro adoption 1 Jan 2026). National
   VAT algorithms cross-checked against python-stdnum.
