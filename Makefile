@@ -1,3 +1,9 @@
+# WeasyPrint loads Pango at runtime. macOS strips DYLD_* from system binaries (make, sh), so an
+# exported variable never reaches Python; recipes that may render PDFs set it themselves.
+ifeq ($(shell uname -s),Darwin)
+PANGO := DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:/usr/local/lib
+endif
+
 up:  ## local stack: postgres, redis, qdrant, rustfs (S3)
 	docker compose up -d
 
@@ -5,10 +11,10 @@ migrate:
 	uv run alembic upgrade head
 
 run:
-	uv run uvicorn app.main:app --reload
+	$(PANGO) uv run uvicorn app.main:app --reload
 
 worker:
-	uv run celery -A app.workers.celery_app worker -Q default,ingest,ai_fast,ai_heavy,integrations -l info
+	$(PANGO) uv run celery -A app.workers.celery_app worker -Q default,ingest,ai_fast,ai_heavy,integrations -l info
 
 beat:
 	uv run celery -A app.workers.celery_app beat -S redbeat.RedBeatScheduler
@@ -28,7 +34,7 @@ boundaries:  ## api -> services -> repositories -> models; no vendor SDKs outsid
 	uv run lint-imports
 
 test:  ## integration tests (tests/integration) skip without Docker; CI requires it
-	uv run pytest -q
+	$(PANGO) uv run pytest -q
 
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
