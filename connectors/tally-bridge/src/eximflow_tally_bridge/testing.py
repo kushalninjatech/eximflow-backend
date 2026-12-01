@@ -114,7 +114,7 @@ class FakeTallyServer:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0") or 0)
-                request = decode(self.rfile.read(length))
+                request = decode(self.rfile.read(length), strip=False)
                 reply = fake._reply(request)
                 if isinstance(reply, int):
                     self.send_response(reply)
@@ -133,7 +133,10 @@ class FakeTallyServer:
 
         self._server = ThreadingHTTPServer((self._host, 0), Handler)
         self._server.daemon_threads = True
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        server = self._server
+        self._thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.05), daemon=True
+        )
         self._thread.start()
         return self
 

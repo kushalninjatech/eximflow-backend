@@ -43,6 +43,8 @@ _DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
 _DTD = re.compile(r"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
 _CHAR_REF = re.compile(r"&#(x[0-9a-fA-F]+|[0-9]+);")
 _RAW_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# NUL padding, whitespace and a stray byte-order mark (U+FEFF) around an answer.
+_PADDING = "\x00 \t\r\n" + chr(0xFEFF)
 
 
 class TallyResponseError(ValueError):
@@ -88,8 +90,9 @@ class MasterName:
 # ---------------------------------------------------------------- decoding
 
 
-def decode(raw: bytes) -> str:
-    """Bytes from Tally to text: UTF-16 with a BOM or the NUL pattern of ASCII text, else UTF-8."""
+def decode(raw: bytes, *, strip: bool = True) -> str:
+    """Bytes from Tally to text: UTF-16 with a BOM or the NUL pattern of ASCII text, else UTF-8.
+    Surrounding whitespace and NUL padding are removed unless `strip` is false."""
     if raw.startswith(b"\xff\xfe"):
         text = raw[2:].decode("utf-16-le", errors="replace")
     elif raw.startswith(b"\xfe\xff"):
@@ -102,7 +105,7 @@ def decode(raw: bytes) -> str:
         text = raw.decode("utf-16-be", errors="replace")
     else:
         text = raw.decode("utf-8", errors="replace")
-    return text.strip("\x00 \t\r\n﻿")
+    return text.strip(_PADDING) if strip else text
 
 
 def _drop_invalid_reference(match: re.Match[str]) -> str:

@@ -1,0 +1,93 @@
+{
+  "items": [
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000c1",
+      "outcome": "altered",
+      "counters": {
+        "created": 0,
+        "altered": 1,
+        "deleted": 0,
+        "combined": 0,
+        "ignored": 0,
+        "errors": 0,
+        "cancelled": 0,
+        "exceptions": 0
+      }
+    },
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000c2",
+      "outcome": "created",
+      "tally_id": "1002",
+      "counters": {
+        "created": 1,
+        "altered": 0,
+        "deleted": 0,
+        "combined": 0,
+        "ignored": 0,
+        "errors": 0,
+        "cancelled": 0,
+        "exceptions": 0
+      }
+    },
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000c3",
+      "outcome": "cancelled",
+      "tally_id": "990",
+      "counters": {
+        "created": 0,
+        "altered": 0,
+        "deleted": 0,
+        "combined": 0,
+        "ignored": 0,
+        "errors": 0,
+        "cancelled": 1,
+        "exceptions": 0
+      }
+    },
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000c4",
+      "outcome": "exported",
+      "masters": {
+        "ledger": [
+          {
+            "name": "Cash",
+            "parent": "Cash-in-Hand"
+          },
+          {
+            "name": "Profit & Loss A/c",
+            "parent": "Primary"
+          },
+          {
+            "name": "Export Sales",
+            "parent": "Sales Accounts"
+          },
+          {
+            "name": "Rhein Chemie Synthetic GmbH",
+            "parent": "Sundry Debtors"
+          }
+        ],
+        "group": [
+          {
+            "name": "Sundry Debtors",
+            "parent": "Current Assets"
+          },
+          {
+            "name": "Sales Accounts",
+            "parent": null
+          }
+        ],
+        "voucher_type": [
+          {
+            "name": "Sales",
+            "parent": "Sales"
+          },
+          {
+            "name": "Credit Note",
+            "parent": "Credit Note"
+          }
+        ],
+        "stock_item": []
+      }
+    }
+  ]
+}
