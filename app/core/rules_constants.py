@@ -184,7 +184,9 @@ class CheckRunTrigger(StrEnum):
     SCHEDULED = "scheduled"
 
 
-class CheckRuleOrigin(StrEnum):
+class RuleOrigin(StrEnum):
+    """Where a tenant's rule pack or check rule came from."""
+
     STARTER = "starter"
     CUSTOM = "custom"
 

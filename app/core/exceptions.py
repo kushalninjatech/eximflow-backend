@@ -71,6 +71,13 @@ class NotFoundError(AppError):
     error_class = ErrorClass.NOT_FOUND
 
 
+class UnprocessableError(AppError):
+    """Well-formed input the domain can't accept (an unpublishable rule pack, an unreadable MT700)."""
+
+    http_status = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_class = ErrorClass.VALIDATION
+
+
 class UnauthorizedError(AppError):
     """Not authenticated (missing/invalid/expired token)."""
 
