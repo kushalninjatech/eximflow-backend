@@ -51,15 +51,15 @@ from app.schemas.pagination import Page
 from app.schemas.rule_pack import (
     PackUsed,
     RequiredDocumentsPreview,
-    RuleSuggestionAccept,
-    RuleSuggestionCreate,
-    RuleSuggestionRead,
-    RuleSuggestionReject,
     RulePackCreate,
     RulePackDetail,
     RulePackRead,
     RulePackUpdate,
     RulePackVersionRead,
+    RuleSuggestionAccept,
+    RuleSuggestionCreate,
+    RuleSuggestionRead,
+    RuleSuggestionReject,
 )
 
 SUBJECT = "rule_pack"
@@ -119,7 +119,7 @@ class RulePackService:
 
     # ------------------------------------------------------------ reads
 
-    async def list(
+    async def list_packs(
         self,
         *,
         status: str | None = None,

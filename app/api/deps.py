@@ -29,7 +29,14 @@ from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.identity import TenantRepository, UserRepository
+from app.repositories.letter_of_credit import (
+    LCAmendmentRepository,
+    LCConditionRepository,
+    LCRequiredDocumentRepository,
+    LetterOfCreditRepository,
+)
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
@@ -46,15 +53,25 @@ from app.repositories.reference import (
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository
+from app.repositories.rule_pack import (
+    DocRequirementRuleRepository,
+    DocumentDependencyRepository,
+    RulePackRepository,
+    RulePackVersionRepository,
+    RuleSuggestionRepository,
+)
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
 from app.services.auth_service import AuthService
+from app.services.check_service import CheckService
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
+from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.numbering_service import NumberingService
 from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.rule_pack_service import RulePackService
 from app.services.tenant_service import TenantService
 
 _bearer = HTTPBearer(auto_error=False)
@@ -181,6 +198,54 @@ def get_idempotency_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> IdempotencyService:
     return IdempotencyService(ctx, IdempotencyRepository(db))
+
+
+# ---------------------------------------------------------------- rule packs, checks, LCs
+
+
+def get_rule_pack_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> RulePackService:
+    return RulePackService(
+        ctx,
+        RulePackRepository(db),
+        RulePackVersionRepository(db),
+        DocRequirementRuleRepository(db),
+        DocumentDependencyRepository(db),
+        RuleSuggestionRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_letter_of_credit_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> LetterOfCreditService:
+    return LetterOfCreditService(
+        ctx,
+        LetterOfCreditRepository(db),
+        LCRequiredDocumentRepository(db),
+        LCConditionRepository(db),
+        LCAmendmentRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_check_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    lcs: LetterOfCreditService = Depends(get_letter_of_credit_service),
+) -> CheckService:
+    return CheckService(
+        ctx,
+        CheckRuleRepository(db),
+        CheckRunRepository(db),
+        DiscrepancyRepository(db),
+        lcs,
+        AuditRepository(db),
+        EventRepository(db),
+    )
 
 
 # ---------------------------------------------------------------- reference data (global, public)

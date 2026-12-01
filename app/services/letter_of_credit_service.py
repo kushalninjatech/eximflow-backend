@@ -75,8 +75,10 @@ def terms_of(lc: LetterOfCredit) -> LCTerms:
 
 
 def _json(value: object) -> str | int | None:
-    if value is None or isinstance(value, int) and not isinstance(value, bool):
-        return value  # type: ignore[return-value]
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, Decimal):
@@ -137,7 +139,7 @@ class LetterOfCreditService:
         self._audit = audit
         self._events = events
 
-    async def list(
+    async def list_lcs(
         self,
         *,
         shipment_id: uuid.UUID | None = None,
