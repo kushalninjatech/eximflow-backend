@@ -44,6 +44,7 @@ from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.models.document import Document, DocumentType
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.document import DocumentRepositories
 from app.schemas.document import (
     CanonicalFieldRead,
@@ -60,6 +61,7 @@ from app.schemas.document import (
     UploadedFile,
 )
 from app.schemas.pagination import Page
+from app.services.cost_visibility import ensure_document_visible
 from app.services.document_guards import ensure_writable
 
 log = get_logger("documents")
@@ -114,6 +116,7 @@ class DocumentService:
         settings: DocumentSettings,
         *,
         shipment_facts: ShipmentFactsHook | None = None,
+        costs_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -122,6 +125,8 @@ class DocumentService:
         self._queue = queue
         self._settings = settings
         self._shipment_facts = shipment_facts
+        # Documents that show supplier costs are hidden from roles that may not see costs.
+        self._costs_visible = costs_visible
 
     async def shipment_facts_changed(self, shipment_id: uuid.UUID | None) -> None:
         """Tell the shipment its documents changed (a document finalised elsewhere)."""
@@ -538,6 +543,7 @@ class DocumentService:
             include_superseded=include_superseded,
             cursor=cursor,
             limit=limit,
+            hide_cost=not self._costs_visible,
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 
@@ -651,4 +657,9 @@ class DocumentService:
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )
+        await ensure_document_visible(
+            CostDocumentRepository(self._r.documents.db),
+            doc.id,
+            costs_visible=self._costs_visible,
+        )
         return doc

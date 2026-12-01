@@ -97,6 +97,8 @@ def test_types_extend_the_live_checks_and_the_downgrade_removes_only_ours(
         url, "generated_documents", "ck_generated_documents_has_subject"
     )
     assert "quotation_id" in _columns(url, "documents")
+    sources = _definition(url, "quotation_lines", "ck_quotation_lines_price_source_valid")
+    assert "'price_list'" in sources
     codes = asyncio.run(
         _run(url, "SELECT code FROM document_types WHERE code IN ('QUOTATION', 'SUPPLIER_PO')")
     )
@@ -110,6 +112,9 @@ def test_types_extend_the_live_checks_and_the_downgrade_removes_only_ours(
     )
     assert "quotation_id" not in _columns(url, "documents")
     assert "archived_at" not in _columns(url, "quotations")
+    sources = _definition(url, "quotation_lines", "ck_quotation_lines_price_source_valid")
+    assert "'price_list'" not in sources
+    assert "'last_quotation'" in sources
     assert (
         asyncio.run(
             _run(url, "SELECT code FROM document_types WHERE code IN ('QUOTATION', 'SUPPLIER_PO')")

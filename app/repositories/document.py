@@ -28,6 +28,7 @@ from app.models.document import (
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import FeedbackRepository
 from app.repositories.base import BaseRepository
+from app.repositories.cost_documents import cost_bearing
 
 # ---------------------------------------------------------------- global registry
 
@@ -162,8 +163,12 @@ class DocumentRepository(BaseRepository[Document]):
         cursor: str | None,
         limit: int | None,
         include_archived: bool = False,
+        hide_cost: bool = False,
     ) -> tuple[builtins.list[Document], str | None]:
         stmt = select(Document)
+        if hide_cost:
+            # Supplier-cost documents stay out for roles that may not see costs (ADR 0025).
+            stmt = stmt.where(~cost_bearing())
         if not include_archived:
             stmt = stmt.where(Document.archived_at.is_(None))
         if shipment_id is not None:

@@ -19,12 +19,13 @@ from pydantic import BaseModel
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.core.constants import AuditAction, PartyRole, Role
-from app.core.exceptions import ConflictError, UnprocessableError
+from app.core.exceptions import BadRequestError, ConflictError, UnprocessableError
 from app.core.http import ensure_version, parse_if_match
 from app.core.order_constants import (
     IncotermCode,
     PricingStatus,
     RequirementStatus,
+    SalesOrderStatus,
 )
 from app.core.pagination import encode_cursor
 from app.core.permissions import Permission
@@ -84,7 +85,13 @@ from app.schemas.sales import (
     QuotationResponseRead,
 )
 from app.services.numbering_service import NumberingService
-from app.services.order_states import REQUIREMENT_TRANSITIONS, can_transition, label
+from app.services.order_states import (
+    REQUIREMENT_TRANSITIONS,
+    SALES_ORDER_TRANSITIONS,
+    can_transition,
+    ensure_transition,
+    label,
+)
 from app.services.payment_term_service import PaymentTermSnapshots
 from app.services.pricing import (
     DEFAULT_COVER_PCT,
@@ -210,11 +217,14 @@ class OrderBase:
         numbering: NumberingService,
         *,
         costs_visible: bool,
+        drafter: DocumentDrafter | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
         self._costs_visible = costs_visible
+        # The document engine: issuing a PI drafts its document (ADR 0089).
+        self._drafter = drafter
 
     # ------------------------------------------------------------ audit + events
 
@@ -297,6 +307,71 @@ class OrderBase:
             event=f"{subject_type}.archived",
             payload={"ref": obj.ref},
             changes={"archived_at": {"from": None, "to": obj.archived_at.isoformat()}},
+        )
+
+    async def _restore_record(
+        self, obj: Requirement | PricedHeader, *, subject_type: str, kind: str
+    ) -> None:
+        """Bring an archived draft back (owners and admins, `records:archived`, ADR 0089)."""
+        if obj.archived_at is None:
+            raise BadRequestError(copy.ARCHIVE["not_archived"])
+        before = obj.archived_at.isoformat()
+        obj.archived_at = None
+        self._touch(obj)
+        await self._log(
+            action=AuditAction.RESTORE,
+            subject_type=subject_type,
+            subject_id=obj.id,
+            summary=f"Restored {kind} {obj.ref}",
+            event=f"{subject_type}.restored",
+            payload={"ref": obj.ref},
+            changes={"archived_at": {"from": before, "to": None}},
+        )
+
+    # ------------------------------------------------------------ proforma invoice (PI-01)
+
+    async def _issue_proforma(self, so: SalesOrder, *, pi_date: date | None) -> None:
+        """The one way a PI is issued (the issue-proforma action, and accepting a quotation with
+        `issue_pi`): checks, the PI number, the status, audit and event, then the PI document
+        drafted through compose in the same transaction (ADR 0024 §4, ADR 0089)."""
+        if so.pi_number is not None:
+            raise ConflictError(copy.ORDERS["pi_already_issued"].format(number=so.pi_number))
+        current = SalesOrderStatus(so.status)
+        ensure_transition(
+            "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.PI_ISSUED
+        )
+        if so.pricing_status != PricingStatus.COMPLETE.value:
+            raise ConflictError(
+                copy.ORDERS["pi_needs_lines"],
+                details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
+            )
+        self._ensure_named_place(so.incoterm, so.incoterm_place)
+        so.pi_number = await self._numbering.next("proforma")
+        so.pi_date = pi_date or today()
+        so.status = SalesOrderStatus.PI_ISSUED.value
+        self._touch(so)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type="sales_order",
+            subject_id=so.id,
+            summary=f"Issued proforma invoice {so.pi_number}",
+            event="sales_order.pi_issued",
+            payload={"ref": so.ref, "pi_number": so.pi_number},
+            changes={
+                "status": {"from": current.value, "to": so.status},
+                "pi_number": {"from": None, "to": so.pi_number},
+            },
+        )
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        await self._draft_proforma(so)
+
+    async def _draft_proforma(self, so: SalesOrder) -> None:
+        """Draft (or re-draft, after an amendment) the order's PI document."""
+        if self._drafter is None or so.pi_number is None:
+            return
+        await self._drafter.generate(
+            GenerateRequest(type=ComposeDocType.PI, sales_order_id=so.id, doc_date=so.pi_date)
         )
 
     # ------------------------------------------------------------ generated documents

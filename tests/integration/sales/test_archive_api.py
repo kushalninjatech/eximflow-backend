@@ -335,3 +335,67 @@ async def test_draft_order_with_a_purchase_order_has_dependents(
         await _delete(client, ws, f"{SO}/{so['id']}", so["version"]), 409, "has_dependents"
     )
     assert found["details"]["dependents"][0]["refs"] == [po["ref"]]
+
+
+# ---------------------------------------------------------------- restore (owners and admins)
+
+
+async def test_restore_brings_a_draft_back_for_admins_only(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    req = await requirement(client, ws, m.customer)
+    url = f"{REQ}/{req['id']}"
+    assert (await _delete(client, ws, url, req["version"])).status_code == 204
+    seller = await ws.add_member(Role.SALES)
+    problem(await client.post(f"{url}/restore", headers=seller), 403)
+    admin = await ws.add_member(Role.ADMIN)
+    r = await client.post(f"{url}/restore", headers=admin)
+    back = await ok(r)
+    assert back["archived_at"] is None
+    assert r.headers["ETag"] == f'W/"{back["version"]}"'
+    problem(await client.post(f"{url}/restore", headers=admin), 400)
+    listed = await ok(await client.get(REQ, headers=ws.headers()))
+    assert req["id"] in {i["id"] for i in listed["items"]}
+    so = await _hand_order(client, ws, m)
+    assert (await _delete(client, ws, f"{SO}/{so['id']}", so["version"])).status_code == 204
+    assert (await ok(await client.post(f"{SO}/{so['id']}/restore", headers=ws.headers())))[
+        "archived_at"
+    ] is None
+
+
+async def test_restoring_a_draft_revision_supersedes_its_predecessor_again(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    v1 = await sent_quotation(client, ws, m.customer, [line(m.acetone)])
+    v2 = await ok(await client.post(f"{QT}/{v1['id']}/revise", headers=ws.headers()), 201)
+    assert (await _delete(client, ws, f"{QT}/{v2['id']}", v2["version"])).status_code == 204
+    restored = await ok(await client.post(f"{QT}/{v2['id']}/restore", headers=ws.headers()))
+    assert (restored["archived_at"], restored["status"]) == (None, "draft")
+    old = await ok(await client.get(f"{QT}/{v1['id']}", headers=ws.headers()))
+    assert old["status"] == "superseded"
+    # Once the chain moved on (a newer revision), the archived one stays archived.
+    assert (await _delete(client, ws, f"{QT}/{v2['id']}", restored["version"])).status_code == 204
+    await ok(await client.post(f"{QT}/{v1['id']}/revise", headers=ws.headers()), 201)
+    r = await client.post(f"{QT}/{v2['id']}/restore", headers=ws.headers())
+    problem(r, 409, "revision_moved_on")
+
+
+async def test_a_purchase_order_whose_lines_were_ordered_again_stays_archived(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    so = await confirmed_order(client, ws, m)
+    first = (
+        await ok(await client.post(f"{SO}/{so['id']}/purchase-orders", headers=ws.headers()), 201)
+    )["purchase_orders"][0]
+    assert (await _delete(client, ws, f"{PO}/{first['id']}", first["version"])).status_code == 204
+    restored = await ok(await client.post(f"{PO}/{first['id']}/restore", headers=ws.headers()))
+    assert restored["archived_at"] is None
+    assert (
+        await _delete(client, ws, f"{PO}/{first['id']}", restored["version"])
+    ).status_code == 204
+    await ok(await client.post(f"{SO}/{so['id']}/purchase-orders", headers=ws.headers()), 201)
+    problem(
+        await client.post(f"{PO}/{first['id']}/restore", headers=ws.headers()),
+        409,
+        "lines_reordered",
+    )

@@ -778,6 +778,8 @@ class ComposeService:
         if row is None:
             raise NotFoundError(copy.COMPOSE["generated_not_found"])
         self._ensure_cost_access(row.document_type_code)
+        if row.purchase_order_id is not None and not self._settings.costs_visible:
+            raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
         return row
 
     async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:

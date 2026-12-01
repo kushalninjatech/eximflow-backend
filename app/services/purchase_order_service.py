@@ -269,6 +269,21 @@ class PurchaseOrderService(OrderBase):
             expected_version=expected_version,
         )
 
+    async def restore(self, purchase_order_id: uuid.UUID) -> PurchaseOrderDetail:
+        """Bring an archived draft back, unless its order lines were ordered again meanwhile."""
+        po = await self._require(purchase_order_id, lock=True)
+        if po.archived_at is not None:
+            lines = await self._r.purchase_order_lines.for_parent(po.id)
+            sales_lines = [ln.sales_order_line_id for ln in lines if ln.sales_order_line_id]
+            if await self._r.purchase_order_lines.ordered_sales_lines(sales_lines):
+                raise ConflictError(
+                    copy.SALES["lines_reordered"], details={"code": "lines_reordered"}
+                )
+        await self._restore_record(po, subject_type=SUBJECT, kind="purchase order")
+        await self._r.purchase_orders.flush()
+        await self._r.purchase_orders.refresh(po)
+        return await self.purchase_order_detail(po)
+
     async def _require(self, purchase_order_id: uuid.UUID, *, lock: bool = False) -> PurchaseOrder:
         po = await self._r.purchase_orders.get_one(purchase_order_id, lock=lock)
         if po is None:

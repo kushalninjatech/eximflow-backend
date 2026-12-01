@@ -378,6 +378,13 @@ class RequirementService(OrderBase):
             expected_version=expected_version,
         )
 
+    async def restore(self, requirement_id: uuid.UUID) -> RequirementDetail:
+        requirement = await self._require(requirement_id, lock=True)
+        await self._restore_record(requirement, subject_type=SUBJECT, kind="enquiry")
+        await self._r.requirements.flush()
+        await self._r.requirements.refresh(requirement)
+        return await self._detail(requirement)
+
     # ------------------------------------------------------------ helpers
 
     async def _require(self, requirement_id: uuid.UUID, *, lock: bool = False) -> Requirement:

@@ -10,7 +10,6 @@ from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
-from app.core.compose_constants import ComposeDocType
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -32,7 +31,6 @@ from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
 from app.repositories.sales import DocumentFact, ShipmentLineFact
 from app.rules.requirements import ShipmentFacts as RuleFacts
-from app.schemas.compose import GenerateRequest
 from app.schemas.orders import (
     Board,
     ProformaIssue,
@@ -202,8 +200,7 @@ class SalesOrderService(OrderBase):
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible)
-        self._drafter = drafter
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
 
     # ------------------------------------------------------------ reads
@@ -384,46 +381,8 @@ class SalesOrderService(OrderBase):
         self._ensure_live(so)
         if expected_version is not None:
             ensure_version(expected_version, so.version)
-        if so.pi_number is not None:
-            raise ConflictError(copy.ORDERS["pi_already_issued"].format(number=so.pi_number))
-        current = SalesOrderStatus(so.status)
-        ensure_transition(
-            "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.PI_ISSUED
-        )
-        if so.pricing_status != PricingStatus.COMPLETE.value:
-            raise ConflictError(
-                copy.ORDERS["pi_needs_lines"],
-                details={"missing": so.pricing_missing, "text": missing_text(so.pricing_missing)},
-            )
-        self._ensure_named_place(so.incoterm, so.incoterm_place)
-        so.pi_number = await self._numbering.next("proforma")
-        so.pi_date = data.pi_date or today()
-        so.status = SalesOrderStatus.PI_ISSUED.value
-        self._touch(so)
-        await self._log(
-            action=AuditAction.UPDATE,
-            subject_type=SUBJECT,
-            subject_id=so.id,
-            summary=f"Issued proforma invoice {so.pi_number}",
-            event="sales_order.pi_issued",
-            payload={"ref": so.ref, "pi_number": so.pi_number},
-            changes={
-                "status": {"from": current.value, "to": so.status},
-                "pi_number": {"from": None, "to": so.pi_number},
-            },
-        )
-        await self._r.sales_orders.flush()
-        await self._r.sales_orders.refresh(so)
-        # The PI is a document, generated from the order through compose (ADR 0089).
-        await self._draft_proforma(so)
+        await self._issue_proforma(so, pi_date=data.pi_date)
         return await self.sales_order_detail(so)
-
-    async def _draft_proforma(self, so: SalesOrder) -> None:
-        if self._drafter is None or so.pi_number is None:
-            return
-        await self._drafter.generate(
-            GenerateRequest(type=ComposeDocType.PI, sales_order_id=so.id, doc_date=so.pi_date)
-        )
 
     async def create_purchase_orders(
         self, sales_order_id: uuid.UUID, data: PurchaseOrderSplitRequest
@@ -528,6 +487,13 @@ class SalesOrderService(OrderBase):
             dependents=await self._sales.queries.sales_order_dependents(so.id),
             expected_version=expected_version,
         )
+
+    async def restore(self, sales_order_id: uuid.UUID) -> SalesOrderDetail:
+        so = await self._require(sales_order_id, lock=True)
+        await self._restore_record(so, subject_type=SUBJECT, kind="sales order")
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        return await self.sales_order_detail(so)
 
     # ------------------------------------------------------------ amendments (SO-04)
 

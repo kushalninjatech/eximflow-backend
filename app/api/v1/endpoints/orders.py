@@ -77,6 +77,8 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
+# Restoring an archived draft: owners and admins, like `?include_archived=true` (ADR 0074).
+RESTORE = [Depends(require(Permission.TRADE_WRITE)), Depends(require(Permission.RECORDS_ARCHIVED))]
 
 Q = Annotated[str | None, Query(max_length=100)]
 Limit = Annotated[int | None, Query(ge=1, le=200)]
@@ -206,6 +208,24 @@ async def delete_requirement(
     instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
     archived already; `If-Match` is required."""
     await service.archive(requirement_id, expected_version=_optional_version(if_match))
+
+
+@router.post(
+    "/requirements/{requirement_id}/restore",
+    response_model=RequirementDetail,
+    dependencies=RESTORE,
+    summary="Restore an archived enquiry",
+    openapi_extra=screens("ENQ-01", "ENQ-02", "ENQ-03", "ENQ-04"),
+)
+async def restore_requirement(
+    requirement_id: uuid.UUID,
+    response: Response,
+    service: RequirementService = Depends(get_requirement_service),
+) -> RequirementDetail:
+    """Owners and admins (`records:archived`), ADR 0089."""
+    result = await service.restore(requirement_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
 
 
 @router.post(
@@ -376,6 +396,24 @@ async def delete_quotation(
     instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
     archived already; `If-Match` is required."""
     await service.archive(quotation_id, expected_version=_optional_version(if_match))
+
+
+@router.post(
+    "/quotations/{quotation_id}/restore",
+    response_model=QuotationDetail,
+    dependencies=RESTORE,
+    summary="Restore an archived quotation draft",
+    openapi_extra=screens("QUO-01", "QUO-02", "QUO-05", "QUO-09"),
+)
+async def restore_quotation(
+    quotation_id: uuid.UUID,
+    response: Response,
+    service: QuotationService = Depends(get_quotation_service),
+) -> QuotationDetail:
+    """Owners and admins (`records:archived`), ADR 0089."""
+    result = await service.restore(quotation_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
 
 
 @router.post(
@@ -593,6 +631,24 @@ async def delete_sales_order(
 
 
 @router.post(
+    "/sales-orders/{sales_order_id}/restore",
+    response_model=SalesOrderDetail,
+    dependencies=RESTORE,
+    summary="Restore an archived sales order draft",
+    openapi_extra=screens("SO-01", "SO-02"),
+)
+async def restore_sales_order(
+    sales_order_id: uuid.UUID,
+    response: Response,
+    service: SalesOrderService = Depends(get_sales_order_service),
+) -> SalesOrderDetail:
+    """Owners and admins (`records:archived`), ADR 0089."""
+    result = await service.restore(sales_order_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
     "/sales-orders/{sales_order_id}/transitions",
     response_model=SalesOrderDetail,
     dependencies=WRITE,
@@ -781,6 +837,24 @@ async def delete_purchase_order(
     instead), 409 `has_dependents` while other records use it, 409 `subject_archived` when it is
     archived already; `If-Match` is required."""
     await service.archive(purchase_order_id, expected_version=_optional_version(if_match))
+
+
+@router.post(
+    "/purchase-orders/{purchase_order_id}/restore",
+    response_model=PurchaseOrderDetail,
+    dependencies=RESTORE,
+    summary="Restore an archived purchase order draft",
+    openapi_extra=screens("PO-01", "PO-02", "PO-04"),
+)
+async def restore_purchase_order(
+    purchase_order_id: uuid.UUID,
+    response: Response,
+    service: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> PurchaseOrderDetail:
+    """Owners and admins (`records:archived`), ADR 0089."""
+    result = await service.restore(purchase_order_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
 
 
 @router.post(

@@ -271,6 +271,9 @@ ORDERS: Final[dict[str, str]] = {
     "quantity_needs_unit": "Give the quantity and its unit together.",
     "quantity_missing": "Add the quantity and unit to line {lines} before drafting a quotation.",
     "use_action": "Use {action} to do that.",
+    "price_list_needs_ref": (
+        "A price from a price list needs the price and the lookup's source reference."
+    ),
     "purchase_needs_confirmed": "Confirm the sales order before ordering from suppliers.",
     "missing_price": "the price on line {n}",
     "missing_freight": "freight",
@@ -381,6 +384,10 @@ SALES: Final[dict[str, str]] = {
     "cancel_too_much": "Only {qty} {unit} of line {line} is open to cancel.",
     "unit_mismatch": "Shipment quantities in {unit} can't be converted to {expected}.",
     "ack_status": "Record the acknowledgement on an issued purchase order.",
+    "revision_moved_on": (
+        "The quotation moved on since this revision was archived. Revise the latest one instead."
+    ),
+    "lines_reordered": "Its order lines are on another purchase order now.",
     "pi_document_failed": "The proforma invoice number is issued, but its document couldn't be drafted.",
 }
 

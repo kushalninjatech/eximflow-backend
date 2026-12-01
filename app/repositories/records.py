@@ -30,6 +30,7 @@ from app.models.membership import Membership
 from app.models.task import Task, TaskChecklistItem
 from app.models.user import User
 from app.repositories.base import BaseRepository, _check_cursor_types
+from app.repositories.cost_documents import cost_bearing
 
 # Tasks without a due date sort after every dated one (keyset needs a non-null key).
 NO_DUE = datetime(9999, 12, 31, tzinfo=UTC)
@@ -207,6 +208,7 @@ _DOCUMENT_COLUMNS = {
     SubjectType.SHIPMENT.value: Document.shipment_id,
     SubjectType.SALES_ORDER.value: Document.sales_order_id,
     SubjectType.PURCHASE_ORDER.value: Document.purchase_order_id,
+    SubjectType.QUOTATION.value: Document.quotation_id,
 }
 
 
@@ -237,6 +239,7 @@ class FileLinkRepository(BaseRepository[FileLink]):
         *,
         cursor: str | None,
         limit: int | None,
+        hide_cost: bool = False,
     ) -> tuple[builtins.list[FileRow], str | None]:
         """Documents linked to the subject, newest first: explicit links, plus the documents whose
         own subject column names it (current versions only)."""
@@ -253,6 +256,9 @@ class FileLinkRepository(BaseRepository[FileLink]):
         stmt: Select[Document, FileLink] = (
             select(Document, FileLink).outerjoin(FileLink, link_on).where(or_(*linked))
         )
+        if hide_cost:
+            # Supplier-cost documents stay out for roles that may not see costs (ADR 0025).
+            stmt = stmt.where(~cost_bearing())
         size = clamp_limit(limit)
         if cursor is not None:
             after = decode_cursor(cursor, arity=2)

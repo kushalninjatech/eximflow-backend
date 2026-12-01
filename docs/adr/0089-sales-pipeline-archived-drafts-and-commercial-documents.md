@@ -40,16 +40,12 @@
      letterhead) and the counterparty as `buyer`; the PO template labels them Buyer / Supplier and
      never prints our customer (back-to-back trades keep it confidential).
    - Supplier POs print what we pay: generating, previewing, listing and reading them needs cost
-     visibility (ADR 0025), else 403 / left out of lists. TODO(documents-messages): the stored
-     file is still downloadable through the documents API by any `trade:read` role, like received
-     supplier invoices today.
+     visibility (ADR 0025), else 403 / left out of lists (see amendment 1 for every other read).
    - `POST …/issue-proforma` now also drafts the PI document in the same transaction (a render
      failure rolls the number back), and an amendment of an order with a PI drafts it again; the
      order, quotation and PO details show their latest generated document (`proforma_document`,
-     `document`). Accepting a quotation with `issue_pi` still allocates only the number (as in
-     ADR 0024): its PI document comes from `POST /documents/generate {type: PI}` or the next
-     amendment. Like every generated document, the PI is proposed for finalizing (ADR 0053), so
-     approvers are notified.
+     `document`). Like every generated document, the PI is proposed for finalizing (ADR 0053), so
+     approvers are notified. (Accepting with `issue_pi`: see amendment 1.)
 4. **Purchase-order acknowledgement** (PO-04): `acknowledged_on` on PATCH (with
    `cargo_ready_date`, both editable after issue); recording it on an issued order moves it to
    `acknowledged` (audited, `purchase_order.acknowledged` event).
@@ -60,3 +56,28 @@
   archived drafts (like archived parties); they stay readable by id, read-only.
 - Merging with documents-messages: both may extend `ComposeDocType` and the type CHECKs of
   `generated_documents` / `document_templates`; the later migration must list every type.
+
+## Amendment 1 (2026-12-01, Build 2 integration)
+
+1. **Cost-bearing documents are hidden everywhere** from roles that may not see costs
+   (`can_see_costs`, ADR 0025). A document is cost-bearing when it is a generated `SUPPLIER_PO`,
+   belongs to a purchase order (`purchase_order_id`), or any version of it is attached to a
+   purchase order through a live file link (`app/repositories/cost_documents.py`). Lists
+   (`GET /documents`, `GET /files`) leave them out; search, lookup and the record framework's
+   `visible()` drop them; every read (`GET /documents/{id}`, download, page images, fields,
+   `…/data`, `…/versions`, `…/diff`, `/generated-documents/…`, and sub-resources such as comments
+   through `SubjectAccess`) answers 403 `costs_hidden`. Writes need `documents:write`, which only
+   cost-visible roles hold.
+2. **One way to issue a PI.** `POST …/issue-proforma` and accepting a quotation with `issue_pi`
+   share `OrderBase._issue_proforma`: checks, the PI number, status, audit + event, and the PI
+   document drafted through compose in the same transaction.
+3. **Restore** (`POST /orders/{requirements,quotations,sales-orders,purchase-orders}/{id}/restore`,
+   owners and admins, `records:archived`): an archived draft comes back. A draft revision takes
+   its place again (its predecessor is superseded again) unless the chain moved on (409
+   `revision_moved_on`); a purchase order whose order lines were ordered again stays archived (409
+   `lines_reordered`).
+4. **Price-list prices.** Quotation lines may carry `price_source: price_list` with the lookup's
+   `match.source_ref` (`GET /price-lists/lookup`, products-pricing); migration 0051 extends the
+   live `price_source` CHECK and its downgrade turns such lines back into `manual`.
+5. Migration 0051 now revises 0053 and extends the live document-type CHECKs (`DRAFT` from 0053
+   stays); its downgrade removes only `QUOTATION` and `SUPPLIER_PO`.

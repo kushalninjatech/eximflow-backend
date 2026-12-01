@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -328,6 +328,21 @@ class _CostedLineRead(_PricedLineRead):
 
 class QuotationLineIn(_CostedLineIn):
     product_id: uuid.UUID | None = None
+    # A price taken from a price list: `price_list` with the lookup's `match.source_ref`.
+    price_source: Literal[PriceSource.MANUAL, PriceSource.PRICE_LIST] | None = None
+    price_source_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | (
+        None
+    ) = None
+
+    @model_validator(mode="after")
+    def _price_list_ref(self) -> QuotationLineIn:
+        if self.price_source is PriceSource.PRICE_LIST and (
+            self.unit_price is None or not self.price_source_ref
+        ):
+            raise ValueError(copy.ORDERS["price_list_needs_ref"])
+        if self.price_source_ref and self.price_source is not PriceSource.PRICE_LIST:
+            raise ValueError(copy.ORDERS["price_list_needs_ref"])
+        return self
 
 
 class QuotationCreate(_Charges):

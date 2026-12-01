@@ -236,3 +236,28 @@ async def test_recording_the_acknowledgement_moves_an_issued_order(
     )
     changes = [e["changes"] for e in history["items"] if "status" in (e["changes"] or {})]
     assert {"from": "issued", "to": "acknowledged"} in [c["status"] for c in changes]
+
+
+async def test_accepting_with_issue_pi_drafts_the_pi_like_issue_proforma(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    q = await sent_quotation(client, ws, m.customer, [line(m.acetone, "1000", "1.2500")])
+    accepted = await ok(await client.post(f"{QT}/{q['id']}/accept", headers=ws.headers()), 201)
+    so = accepted["sales_order"]
+    assert so["status"] == "pi_issued"
+    pi = so["proforma_document"]
+    assert (pi["document_type_code"], pi["doc_number"]) == ("PI", so["pi_number"])
+    history = await ok(
+        await client.get(
+            "/api/v1/audit",
+            params={"subject_type": "sales_order", "subject_id": so["id"]},
+            headers=ws.headers(),
+        )
+    )
+    issued = [
+        e for e in history["items"] if e["summary"] == f"Issued proforma invoice {so['pi_number']}"
+    ]
+    assert len(issued) == 1
+    assert issued[0]["changes"]["pi_number"] == {"from": None, "to": so["pi_number"]}
+    # Issuing again is refused, whichever way it was issued.
+    problem(await client.post(f"{SO}/{so['id']}/issue-proforma", headers=ws.headers()), 409)

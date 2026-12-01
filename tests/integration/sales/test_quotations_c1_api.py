@@ -303,3 +303,32 @@ async def test_response_refusals(
         f"{QT}/{q['id']}/revise", json={"response_id": foreign["id"]}, headers=ws.headers()
     )
     problem(r, 404)
+
+
+async def test_a_price_from_a_price_list_keeps_its_source(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    priced = line(
+        m.acetone, price="1.1500", price_source="price_list", price_source_ref="PL-0001 line 1"
+    )
+    q = await create_quotation(client, ws, m.customer, [priced])
+    assert (q["lines"][0]["price_source"], q["lines"][0]["price_source_ref"]) == (
+        "price_list",
+        "PL-0001 line 1",
+    )
+    v2_body = {"lines": [line(m.acetone, price="1.2000")]}
+    edited = await ok(
+        await client.patch(f"{QT}/{q['id']}", json=v2_body, headers=if_match(ws, q["version"]))
+    )
+    assert edited["lines"][0]["price_source"] == "manual"
+    bad = await client.post(
+        QT,
+        json={
+            "customer_id": m.customer,
+            "currency": "USD",
+            "incoterm": "FOB",
+            "lines": [line(m.acetone, price="1", price_source="price_list")],
+        },
+        headers=ws.headers(),
+    )
+    problem(bad, 422)

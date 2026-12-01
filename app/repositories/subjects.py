@@ -49,6 +49,7 @@ from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
 from app.models.task import Task
 from app.models.tracking import TrackingSubscription
+from app.repositories.cost_documents import CostDocumentRepository
 
 # A column or expression of a mapped model (typed loosely: models mix nullable and not).
 type _Col = ColumnElement[Any] | InstrumentedAttribute[Any]
@@ -164,6 +165,10 @@ def _null_time() -> ColumnElement[datetime]:
 class SubjectRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def cost_bearing_documents(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+        """Documents among `ids` that show supplier costs (ADR 0025)."""
+        return await CostDocumentRepository(self.db).cost_bearing(ids)
 
     # ---------------------------------------------------------------- existence and labels
 

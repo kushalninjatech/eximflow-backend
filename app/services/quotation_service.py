@@ -70,13 +70,13 @@ from app.services.order_states import (
     QUOTATION_LIVE,
     QUOTATION_TRANSITIONS,
     REVISABLE,
-    SALES_ORDER_TRANSITIONS,
     ensure_transition,
 )
 from app.services.order_support import (
     BOARD_PER_GROUP,
     DEFAULT_VALIDITY_DAYS,
     Actor,
+    DocumentDrafter,
     OrderBase,
     OrderRepositories,
     margin_gate,
@@ -100,9 +100,11 @@ def build_lines(data: builtins.list[QuotationLineIn]) -> builtins.list[Quotation
             packing=ln.packing,
             unit_price=ln.unit_price,
             discount_pct=ln.discount_pct,
-            price_source=(
-                PriceSource.MANUAL if ln.unit_price is not None else PriceSource.NONE
+            price_source=PriceSource(
+                ln.price_source
+                or (PriceSource.MANUAL if ln.unit_price is not None else PriceSource.NONE)
             ).value,
+            price_source_ref=ln.price_source_ref,
             unit_cost=ln.unit_cost,
             cost_source=CostSource.MANUAL.value if ln.unit_cost is not None else None,
             supplier_id=ln.supplier_id,
@@ -155,8 +157,9 @@ class QuotationService(OrderBase):
         *,
         costs_visible: bool,
         actor: Actor | None = None,
+        drafter: DocumentDrafter | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible)
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._actor = actor
 
     # ------------------------------------------------------------ reads
@@ -487,24 +490,8 @@ class QuotationService(OrderBase):
             payload={"ref": so.ref, "quotation_id": str(quotation.id)},
         )
         if data.issue_pi:
-            self._ensure_named_place(so.incoterm, so.incoterm_place)
-            ensure_transition(
-                "sales order",
-                SALES_ORDER_TRANSITIONS,
-                SalesOrderStatus.DRAFT,
-                SalesOrderStatus.PI_ISSUED,
-            )
-            so.pi_number = await self._numbering.next("proforma")
-            so.pi_date = today()
-            so.status = SalesOrderStatus.PI_ISSUED.value
-            await self._log(
-                action=AuditAction.UPDATE,
-                subject_type="sales_order",
-                subject_id=so.id,
-                summary=f"Issued proforma invoice {so.pi_number}",
-                event="sales_order.pi_issued",
-                payload={"ref": so.ref, "pi_number": so.pi_number},
-            )
+            # Same path as the issue-proforma action: number, status and the PI document.
+            await self._issue_proforma(so, pi_date=None)
 
         quotation.status = QuotationStatus.ACCEPTED.value
         quotation.decided_at = clock.now()
@@ -540,6 +527,42 @@ class QuotationService(OrderBase):
         )
         if quotation.supersedes_id is not None:
             await self._reinstate(quotation.supersedes_id, archived=quotation)
+
+    async def restore(self, quotation_id: uuid.UUID) -> QuotationDetail:
+        """Bring an archived draft back. A draft revision takes its place again: the revision it
+        superseded is superseded again, provided nothing moved on since (409 otherwise)."""
+        quotation = await self._require(quotation_id, lock=True)
+        previous = None
+        if quotation.archived_at is not None and quotation.supersedes_id is not None:
+            previous = await self._require(quotation.supersedes_id, lock=True)
+            newest = max(
+                (
+                    q.revision
+                    for q in await self._r.quotations.revisions(quotation.ref)
+                    if q.archived_at is None
+                ),
+                default=0,
+            )
+            if previous.status not in REVISABLE or newest != previous.revision:
+                raise ConflictError(
+                    copy.SALES["revision_moved_on"],
+                    details={"code": "revision_moved_on", "status": previous.status},
+                )
+        await self._restore_record(quotation, subject_type=SUBJECT, kind="quotation")
+        if previous is not None:
+            current = QuotationStatus(previous.status)
+            previous.status = QuotationStatus.SUPERSEDED.value
+            self._touch(previous)
+            await self._cancel_timers(SUBJECT, previous.id)
+            await self._status_logged(
+                previous,
+                current,
+                QuotationStatus.SUPERSEDED,
+                f"revision {quotation.revision} restored",
+            )
+        await self._r.quotations.flush()
+        await self._r.quotations.refresh(quotation)
+        return await self.quotation_detail(quotation)
 
     async def _reinstate(self, previous_id: uuid.UUID, *, archived: Quotation) -> None:
         """Undo a revision: the superseded quotation returns to rejected (it carries the buyer's

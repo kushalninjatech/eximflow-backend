@@ -594,6 +594,7 @@ def get_document_service(
     storage: ObjectStorage = Depends(get_object_storage),
     scanner: VirusScanner = Depends(get_upload_scanner),
     queue: TaskQueue = Depends(get_queue),
+    current: CurrentUser = Depends(get_current_user),
 ) -> DocumentService:
     settings = get_settings()
     return DocumentService(
@@ -610,6 +611,7 @@ def get_document_service(
         shipment_facts=TrackSignals(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+        costs_visible=can_see_costs(current.permissions),
     )
 
 
@@ -650,7 +652,10 @@ def get_document_field_service(
 ) -> DocumentFieldService:
     # Bank details on documents are shown in full only to people with finance access.
     return DocumentFieldService(
-        ctx, repos, reveal_sensitive=Permission.FINANCE_READ in current.permissions
+        ctx,
+        repos,
+        reveal_sensitive=Permission.FINANCE_READ in current.permissions,
+        costs_visible=can_see_costs(current.permissions),
     )
 
 
@@ -940,20 +945,6 @@ async def get_requirement_service(
     )
 
 
-async def get_quotation_service(
-    db: AsyncSession = DB,
-    ctx: TenantContext = Depends(get_tenant_context),
-    current: CurrentUser = Depends(get_current_user),
-) -> QuotationService:
-    return QuotationService(
-        ctx,
-        _order_repositories(db),
-        await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
-        actor=_actor(current),
-    )
-
-
 async def get_cost_sheet_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -1234,6 +1225,23 @@ async def get_compose_service(
             logo_max_bytes=settings.compose_logo_max_bytes,
             costs_visible=can_see_costs(current.permissions),
         ),
+    )
+
+
+async def get_quotation_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    compose: ComposeService = Depends(get_compose_service),
+) -> QuotationService:
+    """Accepting with `issue_pi` drafts the PI document like issue-proforma (ADR 0089)."""
+    return QuotationService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        actor=_actor(current),
+        drafter=compose,
     )
 
 
@@ -1862,6 +1870,7 @@ async def get_document_editor_service(
     numbering: NumberingService = Depends(get_numbering_service),
     pdf: PdfRenderer = Depends(get_pdf),
     storage: ObjectStorage = Depends(get_object_storage),
+    current: CurrentUser = Depends(get_current_user),
 ) -> DocumentEditorService:
     """The document editor, finalise, revise, versions and diffs (ADR 0095); no AI assist."""
     settings = get_settings()
@@ -1876,7 +1885,9 @@ async def get_document_editor_service(
         storage=storage,
         assist=None,
         settings=ComposeSettings(
-            ai_assist_enabled=False, logo_max_bytes=settings.compose_logo_max_bytes
+            ai_assist_enabled=False,
+            logo_max_bytes=settings.compose_logo_max_bytes,
+            costs_visible=can_see_costs(current.permissions),
         ),
     ).with_records(DocumentRecordRepository(db), DocumentDataOverrideRepository(db))
 

@@ -44,6 +44,8 @@ depends_on: str | Sequence[str] | None = None
 # Document types this migration adds to the type CHECKs other modules extend too.
 NEW_TYPES = ("QUOTATION", "SUPPLIER_PO")
 TYPE_CHECKS = ("generated_documents", "document_templates")
+# A quotation line priced from a price list (products-pricing's lookup).
+PRICE_SOURCE = "price_list"
 HEADERS = ("requirements", "quotations", "sales_orders", "purchase_orders")
 TABLES = (
     "quotation_cost_sheets",
@@ -267,8 +269,8 @@ ON CONFLICT (code) DO NOTHING
 """
 
 
-def _live_types(table: str) -> tuple[str, ...]:
-    """The document types the table's CHECK allows today (whatever migrations ran before)."""
+def _live_values(table: str, column: str) -> tuple[str, ...]:
+    """The values the column's CHECK allows today (whatever migrations ran before)."""
     definition = (
         op.get_bind()
         .execute(
@@ -276,19 +278,25 @@ def _live_types(table: str) -> tuple[str, ...]:
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                 "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
             ),
-            {"name": f"ck_{table}_document_type_code_valid", "table": table},
+            {"name": f"ck_{table}_{column}_valid", "table": table},
         )
         .scalar_one()
     )
     return tuple(dict.fromkeys(re.findall(r"'([^']+)'", str(definition))))
 
 
-def _set_types(table: str, types: Sequence[str]) -> None:
-    name = f"ck_{table}_document_type_code_valid"
+def _set_values(table: str, column: str, values: Sequence[str]) -> None:
+    name = f"ck_{table}_{column}_valid"
     op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}")
-    op.execute(
-        f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK (document_type_code IN ({_in(types)}))"
-    )
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column} IN ({_in(values)}))")
+
+
+def _live_types(table: str) -> tuple[str, ...]:
+    return _live_values(table, "document_type_code")
+
+
+def _set_types(table: str, types: Sequence[str]) -> None:
+    _set_values(table, "document_type_code", types)
 
 
 def upgrade() -> None:
@@ -302,11 +310,14 @@ def upgrade() -> None:
     for table in TYPE_CHECKS:
         live = _live_types(table)
         _set_types(table, (*live, *(t for t in NEW_TYPES if t not in live)))
+    sources = _live_values("quotation_lines", "price_source")
+    if PRICE_SOURCE not in sources:
+        _set_values("quotation_lines", "price_source", (*sources, PRICE_SOURCE))
     op.execute(DOCUMENT_TYPES)
 
 
 def downgrade() -> None:
-    touched = ("generated_documents", "document_templates", "documents")
+    touched = ("generated_documents", "document_templates", "documents", "quotation_lines")
     for table in touched:
         op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
     op.execute(
@@ -318,10 +329,18 @@ def downgrade() -> None:
         f"UPDATE documents SET document_type_code = 'OTHER' "
         f"WHERE document_type_code IN ({_in(NEW_TYPES)})"
     )
+    op.execute(
+        f"UPDATE quotation_lines SET price_source = 'manual' WHERE price_source = '{PRICE_SOURCE}'"
+    )
     for table in touched:
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     for table in TYPE_CHECKS:
         _set_types(table, tuple(t for t in _live_types(table) if t not in NEW_TYPES))
+    _set_values(
+        "quotation_lines",
+        "price_source",
+        tuple(v for v in _live_values("quotation_lines", "price_source") if v != PRICE_SOURCE),
+    )
     op.execute(f"DELETE FROM document_types WHERE code IN ({_in(NEW_TYPES)})")
     op.execute("ALTER TABLE generated_documents DROP CONSTRAINT ck_generated_documents_has_subject")
     op.execute(
