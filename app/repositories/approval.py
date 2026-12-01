@@ -67,6 +67,18 @@ class ApprovalRepository(BaseRepository[Approval]):
         stmt = select(Approval).where(Approval.id == approval_id).with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def pending_for_subject(self, subject_type: str, subject_id: uuid.UUID) -> list[Approval]:
+        stmt = (
+            select(Approval)
+            .where(
+                Approval.subject_type == subject_type,
+                Approval.subject_id == subject_id,
+                Approval.status == "pending",
+            )
+            .with_for_update()
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
     async def by_outbox_item(self, outbox_item_id: uuid.UUID) -> Approval | None:
         stmt = select(Approval).where(Approval.outbox_item_id == outbox_item_id).with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()

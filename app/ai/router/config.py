@@ -26,6 +26,8 @@ class ModelSpec(BaseModel):
     output: Decimal = Field(ge=0)
     supports_temperature: bool = False
     supports_images: bool = True
+    # Native tool use through our adapter (`LLMProvider.stream_turn`); planner tasks only.
+    supports_tools: bool = False
     price_verified: bool = True
     notes: str | None = None
 
@@ -41,7 +43,8 @@ class TaskSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tier: ModelTier
-    mode: Literal["structured", "chat"] = "structured"
+    # `planner`: Purser's tool loop (ADR 0058); only models with `supports_tools` are candidates.
+    mode: Literal["structured", "chat", "planner"] = "structured"
     prompt_version: str
     output_schema: str | None
     primary: str | None = None
@@ -60,8 +63,8 @@ class TaskSpec(BaseModel):
     def _shape(self) -> Self:
         if self.mode == "structured" and not self.output_schema:
             raise ValueError("structured tasks need an output_schema")
-        if self.mode == "chat" and (self.output_schema or self.second_opinion):
-            raise ValueError("chat tasks have no output_schema or second opinion")
+        if self.mode in ("chat", "planner") and (self.output_schema or self.second_opinion):
+            raise ValueError(f"{self.mode} tasks have no output_schema or second opinion")
         return self
 
 

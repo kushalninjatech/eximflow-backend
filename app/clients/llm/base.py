@@ -10,8 +10,13 @@ Every adapter offers two calls:
 - `stream_text`: plain text streaming for chat (Purser).
 
 Provider failures are raised as `LLMProviderError` subclasses; the router decides what to do next.
-Requests carry no tools: a model call made through this port can only return data (CLAUDE.md
-hard rule 3, BUILD_PROMPT §12).
+`complete_structured` and `stream_text` carry no tools: a model call made through them can only
+return data (CLAUDE.md hard rule 3, BUILD_PROMPT §12).
+
+The one exception is `stream_turn` (ADR 0058): Purser's planner, the only open-ended loop
+(BUILD_PROMPT §6.1). It streams text and returns the tool calls the model asked for; *our* code
+decides whether and how to run them. Readers never reach it (the router only routes `planner`
+tasks there), and adapters that don't implement it raise `ProviderRejectedError`.
 """
 
 from __future__ import annotations
@@ -43,7 +48,35 @@ class ImagePart:
     data: bytes
 
 
-type ContentPart = TextPart | ImagePart
+@dataclass(frozen=True, slots=True)
+class ToolCallPart:
+    """A tool call the model asked for (assistant side)."""
+
+    id: str
+    name: str
+    arguments: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResultPart:
+    """Our answer to one tool call (user side)."""
+
+    call_id: str
+    content: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderBlocksPart:
+    """A provider's own assistant content, echoed back unchanged on the next request of the same
+    turn (e.g. Anthropic thinking blocks must be passed back as they came). Other providers
+    ignore it and use the message's portable parts."""
+
+    provider: str
+    blocks: tuple[dict[str, object], ...]
+
+
+type ContentPart = TextPart | ImagePart | ToolCallPart | ToolResultPart | ProviderBlocksPart
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +94,18 @@ class LLMMessage:
 
     @property
     def text(self) -> str:
-        return "\n".join(p.text for p in self.parts if isinstance(p, TextPart))
+        """Readable text: text parts and tool results (what the model reads as words)."""
+        out: list[str] = []
+        for p in self.parts:
+            if isinstance(p, TextPart):
+                out.append(p.text)
+            elif isinstance(p, ToolResultPart):
+                out.append(p.content)
+        return "\n".join(out)
+
+    @property
+    def tool_calls(self) -> tuple[ToolCallPart, ...]:
+        return tuple(p for p in self.parts if isinstance(p, ToolCallPart))
 
 
 class LLMUsage(BaseModel):
@@ -133,6 +177,33 @@ class StreamEnd:
 type StreamEvent = TextDelta | StreamEnd
 
 
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    """A tool offered to the planner: name, description and JSON Schema of its input."""
+
+    name: str
+    description: str
+    input_schema: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnEnd:
+    """End of one planner step: usage, the tool calls asked for, and the assistant message to
+    append before the tool results (portable parts + the provider's own blocks)."""
+
+    model: str
+    provider: str
+    usage: LLMUsage
+    latency_ms: int
+    tool_calls: tuple[ToolCallPart, ...]
+    assistant: LLMMessage
+    request_id: str | None = None
+    stop_reason: str | None = None
+
+
+type TurnEvent = TextDelta | TurnEnd
+
+
 @dataclass(eq=False)
 class LLMProviderError(Exception):
     """A provider call failed. `message` is internal (logs, `llm_calls.error`), never shown."""
@@ -169,7 +240,20 @@ class LLMProvider(Protocol):
 
     def stream_text(self, request: LLMRequest) -> AsyncIterator[StreamEvent]: ...
 
+    def stream_turn(
+        self, request: LLMRequest, tools: Sequence[ToolSpec], *, tools_enabled: bool
+    ) -> AsyncIterator[TurnEvent]:
+        """One planner step. `tools_enabled=False` keeps the tools declared (stable prompt
+        prefix) but tells the model it may not call them now."""
+        ...
+
     async def close(self) -> None: ...
+
+
+async def unsupported_turn(provider: str, model: str) -> AsyncIterator[TurnEvent]:
+    """`stream_turn` for adapters without tool use: rejected, so the router falls back."""
+    raise ProviderRejectedError(provider, model, "tool turns are not supported by this adapter")
+    yield TextDelta("")  # pragma: no cover - makes this an async generator
 
 
 def parse_output[T: BaseModel](raw_text: str, output_type: type[T]) -> tuple[T | None, str | None]:
