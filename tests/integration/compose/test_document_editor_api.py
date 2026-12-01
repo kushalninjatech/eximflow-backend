@@ -55,9 +55,9 @@ async def test_bill_of_exchange_and_bank_letter_are_generated_from_master_data(
     sid = w.shipment["id"]
     ci = await generate(client, ws, "CI", shipment_id=sid)
     boe = await generate(client, ws, "DRAFT", shipment_id=sid)
-    cover = await generate(client, ws, "BANK_COVER", shipment_id=sid)
+    cover = await generate(client, ws, "LC_COVER", shipment_id=sid)
     assert boe["doc_number"].startswith("BOE/")
-    assert cover["doc_number"].startswith("BCL/")
+    assert cover["doc_number"].startswith("LCP/")
     assert boe["template_ref"].startswith("builtin:DRAFT:")
     html = (await client.get(f"{GENERATED}/{boe['id']}/html", headers=ws.headers())).text
     assert "FIRST of Exchange" in html
@@ -85,6 +85,34 @@ async def test_a_bill_without_an_lc_is_drawn_on_the_buyer_against_the_invoice(
     assert bill["drawn_under"] == f"AGAINST INVOICE NO. {ci['doc_number']}"
     assert bill["drawee_lines"][0].startswith("Rhein <Synthetic> Chemie")
     assert bill["payee"] == "OURSELVES"
+
+
+async def test_the_covering_letter_is_a_collection_instruction_without_an_lc(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    # Paid in advance: no bank letter at all.
+    r = await client.post(
+        "/api/v1/documents/generate",
+        json={"type": "LC_COVER", "shipment_id": sid},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 409
+    got = await client.get(f"/api/v1/shipments/{sid}", headers=ws.headers())
+    r = await client.patch(
+        f"/api/v1/shipments/{sid}",
+        json={"payment_method": "dp"},
+        headers={**ws.headers(), "If-Match": got.headers["etag"]},
+    )
+    assert r.status_code == 200, r.text
+    await generate(client, ws, "CI", shipment_id=sid)
+    cover = await generate(client, ws, "LC_COVER", shipment_id=sid)
+    html = (await client.get(f"{GENERATED}/{cover['id']}/html", headers=ws.headers())).text
+    assert "DOCUMENTS FOR COLLECTION" in html
+    assert "URC 522" in html
+    bill = (await data_of(client, ws, cover["document_id"])).json()["data"]["master"]["bill"]
+    assert bill["collection_terms"] == "D/P"
 
 
 async def test_a_bill_needs_a_shipment(client: httpx.AsyncClient, ws: Workspace) -> None:

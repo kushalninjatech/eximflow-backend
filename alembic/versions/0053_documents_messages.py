@@ -2,27 +2,29 @@
 message templates, inbox by hand
 
 Revision ID: 0053
-Revises: 0040
+Revises: 0054
 Create Date: 2026-12-01
 
 ADRs 0094-0097 (Build 2, C3).
 
 - `documents`: issuer (party or name), `row_version` (metadata ETag), `archived_at`, `locked_at`/
   `locked_by` (finalised), `revision_reason`.
-- `generated_documents`: `base_context`, `overrides`, `version`; `DRAFT` (bill of exchange) and
-  `BANK_COVER` join the generated types (also on `document_templates`), and `BANK_COVER` joins the
-  global `document_types` registry.
+- `generated_documents`: `base_context`, `overrides`, `version`; `DRAFT` (bill of exchange) joins
+  the generated types (also on `document_templates`); `LC_COVER` becomes the bank covering letter
+  for collections too (its registry name and description).
 - `document_data_overrides` (tenant): who changed which value of a generated document, old -> new.
 - `message_templates` and `outbound_messages` (tenant).
 - `message_threads`: assignee, read and archived state, `version`.
 - `approvals`: automation `manual` and route / route reason `sent_by_person` for a message a person
   sent themselves.
 
-Value lists are frozen here (ADR 0006): later changes come with their own migration.
+CHECK value lists are extended from what the database allows *now* (other modules add values in
+parallel migrations), and the downgrade removes only the values added here.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -32,78 +34,69 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0053"
-down_revision: str | None = "0040"
+down_revision: str | None = "0054"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 NEW_TABLES = ("message_templates", "outbound_messages", "document_data_overrides")
 
-_OLD_DOC_TYPES = ("PI", "CI", "PL", "SI", "VGM", "COO", "DGD", "INS", "LC_COVER")
-_NEW_DOC_TYPES = (*_OLD_DOC_TYPES, "DRAFT", "BANK_COVER")
-_AUTOMATIONS = (
-    "smart_inbox",
-    "document_reading",
-    "document_check",
-    "document_drafting",
-    "follow_ups",
-    "freight_quotes",
-    "live_tracking",
-    "collections",
-    "purser",
+# Values this migration adds to CHECK constraints other modules extend too.
+ADDED: dict[tuple[str, str], tuple[str, ...]] = {
+    ("document_templates", "document_type_code"): ("DRAFT",),
+    ("generated_documents", "document_type_code"): ("DRAFT",),
+    ("approvals", "automation"): ("manual",),
+    ("approvals", "route"): ("sent_by_person",),
+    ("approvals", "route_reason"): ("sent_by_person",),
+}
+# The new tables take the record kinds the record framework allows at this point.
+SUBJECT_SOURCE = ("file_links", "subject_type")
+
+LC_COVER_NEW = (
+    "Bank covering letter (LC presentation or collection)",
+    "Our letter to our bank with the documents: a presentation under a letter of credit or a "
+    "collection (D/P, D/A, CAD)",
 )
-_ROUTES = ("require_approval", "auto_with_undo")
-_ROUTE_REASONS = (
-    "never_automatic",
-    "first_contact",
-    "sensitive_recipient",
-    "risk_flags",
-    "no_policy",
-    "policy_mismatch",
-    "always_ask",
-    "low_confidence",
-    "conditions_not_met",
-    "policy_allows",
+LC_COVER_OLD = (
+    "LC presentation cover letter",
+    "Our covering schedule when presenting documents under a letter of credit",
 )
 
-BANK_COVER_TYPE = """
-INSERT INTO document_types
-  (code, name, category, default_issuer_role, we_generate, directions, expected_fields,
-   pack_code, description, sort_order, is_active)
-VALUES
-  ('BANK_COVER', 'Bank covering letter / collection instruction', 'financial', NULL, true,
-   ARRAY['export']::varchar[],
-   ARRAY['invoice.number', 'invoice.amount', 'invoice.currency']::varchar[],
-   '_global', 'Our letter to our bank with the documents for collection or presentation', 346,
-   true)
-ON CONFLICT (code) DO NOTHING
-"""
+
+def _name(table: str, column: str) -> str:
+    return f"ck_{table}_{column}_valid"
 
 
-def _quoted(values: Sequence[str]) -> str:
-    return ", ".join(f"'{v}'" for v in values)
-
-
-def _check(table: str, name: str, expr: str) -> None:
-    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}")
-    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({expr})")
-
-
-def _doc_type_checks(types: Sequence[str]) -> None:
-    for table in ("document_templates", "generated_documents"):
-        _check(
-            table,
-            f"ck_{table}_document_type_code_valid",
-            f"document_type_code IN ({_quoted(types)})",
+def _live_values(table: str, column: str) -> tuple[str, ...]:
+    """The values the column's CHECK allows today (whatever migrations ran before)."""
+    definition = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
+            ),
+            {"name": _name(table, column), "table": table},
         )
+        .scalar_one()
+    )
+    return tuple(dict.fromkeys(re.findall(r"'([^']+)'", str(definition))))
 
 
-def _approval_checks(*, manual: bool) -> None:
-    automations = (*_AUTOMATIONS, "manual") if manual else _AUTOMATIONS
-    routes = (*_ROUTES, "sent_by_person") if manual else _ROUTES
-    reasons = (*_ROUTE_REASONS, "sent_by_person") if manual else _ROUTE_REASONS
-    _check("approvals", "ck_approvals_automation_valid", f"automation IN ({_quoted(automations)})")
-    _check("approvals", "ck_approvals_route_valid", f"route IN ({_quoted(routes)})")
-    _check("approvals", "ck_approvals_route_reason_valid", f"route_reason IN ({_quoted(reasons)})")
+def _set(table: str, column: str, values: Sequence[str], *, nullable: bool = False) -> None:
+    allowed = ", ".join(f"'{v}'" for v in values)
+    expr = f"{column} IN ({allowed})"
+    if nullable:
+        expr = f"{column} IS NULL OR {expr}"
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {_name(table, column)}")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {_name(table, column)} CHECK ({expr})")
+
+
+def _unforced(table: str, statement: str) -> None:
+    """A statement over every tenant's rows: FORCE RLS hides them even from the owner, so it is
+    lifted for this one statement, inside the migration's transaction."""
+    op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
+    op.execute(statement)
+    op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
 
 
 def upgrade() -> None:
@@ -156,10 +149,6 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "purpose IN ('quote_cover', 'si_to_forwarder', 'shipment_advice', 'payment_reminder', 'document_cover', 'general')",
             name=op.f("ck_message_templates_purpose_valid"),
-        ),
-        sa.CheckConstraint(
-            "subject_type IS NULL OR subject_type IN ('party', 'product', 'requirement', 'quotation', 'sales_order', 'purchase_order', 'shipment', 'document', 'letter_of_credit', 'invoice', 'payment', 'message_thread', 'task', 'company_registration')",
-            name=op.f("ck_message_templates_subject_type_valid"),
         ),
         sa.CheckConstraint(
             "(whatsapp_template_name IS NULL) = (whatsapp_language IS NULL)",
@@ -226,10 +215,6 @@ def upgrade() -> None:
         sa.Column("updated_by", sa.Uuid(), nullable=True),
         sa.CheckConstraint(
             "channel IN ('email', 'whatsapp')", name=op.f("ck_outbound_messages_channel_valid")
-        ),
-        sa.CheckConstraint(
-            "subject_type IN ('party', 'product', 'requirement', 'quotation', 'sales_order', 'purchase_order', 'shipment', 'document', 'letter_of_credit', 'invoice', 'payment', 'message_thread', 'task', 'company_registration')",
-            name=op.f("ck_outbound_messages_subject_type_valid"),
         ),
         sa.CheckConstraint(
             "cardinality(contact_ids) >= 1", name=op.f("ck_outbound_messages_has_recipients")
@@ -422,9 +407,17 @@ def upgrade() -> None:
     )
 
     op.create_check_constraint("ck_documents_row_version_positive", "documents", "row_version >= 1")
-    _doc_type_checks(_NEW_DOC_TYPES)
-    _approval_checks(manual=True)
-    op.execute(BANK_COVER_TYPE)
+    for (table, column), values in ADDED.items():
+        current = _live_values(table, column)
+        _set(table, column, (*current, *(v for v in values if v not in current)))
+    kinds = _live_values(*SUBJECT_SOURCE)
+    _set("message_templates", "subject_type", kinds, nullable=True)
+    _set("outbound_messages", "subject_type", kinds)
+    op.execute(
+        sa.text(
+            "UPDATE document_types SET name = :n, description = :d WHERE code = 'LC_COVER'"
+        ).bindparams(n=LC_COVER_NEW[0], d=LC_COVER_NEW[1])
+    )
     for table in NEW_TABLES:
         for statement in tenant_rls_sql(table):
             op.execute(statement)
@@ -433,23 +426,18 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in reversed(NEW_TABLES):
         op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
-    # Rows only the new values allow go, as in migration 0026: a person-sent approval, a generated
-    # bill of exchange or bank letter and their templates. FORCE RLS applies to the owner too, so
-    # it is lifted for this cross-tenant cleanup only, inside the migration's transaction.
-    for table, where in (
-        ("approvals", "automation = 'manual'"),
-        ("generated_documents", "document_type_code IN ('DRAFT', 'BANK_COVER')"),
-        ("document_templates", "document_type_code IN ('DRAFT', 'BANK_COVER')"),
-    ):
-        op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
-        op.execute(f"DELETE FROM {table} WHERE {where}")
-        op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
-    _approval_checks(manual=False)
-    _doc_type_checks(_OLD_DOC_TYPES)
-    # Kept while documents of the type exist (the foreign key decides), as in migration 0024.
+    # Rows only the values added here allow go first (as migration 0026 does): person-sent
+    # approvals, generated bills of exchange and their templates. Then exactly those values leave
+    # the constraints; values other modules added stay.
+    _unforced("approvals", "DELETE FROM approvals WHERE automation = 'manual'")
+    for table in ("generated_documents", "document_templates"):
+        _unforced(table, f"DELETE FROM {table} WHERE document_type_code = 'DRAFT'")
+    for (table, column), values in ADDED.items():
+        _set(table, column, tuple(v for v in _live_values(table, column) if v not in values))
     op.execute(
-        "DO $$ BEGIN DELETE FROM document_types WHERE code = 'BANK_COVER'; "
-        "EXCEPTION WHEN foreign_key_violation THEN NULL; END $$"
+        sa.text(
+            "UPDATE document_types SET name = :n, description = :d WHERE code = 'LC_COVER'"
+        ).bindparams(n=LC_COVER_OLD[0], d=LC_COVER_OLD[1])
     )
     op.drop_constraint("ck_documents_row_version_positive", "documents", type_="check")
     op.drop_index(

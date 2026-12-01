@@ -201,6 +201,11 @@ class LCStatus(StrEnum):
     UTILIZED = "utilized"
     EXPIRED = "expired"
     CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+# An LC in one of these takes no more writes (edits, links, scrutiny, drawings), ADR 0099.
+LC_ENDED_STATUSES = frozenset({LCStatus.EXPIRED, LCStatus.CLOSED, LCStatus.CANCELLED})
 
 
 class LCAmendmentStatus(StrEnum):

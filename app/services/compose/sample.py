@@ -174,7 +174,7 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
 
 def sample_context(doc_type: ComposeDocType) -> ComposeContext:
     master = sample_master(with_totals=doc_type is ComposeDocType.PI)
-    if doc_type in (ComposeDocType.DRAFT, ComposeDocType.BANK_COVER):
+    if doc_type in (ComposeDocType.DRAFT, ComposeDocType.LC_COVER):
         master = master.model_copy(
             update={
                 "bill": BillSnap(

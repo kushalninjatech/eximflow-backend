@@ -118,6 +118,102 @@ PRICING: Final[dict[str, str]] = {
     "incomplete": "Still missing: {missing}.",
 }
 
+# Products and pricing (ADRs 0082-0084): product catalogue, price lists, the price lookup.
+PRODUCT_CATALOG: Final[dict[str, str]] = {
+    "product_not_found": "Product not found.",
+    "packing_not_found": "Packing not found.",
+    "classification_not_found": "No tariff codes for this product in {country} yet.",
+    "classification_exists": "These codes were set meanwhile. Reload and try again.",
+    "classification_missing": "There are no codes to update. Reload and try again.",
+    "tariff_code_invalid": "{direction} code: {message}",
+    "hs6_differs": "{direction} code {code} doesn't start with the product's HS code {hs6}.",
+    "policy_unconfirmed": "Not listed as regulated in our data for {country}. Confirm the export policy of {code} in the official schedule.",
+    "no_pack_data": "We have no export policy or incentive data for {country} yet.",
+    "unit_unknown": "{unit} isn't a UN/ECE unit we know.",
+    "unit_is_base": "{unit} is the product's own unit; it needs no conversion.",
+    "unit_duplicate": "{unit} is listed twice.",
+    "factor_required": "Enter how many {base} one {unit} is.",
+    "factor_positive": "A conversion factor must be more than zero.",
+    "factor_fixed": "1 {unit} is always {expected} {base}.",
+    "factor_disagrees": "1 {unit} = {expected} {base} follows from your {other} conversion; the two disagree.",
+    "units_invalid": "Some unit conversions need fixing.",
+    "package_type_unknown": "{code} isn't a UN/ECE package type code.",
+    "container_type_unknown": "{code} isn't a container type we know.",
+    "container_type_duplicate": "Container type {code} is listed twice.",
+    "quantity_unit_not_convertible": "{unit} doesn't convert to the product's unit {base}. Add the conversion under Units first.",
+    "weight_unit_invalid": "{unit} isn't a unit of weight.",
+    "dimension_unit_invalid": "{unit} isn't a unit of length.",
+    "weights_disagree": "Gross weight must equal net plus tare ({expected}).",
+    "gross_below_net": "Gross weight can't be less than the net weight.",
+    "gross_below_tare": "Gross weight must be more than the tare.",
+    "volume_too_small": "These dimensions give a volume too small to record.",
+    "quantity_positive": "Enter a quantity above zero.",
+    "packing_in_use": "Price lists still use this packing. Remove it from them first.",
+    "unit_in_use": "Packings {packings} are counted in {unit}; keep that conversion or change them first.",
+    "sku_taken": "A product with SKU {sku} already exists.",
+}
+
+PRICE_LISTS: Final[dict[str, str]] = {
+    "not_found": "Price list not found.",
+    "currency_has_lines": "This list has prices in {currency}. Clone it into the new currency instead.",
+    "activate_empty": "Add at least one line before activating this price list.",
+    "rate_required": "Give the exchange rate from {source} to {target} to convert the prices.",
+    "rate_not_needed": "The currency doesn't change; leave out the exchange rate.",
+    "buyer_unknown": "Some buyers aren't parties in this workspace.",
+    "buyer_archived": "Some buyers are archived. Restore them or remove them from the list.",
+    "product_unknown": "Some products aren't in this workspace.",
+    "product_archived": "Some products are archived. Restore them or remove their lines.",
+    "packing_unknown": "Some packings don't belong to their line's product.",
+    "line_duplicate": "Two lines have the same product, packing and unit.",
+    "unit_not_convertible": "{unit} doesn't convert to {sku}'s unit {base}.",
+    "price_negative": "The change would make {count} price(s) negative.",
+    "nothing_matched": "No lines match this filter.",
+    "product_archived_lookup": "This product is archived. Restore it to price it.",
+    "explain_match": "{ref} {name} ({scope_label}, {currency}{incoterm}, valid {validity}): {price} per {unit}{break_text}.",
+    "explain_break": " from {quantity} {unit}",
+    "explain_none": "No active price list prices this product for this buyer, date and quantity.",
+    "validity_open": "open-ended",
+}
+
+PRICE_LIST_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "active": "Active",
+    "inactive": "Inactive",
+}
+
+PRICE_SCOPE_LABELS: Final[dict[str, str]] = {
+    "buyer": "buyer's own list",
+    "country": "list for the buyer's country",
+    "general": "general list",
+}
+
+PRICE_CANDIDATE_LABELS: Final[dict[str, str]] = {
+    "matched": "Used for this price",
+    "outranked": "Applies, but a more specific or more recent list wins",
+    "not_active": "List isn't active",
+    "not_valid_on_date": "List isn't valid on this date",
+    "buyer_not_covered": "List is for other buyers or countries",
+    "currency_mismatch": "List is in another currency",
+    "incoterm_mismatch": "List is on another Incoterm",
+    "packing_mismatch": "Line is for another packing",
+    "unit_not_convertible": "Line's unit doesn't convert to the asked unit",
+    "below_moq": "Quantity is below the line's minimum order",
+}
+
+EXPORT_POLICY_LABELS: Final[dict[str, str]] = {
+    "free": "Free",
+    "restricted": "Restricted (licence needed)",
+    "prohibited": "Prohibited",
+    "ste": "Only through a State Trading Enterprise",
+}
+
+PRODUCT_GROUP_LABELS: Final[dict[str, str]] = {
+    "dg": "Dangerous goods",
+    "not_dg": "Not dangerous goods",
+    "none": "Not set",
+}
+
+
 # Commercial module: status labels for boards and messages for refused actions.
 ORDER_STATUS_LABELS: Final[dict[str, str]] = {
     "new": "New",
@@ -439,8 +535,7 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "PL": "Packing list",
     "SI": "Shipping instructions",
     "VGM": "Verified gross mass declaration",
-    "LC_COVER": "LC presentation cover letter",
-    "BANK_COVER": "Bank covering letter / collection instruction",
+    "LC_COVER": "Bank covering letter (LC presentation or collection)",
     "BKG": "Booking confirmation",
     "BL_DRAFT": "Bill of lading (draft)",
     "BL": "Bill of lading",
@@ -694,6 +789,159 @@ IMPORTS: Final[dict[str, str]] = {
     "ambiguous_one": "'{header}' is ambiguous",
     "ambiguous_many": "{count} columns are ambiguous",
     "suggested_by_ai": "Suggested by AI",
+    # Import wizard (ADR 0106, 0107).
+    "missing_one_of": "Map a column to one of {fields} before importing.",
+    "mapping_not_confirmed": "Confirm the column mapping first.",
+    "row_not_found": "Row {row} isn't in this import.",
+    "row_already_imported": "Row {row} has already been imported. Change the record itself.",
+    "edit_field_not_allowed": "{field} isn't part of a {kind} import.",
+    "in_file_row": "row {row} of this file",
+    "validated_summary": "{valid} rows ready, {invalid} to fix, {duplicate} already exist",
+    "completed_summary": "{created} imported, {invalid} to fix, {duplicate} already exist",
+}
+
+# What each import column holds: the template header and the label of a row error's field.
+# Every header is one the deterministic mapper recognises (tests/services/imports/test_kinds.py).
+IMPORT_FIELD_LABELS: Final[dict[str, str]] = {
+    "legal_name": "Company name",
+    "display_name": "Short name",
+    "roles": "Party type",
+    "country": "Country",
+    "tax_id": "Tax ID",
+    "email": "Email",
+    "website": "Website",
+    "phone": "Phone",
+    "whatsapp": "WhatsApp",
+    "contact_name": "Contact person",
+    "address_line1": "Address",
+    "address_line2": "Address line 2",
+    "city": "City",
+    "region": "State or region",
+    "postal_code": "Postal code",
+    "default_currency": "Currency",
+    "payment_terms_days": "Credit days",
+    "notes": "Notes",
+    "sku": "SKU",
+    "name": "Product name",
+    "description": "Description",
+    "category": "Category",
+    "hs_code": "HS code",
+    "unit": "Unit",
+    "net_weight_per_unit": "Net weight",
+    "weight_unit": "Weight unit",
+    "origin_country": "Country of origin",
+    "default_packing": "Packing",
+    "is_dg": "Dangerous goods",
+    "title": "Job title",
+    "is_primary": "Primary contact",
+    "ignore": "Don't import",
+}
+
+# Template notes ("What to enter"), per import kind and field.
+IMPORT_FIELD_NOTES: Final[dict[str, dict[str, str]]] = {
+    "parties": {
+        "legal_name": "The registered name, as it appears on invoices.",
+        "display_name": "A shorter name used on screens. Optional.",
+        "roles": (
+            "Customer, supplier, forwarder, CHA, bank, carrier, insurer, notify party or "
+            "consignee. Separate several with commas; blank means other."
+        ),
+        "country": "The country's name or 2-letter code, like Germany or DE.",
+        "tax_id": "VAT, GSTIN, EIN, TRN or another tax number. Its type is worked out from the country.",
+        "email": "The main contact's email. Its domain helps match incoming mail to this party.",
+        "website": "Optional.",
+        "phone": "With the country code (+49 30 1234567), or a local number of the party's country.",
+        "whatsapp": "A WhatsApp number, written like a phone number.",
+        "contact_name": "The main contact. Becomes the party's primary contact.",
+        "address_line1": "Street and number. The address is kept when the city is filled too.",
+        "address_line2": "Optional.",
+        "city": "The city of the address.",
+        "region": "State, province or emirate. Optional.",
+        "postal_code": "Optional.",
+        "default_currency": "3-letter code, like USD or EUR.",
+        "payment_terms_days": "Whole days of credit, 0 to 365.",
+        "notes": "Anything else worth keeping. Optional.",
+    },
+    "products": {
+        "sku": "Your item code. Must be unique; spaces become hyphens.",
+        "name": "The product name used on quotations and invoices.",
+        "description": "Optional.",
+        "category": "Food, chemicals, textiles, engineering, pharma… Anything else becomes other.",
+        "hs_code": "The tariff code, 4 to 12 digits (dots and spaces are fine). Keep leading zeros.",
+        "unit": "Unit of sale: kg, pcs, MT, litre, box… or a UN/ECE code like KGM. Blank means pieces.",
+        "net_weight_per_unit": "Net weight of one unit, a number like 25 or 0.5.",
+        "weight_unit": "Unit of the net weight. Blank means kg.",
+        "origin_country": "The country's name or 2-letter code.",
+        "default_packing": "How it's usually packed, like 25 kg bags. Optional.",
+        "is_dg": "Yes or no. Blank means no.",
+    },
+    "contacts": {
+        "legal_name": (
+            "The company this person works for, as it is named in EximFlow (or its short name). "
+            "Use the tax ID instead when two companies share a name."
+        ),
+        "tax_id": "The company's tax ID. When given, it decides the company.",
+        "country": "The company's country. Only needed to tell apart companies with the same name.",
+        "contact_name": "The person's full name.",
+        "title": "Job title or designation. Optional.",
+        "email": "At least one of email, phone or WhatsApp.",
+        "phone": "With the country code, or a local number of the company's country.",
+        "whatsapp": "A WhatsApp number, written like a phone number.",
+        "is_primary": "Yes makes this person the company's primary contact. Blank means no.",
+        "notes": "Optional.",
+    },
+}
+
+# Row errors of an import (ADR 0106). `{label}` is the field's label; validators' own codes use
+# VALIDATION_MESSAGES instead.
+IMPORT_ROW_ERRORS: Final[dict[str, str]] = {
+    "required": "{label} is empty.",
+    "too_long": "{label} is longer than {limit} characters.",
+    "invalid": "{label} isn't valid: {detail}",
+    "country_unknown": "We don't recognise the country '{value}'. Use its name or 2-letter code.",
+    "unit_unknown": "We don't recognise the unit '{value}'. Use kg, pcs, MT, litre or a UN/ECE code.",
+    "role_unknown": (
+        "We don't recognise the party type '{value}'. Use customer, supplier, forwarder, CHA, "
+        "bank, carrier or insurer."
+    ),
+    "not_yes_no": "{label} must be yes or no, not '{value}'.",
+    "not_a_number": "{label} must be a number, not '{value}'.",
+    "out_of_range": "{label} must be between {low} and {high}.",
+    "template_example": "This is the template's example row. Replace it with your data or delete it.",
+    "party_not_found": "No company in your parties matches '{value}'.",
+    "party_ambiguous": (
+        "{count} companies match '{value}'. Add the tax ID or the country to choose one."
+    ),
+    "party_archived": "'{value}' is archived. Restore it before adding contacts.",
+    "contact_unreachable": "Add an email, phone or WhatsApp number for this contact.",
+    "not_created": "This row couldn't be imported: {detail}",
+    "row_invalid": "This row isn't valid.",
+}
+
+# Why a row is a duplicate; `{other}` names the existing record or "row 2 of this file".
+IMPORT_DUPLICATE_REASONS: Final[dict[str, str]] = {
+    "tax_id": "Same tax ID as {other}",
+    "email_domain": "Same email domain as {other}",
+    "name": "Similar name to {other}",
+    "sku": "Same SKU as {other}",
+    "product": "Same product as {other}",
+    "contact_email": "Same email as {other}",
+    "contact_phone": "Same phone number as {other}",
+}
+
+# The downloadable import templates (ADR 0106).
+IMPORT_TEMPLATES: Final[dict[str, str]] = {
+    "notes_sheet": "Notes",
+    "column": "Column",
+    "required": "Required",
+    "what_to_enter": "What to enter",
+    "example": "Example",
+    "yes": "Yes",
+    "no": "",
+    "intro": (
+        "Fill one row per record from row 3 on, and delete the example in row 2. "
+        "Keep the headers; columns you don't need can be left empty."
+    ),
 }
 
 
@@ -721,6 +969,8 @@ VALIDATION_MESSAGES: Final[dict[str, str]] = {
     "hs.length": "{schedule} codes have {expected} digits; this one has {actual}.",
     "hs.chapter": "Chapter {chapter} does not exist in the Harmonized System.",
     "hs.implausible": "Chapter {chapter} does not usually cover {category}; please check the code.",
+    "cas.format": "A CAS number has 2-7 digits, 2 digits and a check digit, like 67-64-1.",
+    "cas.check_digit": "The CAS number's check digit should be {expected}, not {actual}.",
     "iban.format": "An IBAN starts with a 2-letter country code and 2 check digits.",
     "iban.country": "{country} does not use IBANs.",
     "iban.length": "IBANs from {country} have {expected} characters; this one has {actual}.",
@@ -1051,6 +1301,8 @@ EVENT_LINES: Final[dict[str, str]] = {
     "integration.disconnected": "App disconnected",
     "import.mapping_proposed": "Import columns matched, waiting for your check",
     "import.completed": "Import finished",
+    "import.validated": "Import checked: {valid} rows ready, {invalid} to fix",
+    "import.row_updated": "Import row {row_number} fixed",
     "letter_of_credit.received": "Letter of credit received",
     "letter_of_credit.amendment_received": "Letter of credit amendment received",
     "rule_suggestion.proposed": "Suggested by AI: a new document rule",
@@ -1997,6 +2249,11 @@ def all_strings() -> list[str]:
         *RISK.values(),
         *INBOX.values(),
         *IMPORTS.values(),
+        *IMPORT_FIELD_LABELS.values(),
+        *(note for notes in IMPORT_FIELD_NOTES.values() for note in notes.values()),
+        *IMPORT_ROW_ERRORS.values(),
+        *IMPORT_DUPLICATE_REASONS.values(),
+        *IMPORT_TEMPLATES.values(),
         *INVOICE_STATUS_LABELS.values(),
         *PAYMENT_STATUS_LABELS.values(),
         *BUCKET_LABELS.values(),
@@ -2248,6 +2505,7 @@ SUBJECT_LABELS: Final[dict[str, str]] = {
     "document_template": "Template",
     "saved_view": "Saved view",
     "company_registration": "Registration",
+    "price_list": "Price list",
 }
 
 ARCHIVE: Final[dict[str, str]] = {
@@ -2381,6 +2639,7 @@ EXPORT_RESOURCE_LABELS: Final[dict[str, str]] = {
     "quotations": "Quotations",
     "sales_orders": "Sales orders",
     "invoices": "Invoices",
+    "price_lists": "Price lists",
 }
 
 EXPORT_COLUMNS: Final[dict[str, str]] = {
@@ -2436,6 +2695,14 @@ EXPORT_COLUMNS: Final[dict[str, str]] = {
     "outstanding_amount": "Outstanding",
     "kind": "Kind",
     "created_at": "Created",
+    # Products and price lists (ADRs 0082, 0083).
+    "customs_description": "Customs description",
+    "technical_name": "Technical name",
+    "cas_number": "CAS number",
+    "grade": "Grade",
+    "valid_from": "Valid from",
+    "valid_to": "Valid to",
+    "countries": "Countries",
 }
 
 SEARCH: Final[dict[str, str]] = {
@@ -2638,3 +2905,209 @@ INBOX_ACTIONS: Final[dict[str, str]] = {
     "attachment_risky": "This attachment was flagged as unsafe and can't be saved.",
     "attachment_saved": "Saved {name} from a message",
 }
+# ---------------------------------------------------------------- customs, LC and bank (C4)
+
+SUBJECT_LABELS.update(
+    {"customs_declaration": "Customs declaration", "bank_submission": "Bank submission"}
+)
+MATCHED_ON_LABELS.update({"declaration_number": "Declaration number"})
+
+# Declaration validation (ADR 0098). Pack-specific messages live in the pack.
+CUSTOMS_ISSUES: Final[dict[str, str]] = {
+    "line_duplicate": "Two lines have the same line number.",
+    "number_and_date": "Give the declaration number and its date together.",
+    "number_format": "{label} doesn't look right: {hint}.",
+    "number_unusual": "{label} is unusual ({hint}); check it against the filed copy.",
+    "office_required": "{label} is needed once the declaration is filed.",
+    "office_format": "{label} doesn't look right: {hint}.",
+    "rate_required": "Give the exchange rate used on the declaration.",
+    "base_value_mismatch": (
+        "Value times rate is {expected} {currency}; the value in {currency} doesn't match."
+    ),
+    "lines_total_mismatch": "The lines add up to {total}; the declaration says {value}.",
+    "field_unknown": "{key} isn't a field of this declaration.",
+    "field_required": "{label} is required.",
+    "field_invalid": "{label} must be {hint}.",
+}
+
+CUSTOMS: Final[dict[str, str]] = {
+    # customs job and checklist (CUS-02/03)
+    "job_saved": "{ref}: customs broker job saved",
+    "document_not_found": "One of those documents doesn't exist in this workspace.",
+    "broker_not_found": "Choose a customs broker from your parties.",
+    "broker_role": "That party isn't marked as a customs broker; add the role to it first.",
+    "checklist_source": "Upload the checklist file or choose a document we already hold (one).",
+    "checklist_duplicate": "This file is already checklist version {version}.",
+    "checklist_added": "{ref}: customs checklist version {version} received",
+    "checklist_not_found": "Checklist version not found.",
+    "checklist_decided": "This checklist version has already been decided.",
+    "checklist_not_latest": "A newer checklist version exists; review that one.",
+    "checklist_approved": "{ref}: customs checklist version {version} approved",
+    "checklist_returned": (
+        "{ref}: customs checklist version {version} returned with {count} correction(s)"
+    ),
+    # declarations (CUS-01/04/05)
+    "declaration_not_found": "Customs declaration not found.",
+    "shipment_not_found": "Choose a shipment from this workspace.",
+    "declaration_type_unknown": "{code} isn't a declaration type for {country}.",
+    "declaration_direction": "A {name} isn't used on {direction} shipments.",
+    "declaration_invalid": "Some fields of the {name} need attention.",
+    "number_taken": "Declaration {number} of that date is already recorded.",
+    "product_not_found": "One of those products doesn't exist in this workspace.",
+    "declaration_added": "{label} recorded for {ref}",
+    "declaration_updated": "{label} updated ({ref})",
+    "declaration_cleared": (
+        "This declaration is cleared: its number, date and type can't change. Record an "
+        "amendment instead."
+    ),
+    "declaration_cancelled_closed": "This declaration is cancelled and can't be changed.",
+    "declaration_not_filed": "Record the declaration's number and date before its events.",
+    "event_kind_unknown": "{kind} isn't an event of a {name}.",
+    "event_ref_required": "Give the {label}.",
+    "event_before_declaration": "The event can't be dated before the declaration.",
+    "event_before_clearance": "The goods can't exit before customs cleared them.",
+    "event_in_future": "The event can't be dated in the future.",
+    "already_cleared": "Clearance is already recorded for this declaration.",
+    "not_cleared": "Record the clearance before the exit.",
+    "already_exited": "The exit is already recorded for this declaration.",
+    "event_recorded": "{event}: {label} ({ref})",
+    "cancel_after_clearance": (
+        "A cleared declaration can't be cancelled here; record an amendment with customs."
+    ),
+    "declaration_cancelled": "{label} cancelled: {reason}",
+}
+_REQUIREMENT_LABELS.update(
+    {
+        "customs:filed": "a customs declaration filed",
+        "customs:cleared": "customs clearance recorded on the declaration",
+        "bank:lodged": "the documents lodged with a bank",
+    }
+)
+
+LC_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft_received": "Draft received",
+    "received": "Received",
+    "under_review": "Under review",
+    "amendment_requested": "Amendment requested",
+    "accepted": "Accepted",
+    "utilized": "Utilised",
+    "expired": "Expired",
+    "closed": "Closed",
+    "cancelled": "Cancelled",
+}
+
+LC_LIFECYCLE: Final[dict[str, str]] = {
+    "updated": "LC {number}: terms edited",
+    "moved": "LC {number}: {status}",
+    "lc_closed": "LC {number} is {status}; it can't be changed.",
+    "dates": "The latest shipment and issue dates can't be after the expiry date.",
+    "illegal_transition": "An LC that is {status} can't move to {to}.",
+    "reason_required": "Give a reason to cancel the LC.",
+    "has_drawings": "Bank submissions are drawn under this LC; cancel or refuse them first.",
+    "open_drawings": (
+        "Bank submissions under this LC are still open; settle or refuse them before closing."
+    ),
+    "not_expired": "This LC hasn't reached its expiry date yet.",
+    "clause_unknown": "These clauses aren't on this LC: {keys}.",
+    "clause_twice": "Each clause can be decided once.",
+    "amend_needs_wording": "Say what the clause should say (or why) when asking for an amendment.",
+    "risk_needs_comment": "Say why the risk is acceptable.",
+    "scrutiny_saved": (
+        "LC {number}: scrutiny saved ({ok} OK, {amend} to amend, {accept_risk} risk accepted)"
+    ),
+    "link_target_not_found": "Choose a sales order or shipment from this workspace.",
+    "link_exists": "This LC is already linked to that record.",
+    "link_not_found": "Link not found.",
+    "link_in_use": (
+        "Bank submissions under this LC cover that shipment; cancel or refuse them first."
+    ),
+    "linked": "LC {number}: linked to a {kind}",
+    "unlinked": "LC {number}: unlinked from a {kind}",
+}
+
+LC_SCRUTINY_FLAGS: Final[dict[str, str]] = {
+    "soft_clause": "Controlled by the applicant (a soft clause): consider an amendment",
+    "presentation_period_short": "Presentation period shorter than 21 days (UCP 600 art. 14(c))",
+    "presentation_window_short": (
+        "Less time between the latest shipment date and expiry than the presentation period"
+    ),
+    "expiry_passed": "The expiry date has passed",
+    "latest_shipment_passed": "The latest shipment date has passed",
+    "transhipment_prohibited": "Transhipment not allowed: check the routing with the carrier",
+}
+
+BANK_ROUTE_LABELS: Final[dict[str, str]] = {
+    "lc": "Under LC",
+    "dp": "D/P (documents against payment)",
+    "da": "D/A (documents against acceptance)",
+    "direct": "Direct to buyer",
+}
+
+BANK_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "submitted": "Submitted to bank",
+    "forwarded": "Forwarded by bank",
+    "accepted": "Accepted",
+    "settled": "Settled",
+    "refused": "Refused",
+    "cancelled": "Cancelled",
+}
+
+DISCREPANCY_RESOLUTION_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "waiver_sought": "Waiver sought",
+    "corrected": "Corrected",
+    "waived": "Waived",
+    "refused": "Refused",
+}
+
+BANK_SUBMISSIONS: Final[dict[str, str]] = {
+    "not_found": "Bank submission not found.",
+    "created": "Bank submission {ref} recorded ({route})",
+    "updated": "Bank submission {ref} updated",
+    "moved": "Bank submission {ref}: {status}",
+    "accepted": "Bank submission {ref}: accepted, matures {maturity}",
+    "locked": (
+        "This bill is with the bank: only its reference, the counterparty bank, notes and "
+        "documents can change."
+    ),
+    "required": "{field} can be changed but not removed.",
+    "illegal_transition": "A bill that is {status} can't move to {to}.",
+    "use_acceptance": "Record the acceptance with its date and maturity.",
+    "reason_required": "Give a reason.",
+    "date_required": "Give the date.",
+    "future_date": "The date can't be in the future.",
+    "acceptance_not_applicable": (
+        "Only usance bills (D/A, or a tenor after sight) that are with the bank are accepted."
+    ),
+    "acceptance_before_submission": "The bill can't be accepted before it was submitted.",
+    "open_discrepancies": "{count} discrepancy(ies) are still open; resolve them first.",
+    "bank_not_found": "Choose the bank from your parties.",
+    "bank_role": "That party isn't marked as a bank; add the role to it first.",
+    "drawee_not_found": "Choose the drawee from your parties.",
+    "account_not_found": "Choose one of the company's bank accounts.",
+    "shipment_not_found": "Choose shipments from this workspace.",
+    "document_not_found": "One of those documents doesn't exist in this workspace.",
+    "document_twice": "Each document once.",
+    "lc_not_found": "Choose a letter of credit from this workspace.",
+    "lc_currency": "A bill under this LC is drawn in {currency}.",
+    "lc_amount_exceeded": "This LC has {available} {currency} left to draw.",
+    "discrepancy_not_found": "Discrepancy not found.",
+    "discrepancy_not_presented": (
+        "Discrepancies are recorded once the documents are with the bank."
+    ),
+    "discrepancy_before_submission": "A discrepancy can't be dated before the submission.",
+    "discrepancy_added": "Bank submission {ref}: discrepancy recorded",
+    "discrepancy_updated": "Bank submission {ref}: discrepancy {status}",
+    "discrepancy_resolved": "This discrepancy is resolved and can't change.",
+    "fee_currency": "A discrepancy fee needs its currency (and a currency its amount).",
+    "resolved_before_raised": "A discrepancy can't be resolved before it was raised.",
+    "resolved_on_open": "An open discrepancy has no resolution date.",
+    "presented_after_expiry": "Presented after the LC expired on {expiry} (UCP 600 art. 6(e)).",
+    "late_presentation": (
+        "Presented later than {days} days after shipment ({deadline}, UCP 600 art. 14(c))."
+    ),
+    "maturity_task": "{ref} matures today: check the proceeds with the bank",
+    "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
+}
+TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})

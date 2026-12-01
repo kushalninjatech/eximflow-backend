@@ -45,14 +45,19 @@
    **Diff** (`GET …/diff?against=`, default the version it replaced): generated documents compare
    their data path by path; received ones their key fields (DOC-05). Versions of another document
    are 422.
-5. **New built-ins**: `DRAFT` (bill of exchange, first and second of exchange) and `BANK_COVER`
-   (bank covering letter / collection instruction; the registry gains `BANK_COVER`). Their data
-   (`master.bill`: tenor, drawee, payee, drawn-under, collection terms, instructions;
-   `master.enclosures` for the letter) comes from master data only: LC 42C/42a when there is an LC,
-   else the payment method and terms and the buyer; the payee is our default bank account of the
-   currency; the letter lists the shipment's current documents with default original/copy counts.
-   All of it is editable through the data. Amounts print in words (`USD … AND 50/100 ONLY`).
-   Numbering series `bill_of_exchange` (BOE/…) and `bank_cover` (BCL/…).
+5. **Bill of exchange and bank covering letter.** A new built-in `DRAFT` (bill of exchange, first
+   and second of exchange). The bank covering letter is **one concept, the existing `LC_COVER`
+   type** (customs-lc-bank's bank submissions use it too): it was the LC presentation letter and
+   now also serves collections (D/P, D/A, CAD), as a collection instruction under URC 522; it is
+   refused (409) only when there is neither an LC nor a collection. No second type was added
+   (an earlier draft of this ADR had `BANK_COVER`; merged away before release). The registry's
+   name becomes "Bank covering letter (LC presentation or collection)"; numbering stays
+   `lc_presentation` (LCP/…). Their data (`master.bill`: tenor, drawee, payee, drawn-under,
+   collection terms, instructions; `master.enclosures` for the letter: the shipment's current
+   documents with default original/copy counts) comes from master data only: LC 42C/42a when there
+   is an LC, else the payment method and terms and the buyer; the payee is our default bank
+   account of the currency. All of it is editable through the data. Amounts print in words
+   (`USD … AND 50/100 ONLY`). Numbering series `bill_of_exchange` (BOE/…).
 6. `POST /documents/generate` is unchanged (three other modules call it): regenerating over a
    finalised document still makes a new draft version, and the finalised one stays locked.
 

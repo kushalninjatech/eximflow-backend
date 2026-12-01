@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import builtins
 import uuid
 from datetime import datetime
+from typing import Any
 
 from app.core import clock, copy
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, ProductCategory
 from app.core.diff import changes_between
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.intake_constants import PRODUCT_INDEX_TIMER
 from app.core.permissions import Permission
+from app.core.pricing_constants import ProductGroupBy
 from app.core.tenancy import TenantContext
 from app.models.product import Product, ProductDGInfo
+from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.archive import DependentsRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
@@ -22,14 +26,39 @@ from app.schemas.pagination import Page
 from app.schemas.product import (
     DGInfoRead,
     DGInfoWrite,
+    ProductBoard,
     ProductCreate,
+    ProductDetail,
+    ProductDuplicate,
+    ProductGroup,
+    ProductImageRead,
     ProductRead,
     ProductUpdate,
 )
+from app.services.product_catalog_service import CatalogRepositories
 from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
 from app.services.subject_access import ensure_not_archived
 
 SUBJECT = "product"
+BOARD_PER_GROUP = 20
+# Copied by `duplicate`; everything else (SKU, name, lineage) is the variant's own.
+_COPIED_FIELDS = (
+    "description",
+    "category",
+    "hs_code",
+    "hs_country",
+    "unit",
+    "default_packing",
+    "net_weight_per_unit",
+    "weight_unit",
+    "origin_country",
+    "is_dg",
+    "attributes",
+    "customs_description",
+    "technical_name",
+    "cas_number",
+    "grade",
+)
 
 
 class ProductService:
@@ -43,9 +72,11 @@ class ProductService:
         timers: TimerRepository | None = None,
         dependents: DependentsRepository | None = None,
         permissions: frozenset[Permission] = frozenset(),
+        catalog: CatalogRepositories | None = None,
     ) -> None:
         self._ctx = ctx
         self._products = products
+        self._catalog = catalog
         self._dg = dg
         self._audit = audit
         self._events = events
@@ -76,6 +107,8 @@ class ProductService:
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
+        hs_chapter: str | None = None,
+        origin_country: str | None = None,
     ) -> Page[ProductRead]:
         ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._products.search(
@@ -85,15 +118,85 @@ class ProductService:
             include_archived=include_archived,
             cursor=cursor,
             limit=limit,
+            hs_chapter=hs_chapter,
+            origin_country=origin_country,
         )
         return Page(items=[ProductRead.model_validate(p) for p in rows], next_cursor=next_cursor)
 
-    async def get(self, product_id: uuid.UUID) -> ProductRead:
+    async def board(
+        self,
+        *,
+        group_by: ProductGroupBy,
+        category: str | None = None,
+        is_dg: bool | None = None,
+        q: str | None = None,
+        include_archived: bool = False,
+        hs_chapter: str | None = None,
+        origin_country: str | None = None,
+        show_empty: bool = False,
+        per_group: int = BOARD_PER_GROUP,
+    ) -> ProductBoard:
+        """PRD-01 as a board: groups with their count and first products by name; a group's
+        `next_cursor` continues on the plain list with that group's filter."""
+        ensure_can_see_archived(self._permissions, include_archived)
+        where = self._products.filters(
+            category=category,
+            is_dg=is_dg,
+            q=q,
+            include_archived=include_archived,
+            hs_chapter=hs_chapter,
+            origin_country=origin_country,
+        )
+        counts = dict(await self._products.group_counts(group_by.value, where))
+        heads = await self._products.group_heads(group_by.value, per_group, where)
+        items: dict[str, builtins.list[ProductRead]] = {}
+        for key, product in heads:
+            items.setdefault(key, []).append(ProductRead.model_validate(product))
+        keys = builtins.list(counts)
+        if show_empty:
+            every = {
+                ProductGroupBy.CATEGORY: [c.value for c in ProductCategory],
+                ProductGroupBy.DG: ["dg", "not_dg"],
+            }.get(group_by, [])
+            keys += [k for k in every if k not in counts]
+        groups = []
+        for key in keys:
+            rows = items.get(key, [])
+            more = len(rows) > per_group
+            groups.append(
+                ProductGroup(
+                    key=key,
+                    label=_group_label(group_by, key),
+                    count=counts.get(key, 0),
+                    items=rows[:per_group],
+                    next_cursor=_cursor_after(rows[per_group - 1]) if more else None,
+                )
+            )
+        return ProductBoard(group_by=group_by, groups=groups)
+
+    async def get(self, product_id: uuid.UUID) -> ProductDetail:
         """Archived products stay readable (orders and shipments that used them link here)."""
         product = await self._products.get(product_id)
         if product is None:
             raise NotFoundError("Product not found.", context={"product_id": str(product_id)})
-        return ProductRead.model_validate(product)
+        images = await self._products.images(product_id)
+        return ProductDetail.model_validate(
+            {
+                **ProductRead.model_validate(product).model_dump(),
+                "images": [
+                    ProductImageRead(
+                        file_link_id=i.link_id,
+                        document_id=i.document_id,
+                        original_filename=i.original_filename,
+                        mime_type=i.mime_type,
+                        size_bytes=i.size_bytes,
+                        label=i.label,
+                        linked_at=i.linked_at,
+                    )
+                    for i in images
+                ],
+            }
+        )
 
     async def create(self, data: ProductCreate) -> ProductRead:
         await self._ensure_sku_free(data.sku)
@@ -126,6 +229,113 @@ class ProductService:
             payload={"sku": product.sku, "name": product.name},
         )
         return ProductRead.model_validate(product)
+
+    async def duplicate(self, product_id: uuid.UUID, data: ProductDuplicate) -> ProductRead:
+        """Duplicate as a variant (PRD-03): a new product with a new SKU, the same master data,
+        DG details, tariff codes, unit conversions and live packings, and `variant_of_id` pointing
+        at the original. Files, notes and price-list lines stay with the original. An archived
+        product can be duplicated (to revive a range under a new SKU)."""
+        source = await self._require(product_id)
+        await self._ensure_sku_free(data.sku)
+        values: dict[str, Any] = {f: getattr(source, f) for f in _COPIED_FIELDS}
+        values["attributes"] = dict(source.attributes or {})
+        product = await self._products.add(
+            Product(
+                tenant_id=self._ctx.tenant_id,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                sku=data.sku,
+                name=data.name or source.name,
+                variant_of_id=source.id,
+                **values,
+            )
+        )
+        copied = await self._copy_details(source, product)
+        read = ProductRead.model_validate(product)
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            summary=f"Added product {product.sku} as a variant of {source.sku}",
+            changes=changes_between(
+                {},
+                read.model_dump(mode="json"),
+                fields={"sku", "name", "variant_of_id", *_COPIED_FIELDS},
+            ),
+        )
+        await self._schedule_index(product)
+        await self._events.append(
+            self._ctx,
+            type="product.created",
+            subject_type=SUBJECT,
+            subject_id=product.id,
+            payload={
+                "sku": product.sku,
+                "name": product.name,
+                "variant_of": str(source.id),
+                "copied": copied,
+            },
+        )
+        return read
+
+    async def _copy_details(self, source: Product, target: Product) -> dict[str, int]:
+        """DG details, classifications, unit conversions and live packings onto the variant."""
+        copied = {"dangerous_goods": 0, "classifications": 0, "units": 0, "packings": 0}
+        dg = await self._dg.for_product(source.id)
+        if dg is not None:
+            await self._dg.add(
+                ProductDGInfo(
+                    tenant_id=self._ctx.tenant_id,
+                    product_id=target.id,
+                    **{c: getattr(dg, c) for c in _DG_FIELDS},
+                )
+            )
+            copied["dangerous_goods"] = 1
+        if self._catalog is None:
+            return copied
+        audit = {"created_by": self._ctx.actor_id, "updated_by": self._ctx.actor_id}
+        for row in await self._catalog.classifications.for_product(source.id):
+            await self._catalog.classifications.add(
+                ProductClassification(
+                    tenant_id=self._ctx.tenant_id,
+                    product_id=target.id,
+                    country=row.country,
+                    export_code=row.export_code,
+                    import_code=row.import_code,
+                    notes=row.notes,
+                    **audit,
+                )
+            )
+            copied["classifications"] += 1
+        units = await self._catalog.units.for_product(source.id)
+        await self._catalog.units.replace(
+            target.id,
+            [
+                ProductUnit(
+                    tenant_id=self._ctx.tenant_id,
+                    product_id=target.id,
+                    unit=u.unit,
+                    factor=u.factor,
+                    position=u.position,
+                    **audit,
+                )
+                for u in units
+            ],
+        )
+        copied["units"] = len(units)
+        for p in await self._catalog.packings.for_product(source.id):
+            await self._catalog.packings.add(
+                ProductPacking(
+                    tenant_id=self._ctx.tenant_id,
+                    product_id=target.id,
+                    **{c: getattr(p, c) for c in _PACKING_COLUMNS},
+                    container_fill=[dict(c) for c in p.container_fill],
+                    **audit,
+                )
+            )
+            copied["packings"] += 1
+        return copied
 
     async def update(
         self, product_id: uuid.UUID, data: ProductUpdate, *, expected_version: int
@@ -262,3 +472,54 @@ class ProductService:
     async def _ensure_sku_free(self, sku: str) -> None:
         if await self._products.get_by_sku(sku) is not None:
             raise ConflictError(f"A product with SKU {sku} already exists.", details={"sku": sku})
+
+
+_DG_FIELDS = (
+    "un_number",
+    "proper_shipping_name",
+    "imdg_class",
+    "subsidiary_risks",
+    "packing_group",
+    "marine_pollutant",
+    "flash_point_c",
+    "ems",
+)
+_PACKING_COLUMNS = (
+    "name",
+    "package_type",
+    "quantity_per_package",
+    "quantity_unit",
+    "inner_package_type",
+    "inner_count",
+    "net_weight",
+    "tare_weight",
+    "gross_weight",
+    "weight_unit",
+    "length",
+    "width",
+    "height",
+    "dimension_unit",
+    "volume_cbm",
+    "packages_per_pallet",
+    "is_default",
+    "notes",
+)
+
+
+def _group_label(group: ProductGroupBy, key: str) -> str:
+    if key in copy.PRODUCT_GROUP_LABELS:
+        return copy.PRODUCT_GROUP_LABELS[key]
+    if group is ProductGroupBy.ORIGIN_COUNTRY:
+        from app.services.compose.formatting import country_name
+
+        return country_name(key)
+    if group is ProductGroupBy.HS_CHAPTER:
+        return f"Chapter {key}"
+    return key.replace("_", " ").capitalize()
+
+
+def _cursor_after(product: ProductRead) -> str:
+    """The list endpoint's cursor after this product (sort: name, id)."""
+    from app.core.pagination import encode_cursor
+
+    return encode_cursor((product.name, product.id))

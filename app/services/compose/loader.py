@@ -40,10 +40,10 @@ from app.services.compose.context import (
 # Documents that tell the buyer where to pay (ADR 0078), and the bill of exchange and covering
 # letter that name our bank (ADR 0095).
 BANK_DOC_TYPES = frozenset(
-    {ComposeDocType.PI, ComposeDocType.CI, ComposeDocType.DRAFT, ComposeDocType.BANK_COVER}
+    {ComposeDocType.PI, ComposeDocType.CI, ComposeDocType.DRAFT, ComposeDocType.LC_COVER}
 )
 # Documents drawn on the buyer or its bank for the invoice value (ADR 0095).
-BILL_DOC_TYPES = frozenset({ComposeDocType.DRAFT, ComposeDocType.BANK_COVER})
+BILL_DOC_TYPES = frozenset({ComposeDocType.DRAFT, ComposeDocType.LC_COVER})
 
 _ADDRESS_PREFERENCE = ("registered", "billing", "shipping", "pickup", "other")
 
@@ -212,7 +212,7 @@ class SnapshotLoader:
             return loaded
         bill = bill_snapshot(loaded.master, await self._invoice_number(loaded.shipment.id))
         enclosures: list[EnclosureSnap] = []
-        if doc_type is ComposeDocType.BANK_COVER:
+        if doc_type is ComposeDocType.LC_COVER:
             enclosures = enclosure_list(await self._r.lookups.current_documents(loaded.shipment.id))
         return replace(
             loaded,
@@ -405,7 +405,7 @@ class SnapshotLoader:
             else None
         )
         lc = await self._lc(shipment.lc_id) if shipment.lc_id else None
-        self._require(doc_type, lines, containers, booking, lc)
+        self._require(doc_type, lines, containers, booking, lc, shipment.payment_method)
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
         master = MasterSnapshot(
@@ -453,6 +453,7 @@ class SnapshotLoader:
         containers: list[ContainerSnap],
         booking: BookingSnap | None,
         lc: LCSnap | None,
+        payment_method: str | None = None,
     ) -> None:
         if doc_type in (ComposeDocType.SI, ComposeDocType.VGM) and booking is None:
             raise ConflictError(copy.COMPOSE["no_booking"])
@@ -460,13 +461,17 @@ class SnapshotLoader:
             raise ConflictError(copy.COMPOSE["no_containers"])
         if doc_type is ComposeDocType.DGD and not any(line.dg for line in lines):
             raise ConflictError(copy.COMPOSE["no_dg"])
-        if doc_type is ComposeDocType.LC_COVER and lc is None:
+        # The covering letter goes with an LC presentation or a collection (D/P, D/A, CAD).
+        if (
+            doc_type is ComposeDocType.LC_COVER
+            and lc is None
+            and payment_method not in _COLLECTIONS
+        ):
             raise ConflictError(copy.COMPOSE["no_lc"])
         if doc_type in (
             ComposeDocType.CI,
             ComposeDocType.LC_COVER,
             ComposeDocType.DRAFT,
-            ComposeDocType.BANK_COVER,
         ) and any(line.amount is None for line in lines):
             raise ConflictError(copy.COMPOSE["unvalued_lines"])
 
@@ -584,6 +589,8 @@ class SnapshotLoader:
 
 # ---------------------------------------------------------------- bills of exchange (ADR 0095)
 
+# Payment methods where the bank collects against documents (URC 522).
+_COLLECTIONS = frozenset({"dp", "da", "cad"})
 _SIGHT_METHODS = frozenset({None, "lc_sight", "dp", "cad", "advance", "open_account", "mixed"})
 _COLLECTION_TERMS = {
     "dp": "D/P",
@@ -595,7 +602,7 @@ _COLLECTION_TERMS = {
 # Order and default counts of documents sent to the bank (a person may change them).
 _ENCLOSURE_ORDER = ("DRAFT", "CI", "PL", "BL", "SWB", "AWB", "COO", "COO_PREF", "INS", "BC")
 _ENCLOSURE_COUNTS: dict[str, tuple[int, int]] = {"DRAFT": (2, 0), "BL": (3, 3)}
-_NOT_ENCLOSED = frozenset({"BANK_COVER", "LC_COVER", "OTHER", "SI", "VGM", "BKG", "BL_DRAFT"})
+_NOT_ENCLOSED = frozenset({"LC_COVER", "OTHER", "SI", "VGM", "BKG", "BL_DRAFT"})
 
 
 def _lines(text: str | None) -> list[str]:

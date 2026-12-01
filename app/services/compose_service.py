@@ -104,7 +104,6 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.INS: "insurance_declaration",
     ComposeDocType.LC_COVER: "lc_presentation",
     ComposeDocType.DRAFT: "bill_of_exchange",
-    ComposeDocType.BANK_COVER: "bank_cover",
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(

@@ -3,7 +3,8 @@
 1. Headers are normalised (accents and punctuation removed, case folded; non-Latin scripts kept)
    and matched against a multilingual synonyms table. An exact synonym wins over a synonym the
    header merely contains; among contained synonyms the longest wins.
-2. Known ambiguous headers ("Notify", "Contact", "Ref"...) are flagged, with alternatives.
+2. Known ambiguous headers ("Notify", "Contact", "Ref"...) are flagged, with alternatives; a few
+   generic words mean one field in one kind only ("Name" in a contacts sheet is the person).
 3. Columns without a header match are sniffed by their values (emails, phones, URLs, currency
    codes, HS codes).
 4. What is still unmapped, weak or ambiguous goes to the `import_column_mapping` reader; its answer
@@ -87,7 +88,7 @@ SYNONYMS: dict[ImportField, tuple[str, ...]] = {
         "sehir",
     ),
     F.REGION: (
-        "state", "province", "region", "county", "estado", "provincia", "bundesland", "राज्य",
+        "state", "province", "region", "county", "state or region", "state province", "estado", "provincia", "bundesland", "राज्य",
         "المنطقة", "省", "emirate",
     ),
     F.POSTAL_CODE: (
@@ -152,6 +153,15 @@ SYNONYMS: dict[ImportField, tuple[str, ...]] = {
         "dg", "dangerous goods", "hazardous", "hazmat", "imdg", "mercancia peligrosa",
         "gefahrgut", "危险品",
     ),
+    F.TITLE: (
+        "title", "job title", "designation", "position", "job", "cargo", "puesto", "poste",
+        "fonction", "funktion", "positie", "पद", "المسمى الوظيفي", "职位", "职务", "unvan",
+    ),
+    F.IS_PRIMARY: (
+        "primary", "primary contact", "main contact", "is primary", "default contact",
+        "principal", "contacto principal", "contact principal", "hauptkontakt",
+        "contato principal", "主要联系人", "ana kisi",
+    ),
 }  # fmt: skip
 
 # Headers that could mean several fields; the person must choose (BUILD_PROMPT §13 example).
@@ -173,6 +183,32 @@ AMBIGUOUS: dict[ImportKind, dict[str, tuple[ImportField, ...]]] = {
         "number": (F.SKU, F.HS_CODE),
         "no": (F.SKU, F.HS_CODE),
         "id": (F.SKU,),
+    },
+    ImportKind.CONTACTS: {
+        "ref": (F.TAX_ID, F.NOTES),
+        "reference": (F.TAX_ID, F.NOTES),
+        "number": (F.PHONE, F.TAX_ID),
+        "no": (F.PHONE, F.TAX_ID),
+        "id": (F.TAX_ID, F.NOTES),
+    },
+}
+
+# Generic headers that mean one field in one kind, matched only as the whole header ("Contact
+# Email" must still be the email): in a contacts sheet "Name" and "Contact" are the person.
+EXACT_ONLY: dict[ImportKind, dict[str, ImportField]] = {
+    ImportKind.PARTIES: {},
+    ImportKind.PRODUCTS: {},
+    ImportKind.CONTACTS: {
+        "name": F.CONTACT_NAME,
+        "full name": F.CONTACT_NAME,
+        "person name": F.CONTACT_NAME,
+        "contact": F.CONTACT_NAME,
+        "nombre": F.CONTACT_NAME,
+        "nom": F.CONTACT_NAME,
+        "nome": F.CONTACT_NAME,
+        "姓名": F.CONTACT_NAME,
+        "नाम": F.CONTACT_NAME,
+        "الاسم": F.CONTACT_NAME,
     },
 }
 
@@ -238,6 +274,9 @@ def _contains(header_tokens: Sequence[str], header: str, synonym: str) -> bool:
 def match_header(header: str, kind: ImportKind) -> Proposal:
     norm = normalize_header(header)
     allowed = fields_for(kind)
+    only = EXACT_ONLY[kind].get(norm)
+    if only is not None:
+        return Proposal(-1, header, only, EXACT_CONFIDENCE, "synonym")
     ambiguous = AMBIGUOUS[kind].get(norm)
     if ambiguous is not None:
         return Proposal(

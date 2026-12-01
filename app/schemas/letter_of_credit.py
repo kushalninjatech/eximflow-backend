@@ -4,21 +4,161 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
+from app.core.bank_constants import BankRoute, BankSubmissionStatus, LCLinkType, ScrutinyDecision
 from app.core.rules_constants import LCAmendmentStatus, LCConditionKind, LCStatus, ShipmentTerm
-from app.schemas.common import Decimal4, StrictModel
+from app.schemas.common import CurrencyCode, Decimal4, StrictModel, _no_float
 
 SwiftText = Annotated[str, Field(min_length=10, max_length=100_000)]
+LCNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=35)]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Long = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
+Amount = Annotated[
+    Decimal, BeforeValidator(_no_float), Field(gt=0, max_digits=18, decimal_places=4)
+]
+Pct = Annotated[
+    Decimal, BeforeValidator(_no_float), Field(ge=0, le=100, max_digits=5, decimal_places=2)
+]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+# MT700-shaped terms a person can enter or edit by hand (ADR 0099 §1-2).
+TERM_FIELDS: tuple[str, ...] = (
+    "lc_number",
+    "sequence",
+    "form",
+    "issue_date",
+    "applicable_rules",
+    "expiry_date",
+    "expiry_place",
+    "issuing_bank",
+    "applicant",
+    "beneficiary",
+    "currency",
+    "amount",
+    "tolerance_plus_pct",
+    "tolerance_minus_pct",
+    "additional_amounts",
+    "available_with_by",
+    "draft_terms",
+    "drawee",
+    "mixed_payment",
+    "deferred_payment",
+    "partial_shipments",
+    "partial_shipments_text",
+    "transhipment",
+    "transhipment_text",
+    "place_of_receipt",
+    "port_of_loading",
+    "port_of_discharge",
+    "final_destination",
+    "latest_shipment_date",
+    "shipment_period",
+    "goods_description",
+    "documents_required_text",
+    "additional_conditions_text",
+    "charges",
+    "presentation_days",
+    "presentation_text",
+    "confirmation",
+    "reimbursing_bank",
+    "advise_through",
+    "instructions",
+    "sender_to_receiver",
+)
+REQUIRED_TERMS: tuple[str, ...] = ("lc_number", "expiry_date", "currency", "amount")
 
 
-class LCCreate(StrictModel):
-    mt700: SwiftText
+class LCTermsIn(StrictModel):
+    lc_number: LCNumber | None = None  # 20
+    sequence: Annotated[str, StringConstraints(max_length=10)] | None = None  # 27
+    form: Short | None = None  # 40A
+    issue_date: date | None = None  # 31C
+    applicable_rules: Short | None = None  # 40E
+    expiry_date: date | None = None  # 31D
+    expiry_place: Short | None = None  # 31D
+    issuing_bank: Long | None = None  # 51a
+    applicant: Long | None = None  # 50
+    beneficiary: Long | None = None  # 59
+    currency: CurrencyCode | None = None  # 32B
+    amount: Amount | None = None  # 32B
+    tolerance_plus_pct: Pct | None = None  # 39A
+    tolerance_minus_pct: Pct | None = None  # 39A
+    additional_amounts: Long | None = None  # 39C
+    available_with_by: Long | None = None  # 41a
+    draft_terms: Long | None = None  # 42C
+    drawee: Long | None = None  # 42a
+    mixed_payment: Long | None = None  # 42M
+    deferred_payment: Long | None = None  # 42P
+    partial_shipments: ShipmentTerm | None = None  # 43P
+    partial_shipments_text: Long | None = None
+    transhipment: ShipmentTerm | None = None  # 43T
+    transhipment_text: Long | None = None
+    place_of_receipt: Long | None = None  # 44A
+    port_of_loading: Long | None = None  # 44E
+    port_of_discharge: Long | None = None  # 44F
+    final_destination: Long | None = None  # 44B
+    latest_shipment_date: date | None = None  # 44C
+    shipment_period: Long | None = None  # 44D
+    goods_description: Long | None = None  # 45A
+    documents_required_text: Long | None = None  # 46A
+    additional_conditions_text: Long | None = None  # 47A
+    charges: Long | None = None  # 71D
+    presentation_days: Annotated[int, Field(ge=0, le=365)] | None = None  # 48
+    presentation_text: Long | None = None  # 48
+    confirmation: Short | None = None  # 49
+    reimbursing_bank: Long | None = None  # 53a
+    advise_through: Long | None = None  # 57a
+    instructions: Long | None = None  # 78
+    sender_to_receiver: Long | None = None  # 72Z
+
+
+class LCCreate(LCTermsIn):
+    """Either `mt700` (pasted SWIFT text, parsed) or the terms entered by hand, never both."""
+
+    mt700: SwiftText | None = None
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
     status: Literal[LCStatus.DRAFT_RECEIVED, LCStatus.RECEIVED] = LCStatus.RECEIVED
+
+    @model_validator(mode="after")
+    def _one_source(self) -> LCCreate:
+        given = [f for f in TERM_FIELDS if getattr(self, f) is not None]
+        if self.mt700 is not None and given:
+            raise ValueError("Send the MT700 text or the terms by hand, not both.")
+        if self.mt700 is None:
+            missing = [f for f in REQUIRED_TERMS if getattr(self, f) is None]
+            if missing:
+                raise ValueError(f"Missing for an LC entered by hand: {', '.join(missing)}.")
+        return self
+
+
+class LCUpdate(LCTermsIn):
+    """Only the fields sent change. The LC number, expiry, currency and amount can't be removed."""
+
+    @model_validator(mode="after")
+    def _keep_required(self) -> LCUpdate:
+        cleared = [
+            f for f in REQUIRED_TERMS if f in self.model_fields_set and getattr(self, f) is None
+        ]
+        if cleared:
+            raise ValueError(f"These can be changed but not removed: {', '.join(cleared)}.")
+        return self
+
+
+class LCTransitionIn(StrictModel):
+    to: LCStatus
+    reason: Reason | None = None
 
 
 class LCRequiredDocumentRead(BaseModel):
@@ -98,11 +238,125 @@ class LCRead(BaseModel):
     tags: dict[str, str]
     parse_warnings: list[str]
     amendment_count: int
+    status_reason: str | None = None
+    status_changed_at: datetime | None = None
     version: int
     created_at: datetime
     updated_at: datetime
     documents: list[LCRequiredDocumentRead] = Field(default_factory=list)
     conditions: list[LCConditionRead] = Field(default_factory=list)
+    # ADR 0099: how it was entered, what is drawn, countdowns, links and the moves on offer.
+    source: Literal["mt700", "manual"] = "mt700"
+    utilised_amount: Decimal4 | None = None
+    balance: Decimal4 | None = None
+    days_to_expiry: int | None = None
+    days_to_latest_shipment: int | None = None
+    links: list[LCLinkRead] = Field(default_factory=list)
+    transitions: list[LCStatus] = Field(default_factory=list)
+
+
+class LCLinkCreate(StrictModel):
+    subject_type: LCLinkType
+    subject_id: uuid.UUID
+
+
+class LCLinkRead(BaseModel):
+    """`id` is None for a shipment that names this LC itself (its `lc_id`) without a link."""
+
+    id: uuid.UUID | None
+    subject_type: LCLinkType
+    subject_id: uuid.UUID
+    ref: str | None
+    created_at: datetime | None
+
+
+class ScrutinyItemIn(StrictModel):
+    clause_key: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=2, max_length=16)
+    ]
+    decision: ScrutinyDecision
+    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
+    proposed_text: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)] | None
+    ) = None
+
+
+class ScrutinyUpdate(StrictModel):
+    """Replaces every decision: clauses left out go back to pending."""
+
+    items: Annotated[list[ScrutinyItemIn], Field(max_length=300)]
+
+
+class ScrutinyItemRead(BaseModel):
+    clause_key: str
+    tag: str
+    label: str
+    text: str
+    flags: list[str]
+    flag_labels: list[str]
+    decision: ScrutinyDecision | None
+    comment: str | None
+    proposed_text: str | None
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    # Decided on text that has changed since: review it again.
+    stale: bool
+
+
+class ScrutinySummary(BaseModel):
+    total: int
+    ok: int
+    amend: int
+    accept_risk: int
+    pending: int
+    stale: int
+
+
+class ScrutinyRead(BaseModel):
+    lc_id: uuid.UUID
+    version: int
+    complete: bool
+    summary: ScrutinySummary
+    items: list[ScrutinyItemRead]
+
+
+class DrawingRead(BaseModel):
+    id: uuid.UUID
+    ref: str
+    route: BankRoute
+    status: BankSubmissionStatus
+    currency: str
+    amount: Decimal4
+    counts_as_drawn: bool
+    submitted_on: date | None
+    acceptance_date: date | None
+    maturity_date: date | None
+    settled_on: date | None
+    settled_amount: Decimal4 | None
+
+
+class UtilisationRead(BaseModel):
+    lc_id: uuid.UUID
+    lc_number: str
+    status: LCStatus
+    currency: str
+    amount: Decimal4
+    tolerance_plus_pct: Decimal4
+    tolerance_minus_pct: Decimal4
+    maximum_amount: Decimal4
+    minimum_full_drawing: Decimal4
+    drawn_amount: Decimal4
+    settled_amount: Decimal4
+    balance: Decimal4
+    utilised_pct: Decimal4
+    partial_shipments: ShipmentTerm | None
+    expiry_date: date
+    latest_shipment_date: date | None
+    presentation_days: int
+    days_to_expiry: int
+    days_to_latest_shipment: int | None
+    drawings: list[DrawingRead]
+    links: list[LCLinkRead]
 
 
 class LCAmendmentCreate(StrictModel):

@@ -292,6 +292,10 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.record_timers import register_record_timers
 
     register_record_timers(registry)
+    # Bills accepted by the bank reaching maturity (ADR 0100).
+    from app.services.bank_timers import register_bank_timers
+
+    register_bank_timers(registry)
     return registry
 
 

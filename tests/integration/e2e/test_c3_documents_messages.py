@@ -62,7 +62,7 @@ async def test_c3_documents_finalised_revised_and_emailed_from_the_shipment(
 
     # 1. The document set, generated from the shipment's master data.
     docs: dict[str, dict[str, Any]] = {}
-    for doc_type in ("CI", "PL", "DRAFT", "BANK_COVER"):
+    for doc_type in ("CI", "PL", "DRAFT", "LC_COVER"):
         docs[doc_type] = await call(
             client,
             ws,
@@ -158,7 +158,7 @@ async def test_c3_documents_finalised_revised_and_emailed_from_the_shipment(
         ci_v2["id"],
         docs["PL"]["document_id"],
         docs["DRAFT"]["document_id"],
-        docs["BANK_COVER"]["document_id"],
+        docs["LC_COVER"]["document_id"],
     ]
     message = {
         "subject_type": "shipment",

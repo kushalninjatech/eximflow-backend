@@ -63,6 +63,13 @@ from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.archive import DependentsRepository
+from app.repositories.bank_submission import (
+    BankDiscrepancyRepository,
+    BankLookupRepository,
+    BankSubmissionDocumentRepository,
+    BankSubmissionRepository,
+    BankSubmissionShipmentRepository,
+)
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -71,6 +78,15 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.customs import (
+    CustomsChecklistRepository,
+    CustomsDeclarationEventRepository,
+    CustomsDeclarationLineRepository,
+    CustomsDeclarationRepository,
+    CustomsJobChargeRepository,
+    CustomsJobRepository,
+    CustomsLookupRepository,
+)
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.document_records import (
@@ -92,7 +108,10 @@ from app.repositories.invitation import InvitationRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
+    LCLinkRepository,
     LCRequiredDocumentRepository,
+    LCScrutinyRepository,
+    LCTradeRepository,
     LetterOfCreditRepository,
 )
 from app.repositories.membership import MembershipRepository
@@ -125,7 +144,15 @@ from app.repositories.party import ContactRepository, PartyAddressRepository, Pa
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import InvoiceRepository, PaymentLookups, PaymentRepositories
+from app.repositories.price_history import PriceHistoryRepository
+from app.repositories.price_list import PriceListRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
+from app.repositories.product_catalog import (
+    CatalogReferenceRepository,
+    ProductClassificationRepository,
+    ProductPackingRepository,
+    ProductUnitRepository,
+)
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
 from app.repositories.records import (
     CommentRepository,
@@ -143,6 +170,7 @@ from app.repositories.reference import (
     IncotermRepository,
     PackageTypeRepository,
     PortRepository,
+    TariffRepository,
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository, OutboxRepository, TimerRepository
@@ -166,12 +194,15 @@ from app.services.approval_service import ApprovalApplier, ApprovalService, Appr
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
+from app.services.bank_submission_service import BankSubmissionService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.customs_declaration_service import CustomsDeclarationService
+from app.services.customs_job_service import CustomsJobService
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
@@ -199,7 +230,7 @@ from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
-from app.services.letter_of_credit_service import LetterOfCreditService
+from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.message_service import MessageService
@@ -215,6 +246,9 @@ from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payment_term_service import PaymentTermService
 from app.services.payments_support import ShipmentSignals
+from app.services.price_history_service import PriceHistoryService
+from app.services.price_list_service import PriceListService
+from app.services.product_catalog_service import CatalogRepositories, ProductCatalogService
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
 from app.services.profile_service import ProfileService, ProfileSettings
@@ -431,7 +465,39 @@ def get_product_service(
         TimerRepository(db),
         dependents=DependentsRepository(db),
         permissions=current.permissions,
+        catalog=_catalog_repositories(db),
     )
+
+
+# ---------------------------------------------------------------- products and pricing (C1)
+
+
+def _catalog_repositories(db: AsyncSession) -> CatalogRepositories:
+    return CatalogRepositories(
+        classifications=ProductClassificationRepository(db),
+        units=ProductUnitRepository(db),
+        packings=ProductPackingRepository(db),
+        reference=CatalogReferenceRepository(db),
+    )
+
+
+def get_product_catalog_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductCatalogService:
+    return ProductCatalogService(
+        ctx,
+        ProductRepository(db),
+        _catalog_repositories(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_price_history_service(db: AsyncSession = DB) -> PriceHistoryService:
+    return PriceHistoryService(ProductRepository(db), PriceHistoryRepository(db))
 
 
 # ---------------------------------------------------------------- record framework (ADR 0075)
@@ -769,6 +835,24 @@ async def get_numbering_service(
     )
 
 
+def get_price_list_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> PriceListService:
+    return PriceListService(
+        ctx,
+        PriceListRepository(db),
+        ProductUnitRepository(db),
+        CatalogReferenceRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        numbering,
+        permissions=current.permissions,
+    )
+
+
 def get_activity_service(
     db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
 ) -> ActivityService:
@@ -914,6 +998,13 @@ def get_letter_of_credit_service(
         LCAmendmentRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        # ADR 0099: links, scrutiny, drawings, and the shipment's lc_id via the coordinator.
+        links=LCLinkRepository(db),
+        scrutiny=LCScrutinyRepository(db),
+        trade=LCTradeRepository(db),
+        shipments=CoordinatorShipmentLC(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
     )
 
 
@@ -1553,6 +1644,7 @@ def get_reference_service(db: AsyncSession = Depends(get_reference_db)) -> Refer
             container_types=ContainerTypeRepository(db),
             imdg_classes=ImdgClassRepository(db),
             hs=HsRepository(db),
+            tariff=TariffRepository(db),
         )
     )
 
@@ -1621,6 +1713,71 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+    )
+
+
+# ---------------------------------------------------------------- customs (C4, ADR 0098)
+
+
+def get_customs_job_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+) -> CustomsJobService:
+    return CustomsJobService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsJobChargeRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsDeclarationRepository(db),
+        CustomsLookupRepository(db),
+        documents,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_customs_declaration_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CustomsDeclarationService:
+    return CustomsDeclarationService(
+        ctx,
+        CustomsDeclarationRepository(db),
+        CustomsDeclarationLineRepository(db),
+        CustomsDeclarationEventRepository(db),
+        CustomsLookupRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
+    )
+
+
+# ---------------------------------------------------------------- bank submissions (C4, ADR 0100)
+
+
+def get_bank_submission_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> BankSubmissionService:
+    return BankSubmissionService(
+        ctx,
+        BankSubmissionRepository(db),
+        BankSubmissionShipmentRepository(db),
+        BankSubmissionDocumentRepository(db),
+        BankDiscrepancyRepository(db),
+        BankLookupRepository(db),
+        LetterOfCreditRepository(db),
+        LCTradeRepository(db),
+        TimerRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        numbering=numbering,
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
     )
 
 

@@ -24,8 +24,8 @@ recipient not in master data is refused.
    - `POST /documents` takes `subject_type` + `subject_id` (any subject in the registry); trade
      subjects keep their columns, the others get a file link. Subject write access is checked.
 2. **Generated documents** (ADR 0095)
-   - Built-ins `DRAFT` (bill of exchange) and `BANK_COVER` (bank covering letter / collection
-     instruction), with numbering series, sample context and `document_types` row.
+   - Built-in `DRAFT` (bill of exchange); `LC_COVER` becomes the one bank covering letter (LC
+     presentation or collection instruction), with numbering, sample context and registry name.
    - `GET/PUT /documents/{id}/data`: the master-data context, the overrides (path → value) and
      their log (`document_data_overrides`: who, when, old → new). PUT re-renders the draft in
      place and re-runs the document check; money, bank, LC, seller and ids can't be overridden.

@@ -86,7 +86,10 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "dg_declaration": ("DGD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "insurance_declaration": ("INS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "lc_presentation": ("LCP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
-    # Bill of exchange and bank covering letter (ADR 0095).
+    # Bill of exchange (ADR 0095); the bank covering letter keeps `lc_presentation`.
     "bill_of_exchange": ("BOE/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
-    "bank_cover": ("BCL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Bills lodged with a bank: under an LC, D/P, D/A or direct (ADR 0100).
+    "bank_submission": ("BS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Master records (ADR 0083): `PL` is the packing list's.
+    "price_list": ("PRL-{seq:4}", NumberingReset.NEVER),
 }

@@ -105,7 +105,7 @@ def test_enclosures_follow_the_bank_order_and_skip_what_isnt_sent() -> None:
     docs = [
         _Doc("PL", "PL-1"),
         _Doc("OTHER"),
-        _Doc("BANK_COVER", "BCL-1"),
+        _Doc("LC_COVER", "LCP-1"),
         _Doc("CI", "INV-1"),
         _Doc("BL", "BL-1"),
         _Doc("DRAFT", "BOE-1"),

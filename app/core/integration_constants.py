@@ -91,20 +91,32 @@ class WebhookEventStatus(StrEnum):
 class ImportKind(StrEnum):
     PARTIES = "parties"
     PRODUCTS = "products"
+    CONTACTS = "contacts"  # people of existing parties (ADR 0107)
 
 
 class ImportStatus(StrEnum):
+    """Upload -> a person confirms the mapping (rows validated) -> confirm (rows created).
+    ADR 0106."""
+
     MAPPING_PROPOSED = "mapping_proposed"
-    COMPLETED = "completed"
+    VALIDATED = "validated"  # mapping confirmed, rows checked; nothing created yet
+    COMPLETED = "completed"  # confirmed at least once; fixed rows can be confirmed again
     FAILED = "failed"
 
 
 class ImportRowStatus(StrEnum):
-    PENDING = "pending"
+    PENDING = "pending"  # uploaded, mapping not confirmed yet
+    VALID = "valid"  # passes validation; created on confirm
+    INVALID = "invalid"  # has errors; a person fixes it or leaves it out
+    DUPLICATE = "duplicate"  # matches an existing record or an earlier row; never created
     CREATED = "created"
-    DUPLICATE = "duplicate"  # matched an existing record; nothing was changed
-    ERROR = "error"
     SKIPPED = "skipped"  # empty row
+
+
+class ImportTemplateFormat(StrEnum):
+    XLSX = "xlsx"
+    CSV = "csv"
+    JSON = "json"  # the field list, for the wizard's map step
 
 
 class ImportField(StrEnum):
@@ -142,6 +154,10 @@ class ImportField(StrEnum):
     ORIGIN_COUNTRY = "origin_country"
     DEFAULT_PACKING = "default_packing"
     IS_DG = "is_dg"
+    # contacts (with LEGAL_NAME / TAX_ID / COUNTRY naming the party, CONTACT_NAME, EMAIL, PHONE,
+    # WHATSAPP and NOTES)
+    TITLE = "title"
+    IS_PRIMARY = "is_primary"
 
 
 PARTY_FIELDS: frozenset[ImportField] = frozenset(
@@ -183,11 +199,41 @@ PRODUCT_FIELDS: frozenset[ImportField] = frozenset(
     }
 )
 
+CONTACT_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.LEGAL_NAME,
+        ImportField.TAX_ID,
+        ImportField.COUNTRY,
+        ImportField.CONTACT_NAME,
+        ImportField.TITLE,
+        ImportField.EMAIL,
+        ImportField.PHONE,
+        ImportField.WHATSAPP,
+        ImportField.IS_PRIMARY,
+        ImportField.NOTES,
+    }
+)
+
+# Columns the mapping must include (every one of them).
 REQUIRED_FIELDS: dict[ImportKind, frozenset[ImportField]] = {
     ImportKind.PARTIES: frozenset({ImportField.LEGAL_NAME}),
     ImportKind.PRODUCTS: frozenset({ImportField.SKU, ImportField.NAME}),
+    ImportKind.CONTACTS: frozenset({ImportField.CONTACT_NAME}),
+}
+
+# Groups of columns the mapping must include at least one of.
+REQUIRED_ONE_OF: dict[ImportKind, tuple[frozenset[ImportField], ...]] = {
+    ImportKind.PARTIES: (),
+    ImportKind.PRODUCTS: (),
+    ImportKind.CONTACTS: (frozenset({ImportField.LEGAL_NAME, ImportField.TAX_ID}),),
+}
+
+_FIELDS: dict[ImportKind, frozenset[ImportField]] = {
+    ImportKind.PARTIES: PARTY_FIELDS,
+    ImportKind.PRODUCTS: PRODUCT_FIELDS,
+    ImportKind.CONTACTS: CONTACT_FIELDS,
 }
 
 
 def fields_for(kind: ImportKind) -> frozenset[ImportField]:
-    return PARTY_FIELDS if kind is ImportKind.PARTIES else PRODUCT_FIELDS
+    return _FIELDS[kind]

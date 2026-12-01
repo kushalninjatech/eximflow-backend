@@ -9,10 +9,12 @@ from app.api.v1.endpoints import (
     ai_features,
     approvals,
     automations,
+    bank_submissions,
     checks,
     comments,
     company,
     compose,
+    customs,
     document_editor,
     document_templates,
     documents,
@@ -39,6 +41,8 @@ from app.api.v1.endpoints import (
     parties,
     party_banking,
     payments,
+    price_lists,
+    product_catalog,
     products,
     purser,
     reference,
@@ -65,6 +69,8 @@ api_router.include_router(company.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(products.router)
+api_router.include_router(product_catalog.router)
+api_router.include_router(price_lists.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)
 api_router.include_router(documents.registry_router)
@@ -82,6 +88,8 @@ api_router.include_router(orders.router)
 api_router.include_router(order_shipments.router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
+api_router.include_router(customs.router)
+api_router.include_router(bank_submissions.router)
 api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)

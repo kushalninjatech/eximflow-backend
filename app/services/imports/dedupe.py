@@ -1,8 +1,10 @@
-"""Duplicate detection for imported parties and products: tax id, email domain, fuzzy name.
+"""Duplicate detection for imported parties, products and contacts: tax id, email domain, fuzzy
+name; SKU or same product; a party's contact with the same email or phone (ADR 0037, 0107).
 
 Safer for customer data: a duplicate is reported and left alone (never merged or overwritten);
 the person decides. Name matches only count within the same country, because "Global Trading LLC"
-in Dubai and in Mumbai are different companies.
+in Dubai and in Mumbai are different companies. Keys of rows earlier in the same file carry their
+row number instead of an id. Reasons are codes of `copy.IMPORT_DUPLICATE_REASONS`.
 """
 
 from __future__ import annotations
@@ -70,6 +72,11 @@ class PartyKey:
     country: str | None
     tax_ids: tuple[str, ...]
     domains: tuple[str, ...]
+    row: int | None = None  # an earlier row of the same file, not yet created
+
+    @property
+    def label(self) -> str:
+        return self.legal_name
 
 
 def party_key(
@@ -79,6 +86,7 @@ def party_key(
     country: str | None,
     tax_values: Iterable[str],
     domains: Iterable[str | None],
+    row: int | None = None,
 ) -> PartyKey:
     return PartyKey(
         id=id,
@@ -86,6 +94,7 @@ def party_key(
         country=country,
         tax_ids=tuple(t for t in (normalize_tax_id(v) for v in tax_values) if len(t) >= 4),
         domains=tuple(d for d in (business_domain(x) for x in domains) if d),
+        row=row,
     )
 
 
@@ -98,10 +107,10 @@ class Duplicate:
 def find_party_duplicate(candidate: PartyKey, existing: Sequence[PartyKey]) -> Duplicate | None:
     for other in existing:
         if set(candidate.tax_ids) & set(other.tax_ids):
-            return Duplicate(other, "same tax id")
+            return Duplicate(other, "tax_id")
     for other in existing:
         if set(candidate.domains) & set(other.domains):
-            return Duplicate(other, "same email domain")
+            return Duplicate(other, "email_domain")
     best: tuple[float, PartyKey] | None = None
     for other in existing:
         if candidate.country and other.country and candidate.country != other.country:
@@ -110,7 +119,7 @@ def find_party_duplicate(candidate: PartyKey, existing: Sequence[PartyKey]) -> D
         if score >= NAME_THRESHOLD and (best is None or score > best[0]):
             best = (score, other)
     if best is not None:
-        return Duplicate(best[1], f"similar name ({best[1].legal_name})")
+        return Duplicate(best[1], "name")
     return None
 
 
@@ -120,6 +129,11 @@ class ProductKey:
     sku: str
     name: str
     hs_code: str | None
+    row: int | None = None
+
+    @property
+    def label(self) -> str:
+        return self.sku
 
 
 def find_product_duplicate(
@@ -128,9 +142,58 @@ def find_product_duplicate(
     sku = candidate.sku.strip().upper()
     for other in existing:
         if other.sku.strip().upper() == sku:
-            return other, "same SKU"
+            return other, "sku"
     for other in existing:
         same_hs = candidate.hs_code and other.hs_code and candidate.hs_code[:6] == other.hs_code[:6]
         if same_hs and name_similarity(candidate.name, other.name) >= 0.97:
-            return other, f"same product ({other.sku})"
+            return other, "product"
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class ContactKey:
+    """A party's contact: its email (lower case) and phone/WhatsApp numbers (E.164)."""
+
+    id: uuid.UUID | None
+    party_id: uuid.UUID
+    name: str
+    email: str | None
+    phones: tuple[str, ...]
+    row: int | None = None
+
+    @property
+    def label(self) -> str:
+        return self.name
+
+
+def contact_key(
+    *,
+    id: uuid.UUID | None,
+    party_id: uuid.UUID,
+    name: str,
+    email: str | None,
+    phones: Iterable[str | None],
+    row: int | None = None,
+) -> ContactKey:
+    return ContactKey(
+        id=id,
+        party_id=party_id,
+        name=name,
+        email=email.strip().lower() if email and email.strip() else None,
+        phones=tuple(dict.fromkeys(p for p in phones if p)),
+        row=row,
+    )
+
+
+def find_contact_duplicate(
+    candidate: ContactKey, existing: Sequence[ContactKey]
+) -> tuple[ContactKey, str] | None:
+    """Only contacts of the same party count: one person can't be two contacts of a company."""
+    same_party = [o for o in existing if o.party_id == candidate.party_id]
+    for other in same_party:
+        if candidate.email and other.email == candidate.email:
+            return other, "contact_email"
+    for other in same_party:
+        if set(candidate.phones) & set(other.phones):
+            return other, "contact_phone"
     return None
