@@ -228,11 +228,14 @@ async def test_archived_draft_doesnt_block_archiving_its_customer(
         201,
     )
     q = await create_quotation(client, ws, party["id"], [line(m.acetone)])
+    summary = f"{API}/parties/{party['id']}/summary"
+    assert (await ok(await client.get(summary, headers=ws.headers())))["open_quotations"] == 1
     blocked = await client.delete(
         f"{API}/parties/{party['id']}", headers=if_match(ws, party["version"])
     )
     problem(blocked, 409, "has_dependents")
     assert (await _delete(client, ws, f"{QT}/{q['id']}", q["version"])).status_code == 204
+    assert (await ok(await client.get(summary, headers=ws.headers())))["open_quotations"] == 0
     r = await client.delete(f"{API}/parties/{party['id']}", headers=if_match(ws, party["version"]))
     assert r.status_code == 204, r.text
 
