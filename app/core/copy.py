@@ -3629,6 +3629,7 @@ PARTY_MERGE: Final[dict[str, str]] = {
     "conflict_price_list": "The duplicate's link to price list {ref} is dropped (already linked)",
     "conflict_bank_duplicate": "Bank account {label} is archived (the survivor has the same one)",
     "conflict_bank_reverify": "Bank account {label} must be verified again",
+    "conflict_file_link": "{count} file(s) on both parties stay once on the survivor",
     "conflict_credit_limit": "The duplicate's {source} credit limit is archived (the survivor "
     "has one for the same period)",
 }

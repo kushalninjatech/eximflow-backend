@@ -22,6 +22,7 @@ from tests.integration.masters.support import (
     sales_order,
     with_etag,
 )
+from tests.synthetic_documents import pdf
 
 DE_IBAN = "DE89370400440532013000"
 
@@ -309,3 +310,46 @@ async def test_merge_rules_and_permissions(
     )
     entity = await ok(await client.get(f"{API}/entities/{first['id']}", headers=ws.headers()))
     assert entity["party_id"] == b["id"]
+
+
+async def test_a_file_on_both_parties_stays_once(client: httpx.AsyncClient, ws: Workspace) -> None:
+    tag = uuid.uuid4().hex[:6]
+    dup = await _party(client, ws, f"Zeta Synthetic {tag}")
+    keep = await _party(client, ws, f"Eta Synthetic {tag}")
+    upload = await client.post(
+        f"{API}/files",
+        files={"file": ("contract.pdf", pdf([[f"contract {tag}"]]), "application/pdf")},
+        data={"subject_type": "party", "subject_id": dup["id"]},
+        headers=ws.headers(),
+    )
+    assert upload.status_code == 201, upload.text
+    document_id = upload.json()["document_id"]
+    await ok(
+        await client.post(
+            f"{API}/file-links",
+            json={"document_id": document_id, "subject_type": "party", "subject_id": keep["id"]},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    preview = await ok(
+        await client.get(
+            f"{PARTIES}/{dup['id']}/merge-preview",
+            params={"into_party_id": keep["id"]},
+            headers=ws.headers(),
+        )
+    )
+    assert "file_link" in [c["code"] for c in preview["conflicts"]]
+    await ok(
+        await client.post(
+            f"{PARTIES}/{dup['id']}/merge", json={"into_party_id": keep["id"]}, headers=ws.headers()
+        )
+    )
+    files = await ok(
+        await client.get(
+            f"{API}/files",
+            params={"subject_type": "party", "subject_id": keep["id"]},
+            headers=ws.headers(),
+        )
+    )
+    assert [f["document_id"] for f in files["items"]] == [document_id]

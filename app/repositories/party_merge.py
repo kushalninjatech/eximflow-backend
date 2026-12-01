@@ -15,14 +15,17 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Column, Table, func, select, update
+from sqlalchemy import Column, Table, exists, func, select, update
+from sqlalchemy.orm import aliased
 
 from app.db.base import Base
 from app.db.entities import ENTITY_SCOPE_OPTION
 from app.models.company import PaymentTerm
 from app.models.credit import PartyCreditLimit
 from app.models.entity import LegalEntity
+from app.models.file_link import FileLink
 from app.models.memory import MemoryItem
 from app.models.party import Contact, Party, PartyAddress
 from app.models.party_bank import PartyBankAccount
@@ -220,6 +223,37 @@ class PartyMergeRepository(BaseRepository[PartyMerge]):
             if link is not None:
                 await self.db.delete(link)
         await self.db.flush()
+
+    def _duplicate_links(self, source: uuid.UUID, target: uuid.UUID) -> Any:
+        theirs = aliased(FileLink)
+        return (
+            FileLink.subject_type == "party",
+            FileLink.subject_id == source,
+            FileLink.archived_at.is_(None),
+            exists().where(
+                theirs.subject_type == "party",
+                theirs.subject_id == target,
+                theirs.archived_at.is_(None),
+                theirs.document_id == FileLink.document_id,
+            ),
+        )
+
+    async def duplicate_file_links(self, source: uuid.UUID, target: uuid.UUID) -> int:
+        """Files linked to both parties (the same document): one link survives."""
+        stmt = select(func.count(FileLink.id)).where(*self._duplicate_links(source, target))
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def archive_duplicate_file_links(
+        self, source: uuid.UUID, target: uuid.UUID, at: datetime
+    ) -> int:
+        stmt = (
+            update(FileLink)
+            .where(*self._duplicate_links(source, target))
+            .values(archived_at=at)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.db.execute(stmt)
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
     async def entity_of_party(self, party_id: uuid.UUID) -> LegalEntity | None:
         stmt = select(LegalEntity).where(

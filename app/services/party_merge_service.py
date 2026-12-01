@@ -161,6 +161,7 @@ class PartyMergeService:
             account.version += 1
         await self._merges.flush()
         await self._merges.delete_price_list_links(plan.drop_price_links)
+        await self._merges.archive_duplicate_file_links(source.id, target.id, now)
         moved = await self._merges.repoint(source.id, target.id)
         # 2. The survivor takes the chosen values and the union of roles, domains and tax ids.
         for field, value in plan.values.items():
@@ -324,6 +325,8 @@ class PartyMergeService:
                     "credit_limit",
                     source=copy.CREDIT_SOURCE_LABELS.get(limit.source, limit.source).lower(),
                 )
+        if files := await self._merges.duplicate_file_links(source.id, target.id):
+            plan.conflict("file_link", count=str(files))
         linked = {link.price_list_id for link, _ in await self._merges.price_list_links(target.id)}
         for link, ref in await self._merges.price_list_links(source.id):
             if link.price_list_id in linked:
