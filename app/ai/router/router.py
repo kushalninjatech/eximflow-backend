@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -93,7 +94,7 @@ class RunContext:
     workflow: str
     node: str
     input_refs: Mapping[str, str] = field(default_factory=dict)
-    shipment_id: Any = None
+    shipment_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,11 +730,11 @@ class ModelRouter:
         except Exception as exc:  # noqa: BLE001 - tracing is best-effort
             log.warning("llm_trace_failed", error=type(exc).__name__)
 
-    def _safe_trace_id(self, run_id: Any) -> str:
+    def _safe_trace_id(self, run_id: uuid.UUID) -> str:
         try:
             return self._tracer.trace_id_for(run_id)
         except Exception:  # noqa: BLE001 - tracing is best-effort
-            return str(run_id.hex)
+            return run_id.hex
 
     def _retry_after(self, candidates: Sequence[str]) -> float:
         waits = [self._health.retry_after_s(self._config.models[m].provider) for m in candidates]

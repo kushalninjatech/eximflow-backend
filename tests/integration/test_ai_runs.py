@@ -110,7 +110,7 @@ async def test_tables_are_partitioned_by_month(owner_engine: AsyncEngine) -> Non
             await conn.execute(
                 text(
                     "SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class "
-                    "WHERE relname LIKE 'ai_runs%' OR relname LIKE 'llm_calls%'"
+                    "WHERE relkind IN ('r', 'p') AND (relname LIKE 'ai_runs%' OR relname LIKE 'llm_calls%')"
                 )
             )
         ).scalar_one()

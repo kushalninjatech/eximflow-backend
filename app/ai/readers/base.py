@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
@@ -119,7 +120,7 @@ class Reader[OutputT: BaseModel]:
         *,
         workflow: str,
         node: str,
-        shipment_id: object = None,
+        shipment_id: uuid.UUID | None = None,
     ) -> RouterResult[OutputT]:
         refs = {f"item_{i}": content_ref(item) for i, item in enumerate(data.items)}
         return await self._router.run(
