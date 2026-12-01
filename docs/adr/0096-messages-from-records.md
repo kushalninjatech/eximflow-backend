@@ -56,4 +56,5 @@
 
 - Every outbox message item still traces to a person's decision or to the exact policy that
   allowed it; the outbound property test holds unchanged.
-- A downgrade of migration 0053 refuses while person-sent approvals exist (the old CHECK values).
+- A downgrade of migration 0053 deletes person-sent approvals (and generated bills of exchange /
+  bank letters and their templates), as migration 0026 does for the actions it added.

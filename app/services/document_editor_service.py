@@ -488,8 +488,10 @@ class DocumentEditorService(ComposeService):
     async def versions(self, document_id: uuid.UUID) -> builtins.list[DocumentVersionRead]:
         doc = await self._document(document_id)
         out: builtins.list[DocumentVersionRead] = []
-        for version in await self._records.lineage(doc.lineage_id):
-            gen = await self._r.generated.by_document(version.id)
+        lineage = await self._records.lineage(doc.lineage_id)
+        generated = await self._records.generated_for([v.id for v in lineage])
+        for version in lineage:
+            gen = generated.get(version.id)
             out.append(
                 DocumentVersionRead(
                     id=version.id,

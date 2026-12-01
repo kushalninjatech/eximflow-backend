@@ -431,9 +431,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Restoring the old value lists fails while rows use the new values (a person-sent approval,
-    # a generated bill of exchange or bank letter): constraints are checked on every row, RLS or
-    # not, so a downgrade never silently drops or rewrites them.
+    for table in reversed(NEW_TABLES):
+        op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    # Rows only the new values allow go, as in migration 0026: a person-sent approval, a generated
+    # bill of exchange or bank letter and their templates. FORCE RLS applies to the owner too, so
+    # it is lifted for this cross-tenant cleanup only, inside the migration's transaction.
+    for table, where in (
+        ("approvals", "automation = 'manual'"),
+        ("generated_documents", "document_type_code IN ('DRAFT', 'BANK_COVER')"),
+        ("document_templates", "document_type_code IN ('DRAFT', 'BANK_COVER')"),
+    ):
+        op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
+        op.execute(f"DELETE FROM {table} WHERE {where}")
+        op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     _approval_checks(manual=False)
     _doc_type_checks(_OLD_DOC_TYPES)
     # Kept while documents of the type exist (the foreign key decides), as in migration 0024.
@@ -447,15 +457,10 @@ def downgrade() -> None:
         table_name="message_threads",
         postgresql_where=sa.text("assigned_to IS NOT NULL"),
     )
-    op.drop_column("message_threads", "version")
-    op.drop_column("message_threads", "archived_at")
-    op.drop_column("message_threads", "read_by")
-    op.drop_column("message_threads", "read_at")
-    op.drop_column("message_threads", "assigned_at")
-    op.drop_column("message_threads", "assigned_to")
-    op.drop_column("generated_documents", "version")
-    op.drop_column("generated_documents", "overrides")
-    op.drop_column("generated_documents", "base_context")
+    for column in ("version", "archived_at", "read_by", "read_at", "assigned_at", "assigned_to"):
+        op.drop_column("message_threads", column)
+    for column in ("version", "overrides", "base_context"):
+        op.drop_column("generated_documents", column)
     op.drop_constraint(
         op.f("fk_documents_issuer_party_id_parties"), "documents", type_="foreignkey"
     )
@@ -464,37 +469,13 @@ def downgrade() -> None:
         table_name="documents",
         postgresql_where=sa.text("issuer_party_id IS NOT NULL"),
     )
-    op.drop_column("documents", "revision_reason")
-    op.drop_column("documents", "locked_by")
-    op.drop_column("documents", "locked_at")
-    op.drop_column("documents", "archived_at")
-    op.drop_column("documents", "row_version")
-    op.drop_column("documents", "issuer_name")
-    op.drop_column("documents", "issuer_party_id")
-    op.drop_index(
-        op.f("ix_document_data_overrides_tenant_id"), table_name="document_data_overrides"
-    )
-    op.drop_index(
-        op.f("ix_document_data_overrides_generated_document_id"),
-        table_name="document_data_overrides",
-    )
-    op.drop_index("ix_document_data_overrides_document", table_name="document_data_overrides")
-    op.drop_table("document_data_overrides")
-    op.drop_index(
-        "ix_outbound_messages_thread",
-        table_name="outbound_messages",
-        postgresql_where=sa.text("thread_id IS NOT NULL"),
-    )
-    op.drop_index(op.f("ix_outbound_messages_tenant_id"), table_name="outbound_messages")
-    op.drop_index("ix_outbound_messages_subject", table_name="outbound_messages")
-    op.drop_index("ix_outbound_messages_party", table_name="outbound_messages")
-    op.drop_index(op.f("ix_outbound_messages_approval_id"), table_name="outbound_messages")
-    op.drop_table("outbound_messages")
-    op.drop_index(
-        "uq_message_templates_name_live",
-        table_name="message_templates",
-        postgresql_where=sa.text("archived_at IS NULL"),
-    )
-    op.drop_index(op.f("ix_message_templates_tenant_id"), table_name="message_templates")
-    op.drop_index("ix_message_templates_purpose", table_name="message_templates")
-    op.drop_table("message_templates")
+    for column in (
+        "revision_reason",
+        "locked_by",
+        "locked_at",
+        "archived_at",
+        "row_version",
+        "issuer_name",
+        "issuer_party_id",
+    ):
+        op.drop_column("documents", column)

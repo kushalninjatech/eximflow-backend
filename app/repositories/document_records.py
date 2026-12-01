@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.core.constants import OutboxStatus
 from app.core.rules_constants import DiscrepancyStatus, Severity
 from app.models.check import Discrepancy
-from app.models.compose import DocumentDataOverride
+from app.models.compose import DocumentDataOverride, GeneratedDocument
 from app.models.document import Document
 from app.models.messaging import OutboundMessage
 from app.models.outbox import OutboxItem
@@ -88,6 +88,17 @@ class DocumentRecordRepository(BaseRepository[Document]):
             .order_by(OutboundMessage.created_at, OutboundMessage.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def generated_for(
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, GeneratedDocument]:
+        """The generated rows of these documents, by document id (one query)."""
+        if not document_ids:
+            return {}
+        stmt = select(GeneratedDocument).where(
+            GeneratedDocument.document_id.in_(list(document_ids))
+        )
+        return {g.document_id: g for g in (await self.db.execute(stmt)).scalars()}
 
 
 class DocumentDataOverrideRepository(BaseRepository[DocumentDataOverride]):

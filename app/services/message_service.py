@@ -409,8 +409,9 @@ class MessageService:
             else []
         )
         now = clock.now()
+        names = await self._messages.contact_names([c for r in sent for c in r.message.contact_ids])
         entries: builtins.list[CommunicationEntry] = [
-            *[await self._sent_entry(r, now) for r in sent],
+            *[self._sent_entry(r, now, names) for r in sent],
             *[self._received_entry(r) for r in received],
         ]
         entries.sort(key=lambda e: (e.at, e.id), reverse=True)
@@ -418,10 +419,10 @@ class MessageService:
         next_cursor = encode_cursor((page[-1].at, page[-1].id)) if len(entries) > size else None
         return CommunicationLog(items=page, next_cursor=next_cursor)
 
-    async def _sent_entry(self, row: SentRow, now: datetime) -> CommunicationEntry:
+    @staticmethod
+    def _sent_entry(row: SentRow, now: datetime, names: dict[uuid.UUID, str]) -> CommunicationEntry:
         m = row.message
         status = outbound_status(row, now)
-        names = await self._contact_names(m.party_id, m.contact_ids)
         return CommunicationEntry(
             direction=LogDirection.OUTBOUND,
             id=m.id,
@@ -457,15 +458,6 @@ class MessageService:
             from_address=m.from_address,
             from_name=m.from_name,
         )
-
-    async def _contact_names(
-        self, party_id: uuid.UUID, ids: builtins.list[uuid.UUID]
-    ) -> dict[uuid.UUID, str]:
-        out: dict[uuid.UUID, str] = {}
-        for contact in await self._contacts.for_party(party_id):
-            if contact.id in ids:
-                out[contact.id] = contact.name
-        return out
 
     async def _read(
         self,

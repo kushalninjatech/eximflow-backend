@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -153,6 +154,13 @@ class OutboundMessageRepository(BaseRepository[OutboundMessage]):
             stmt = stmt.where(tuple_(at, Message.id) < tuple_(*after))
         stmt = stmt.order_by(at.desc(), Message.id.desc()).limit(limit)
         return [ReceivedRow(m, t) for m, t in (await self.db.execute(stmt)).all()]
+
+    async def contact_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+        """Names of these contacts (archived ones too: the log shows who it went to)."""
+        if not ids:
+            return {}
+        stmt = select(Contact.id, Contact.name).where(Contact.id.in_(list(set(ids))))
+        return {i: n for i, n in (await self.db.execute(stmt)).all()}
 
     async def last_whatsapp_from(self, number: str) -> datetime | None:
         """When this number last wrote to us on WhatsApp (the 24-hour window, ADR 0096)."""
