@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.ai_features import (
     MASTER_KEY,
     SETTING_KEYS,
@@ -57,7 +57,8 @@ async def feature_enabled(
     switches = deployment or deployment_switches()
     if not switches.allows(feature):
         return False
-    return decide(feature, switches, await repo.switches()).enabled
+    stored = await repo.switches()
+    return decide(feature, switches, stored, await repo.paused_features(clock.now())).enabled
 
 
 class AIFeatureService:
@@ -76,16 +77,25 @@ class AIFeatureService:
         self._events = events
         self._deployment = deployment or deployment_switches()
         self._cache: dict[str, bool] | None = None
+        self._paused: frozenset[str] | None = None
 
     async def _switches(self) -> Mapping[str, bool]:
         if self._cache is None:
             self._cache = await self._repo.switches()
         return self._cache
 
+    async def _paused_features(self) -> frozenset[str]:
+        """Features a used-up `pause` allowance stops this month (ADR 0214)."""
+        if self._paused is None:
+            self._paused = await self._repo.paused_features(clock.now())
+        return self._paused
+
     async def decision(self, feature: AIFeature) -> FeatureDecision:
         if not self._deployment.allows(feature):
             return decide(feature, self._deployment, {})
-        return decide(feature, self._deployment, await self._switches())
+        return decide(
+            feature, self._deployment, await self._switches(), await self._paused_features()
+        )
 
     async def enabled(self, feature: AIFeature) -> bool:
         return (await self.decision(feature)).enabled
@@ -100,9 +110,10 @@ class AIFeatureService:
         rows = {r.feature: r for r in await self._repo.list(limit=len(SETTING_KEYS))}
         switches = {k: r.enabled for k, r in rows.items()}
         master = master_decision(self._deployment, switches)
+        paused = await self._paused_features() if self._deployment.ai_enabled else frozenset()
         features = []
         for feature in AIFeature:
-            d = decide(feature, self._deployment, switches)
+            d = decide(feature, self._deployment, switches, paused)
             row = rows.get(feature.value)
             features.append(
                 AIFeatureRead(
@@ -193,6 +204,7 @@ class AIFeatureService:
             )
             log.info("ai_feature_changed", feature=key, enabled=enabled)
         self._cache = None
+        self._paused = None
         await self._repo.refresh(row)
         return await self.overview()
 
@@ -222,7 +234,8 @@ class AIFeatureGate:
         if not switches.allows(feature):
             return decide(feature, switches, {})
         async with self._scope(ctx) as repo:
-            return decide(feature, switches, await repo.switches())
+            stored = await repo.switches()
+            return decide(feature, switches, stored, await repo.paused_features(clock.now()))
 
     async def enabled(self, ctx: TenantContext, feature: AIFeature) -> bool:
         return (await self.decision(ctx, feature)).enabled

@@ -51,6 +51,8 @@ from app.repositories.approval import ApprovalRepositories, approval_repositorie
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.records import MemberDirectory
 from app.repositories.reliability import OutboxRepository
+from app.services import ai_usage_emitters as emit
+from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import contact_address, link_domains
 from app.services.notification_delivery import is_member_email, recipient_problem
 from app.services.outbox_handlers import ActionHandlerRegistry, action_registry
@@ -275,6 +277,7 @@ class OutboxDispatcher:
             if item is None:
                 return
             self._note(report, item.id, "sent")
+            await self._meter(ctx, repos, item)
             line = copy.ACTIVITY["action_done"].format(summary=envelope_summary)
             await repos.audit.record(
                 ctx,
@@ -465,6 +468,7 @@ class OutboxDispatcher:
         if done is None:  # pragma: no cover - we hold the row lock
             return
         self._note(report, item.id, "sent")
+        await self._meter(ctx, repos, done)
         summary = str(item.payload.get("summary") or item.kind)
         line = copy.ACTIVITY["action_done"].format(summary=summary)
         await repos.audit.record(
@@ -507,6 +511,7 @@ class OutboxDispatcher:
             if item is None:
                 return  # another worker took over this item after our lease ended
             self._note(report, item.id, "sent")
+            await self._meter(ctx, repos, item)
             line = copy.ACTIVITY["message_sent"].format(summary=ready.envelope.summary)
             await repos.audit.record(
                 ctx,
@@ -598,6 +603,21 @@ class OutboxDispatcher:
             "approval_id": str(approval_id) if approval_id else None,
             "line": line,
         }
+
+    @staticmethod
+    async def _meter(ctx: TenantContext, repos: ApprovalRepositories, item: OutboxItem) -> None:
+        """An automatic approval's item is sent: its undo window passed without an undo, so it
+        counts as one autonomous action (ADR 0214), in the transaction that marks it sent."""
+        payload = item.payload if isinstance(item.payload, dict) else {}
+        if payload.get("automatic") is not True:
+            return
+        automation = payload.get("automation")
+        await emit.autonomous_action(
+            UsageMeter.on(ctx, repos.session),
+            outbox_item_id=item.id,
+            approval_id=item.approval_id,
+            automation=str(automation)[:40] if automation else None,
+        )
 
     @staticmethod
     def _note(report: DispatchReport, item_id: uuid.UUID, outcome: str) -> None:

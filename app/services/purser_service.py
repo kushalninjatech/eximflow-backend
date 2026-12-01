@@ -66,7 +66,9 @@ from app.schemas.purser import (
     PurserMessagePage,
     PurserMessageRead,
 )
+from app.services import ai_usage_emitters as emit
 from app.services.ai_feature_service import AIFeatureGate
+from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -478,6 +480,14 @@ class PurserService:
                     "cost_usd": format(result.cost_usd.quantize(Decimal("0.00000001")), "f"),
                 },
             )
+            if message.status == PurserMessageStatus.COMPLETE.value:
+                # A completed turn is one question (ADR 0214); stopped or failed ones are free.
+                await emit.assistant_question(
+                    UsageMeter.on(ctx, r.messages.db),
+                    answer_id=message.id,
+                    conversation_id=conversation.id,
+                    ai_run_ids=result.ai_run_ids,
+                )
             return _message_read(message)
 
     # ================================================================ helpers
