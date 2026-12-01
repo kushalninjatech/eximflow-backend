@@ -1909,6 +1909,8 @@ PAYMENTS: Final[dict[str, str]] = {
     "programme_unknown": "{programme} isn't an incentive programme of your country pack.",
     "claim_type_unknown": "{claim_type} isn't a kind of {programme} claim. Choose one of: "
     "{choices}.",
+    "claim_window_closed": "The claim window closed on {date} ({basis}). Mark the claim expired, "
+    "or note why it can still be filed.",
     "no_programmes": "Your country pack has no incentive programmes.",
     "broker_not_found": "We couldn't find that customs broker.",
     "broker_role": "The amendment request must go to a customs broker.",

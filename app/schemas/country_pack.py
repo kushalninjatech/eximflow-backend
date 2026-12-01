@@ -111,6 +111,8 @@ class ClaimWindowInfo(BaseModel):
     effective_from: date | None
     effective_to: date | None
     current: bool
+    # A claim not filed by the deadline is lost; the tracker blocks it once the date has passed.
+    lapses: bool
     verified: bool
     verify: str | None
     sources: list[str]

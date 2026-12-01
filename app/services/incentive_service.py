@@ -32,6 +32,7 @@ from app.packs.base import (
     Blocker,
     BlockerAction,
     ClaimDates,
+    Deadline,
     IncentiveFacts,
     IncentiveProgram,
     ProgrammeKind,
@@ -488,6 +489,7 @@ class IncentiveService:
     ) -> tuple[Blocker, ...]:
         """Re-run the pack's rules; the claim's status follows them until a person moves it on.
         A deadline nobody entered follows the programme's claim window (ADR 0126)."""
+        today = tenant_today(tenant)
         blockers = program.blockers(
             IncentiveFacts(
                 programme=program.code,
@@ -498,7 +500,7 @@ class IncentiveService:
                 invoice_amount=invoice.total_amount if invoice else None,
                 invoice_currency=invoice.currency if invoice else None,
                 realised=bool(invoice and invoice.status == InvoiceStatus.PAID.value),
-                today=tenant_today(tenant),
+                today=today,
                 claim_type=claim.claim_type,
             )
         )
@@ -516,6 +518,13 @@ class IncentiveService:
             )
             claim.claim_deadline = deadline.on if deadline else None
             claim.deadline_source = DeadlineSource.PACK.value if deadline else None
+            # A verified window whose claims lapse: an unfiled claim past it can't be claimed.
+            unfiled = IncentiveStatus(claim.status) in AUTO_STATUSES
+            if deadline is not None and unfiled and _lapsed(deadline, today):
+                closed = copy.PAYMENTS["claim_window_closed"].format(
+                    date=deadline.on.isoformat(), basis=deadline.window.basis
+                )
+                blockers = (*blockers, Blocker("claim_window_closed", closed))
         if linked is not None and await self._bills.status(linked) == CANCELLED:
             blockers = (
                 *blockers,
@@ -730,6 +739,12 @@ class IncentiveService:
                 )
             )
         return out
+
+
+def _lapsed(deadline: Deadline, today: date) -> bool:
+    """Past a verified deadline after which claims are lost (not one that allows late claims)."""
+    window = deadline.window
+    return window.lapses and window.verified and today > deadline.on
 
 
 def _claim_type(program: IncentiveProgram, code: str | None) -> str | None:

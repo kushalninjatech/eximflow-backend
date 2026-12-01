@@ -189,6 +189,9 @@ class ClaimWindow:
     effective_to: date | None = None  # inclusive
     verified: bool = True
     verify: str | None = None
+    # A claim not filed by the deadline is lost (US drawback: abandoned). The core then blocks an
+    # unfiled claim; windows that allow late claims (China, with proceeds) leave this False.
+    lapses: bool = False
 
     def __post_init__(self) -> None:
         period = self.months > 0 or self.days > 0

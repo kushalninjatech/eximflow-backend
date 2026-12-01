@@ -177,8 +177,13 @@ async def test_us_unused_merchandise_exported_too_late_is_blocked(
         },
         us.headers(),
     )
-    assert [b["code"] for b in claim["blockers"]] == ["exported_after_window"]
-    assert claim["claim_deadline"] == "2026-06-30"  # already past: the person marks it expired
+    # Exported too late, and the 5-year claim window closed on 30 June 2026 (abandoned).
+    assert [b["code"] for b in claim["blockers"]] == [
+        "exported_after_window",
+        "claim_window_closed",
+    ]
+    assert claim["claim_deadline"] == "2026-06-30"
+    assert "2026-06-30" in claim["blockers"][1]["message"]
     claim = await _patch(client, us, claim, {"status": "expired"})
     assert claim["status"] == "expired"
 
@@ -432,6 +437,7 @@ async def test_pack_detail_shows_programmes_and_depths(
     assert len(drawback["claim_types"]) == 6
     (window,) = drawback["windows"]
     assert (window["anchor"], window["months"], window["verified"]) == ("import_date", 60, True)
+    assert window["lapses"] is True
     assert drawback["steps"][0]["by"] == "you"
     assert any("190.72" in r for r in drawback["records"])
     assert {p["key"] for p in us["parameters_list"]} >= {"drawback_refund_share"}

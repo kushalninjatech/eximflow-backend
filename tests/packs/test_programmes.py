@@ -307,6 +307,14 @@ def test_us_drawback_deadline_is_five_years_from_import(imported: str, deadline:
     assert found.window.verified
 
 
+def test_only_hard_windows_lapse() -> None:
+    """US drawback claims not filed in 5 years are abandoned; China allows late claims with
+    proceeds (36 months), India's IGST refund window isn't treated as lapsing."""
+    assert all(w.lapses for w in US_DRAWBACK.windows)
+    assert not any(w.lapses for w in program("VAT_REBATE", "CN").windows)
+    assert not any(w.lapses for w in program("IGST_REFUND", "IN").windows)
+
+
 def test_us_drawback_has_no_deadline_without_the_import_date() -> None:
     assert US_DRAWBACK.deadline("UNUSED_DIRECT", ClaimDates(date(2026, 11, 2))) is None
 

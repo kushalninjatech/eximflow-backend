@@ -96,6 +96,7 @@ def _window(w: ClaimWindow, today: date) -> ClaimWindowInfo:
         effective_from=w.effective_from,
         effective_to=w.effective_to,
         current=_current(w.effective_from, w.effective_to, today),
+        lapses=w.lapses,
         verified=w.verified,
         verify=w.verify,
         sources=list(w.sources),

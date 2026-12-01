@@ -57,6 +57,7 @@ WINDOW = ClaimWindow(
     basis="5 years after the designated merchandise was imported (19 USC 1313(r)(1); "
     "19 CFR 190.51(e)(1)); claims not completed by then are abandoned",
     sources=(USC_1313, CFR_190_51),
+    lapses=True,
 )
 
 _RULING = (
