@@ -95,6 +95,14 @@ from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, Pri
 from app.models.product import Product, ProductDGInfo
 from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.models.purser import PurserConversation, PurserMessage
+from app.models.quality import (
+    Inspection,
+    InspectionResult,
+    ProductCertificate,
+    ProductSpec,
+    ProductSpecParameter,
+    ProductSupplier,
+)
 from app.models.reference import (
     ContainerType,
     Country,
@@ -220,6 +228,8 @@ __all__ = [
     "ImportRow",
     "IncentiveClaim",
     "Incoterm",
+    "Inspection",
+    "InspectionResult",
     "IntegrationConnection",
     "Interaction",
     "Invitation",
@@ -267,9 +277,13 @@ __all__ = [
     "PriceListBuyer",
     "PriceListLine",
     "Product",
+    "ProductCertificate",
     "ProductClassification",
     "ProductDGInfo",
     "ProductPacking",
+    "ProductSpec",
+    "ProductSpecParameter",
+    "ProductSupplier",
     "ProductUnit",
     "PurchaseOrder",
     "PurchaseOrderLine",

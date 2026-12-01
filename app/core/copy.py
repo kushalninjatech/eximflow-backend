@@ -3555,3 +3555,205 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
     "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
+
+# ---------------------------------------------------------------- product quality (P1, ADRs 0133-0135)
+
+SUBJECT_LABELS.update(
+    {
+        "product_certificate": "Product certificate",
+        "inspection": "Quality check",
+        "product_spec": "Specification",
+    }
+)
+MATCHED_ON_LABELS.update(
+    {"certificate_number": "Certificate number", "batch_number": "Batch number"}
+)
+DOCUMENT_TYPES.update(
+    {
+        "KOSHER_CERT": "Kosher certificate",
+        "ISO_CERT": "ISO management system certificate",
+        "ORGANIC_CERT": "Organic certificate",
+        "FDA_REG": "FDA registration",
+        "CE_DOC": "CE declaration of conformity",
+        "MSDS": "Safety data sheet",
+    }
+)
+TIMER_KIND_LABELS.update({"product_certificate.expiry": "a product certificate renewal reminder"})
+EVENT_LINES.update(
+    {
+        "product.spec_added": "Specification added",
+        "product.spec_updated": "Specification updated",
+        "product.spec_activated": "Specification put in force",
+        "product.spec_archived": "Specification archived",
+        "product.certificate_added": "Certificate added",
+        "product.certificate_updated": "Certificate updated",
+        "product.certificate_archived": "Certificate archived",
+        "product_certificate.expiring": "A product certificate is about to expire",
+        "product_certificate.expired": "A product certificate has expired",
+        "product.supplier_added": "Supplier added to a product",
+        "product.supplier_updated": "Product supplier updated",
+        "product.supplier_archived": "Supplier removed from a product",
+        "inspection.created": "Quality check recorded",
+        "inspection.updated": "Quality check updated",
+        "inspection.completed": "Quality check completed",
+        "inspection.cancelled": "Quality check cancelled",
+        "inspection.results_read": "Supplier certificate of analysis read by AI",
+    }
+)
+
+CERTIFICATE_TYPE_LABELS: Final[dict[str, str]] = {
+    "halal": "Halal",
+    "kosher": "Kosher",
+    "gmp": "GMP",
+    "iso": "ISO",
+    "organic": "Organic",
+    "reach_registration": "REACH registration",
+    "fda_registration": "FDA registration",
+    "kc": "KC certification",
+    "ce": "CE declaration",
+    "sds": "Safety data sheet",
+    "other": "Other certificate",
+}
+PRODUCT_CERTIFICATE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Valid",
+    "expiring": "Expiring soon",
+    "expired": "Expired",
+    "not_yet_valid": "Not yet valid",
+}
+SUPPLIER_APPROVAL_LABELS: Final[dict[str, str]] = {
+    "pending": "Awaiting approval",
+    "approved": "Approved",
+    "conditional": "Approved with conditions",
+    "suspended": "Suspended",
+    "rejected": "Rejected",
+}
+SPEC_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "active": "In force",
+    "superseded": "Superseded",
+}
+INSPECTION_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "In progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+}
+INSPECTION_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "pass": "Passed",
+    "fail": "Failed",
+    "incomplete": "Incomplete",
+}
+RESULT_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "pass": "Within specification",
+    "fail": "Out of specification",
+    "reported": "Reported",
+    "not_evaluated": "Needs a decision",
+}
+# Why a result failed or couldn't be judged (ADR 0133 §3).
+RESULT_REASONS: Final[dict[str, str]] = {
+    "below_min": "Below the minimum.",
+    "above_max": "Above the maximum.",
+    "not_accepted": "Not one of the accepted answers.",
+    "unreadable": "Not a number we can read (write it like 0.05 or < 0.05).",
+    "unit_conflict": "The value's unit and the unit given don't match.",
+    "unit_not_convertible": "This unit doesn't convert to the specification's unit.",
+    "straddles_limit": "The reported range lies on both sides of a limit.",
+}
+
+QUALITY: Final[dict[str, str]] = {
+    # specifications
+    "spec_not_found": "Specification not found.",
+    "spec_frozen": (
+        "This specification version is in force or was superseded, so inspections rely on it. "
+        "Create a new version to change it."
+    ),
+    "spec_no_parameters": "Add at least one parameter before putting the specification in force.",
+    "spec_effective_from_required": "Give the date the specification applies from.",
+    "spec_effective_order": "The specification can't end before it starts.",
+    "spec_effective_before_current": (
+        "The new version must apply after {date}, when the version in force started."
+    ),
+    "spec_based_on_other_product": "Copy a specification of the same product.",
+    "spec_draft_only": "Only a draft can be put in force.",
+    "spec_in_use": "Inspections were judged against this specification.",
+    "spec_none_on_date": "No specification of this product applies on {date}.",
+    "spec_not_in_force": "Inspections are judged against a version in force (or superseded).",
+    "spec_status_change": "A specification only moves from draft to in force.",
+    "spec_added": "Specification {grade} v{revision} added to {sku}",
+    "spec_updated": "Specification {grade} v{revision} of {sku} updated",
+    "spec_activated": "Specification {grade} v{revision} of {sku} in force from {date}",
+    "spec_archived": "Specification {grade} v{revision} of {sku} archived",
+    "parameter_duplicate": "Each parameter once: {name} is listed twice.",
+    "parameter_limits_text": "A text parameter has accepted answers, not limits.",
+    "parameter_answers_numeric": "A numeric parameter has limits, not accepted answers.",
+    "parameter_limits_order": "{name}: the minimum is above the maximum.",
+    # certificates
+    "certificate_not_found": "Certificate not found.",
+    "certificate_validity_order": "A certificate can't expire before it becomes valid.",
+    "certificate_document_not_found": "That document isn't in this workspace.",
+    "certificate_issuer_not_found": "Choose the issuer from your parties.",
+    "certificate_market_invalid": "Markets are country codes (AE) or regions (EU, GCC, ASEAN, USMCA).",
+    "certificate_added": "{name} added to {sku}",
+    "certificate_updated": "{name} of {sku} updated",
+    "certificate_archived": "{name} of {sku} archived",
+    "certificate_expiring_task": "Renew {name} for {sku} (expires {date})",
+    "certificate_expired_task": "{name} for {sku} expired on {date}: renew it",
+    "certificate_expiring_detail": (
+        "Shipments whose destination asks for this certificate can't count it once it expires."
+    ),
+    # suppliers
+    "supplier_not_found": "Supplier not found on this product.",
+    "supplier_party_not_found": "Choose the supplier from your parties.",
+    "supplier_role": "That party isn't marked as a supplier; add the role to it first.",
+    "supplier_exists": "This supplier is already listed for the product.",
+    "supplier_not_approved": "Only an approved supplier can be the preferred one.",
+    "supplier_price_currency": "Give the last price with its currency and unit.",
+    "supplier_moq_unit": "Give the minimum order quantity with its unit.",
+    "supplier_unit_not_convertible": "{unit} doesn't convert to the product's unit ({base}).",
+    "supplier_added": "{supplier} added as a supplier of {sku}",
+    "supplier_updated": "Supplier {supplier} of {sku} updated",
+    "supplier_archived": "Supplier {supplier} removed from {sku}",
+    # inspections
+    "inspection_not_found": "Quality check not found.",
+    "inspection_closed": "This quality check is {status}; it can't change.",
+    "inspection_product_mismatch": "The {what} is for another product.",
+    "inspection_line_not_found": "That {what} line doesn't belong to the {what}.",
+    "inspection_po_not_found": "Purchase order not found.",
+    "inspection_shipment_not_found": "Shipment not found.",
+    "inspection_agency_not_found": "Choose the laboratory or inspection agency from your parties.",
+    "inspection_document_not_found": "That document isn't in this workspace.",
+    "inspection_parameter_unknown": "That parameter isn't in the specification version used.",
+    "inspection_parameter_twice": "Give each parameter's result once.",
+    "inspection_unreviewed": (
+        "{count} result(s) read by AI still need a person to check them before completing."
+    ),
+    "inspection_no_results": "Enter the results before completing the quality check.",
+    "inspection_reason_required": "Give a reason.",
+    "inspection_concession": (
+        "Accepting goods that failed the specification needs a reason (a concession)."
+    ),
+    "inspection_status_change": "A quality check moves from in progress to completed or cancelled.",
+    "inspection_spec_change": "The specification can only change while no results are entered.",
+    "inspection_quantity_unit": "Give the quantity with its unit.",
+    "inspection_shelf_life": "The batch can't expire before it was made.",
+    "spec_choose": "Several grades of this product apply on that date: choose the specification.",
+    "inspection_created": "Quality check {ref} recorded for {sku}",
+    "inspection_updated": "Quality check {ref} updated",
+    "inspection_completed": "Quality check {ref} completed: {outcome}",
+    "inspection_cancelled": "Quality check {ref} cancelled: {reason}",
+    "coa_not_completed": "Complete the quality check before drafting its certificate of analysis.",
+    "coa_failed": (
+        "The batch failed its specification. Accept it under a concession before issuing a "
+        "certificate of analysis."
+    ),
+    "coa_wrong_subject": "A certificate of analysis is drafted from a quality check.",
+    "supplier_coa_required": "Attach the supplier's certificate of analysis first.",
+    "supplier_coa_type": "Attach a certificate of analysis (or an inspection certificate).",
+    "supplier_coa_unreadable": (
+        "AI couldn't read this certificate of analysis. Enter the results by hand."
+    ),
+    "supplier_coa_no_text": (
+        "This document's pages aren't ready to read yet. Try again shortly, or enter the results "
+        "by hand."
+    ),
+    "supplier_coa_read": "{count} result(s) read by AI from {name}",
+}

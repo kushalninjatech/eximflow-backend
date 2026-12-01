@@ -52,6 +52,7 @@ from app.models.payments import (
 )
 from app.models.price_list import PriceList
 from app.models.product import Product
+from app.models.quality import Inspection, ProductCertificate
 from app.models.shipment import Booking, Container, Shipment
 from app.models.shipment_execution import TransportDocument
 from app.models.task import Task
@@ -164,6 +165,17 @@ def _kinds() -> dict[SubjectType, _Kind]:
         ),
         SubjectType.PRICE_LIST: _Kind(
             PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
+        ),
+        # Product quality (ADRs 0134, 0135).
+        SubjectType.PRODUCT_CERTIFICATE: _Kind(
+            ProductCertificate,
+            ProductCertificate.id,
+            ProductCertificate.number,
+            ProductCertificate.name,
+            ProductCertificate.archived_at,
+        ),
+        SubjectType.INSPECTION: _Kind(
+            Inspection, Inspection.id, Inspection.ref, Inspection.batch_number
         ),
     }
 
@@ -405,6 +417,13 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         SubjectType.PRICE_LIST: [
             _own(SubjectType.PRICE_LIST, "ref", PriceList.ref),
             _own(SubjectType.PRICE_LIST, "name", PriceList.name),
+        ],
+        SubjectType.PRODUCT_CERTIFICATE: [
+            _own(SubjectType.PRODUCT_CERTIFICATE, "certificate_number", ProductCertificate.number)
+        ],
+        SubjectType.INSPECTION: [
+            _own(SubjectType.INSPECTION, "ref", Inspection.ref),
+            _own(SubjectType.INSPECTION, "batch_number", Inspection.batch_number),
         ],
     }
     return sources
