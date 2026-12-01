@@ -86,6 +86,7 @@ from app.services.tracking.analysis import (
 )
 from app.services.tracking.free_time import (
     FreeTimeClock,
+    PlannedFreeTimeAlert,
     free_time_clocks,
     governing_clock,
     plan_free_time_alerts,
@@ -842,7 +843,9 @@ class TrackingService:
         await self._s.timers.flush()
         return sorted(wanted)
 
-    async def free_time_plan(self, shipment: Shipment, *, now: datetime) -> builtins.list[Any]:
+    async def free_time_plan(
+        self, shipment: Shipment, *, now: datetime, include_past: bool = False
+    ) -> builtins.list[PlannedFreeTimeAlert]:
         rows = await self._r.events.for_shipment(shipment.id)
         subs = await self._r.subscriptions.for_shipment(shipment.id)
         booking = await self._s.bookings.current_for(shipment.id)
@@ -851,7 +854,7 @@ class TrackingService:
             free_days_destination=self._free_days(booking),
             provider_last_free_days=_lfds(subs),
         )
-        return list(plan_free_time_alerts(shipment.id, clocks, now=now))
+        return list(plan_free_time_alerts(shipment.id, clocks, now=now, include_past=include_past))
 
     async def free_time_due(self, shipment_id: uuid.UUID, *, dedupe_key: str) -> bool:
         """A free-time timer fired: raise its alert unless the plan moved on (stale timer)."""
@@ -859,9 +862,12 @@ class TrackingService:
         if shipment is None or shipment.stage in TERMINAL_STAGES:
             return False
         now = clock.now()
-        plan = await self.free_time_plan(shipment, now=now)
+        plan = await self.free_time_plan(shipment, now=now, include_past=True)
         current = next((p for p in plan if p.dedupe_key == dedupe_key), None)
         if current is None:
+            return False
+        if current.hours_before > 0 and now >= current.clock.expires_at:
+            # An early warning delivered after the free time already ended: the expiry alert says it.
             return False
         kind = (
             TrackingAlertKind.FREE_DAYS_EXPIRED

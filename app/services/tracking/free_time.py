@@ -160,17 +160,22 @@ def alert_key(shipment_id: uuid.UUID, clock: FreeTimeClock, hours_before: int) -
 
 
 def plan_free_time_alerts(
-    shipment_id: uuid.UUID, clocks: Sequence[FreeTimeClock], *, now: datetime
+    shipment_id: uuid.UUID,
+    clocks: Sequence[FreeTimeClock],
+    *,
+    now: datetime,
+    include_past: bool = False,
 ) -> list[PlannedFreeTimeAlert]:
     """Timers for the governing clock: 48 h and 24 h before it ends (only those still ahead) and
-    one when it ends (even if that has passed: it fires at once, once)."""
+    one when it ends (even if that has passed: it fires at once, once). `include_past` keeps the
+    early warnings that are already due (a firing timer checks it is still current with it)."""
     clock = governing_clock(clocks)
     if clock is None:
         return []
     plan: list[PlannedFreeTimeAlert] = []
     for h in FREE_TIME_ALERT_HOURS:
         due = clock.expires_at - timedelta(hours=h)
-        if h > 0 and due <= now:
+        if h > 0 and due <= now and not include_past:
             continue
         plan.append(
             PlannedFreeTimeAlert(
