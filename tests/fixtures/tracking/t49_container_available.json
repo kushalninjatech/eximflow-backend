@@ -1,0 +1,23 @@
+{
+  "data": {
+    "id": "8f3c2b1a-0000-4000-8000-00000000d004",
+    "type": "webhook_notification",
+    "attributes": {"event": "container.transport.available"},
+    "relationships": {
+      "reference_object": {"data": {"id": "te-0009", "type": "transport_event"}}
+    }
+  },
+  "included": [
+    {
+      "id": "te-0009",
+      "type": "transport_event",
+      "attributes": {"event": "container.transport.available", "timestamp": "2031-04-04T09:00:00Z"}
+    },
+    {
+      "id": "ctr-0001",
+      "type": "container",
+      "attributes": {"number": "CSQU3054383", "pickup_lfd": "2031-04-09"}
+    },
+    {"id": "shp-0001", "type": "shipment", "attributes": {}}
+  ]
+}

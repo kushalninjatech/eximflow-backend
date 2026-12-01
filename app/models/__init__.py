@@ -13,6 +13,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.freight import FreightQuote, FreightQuoteLine
 from app.models.imports import Import, ImportRow
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.letter_of_credit import LCAmendment, LCCondition, LCRequiredDocument, LetterOfCredit
@@ -62,6 +63,12 @@ from app.models.shipment import (
 )
 from app.models.task import Task
 from app.models.tenant import Tenant
+from app.models.tracking import (
+    ShipmentException,
+    TrackingEvent,
+    TrackingSubscription,
+    VesselPositionRow,
+)
 from app.models.user import AuthIdentity, User
 from app.models.view import SavedView, ViewPreference
 
@@ -92,6 +99,8 @@ __all__ = [
     "Feedback",
     "FieldCorrection",
     "FieldEvidence",
+    "FreightQuote",
+    "FreightQuoteLine",
     "HsChapter",
     "HsHeading",
     "HsSection",
@@ -133,12 +142,16 @@ __all__ = [
     "SalesOrderLine",
     "SavedView",
     "Shipment",
+    "ShipmentException",
     "ShipmentLine",
     "Task",
     "Tenant",
     "Timer",
+    "TrackingEvent",
+    "TrackingSubscription",
     "Unit",
     "User",
+    "VesselPositionRow",
     "ViewPreference",
     "WebhookEvent",
 ]

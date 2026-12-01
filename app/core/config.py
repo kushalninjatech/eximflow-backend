@@ -126,6 +126,27 @@ class Settings(BaseSettings):
     # Max age of a signed webhook (Composio and Clerk/Svix), seconds.
     webhook_tolerance_s: int = 300
 
+    # Live tracking (ADR 0055). Default provider for new subscriptions: terminal49 | dcsa | fake.
+    tracking_provider: str = "terminal49"
+    terminal49_api_key: SecretStr | None = None
+    # The `secret` returned when the Terminal49 webhook was created.
+    terminal49_webhook_secret: SecretStr | None = None
+    terminal49_base_url: str = "https://api.terminal49.com/v2"
+    # A carrier's DCSA Track & Trace endpoint (polling; webhooks once verified).
+    dcsa_tnt_base_url: str | None = None
+    dcsa_tnt_api_key: SecretStr | None = None
+    dcsa_tnt_webhook_secret: SecretStr | None = None
+    # Polling is the fallback: a subscription is polled when it has had no webhook for this long.
+    tracking_poll_interval_s: int = 6 * 3600
+    tracking_poll_scan_s: float = 300.0
+    tracking_poll_batch: int = 25
+    # A claimed poll is re-claimable after this lease if its worker died mid-fetch.
+    tracking_poll_lease_s: int = 900
+    tracking_max_tenants_per_scan: int = 500
+    # Detection thresholds (ADR 0056).
+    tracking_eta_slip_hours: int = 24
+    tracking_transshipment_dwell_hours: int = 120
+
     # Excel/CSV imports (BUILD_PROMPT §13).
     import_max_bytes: int = 5 * 1024 * 1024
     import_max_rows: int = 5_000

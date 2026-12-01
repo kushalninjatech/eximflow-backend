@@ -135,6 +135,17 @@ class CutoffReminderDue(StrictModel):
     dedupe_key: Annotated[str, Field(max_length=200)]
 
 
+class ScheduleUpdated(StrictModel):
+    """Live tracking learned a new ETD/ETA or vessel (ADR 0056). Applied to the current booking
+    and the shipment's dates; the first ETA seen becomes the baseline the delay is measured from."""
+
+    kind: Literal["schedule_updated"] = "schedule_updated"
+    etd: AwareDatetime | None = None
+    eta: AwareDatetime | None = None
+    vessel_name: Annotated[str, Field(max_length=120)] | None = None
+    voyage_no: Annotated[str, Field(max_length=32)] | None = None
+
+
 class RiskRefreshRequested(StrictModel):
     """Recompute risk only (time passing changes cut-off proximity)."""
 
@@ -159,6 +170,7 @@ ShipmentProposal = Annotated[
     | TaskUpdated
     | RiskSignalsUpdated
     | CutoffReminderDue
+    | ScheduleUpdated
     | RiskRefreshRequested,
     Field(discriminator="kind"),
 ]

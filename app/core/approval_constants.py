@@ -212,7 +212,8 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
     AutomationKey.FREIGHT_QUOTES: frozenset(
         {ActionType.SELECT_FREIGHT_QUOTE, ActionType.SEND_MESSAGE}
     ),
-    AutomationKey.LIVE_TRACKING: frozenset({ActionType.SEND_BUYER_UPDATE}),
+    # Buyer updates, and the carrier/forwarder messages of a chosen recovery plan (ADR 0057).
+    AutomationKey.LIVE_TRACKING: frozenset({ActionType.SEND_BUYER_UPDATE, ActionType.SEND_MESSAGE}),
     AutomationKey.COLLECTIONS: frozenset(
         {ActionType.SEND_PAYMENT_REMINDER, ActionType.GOVERNMENT_FILING}
     ),

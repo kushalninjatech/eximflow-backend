@@ -9,6 +9,7 @@ never a 2xx for a write that didn't happen.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
@@ -18,8 +19,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.readers.freight_quote import FreightQuoteReader
 from app.ai.readers.import_column_mapping import ImportColumnMappingReader
+from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
+from app.ai.router.router import ModelRouter
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
@@ -31,6 +35,7 @@ from app.clients.scanning.factory import get_virus_scanner
 from app.clients.storage.base import ObjectStorage
 from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
+from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
 from app.core.config import get_settings
@@ -98,6 +103,7 @@ from app.repositories.rule_pack import (
     RuleSuggestionRepository,
 )
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
@@ -108,6 +114,8 @@ from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
+from app.services.exception_planner_service import ExceptionPlannerService
+from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import ColumnMapper, ImportService, ReaderColumnMapper
@@ -120,6 +128,7 @@ from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.quotation_service import QuotationService
+from app.services.recovery_wording import ReaderRecoveryWriter, RecoveryWriter
 from app.services.reference_service import ReferenceRepositories, ReferenceService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
@@ -128,6 +137,9 @@ from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.tenant_service import TenantService
+from app.services.tracking_service import TrackingService
+from app.services.tracking_sync_service import TrackingSyncService
+from app.services.tracking_wiring import build_tracking_service, tracking_settings
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
 
@@ -163,6 +175,11 @@ def get_queue() -> TaskQueue:
 
 def get_composio_client() -> ComposioClient:
     return get_composio()
+
+
+def get_tracking_provider_registry() -> TrackingProviders:
+    """Overridden in tests with a registry holding a scripted fake."""
+    return get_tracking_providers()
 
 
 # ---------------------------------------------------------------- identity
@@ -320,8 +337,13 @@ def get_shipment_service(
     numbering: NumberingService = Depends(get_numbering_service),
 ) -> ShipmentService:
     repos = ShipmentRepositories.from_session(db)
+    unit = TrackingUnit.on(db)
     return ShipmentService(
-        ctx, repos, ShipmentCoordinator(ctx, repos, numbering), TenantRepository(db)
+        ctx,
+        repos,
+        ShipmentCoordinator(ctx, repos, numbering),
+        TenantRepository(db),
+        map_overlay=TrackingService(ctx, unit.tracking, unit.shipments),
     )
 
 
@@ -495,6 +517,111 @@ def get_stream_service(sessions: SessionMaker = Depends(get_session_factory)) ->
             replay_limit=settings.sse_replay_limit,
             replay_skew_s=settings.sse_replay_skew_s,
         ),
+    )
+
+
+# ---------------------------------------------------------------- live tracking, freight, exceptions
+
+
+def get_tracking_unit(db: AsyncSession = DB) -> TrackingUnit:
+    return TrackingUnit.on(db)
+
+
+def get_tracking_service(
+    unit: TrackingUnit = Depends(get_tracking_unit),
+    ctx: TenantContext = Depends(get_tenant_context),
+    providers: TrackingProviders = Depends(get_tracking_provider_registry),
+) -> TrackingService:
+    return build_tracking_service(ctx, unit, providers=providers, settings=get_settings())
+
+
+def get_tracking_sync_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    providers: TrackingProviders = Depends(get_tracking_provider_registry),
+) -> TrackingSyncService:
+    """Webhooks have no bearer token: the service opens tenant transactions per subscription."""
+    settings = get_settings()
+    return TrackingSyncService(
+        sessions,
+        providers,
+        settings=tracking_settings(settings),
+        build=lambda ctx, unit: build_tracking_service(
+            ctx, unit, providers=providers, settings=settings
+        ),
+    )
+
+
+def get_model_router(sessions: SessionMaker = Depends(get_session_factory)) -> ModelRouter:
+    """The model router, recording `ai_runs` in their own transactions."""
+
+    def scope(ctx: TenantContext) -> AbstractAsyncContextManager[AIRunRepositories]:
+        return ai_run_repositories(ctx, sessions)
+
+    return build_model_router(AIRunService(scope))
+
+
+def get_recovery_writer(router: ModelRouter = Depends(get_model_router)) -> RecoveryWriter:
+    return ReaderRecoveryWriter(RecoveryWordingReader(router))
+
+
+def get_freight_quote_reader(router: ModelRouter = Depends(get_model_router)) -> FreightQuoteReader:
+    return FreightQuoteReader(router)
+
+
+def get_exception_planner_service(
+    unit: TrackingUnit = Depends(get_tracking_unit),
+    ctx: TenantContext = Depends(get_tenant_context),
+    writer: RecoveryWriter = Depends(get_recovery_writer),
+) -> ExceptionPlannerService:
+    return ExceptionPlannerService(
+        ctx,
+        unit,
+        approvals=ApprovalService(ctx, unit.approvals, settings=approval_settings()),
+        writer=writer,
+    )
+
+
+async def require_cost_access(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Freight quotes are what we pay: visible to people who may see costs (ADR 0025)."""
+    if not can_see_costs(current.permissions):
+        raise PermissionDeniedError(
+            "You don't have permission to do that.",
+            context={"permission": "costs", "role": current.role.value},
+        )
+    return current
+
+
+class _InboxText:
+    def __init__(self, inbox: InboxService) -> None:
+        self._inbox = inbox
+
+    async def message_text(self, message_id: uuid.UUID) -> str:
+        return (await self._inbox.message_body(message_id)).text
+
+
+def get_freight_quote_service(
+    db: AsyncSession = DB,
+    unit: TrackingUnit = Depends(get_tracking_unit),
+    ctx: TenantContext = Depends(get_tenant_context),
+    reader: FreightQuoteReader = Depends(get_freight_quote_reader),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> FreightQuoteService:
+    inbox = InboxService(
+        ctx,
+        MessageThreadRepository(db),
+        MessageRepository(db),
+        MessageAttachmentRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        storage,
+    )
+    messages: MessageTextSource = _InboxText(inbox)
+    return FreightQuoteService(
+        ctx,
+        unit,
+        approvals=ApprovalService(ctx, unit.approvals, settings=approval_settings()),
+        reader=reader,
+        messages=messages,
     )
 
 

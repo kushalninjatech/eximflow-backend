@@ -1,0 +1,32 @@
+{
+  "data": {
+    "id": "8f3c2b1a-0000-4000-8000-00000000d002",
+    "type": "webhook_notification",
+    "attributes": {
+      "event": "shipment.estimated.arrival",
+      "delivery_status": "succeeded",
+      "created_at": "2031-03-15T08:00:00Z"
+    },
+    "relationships": {
+      "reference_object": {"data": {"id": "est-0001", "type": "estimated_event"}}
+    }
+  },
+  "included": [
+    {
+      "id": "est-0001",
+      "type": "estimated_event",
+      "attributes": {
+        "event": "shipment.estimated.arrival",
+        "estimated_timestamp": "2031-04-03T06:00:00Z",
+        "voyage_number": "612W",
+        "created_at": "2031-03-15T07:59:00Z"
+      },
+      "relationships": {"shipment": {"data": {"id": "shp-0001", "type": "shipment"}}}
+    },
+    {
+      "id": "shp-0001",
+      "type": "shipment",
+      "attributes": {"port_of_discharge_locode": "DEHAM", "bill_of_lading_number": "SYNBL0000001"}
+    }
+  ]
+}

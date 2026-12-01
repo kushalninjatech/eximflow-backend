@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepositories
+from app.repositories.tracking_unit import TrackingUnit
 
 
 class UnitOfWork:
@@ -24,6 +25,11 @@ class UnitOfWork:
     @cached_property
     def shipments(self) -> ShipmentRepositories:
         return ShipmentRepositories.from_session(self._db)
+
+    @cached_property
+    def tracking(self) -> TrackingUnit:
+        """Tracking, freight and exception-plan repositories (shares `shipments`' session)."""
+        return TrackingUnit.on(self._db)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:

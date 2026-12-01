@@ -1,0 +1,24 @@
+{
+  "data": {
+    "id": "8f3c2b1a-0000-4000-8000-00000000d003",
+    "type": "webhook_notification",
+    "attributes": {"event": "tracking_request.succeeded", "delivery_status": "succeeded"},
+    "relationships": {
+      "reference_object": {"data": {"id": "tr-0001", "type": "tracking_request"}}
+    }
+  },
+  "included": [
+    {
+      "id": "tr-0001",
+      "type": "tracking_request",
+      "attributes": {
+        "request_number": "SYNBL0000001",
+        "request_type": "bill_of_lading",
+        "scac": "SYNL",
+        "status": "created",
+        "failed_reason": null
+      },
+      "relationships": {"tracked_object": {"data": {"id": "shp-0001", "type": "shipment"}}}
+    }
+  ]
+}

@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.ai.schemas.freight_quote import FreightQuoteExtraction
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
 from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.recovery_wording import RecoveryWording
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "message_intent.v1": MessageIntent,
     "import_column_mapping.v1": ImportColumnMapping,
+    "freight_quote_extraction.v1": FreightQuoteExtraction,
+    "recovery_wording.v1": RecoveryWording,
 }
 
 

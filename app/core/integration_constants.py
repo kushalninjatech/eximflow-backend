@@ -70,6 +70,10 @@ class ReferenceKind(StrEnum):
 class WebhookSource(StrEnum):
     COMPOSIO = "composio"
     CLERK = "clerk"
+    # Container tracking providers (ADR 0055).
+    TERMINAL49 = "terminal49"
+    DCSA = "dcsa"
+    FAKE_TRACKING = "fake_tracking"
 
 
 class WebhookEventStatus(StrEnum):

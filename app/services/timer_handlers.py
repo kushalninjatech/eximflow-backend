@@ -17,9 +17,14 @@ from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
+from app.core.tracking_constants import TrackingTimerKind
 from app.repositories.unit_of_work import UnitOfWork
+from app.services.approval_service import ApprovalService
+from app.services.exception_planner_service import ExceptionPlannerService
+from app.services.recovery_wording import TemplateRecoveryWriter
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import CutoffReminderDue
+from app.services.tracking_service import TrackingService
 
 log = get_logger("timers")
 
@@ -74,9 +79,39 @@ async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: Timer
         log.info("cutoff_reminder_shipment_gone", timer_id=str(job.id))
 
 
+async def handle_free_time(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """Free time at destination is about to end (or ended): task + alert, unless the plan moved
+    on (container picked up, new last free day) and this timer is stale (ADR 0056)."""
+    if job.dedupe_key is None:  # pragma: no cover - always planned with a key
+        return
+    unit = uow.tracking
+    service = TrackingService(ctx, unit.tracking, unit.shipments)
+    await service.free_time_due(job.subject_id, dedupe_key=job.dedupe_key)
+
+
+async def handle_exception_follow_up(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """Check back on a chosen recovery option (ADR 0057)."""
+    if job.dedupe_key is None or "exception_id" not in job.payload:  # pragma: no cover
+        return
+    unit = uow.tracking
+    planner = ExceptionPlannerService(
+        ctx,
+        unit,
+        approvals=ApprovalService(ctx, unit.approvals),
+        writer=TemplateRecoveryWriter(),
+    )
+    await planner.follow_up_due(
+        job.subject_id,
+        exception_id=uuid.UUID(str(job.payload["exception_id"])),
+        key=job.dedupe_key,
+    )
+
+
 def default_registry() -> TimerHandlerRegistry:
     registry = TimerHandlerRegistry()
     registry.register(TimerKind.CUTOFF_REMINDER.value, handle_cutoff_reminder)
+    registry.register(TrackingTimerKind.FREE_TIME.value, handle_free_time)
+    registry.register(TrackingTimerKind.EXCEPTION_FOLLOW_UP.value, handle_exception_follow_up)
     return registry
 
 

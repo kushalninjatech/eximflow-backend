@@ -13,6 +13,7 @@ A proposal that changes nothing (a duplicate reminder, an unchanged field) bumps
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -60,6 +61,7 @@ from app.services.shipments.proposals import (
     MilestoneRecorded,
     RiskRefreshRequested,
     RiskSignalsUpdated,
+    ScheduleUpdated,
     ShipmentProposal,
     TaskAdded,
     TaskUpdated,
@@ -246,6 +248,8 @@ class ShipmentCoordinator:
                 return self._risk_signals(s, p)
             case CutoffReminderDue():
                 return await self._cutoff_reminder(s, p)
+            case ScheduleUpdated():
+                return await self._update_schedule(s, p)
             case _:  # pragma: no cover - the union is exhaustive
                 raise BadRequestError("Unknown proposal.")
 
@@ -799,6 +803,57 @@ class ShipmentCoordinator:
             subject_id=task.id,
         )
 
+    async def _update_schedule(self, s: Shipment, p: ScheduleUpdated) -> _Outcome:
+        """Tracking's ETD/ETA/vessel onto the current booking and the shipment (ADR 0056)."""
+        booking = await self._r.bookings.current_for(s.id)
+        if booking is not None and booking.status in DEAD_BOOKING_STATUSES:
+            booking = None
+        etd = p.etd if p.etd is not None else s.etd
+        eta = p.eta if p.eta is not None else s.eta
+        if etd is not None and eta is not None and eta < etd:
+            raise BadRequestError("ETA can't be before ETD.")
+        before = {
+            "etd": _jsonable(s.etd),
+            "eta": _jsonable(s.eta),
+            "vessel_name": booking.vessel_name if booking else None,
+            "voyage_no": booking.voyage_no if booking else None,
+        }
+        if s.baseline_eta is None and (s.eta is not None or p.eta is not None):
+            s.baseline_eta = s.eta if s.eta is not None else p.eta
+        s.etd, s.eta = etd, eta
+        if booking is not None:
+            if p.etd is not None:
+                booking.etd = p.etd
+            if p.eta is not None:
+                booking.eta = p.eta
+            if booking.etd is not None and booking.eta is not None and booking.eta < booking.etd:
+                raise BadRequestError("ETA can't be before ETD.")
+            if p.vessel_name is not None:
+                booking.vessel_name = p.vessel_name
+            if p.voyage_no is not None:
+                booking.voyage_no = p.voyage_no
+            booking.updated_by = self._ctx.actor_id
+            await self._r.bookings.flush()
+        delay = 0
+        if s.baseline_eta is not None and s.eta is not None and s.eta > s.baseline_eta:
+            delay = math.ceil((s.eta - s.baseline_eta).total_seconds() / 3600)
+        s.tracking_delay_hours = delay
+        after = {
+            "etd": _jsonable(s.etd),
+            "eta": _jsonable(s.eta),
+            "vessel_name": booking.vessel_name if booking else None,
+            "voyage_no": booking.voyage_no if booking else None,
+        }
+        diff = changes_between(before, after)
+        if not diff:
+            return _UNCHANGED
+        return _Outcome(
+            event="shipment.schedule_changed",
+            payload={**after, "delay_hours": delay},
+            changes=diff,
+            subject_id=booking.id if booking else None,
+        )
+
     async def _risk_only(self, s: Shipment, *, now: datetime) -> _Outcome:
         before = (s.risk_level, [r.get("code") for r in s.risk_reasons])
         await self._recompute_risk(s, now=now)
@@ -853,6 +908,7 @@ class ShipmentCoordinator:
                 overdue_tasks=await self._r.tasks.count_overdue(s.id, now=now),
                 open_blocking_discrepancies=s.open_blocking_discrepancies,
                 payment_overdue=s.payment_overdue,
+                tracking_delay_hours=s.tracking_delay_hours,
             )
         )
         s.risk_level = assessment.level.value

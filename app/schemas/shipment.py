@@ -52,6 +52,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.validators.container import validate_container_number, validate_container_type
 from app.validators.incoterms import TransportMode as IncotermMode
 from app.validators.incoterms import validate_incoterm
@@ -797,6 +798,9 @@ class MapShipment(BaseModel):
     risk_level: RiskLevel
     etd: datetime | None
     eta: datetime | None
+    # From live tracking, when the shipment is tracked (ADR 0056).
+    vessel_position: TrackingMapPosition | None = None
+    latest_event: TrackingMapEvent | None = None
 
 
 class MapLane(BaseModel):

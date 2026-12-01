@@ -202,6 +202,7 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.risk_changed": "Risk changed",
     "shipment.risk_signals_updated": "Checks and payments updated",
     "shipment.cutoff_reminder": "Cut-off reminder",
+    "shipment.schedule_changed": "Sailing schedule changed",
 }
 
 SHIPMENT: Final[dict[str, str]] = {
@@ -235,6 +236,7 @@ RISK_REASONS: Final[dict[str, str]] = {
     "no_booking_near_etd": "No confirmed booking and ETD is in {days} day(s)",
     "no_booking_etd_passed": "No confirmed booking and the planned ETD has passed",
     "overdue_tasks": "{count} overdue task(s)",
+    "eta_delayed": "Arrival is {hours} h later than first planned",
 }
 
 REMINDERS: Final[dict[str, str]] = {
@@ -772,6 +774,235 @@ OUTBOX_ERRORS: Final[dict[str, str]] = {
 }
 
 
+# ---------------------------------------------------------------- live tracking (ADR 0055-0056)
+
+TRACKING: Final[dict[str, str]] = {
+    "not_configured": "Live tracking isn't set up for this workspace yet.",
+    "provider_unknown": "That tracking provider isn't available.",
+    "subscription_not_found": "Tracking subscription not found.",
+    "container_not_on_shipment": "That container isn't on this shipment.",
+    "ref_required": "Give the container, booking or bill of lading number to track.",
+    "already_stopped": "Tracking for this number has already stopped.",
+    "webhook_invalid": "Invalid webhook signature.",
+    "webhook_unusable": "The webhook body couldn't be read.",
+    "exception_not_found": "Exception not found.",
+    "exception_closed": "This exception has already been handled.",
+    "option_unknown": "That recovery option isn't one of the proposed ones.",
+    "exception_kind_unsupported": "Recovery plans can't be made for this kind of problem yet.",
+}
+
+TRACKING_STATUS_LABELS: Final[dict[str, str]] = {
+    "pending": "Starting",
+    "awaiting": "Waiting for the carrier",
+    "active": "Tracking",
+    "failed": "Couldn't track",
+    "stopping": "Stopping",
+    "stopped": "Stopped",
+}
+
+# DCSA Track & Trace event codes, as shown on the tracking timeline.
+TRACKING_EVENT_LABELS: Final[dict[str, str]] = {
+    "ARRI": "Vessel arrived",
+    "DEPA": "Vessel departed",
+    "LOAD": "Loaded on vessel",
+    "DISC": "Discharged from vessel",
+    "GTIN": "Gated in",
+    "GTOT": "Gated out",
+    "STUF": "Stuffed",
+    "STRP": "Stripped",
+    "PICK": "Picked up",
+    "DROP": "Delivered",
+    "INSP": "Inspected",
+    "RSEA": "Resealed",
+    "RMVD": "Removed",
+    "RECE": "Received",
+    "CONF": "Confirmed",
+    "ISSU": "Issued",
+    "PENU": "Pending update",
+    "REJE": "Rejected",
+    "CANC": "Cancelled",
+}
+
+TRACKING_ALERTS: Final[dict[str, str]] = {
+    "departed": "{ref} sailed from {location}",
+    "arrived": "{ref} arrived at {location}",
+    "rolled": "{ref}: cargo moved to another vessel ({vessel}) — check the plan",
+    "etd_slip": "{ref}: departure moved {hours} h later",
+    "eta_slip": "{ref}: arrival moved {hours} h later",
+    "transshipment_delay": "{ref}: waiting at {location} for {days} days",
+    "sailed_before_clearance": "{ref} sailed but export clearance isn't recorded",
+    "stage_behind": "{ref} sailed while the shipment is still in {stage}",
+    "free_days_expiring": "{ref}: free time at destination ends in {hours} h",
+    "free_days_expired": "{ref}: free time at destination has ended — charges are accruing",
+}
+
+TRACKING_ALERT_DETAILS: Final[dict[str, str]] = {
+    "rolled": "Booked on {booked} but tracking shows {vessel}. Open the exception plan to choose"
+    " how to recover.",
+    "etd_slip": "The carrier now expects departure at {to} UTC (was {from_} UTC).",
+    "eta_slip": "The carrier now expects arrival at {to} UTC (was {from_} UTC).",
+    "transshipment_delay": "The container arrived at {location} on {since} UTC and hasn't moved"
+    " on since.",
+    "sailed_before_clearance": "Record the export clearance so the shipment can move to At sea.",
+    "stage_behind": "Bring the shipment's stage up to date.",
+    "free_days_expiring": "Container {container}: free time ends {at} UTC. Arrange pickup or"
+    " return.",
+    "free_days_expired": "Container {container}: free time ended {at} UTC.",
+}
+
+BUYER_UPDATES: Final[dict[str, str]] = {
+    "subject": "Shipment {ref}: {headline}",
+    "greeting": "Dear {name},",
+    "departed": "Your shipment {ref} has sailed from {location} on {vessel}. Expected arrival:"
+    " {eta}.",
+    "arrived": "Your shipment {ref} has arrived at {location}.",
+    "rolled": "The carrier has moved your shipment {ref} to a later vessel ({vessel}). We are"
+    " working on the best way to recover the time and will confirm the new schedule shortly.",
+    "eta_slip": "The carrier has updated the arrival of your shipment {ref}: it is now expected"
+    " on {eta} (previously {previous}).",
+    "transshipment_delay": "Your shipment {ref} is waiting for its connecting vessel at"
+    " {location}. We are following up with the carrier and will update you.",
+    "closing": "Kind regards,",
+    "headline_departed": "sailed",
+    "headline_arrived": "arrived",
+    "headline_rolled": "change of vessel",
+    "headline_eta_slip": "new arrival date",
+    "headline_transshipment_delay": "transshipment delay",
+    "unknown": "not yet known",
+}
+
+TRACKING_REASONING: Final[dict[str, str]] = {
+    "trigger": "Live tracking: {alert}",
+    "reasoning": "The carrier's tracking data changed in a way the buyer should know about.",
+    "if_approved": "The update is sent to {name}.",
+}
+
+# ---------------------------------------------------------------- freight quotes (ADR 0057)
+
+FREIGHT: Final[dict[str, str]] = {
+    "quote_not_found": "Freight quote not found.",
+    "provider_not_found": "Choose a forwarder or carrier from your parties.",
+    "provider_wrong_role": "That party isn't a forwarder or a shipping line.",
+    "no_providers": "No forwarders or shipping lines with an email contact were found.",
+    "no_contact": "{name} has no contact with an email address.",
+    "not_received": "This quote hasn't been received yet.",
+    "already_booked": "A booking has already been requested for this quote.",
+    "expired": "This quote has expired.",
+    "currency_mismatch": "All charges must be in the quote currency or a listed currency.",
+    "parse_not_a_quote": "The message doesn't look like a freight quote.",
+    "parse_failed": "The quote couldn't be read; enter it by hand.",
+    "request_subject": "Rate request: {origin} to {destination}, {count} x {equipment}",
+    "request_body": "Dear {name},\n\nPlease quote your best rate for {count} x {equipment} from"
+    " {origin} to {destination}{when}. Please include ocean freight, all surcharges (BAF, CAF,"
+    " PSS ...), origin and destination local charges, free days at destination, transit time and"
+    " validity.\n\nKind regards,",
+    "request_when": ", cargo ready around {date}",
+    "booking_subject": "Booking request: {origin} to {destination}, {count} x {equipment}",
+    "booking_body": "Dear {name},\n\nWe accept your quote of {quoted} for {count} x {equipment}"
+    " from {origin} to {destination} (valid until {valid}). Please confirm the booking and send"
+    " the booking confirmation with cut-offs.\n\nKind regards,",
+    "request_reasoning": "A rate is needed for this lane and equipment.",
+    "booking_reasoning": "This quote was chosen for the shipment.",
+    "if_request_approved": "The rate request is sent to {name}.",
+    "if_booking_approved": "The booking request is sent to {name}.",
+}
+
+FREIGHT_REASONS: Final[dict[str, str]] = {
+    "cheapest": "Lowest landed cost: {amount} {currency}",
+    "fastest": "Fastest transit: {days} days",
+    "most_free_days": "Most free days at destination: {days}",
+    "best_value": "Best value after valuing free days: {amount} {currency}",
+    "expired": "Expired on {date}",
+    "no_total": "No landed cost: some charges are missing",
+    "mixed_currency": "Charges in several currencies; no exchange rate is assumed",
+    "other_currency": "Quoted in {currency}; compared quotes are in {target}",
+    "no_ocean_freight": "No ocean freight line",
+    "needs_review": "Read by AI and not yet checked by a person",
+}
+
+# ---------------------------------------------------------------- exception plans (ADR 0057)
+
+EXCEPTION_SUMMARIES: Final[dict[str, str]] = {
+    "rolled_container": "{ref}: cargo rolled from {booked} to {vessel}",
+    "missed_cutoff": "{ref}: {cutoff} missed",
+    "transshipment_delay": "{ref}: stuck at {location}",
+    "eta_slip": "{ref}: arrival {hours} h later than planned",
+}
+
+RECOVERY_OPTIONS: Final[dict[str, str]] = {
+    "next_sailing": "Accept the next sailing",
+    "rebook_other_carrier": "Rebook with {provider}",
+    "priority_loading": "Ask the carrier for priority loading",
+    "late_acceptance": "Ask the carrier to accept the cargo late",
+    "inform_buyer": "Tell the buyer the new date",
+    "expedite_on_arrival": "Speed up clearance and delivery on arrival",
+    "monitor": "Watch and check again in {hours} h",
+}
+
+RECOVERY_DETAILS: Final[dict[str, str]] = {
+    "next_sailing": "Stay with the carrier on its next vessel. No extra freight; arrival moves"
+    " by about {days} day(s).",
+    "rebook_other_carrier": "Book the cheapest valid alternative quote ({amount}). Arrival moves"
+    " by about {days} day(s).",
+    "priority_loading": "Ask the carrier to load on the earliest vessel with priority. Usually a"
+    " fee; the delay may be avoided.",
+    "late_acceptance": "Ask the carrier to accept late gate-in or documents. A late fee is"
+    " common; if refused, the cargo rolls.",
+    "inform_buyer": "Share the new arrival date with the buyer now.",
+    "expedite_on_arrival": "Pre-arrange customs clearance and the delivery appointment to win"
+    " back time at destination.",
+    "monitor": "No action yet; check again later.",
+}
+
+RECOVERY_TASKS: Final[dict[str, str]] = {
+    "next_sailing": "Confirm the new vessel and cut-offs for {ref}",
+    "rebook_other_carrier": "Rebook {ref} with {provider} and cancel the old booking",
+    "priority_loading": "Follow up on priority loading for {ref}",
+    "late_acceptance": "Follow up on late acceptance for {ref}",
+    "inform_buyer": "Check the buyer acknowledged the new date for {ref}",
+    "expedite_on_arrival": "Arrange clearance and delivery for {ref} before arrival",
+    "monitor": "Check tracking again for {ref}",
+    "follow_up": "Follow up on the recovery plan for {ref}",
+}
+
+# Template wording used when no AI wording is available.
+RECOVERY_MESSAGES: Final[dict[str, str]] = {
+    "carrier_subject": "{ref}: {topic}",
+    "buyer_subject": "Shipment {ref}: schedule update",
+    "next_sailing_carrier": "Dear {name},\n\nPlease confirm the next available vessel for"
+    " booking {booking}, with the new cut-offs.\n\nKind regards,",
+    "rebook_other_carrier_carrier": "Dear {name},\n\nPlease cancel booking {booking}; we are"
+    " moving this cargo to another carrier.\n\nKind regards,",
+    "rebook_other_carrier_provider": "Dear {name},\n\nWe would like to book {count} x"
+    " {equipment} from {origin} to {destination} on your quote. Please confirm the earliest"
+    " sailing.\n\nKind regards,",
+    "priority_loading_carrier": "Dear {name},\n\nOur cargo on booking {booking} was not"
+    " loaded as planned. Please load it with priority on the earliest vessel and confirm any"
+    " charge.\n\nKind regards,",
+    "late_acceptance_carrier": "Dear {name},\n\nWe will miss the cut-off for booking"
+    " {booking}. Please confirm whether you can accept the cargo late, and any fee.\n\nKind"
+    " regards,",
+    "expedite_on_arrival_carrier": "Dear {name},\n\nPlease help us arrange early release and"
+    " delivery for booking {booking} on arrival.\n\nKind regards,",
+    "buyer": "Dear {name},\n\nThere is a change to the schedule of shipment {ref}. The new"
+    " expected arrival is {eta}. We will keep you updated.\n\nKind regards,",
+    "topic_next_sailing": "next sailing",
+    "topic_rebook_other_carrier": "booking change",
+    "topic_priority_loading": "priority loading request",
+    "topic_late_acceptance": "late acceptance request",
+    "topic_expedite_on_arrival": "arrival arrangements",
+    "reasoning_trigger": "Recovery plan: {summary}",
+    "reasoning": "A person chose this recovery option.",
+    "if_approved": "The message is sent to {name}.",
+}
+
+BUYER_IMPACT_LABELS: Final[dict[str, str]] = {
+    "none": "No change for the buyer",
+    "minor": "Small delay for the buyer",
+    "major": "Significant delay for the buyer",
+}
+
+
 def all_strings() -> list[str]:
     return [
         *AUTOMATION_NAMES.values(),
@@ -815,4 +1046,19 @@ def all_strings() -> list[str]:
         *RISK.values(),
         *INBOX.values(),
         *IMPORTS.values(),
+        *TRACKING.values(),
+        *TRACKING_STATUS_LABELS.values(),
+        *TRACKING_EVENT_LABELS.values(),
+        *TRACKING_ALERTS.values(),
+        *TRACKING_ALERT_DETAILS.values(),
+        *BUYER_UPDATES.values(),
+        *TRACKING_REASONING.values(),
+        *FREIGHT.values(),
+        *FREIGHT_REASONS.values(),
+        *EXCEPTION_SUMMARIES.values(),
+        *RECOVERY_OPTIONS.values(),
+        *RECOVERY_DETAILS.values(),
+        *RECOVERY_TASKS.values(),
+        *RECOVERY_MESSAGES.values(),
+        *BUYER_IMPACT_LABELS.values(),
     ]
