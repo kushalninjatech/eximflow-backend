@@ -147,9 +147,10 @@ def used_fields(source: str) -> set[str]:
 
 def unknown_fields(source: str) -> list[str]:
     """Names a template uses that aren't in the catalogue (loop variables are allowed)."""
+    used = used_fields(source)  # parses first: a syntax error is reported as such
     tree_locals = _assigned_names(source)
     out: list[str] = []
-    for name in used_fields(source):
+    for name in used:
         group, _, attr = name.partition(".")
         if group in tree_locals:
             continue
