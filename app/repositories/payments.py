@@ -15,19 +15,25 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, String, case, cast, func, or_, select
+from sqlalchemy import ColumnElement, String, case, cast, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
+from app.core.exceptions import BadRequestError
+from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.payment_constants import (
+    ISSUED_INVOICE_STATUSES,
     OPEN_INCENTIVE_STATUSES,
     OPEN_INVOICE_STATUSES,
     AgeingBucket,
+    CertificateMatch,
     InvoiceGroupBy,
     InvoiceKind,
+    InvoiceNoteStatus,
     InvoiceStatus,
     PaymentStatus,
+    RealisationStatus,
 )
 from app.models.approval import Approval
 from app.models.orders import SalesOrder
@@ -36,11 +42,15 @@ from app.models.payments import (
     FxRateRecord,
     IncentiveClaim,
     Invoice,
+    InvoiceNote,
+    InwardRemittance,
     PaymentAllocation,
     PaymentReceived,
     PaymentReminder,
     PaymentSettings,
+    RealisationCertificate,
     RealisationRecord,
+    RemittanceAllocation,
 )
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
@@ -53,6 +63,7 @@ from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepository
 
 _OPEN = tuple(s.value for s in OPEN_INVOICE_STATUSES)
+_ISSUED = tuple(s.value for s in ISSUED_INVOICE_STATUSES)
 
 
 def bucket_expr(today: date) -> ColumnElement[str]:
@@ -92,6 +103,18 @@ class AgeingRow:
     currency: str
     count: int
     outstanding: Decimal
+
+
+@dataclass(frozen=True)
+class AgeingCell:
+    """Open invoices of one bucket and currency (and buyer, when grouped)."""
+
+    customer_id: uuid.UUID | None
+    bucket: str
+    currency: str
+    count: int
+    outstanding: Decimal
+    secured: Decimal
 
 
 @dataclass(frozen=True)
@@ -227,12 +250,25 @@ class InvoiceRepository(BaseRepository[Invoice]):
             MatchableInvoice(r[0], r[1], r[2], r[3]) for r in (await self.db.execute(stmt)).all()
         ]
 
-    async def invoiced_total(self, sales_order_id: uuid.UUID, kind: InvoiceKind) -> Decimal:
+    async def invoiced_total(
+        self,
+        sales_order_id: uuid.UUID,
+        kind: InvoiceKind,
+        *,
+        exclude: uuid.UUID | None = None,
+        drafts: bool = True,
+    ) -> Decimal:
+        """What is invoiced on the order (cancelled not; drafts unless `drafts=False`),
+        optionally without one invoice (the draft being edited or finalised)."""
         stmt = select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(
             Invoice.sales_order_id == sales_order_id,
             Invoice.kind == kind.value,
             Invoice.status != InvoiceStatus.CANCELLED.value,
         )
+        if not drafts:
+            stmt = stmt.where(Invoice.status != InvoiceStatus.DRAFT.value)
+        if exclude is not None:
+            stmt = stmt.where(Invoice.id != exclude)
         return Decimal((await self.db.execute(stmt)).scalar_one())
 
     async def settled_history(
@@ -286,25 +322,136 @@ class InvoiceRepository(BaseRepository[Invoice]):
         return {r[0]: r[1] for r in (await self.db.execute(stmt)).all()}
 
     async def first_for_shipment(self, shipment_id: uuid.UUID) -> Invoice | None:
-        """The first commercial invoice of a shipment (for incentive claims)."""
+        """The first issued commercial invoice of a shipment (for incentive claims)."""
         stmt = (
             select(Invoice)
             .where(
                 Invoice.shipment_id == shipment_id,
                 Invoice.kind == InvoiceKind.COMMERCIAL.value,
-                Invoice.status != InvoiceStatus.CANCELLED.value,
+                Invoice.status.in_(_ISSUED),
             )
             .order_by(Invoice.created_at, Invoice.id)
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, tuple[str, str]]:
-        """id → (ref, currency)."""
+    async def refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, tuple[str | None, str]]:
+        """id → (ref, currency); a draft has no ref yet."""
         if not ids:
             return {}
         stmt = select(Invoice.id, Invoice.ref, Invoice.currency).where(Invoice.id.in_(ids))
         return {r[0]: (r[1], r[2]) for r in (await self.db.execute(stmt)).all()}
+
+    # ---------------------------------------------------------------- ageing report (ADR 0103)
+
+    def _ageing_where(self, currency: str | None) -> builtins.list[ColumnElement[bool]]:
+        where: list[ColumnElement[bool]] = [Invoice.status.in_(_OPEN)]
+        if currency is not None:
+            where.append(Invoice.currency == currency)
+        return where
+
+    async def ageing_totals(self, today: date, currency: str | None) -> builtins.list[AgeingCell]:
+        """Per currency and bucket: count, outstanding and the LC-secured part."""
+        bucket = bucket_expr(today).label("bucket")
+        secured = func.coalesce(
+            func.sum(Invoice.outstanding_amount).filter(Shipment.lc_id.is_not(None)), 0
+        )
+        stmt = (
+            select(
+                bucket,
+                Invoice.currency,
+                func.count(),
+                func.sum(Invoice.outstanding_amount),
+                secured,
+            )
+            .outerjoin(Shipment, Shipment.id == Invoice.shipment_id)
+            .where(*self._ageing_where(currency))
+            .group_by(bucket, Invoice.currency)
+        )
+        return [
+            AgeingCell(None, r[0], r[1], int(r[2]), Decimal(r[3] or 0), Decimal(r[4] or 0))
+            for r in (await self.db.execute(stmt)).tuples().all()
+        ]
+
+    async def ageing_buyers(
+        self, currency: str | None, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[tuple[uuid.UUID, str]], str | None]:
+        """Buyers with open invoices, by name then id (keyset)."""
+        size = clamp_limit(limit)
+        name = func.coalesce(Party.display_name, Party.legal_name)
+        stmt = (
+            select(Party.id, name.label("name"))
+            .where(
+                Party.id.in_(
+                    select(Invoice.customer_id).where(*self._ageing_where(currency)).distinct()
+                )
+            )
+            .order_by(name, Party.id)
+            .limit(size + 1)
+        )
+        if cursor is not None:
+            after_name, after_id = decode_cursor(cursor, arity=2)
+            if not isinstance(after_name, str) or not isinstance(after_id, uuid.UUID):
+                raise BadRequestError("This page link is no longer valid. Reload the list.")
+            stmt = stmt.where(tuple_(name, Party.id) > tuple_(after_name, after_id))
+        rows = [(r[0], str(r[1])) for r in (await self.db.execute(stmt)).all()]
+        if len(rows) <= size:
+            return rows, None
+        rows = rows[:size]
+        return rows, encode_cursor((rows[-1][1], rows[-1][0]))
+
+    async def ageing_by_buyer(
+        self, today: date, currency: str | None, buyer_ids: Sequence[uuid.UUID]
+    ) -> builtins.list[AgeingCell]:
+        if not buyer_ids:
+            return []
+        bucket = bucket_expr(today).label("bucket")
+        secured = func.coalesce(
+            func.sum(Invoice.outstanding_amount).filter(Shipment.lc_id.is_not(None)), 0
+        )
+        stmt = (
+            select(
+                Invoice.customer_id,
+                bucket,
+                Invoice.currency,
+                func.count(),
+                func.sum(Invoice.outstanding_amount),
+                secured,
+            )
+            .outerjoin(Shipment, Shipment.id == Invoice.shipment_id)
+            .where(*self._ageing_where(currency), Invoice.customer_id.in_(buyer_ids))
+            .group_by(Invoice.customer_id, bucket, Invoice.currency)
+        )
+        return [
+            AgeingCell(r[0], r[1], r[2], int(r[3]), Decimal(r[4] or 0), Decimal(r[5] or 0))
+            for r in (await self.db.execute(stmt)).tuples().all()
+        ]
+
+    # ---------------------------------------------------------------- reminders list (ADR 0103)
+
+    async def for_reminders(
+        self,
+        *,
+        due_from: date | None,
+        due_until: date,
+        customer_id: uuid.UUID | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[Invoice], str | None]:
+        """Open invoices with something outstanding due in [`due_from`, `due_until`] (no lower
+        bound: everything overdue too). Most overdue first."""
+        stmt = select(Invoice).where(
+            Invoice.status.in_(_OPEN),
+            Invoice.outstanding_amount > 0,
+            Invoice.due_date <= due_until,
+        )
+        if due_from is not None:
+            stmt = stmt.where(Invoice.due_date >= due_from)
+        if customer_id is not None:
+            stmt = stmt.where(Invoice.customer_id == customer_id)
+        return await self.page(
+            stmt, sort=[Invoice.due_date, Invoice.id], cursor=cursor, limit=limit
+        )
 
 
 class PaymentRepository(BaseRepository[PaymentReceived]):
@@ -364,53 +511,126 @@ class PaymentRepository(BaseRepository[PaymentReceived]):
 class AllocationRepository(BaseRepository[PaymentAllocation]):
     model = PaymentAllocation
 
-    async def for_payment(self, payment_id: uuid.UUID) -> builtins.list[PaymentAllocation]:
+    async def for_payment(
+        self, payment_id: uuid.UUID, *, reversed_: bool = False
+    ) -> builtins.list[PaymentAllocation]:
+        """Live allocations of the payment (or, with `reversed_`, the undone ones)."""
+        flag = PaymentAllocation.reversed_at.is_not(None) if reversed_ else None
         stmt = (
             select(PaymentAllocation)
-            .where(PaymentAllocation.payment_id == payment_id)
+            .where(
+                PaymentAllocation.payment_id == payment_id,
+                flag if flag is not None else PaymentAllocation.reversed_at.is_(None),
+            )
             .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
         )
         return list((await self.db.execute(stmt)).scalars())
 
-    async def for_invoice(self, invoice_id: uuid.UUID) -> builtins.list[PaymentAllocation]:
+    async def for_invoice(
+        self, invoice_id: uuid.UUID, *, reversed_: bool = False
+    ) -> builtins.list[PaymentAllocation]:
+        flag = PaymentAllocation.reversed_at.is_not(None) if reversed_ else None
         stmt = (
             select(PaymentAllocation)
-            .where(PaymentAllocation.invoice_id == invoice_id)
+            .where(
+                PaymentAllocation.invoice_id == invoice_id,
+                flag if flag is not None else PaymentAllocation.reversed_at.is_(None),
+            )
             .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def get_one(
+        self, payment_id: uuid.UUID, allocation_id: uuid.UUID, *, lock: bool = False
+    ) -> PaymentAllocation | None:
+        stmt = select(PaymentAllocation).where(
+            PaymentAllocation.id == allocation_id, PaymentAllocation.payment_id == payment_id
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def live_count_for_invoice(self, invoice_id: uuid.UUID) -> int:
+        stmt = select(func.count()).where(
+            PaymentAllocation.invoice_id == invoice_id, PaymentAllocation.reversed_at.is_(None)
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def using_rate(self, rate_id: uuid.UUID, *, sample: int = 5) -> tuple[int, list[str]]:
+        """Live allocations priced with this FX rate: how many, and some invoice numbers."""
+        where = (
+            PaymentAllocation.fx_rate_id == rate_id,
+            PaymentAllocation.reversed_at.is_(None),
+        )
+        count = int((await self.db.execute(select(func.count()).where(*where))).scalar_one())
+        if count == 0:
+            return 0, []
+        refs = (
+            select(Invoice.ref)
+            .join(PaymentAllocation, PaymentAllocation.invoice_id == Invoice.id)
+            .where(*where)
+            .distinct()
+            .order_by(Invoice.ref)
+            .limit(sample)
+        )
+        return count, [str(r) for r in (await self.db.execute(refs)).scalars() if r]
 
 
 class FxRateRepository(BaseRepository[FxRateRecord]):
     model = FxRateRecord
 
     async def find(
-        self, base: str, quote: str, rate_date: date, source: str
+        self,
+        base: str,
+        quote: str,
+        rate_date: date,
+        source: str,
+        *,
+        exclude: uuid.UUID | None = None,
     ) -> FxRateRecord | None:
+        """The live rate for this pair, day and source."""
         stmt = select(FxRateRecord).where(
             FxRateRecord.base == base,
             FxRateRecord.quote == quote,
             FxRateRecord.rate_date == rate_date,
             FxRateRecord.source == source,
+            FxRateRecord.archived_at.is_(None),
         )
+        if exclude is not None:
+            stmt = stmt.where(FxRateRecord.id != exclude)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_one(self, rate_id: uuid.UUID, *, lock: bool = False) -> FxRateRecord | None:
+        stmt = select(FxRateRecord).where(FxRateRecord.id == rate_id)
+        if lock:
+            stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def around(
         self, currencies: Sequence[str], *, on: date, max_age_days: int
     ) -> builtins.list[FxRateRecord]:
-        """Rates between any two of `currencies` recorded in the window before `on`."""
+        """Live rates between any two of `currencies` recorded in the window before `on`."""
         stmt = select(FxRateRecord).where(
             FxRateRecord.base.in_(currencies),
             FxRateRecord.quote.in_(currencies),
             FxRateRecord.rate_date <= on,
             FxRateRecord.rate_date >= on - timedelta(days=max_age_days),
+            FxRateRecord.archived_at.is_(None),
         )
         return list((await self.db.execute(stmt)).scalars())
 
     async def search(
-        self, *, base: str | None, quote: str | None, cursor: str | None, limit: int | None
+        self,
+        *,
+        base: str | None,
+        quote: str | None,
+        cursor: str | None,
+        limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[FxRateRecord], str | None]:
         stmt = select(FxRateRecord)
+        if not include_archived:
+            stmt = stmt.where(FxRateRecord.archived_at.is_(None))
         if base:
             stmt = stmt.where(FxRateRecord.base == base)
         if quote:
@@ -452,6 +672,23 @@ class PaymentReminderRepository(BaseRepository[PaymentReminder]):
         )
         return [ReminderRow(r[0], r[1]) for r in (await self.db.execute(stmt)).all()]
 
+    async def for_invoices(
+        self, invoice_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, builtins.list[ReminderRow]]:
+        """Reminders of many invoices in one query, oldest first per invoice."""
+        out: dict[uuid.UUID, builtins.list[ReminderRow]] = {i: [] for i in invoice_ids}
+        if not invoice_ids:
+            return out
+        stmt = (
+            select(PaymentReminder, Approval.status)
+            .outerjoin(Approval, Approval.id == PaymentReminder.approval_id)
+            .where(PaymentReminder.invoice_id.in_(invoice_ids))
+            .order_by(PaymentReminder.created_at, PaymentReminder.id)
+        )
+        for r in (await self.db.execute(stmt)).all():
+            out[r[0].invoice_id].append(ReminderRow(r[0], r[1]))
+        return out
+
     async def waiting_count(self) -> int:
         """Collections reminders waiting in Approvals."""
         stmt = select(func.count()).where(
@@ -486,6 +723,9 @@ class RealisationRepository(BaseRepository[RealisationRecord]):
         stmt = select(RealisationRecord)
         if statuses:
             stmt = stmt.where(RealisationRecord.status.in_(statuses))
+        else:
+            # Records of undone matches stay out of the register unless asked for.
+            stmt = stmt.where(RealisationRecord.status != RealisationStatus.CANCELLED.value)
         if stage:
             stmt = stmt.where(RealisationRecord.current_stage == stage)
         if invoice_id:
@@ -503,6 +743,69 @@ class RealisationRepository(BaseRepository[RealisationRecord]):
     async def open_count(self) -> int:
         stmt = select(func.count()).where(RealisationRecord.status == "open")
         return int((await self.db.execute(stmt)).scalar_one())
+
+    async def for_allocation(
+        self, allocation_id: uuid.UUID, *, lock: bool = False
+    ) -> RealisationRecord | None:
+        stmt = select(RealisationRecord).where(RealisationRecord.allocation_id == allocation_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def ids_by_certificate(
+        self, certificate_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, builtins.list[uuid.UUID]]:
+        out: dict[uuid.UUID, builtins.list[uuid.UUID]] = {i: [] for i in certificate_ids}
+        if not certificate_ids:
+            return out
+        stmt = (
+            select(RealisationRecord.certificate_id, RealisationRecord.id)
+            .where(RealisationRecord.certificate_id.in_(certificate_ids))
+            .order_by(RealisationRecord.id)
+        )
+        for cert_id, record_id in (await self.db.execute(stmt)).tuples().all():
+            if cert_id is not None:
+                out[cert_id].append(record_id)
+        return out
+
+    async def open_for_invoice(self, invoice_id: uuid.UUID) -> builtins.list[RealisationRecord]:
+        stmt = (
+            select(RealisationRecord)
+            .where(
+                RealisationRecord.invoice_id == invoice_id,
+                RealisationRecord.status == RealisationStatus.OPEN.value,
+            )
+            .order_by(RealisationRecord.created_at, RealisationRecord.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def open_candidates(
+        self, currency: str, references: Sequence[str]
+    ) -> builtins.list[tuple[RealisationRecord, str | None]]:
+        """Open records in `currency` whose declaration or invoice number is one of
+        `references` (compared upper-case, punctuation removed), with their invoice number."""
+        if not references:
+            return []
+        keys = [r for r in references if r]
+
+        def clean(col: typing.Any) -> ColumnElement[str]:
+            return func.regexp_replace(func.upper(col), "[^A-Z0-9]", "", "g")
+
+        stmt = (
+            select(RealisationRecord, Invoice.ref)
+            .join(Invoice, Invoice.id == RealisationRecord.invoice_id)
+            .where(
+                RealisationRecord.status == RealisationStatus.OPEN.value,
+                RealisationRecord.currency == currency,
+                or_(
+                    clean(RealisationRecord.declaration_ref).in_(keys),
+                    clean(Invoice.ref).in_(keys),
+                ),
+            )
+            .order_by(RealisationRecord.realised_on, RealisationRecord.id)
+            .with_for_update(of=RealisationRecord)
+        )
+        return [(r[0], r[1]) for r in (await self.db.execute(stmt)).all()]
 
 
 class IncentiveRepository(BaseRepository[IncentiveClaim]):
@@ -574,6 +877,185 @@ class IncentiveRepository(BaseRepository[IncentiveClaim]):
         return int((await self.db.execute(stmt)).scalar_one())
 
 
+class InvoiceNoteRepository(BaseRepository[InvoiceNote]):
+    model = InvoiceNote
+
+    async def get_one(
+        self, invoice_id: uuid.UUID, note_id: uuid.UUID, *, lock: bool = False
+    ) -> InvoiceNote | None:
+        stmt = select(InvoiceNote).where(
+            InvoiceNote.id == note_id, InvoiceNote.invoice_id == invoice_id
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def for_invoice(
+        self, invoice_id: uuid.UUID, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[InvoiceNote], str | None]:
+        stmt = select(InvoiceNote).where(InvoiceNote.invoice_id == invoice_id)
+        return await self.page(
+            stmt, sort=[InvoiceNote.created_at, InvoiceNote.id], cursor=cursor, limit=limit
+        )
+
+    async def live_count(self, invoice_id: uuid.UUID) -> int:
+        stmt = select(func.count()).where(
+            InvoiceNote.invoice_id == invoice_id,
+            InvoiceNote.status == InvoiceNoteStatus.ISSUED.value,
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+
+class RemittanceRepository(BaseRepository[InwardRemittance]):
+    model = InwardRemittance
+
+    async def get_one(
+        self, remittance_id: uuid.UUID, *, lock: bool = False
+    ) -> InwardRemittance | None:
+        stmt = select(InwardRemittance).where(InwardRemittance.id == remittance_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def by_reference(self, reference: str) -> InwardRemittance | None:
+        stmt = select(InwardRemittance).where(
+            func.upper(InwardRemittance.reference) == reference.upper()
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        statuses: Sequence[str] | None,
+        customer_id: uuid.UUID | None,
+        payment_id: uuid.UUID | None,
+        q: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[InwardRemittance], str | None]:
+        stmt = select(InwardRemittance)
+        if statuses:
+            stmt = stmt.where(InwardRemittance.status.in_(statuses))
+        if customer_id:
+            stmt = stmt.where(InwardRemittance.customer_id == customer_id)
+        if payment_id:
+            stmt = stmt.where(InwardRemittance.payment_id == payment_id)
+        if q:
+            pattern = f"%{q.strip().replace('%', '').replace('_', '')}%"
+            stmt = stmt.where(
+                or_(
+                    InwardRemittance.reference.ilike(pattern),
+                    InwardRemittance.remitter_name.ilike(pattern),
+                )
+            )
+        return await self.page(
+            stmt,
+            sort=[InwardRemittance.created_at, InwardRemittance.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+
+class RemittanceAllocationRepository(BaseRepository[RemittanceAllocation]):
+    model = RemittanceAllocation
+
+    async def for_remittance(self, remittance_id: uuid.UUID) -> builtins.list[RemittanceAllocation]:
+        """Every mapping of the remittance, live and undone, oldest first."""
+        stmt = (
+            select(RemittanceAllocation)
+            .where(RemittanceAllocation.remittance_id == remittance_id)
+            .order_by(RemittanceAllocation.created_at, RemittanceAllocation.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def get_one(
+        self, remittance_id: uuid.UUID, allocation_id: uuid.UUID
+    ) -> RemittanceAllocation | None:
+        stmt = select(RemittanceAllocation).where(
+            RemittanceAllocation.id == allocation_id,
+            RemittanceAllocation.remittance_id == remittance_id,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def mapped_to_invoices(
+        self, invoice_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, Decimal]:
+        """Live amounts mapped to each invoice, over every remittance."""
+        if not invoice_ids:
+            return {}
+        stmt = (
+            select(RemittanceAllocation.invoice_id, func.sum(RemittanceAllocation.amount))
+            .where(
+                RemittanceAllocation.invoice_id.in_(invoice_ids),
+                RemittanceAllocation.reversed_at.is_(None),
+            )
+            .group_by(RemittanceAllocation.invoice_id)
+        )
+        return {
+            typing.cast(uuid.UUID, r[0]): Decimal(r[1] or 0)
+            for r in (await self.db.execute(stmt)).all()
+        }
+
+    async def live_for_invoice(self, invoice_id: uuid.UUID) -> int:
+        stmt = select(func.count()).where(
+            RemittanceAllocation.invoice_id == invoice_id,
+            RemittanceAllocation.reversed_at.is_(None),
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+
+class CertificateRepository(BaseRepository[RealisationCertificate]):
+    model = RealisationCertificate
+
+    async def by_numbers(self, numbers: Sequence[str]) -> dict[str, RealisationCertificate]:
+        """Existing certificates by upper-cased number."""
+        if not numbers:
+            return {}
+        stmt = select(RealisationCertificate).where(
+            func.upper(RealisationCertificate.number).in_([n.upper() for n in numbers])
+        )
+        return {c.number.upper(): c for c in (await self.db.execute(stmt)).scalars()}
+
+    async def search(
+        self,
+        *,
+        match_statuses: Sequence[str] | None,
+        q: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[RealisationCertificate], str | None]:
+        stmt = select(RealisationCertificate)
+        if match_statuses:
+            stmt = stmt.where(RealisationCertificate.match_status.in_(match_statuses))
+        if q:
+            pattern = f"%{q.strip().replace('%', '').replace('_', '')}%"
+            stmt = stmt.where(
+                or_(
+                    RealisationCertificate.number.ilike(pattern),
+                    RealisationCertificate.declaration_ref.ilike(pattern),
+                    RealisationCertificate.bill_ref.ilike(pattern),
+                )
+            )
+        return await self.page(
+            stmt,
+            sort=[RealisationCertificate.created_at, RealisationCertificate.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    async def waiting_by_number(self, number: str) -> RealisationCertificate | None:
+        """An imported certificate with this number not matched yet (for linking by hand)."""
+        stmt = select(RealisationCertificate).where(
+            func.upper(RealisationCertificate.number) == number.upper(),
+            RealisationCertificate.match_status.in_(
+                [CertificateMatch.UNMATCHED.value, CertificateMatch.AMBIGUOUS.value]
+            ),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
 @dataclass(frozen=True)
 class PaymentRepositories:
     invoices: InvoiceRepository
@@ -584,6 +1066,10 @@ class PaymentRepositories:
     reminders: PaymentReminderRepository
     realisation: RealisationRepository
     incentives: IncentiveRepository
+    notes: InvoiceNoteRepository
+    remittances: RemittanceRepository
+    remittance_allocations: RemittanceAllocationRepository
+    certificates: CertificateRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PaymentRepositories:
@@ -596,6 +1082,10 @@ class PaymentRepositories:
             reminders=PaymentReminderRepository(session),
             realisation=RealisationRepository(session),
             incentives=IncentiveRepository(session),
+            notes=InvoiceNoteRepository(session),
+            remittances=RemittanceRepository(session),
+            remittance_allocations=RemittanceAllocationRepository(session),
+            certificates=CertificateRepository(session),
         )
 
 

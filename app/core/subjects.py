@@ -36,6 +36,11 @@ class SubjectType(StrEnum):
     # A company registration (IEC, LUT, AD code...): its renewal tasks, certificate files and
     # notes live on it (SET-03, ADR 0078 amendment A1).
     COMPANY_REGISTRATION = "company_registration"
+    # Money (ADR 0102, 0104): credit and debit notes, inward remittances (IRMs) and realisation
+    # certificates (e-BRCs) carry files, notes and tasks like any record.
+    INVOICE_NOTE = "invoice_note"
+    INWARD_REMITTANCE = "inward_remittance"
+    REALISATION_CERTIFICATE = "realisation_certificate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +72,13 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         ),
         SubjectSpec(
             SubjectType.COMPANY_REGISTRATION, Permission.TENANT_READ, Permission.SETTINGS_MANAGE
+        ),
+        SubjectSpec(SubjectType.INVOICE_NOTE, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
+        SubjectSpec(
+            SubjectType.INWARD_REMITTANCE, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+        ),
+        SubjectSpec(
+            SubjectType.REALISATION_CERTIFICATE, Permission.FINANCE_READ, Permission.FINANCE_WRITE
         ),
     )
 }

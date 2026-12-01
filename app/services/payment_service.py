@@ -15,21 +15,25 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.payment_constants import (
     OPEN_INVOICE_STATUSES,
     AllocationMethod,
+    FxRateSource,
     InvoiceStatus,
     MatchKind,
     PaymentSource,
     PaymentStatus,
+    RealisationStatus,
 )
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.payments import FxRateRecord, Invoice, PaymentAllocation, PaymentReceived
 from app.models.tenant import Tenant
+from app.repositories.archive import Dependents
 from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
 from app.schemas.pagination import Page
 from app.schemas.payments import (
@@ -38,6 +42,7 @@ from app.schemas.payments import (
     AllocateResult,
     FxRateCreate,
     FxRateRead,
+    FxRateUpdate,
     LabelledCode,
     PaymentCreate,
     PaymentDetail,
@@ -66,6 +71,7 @@ from app.services.payments.statements import StatementError, parse_statement
 from app.services.payments_support import (
     INVOICE,
     PAYMENT,
+    REALISATION,
     ShipmentSignals,
     allocation_read,
     current_settings,
@@ -73,10 +79,13 @@ from app.services.payments_support import (
     match_settings,
     payment_dedupe_key,
     payment_read,
+    rebalance,
     settings_read,
+    settlement_changed,
     tenant_today,
 )
 from app.services.realisation_service import RealisationService
+from app.services.record_support import ensure_no_dependents
 from app.validators.iso import validate_currency
 
 MAX_STATEMENT_LINES = 2000
@@ -305,12 +314,17 @@ class PaymentService:
             raise NotFoundError(copy.PAYMENTS["payment_not_found"])
         await self._r.payments.refresh(payment)
         allocations = await self._r.allocations.for_payment(payment.id)
-        refs = await self._r.invoices.refs([a.invoice_id for a in allocations])
+        reversed_ = await self._r.allocations.for_payment(payment.id, reversed_=True)
+        refs = await self._r.invoices.refs([a.invoice_id for a in (*allocations, *reversed_)])
         return PaymentDetail(
             **payment_read(payment).model_dump(),
             allocations=[
                 allocation_read(a, payment_currency=payment.currency, invoices=refs)
                 for a in allocations
+            ],
+            reversed_allocations=[
+                allocation_read(a, payment_currency=payment.currency, invoices=refs)
+                for a in reversed_
             ],
         )
 
@@ -509,7 +523,7 @@ class PaymentService:
                     updated_by=self._ctx.actor_id,
                 )
             )
-            await self._settle(invoice, invoice_amount + line.bank_charges, payment)
+            await self._settle(invoice, invoice_amount + line.bank_charges, payment, tenant)
             pairs.append((allocation, invoice))
         payment.allocated_amount += sum((line.amount for line in data.lines), Decimal(0))
         payment.status = (
@@ -524,7 +538,7 @@ class PaymentService:
         for shipment_id in {i.shipment_id for _, i in pairs if i.shipment_id is not None}:
             await self._signals.refresh(shipment_id, today)
         event = "payment.auto_allocated" if method is AllocationMethod.AUTO else "payment.allocated"
-        refs = ", ".join(i.ref for _, i in pairs)
+        refs = ", ".join(i.ref or "" for _, i in pairs)
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -585,10 +599,10 @@ class PaymentService:
             raise _unprocessable(
                 "allocation_charges_too_high",
                 charges=fmt(line.bank_charges, invoice.currency),
-                invoice=invoice.ref,
+                invoice=invoice.ref or "",
             )
         if invoice_amount <= 0 or invoice_amount + line.bank_charges > invoice.outstanding_amount:
-            raise _unprocessable("allocation_exceeds_invoice", invoice=invoice.ref)
+            raise _unprocessable("allocation_exceeds_invoice", invoice=invoice.ref or "")
         return invoice_amount, rate
 
     async def _rate(
@@ -597,7 +611,7 @@ class PaymentService:
         rows: builtins.list[FxRateRecord]
         if rate_id is not None:
             found = await self._r.fx_rates.get(rate_id)
-            rows = [found] if found is not None else []
+            rows = [found] if found is not None and found.archived_at is None else []
             max_age = 3650
         else:
             rows = await self._r.fx_rates.around(
@@ -616,32 +630,143 @@ class PaymentService:
         if rate is None:
             raise _unprocessable(
                 "allocation_needs_rate",
-                invoice=invoice.ref,
+                invoice=invoice.ref or "",
                 from_=payment.currency,
                 to=invoice.currency,
                 date=payment.value_date.isoformat(),
             )
         return rate
 
-    async def _settle(self, invoice: Invoice, settled: Decimal, payment: PaymentReceived) -> None:
+    async def _settle(
+        self,
+        invoice: Invoice,
+        settled: Decimal,
+        payment: PaymentReceived,
+        tenant: Tenant | None,
+    ) -> None:
+        """Move the invoice's settled amount by `settled` (negative to undo) and follow up."""
         invoice.settled_amount += settled
-        invoice.outstanding_amount = invoice.total_amount - invoice.settled_amount
-        if invoice.outstanding_amount == 0:
-            invoice.status = InvoiceStatus.PAID.value
-            invoice.settled_on = payment.value_date
-            await self._l.timers.cancel_for_subject(INVOICE, invoice.id)
-            await self._l.events.append(
-                self._ctx,
-                type="invoice.paid",
-                subject_type=INVOICE,
-                subject_id=invoice.id,
-                payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS["invoice.paid"]},
-            )
-        else:
-            invoice.status = InvoiceStatus.PARTIALLY_PAID.value
+        before = rebalance(invoice)
+        await settlement_changed(
+            self._ctx, self._l, invoice, before, settled_on=payment.value_date, tenant=tenant
+        )
         invoice.version += 1
         invoice.updated_by = self._ctx.actor_id
         await self._r.invoices.flush()
+
+    # ================================================================ undo (ADR 0102)
+
+    async def undo_allocation(
+        self,
+        payment_id: uuid.UUID,
+        allocation_id: uuid.UUID,
+        *,
+        expected_version: int,
+        reason: str | None,
+    ) -> PaymentDetail:
+        """Undo a match: the allocation is kept as reversed, the invoice and the payment get back
+        exactly what it applied, and the realisation it started is cancelled (refused once a
+        later realisation step or a certificate is recorded)."""
+        payment = await self._r.payments.get_one(payment_id, lock=True)
+        if payment is None:
+            raise NotFoundError(copy.PAYMENTS["payment_not_found"])
+        ensure_version(expected_version, payment.version)
+        allocation = await self._r.allocations.get_one(payment.id, allocation_id, lock=True)
+        if allocation is None:
+            raise NotFoundError(copy.PAYMENTS["allocation_not_found"])
+        if allocation.reversed_at is not None:
+            raise ConflictError(
+                copy.PAYMENTS["allocation_reversed"], details={"code": "allocation_reversed"}
+            )
+        invoice = await self._r.invoices.get_one(allocation.invoice_id, lock=True)
+        assert invoice is not None  # FK RESTRICT
+        record = await self._r.realisation.for_allocation(allocation.id, lock=True)
+        if record is not None and record.status != RealisationStatus.CANCELLED.value:
+            started = len(record.timeline) > 1 or record.certificate_id is not None
+            if record.status == RealisationStatus.COMPLETE.value or started:
+                raise ConflictError(
+                    copy.PAYMENTS["realisation_in_progress"],
+                    details={"code": "realisation_in_progress", "realisation_id": str(record.id)},
+                )
+        tenant = await self._tenant()
+        today = tenant_today(tenant)
+        now = clock.now()
+        before_invoice = invoice.status
+        await self._settle(
+            invoice, -(allocation.invoice_amount + allocation.bank_charges), payment, tenant
+        )
+        payment.allocated_amount -= allocation.amount
+        payment.status = (
+            PaymentStatus.UNALLOCATED.value
+            if payment.allocated_amount == 0
+            else PaymentStatus.PARTIALLY_ALLOCATED.value
+        )
+        payment.version += 1
+        payment.updated_by = self._ctx.actor_id
+        allocation.reversed_at = now
+        allocation.reversed_by = self._ctx.actor_id
+        allocation.reversal_reason = reason
+        allocation.updated_by = self._ctx.actor_id
+        await self._r.payments.flush()
+        if record is not None and record.status != RealisationStatus.CANCELLED.value:
+            record.status = RealisationStatus.CANCELLED.value
+            record.version += 1
+            record.updated_by = self._ctx.actor_id
+            await self._r.realisation.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=REALISATION,
+                subject_id=record.id,
+                summary=f"Realisation cancelled: the payment match to {invoice.ref} was undone",
+                changes={"status": {"from": RealisationStatus.OPEN.value, "to": record.status}},
+            )
+            await self._l.events.append(
+                self._ctx,
+                type="realisation.cancelled",
+                subject_type=REALISATION,
+                subject_id=record.id,
+                payload={"label": copy.PAYMENT_EVENTS["realisation.cancelled"]},
+            )
+        await self._signals.refresh(invoice.shipment_id, today)
+        amount = fmt(allocation.amount, payment.currency)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            summary=f"Match of {amount} to {invoice.ref} undone"
+            + (f": {reason}" if reason else ""),
+            changes={
+                "allocations": {"from": str(allocation.id), "to": None},
+                "allocated_amount": {
+                    "from": f"{payment.allocated_amount + allocation.amount:f}",
+                    "to": f"{payment.allocated_amount:f}",
+                },
+            },
+        )
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=INVOICE,
+            subject_id=invoice.id,
+            summary=f"Payment match of {amount} undone",
+            changes={"status": {"from": before_invoice, "to": invoice.status}}
+            if before_invoice != invoice.status
+            else {},
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="payment.allocation_reversed",
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            payload={
+                "label": copy.PAYMENT_EVENTS["payment.allocation_reversed"],
+                "allocation_id": str(allocation.id),
+                "invoice": invoice.ref,
+            },
+        )
+        return await self.get(payment.id)
 
     # ================================================================ FX rates
 
@@ -654,7 +779,10 @@ class PaymentService:
         existing = await self._r.fx_rates.find(data.base, data.quote, data.rate_date, data.source)
         if existing is not None:
             if existing.rate != rate:
+                # A rate that priced a settlement doesn't change underneath it (ADR 0102).
+                await self._ensure_rate_unused(existing)
                 existing.rate = rate
+                existing.version += 1
                 existing.updated_by = self._ctx.actor_id
                 await self._r.fx_rates.flush()
                 await self._audit_rate(existing, AuditAction.UPDATE)
@@ -686,12 +814,119 @@ class PaymentService:
         )
 
     async def list_rates(
-        self, *, base: str | None, quote: str | None, cursor: str | None, limit: int | None
+        self,
+        *,
+        base: str | None,
+        quote: str | None,
+        cursor: str | None,
+        limit: int | None,
+        include_archived: bool = False,
     ) -> Page[FxRateRead]:
         rows, next_cursor = await self._r.fx_rates.search(
-            base=base, quote=quote, cursor=cursor, limit=limit
+            base=base,
+            quote=quote,
+            cursor=cursor,
+            limit=limit,
+            include_archived=include_archived,
         )
         return Page(items=[FxRateRead.model_validate(r) for r in rows], next_cursor=next_cursor)
+
+    async def _ensure_rate_unused(self, record: FxRateRecord, *, archive: bool = False) -> None:
+        count, refs = await self._r.allocations.using_rate(record.id)
+        if count == 0:
+            return
+        if archive:
+            ensure_no_dependents(
+                [Dependents(SubjectType.INVOICE, count, refs)],
+                message=copy.PAYMENTS["fx_rate_in_use"].format(refs=", ".join(refs)),
+            )
+        raise ConflictError(
+            copy.PAYMENTS["fx_rate_in_use"].format(refs=", ".join(refs)),
+            details={"code": "fx_rate_in_use", "allocations": count, "invoices": refs},
+        )
+
+    async def _live_rate(self, rate_id: uuid.UUID) -> FxRateRecord:
+        record = await self._r.fx_rates.get_one(rate_id, lock=True)
+        if record is None:
+            raise NotFoundError(copy.PAYMENTS["fx_rate_not_found"])
+        if record.archived_at is not None:
+            raise ConflictError(
+                copy.PAYMENTS["fx_rate_archived"], details={"code": "subject_archived"}
+            )
+        return record
+
+    async def update_rate(
+        self, rate_id: uuid.UUID, data: FxRateUpdate, *, expected_version: int
+    ) -> FxRateRead:
+        record = await self._live_rate(rate_id)
+        ensure_version(expected_version, record.version)
+        before = {
+            "rate": f"{record.rate:f}",
+            "rate_date": record.rate_date.isoformat(),
+            "source": record.source,
+        }
+        rate = data.rate.quantize(Decimal("0.00000001")) if data.rate is not None else record.rate
+        rate_date = data.rate_date or record.rate_date
+        source = (data.source or FxRateSource(record.source)).value
+        after = {"rate": f"{rate:f}", "rate_date": rate_date.isoformat(), "source": source}
+        changes = {k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]}
+        if not changes:
+            return FxRateRead.model_validate(record)
+        await self._ensure_rate_unused(record)
+        clash = await self._r.fx_rates.find(
+            record.base, record.quote, rate_date, source, exclude=record.id
+        )
+        if clash is not None:
+            raise ConflictError(copy.PAYMENTS["fx_rate_taken"], details={"code": "fx_rate_taken"})
+        record.rate, record.rate_date, record.source = rate, rate_date, source
+        record.version += 1
+        record.updated_by = self._ctx.actor_id
+        await self._r.fx_rates.flush()
+        await self._r.fx_rates.refresh(record)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type="fx_rate",
+            subject_id=record.id,
+            summary=f"1 {record.base} = {record.rate.normalize():f} {record.quote} on "
+            f"{record.rate_date.isoformat()} (corrected)",
+            changes=changes,
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="fx_rate.updated",
+            subject_type="fx_rate",
+            subject_id=record.id,
+            payload={"label": copy.PAYMENT_EVENTS["fx_rate.updated"]},
+        )
+        return FxRateRead.model_validate(record)
+
+    async def archive_rate(self, rate_id: uuid.UUID, *, expected_version: int) -> FxRateRead:
+        record = await self._live_rate(rate_id)
+        ensure_version(expected_version, record.version)
+        await self._ensure_rate_unused(record, archive=True)
+        record.archived_at = clock.now()
+        record.version += 1
+        record.updated_by = self._ctx.actor_id
+        await self._r.fx_rates.flush()
+        await self._r.fx_rates.refresh(record)
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.ARCHIVE,
+            subject_type="fx_rate",
+            subject_id=record.id,
+            summary=f"Exchange rate {record.base}/{record.quote} of "
+            f"{record.rate_date.isoformat()} archived",
+            changes={"archived_at": {"from": None, "to": record.archived_at.isoformat()}},
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="fx_rate.archived",
+            subject_type="fx_rate",
+            subject_id=record.id,
+            payload={"label": copy.PAYMENT_EVENTS["fx_rate.archived"]},
+        )
+        return FxRateRead.model_validate(record)
 
     # ================================================================ settings
 
@@ -743,7 +978,7 @@ def _open_invoice(r: MatchableInvoice) -> OpenInvoice:
     )
     return OpenInvoice(
         id=i.id,
-        ref=i.ref,
+        ref=i.ref or "",
         customer_id=i.customer_id,
         customer_name=r.customer_name,
         currency=i.currency,

@@ -225,6 +225,12 @@ class IncentiveService:
                 raise ConflictError(
                     copy.PAYMENTS["claim_blocked"], details={"code": "claim_blocked"}
                 )
+            # "Credit recorded" means the amount credited is recorded (ADR 0105).
+            if target is IncentiveStatus.RECEIVED and not claim.received_amount:
+                raise UnprocessableError(
+                    copy.PAYMENTS["credit_amount_required"],
+                    details={"code": "credit_amount_required"},
+                )
             changes["status"] = {"from": claim.status, "to": target.value}
             claim.status = target.value
         if [b["code"] for b in claim.blockers] != previous:

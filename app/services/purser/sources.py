@@ -130,7 +130,7 @@ class ModuleSources:
         }
         if party_id is not None:
             data["customer_id"] = str(party_id)
-        return SourceResult(data, [RecordRef("invoice", i.id, i.ref) for i in invoices])
+        return SourceResult(data, [RecordRef("invoice", i.id, i.ref or "") for i in invoices])
 
     async def incentives_pending(
         self, ctx: TenantContext, *, period_from: date | None, period_to: date | None

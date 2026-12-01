@@ -22,16 +22,23 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.constants import TradeDirection
 from app.core.payment_constants import (
     AllocationMethod,
+    CertificateMatch,
+    CertificateSource,
+    CertificateStatus,
     FxRateSource,
     IncentiveStatus,
     InvoiceKind,
+    InvoiceNoteKind,
+    InvoiceNoteStatus,
     InvoiceStatus,
     PaymentSource,
     PaymentStatus,
     RealisationStatus,
     ReminderTone,
+    RemittanceStatus,
 )
 from app.db.base import (
+    ArchiveMixin,
     AuditMixin,
     Base,
     TenantMixin,
@@ -61,7 +68,11 @@ def _non_negative(column: str) -> CheckConstraint:
 
 
 class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
-    """A commercial or proforma invoice issued to a customer: the receivable."""
+    """A commercial or proforma invoice to a customer: the receivable once issued.
+
+    Balance (ADR 0102): `outstanding = total + debited - credited - settled`, where credit and
+    debit notes move `credited_amount`/`debited_amount` and allocations move `settled_amount`.
+    A draft has no number yet and isn't a receivable."""
 
     __tablename__ = "invoices"
     __table_args__ = (
@@ -72,10 +83,13 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
         _currency("currency"),
         _positive("total_amount"),
         CheckConstraint(
-            "settled_amount >= 0 AND settled_amount <= total_amount", name="settled_range"
+            "settled_amount >= 0 AND credited_amount >= 0 AND debited_amount >= 0"
+            " AND settled_amount + credited_amount <= total_amount + debited_amount",
+            name="settled_range",
         ),
         CheckConstraint(
-            "outstanding_amount = total_amount - settled_amount", name="outstanding_is_balance"
+            "outstanding_amount = total_amount + debited_amount - credited_amount - settled_amount",
+            name="outstanding_is_balance",
         ),
         CheckConstraint("due_date >= issue_date", name="due_after_issue"),
         CheckConstraint(
@@ -83,8 +97,13 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
         ),
         CheckConstraint("status <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
         CheckConstraint(
-            "(status = 'paid') = (outstanding_amount = 0 AND status <> 'cancelled')",
+            "(status IN ('paid', 'credited'))"
+            " = (outstanding_amount = 0 AND status NOT IN ('cancelled', 'draft'))",
             name="paid_when_settled",
+        ),
+        CheckConstraint("status <> 'credited' OR settled_amount = 0", name="credited_unpaid"),
+        CheckConstraint(
+            "status IN ('draft', 'cancelled') OR ref IS NOT NULL", name="ref_when_issued"
         ),
         Index("ix_invoices_ageing", "tenant_id", "status", "due_date"),
         Index("ix_invoices_customer", "tenant_id", "customer_id", "status"),
@@ -97,7 +116,8 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
         ),
     )
 
-    ref: Mapped[str] = mapped_column(String(64))
+    # Null while a draft: the number is taken when it is finalised (ADR 0102).
+    ref: Mapped[str | None] = mapped_column(String(64), default=None)
     kind: Mapped[str] = mapped_column(String(16), default=InvoiceKind.COMMERCIAL)
     status: Mapped[str] = mapped_column(String(16), default=InvoiceStatus.OPEN)
     trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
@@ -118,11 +138,49 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
     total_amount: Mapped[Decimal] = mapped_column()
     # Paid amounts plus shortfalls accepted as bank charges, in the invoice currency.
     settled_amount: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    # Live credit and debit notes (ADR 0102), in the invoice currency.
+    credited_amount: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default="0")
+    debited_amount: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default="0")
     outstanding_amount: Mapped[Decimal] = mapped_column()
     # Value date of the payment that settled it (for the buyer's payment pattern).
     settled_on: Mapped[date | None] = mapped_column(Date, default=None)
     cancel_reason: Mapped[str | None] = mapped_column(String(500), default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # When the invoice was numbered and locked (created issued, or a draft finalised).
+    finalized_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class InvoiceNote(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+    """A credit or debit note against an invoice (INV-03, ADR 0102). Issued when created; its
+    amount is part of the invoice's `credited_amount` or `debited_amount` until cancelled."""
+
+    __tablename__ = "invoice_notes"
+    __table_args__ = (
+        Index("uq_invoice_notes_tenant_ref", "tenant_id", "ref", unique=True),
+        enum_check("kind", InvoiceNoteKind),
+        enum_check("status", InvoiceNoteStatus),
+        _currency("currency"),
+        _positive("amount"),
+        CheckConstraint(
+            "tax_amount IS NULL OR (tax_amount >= 0 AND tax_amount <= amount)", name="tax_range"
+        ),
+        CheckConstraint("status <> 'cancelled' OR cancel_reason IS NOT NULL", name="cancel_reason"),
+    )
+
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(8))
+    ref: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default=InvoiceNoteStatus.ISSUED)
+    note_date: Mapped[date] = mapped_column(Date)
+    currency: Mapped[str] = mapped_column(String(3))
+    # The whole adjustment, tax included; `tax_amount` is the tax part of it (pack-labelled).
+    amount: Mapped[Decimal] = mapped_column()
+    tax_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    reason: Mapped[str] = mapped_column(String(500))
+    cancel_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class PaymentReceived(
@@ -189,8 +247,17 @@ class PaymentReceived(
     dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
 
 
-class FxRateRecord(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
-    """An exchange rate the tenant recorded: 1 `base` = `rate` `quote` on `rate_date`."""
+class FxRateRecord(
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    ArchiveMixin,
+    Base,
+):
+    """An exchange rate the tenant recorded: 1 `base` = `rate` `quote` on `rate_date`. Archived,
+    never deleted; one live rate per pair, day and source (ADR 0102)."""
 
     __tablename__ = "fx_rates"
     __table_args__ = (
@@ -202,6 +269,7 @@ class FxRateRecord(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin,
             "rate_date",
             "source",
             unique=True,
+            postgresql_where=text("archived_at IS NULL"),
         ),
         enum_check("source", FxRateSource),
         _currency("base"),
@@ -231,6 +299,9 @@ class PaymentAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         CheckConstraint(
             "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"
         ),
+        CheckConstraint(
+            "reversed_at IS NOT NULL OR reversal_reason IS NULL", name="reversal_reason_reversed"
+        ),
     )
 
     payment_id: Mapped[uuid.UUID] = mapped_column(
@@ -250,6 +321,10 @@ class PaymentAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     method: Mapped[str] = mapped_column(String(16), default=AllocationMethod.CONFIRMED)
     confidence: Mapped[Decimal | None] = mapped_column(Confidence, default=None)
     reasons: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # Undone by a person (ADR 0102): kept for the record, no longer settling anything.
+    reversed_at: Mapped[datetime | None] = mapped_column(default=None)
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reversal_reason: Mapped[str | None] = mapped_column(String(500), default=None)
 
 
 class PaymentSettings(
@@ -347,6 +422,10 @@ class RealisationRecord(
     # Drafted filing data (e.g. e-BRC); a person files it. Never filed by EximFlow.
     filing_draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     completed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The certificate (e-BRC) that completed it, when one was imported or linked (ADR 0104).
+    certificate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("realisation_certificates.id", ondelete="RESTRICT"), default=None, index=True
+    )
 
 
 class IncentiveClaim(
@@ -405,3 +484,124 @@ class IncentiveClaim(
         ForeignKey("approvals.id", ondelete="SET NULL"), default=None
     )
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class InwardRemittance(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """A bank's message about money received from abroad (India: the IRM), mapped by a person to
+    invoices and shipping bills for the realisation certificate (RLS-02/03, ADR 0104). It records
+    no money of its own: payments do."""
+
+    __tablename__ = "inward_remittances"
+    __table_args__ = (
+        Index("uq_inward_remittances_tenant_reference", "tenant_id", "reference", unique=True),
+        enum_check("status", RemittanceStatus),
+        _currency("currency"),
+        _positive("amount"),
+        CheckConstraint(
+            "allocated_amount >= 0 AND allocated_amount <= amount", name="allocated_range"
+        ),
+        CheckConstraint(
+            "remitter_country IS NULL OR remitter_country ~ '^[A-Z]{2}$'",
+            name="remitter_country_format",
+        ),
+        Index("ix_inward_remittances_status", "tenant_id", "status", "remittance_date"),
+    )
+
+    pack_code: Mapped[str] = mapped_column(String(8))
+    # The bank's reference (IRM number), as issued.
+    reference: Mapped[str] = mapped_column(String(64))
+    issue_date: Mapped[date | None] = mapped_column(Date, default=None)
+    remittance_date: Mapped[date] = mapped_column(Date)
+    currency: Mapped[str] = mapped_column(String(3))
+    amount: Mapped[Decimal] = mapped_column()
+    allocated_amount: Mapped[Decimal] = mapped_column(default=Decimal(0))
+    status: Mapped[str] = mapped_column(String(24), default=RemittanceStatus.UNALLOCATED)
+    purpose_code: Mapped[str | None] = mapped_column(String(16), default=None)
+    remitter_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    remitter_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    # Pack-labelled bank codes (India: IFSC and AD code).
+    bank_code: Mapped[str | None] = mapped_column(String(20), default=None)
+    branch_code: Mapped[str | None] = mapped_column(String(20), default=None)
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payments_received.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class RemittanceAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """Part of an inward remittance mapped to an invoice and/or a shipping bill (ADR 0104)."""
+
+    __tablename__ = "inward_remittance_allocations"
+    __table_args__ = (
+        _positive("amount"),
+        CheckConstraint("invoice_id IS NOT NULL OR declaration_ref IS NOT NULL", name="has_target"),
+        CheckConstraint(
+            "declaration_ref IS NOT NULL OR (declaration_date IS NULL AND port_code IS NULL)",
+            name="declaration_parts",
+        ),
+        CheckConstraint(
+            "reversed_at IS NOT NULL OR reversal_reason IS NULL", name="reversal_reason_reversed"
+        ),
+        Index("ix_inward_remittance_allocations_declaration", "tenant_id", "declaration_ref"),
+    )
+
+    remittance_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("inward_remittances.id", ondelete="RESTRICT"), index=True
+    )
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None
+    )
+    # Seam (ADR 0104 §3): the customs declaration, once customs declarations exist; no FK yet.
+    customs_declaration_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
+    port_code: Mapped[str | None] = mapped_column(String(16), default=None)
+    amount: Mapped[Decimal] = mapped_column()  # remittance currency
+    reversed_at: Mapped[datetime | None] = mapped_column(default=None)
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reversal_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+
+
+class RealisationCertificate(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """A certificate of realised export proceeds (India: the e-BRC), imported or linked by a
+    person, matched to realisation records (RLS-04, ADR 0104). Never filed by EximFlow."""
+
+    __tablename__ = "realisation_certificates"
+    __table_args__ = (
+        Index("uq_realisation_certificates_tenant_number", "tenant_id", "number", unique=True),
+        enum_check("status", CertificateStatus),
+        enum_check("match_status", CertificateMatch),
+        enum_check("source", CertificateSource),
+        _currency("currency"),
+        _positive("realised_amount"),
+        Index("ix_realisation_certificates_match", "tenant_id", "match_status", "issued_on"),
+    )
+
+    pack_code: Mapped[str] = mapped_column(String(8))
+    number: Mapped[str] = mapped_column(String(64))
+    issued_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default=CertificateStatus.ACTIVE)
+    match_status: Mapped[str] = mapped_column(String(16), default=CertificateMatch.UNMATCHED)
+    # Why it isn't matched (a stable code), when it isn't.
+    match_note: Mapped[str | None] = mapped_column(String(48), default=None)
+    bill_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    declaration_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    declaration_date: Mapped[date | None] = mapped_column(Date, default=None)
+    port_code: Mapped[str | None] = mapped_column(String(16), default=None)
+    currency: Mapped[str] = mapped_column(String(3))
+    realised_amount: Mapped[Decimal] = mapped_column()
+    realised_on: Mapped[date] = mapped_column(Date)
+    utilisation: Mapped[str | None] = mapped_column(String(24), default=None)
+    source: Mapped[str] = mapped_column(String(16), default=CertificateSource.IMPORT)
+    # Every certificate of one upload shares this id.
+    import_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The row as read from the file (strings), for the record.
+    raw: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

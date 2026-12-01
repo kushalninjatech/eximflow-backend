@@ -71,6 +71,7 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.data_rights import DataRightsRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.export import ExportRepository
@@ -150,18 +151,21 @@ from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
 from app.services.activity_service import ActivityService
+from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
+from app.services.certificate_service import CertificateService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
 from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.country_pack_service import CountryPackService
 from app.services.data_rights_service import DataRightsService, data_rights_settings
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
@@ -186,6 +190,7 @@ from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
+from app.services.invoice_lifecycle_service import InvoiceLifecycleService
 from app.services.letter_of_credit_service import LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -199,6 +204,7 @@ from app.services.payee_checks import BankVerificationApplier
 from app.services.payment_advice_service import PaymentAdviceService
 from app.services.payment_service import PaymentService
 from app.services.payment_term_service import PaymentTermService
+from app.services.payments.shipping_bills import NoShippingBills, ShippingBillDirectory
 from app.services.payments_support import ShipmentSignals
 from app.services.product_index_service import ProductIndexService
 from app.services.product_service import ProductService
@@ -215,6 +221,7 @@ from app.services.recovery_wording import (
     TemplateRecoveryWriter,
 )
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.remittance_service import RemittanceService
 from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
@@ -1453,9 +1460,75 @@ def get_collections_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     approvals: ApprovalService = Depends(get_approval_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> CollectionsService:
     repos, lookups, signals = _payment_parts(db, ctx)
-    return CollectionsService(ctx, repos, lookups, approvals, signals)
+    return CollectionsService(
+        ctx, repos, lookups, approvals, signals, amounts_visible=_amounts_visible(current)
+    )
+
+
+async def get_invoice_lifecycle_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> InvoiceLifecycleService:
+    """Drafts, finalising, cancelling, credit and debit notes (ADR 0102)."""
+    repos, lookups, signals = _payment_parts(db, ctx)
+    numbering = await get_numbering_service(db, ctx)
+    receivables = ReceivablesService(
+        ctx,
+        repos,
+        lookups,
+        numbering,
+        amounts_visible=_amounts_visible(current),
+        signals=signals,
+    )
+    return InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals)
+
+
+def get_ageing_report_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AgeingReportService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return AgeingReportService(ctx, repos, lookups, amounts_visible=_amounts_visible(current))
+
+
+def get_shipping_bills() -> ShippingBillDirectory:
+    """Seam to customs declarations (ADR 0104 §3): none recorded until that module lands."""
+    return NoShippingBills()
+
+
+def get_remittance_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    shipping_bills: ShippingBillDirectory = Depends(get_shipping_bills),
+) -> RemittanceService:
+    repos, lookups, signals = _payment_parts(db, ctx)
+    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
+    return RemittanceService(ctx, repos, lookups, realisation, shipping_bills)
+
+
+def get_certificate_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CertificateService:
+    repos, lookups, signals = _payment_parts(db, ctx)
+    realisation = RealisationService(ctx, repos, lookups, amounts_visible=True, signals=signals)
+    return CertificateService(ctx, repos, lookups, realisation)
+
+
+def get_country_pack_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CountryPackService:
+    return CountryPackService(
+        ctx,
+        WorkspaceCountryPackRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
 
 
 async def get_incentive_service(
