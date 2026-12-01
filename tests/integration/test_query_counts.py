@@ -7,6 +7,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -137,6 +138,9 @@ async def _documents(client: httpx.AsyncClient, ws: Workspace, n: int) -> None:
         assert r.status_code == 201, r.text
 
 
+_FROM = (clock.now() - timedelta(days=30)).date().isoformat()
+_TO = (clock.now() + timedelta(days=120)).date().isoformat()
+
 CASES: list[tuple[str, Seeder]] = [
     (f"{P}/shipments?limit=100", _shipments),
     (f"{P}/shipments?limit=100&group_by=stage", _shipments),
@@ -147,7 +151,7 @@ CASES: list[tuple[str, Seeder]] = [
     (f"{P}/documents?limit=100", _documents),
     (f"{P}/activity?limit=100", _parties),
     (f"{P}/audit?limit=100", _parties),
-    (f"{P}/shipments/timeline?from=2020-01-01&to=2030-12-31", _shipments),
+    (f"{P}/shipments/timeline?from={_FROM}&to={_TO}", _shipments),
     (f"{P}/shipments/map", _shipments),
     (f"{P}/orders/purchase-orders?limit=100", _purchase_orders),
 ]
