@@ -374,3 +374,42 @@ async def test_lookup_finds_an_inspection_by_number(
     r = ok(await client.get(f"/api/v1/lookup?ref={insp['ref']}", headers=ws.headers()))
     assert str(insp["id"]) in str(r)
     assert PRODUCTS
+
+
+async def test_a_lots_quality_status_is_its_latest_completed_check(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The seam the stock module reads (ADR 0135 §1)."""
+    from app.db.session import tenant_session
+    from app.repositories.activity import AuditRepository, EventRepository
+    from app.repositories.numbering import NumberingRepository
+    from app.repositories.quality import QualityRepositories
+    from app.services.inspection_service import InspectionService
+    from app.services.numbering_service import NumberingService
+    from tests.integration.quality.support import sys_ctx
+
+    p = await product(client, ws)
+    s = await spec(client, ws, p["id"])
+    lot = str(uuid.uuid4())
+    older = await inspection(client, ws, p["id"], lot_id=lot, inspected_on="2026-10-01")
+    await patch_inspection(client, ws, older, {"results": passing(s), "status": "completed"})
+    await inspection(client, ws, p["id"], lot_id=lot, inspected_on="2026-11-01")  # still open
+    ctx = sys_ctx(ws)
+    async with tenant_session(ctx, ws.sessions) as session:
+        service = InspectionService(
+            ctx,
+            QualityRepositories.on(session),
+            NumberingService(
+                ctx,
+                NumberingRepository(session),
+                AuditRepository(session),
+                fiscal_year_start_month=4,
+            ),
+            AuditRepository(session),
+            EventRepository(session),
+        )
+        latest = await service.latest_for_lot(uuid.UUID(lot))
+        nothing = await service.latest_for_lot(uuid.uuid4())
+    assert latest is not None
+    assert (str(latest.id), latest.outcome) == (older["id"], "pass")
+    assert nothing is None

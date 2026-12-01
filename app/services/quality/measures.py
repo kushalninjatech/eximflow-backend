@@ -56,6 +56,8 @@ _UNITS: Final[dict[str, _Unit]] = {
 }
 
 # Normalised spelling (see `_key`) -> canonical code.
+# TODO(verify): the UN/ECE Rec 20 common codes used as aliases (P1 percent, 59 ppm, 61 ppb, J33
+# µg/kg, GK g/kg, M1 mg/L, H29 µg/L, CEL, FAH, KEL) against the current Rec 20 code list.
 _ALIASES: Final[dict[str, str]] = {
     # mass fraction
     "%": "%",
