@@ -71,6 +71,14 @@ class NotFoundError(AppError):
     error_class = ErrorClass.NOT_FOUND
 
 
+class UnprocessableError(AppError):
+    """Well-formed input that breaks a business rule (a FOB price with freight, a supplier that
+    isn't one). `details` carries a stable `code`."""
+
+    http_status = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_class = ErrorClass.VALIDATION
+
+
 class UnauthorizedError(AppError):
     """Not authenticated (missing/invalid/expired token)."""
 

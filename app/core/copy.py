@@ -116,6 +116,14 @@ ORDERS: Final[dict[str, str]] = {
     "delivery_window": "The delivery window must end on or after it starts.",
     "quantity_needs_unit": "Give the quantity and its unit together.",
     "currency_unknown": "{currency} isn't an ISO 4217 currency we can price in.",
+    "quantity_missing": "Add the quantity and unit to line {lines} before drafting a quotation.",
+    "use_action": "Use {action} to do that.",
+    "purchase_needs_confirmed": "Confirm the sales order before ordering from suppliers.",
+    "missing_price": "the price on line {n}",
+    "missing_freight": "freight",
+    "missing_insurance": "insurance",
+    "expiry_needs_date": "Set how long the quotation is valid before sending it.",
+    "validity_past": "The validity date has already passed. Choose a later date.",
 }
 
 

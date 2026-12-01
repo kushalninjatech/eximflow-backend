@@ -17,8 +17,20 @@ from app.core.currency import (
 
 @pytest.mark.parametrize(
     ("code", "digits"),
-    [("USD", 2), ("EUR", 2), ("INR", 2), ("AED", 2), ("JPY", 0), ("KRW", 0), ("VND", 0)]
-    + [("KWD", 3), ("BHD", 3), ("OMR", 3), ("TND", 3), ("CLF", 4)],
+    [
+        ("USD", 2),
+        ("EUR", 2),
+        ("INR", 2),
+        ("AED", 2),
+        ("JPY", 0),
+        ("KRW", 0),
+        ("VND", 0),
+        ("KWD", 3),
+        ("BHD", 3),
+        ("OMR", 3),
+        ("TND", 3),
+        ("CLF", 4),
+    ],
 )
 def test_minor_units(code: str, digits: int) -> None:
     assert minor_units(code) == digits

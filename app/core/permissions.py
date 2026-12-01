@@ -72,3 +72,10 @@ def permissions_for(role: Role) -> frozenset[Permission]:
 
 def has_permission(role: Role, permission: Permission) -> bool:
     return permission in ROLE_PERMISSIONS[role]
+
+
+def can_see_costs(permissions: frozenset[Permission] | set[Permission]) -> bool:
+    """Supplier costs, supplier identities on sales documents, margins and purchase-order amounts
+    (ADR 0025): people who handle money (finance) or run trade (trade:write). Viewers see prices
+    to customers, never what we pay."""
+    return Permission.FINANCE_READ in permissions or Permission.TRADE_WRITE in permissions

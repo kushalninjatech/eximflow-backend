@@ -1,0 +1,651 @@
+"""Shared plumbing for the commercial services: repositories bundle, audit + events, pricing glue,
+cost redaction (ADR 0025), master-data checks, boards, and the builders that more than one
+service uses (a quotation from a requirement, a sales order from a quotation, purchase orders from
+a sales order).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any, Protocol
+
+from pydantic import BaseModel
+
+from app.core import clock, copy
+from app.core.constants import AuditAction, PartyRole
+from app.core.exceptions import ConflictError, UnprocessableError
+from app.core.order_constants import (
+    IncotermCode,
+    PricingStatus,
+    RequirementStatus,
+)
+from app.core.pagination import encode_cursor
+from app.core.tenancy import TenantContext
+from app.models.orders import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Quotation,
+    QuotationLine,
+    Requirement,
+    SalesOrder,
+    SalesOrderLine,
+)
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.identity import TenantRepository
+from app.repositories.orders import (
+    GroupStat,
+    ListFilters,
+    OrderLookupRepository,
+    PartyRef,
+    PurchaseOrderLineRepository,
+    PurchaseOrderRepository,
+    QuotationLineRepository,
+    QuotationRepository,
+    RequirementLineRepository,
+    RequirementRepository,
+    SalesOrderLineRepository,
+    SalesOrderRepository,
+)
+from app.repositories.reliability import TimerRepository
+from app.schemas.orders import (
+    Board,
+    CurrencyTotal,
+    Group,
+    PurchaseOrderDetail,
+    PurchaseOrderLineRead,
+    PurchaseOrderRead,
+    PurchaseOrderRef,
+    QuotationDetail,
+    QuotationLineRead,
+    QuotationRead,
+    QuotationRevision,
+    SalesOrderDetail,
+    SalesOrderLineRead,
+    SalesOrderRead,
+)
+from app.services.numbering_service import NumberingService
+from app.services.order_states import REQUIREMENT_TRANSITIONS, can_transition, label
+from app.services.pricing import (
+    IncompletePricingError,
+    LineInput,
+    PricingError,
+    QuoteInput,
+    advance_amount,
+    price,
+    price_line,
+    round_money,
+)
+
+DEFAULT_VALIDITY_DAYS = 30
+BOARD_PER_GROUP = 20
+QUOTATION_EXPIRE_TIMER = "quotation.expire"
+
+type PricedHeader = Quotation | SalesOrder | PurchaseOrder
+type PricedLine = QuotationLine | SalesOrderLine | PurchaseOrderLine
+
+
+@dataclass(frozen=True)
+class OrderRepositories:
+    requirements: RequirementRepository
+    requirement_lines: RequirementLineRepository
+    quotations: QuotationRepository
+    quotation_lines: QuotationLineRepository
+    sales_orders: SalesOrderRepository
+    sales_order_lines: SalesOrderLineRepository
+    purchase_orders: PurchaseOrderRepository
+    purchase_order_lines: PurchaseOrderLineRepository
+    lookups: OrderLookupRepository
+    tenants: TenantRepository
+    audit: AuditRepository
+    events: EventRepository
+    timers: TimerRepository
+
+
+class _HasLineInputs(Protocol):
+    description: str
+    quantity: Decimal
+    unit: str
+    unit_price: Decimal | None
+    discount_pct: Decimal
+    packing: str | None
+    currency: str | None
+
+
+def today() -> date:
+    return clock.now().date()
+
+
+def end_of_day(day: date) -> datetime:
+    """Start of the next day in UTC: a quotation valid until 5 Dec is valid all of 5 Dec."""
+    return datetime.combine(day + timedelta(days=1), time.min, tzinfo=clock.now().tzinfo)
+
+
+def missing_text(missing: Iterable[str]) -> str:
+    parts = []
+    for item in missing:
+        if item.startswith("price:"):
+            parts.append(copy.ORDERS["missing_price"].format(n=item.split(":", 1)[1]))
+        else:
+            parts.append(copy.ORDERS.get(f"missing_{item}", item))
+    return ", ".join(parts)
+
+
+def pricing_error(exc: PricingError) -> UnprocessableError:
+    return UnprocessableError(exc.message, details={"code": exc.code})
+
+
+class OrderBase:
+    """Common behaviour of the four commercial services."""
+
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: OrderRepositories,
+        numbering: NumberingService,
+        *,
+        costs_visible: bool,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._numbering = numbering
+        self._costs_visible = costs_visible
+
+    # ------------------------------------------------------------ audit + events
+
+    async def _log(
+        self,
+        *,
+        action: str,
+        subject_type: str,
+        subject_id: uuid.UUID,
+        summary: str,
+        event: str,
+        payload: dict[str, Any] | None = None,
+        changes: dict[str, Any] | None = None,
+    ) -> None:
+        await self._r.audit.record(
+            self._ctx,
+            action=action,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            summary=summary,
+            changes=changes,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type=event,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            payload=payload,
+        )
+
+    def _touch(self, obj: Requirement | PricedHeader) -> None:
+        obj.version += 1
+        obj.updated_by = self._ctx.actor_id
+
+    # ------------------------------------------------------------ master data
+
+    async def _party(self, party_id: uuid.UUID, role: PartyRole) -> PartyRef:
+        found = (await self._r.lookups.parties([party_id])).get(party_id)
+        key = "customer" if role is PartyRole.CUSTOMER else "supplier"
+        if found is None:
+            raise UnprocessableError(
+                copy.ORDERS[f"{key}_not_found"], details={"code": f"{key}_not_found"}
+            )
+        if role.value not in found.roles:
+            raise UnprocessableError(
+                copy.ORDERS[f"not_a_{key}"].format(name=found.name),
+                details={"code": f"not_a_{key}"},
+            )
+        return found
+
+    async def _suppliers(self, ids: Iterable[uuid.UUID | None]) -> None:
+        for sid in {i for i in ids if i is not None}:
+            await self._party(sid, PartyRole.SUPPLIER)
+
+    async def _products(self, ids: Iterable[uuid.UUID | None]) -> None:
+        wanted = {i for i in ids if i is not None}
+        if wanted and await self._r.lookups.live_products(list(wanted)) != wanted:
+            raise UnprocessableError(
+                copy.ORDERS["product_not_found"], details={"code": "product_not_found"}
+            )
+
+    async def _names(self, ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+        refs = await self._r.lookups.parties([i for i in ids if i is not None])
+        return {k: v.name for k, v in refs.items()}
+
+    async def _base_currency(self) -> str:
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        return tenant.base_currency if tenant is not None else "USD"
+
+    # ------------------------------------------------------------ pricing
+
+    def _reprice(self, header: PricedHeader, lines: Sequence[PricedLine]) -> None:
+        """Recompute every stored amount from the inputs. Raises 422 on inconsistent input; an
+        incomplete draft is stored with empty totals and the list of what's missing."""
+        currency = header.currency
+        incoterm = IncotermCode(header.incoterm) if header.incoterm else None
+        inputs = [
+            LineInput(
+                quantity=ln.quantity,
+                unit_price=ln.unit_price,
+                discount_pct=ln.discount_pct,
+                unit_cost=getattr(ln, "unit_cost", None),
+            )
+            for ln in lines
+        ]
+        quote = QuoteInput(
+            currency=currency,
+            incoterm=incoterm,
+            lines=inputs,
+            freight=header.freight_amount,
+            insurance=header.insurance_amount,
+            insurance_rate_pct=header.insurance_rate_pct,
+            insurance_cover_pct=header.insurance_cover_pct,
+            discount_pct=header.discount_pct,
+            discount_amount=header.discount_amount,
+        )
+        try:
+            result = price(quote)
+        except IncompletePricingError as exc:
+            for ln, inp in zip(lines, inputs, strict=True):
+                try:
+                    one = price_line(inp, currency)
+                except PricingError as err:
+                    raise pricing_error(err) from err
+                ln.line_amount = one.gross if one else None
+                ln.line_discount = one.discount if one else None
+                ln.line_total = one.net if one else None
+            header.pricing_status = PricingStatus.INCOMPLETE.value
+            header.pricing_missing = list(exc.missing)
+            for name in (
+                "subtotal_amount",
+                "discount_total",
+                "goods_amount",
+                "insurance_total",
+                "total_amount",
+                "cost_total",
+                "margin_amount",
+                "margin_pct",
+            ):
+                setattr(header, name, None)
+            return
+        except PricingError as exc:
+            raise pricing_error(exc) from exc
+        for ln, res in zip(lines, result.lines, strict=True):
+            ln.line_amount, ln.line_discount, ln.line_total = res.gross, res.discount, res.net
+        header.pricing_status = PricingStatus.COMPLETE.value
+        header.pricing_missing = []
+        header.subtotal_amount = result.subtotal
+        header.discount_total = result.discount
+        header.goods_amount = result.goods_value
+        header.insurance_total = result.insurance
+        header.total_amount = result.total
+        header.cost_total = result.cost_total
+        header.margin_amount = result.margin
+        header.margin_pct = result.margin_pct
+
+    @staticmethod
+    def _check_line_currency(currency: str, lines: Sequence[_HasLineInputs]) -> None:
+        for ln in lines:
+            if ln.currency is not None and ln.currency != currency:
+                raise pricing_error(
+                    PricingError("currency_mismatch", currency=ln.currency, expected=currency)
+                )
+
+    # ------------------------------------------------------------ reads (with redaction)
+
+    def _redact_header[T: BaseModel](self, read: T) -> T:
+        if self._costs_visible:
+            return read.model_copy(update={"costs_visible": True})
+        return read.model_copy(
+            update={
+                "costs_visible": False,
+                "cost_total": None,
+                "margin_amount": None,
+                "margin_pct": None,
+            }
+        )
+
+    def _redact_line[T: BaseModel](self, read: T) -> T:
+        if self._costs_visible:
+            return read
+        return read.model_copy(
+            update={
+                "unit_cost": None,
+                "cost_source": None,
+                "cost_source_ref": None,
+                "supplier_id": None,
+            }
+        )
+
+    def quotation_read(self, q: Quotation, names: dict[uuid.UUID, str]) -> QuotationRead:
+        read = QuotationRead.model_validate(q).model_copy(
+            update={"customer_name": names.get(q.customer_id)}
+        )
+        return self._redact_header(read)
+
+    async def quotation_detail(self, q: Quotation) -> QuotationDetail:
+        names = await self._names([q.customer_id])
+        lines = await self._r.quotation_lines.for_parent(q.id)
+        revisions = await self._r.quotations.revisions(q.ref)
+        so = await self._r.sales_orders.by_quotation(q.id)
+        return QuotationDetail(
+            **self.quotation_read(q, names).model_dump(),
+            lines=[self._redact_line(QuotationLineRead.model_validate(ln)) for ln in lines],
+            revisions=[QuotationRevision.model_validate(r) for r in revisions],
+            sales_order_id=so.id if so else None,
+        )
+
+    def sales_order_read(self, so: SalesOrder, names: dict[uuid.UUID, str]) -> SalesOrderRead:
+        balance = (
+            so.total_amount - so.advance_amount
+            if so.total_amount is not None and so.advance_amount is not None
+            else None
+        )
+        read = SalesOrderRead.model_validate(so).model_copy(
+            update={"customer_name": names.get(so.customer_id), "balance_amount": balance}
+        )
+        return self._redact_header(read)
+
+    async def sales_order_detail(self, so: SalesOrder) -> SalesOrderDetail:
+        names = await self._names([so.customer_id])
+        lines = await self._r.sales_order_lines.for_parent(so.id)
+        pos, _ = await self._r.purchase_orders.search(
+            ListFilters(sales_order_id=so.id), cursor=None, limit=200
+        )
+        refs = [PurchaseOrderRef.model_validate(p) for p in pos]
+        if not self._costs_visible:
+            refs = [r.model_copy(update={"supplier_id": None}) for r in refs]
+        return SalesOrderDetail(
+            **self.sales_order_read(so, names).model_dump(),
+            lines=[self._redact_line(SalesOrderLineRead.model_validate(ln)) for ln in lines],
+            purchase_orders=refs,
+        )
+
+    def purchase_order_read(
+        self, po: PurchaseOrder, names: dict[uuid.UUID, str]
+    ) -> PurchaseOrderRead:
+        read = PurchaseOrderRead.model_validate(po).model_copy(
+            update={"supplier_name": names.get(po.supplier_id), "costs_visible": True}
+        )
+        if self._costs_visible:
+            return read
+        # A purchase order's prices are our costs: hide every amount (ADR 0025).
+        hidden = {
+            name: None
+            for name in (
+                "freight_amount",
+                "insurance_amount",
+                "insurance_rate_pct",
+                "discount_pct",
+                "discount_amount",
+                "subtotal_amount",
+                "discount_total",
+                "goods_amount",
+                "insurance_total",
+                "total_amount",
+                "cost_total",
+                "margin_amount",
+                "margin_pct",
+            )
+        }
+        return read.model_copy(update={**hidden, "costs_visible": False})
+
+    async def purchase_order_detail(self, po: PurchaseOrder) -> PurchaseOrderDetail:
+        names = await self._names([po.supplier_id])
+        lines = [
+            PurchaseOrderLineRead.model_validate(ln)
+            for ln in await self._r.purchase_order_lines.for_parent(po.id)
+        ]
+        if not self._costs_visible:
+            lines = [
+                ln.model_copy(
+                    update={
+                        "unit_price": None,
+                        "line_amount": None,
+                        "line_discount": None,
+                        "line_total": None,
+                    }
+                )
+                for ln in lines
+            ]
+        return PurchaseOrderDetail(**self.purchase_order_read(po, names).model_dump(), lines=lines)
+
+    # ------------------------------------------------------------ boards
+
+    async def _board[M: Requirement | PricedHeader, T](
+        self,
+        *,
+        stats: Sequence[GroupStat],
+        heads: Sequence[tuple[M, int]],
+        group_by: str,
+        statuses: Sequence[StrEnum],
+        show_empty: bool,
+        per_group: int,
+        empty_label: str,
+        totals_visible: bool,
+        to_reads: Callable[[list[M]], Awaitable[list[T]]],
+    ) -> Board[T]:
+        def key_of(value: object) -> str:
+            return "none" if value is None else str(value)
+
+        counts: dict[str, int] = {}
+        sums: dict[str, dict[str, Decimal]] = {}
+        for s in stats:
+            k = key_of(s.key)
+            counts[k] = counts.get(k, 0) + s.count
+            if s.currency is not None and s.amount is not None:
+                bucket = sums.setdefault(k, {})
+                bucket[s.currency] = bucket.get(s.currency, Decimal(0)) + s.amount
+
+        rows: dict[str, list[tuple[M, int]]] = {}
+        for obj, rn in heads:
+            value = obj.status if group_by == "stage" else _party_of(obj)
+            rows.setdefault(key_of(value), []).append((obj, rn))
+
+        if group_by == "stage":
+            keys = [s.value for s in statuses if show_empty or s.value in counts]
+            labels = {k: label(k) for k in keys}
+        else:
+            ids = [uuid.UUID(k) for k in counts if k != "none"]
+            names = await self._names(ids)
+            labels = {str(i): names.get(i, empty_label) for i in ids}
+            if "none" in counts:
+                labels["none"] = empty_label
+            keys = sorted(labels, key=lambda k: (k == "none", labels[k].casefold(), k))
+
+        all_objs = [obj for k in keys for obj, rn in rows.get(k, []) if rn <= per_group]
+        reads = await to_reads(all_objs)
+        by_obj = dict(zip((id(o) for o in all_objs), reads, strict=True))
+        groups: list[Group[T]] = []
+        for k in keys:
+            members = rows.get(k, [])
+            shown = [obj for obj, rn in members if rn <= per_group]
+            more = any(rn > per_group for _, rn in members)
+            next_cursor = encode_cursor((shown[-1].created_at, shown[-1].id)) if more else None
+            totals = (
+                [CurrencyTotal(currency=c, amount=a) for c, a in sorted(sums.get(k, {}).items())]
+                if totals_visible
+                else []
+            )
+            groups.append(
+                Group(
+                    key=k,
+                    label=labels[k],
+                    count=counts.get(k, 0),
+                    totals=totals,
+                    items=[by_obj[id(o)] for o in shown],
+                    next_cursor=next_cursor,
+                )
+            )
+        return Board(group_by=group_by, groups=groups)
+
+    # ------------------------------------------------------------ builders
+
+    async def _expire_timer(self, q: Quotation) -> None:
+        if q.valid_until is None:
+            return
+        await self._r.timers.schedule(
+            tenant_id=self._ctx.tenant_id,
+            kind=QUOTATION_EXPIRE_TIMER,
+            subject_type="quotation",
+            subject_id=q.id,
+            due_at=end_of_day(q.valid_until),
+            payload={"ref": q.ref, "revision": q.revision},
+            dedupe_key=f"{QUOTATION_EXPIRE_TIMER}:{q.id}",
+        )
+
+    async def _cancel_timers(self, subject_type: str, subject_id: uuid.UUID) -> None:
+        await self._r.timers.cancel_for_subject(subject_type, subject_id)
+
+    def _ensure_not_terminal(self, kind: str, status: str, allowed: frozenset[str]) -> None:
+        if status not in allowed:
+            raise ConflictError(
+                copy.ORDERS["not_editable"].format(kind=kind, status=label(status).lower()),
+                details={"status": status},
+            )
+
+    async def _advance_requirement(
+        self, requirement_id: uuid.UUID | None, target: RequirementStatus, *, why: str
+    ) -> None:
+        """Move the linked requirement along when its table allows it; otherwise leave it."""
+        if requirement_id is None:
+            return
+        requirement = await self._r.requirements.get_one(requirement_id, lock=True)
+        if requirement is None:
+            return
+        current = RequirementStatus(requirement.status)
+        if not can_transition(REQUIREMENT_TRANSITIONS, current, target):
+            return
+        requirement.status = target.value
+        self._touch(requirement)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type="requirement",
+            subject_id=requirement.id,
+            summary=f"Requirement {requirement.ref}: {current.value} → {target.value} ({why})",
+            event="requirement.status_changed",
+            payload={"from": current.value, "to": target.value, "reason": why},
+            changes={"status": {"from": current.value, "to": target.value}},
+        )
+
+    def _apply_advance(
+        self, so: SalesOrder, *, pct: Decimal | None, amount: Decimal | None
+    ) -> None:
+        """Advance on the proforma: a percentage of the total, or a fixed amount up to it."""
+        so.advance_pct, so.advance_amount = pct, amount
+        if pct is not None:
+            so.advance_amount = (
+                advance_amount(so.total_amount, pct, so.currency)
+                if so.total_amount is not None
+                else None
+            )
+        elif amount is not None:
+            if round_money(amount, so.currency) != amount:
+                raise pricing_error(PricingError("too_precise", currency=so.currency))
+            if so.total_amount is not None and amount > so.total_amount:
+                raise UnprocessableError(
+                    copy.ORDERS["advance_too_large"], details={"code": "advance_too_large"}
+                )
+
+    async def _insert_purchase_order(
+        self, po: PurchaseOrder, lines: Sequence[PurchaseOrderLine]
+    ) -> tuple[PurchaseOrder, list[PurchaseOrderLine]]:
+        po.tenant_id = self._ctx.tenant_id
+        po.created_by = po.updated_by = self._ctx.actor_id
+        po.pricing_missing = []
+        order = await self._r.purchase_orders.add(po)
+        for ln in lines:
+            ln.tenant_id = self._ctx.tenant_id
+            ln.purchase_order_id = order.id
+        saved = await self._r.purchase_order_lines.replace(order.id, lines)
+        self._reprice(order, saved)
+        await self._r.purchase_orders.flush()
+        await self._r.purchase_orders.refresh(order)
+        return order, saved
+
+    async def _insert_quotation(
+        self, q: Quotation, lines: Sequence[QuotationLine]
+    ) -> tuple[Quotation, list[QuotationLine]]:
+        """Persist a new quotation (any revision) with its lines, priced."""
+        q.tenant_id = self._ctx.tenant_id
+        q.created_by = q.updated_by = self._ctx.actor_id
+        q.pricing_missing = []
+        quotation = await self._r.quotations.add(q)
+        for ln in lines:
+            ln.tenant_id = self._ctx.tenant_id
+            ln.quotation_id = quotation.id
+        saved = await self._r.quotation_lines.replace(quotation.id, lines)
+        self._reprice(quotation, saved)
+        await self._r.quotations.flush()
+        await self._r.quotations.refresh(quotation)
+        return quotation, saved
+
+    async def _new_sales_order_from_quotation(
+        self, q: Quotation, lines: Sequence[QuotationLine], *, status: str
+    ) -> tuple[SalesOrder, list[SalesOrderLine]]:
+        so = await self._r.sales_orders.add(
+            SalesOrder(
+                tenant_id=self._ctx.tenant_id,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                ref=await self._numbering.next("sales_order"),
+                status=status,
+                quotation_id=q.id,
+                requirement_id=q.requirement_id,
+                customer_id=q.customer_id,
+                trade_direction=q.trade_direction,
+                currency=q.currency,
+                incoterm=q.incoterm,
+                incoterm_place=q.incoterm_place,
+                payment_terms=q.payment_terms,
+                freight_amount=q.freight_amount,
+                insurance_amount=q.insurance_amount,
+                insurance_rate_pct=q.insurance_rate_pct,
+                insurance_cover_pct=q.insurance_cover_pct,
+                discount_pct=q.discount_pct,
+                discount_amount=q.discount_amount,
+                pricing_missing=[],
+                notes=q.notes,
+            )
+        )
+        so_lines = await self._r.sales_order_lines.replace(
+            so.id,
+            [
+                SalesOrderLine(
+                    tenant_id=self._ctx.tenant_id,
+                    sales_order_id=so.id,
+                    quotation_line_id=ln.id,
+                    line_no=ln.line_no,
+                    product_id=ln.product_id,
+                    description=ln.description,
+                    quantity=ln.quantity,
+                    unit=ln.unit,
+                    packing=ln.packing,
+                    unit_price=ln.unit_price,
+                    discount_pct=ln.discount_pct,
+                    unit_cost=ln.unit_cost,
+                    cost_source=ln.cost_source,
+                    cost_source_ref=ln.cost_source_ref,
+                    supplier_id=ln.supplier_id,
+                )
+                for ln in lines
+            ],
+        )
+        self._reprice(so, so_lines)
+        await self._r.sales_orders.flush()
+        await self._r.sales_orders.refresh(so)
+        return so, so_lines
+
+
+def _party_of(obj: object) -> object:
+    for attr in ("customer_id", "supplier_id"):
+        if hasattr(obj, attr):
+            return getattr(obj, attr)
+    return None

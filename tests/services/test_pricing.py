@@ -39,7 +39,7 @@ def line(qty: str, unit_price: str | None, **kw: object) -> LineInput:
 
 
 def quote(
-    incoterm: IncotermCode = IncotermCode.FOB,
+    incoterm: IncotermCode | None = IncotermCode.FOB,
     currency: str = "USD",
     lines: tuple[LineInput, ...] | None = None,
     **kw: object,
@@ -227,6 +227,13 @@ def test_charge_rules_table() -> None:
         IncotermCode.FAS,
         IncotermCode.FOB,
     }
+
+
+def test_no_incoterm_makes_charges_optional() -> None:
+    assert charge_rules(None) == (ChargeRule.OPTIONAL, ChargeRule.OPTIONAL)
+    assert price(quote(None)).total == D("1234.50")
+    r = price(quote(None, freight=D("20"), insurance=D("1")))
+    assert r.total == D("1255.50")
 
 
 @pytest.mark.parametrize(

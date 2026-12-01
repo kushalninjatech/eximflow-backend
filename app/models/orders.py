@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TradeDirection
+from app.core.currency import minor_units
 from app.core.order_constants import (
     CostSource,
     IncotermCode,
@@ -95,6 +96,11 @@ class _PricedHeader(_Header):
     cost_total: Mapped[Decimal | None] = mapped_column(default=None)
     margin_amount: Mapped[Decimal | None] = mapped_column(default=None)
     margin_pct: Mapped[Decimal | None] = mapped_column(default=None)
+
+    @property
+    def minor_units(self) -> int:
+        """ISO 4217 digits for display (JPY 0, USD 2, KWD 3)."""
+        return minor_units(self.currency)
 
 
 def _priced_checks(table: str) -> tuple[CheckConstraint | Index, ...]:

@@ -60,8 +60,10 @@ INSURANCE_REQUIRED = frozenset({IncotermCode.CIF, IncotermCode.CIP})
 INSURANCE_OPTIONAL = frozenset({IncotermCode.DAP, IncotermCode.DPU, IncotermCode.DDP})
 
 
-def charge_rules(incoterm: IncotermCode) -> tuple[ChargeRule, ChargeRule]:
-    """(freight, insurance) rule for an Incoterm."""
+def charge_rules(incoterm: IncotermCode | None) -> tuple[ChargeRule, ChargeRule]:
+    """(freight, insurance) rule for an Incoterm. No Incoterm (a domestic purchase): both optional."""
+    if incoterm is None:
+        return ChargeRule.OPTIONAL, ChargeRule.OPTIONAL
     freight = ChargeRule.REQUIRED if incoterm in FREIGHT_INCLUDED else ChargeRule.FORBIDDEN
     if incoterm in INSURANCE_REQUIRED:
         insurance = ChargeRule.REQUIRED
@@ -125,7 +127,7 @@ class LineInput:
 @dataclass(frozen=True)
 class QuoteInput:
     currency: str
-    incoterm: IncotermCode
+    incoterm: IncotermCode | None
     lines: Sequence[LineInput]
     freight: Decimal | None = None
     insurance: Decimal | None = None
@@ -237,6 +239,10 @@ def _check_size(*values: Decimal | None) -> None:
             raise PricingError("amount_too_large")
 
 
+def _name(incoterm: IncotermCode | None) -> str:
+    return incoterm.value if incoterm is not None else "-"
+
+
 def _validate(q: QuoteInput, quantum: Decimal) -> list[str]:
     """Raise on inconsistent inputs; return what's missing (empty when priceable)."""
     if not q.lines:
@@ -281,9 +287,9 @@ def _validate(q: QuoteInput, quantum: Decimal) -> list[str]:
         q.insurance_rate_pct is not None
     )
     if freight_rule is ChargeRule.FORBIDDEN and has_freight:
-        raise PricingError("freight_not_allowed", incoterm=q.incoterm.value)
+        raise PricingError("freight_not_allowed", incoterm=_name(q.incoterm))
     if insurance_rule is ChargeRule.FORBIDDEN and has_insurance:
-        raise PricingError("insurance_not_allowed", incoterm=q.incoterm.value)
+        raise PricingError("insurance_not_allowed", incoterm=_name(q.incoterm))
     if q.insurance is not None and q.insurance_rate_pct is not None:
         raise PricingError("insurance_both")
     if q.insurance_rate_pct is not None:
@@ -294,7 +300,7 @@ def _validate(q: QuoteInput, quantum: Decimal) -> list[str]:
             raise PricingError("insurance_rate_too_high")
     if freight_rule is ChargeRule.REQUIRED and not has_freight:
         if q.freight is not None:  # given as zero: a C/D price must really include freight
-            raise PricingError("freight_required", incoterm=q.incoterm.value)
+            raise PricingError("freight_required", incoterm=_name(q.incoterm))
         missing.append("freight")
     if insurance_rule is ChargeRule.REQUIRED and not has_insurance:
         missing.append("insurance")
@@ -302,6 +308,34 @@ def _validate(q: QuoteInput, quantum: Decimal) -> list[str]:
 
 
 # ---------------------------------------------------------------- the calculation
+
+
+def price_line(line: LineInput, currency: str) -> LineResult | None:
+    """Amounts for one line on its own (for drafts still missing other values). None without a
+    price. Same rounding as `price`."""
+    quantum = _quantum(currency)
+    _finite(line.quantity, line.unit_price, line.discount_pct, line.unit_cost)
+    if line.unit_price is None:
+        return None
+    if line.quantity <= ZERO:
+        raise PricingError("quantity_not_positive")
+    _non_negative(line.unit_price)
+    _non_negative(line.unit_cost)
+    _percent(line.discount_pct)
+    with localcontext() as ctx:
+        ctx.prec = _PRECISION
+        exact_gross = line.quantity * line.unit_price
+        gross = exact_gross.quantize(quantum, rounding=ROUND_HALF_UP)
+        discount = (exact_gross * line.discount_pct / HUNDRED).quantize(
+            quantum, rounding=ROUND_HALF_UP
+        )
+        cost = (
+            (line.quantity * line.unit_cost).quantize(quantum, rounding=ROUND_HALF_UP)
+            if line.unit_cost is not None
+            else None
+        )
+    _check_size(exact_gross)
+    return LineResult(gross, discount, gross - discount, cost)
 
 
 def price(q: QuoteInput) -> QuoteResult:

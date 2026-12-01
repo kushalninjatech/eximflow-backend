@@ -34,9 +34,7 @@ TABLES: list[tuple[str, type[StrEnum], Mapping[StrEnum, frozenset[StrEnum]]]] = 
 
 
 def _pairs() -> list[tuple[str, Mapping[StrEnum, frozenset[StrEnum]], StrEnum, StrEnum]]:
-    return [
-        (kind, table, a, b) for kind, enum, table in TABLES for a in enum for b in enum
-    ]
+    return [(kind, table, a, b) for kind, enum, table in TABLES for a in enum for b in enum]
 
 
 @pytest.mark.parametrize(("kind", "enum", "table"), TABLES)
