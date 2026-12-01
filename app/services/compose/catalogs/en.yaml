@@ -258,6 +258,25 @@ supplier_po:
   cargo_ready: "Cargo ready by"
   confirm: "Please confirm this order and the cargo-ready date by return."
 
+bc:
+  title_certificate: "BENEFICIARY'S CERTIFICATE"
+  title_statement: "BENEFICIARY'S STATEMENT"
+  title_declaration: "BENEFICIARY'S DECLARATION"
+  certify_that: "WE HEREBY CERTIFY THAT {statement}."
+  intro: "We, the beneficiary of the documentary credit below, certify the following:"
+  intro_buyer: "We, the seller of the goods below, certify the following:"
+  as_required: "As required by the documentary credit, field {reference}"
+  lc_date: "dated"
+
+sa:
+  heading: "SHIPMENT ADVICE"
+  intro: "We advise you that the goods below have been shipped as follows."
+  transport_heading: "Transport"
+  goods_heading: "Goods"
+  value: "Invoice value"
+  insurance_note: "Under the agreed delivery terms the cargo insurance is yours to arrange: please cover this shipment from the date of shipment."
+  lc_clause: "As required by the documentary credit:"
+
 # Wording the data of a bill of exchange and bank covering letter is built from (ADR 0095).
 bill:
   at_sight: "AT SIGHT"
@@ -279,3 +298,24 @@ bill:
 # Generic declarations a country pack points to by key (statutory wording stays in the pack).
 declarations:
   ci_true_and_correct: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct."
+
+# Names of the documents a covering letter lists (the registry's names, ADR 0124).
+document_types:
+  DRAFT: "Bill of exchange (draft)"
+  CI: "Commercial invoice"
+  PL: "Packing list"
+  BL: "Bill of lading"
+  SWB: "Sea waybill"
+  AWB: "Air waybill"
+  COO: "Certificate of origin (non-preferential)"
+  COO_PREF: "Certificate or statement of origin (preferential)"
+  INS: "Insurance certificate"
+  BC: "Beneficiary certificate"
+  SHIPPING_ADVICE: "Shipment advice"
+  PHYTO: "Phytosanitary certificate"
+  HEALTH: "Health certificate"
+  FUMIG: "Fumigation / ISPM 15 treatment certificate"
+  COA: "Certificate of analysis"
+  INSP: "Inspection certificate"
+  DGD: "Dangerous goods declaration"
+  PI: "Proforma invoice"

@@ -26,7 +26,7 @@ def _body(code: str, source: str, **kw: Any) -> dict[str, Any]:
 async def test_a_workspace_template_is_used_with_its_letterhead(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    source = (await _builtin(client, ws, "CI")).replace("COMMERCIAL INVOICE", "TAX INVOICE")
+    source = (await _builtin(client, ws, "CI")).replace("{{ t.ci.heading }}", "TAX INVOICE")
     r = await client.post(
         TEMPLATES,
         json=_body(
@@ -120,7 +120,7 @@ async def test_crud_with_if_match_and_defaults(client: httpx.AsyncClient, ws: Wo
     assert r.status_code == 412
     r = await client.patch(
         url,
-        json={"name": "Renamed", "source": source.replace("PACKING LIST", "PACKING SPEC")},
+        json={"name": "Renamed", "source": source.replace("{{ t.pl.heading }}", "PACKING SPEC")},
         headers={**ws.headers(), "If-Match": 'W/"1"'},
     )
     assert r.status_code == 200, r.text

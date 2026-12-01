@@ -15,7 +15,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -266,6 +266,47 @@ class EnclosureSnap(_Frozen):
     copies: int = Field(default=2, ge=0, le=20)
 
 
+class StatementSnap(_Frozen):
+    """One statement a beneficiary certificate certifies (ADR 0124)."""
+
+    # Where it comes from: an LC 46A document clause, an LC 47A condition, or the buyer's own
+    # document requirements (PTY-08).
+    source: Literal["lc_46a", "lc_47a", "buyer"]
+    # "46A 3": the clause it answers, printed small under the statement.
+    reference: str | None = None
+    # The LC's own words, kept so the statement can be compared with them.
+    clause: str | None = None
+    text: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class CertificateSnap(_Frozen):
+    """A beneficiary certificate: its title as the credit names it, and what it certifies."""
+
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    statements: Annotated[list[StatementSnap], Field(min_length=1, max_length=50)]
+
+
+class TransportDocSnap(_Frozen):
+    """The shipment's transport document (BL, AWB...) as recorded (ADR 0090)."""
+
+    type_code: str
+    number: str | None = None
+    issue_date: date | None = None
+    on_board_date: date | None = None
+    status: str | None = None
+
+
+class AdviceSnap(_Frozen):
+    """What a shipment advice says beyond the shipment itself (ADR 0124)."""
+
+    transport_document: TransportDocSnap | None = None
+    # Under the agreed terms the buyer insures the main carriage: the advice is their notice
+    # to arrange cover (Incoterms® 2020 A10).
+    buyer_insures: bool = False
+    # What the credit (46A/47A) asks a shipment advice to say or where to send it.
+    lc_clauses: list[str] = Field(default_factory=list)
+
+
 class DeclarationSnap(_Frozen):
     """A declaration the document prints, from the issuing company's country pack (ADR 0124)."""
 
@@ -336,6 +377,12 @@ class MasterSnapshot(_Frozen):
     # Declarations from the country pack (ADR 0124). None: the data predates them, and the
     # document prints the `_global` ones for its type.
     declarations: list[DeclarationSnap] | None = None
+    # The shipment's current commercial invoice, which certificates and advices quote.
+    invoice_number: str | None = None
+    invoice_date: date | None = None
+    # Beneficiary certificate and shipment advice (ADR 0124).
+    certificate: CertificateSnap | None = None
+    advice: AdviceSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -557,6 +604,8 @@ def build_view(
             "valid_until": fmt.iso_date(m.valid_until),
             "purchase_order": m.purchase_order_ref or "",
             "cargo_ready_date": fmt.iso_date(m.cargo_ready_date),
+            "invoice_number": m.invoice_number or "",
+            "invoice_date": fmt.iso_date(m.invoice_date),
         },
         "terms": {
             "incoterm": m.incoterm or "",
@@ -613,6 +662,18 @@ def build_view(
         "declarations": [
             {"code": d.code, "text": _declaration_text(d, language)} for d in declarations
         ],
+        "certificate": (
+            {
+                "title": m.certificate.title,
+                "statements": [
+                    {"text": st.text, "reference": st.reference or "", "source": st.source}
+                    for st in m.certificate.statements
+                ],
+            }
+            if m.certificate
+            else None
+        ),
+        "advice": _advice_view(m.advice),
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -678,6 +739,26 @@ def _package_view(p: PackageSnap) -> dict[str, Any]:
         "gross_weight_kg": _measure(p.gross_weight_kg),
         "volume_m3": _measure(p.volume_m3),
         "dimensions": p.dimensions or "",
+    }
+
+
+def _advice_view(a: AdviceSnap | None) -> dict[str, Any] | None:
+    if a is None:
+        return None
+    td = a.transport_document
+    return {
+        "transport_document": (
+            {
+                "type": td.type_code,
+                "number": td.number or "",
+                "issue_date": fmt.iso_date(td.issue_date),
+                "on_board_date": fmt.iso_date(td.on_board_date),
+            }
+            if td
+            else None
+        ),
+        "buyer_insures": a.buyer_insures,
+        "lc_clauses": list(a.lc_clauses),
     }
 
 

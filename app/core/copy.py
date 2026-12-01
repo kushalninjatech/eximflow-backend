@@ -834,7 +834,7 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "HALAL": "Halal certificate",
     "KC_CERT": "KC safety confirmation",
     "MILL_CERT": "Mill test certificate (melt and pour)",
-    "SHIPPING_ADVICE": "Shipping advice",
+    "SHIPPING_ADVICE": "Shipment advice",
     "OTHER": "Other document",
 }
 
@@ -2165,6 +2165,19 @@ COMPOSE: Final[dict[str, str]] = {
     "no_dg": "None of the goods on this shipment are dangerous goods.",
     "mixed_currency": "The goods are valued in more than one currency.",
     "unvalued_lines": "Give every line of the shipment a value first.",
+    "no_certificate_statements": (
+        "There is nothing for this beneficiary certificate to certify: the letter of credit"
+        " (46A, 47A) asks for no statement and the buyer's document requirements give no"
+        " wording for it. Add the wording to the buyer's requirements, or link the letter of"
+        " credit to the shipment."
+    ),
+    "template_language": (
+        "This template prints in '{template_language}', not '{language}'. Pick a template in"
+        " that language or leave the language out."
+    ),
+    "language_unavailable": (
+        "Documents can't be printed in '{language}' yet. Available: {available}."
+    ),
     "template_not_found": "Template not found.",
     "template_wrong_type": "This template is for a {template_type}, not a {doc_type}.",
     "template_inactive": "This template is switched off.",
