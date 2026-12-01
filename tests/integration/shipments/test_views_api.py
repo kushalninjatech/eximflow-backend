@@ -129,20 +129,26 @@ async def test_calendar_defaults_to_this_week_and_rejects_bad_weeks(
 
 @pytest.fixture
 async def synthetic_ports(owner_engine: AsyncEngine) -> AsyncIterator[None]:
-    """Two ports with coordinates. Inserted only if missing and removed only if we added them,
-    so the reference loader tests see the table as they expect."""
+    """Two ports with coordinates (and their countries). Inserted only if missing and removed only
+    if we added them, so the reference loader tests see the tables as they expect."""
     rows = [
         ("INNSA", "Nhava Sheva", "IN", "18.95", "72.95"),
         ("DEHAM", "Hamburg", "DE", "53.51667", "9.93333"),
     ]
     added: list[str] = []
+    countries: list[str] = []
     async with owner_engine.begin() as conn:
+        for iso2, iso3, name in (("IN", "IND", "India"), ("DE", "DEU", "Germany")):
+            res = await conn.execute(
+                text(
+                    "INSERT INTO countries (iso2, iso3, name) VALUES (:a, :b, :n)"
+                    " ON CONFLICT DO NOTHING RETURNING iso2"
+                ),
+                {"a": iso2, "b": iso3, "n": name},
+            )
+            if res.first() is not None:
+                countries.append(iso2)
         for code, name, country, lat, lon in rows:
-            exists_country = (
-                await conn.execute(text("SELECT 1 FROM countries WHERE iso2 = :c"), {"c": country})
-            ).first()
-            if exists_country is None:
-                pytest.skip("countries reference data not loaded")
             res = await conn.execute(
                 text(
                     "INSERT INTO ports (unlocode, name, name_ascii, country_code, function_code,"
@@ -156,10 +162,14 @@ async def synthetic_ports(owner_engine: AsyncEngine) -> AsyncIterator[None]:
             if res.first() is not None:
                 added.append(code)
     yield
-    if added:
-        async with owner_engine.begin() as conn:
+    async with owner_engine.begin() as conn:
+        if added:
             await conn.execute(
                 text("DELETE FROM ports WHERE unlocode = ANY(:codes)"), {"codes": added}
+            )
+        if countries:
+            await conn.execute(
+                text("DELETE FROM countries WHERE iso2 = ANY(:codes)"), {"codes": countries}
             )
 
 

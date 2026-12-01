@@ -4,15 +4,19 @@ bumps the version by exactly one (ADR 0002, BUILD_PROMPT §16 "two concurrent pr
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+from collections.abc import AsyncIterator
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core import clock
+from app.core.config import Settings
 from app.core.exceptions import ConflictError, NotFoundError, PreconditionFailedError
 from app.core.shipment_constants import MilestoneCode, ShipmentStage
-from app.db.session import tenant_session
+from app.db.session import create_engine, tenant_session
 from app.schemas.shipment import MilestoneRecord, ShipmentLineCreate, TaskCreate
 from app.services.shipments.proposals import (
     LineAdded,
@@ -28,12 +32,32 @@ from tests.integration.shipments.helpers import apply, create_shipment, system_c
 N = 20
 
 
+@pytest.fixture(scope="module")
+async def wide_engine(stack_settings: Settings) -> AsyncIterator[AsyncEngine]:
+    """Enough connections for every concurrent writer, and patience on a loaded machine: the test
+    is about row locks, not pool limits."""
+    engine = create_engine(
+        stack_settings.model_copy(
+            update={"db_pool_size": N + 5, "db_max_overflow": 0, "db_pool_timeout_s": 300.0}
+        )
+    )
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+def wide(ws: Workspace, wide_engine: AsyncEngine) -> Workspace:
+    sessions = async_sessionmaker(wide_engine, expire_on_commit=False, autoflush=False)
+    return dataclasses.replace(ws, sessions=sessions)
+
+
 async def _count(ws: Workspace, sql: str, **params: object) -> int:
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         return int((await s.execute(text(sql), params)).scalar_one())
 
 
-async def test_concurrent_proposals_never_lose_an_update(ws: Workspace) -> None:
+async def test_concurrent_proposals_never_lose_an_update(wide: Workspace) -> None:
+    ws = wide
     shipment = await create_shipment(ws)
     sid = shipment.id
 
@@ -55,7 +79,8 @@ async def test_concurrent_proposals_never_lose_an_update(ws: Workspace) -> None:
     assert events == N
 
 
-async def test_concurrent_mixed_proposals_keep_line_numbers_unique(ws: Workspace) -> None:
+async def test_concurrent_mixed_proposals_keep_line_numbers_unique(wide: Workspace) -> None:
+    ws = wide
     shipment = await create_shipment(ws)
     sid = shipment.id
     now = clock.now()
@@ -84,7 +109,8 @@ async def test_concurrent_mixed_proposals_keep_line_numbers_unique(ws: Workspace
     assert numbers == list(range(1, 9))
 
 
-async def test_two_writers_with_the_same_if_match_one_wins(ws: Workspace) -> None:
+async def test_two_writers_with_the_same_if_match_one_wins(wide: Workspace) -> None:
+    ws = wide
     shipment = await create_shipment(ws)
     sid = shipment.id
     outcomes = await asyncio.gather(
@@ -99,7 +125,8 @@ async def test_two_writers_with_the_same_if_match_one_wins(ws: Workspace) -> Non
     assert losses[0].details == {"current_version": 2}
 
 
-async def test_concurrent_transitions_apply_once(ws: Workspace) -> None:
+async def test_concurrent_transitions_apply_once(wide: Workspace) -> None:
+    ws = wide
     shipment = await create_shipment(ws)
     sid = shipment.id
     outcomes = await asyncio.gather(

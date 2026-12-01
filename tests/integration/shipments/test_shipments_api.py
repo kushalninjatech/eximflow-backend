@@ -68,7 +68,7 @@ async def test_create_normalises_codes(client: httpx.AsyncClient, ws: Workspace)
     [
         ({"incoterm": "FOO"}, "incoterm"),
         ({"payment_method": "cheque"}, "payment_method"),
-        ({"pol": "IN-NSA"}, "pol"),
+        ({"pol": "INNS1"}, "pol"),  # 0 and 1 are not UN/LOCODE characters
         ({"pod": "DEHAM1"}, "pod"),
         ({"destination_country": "Germany"}, "destination_country"),
         ({"mode": "teleport"}, "mode"),

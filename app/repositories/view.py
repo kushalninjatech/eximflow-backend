@@ -42,7 +42,7 @@ class SavedViewRepository(BaseRepository[SavedView]):
         )
         if page is not None:
             stmt = stmt.where(SavedView.page == page)
-        stmt = stmt.order_by(SavedView.scope.desc(), SavedView.name, SavedView.id)
+        stmt = stmt.order_by((SavedView.scope == "team").desc(), SavedView.name, SavedView.id)
         return list((await self.db.execute(stmt)).scalars())
 
     async def get_visible(

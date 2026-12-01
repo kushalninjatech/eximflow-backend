@@ -132,11 +132,12 @@ async def test_a_moved_cutoff_reschedules_its_reminders(ws: Workspace) -> None:
         await apply(ws, sid, CutoffChanged(booking_id=booking_id, cutoff=CutoffKind.SI, at=moved))
     pending = [d for d, st in await _timers(ws, sid) if st == "pending"]
     assert pending == [moved - timedelta(hours=h) for h in (48, 24, 6)]
-    # The old 24 h and 6 h times pass quietly.
+    # New times fire; the old 24 h and 6 h times (now cancelled) pass quietly.
+    assert (await _fire(ws, moved - timedelta(hours=48))).fired == 1
     assert (await _fire(ws, SI_AT - timedelta(hours=24))).fired == 0
+    assert (await _fire(ws, moved - timedelta(hours=24))).fired == 1
     assert (await _fire(ws, SI_AT - timedelta(hours=6))).fired == 0
-    for hours in (48, 24, 6):
-        assert (await _fire(ws, moved - timedelta(hours=hours))).fired == 1
+    assert (await _fire(ws, moved - timedelta(hours=6))).fired == 1
     assert len(await _reminder_tasks(ws, sid)) == 4
 
     # Moving it back re-arms the cancelled timers of that time without duplicates.
