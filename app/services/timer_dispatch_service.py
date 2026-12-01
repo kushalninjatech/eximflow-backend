@@ -61,7 +61,12 @@ class TimerDispatchService:
         fired = failed = unhandled = 0
         async with tenant_session(ctx, self._sessions) as session:
             uow = UnitOfWork(session)
-            for timer in await uow.timers.claim_due(now=now, limit=limit):
+            # Only claim kinds this registry handles: other modules (approval expiry, ...) run
+            # their own claimers for their kinds, and a timer must never be taken by the wrong one.
+            claimed = await uow.timers.claim_due(
+                now=now, limit=limit, kinds=sorted(self._handlers.kinds())
+            )
+            for timer in claimed:
                 handler = self._handlers.get(timer.kind)
                 if handler is None:
                     log.error("timer_without_handler", kind=timer.kind, timer_id=str(timer.id))

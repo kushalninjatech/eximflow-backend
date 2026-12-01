@@ -25,6 +25,7 @@ from app.clients.scanning.base import VirusScanner
 from app.clients.scanning.factory import get_virus_scanner
 from app.clients.storage.base import ObjectStorage
 from app.clients.storage.factory import get_storage
+from app.clients.stream.factory import get_stream_bus
 from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
 from app.core.config import get_settings
@@ -35,6 +36,7 @@ from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.approval import ApprovalRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.document import DocumentRepositories
 from app.repositories.identity import TenantRepository, UserRepository
@@ -82,7 +84,9 @@ from app.repositories.shipment import ShipmentRepositories
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.activity_service import ActivityService
+from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
+from app.services.automation_service import AutomationService
 from app.services.check_service import CheckService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_service import DocumentService, DocumentSettings
@@ -101,6 +105,7 @@ from app.services.rule_pack_service import RulePackService
 from app.services.sales_order_service import SalesOrderService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
+from app.services.stream_service import StreamService, StreamSettings
 from app.services.tenant_service import TenantService
 from app.services.view_service import ViewService
 
@@ -424,6 +429,44 @@ def get_check_service(
         lcs,
         AuditRepository(db),
         EventRepository(db),
+    )
+
+
+def approval_settings() -> ApprovalSettings:
+    settings = get_settings()
+    return ApprovalSettings(
+        undo_window=timedelta(seconds=settings.outbox_undo_window_s),
+        raise_after=settings.approvals_raise_after,
+        app_link_domains=frozenset(d.lower() for d in settings.app_link_domains),
+    )
+
+
+def get_approval_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ApprovalService:
+    return ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings())
+
+
+def get_automation_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AutomationService:
+    return AutomationService(
+        ctx, ApprovalRepositories.on(db), raise_after=get_settings().approvals_raise_after
+    )
+
+
+def get_stream_service(sessions: SessionMaker = Depends(get_session_factory)) -> StreamService:
+    """No request transaction: the stream opens its own short one to replay, then holds none."""
+    settings = get_settings()
+    return StreamService(
+        sessions,
+        get_stream_bus(),
+        settings=StreamSettings(
+            heartbeat_s=settings.sse_heartbeat_s,
+            max_connection_s=settings.sse_max_connection_s,
+            replay_limit=settings.sse_replay_limit,
+            replay_skew_s=settings.sse_replay_skew_s,
+        ),
     )
 
 

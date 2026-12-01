@@ -1,0 +1,233 @@
+"""Automations screen: stats per automation and its autonomy policies (BUILD_PROMPT §1.4, §10).
+
+Levels change only when a person sets them here (or "allow similar" on an approval). Earned
+autonomy only ever produces suggestions.
+"""
+
+from __future__ import annotations
+
+import builtins
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app.core import clock, copy
+from app.core.approval_constants import (
+    AUTOMATION_ACTIONS,
+    LEVEL_LADDER,
+    ActionType,
+    AutomationKey,
+    AutonomyLevel,
+    RecipientClass,
+)
+from app.core.autonomy import DEFAULT_RAISE_AFTER, EarnedStats, policy_violation, suggest_level
+from app.core.constants import AuditAction
+from app.core.exceptions import BadRequestError
+from app.core.tenancy import TenantContext
+from app.models.approval import AutonomyPolicy
+from app.repositories.approval import ApprovalRepositories, AutomationCounts
+from app.schemas.automation import (
+    AutomationRead,
+    AutomationStats,
+    LevelSuggestionRead,
+    PolicyRead,
+    PolicyStats,
+    PolicyWrite,
+    ratio,
+)
+
+SUBJECT = "autonomy_policy"
+STATS_WINDOW = timedelta(days=30)
+
+
+def local_midnight(now: datetime, tz_name: str) -> datetime:
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    local = now.astimezone(zone)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+class AutomationService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        *,
+        raise_after: int = DEFAULT_RAISE_AFTER,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._raise_after = raise_after
+
+    async def list(self) -> builtins.list[AutomationRead]:
+        now = clock.now()
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        today = local_midnight(now, tenant.timezone if tenant else "UTC")
+        counts = await self._r.approvals.automation_counts(
+            today_from=today, window_from=now - STATS_WINDOW
+        )
+        by_automation: dict[str, list[AutonomyPolicy]] = {}
+        for policy in await self._r.policies.all():
+            by_automation.setdefault(policy.automation, []).append(policy)
+        return [
+            self._automation(key, counts.get(key.value), by_automation.get(key.value, []))
+            for key in AutomationKey
+        ]
+
+    async def put_policy(self, key: AutomationKey, body: PolicyWrite) -> PolicyRead:
+        if body.action_type not in AUTOMATION_ACTIONS[key]:
+            raise BadRequestError(
+                copy.APPROVAL_ERRORS["action_not_in_automation"].format(
+                    automation=copy.AUTOMATION_NAMES[key.value]
+                )
+            )
+        violation = policy_violation(body.action_type, body.recipient_class, body.level)
+        if violation is not None:
+            raise BadRequestError(
+                copy.APPROVAL_ERRORS["policy_not_allowed"].format(
+                    reason=copy.ROUTE_REASON_LABELS[violation.value]
+                ),
+                details={"reason": violation.value},
+            )
+        policy = await self._r.policies.get_or_create_locked(
+            tenant_id=self._ctx.tenant_id,
+            automation=key.value,
+            action_type=body.action_type.value,
+            recipient_class=body.recipient_class.value,
+            actor_id=self._ctx.actor_id,
+        )
+        conditions = body.conditions.to_json()
+        before = {
+            "level": policy.level,
+            "confidence_threshold": _str(policy.confidence_threshold),
+            "conditions": dict(policy.conditions),
+        }
+        after = {
+            "level": body.level.value,
+            "confidence_threshold": _str(body.confidence_threshold),
+            "conditions": conditions,
+        }
+        policy.level = body.level.value
+        policy.confidence_threshold = body.confidence_threshold
+        policy.conditions = conditions
+        changes = {k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]}
+        if changes:
+            policy.version += 1
+            policy.updated_by = self._ctx.actor_id
+        await self._r.policies.flush()
+        await self._r.policies.refresh(policy)
+        if changes:
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=policy.id,
+                summary=f"{copy.AUTOMATION_NAMES[key.value]}: {copy.LEVEL_LABELS[policy.level]}",
+                changes=changes,
+            )
+            await self._r.events.append(
+                self._ctx,
+                type="autonomy_policy.updated",
+                subject_type=SUBJECT,
+                subject_id=policy.id,
+                payload={
+                    "automation": key.value,
+                    "action_type": policy.action_type,
+                    "recipient_class": policy.recipient_class,
+                    "level": policy.level,
+                    "line": copy.ACTIVITY["policy_updated"].format(
+                        automation=copy.AUTOMATION_NAMES[key.value],
+                        level=copy.LEVEL_LABELS[policy.level],
+                        action=copy.ACTION_LABELS[policy.action_type].lower(),
+                    ),
+                },
+            )
+        return self.policy_read(policy)
+
+    # ---------------------------------------------------------------- reads
+
+    def _automation(
+        self,
+        key: AutomationKey,
+        counts: AutomationCounts | None,
+        policies: builtins.list[AutonomyPolicy],
+    ) -> AutomationRead:
+        level = max(
+            (AutonomyLevel(p.level) for p in policies),
+            key=LEVEL_LADDER.index,
+            default=AutonomyLevel.ALWAYS_ASK,
+        )
+        c = counts or AutomationCounts(key.value, 0, 0, 0, 0, 0, 0, 0)
+        return AutomationRead(
+            key=key,
+            name=copy.AUTOMATION_NAMES[key.value],
+            level=level,
+            level_label=copy.LEVEL_LABELS[level.value],
+            action_types=sorted(AUTOMATION_ACTIONS[key]),
+            stats=AutomationStats(
+                today=c.today,
+                pending=c.pending,
+                decided=c.decided,
+                accuracy=ratio(c.approved_as_is + c.edited, c.decided),
+                approved_as_is=ratio(c.approved_as_is, c.decided),
+                automatic=c.automatic,
+            ),
+            policies=[self.policy_read(p) for p in policies],
+        )
+
+    def policy_read(self, policy: AutonomyPolicy) -> PolicyRead:
+        level = AutonomyLevel(policy.level)
+        stats = EarnedStats(
+            consecutive_approved_as_is=policy.consecutive_approved_as_is,
+            approved_as_is_total=policy.approved_as_is_total,
+            edited_total=policy.edited_total,
+            rejected_total=policy.rejected_total,
+            last_rejection_at=policy.last_rejection_at,
+            last_decision_at=policy.last_decision_at,
+        )
+        suggestion = suggest_level(
+            level,
+            stats,
+            ActionType(policy.action_type),
+            RecipientClass(policy.recipient_class),
+            raise_after=self._raise_after,
+        )
+        return PolicyRead(
+            id=policy.id,
+            automation=AutomationKey(policy.automation),
+            action_type=ActionType(policy.action_type),
+            action_label=copy.ACTION_LABELS[policy.action_type],
+            recipient_class=RecipientClass(policy.recipient_class),
+            recipient_class_label=copy.RECIPIENT_CLASS_LABELS[policy.recipient_class],
+            level=level,
+            level_label=copy.LEVEL_LABELS[level.value],
+            conditions=dict(policy.conditions),
+            confidence_threshold=policy.confidence_threshold,
+            stats=PolicyStats(
+                consecutive_approved_as_is=stats.consecutive_approved_as_is,
+                approved_as_is_total=stats.approved_as_is_total,
+                edited_total=stats.edited_total,
+                rejected_total=stats.rejected_total,
+                last_rejection_at=stats.last_rejection_at,
+                last_decision_at=stats.last_decision_at,
+            ),
+            suggestion=(
+                LevelSuggestionRead(
+                    direction=suggestion.direction,
+                    to_level=suggestion.to_level,
+                    message=copy.LEVEL_SUGGESTIONS[suggestion.direction].format(
+                        count=stats.consecutive_approved_as_is,
+                        level=copy.LEVEL_LABELS[suggestion.to_level.value],
+                    ),
+                )
+                if suggestion
+                else None
+            ),
+            version=policy.version,
+            updated_at=policy.updated_at,
+        )
+
+
+def _str(value: object) -> str | None:
+    return None if value is None else format(value, "f") if not isinstance(value, str) else value

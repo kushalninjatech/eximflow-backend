@@ -1,6 +1,7 @@
 """Every model is imported here so `Base.metadata` is complete (Alembic, tests)."""
 
 from app.models.ai_run import AIRun, LLMCall
+from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.document import (
@@ -63,8 +64,10 @@ from app.models.view import SavedView, ViewPreference
 
 __all__ = [
     "AIRun",
+    "Approval",
     "AuditLog",
     "AuthIdentity",
+    "AutonomyPolicy",
     "Booking",
     "CanonicalField",
     "CheckRule",
@@ -83,6 +86,7 @@ __all__ = [
     "DocumentPage",
     "DocumentType",
     "DomainEvent",
+    "Feedback",
     "FieldCorrection",
     "FieldEvidence",
     "HsChapter",

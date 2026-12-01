@@ -36,4 +36,6 @@ def fire_due_timers() -> int:
 
 
 # Task modules register themselves on import; Celery autodiscovers this module only.
+# Registers the approval/outbox tasks and their beat schedule (autodiscovery imports this module).
+from app.workers import approval_tasks  # noqa: E402, F401
 from app.workers import documents as _documents  # noqa: E402, F401

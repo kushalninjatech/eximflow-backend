@@ -1,0 +1,234 @@
+"""Approvals and autonomy: the fixed value sets and the action catalogue (BUILD_PROMPT §10).
+
+Pure data. Every value here is mirrored by a CHECK constraint in migration 0012 (ADR 0006).
+The NEVER_AUTOMATIC set is the product's hard safety line (CLAUDE.md rule 2): no autonomy policy,
+however it is written, can make these actions automatic. The database enforces it too.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    EDITED_AND_APPROVED = "edited_and_approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    # An automatic ("done for you") action undone inside its undo window.
+    CANCELLED = "cancelled"
+
+
+APPROVED_STATUSES: Final = frozenset({ApprovalStatus.APPROVED, ApprovalStatus.EDITED_AND_APPROVED})
+
+
+class ApprovalRoute(StrEnum):
+    """How a proposal was handled: a person must approve, or it ran under a policy."""
+
+    REQUIRE_APPROVAL = "require_approval"
+    AUTO_WITH_UNDO = "auto_with_undo"
+
+
+class ApprovalTab(StrEnum):
+    """The Approvals screen's tabs (BUILD_PROMPT §1.4); counts are returned for each."""
+
+    ALL = "all"
+    DEADLINE_RISK = "deadline_risk"
+    MONEY = "money"
+    DECISIONS = "decisions"
+
+
+class RouteReason(StrEnum):
+    NEVER_AUTOMATIC = "never_automatic"
+    FIRST_CONTACT = "first_contact"
+    SENSITIVE_RECIPIENT = "sensitive_recipient"
+    RISK_FLAGS = "risk_flags"
+    NO_POLICY = "no_policy"
+    POLICY_MISMATCH = "policy_mismatch"
+    ALWAYS_ASK = "always_ask"
+    LOW_CONFIDENCE = "low_confidence"
+    CONDITIONS_NOT_MET = "conditions_not_met"
+    POLICY_ALLOWS = "policy_allows"
+
+
+class AutonomyLevel(StrEnum):
+    ALWAYS_ASK = "always_ask"
+    # Automatic only when calibrated confidence >= the policy threshold and there are no risk flags.
+    ASK_IF_UNSURE = "ask_if_unsure"
+    # Automatic, logged, with an undo window before anything is sent.
+    ACT_THEN_TELL = "act_then_tell"
+
+
+# Most cautious first; earned-autonomy suggestions move one step along this ladder.
+LEVEL_LADDER: Final = (
+    AutonomyLevel.ALWAYS_ASK,
+    AutonomyLevel.ASK_IF_UNSURE,
+    AutonomyLevel.ACT_THEN_TELL,
+)
+
+
+class RecipientClass(StrEnum):
+    REGULAR_FORWARDER = "regular_forwarder"
+    CUSTOMER = "customer"
+    SUPPLIER = "supplier"
+    BANK = "bank"
+    GOVERNMENT = "government"
+    NEW_RECIPIENT = "new_recipient"
+    OTHER = "other"
+
+
+# Recipient classes that no policy may make automatic.
+SENSITIVE_RECIPIENT_CLASSES: Final = frozenset(
+    {RecipientClass.GOVERNMENT, RecipientClass.NEW_RECIPIENT}
+)
+
+
+class FeedbackKind(StrEnum):
+    APPROVE_AS_IS = "approve_as_is"
+    EDIT = "edit"
+    REJECT = "reject"
+    THUMBS_UP = "thumbs_up"
+    THUMBS_DOWN = "thumbs_down"
+
+
+class AutomationKey(StrEnum):
+    SMART_INBOX = "smart_inbox"
+    DOCUMENT_READING = "document_reading"
+    DOCUMENT_CHECK = "document_check"
+    DOCUMENT_DRAFTING = "document_drafting"
+    FOLLOW_UPS = "follow_ups"
+    FREIGHT_QUOTES = "freight_quotes"
+    LIVE_TRACKING = "live_tracking"
+    COLLECTIONS = "collections"
+    PURSER = "purser"
+
+
+class ActionType(StrEnum):
+    # Outbound messages to a party contact.
+    SEND_MESSAGE = "send_message"
+    SEND_REMINDER = "send_reminder"
+    SEND_DOCUMENT = "send_document"
+    SEND_BUYER_UPDATE = "send_buyer_update"
+    REQUEST_AMENDMENT = "request_amendment"
+    SEND_PAYMENT_REMINDER = "send_payment_reminder"
+    SUBMIT_SHIPPING_INSTRUCTIONS = "submit_shipping_instructions"
+    # Internal decisions.
+    FINALIZE_DOCUMENT = "finalize_document"
+    SELECT_FREIGHT_QUOTE = "select_freight_quote"
+    # Never automatic, whatever the policy (BUILD_PROMPT §10).
+    MOVE_MONEY = "move_money"
+    CHANGE_BANK_DETAILS = "change_bank_details"
+    GOVERNMENT_FILING = "government_filing"
+    ACCEPT_LC_AMENDMENT = "accept_lc_amendment"
+    CHANGE_BUYER_COMMITMENT = "change_buyer_commitment"
+    DELETE_DATA = "delete_data"
+
+
+NEVER_AUTOMATIC: Final = frozenset(
+    {
+        ActionType.MOVE_MONEY,
+        ActionType.CHANGE_BANK_DETAILS,
+        ActionType.GOVERNMENT_FILING,
+        ActionType.ACCEPT_LC_AMENDMENT,
+        ActionType.CHANGE_BUYER_COMMITMENT,
+        ActionType.DELETE_DATA,
+    }
+)
+
+# Outbox kind for every outbound message; other approved actions use `approval.<action_type>`.
+MESSAGE_OUTBOX_KIND: Final = "message.send"
+
+# Message payload fields a person may change when approving with edits.
+MESSAGE_EDITABLE_FIELDS: Final = frozenset({"subject", "body", "attachments"})
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    type: ActionType
+    sends_message: bool
+    # The approval must carry a money value and approvers' limits apply.
+    affects_money: bool = False
+    # A "decision" (Approvals tab) rather than a message.
+    is_decision: bool = False
+
+    @property
+    def never_automatic(self) -> bool:
+        return self.type in NEVER_AUTOMATIC
+
+    @property
+    def outbox_kind(self) -> str:
+        return MESSAGE_OUTBOX_KIND if self.sends_message else f"approval.{self.type.value}"
+
+    @property
+    def editable_fields(self) -> frozenset[str]:
+        return MESSAGE_EDITABLE_FIELDS if self.sends_message else frozenset()
+
+
+def _spec(t: ActionType, *, sends: bool, money: bool = False, decision: bool = False) -> ActionSpec:
+    return ActionSpec(type=t, sends_message=sends, affects_money=money, is_decision=decision)
+
+
+ACTIONS: Final[dict[ActionType, ActionSpec]] = {
+    s.type: s
+    for s in (
+        _spec(ActionType.SEND_MESSAGE, sends=True),
+        _spec(ActionType.SEND_REMINDER, sends=True),
+        _spec(ActionType.SEND_DOCUMENT, sends=True),
+        _spec(ActionType.SEND_BUYER_UPDATE, sends=True),
+        _spec(ActionType.REQUEST_AMENDMENT, sends=True),
+        _spec(ActionType.SEND_PAYMENT_REMINDER, sends=True),
+        _spec(ActionType.SUBMIT_SHIPPING_INSTRUCTIONS, sends=True),
+        _spec(ActionType.FINALIZE_DOCUMENT, sends=False, decision=True),
+        _spec(ActionType.SELECT_FREIGHT_QUOTE, sends=False, money=True, decision=True),
+        _spec(ActionType.MOVE_MONEY, sends=False, money=True, decision=True),
+        _spec(ActionType.CHANGE_BANK_DETAILS, sends=False, decision=True),
+        _spec(ActionType.GOVERNMENT_FILING, sends=False, decision=True),
+        _spec(ActionType.ACCEPT_LC_AMENDMENT, sends=False, money=True, decision=True),
+        _spec(ActionType.CHANGE_BUYER_COMMITMENT, sends=False, money=True, decision=True),
+        _spec(ActionType.DELETE_DATA, sends=False, decision=True),
+    )
+}
+
+# What each automation may propose. Purser drafts on a person's request, so it may propose any
+# action; every other automation proposes only its own job's actions.
+AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
+    AutomationKey.SMART_INBOX: frozenset({ActionType.SEND_MESSAGE}),
+    AutomationKey.DOCUMENT_READING: frozenset({ActionType.FINALIZE_DOCUMENT}),
+    AutomationKey.DOCUMENT_CHECK: frozenset(
+        {ActionType.REQUEST_AMENDMENT, ActionType.SEND_MESSAGE}
+    ),
+    AutomationKey.DOCUMENT_DRAFTING: frozenset(
+        {
+            ActionType.SEND_DOCUMENT,
+            ActionType.FINALIZE_DOCUMENT,
+            ActionType.SUBMIT_SHIPPING_INSTRUCTIONS,
+            ActionType.GOVERNMENT_FILING,
+        }
+    ),
+    AutomationKey.FOLLOW_UPS: frozenset({ActionType.SEND_REMINDER, ActionType.SEND_MESSAGE}),
+    AutomationKey.FREIGHT_QUOTES: frozenset(
+        {ActionType.SELECT_FREIGHT_QUOTE, ActionType.SEND_MESSAGE}
+    ),
+    AutomationKey.LIVE_TRACKING: frozenset({ActionType.SEND_BUYER_UPDATE}),
+    AutomationKey.COLLECTIONS: frozenset(
+        {ActionType.SEND_PAYMENT_REMINDER, ActionType.GOVERNMENT_FILING}
+    ),
+    AutomationKey.PURSER: frozenset(ActionType),
+}
+
+
+def action_spec(action: ActionType) -> ActionSpec:
+    return ACTIONS[action]
+
+
+def may_propose(automation: AutomationKey, action: ActionType) -> bool:
+    return action in AUTOMATION_ACTIONS[automation]
+
+
+# Risk flags raised by the platform itself (the outbound scanner adds its finding codes).
+class RiskFlag(StrEnum):
+    FIRST_CONTACT = "first_contact"
+    SCAN_BLOCKED = "scan_blocked"
