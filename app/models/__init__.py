@@ -10,6 +10,16 @@ from app.models.bank_submission import (
     BankSubmissionDocument,
     BankSubmissionShipment,
 )
+from app.models.buying import (
+    GoodsReceipt,
+    GoodsReceiptLine,
+    Lot,
+    LotAllocation,
+    PurchasingSettings,
+    StockMovement,
+    VendorBill,
+    VendorBillLine,
+)
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.comment import Comment, CommentRevision
 from app.models.company import (
@@ -211,6 +221,8 @@ __all__ = [
     "FreightQuoteLine",
     "FxRateRecord",
     "GeneratedDocument",
+    "GoodsReceipt",
+    "GoodsReceiptLine",
     "HsChapter",
     "HsHeading",
     "HsSection",
@@ -233,6 +245,8 @@ __all__ = [
     "LCScrutinyItem",
     "LLMCall",
     "LetterOfCredit",
+    "Lot",
+    "LotAllocation",
     "Membership",
     "MemoryItem",
     "Message",
@@ -273,6 +287,7 @@ __all__ = [
     "ProductUnit",
     "PurchaseOrder",
     "PurchaseOrderLine",
+    "PurchasingSettings",
     "PurserConversation",
     "PurserMessage",
     "Quotation",
@@ -301,6 +316,7 @@ __all__ = [
     "ShipmentTrackChange",
     "Skill",
     "SkillVersion",
+    "StockMovement",
     "TariffLine",
     "Task",
     "TaskChecklistItem",
@@ -312,6 +328,8 @@ __all__ = [
     "TransportDocument",
     "Unit",
     "User",
+    "VendorBill",
+    "VendorBillLine",
     "VesselPositionRow",
     "VgmDeclaration",
     "ViewPreference",
