@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, Subquery, case, func, or_, select
 
 from app.models.party import Contact, Party, PartyAddress
 from app.repositories.base import BaseRepository
@@ -19,6 +19,28 @@ class PartyRepository(BaseRepository[Party]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    @staticmethod
+    def _where(
+        *, role: str | None, country: str | None, q: str | None, include_inactive: bool
+    ) -> list[ColumnElement[bool]]:
+        clauses: list[ColumnElement[bool]] = [Party.deleted_at.is_(None)]
+        if role:
+            clauses.append(Party.roles.contains([role]))
+        if country:
+            clauses.append(Party.country == country)
+        if not include_inactive:
+            clauses.append(Party.is_active.is_(True))
+        if q:
+            pattern = f"%{q.strip()}%"
+            clauses.append(
+                or_(
+                    Party.legal_name.ilike(pattern),
+                    Party.display_name.ilike(pattern),
+                    func.similarity(Party.legal_name, q) > 0.3,
+                )
+            )
+        return clauses
+
     async def search(
         self,
         *,
@@ -29,23 +51,72 @@ class PartyRepository(BaseRepository[Party]):
         cursor: str | None,
         limit: int | None,
     ) -> tuple[list[Party], str | None]:
-        stmt = select(Party).where(Party.deleted_at.is_(None))
-        if role:
-            stmt = stmt.where(Party.roles.contains([role]))
-        if country:
-            stmt = stmt.where(Party.country == country)
-        if not include_inactive:
-            stmt = stmt.where(Party.is_active.is_(True))
-        if q:
-            pattern = f"%{q.strip()}%"
-            stmt = stmt.where(
-                or_(
-                    Party.legal_name.ilike(pattern),
-                    Party.display_name.ilike(pattern),
-                    func.similarity(Party.legal_name, q) > 0.3,
-                )
-            )
+        where = self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+        stmt = select(Party).where(*where)
         return await self.page(stmt, sort=[Party.legal_name, Party.id], cursor=cursor, limit=limit)
+
+    # ------------------------------------------------------------ board (ADR 0078)
+
+    @staticmethod
+    def _keyed(group: str, where: list[ColumnElement[bool]]) -> Subquery:
+        """(party id, group key, legal name) per party and key; a party with several roles
+        appears once per role."""
+        key: ColumnElement[str]
+        match group:
+            case "role":
+                key = func.unnest(Party.roles)
+            case "country":
+                key = Party.country.expression
+            case _:
+                key = case((Party.is_active.is_(True), "active"), else_="inactive")
+        return (
+            select(Party.id.label("pid"), key.label("key"), Party.legal_name.label("name"))
+            .where(*where)
+            .subquery()
+        )
+
+    async def group_counts(
+        self,
+        group: str,
+        *,
+        role: str | None,
+        country: str | None,
+        q: str | None,
+        include_inactive: bool,
+    ) -> list[tuple[str, int]]:
+        keyed = self._keyed(
+            group, self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+        )
+        stmt = select(keyed.c.key, func.count()).group_by(keyed.c.key).order_by(keyed.c.key)
+        return [(str(r[0]), int(r[1])) for r in (await self.db.execute(stmt)).all()]
+
+    async def group_heads(
+        self,
+        group: str,
+        per_group: int,
+        *,
+        role: str | None,
+        country: str | None,
+        q: str | None,
+        include_inactive: bool,
+    ) -> list[tuple[str, Party]]:
+        """The first `per_group + 1` parties of every group, by name (one extra says "more")."""
+        keyed = self._keyed(
+            group, self._where(role=role, country=country, q=q, include_inactive=include_inactive)
+        )
+        rn = (
+            func.row_number()
+            .over(partition_by=keyed.c.key, order_by=(keyed.c.name, keyed.c.pid))
+            .label("rn")
+        )
+        ranked = select(keyed.c.pid, keyed.c.key, rn).subquery()
+        stmt = (
+            select(Party, ranked.c.key)
+            .join(ranked, ranked.c.pid == Party.id)
+            .where(ranked.c.rn <= per_group + 1)
+            .order_by(ranked.c.key, ranked.c.rn)
+        )
+        return [(str(r[1]), r[0]) for r in (await self.db.execute(stmt)).all()]
 
     async def find_by_email_domain(self, domain: str) -> list[Party]:
         stmt = select(Party).where(

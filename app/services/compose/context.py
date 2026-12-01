@@ -156,6 +156,30 @@ class OrderTotalsSnap(_Frozen):
     advance: Decimal | None = None
 
 
+class BankSnap(_Frozen):
+    """The workspace's default account of the document's currency (ADR 0078), as printed."""
+
+    currency: str
+    account_holder: str
+    bank_name: str
+    bank_address: str | None = None
+    account_number: str | None = None
+    iban: str | None = None
+    swift_bic: str | None = None
+    routing_code: str | None = None
+    routing_type: str | None = None
+    ad_code: str | None = None
+    intermediary_bank: str | None = None
+    intermediary_swift: str | None = None
+
+
+class SignatorySnap(_Frozen):
+    name: str
+    designation: str
+    # Whose uploaded signature prints (a member of the workspace), when there is one.
+    membership_id: uuid.UUID | None = None
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -196,6 +220,9 @@ class MasterSnapshot(_Frozen):
     latest_ship_date: date | None = None
     partial_shipment_allowed: bool | None = None
     transhipment_allowed: bool | None = None
+    # Company setup (ADR 0078): the account buyers pay into and who signs.
+    bank: BankSnap | None = None
+    signatory: SignatorySnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -286,7 +313,13 @@ def _measure(value: Decimal | None) -> str:
     return fmt.plain(value) if value is not None else ""
 
 
-def build_view(ctx: ComposeContext, *, logo_data_uri: str | None = None) -> dict[str, Any]:
+def build_view(
+    ctx: ComposeContext,
+    *,
+    logo_data_uri: str | None = None,
+    letterhead_data_uri: str | None = None,
+    signature_data_uri: str | None = None,
+) -> dict[str, Any]:
     """Pre-formatted, JSON-like values: templates print them, they never compute."""
     m = ctx.master
     cur = m.currency or ""
@@ -346,7 +379,21 @@ def build_view(ctx: ComposeContext, *, logo_data_uri: str | None = None) -> dict
             "number": ctx.doc_number,
             "date": fmt.iso_date(ctx.doc_date),
         },
-        "letterhead": {"lines": list(m.letterhead_lines), "logo": logo_data_uri},
+        "letterhead": {
+            "lines": list(m.letterhead_lines),
+            "logo": logo_data_uri,
+            "image": letterhead_data_uri,
+        },
+        "bank": m.bank.model_dump(mode="json") if m.bank else None,
+        "signatory": (
+            {
+                "name": m.signatory.name,
+                "designation": m.signatory.designation,
+                "signature": signature_data_uri,
+            }
+            if m.signatory
+            else None
+        ),
         "seller": _party_view(m.seller),
         "buyer": _party_view(m.buyer),
         "consignee": {"lines": list(m.consignee_lines), "text": "\n".join(m.consignee_lines)},

@@ -62,11 +62,22 @@ def build_messaging_sender(
 def build_action_senders(
     settings: Settings, sessions: SessionMaker | None = None
 ) -> dict[str, ChannelSender]:
-    """Outbox kinds other than messages that a channel adapter carries out (connection
-    revocation). Empty with the fake messaging provider: those items wait for a real one."""
-    if settings.messaging_provider != "composio":
-        return {}
-    return {INTEGRATION_DISCONNECT: _channel_sender(_sessions(sessions))}
+    """Outbox kinds other than messages that an adapter carries out: connection revocation (only
+    with Composio; with the fake messaging provider those items wait for a real one) and the auth
+    provider's invitations and memberships (ADR 0077)."""
+    senders: dict[str, ChannelSender] = {}
+    if settings.messaging_provider == "composio":
+        senders[INTEGRATION_DISCONNECT] = _channel_sender(_sessions(sessions))
+    from app.clients.auth.factory import build_organization_directory
+
+    directory = build_organization_directory(settings)
+    if directory is not None:
+        from app.clients.auth.sender import OrganizationActionSender
+
+        auth_sender = OrganizationActionSender(directory)
+        for kind in auth_sender.kinds:
+            senders[kind] = auth_sender
+    return senders
 
 
 @lru_cache

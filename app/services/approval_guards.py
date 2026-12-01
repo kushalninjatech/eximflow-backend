@@ -15,6 +15,7 @@ from app.core.tenancy import TenantContext
 from app.models.approval import Approval
 from app.repositories.approval import ApprovalRepositories
 from app.services.compose.finalize import finalize_guard
+from app.services.payee_checks import payee_guard
 
 ApprovalGuard = Callable[[TenantContext, ApprovalRepositories, Approval], Awaitable[None]]
 
@@ -37,6 +38,8 @@ def default_guards() -> ApprovalGuards:
     guards = ApprovalGuards()
     # A generated document can't be finalized over a blocking discrepancy (ADR 0053).
     guards.register(ActionType.FINALIZE_DOCUMENT, finalize_guard)
+    # Money goes only to a verified, not recently changed account of the payee (ADR 0079).
+    guards.register(ActionType.MOVE_MONEY, payee_guard)
     return guards
 
 

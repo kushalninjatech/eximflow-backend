@@ -8,6 +8,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core import copy
 from app.core.constants import MembershipStatus, Role, TradeRole
 from app.core.permissions import Permission
 from app.schemas.common import (
@@ -18,6 +19,7 @@ from app.schemas.common import (
     ShortText,
     StrictModel,
 )
+from app.schemas.company import Address, Signatory, SignatoryIn
 
 
 class CurrentUser(BaseModel):
@@ -47,15 +49,34 @@ class TenantRead(BaseModel):
     trade_roles: list[TradeRole]
     home_cell: str
     created_at: datetime
+    # Company profile (SET-02, ADR 0078).
+    legal_name: str | None = None
+    trade_name: str | None = None
+    registered_address: Address | None = None
+    signatories: list[Signatory] = Field(default_factory=list)
+    has_logo: bool = False
+    has_letterhead: bool = False
 
 
 class TenantUpdate(StrictModel):
     name: ShortText | None = None
+    country: CountryCode | None = None
     base_currency: CurrencyCode | None = None
     timezone: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     locale: Annotated[str, Field(min_length=2, max_length=16)] | None = None
     fiscal_year_start_month: Annotated[int, Field(ge=1, le=12)] | None = None
     trade_roles: Annotated[list[TradeRole], Field(min_length=1)] | None = None
+    legal_name: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+    trade_name: ShortText | None = None
+    registered_address: Address | None = None
+    # Replaces the list; exactly one default when there are any.
+    signatories: Annotated[list[SignatoryIn], Field(max_length=10)] | None = None
+
+    @model_validator(mode="after")
+    def _one_default_signatory(self) -> TenantUpdate:
+        if self.signatories and sum(1 for s in self.signatories if s.is_default) != 1:
+            raise ValueError(copy.COMPANY["signatory_default_one"])
+        return self
 
 
 class MeRead(BaseModel):
@@ -65,6 +86,10 @@ class MeRead(BaseModel):
     role: Role
     permissions: list[Permission]
     tenant: TenantRead
+    phone: str | None = None
+    timezone: str | None = None
+    language: str | None = None
+    has_signature: bool = False
 
 
 class MemberRead(BaseModel):

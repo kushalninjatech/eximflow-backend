@@ -304,4 +304,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "workspace.purge",
         "workspace.retention_purge",
         "workspace.export_expire",
+        # Company registrations about to lapse (ADR 0078).
+        "registration.expiry",
     }

@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import AddressKind, Channel, PartyRole
+from app.core.order_constants import IncotermCode
 from app.db.base import (
     AuditMixin,
     Base,
@@ -38,6 +39,7 @@ class Party(
     __table_args__ = (
         enum_array_check("roles", PartyRole),
         enum_check("preferred_channel", Channel, nullable=True),
+        enum_check("default_incoterm", IncotermCode, nullable=True),
         CheckConstraint("cardinality(roles) >= 1", name="has_role"),
         CheckConstraint(
             "(credit_limit_amount IS NULL) = (credit_limit_currency IS NULL)",
@@ -69,6 +71,12 @@ class Party(
     language: Mapped[str | None] = mapped_column(String(16), default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Commercial defaults (PTY-03e): new quotations and orders start from these.
+    default_incoterm: Mapped[str | None] = mapped_column(String(3), default=None)
+    default_incoterm_place: Mapped[str | None] = mapped_column(String(200), default=None)
+    payment_term_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_terms.id", ondelete="SET NULL"), default=None
+    )
 
 
 class PartyAddress(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

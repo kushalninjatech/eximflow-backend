@@ -41,5 +41,6 @@
   {% if totals.packages %}<tr><th>Packages</th><td class="num">{{ totals.packages }}</td></tr>{% endif %}
 </table>
 <p class="declaration">We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.</p>
-<div class="signature">For {{ seller.name }}<br><br>Authorised signatory</div>
+{{ m.bank_block(bank) }}
+{{ m.signature(seller, signatory) }}
 {% endblock %}

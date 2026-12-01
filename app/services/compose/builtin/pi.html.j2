@@ -37,5 +37,6 @@
   <tr><th>Total {{ terms.currency }}</th><td class="num"><strong>{{ m.f("invoice.amount", totals.amount) }}</strong></td></tr>
   {% if totals.advance %}<tr><th>Advance due</th><td class="num">{{ totals.advance }}</td></tr>{% endif %}
 </table>
-<div class="signature">For {{ seller.name }}<br><br>Authorised signatory</div>
+{{ m.bank_block(bank) }}
+{{ m.signature(seller, signatory) }}
 {% endblock %}

@@ -244,6 +244,44 @@ TRADE_RECORD_TYPES = frozenset(
 )
 
 
+# ---------------------------------------------------------------------------------------------
+# Company registrations (ADR 0078): the numbers a business holds in this jurisdiction
+
+
+@dataclass(frozen=True, slots=True)
+class RegistrationType:
+    """A registration a company holds (IEC, AD code, LUT, RCMC, AEO...). Tax ids become
+    registration types too (`CountryPack.registration_types`), so one screen holds them all."""
+
+    code: str  # stable key, upper-case
+    name: str
+    # None: free text (an issuer-specific number without a public shape).
+    validator: TaxIdValidator | None = None
+    hint: str = ""
+    # The registration lapses: it carries an expiry date and gets renewal reminders.
+    expires: bool = False
+    # Printed as the seller's id on trade documents (PI, invoice) when the company holds it.
+    on_trade_documents: bool = False
+    # Several registrations of this type may be live at once (AD codes, one per port).
+    multiple: bool = False
+
+    def validate(self, raw: str) -> Result[str]:
+        if self.validator is not None:
+            return self.validator(raw)
+        value = " ".join(raw.split())
+        if not value:
+            return failed(ValidationCode.REQUIRED, field=self.name)
+        if len(value) > 64:
+            return failed(
+                ValidationCode.TAX_ID_FORMAT, name=self.name, hint="at most 64 characters"
+            )
+        return passed(value)
+
+
+# Accepted in every jurisdiction for registrations the pack doesn't model (free text).
+OTHER_REGISTRATION = RegistrationType("OTHER", "Other registration", hint="as issued", expires=True)
+
+
 @dataclass(frozen=True, slots=True)
 class CountryPack:
     code: str  # ISO alpha-2, "EU", or "_global"
@@ -262,6 +300,8 @@ class CountryPack:
     realisation: RealisationScheme | None = None
     # Statutory record retention; None falls back to the `_global` pack's rule (ADR 0068).
     record_retention: RecordRetention | None = None
+    # Registrations beyond the tax ids (ADR 0078): export licences, bank codes, certifications.
+    registrations: tuple[RegistrationType, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
@@ -297,6 +337,37 @@ class CountryPack:
             schedule=self.tariff.name_for(direction),
             allow_national_chapters=self.tariff.national_chapters,
         )
+
+    def registration_types(self) -> tuple[RegistrationType, ...]:
+        """Every registration a company can record here: the pack's own types, then its tax ids
+        (a tax id with the same code as a pack registration is not repeated), then OTHER."""
+        own = {r.code for r in self.registrations}
+        from_tax_ids = tuple(
+            RegistrationType(
+                t.code,
+                t.name,
+                t.validator,
+                hint=t.hint,
+                on_trade_documents=t.on_trade_documents and t.holder is not TaxIdHolder.INDIVIDUAL,
+            )
+            for t in self.tax_ids
+            if t.code not in own
+        )
+        return (*self.registrations, *from_tax_ids, OTHER_REGISTRATION)
+
+    def registration_type(self, code: str) -> RegistrationType | None:
+        key = code.strip().upper()
+        return next((r for r in self.registration_types() if r.code == key), None)
+
+    def validate_registration(self, type_code: str, raw: str) -> Result[str]:
+        r = self.registration_type(type_code)
+        if r is None:
+            return failed(
+                ValidationCode.REGISTRATION_TYPE_UNKNOWN,
+                registration_type=type_code.strip().upper(),
+                country=self.name,
+            )
+        return r.validate(raw)
 
     def declarations_for(self, direction: TradeDirection) -> tuple[DeclarationType, ...]:
         return tuple(d for d in self.declarations if d.direction is direction)

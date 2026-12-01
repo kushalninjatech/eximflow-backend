@@ -8,7 +8,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.access_constants import PartyGroupBy
 from app.core.constants import AddressKind, Channel, PartyRole
+from app.core.order_constants import IncotermCode
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -61,6 +63,9 @@ class PartyCreate(_CreditLimit):
     preferred_channel: Channel | None = None
     language: Annotated[str, Field(min_length=2, max_length=16)] | None = None
     notes: Annotated[str, Field(max_length=5000)] | None = None
+    default_incoterm: IncotermCode | None = None
+    default_incoterm_place: ShortText | None = None
+    payment_term_id: uuid.UUID | None = None
 
     @field_validator("roles")
     @classmethod
@@ -82,6 +87,9 @@ class PartyUpdate(_CreditLimit):
     language: Annotated[str, Field(min_length=2, max_length=16)] | None = None
     notes: Annotated[str, Field(max_length=5000)] | None = None
     is_active: bool | None = None
+    default_incoterm: IncotermCode | None = None
+    default_incoterm_place: ShortText | None = None
+    payment_term_id: uuid.UUID | None = None
 
     @field_validator("roles")
     @classmethod
@@ -115,6 +123,9 @@ class PartyRead(BaseModel):
     language: str | None
     notes: str | None
     is_active: bool
+    default_incoterm: IncotermCode | None = None
+    default_incoterm_place: str | None = None
+    payment_term_id: uuid.UUID | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -206,3 +217,47 @@ class ContactRead(BaseModel):
 class PartyDetail(PartyRead):
     addresses: list[AddressRead]
     contacts: list[ContactRead]
+
+
+# ---------------------------------------------------------------- board and summary (ADR 0078)
+
+
+class PartyGroup(BaseModel):
+    key: str
+    label: str
+    count: int
+    items: list[PartyRead]
+    # Load more of this group: the list endpoint with this group's filter and `cursor`.
+    next_cursor: str | None = None
+
+
+class PartyBoard(BaseModel):
+    group_by: PartyGroupBy
+    groups: list[PartyGroup]
+
+
+class MoneyTotal(BaseModel):
+    currency: str
+    count: int
+    amount: Decimal4
+    overdue_amount: Decimal4
+
+
+class PartySummary(BaseModel):
+    """Counts and totals across modules for one party (PTY-03a)."""
+
+    party_id: uuid.UUID
+    open_quotations: int
+    open_sales_orders: int
+    open_sales_order_value: list[MoneyTotal]
+    open_purchase_orders: int
+    active_shipments: int
+    shipments_in_transit: int
+    # Empty for people who can't see money (finance:read).
+    receivables: list[MoneyTotal]
+    receivables_visible: bool
+    open_invoices: int
+    overdue_invoices: int
+    last_contact_at: datetime | None
+    bank_accounts: int
+    unverified_bank_accounts: int

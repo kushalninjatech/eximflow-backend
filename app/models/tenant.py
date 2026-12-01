@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import CheckConstraint, String
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TenantStatus, TradeRole
@@ -35,3 +37,22 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     trade_roles: Mapped[list[str]] = mapped_column(
         ARRAY(String(16)), default=lambda: [TradeRole.EXPORTER.value]
     )
+    # Company profile (SET-02, ONB-01; ADR 0078). `name` is the workspace's display name.
+    legal_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    trade_name: Mapped[str | None] = mapped_column(String(200), default=None)
+    # {"line1", "line2", "city", "region", "postal_code", "country"}
+    registered_address: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # [{"id", "name", "designation", "membership_id", "is_default"}]; a signatory who is a member
+    # signs with that member's uploaded signature.
+    signatories: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # Object keys (under the tenant's storage root) of the validated brand images.
+    logo_key: Mapped[str | None] = mapped_column(String(300), default=None)
+    letterhead_key: Mapped[str | None] = mapped_column(String(300), default=None)
+
+    @property
+    def has_logo(self) -> bool:
+        return self.logo_key is not None
+
+    @property
+    def has_letterhead(self) -> bool:
+        return self.letterhead_key is not None

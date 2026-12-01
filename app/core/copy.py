@@ -632,6 +632,7 @@ VALIDATION_MESSAGES: Final[dict[str, str]] = {
     "tax_id.checksum": "This {name} has a wrong check character; please re-check the number.",
     "tax_id.prefix": "This {name} starts with {prefix}, which is not issued.",
     "tax_id.type_unknown": "{tax_id_type} is not a tax id used in {country}.",
+    "registration.type_unknown": "{registration_type} is not a registration used in {country}.",
 }
 
 
@@ -829,11 +830,15 @@ TIMER_KIND_LABELS: Final[dict[str, str]] = {
     "shipment.cutoff_reminder": "a cut-off reminder",
     "approval.expire": "an approval expiry",
     "quotation.expire": "a quotation expiry",
+    "registration.expiry": "a registration renewal reminder",
 }
 
 # What a non-message outbox item does, when it carries no summary of its own.
 OUTBOX_KIND_LABELS: Final[dict[str, str]] = {
     "integration.disconnect": "Revoke a disconnected app's access",
+    "auth.invitation.create": "Send an invitation",
+    "auth.invitation.revoke": "Revoke an invitation",
+    "auth.membership.remove": "Remove a member from sign-in",
 }
 
 APPROVAL_ERRORS: Final[dict[str, str]] = {
@@ -905,6 +910,25 @@ EVENT_LINES: Final[dict[str, str]] = {
     "party.deleted": "Party removed",
     "product.created": "Product added",
     "product.updated": "Product updated",
+    "invitation.created": "Invitation sent",
+    "invitation.accepted": "Invitation accepted",
+    "invitation.revoked": "Invitation revoked",
+    "membership.removed": "Member removed",
+    "registration.created": "Registration added",
+    "registration.updated": "Registration updated",
+    "registration.archived": "Registration archived",
+    "registration.expiring": "A registration is about to expire",
+    "registration.expired": "A registration has expired",
+    "company_bank_account.created": "Bank account added",
+    "company_bank_account.updated": "Bank account updated",
+    "company_bank_account.archived": "Bank account archived",
+    "party_bank_account.created": "Party bank account added",
+    "party_bank_account.updated": "Party bank account changed: needs verifying",
+    "party_bank_account.verified": "Party bank account verified",
+    "party_bank_account.archived": "Party bank account archived",
+    "payment_term.created": "Payment term added",
+    "payment_term.updated": "Payment term updated",
+    "payment_term.archived": "Payment term archived",
 }
 
 # Which automation did the work behind an event type (Operations "overnight activity").
@@ -1867,6 +1891,13 @@ def all_strings() -> list[str]:
         *PURSER_STOPPED.values(),
         *MEMORY.values(),
         *SKILLS.values(),
+        *ROLE_LABELS.values(),
+        *ROLE_DESCRIPTIONS.values(),
+        *PERMISSION_LABELS.values(),
+        *ACCESS.values(),
+        *COMPANY.values(),
+        *BANK.values(),
+        *PAYMENT_TERMS.values(),
     ]
 
 
@@ -1887,4 +1918,147 @@ DATA_RIGHTS: Final[dict[str, str]] = {
     "export_not_ready": "The export isn't ready yet.",
     "export_expired": "This export has expired. Start a new one.",
     "workspace_deleted": "This workspace has been deleted.",
+}
+
+# Access and company setup (phase C0, ADR 0077-0079).
+ROLE_LABELS: Final[dict[str, str]] = {
+    "owner": "Owner",
+    "admin": "Admin",
+    "sales": "Sales",
+    "operations": "Operations",
+    "purchasing": "Purchasing",
+    "finance": "Finance",
+    "viewer": "Viewer",
+}
+
+ROLE_DESCRIPTIONS: Final[dict[str, str]] = {
+    "owner": "Everything, including billing, workspace export and deletion.",
+    "admin": "Runs the workspace: settings, users, automations. Doesn't move money or see full "
+    "bank numbers.",
+    "sales": "Enquiries, quotations, sales orders and the documents that go with them.",
+    "operations": "Shipments, bookings, documents and customs.",
+    "purchasing": "Suppliers, purchase orders and supplier bank details (verified by finance).",
+    "finance": "Invoices, payments, bank accounts, approvals of money and bank-detail checks.",
+    "viewer": "Reads everything they're shown; changes nothing.",
+}
+
+PERMISSION_LABELS: Final[dict[str, str]] = {
+    "tenant:read": "See the workspace",
+    "tenant:manage": "Manage the workspace",
+    "members:manage": "Invite and manage users",
+    "audit:read": "Read the audit log",
+    "master:read": "See parties and products",
+    "master:write": "Change parties and products",
+    "trade:read": "See orders and shipments",
+    "trade:write": "Change orders and shipments",
+    "documents:write": "Create and change documents",
+    "approvals:decide": "Approve or reject actions",
+    "automations:manage": "Configure automations",
+    "finance:read": "See invoices, payments and costs",
+    "finance:write": "Record payments and change money settings",
+    "integrations:manage": "Connect email, WhatsApp and other services",
+    "settings:manage": "Change company settings",
+    "workspace:data": "Export or delete the workspace",
+    "bank:reveal": "See full bank account numbers",
+    "bank:write": "Add and change party bank accounts",
+    "bank:verify": "Verify party bank accounts",
+}
+
+ACCESS: Final[dict[str, str]] = {
+    "invitation_not_found": "Invitation not found.",
+    "invitation_open": "{email} already has an open invitation.",
+    "already_member": "{email} is already a member of this workspace.",
+    "invitation_closed": "This invitation is already {status}.",
+    "owner_invite_owner_only": "Only an owner can invite another owner.",
+    "invited": "Invited {email} as {role}",
+    "invitation_revoked": "Revoked the invitation for {email}",
+    "invitation_accepted": "{email} joined as {role}",
+    "member_not_found": "Member not found.",
+    "last_owner": "A workspace needs at least one owner.",
+    "remove_owner_owner_only": "Only an owner can remove another owner.",
+    "remove_self": "You can't remove yourself. Ask another owner or admin.",
+    "member_removed": "Removed {name} from the workspace",
+    "profile_updated": "Profile updated",
+    "signature_updated": "Signature updated",
+    "timezone_invalid": "{value} is not a time zone we know (use an IANA name like Asia/Kolkata).",
+    "limits_updated": "Approval limits updated",
+    "role_limit_duplicate": "Set one limit per role ({role} appears twice).",
+    "below_margin_floor": "The margin of {margin}% is below the workspace's floor of {floor}%. "
+    "Raise the price or ask an owner to lower the floor.",
+    "payment_threshold_owner": "Payments of {amount} or more need the owner's approval.",
+    "role_limit_owner": "Owners approve without a limit.",
+    "not_linked": "This workspace isn't linked to a sign-in organization yet, so invitations "
+    "can't be sent.",
+    "invitation_revoked_join": "{email} joined through a revoked invitation; access stays off",
+}
+
+COMPANY: Final[dict[str, str]] = {
+    "updated": "Company details updated",
+    "logo_updated": "Logo updated",
+    "letterhead_updated": "Letterhead updated",
+    "image_too_large": "The image is larger than {limit_kb} KB.",
+    "image_not_image": "Upload a PNG or JPEG image.",
+    "image_size": "The image must be between {min} and {max} pixels on each side.",
+    "image_rejected": "The image was rejected by the security scan.",
+    "signatory_member_unknown": "Signatory {name} isn't a member of this workspace.",
+    "signatory_default_one": "Mark exactly one signatory as the default.",
+    "registration_not_found": "Registration not found.",
+    "registration_invalid": "{message}",
+    "registration_duplicate": "This {name} is already recorded.",
+    "registration_single": "Only one live {name} can be recorded. Archive the old one first.",
+    "registration_dates": "The expiry date can't be before the start date.",
+    "registration_expiry_required": "{name} expires: add its expiry date.",
+    "registration_document_not_found": "The linked document wasn't found.",
+    "registration_added": "Added {name} {number}",
+    "registration_updated": "Updated {name} {number}",
+    "registration_archived": "Archived {name} {number}",
+    "registration_expiring_task": "Renew {name} {number} (expires {date})",
+    "registration_expired_task": "{name} {number} expired on {date}: renew it",
+    "registration_expiring_detail": "Registrations that lapse can stop exports and incentive "
+    "claims. Upload the renewed certificate and update the expiry date.",
+    "tax_id_type_unknown": "{type} is not a tax id used in {country}. Use one of: {allowed}.",
+    "tax_id_invalid": "{type}: {message}",
+}
+
+BANK: Final[dict[str, str]] = {
+    "account_not_found": "Bank account not found.",
+    "number_required": "Add the account number or the IBAN.",
+    "account_number_invalid": "An account number has 4 to 34 letters and digits.",
+    "ifsc_invalid": "An IFSC has 11 characters: 4 letters, a zero, then 6 letters or digits.",
+    "iban_invalid": "This IBAN is not valid: {message}",
+    "swift_invalid": "This SWIFT/BIC is not valid (8 or 11 characters: bank, country, location).",
+    "added": "Added bank account {label}",
+    "updated": "Updated bank account {label}",
+    "archived": "Archived bank account {label}",
+    "default_set": "{label} is now the default {currency} account",
+    "verified": "Verified bank account {label} ({method})",
+    "verification_reset": "Bank details changed: {label} needs verifying again",
+    "verify_permission": "Only finance or an owner can verify bank accounts.",
+    "verify_second_person": "Someone other than the person who entered or last changed these "
+    "bank details must verify them.",
+    "already_verified": "This bank account is already verified.",
+    "archived_account": "This bank account is archived.",
+    "payee_not_verified": "The supplier's bank account {label} isn't verified. A second person "
+    "must verify it before money can go to it.",
+    "payee_recently_changed": "The supplier's bank account {label} changed less than {hours} "
+    "hours ago. Wait, and confirm the change by phone, before paying.",
+    "payee_missing": "Choose the supplier's verified bank account for this payment.",
+    "payee_wrong_party": "That bank account belongs to another party.",
+    "change_approval_reasoning": "Bank details are never changed or trusted automatically.",
+}
+
+PAYMENT_TERMS: Final[dict[str, str]] = {
+    "not_found": "Payment term not found.",
+    "name_taken": "A payment term called {name} already exists.",
+    "in_use": "{count} parties use this payment term as their default. Change them first.",
+    "percent": "Each part of a payment term needs a percentage between 0 and 100.",
+    "days_required": "LC usance, D/A and open account need a number of days.",
+    "days_not_allowed": "LC at sight and D/P are paid on presentation: remove the days.",
+    "label_required": "Describe each milestone.",
+    "total": "The parts of a payment term must add up to 100%.",
+    "empty": "Add at least one part to the payment term.",
+    "added": "Added payment term {name}",
+    "updated": "Updated payment term {name}",
+    "archived": "Archived payment term {name}",
+    "archived_term": "Payment term {name} is archived; pick another.",
 }

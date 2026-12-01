@@ -11,7 +11,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_party_service, require
+from app.core.access_constants import PartyGroupBy
 from app.core.constants import PartyRole
+from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.common import CountryCode
@@ -23,6 +25,7 @@ from app.schemas.party import (
     ContactCreate,
     ContactRead,
     ContactUpdate,
+    PartyBoard,
     PartyCreate,
     PartyDetail,
     PartyRead,
@@ -37,16 +40,31 @@ READ = [Depends(require(Permission.MASTER_READ))]
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
 
 
-@router.get("", response_model=Page[PartyRead], dependencies=READ)
+@router.get("", response_model=Page[PartyRead] | PartyBoard, dependencies=READ)
 async def list_parties(
     role: PartyRole | None = None,
     country: CountryCode | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     include_inactive: bool = False,
+    group_by: PartyGroupBy | None = None,
+    show_empty: bool = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: PartyService = Depends(get_party_service),
-) -> Page[PartyRead]:
+) -> Page[PartyRead] | PartyBoard:
+    """A page of parties, or with `group_by` a board (by role, country or status) whose groups
+    hold their first parties; load more of a group with its filter and `cursor`."""
+    if group_by is not None:
+        if cursor is not None:
+            raise BadRequestError("Use cursor without group_by, with the group's filter.")
+        return await service.board(
+            group_by=group_by,
+            role=role,
+            country=country,
+            q=q,
+            include_inactive=include_inactive,
+            show_empty=show_empty,
+        )
     return await service.list(
         role=role,
         country=country,

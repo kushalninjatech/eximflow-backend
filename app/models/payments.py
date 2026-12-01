@@ -173,6 +173,11 @@ class PaymentReceived(
     source_document_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     allocated_amount: Mapped[Decimal] = mapped_column(default=Decimal(0))
     status: Mapped[str] = mapped_column(String(24), default=PaymentStatus.UNALLOCATED)
+    # Our account the money landed in: the default account of the currency unless the person
+    # chose another (ADR 0078).
+    bank_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("company_bank_accounts.id", ondelete="SET NULL"), default=None
+    )
     # Same bank line twice (re-imported statement) is refused by this key.
     dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
 

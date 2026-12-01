@@ -102,3 +102,4 @@ class ValidationCode(StrEnum):
     TAX_ID_CHECKSUM = "tax_id.checksum"
     TAX_ID_PREFIX = "tax_id.prefix"
     TAX_ID_TYPE_UNKNOWN = "tax_id.type_unknown"
+    REGISTRATION_TYPE_UNKNOWN = "registration.type_unknown"

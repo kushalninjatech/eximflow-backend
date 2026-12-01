@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends
 
 from app.api.ratelimits import webhook_limit
 from app.api.v1.endpoints import (
+    access,
     activity,
     approvals,
     automations,
     checks,
+    company,
     compose,
     document_templates,
     documents,
@@ -26,6 +28,7 @@ from app.api.v1.endpoints import (
     orders,
     outbox,
     parties,
+    party_banking,
     payments,
     products,
     purser,
@@ -46,7 +49,10 @@ api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(reference.router)
 api_router.include_router(workspace.router)
+api_router.include_router(access.router)
+api_router.include_router(company.router)
 api_router.include_router(parties.router)
+api_router.include_router(party_banking.router)
 api_router.include_router(products.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)

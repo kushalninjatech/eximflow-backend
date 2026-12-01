@@ -106,6 +106,20 @@ class Settings(BaseSettings):
     auth_leeway_s: int = 10
     # Clerk webhooks (Svix) signing secret, for user/org provisioning.
     auth_webhook_secret: SecretStr | None = None
+    # Clerk Backend API (organization invitations and memberships, ADR 0077). Without a secret key
+    # invitations wait in the outbox (development/test use the fake directory).
+    clerk_secret_key: SecretStr | None = None
+    clerk_api_url: str = "https://api.clerk.com/v1"
+    # Where the invitation link lands (the frontend's accept-invitation page, ACC-03).
+    invitation_redirect_url: str | None = None
+    invitation_expiry_days: int = Field(default=7, ge=1, le=30)
+
+    # Company setup (ADR 0078/0079).
+    brand_logo_max_bytes: int = 512 * 1024
+    brand_letterhead_max_bytes: int = 2 * 1024 * 1024
+    signature_max_bytes: int = 256 * 1024
+    # A party bank account changed less than this long ago blocks payments even once verified.
+    bank_change_cooling_hours: int = Field(default=72, ge=0, le=24 * 30)
 
     # LLM providers (ADR 0004, 0013). A provider without a key is simply unavailable: the router
     # skips its models and degrades. `fake` (development/test only) scripts every provider.

@@ -209,7 +209,8 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         _spec(ActionType.FINALIZE_DOCUMENT, sends=False, decision=True),
         _spec(ActionType.SELECT_FREIGHT_QUOTE, sends=False, money=True, decision=True),
         _spec(ActionType.MOVE_MONEY, sends=False, money=True, decision=True),
-        _spec(ActionType.CHANGE_BANK_DETAILS, sends=False, decision=True),
+        # Approving verifies the party bank account it names (second person, ADR 0079).
+        _spec(ActionType.CHANGE_BANK_DETAILS, sends=False, decision=True, internal=True),
         _spec(ActionType.GOVERNMENT_FILING, sends=False, decision=True),
         _spec(ActionType.ACCEPT_LC_AMENDMENT, sends=False, money=True, decision=True),
         _spec(ActionType.CHANGE_BUYER_COMMITMENT, sends=False, money=True, decision=True),

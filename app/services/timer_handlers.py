@@ -259,6 +259,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     for kind in DataRightsTimer:
         registry.register(kind.value, handle_data_rights)
+    # Company registrations about to lapse (ADR 0078).
+    from app.core.access_constants import REGISTRATION_EXPIRY_TIMER
+    from app.services.registration_timers import handle_registration_expiry
+
+    registry.register(REGISTRATION_EXPIRY_TIMER, handle_registration_expiry)
     return registry
 
 

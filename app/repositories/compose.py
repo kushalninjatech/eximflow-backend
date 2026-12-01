@@ -21,6 +21,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
+from app.repositories.company import CompanyBankAccountRepository, CompanyRegistrationRepository
 from app.repositories.document import DocumentRepositories
 from app.repositories.identity import TenantRepository
 from app.repositories.letter_of_credit import (
@@ -29,6 +30,7 @@ from app.repositories.letter_of_credit import (
     LCRequiredDocumentRepository,
     LetterOfCreditRepository,
 )
+from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository
 from app.repositories.product import ProductDGRepository
@@ -258,6 +260,10 @@ class ComposeRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    # Company setup (ADR 0078): the seller's registrations, default bank account and signatures.
+    registrations: CompanyRegistrationRepository
+    bank_accounts: CompanyBankAccountRepository
+    memberships: MembershipRepository
 
     @classmethod
     def on(cls, db: AsyncSession) -> ComposeRepositories:
@@ -282,4 +288,7 @@ class ComposeRepositories:
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            registrations=CompanyRegistrationRepository(db),
+            bank_accounts=CompanyBankAccountRepository(db),
+            memberships=MembershipRepository(db),
         )

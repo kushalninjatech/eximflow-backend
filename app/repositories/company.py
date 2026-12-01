@@ -1,0 +1,200 @@
+"""Company setup data access: registrations, company bank accounts, payment terms and the
+approval-limit settings (tenant-scoped by RLS).
+
+Bank accounts are loaded as entities so the ORM events decrypt them (ADR 0067); never select their
+encrypted columns on their own.
+"""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from datetime import date
+
+from sqlalchemy import func, select, update
+
+from app.models.company import (
+    ApprovalLimitSettings,
+    CompanyBankAccount,
+    CompanyRegistration,
+    PaymentTerm,
+)
+from app.models.document import Document
+from app.models.party import Party
+from app.repositories.base import BaseRepository
+
+
+class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
+    model = CompanyRegistration
+
+    async def get_live(
+        self, registration_id: uuid.UUID, *, lock: bool = False
+    ) -> CompanyRegistration | None:
+        stmt = select(CompanyRegistration).where(
+            CompanyRegistration.id == registration_id, CompanyRegistration.archived_at.is_(None)
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        type_code: str | None,
+        country: str | None,
+        expiring_before: date | None,
+        include_archived: bool,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[CompanyRegistration], str | None]:
+        stmt = select(CompanyRegistration)
+        if not include_archived:
+            stmt = stmt.where(CompanyRegistration.archived_at.is_(None))
+        if type_code:
+            stmt = stmt.where(CompanyRegistration.type_code == type_code)
+        if country:
+            stmt = stmt.where(CompanyRegistration.country == country)
+        if expiring_before is not None:
+            stmt = stmt.where(CompanyRegistration.valid_to <= expiring_before)
+        return await self.page(
+            stmt,
+            sort=[CompanyRegistration.type_code, CompanyRegistration.id],
+            cursor=cursor,
+            limit=limit,
+        )
+
+    async def live_of_type(
+        self, country: str, type_code: str, *, exclude: uuid.UUID | None = None
+    ) -> builtins.list[CompanyRegistration]:
+        stmt = select(CompanyRegistration).where(
+            CompanyRegistration.archived_at.is_(None),
+            CompanyRegistration.country == country,
+            CompanyRegistration.type_code == type_code,
+        )
+        if exclude is not None:
+            stmt = stmt.where(CompanyRegistration.id != exclude)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def document_exists(self, document_id: uuid.UUID) -> bool:
+        stmt = select(Document.id).where(Document.id == document_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def printable(self) -> builtins.list[CompanyRegistration]:
+        """Live registrations marked to print as the seller's ids, in a stable order."""
+        stmt = (
+            select(CompanyRegistration)
+            .where(
+                CompanyRegistration.archived_at.is_(None),
+                CompanyRegistration.print_on_documents.is_(True),
+            )
+            .order_by(CompanyRegistration.type_code, CompanyRegistration.created_at)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+class CompanyBankAccountRepository(BaseRepository[CompanyBankAccount]):
+    model = CompanyBankAccount
+
+    async def get_live(
+        self, account_id: uuid.UUID, *, lock: bool = False
+    ) -> CompanyBankAccount | None:
+        stmt = select(CompanyBankAccount).where(
+            CompanyBankAccount.id == account_id, CompanyBankAccount.archived_at.is_(None)
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        currency: str | None,
+        include_archived: bool,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[CompanyBankAccount], str | None]:
+        stmt = select(CompanyBankAccount)
+        if not include_archived:
+            stmt = stmt.where(CompanyBankAccount.archived_at.is_(None))
+        if currency:
+            stmt = stmt.where(CompanyBankAccount.currency == currency)
+        return await self.page(
+            stmt,
+            sort=[CompanyBankAccount.currency, CompanyBankAccount.label, CompanyBankAccount.id],
+            cursor=cursor,
+            limit=limit,
+        )
+
+    async def default_for(self, currency: str) -> CompanyBankAccount | None:
+        stmt = select(CompanyBankAccount).where(
+            CompanyBankAccount.archived_at.is_(None),
+            CompanyBankAccount.is_default.is_(True),
+            CompanyBankAccount.currency == currency,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def clear_default(self, currency: str, *, keep: uuid.UUID | None = None) -> None:
+        stmt = (
+            update(CompanyBankAccount)
+            .where(
+                CompanyBankAccount.currency == currency,
+                CompanyBankAccount.is_default.is_(True),
+            )
+            .values(is_default=False)
+        )
+        if keep is not None:
+            stmt = stmt.where(CompanyBankAccount.id != keep)
+        await self.db.execute(stmt.execution_options(synchronize_session="fetch"))
+
+
+class PaymentTermRepository(BaseRepository[PaymentTerm]):
+    model = PaymentTerm
+
+    async def get_live(self, term_id: uuid.UUID, *, lock: bool = False) -> PaymentTerm | None:
+        stmt = select(PaymentTerm).where(
+            PaymentTerm.id == term_id, PaymentTerm.archived_at.is_(None)
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def by_name(self, name: str, *, exclude: uuid.UUID | None = None) -> PaymentTerm | None:
+        stmt = select(PaymentTerm).where(
+            PaymentTerm.archived_at.is_(None), func.lower(PaymentTerm.name) == name.strip().lower()
+        )
+        if exclude is not None:
+            stmt = stmt.where(PaymentTerm.id != exclude)
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+
+    async def search(
+        self,
+        *,
+        q: str | None,
+        include_archived: bool,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[PaymentTerm], str | None]:
+        stmt = select(PaymentTerm)
+        if not include_archived:
+            stmt = stmt.where(PaymentTerm.archived_at.is_(None))
+        if q:
+            stmt = stmt.where(PaymentTerm.name.ilike(f"%{q.strip()}%"))
+        return await self.page(
+            stmt, sort=[PaymentTerm.name, PaymentTerm.id], cursor=cursor, limit=limit
+        )
+
+    async def parties_using(self, term_id: uuid.UUID) -> int:
+        stmt = select(func.count(Party.id)).where(
+            Party.payment_term_id == term_id, Party.deleted_at.is_(None)
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+
+class ApprovalLimitSettingsRepository(BaseRepository[ApprovalLimitSettings]):
+    model = ApprovalLimitSettings
+
+    async def current(self, *, lock: bool = False) -> ApprovalLimitSettings | None:
+        stmt = select(ApprovalLimitSettings)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()

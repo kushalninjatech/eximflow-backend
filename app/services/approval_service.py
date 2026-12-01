@@ -17,10 +17,12 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from app.core import clock, copy, metrics
+from app.core.access_constants import RISK_LARGE_PAYMENT
 from app.core.approval_constants import (
     LEVEL_LADDER,
     ActionType,
@@ -61,12 +63,14 @@ from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.party import Contact, Party
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.company import ApprovalLimitSettingsRepository
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalRead,
     ApproveRequest,
     ContactRef,
     FindingRead,
+    MoneyIn,
     MoneyRead,
     OutboxItemRead,
     ProposalCreate,
@@ -79,6 +83,7 @@ from app.schemas.approval import (
 from app.schemas.auth import CurrentUser
 from app.services.approval_guards import ApprovalGuards
 from app.services.approval_guards import guards as default_guards
+from app.services.payee_checks import payee_risk_flags
 
 SUBJECT = "approval"
 POLICY_SUBJECT = "autonomy_policy"
@@ -226,6 +231,8 @@ class ApprovalService:
             flags.add(RiskFlag.SCAN_BLOCKED.value)
         if recipient.first_contact:
             flags.add(RiskFlag.FIRST_CONTACT.value)
+        if data.action_type is ActionType.MOVE_MONEY:
+            flags |= set(await self._money_flags(data.recipient_party_id, payload, data.money))
 
         policy = await self._r.policies.get_exact(
             data.automation.value, data.action_type.value, recipient.recipient_class.value
@@ -602,11 +609,53 @@ class ApprovalService:
             raise ConflictError(copy.APPROVAL_ERRORS["expired"], details={"status": "expired"})
         return approval
 
+    async def _money_flags(
+        self, party_id: uuid.UUID | None, payload: dict[str, Any], money: MoneyIn | None
+    ) -> builtins.list[str]:
+        """Risk flags of a payment (ADR 0079): the payee's bank account, and size over the
+        workspace's payment threshold."""
+        flags = await payee_risk_flags(self._r, party_id=party_id, payload=payload)
+        limits = await ApprovalLimitSettingsRepository(self._r.session).current()
+        if (
+            money is not None
+            and limits is not None
+            and limits.payment_threshold_amount is not None
+            and limits.payment_threshold_currency == money.currency
+            and money.amount >= limits.payment_threshold_amount
+        ):
+            flags.append(RISK_LARGE_PAYMENT)
+        return flags
+
     async def _check_limit(self, approval: Approval, actor: CurrentUser) -> None:
-        """Money actions above the member's approval limit are refused (403)."""
+        """Money actions above the member's approval limit are refused (403). Without a limit of
+        their own, the member's role limit from the approval-limit settings applies (SET-08);
+        payments at or over the workspace's payment threshold need an owner."""
+        limits = await ApprovalLimitSettingsRepository(self._r.session).current()
+        if (
+            approval.action_type == ActionType.MOVE_MONEY.value
+            and limits is not None
+            and limits.payment_threshold_amount is not None
+            and approval.money_currency == limits.payment_threshold_currency
+            and approval.money_amount is not None
+            and approval.money_amount >= limits.payment_threshold_amount
+            and actor.role is not Role.OWNER
+        ):
+            raise PermissionDeniedError(
+                copy.ACCESS["payment_threshold_owner"].format(
+                    amount=f"{limits.payment_threshold_currency} "
+                    f"{limits.payment_threshold_amount:,.2f}"
+                )
+            )
         membership = await self._r.memberships.get(actor.membership_id)
         limit = membership.approval_limit_amount if membership else None
         currency = membership.approval_limit_currency if membership else None
+        if limit is None and limits is not None and actor.role is not Role.OWNER:
+            role_limit = next(
+                (r for r in limits.role_limits if r.get("role") == actor.role.value), None
+            )
+            if role_limit is not None:
+                limit = Decimal(str(role_limit["amount"]))
+                currency = str(role_limit["currency"])
         if limit is None:
             # No limit set: only an owner may approve money actions.
             if actor.role is Role.OWNER:

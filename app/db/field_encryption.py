@@ -2,7 +2,9 @@
 
 What is encrypted: the values of sensitive canonical fields (beneficiary account / IBAN / account
 number) wherever they are stored — `document_fields.value_text` + `normalized`, the before/after
-values in `field_corrections`, and the quoted span in `field_evidence`. Everything else is stored as
+values in `field_corrections`, and the quoted span in `field_evidence` — and every identifying
+field of company and party bank accounts (`company_bank_accounts`, `party_bank_accounts`,
+ADR 0079). Everything else is stored as
 before. Code above the repositories never sees ciphertext: ORM events encrypt on flush and decrypt
 on load, so services and checks read plaintext from the row objects as they always did.
 
@@ -280,4 +282,19 @@ def install() -> None:
         ),
     )
     register(FieldEvidence, EncryptedColumns("field_evidence", ("quote",), (), evidence_field_key))
+
+    # Company and party bank accounts (ADR 0079): every identifying field, on every row.
+    from app.models.company import BANK_SECRET_COLUMNS, CompanyBankAccount
+    from app.models.party_bank import PartyBankAccount
+
+    def always(_: Any, __: Connection) -> bool:
+        return True
+
+    register(
+        CompanyBankAccount,
+        EncryptedColumns("company_bank_accounts", (*BANK_SECRET_COLUMNS, "ad_code"), (), always),
+    )
+    register(
+        PartyBankAccount, EncryptedColumns("party_bank_accounts", BANK_SECRET_COLUMNS, (), always)
+    )
     _installed = True

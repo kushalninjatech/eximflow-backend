@@ -26,3 +26,52 @@ class AuthProvider(Protocol):
     async def verify(self, bearer_token: str) -> Principal:
         """Return the principal or raise `UnauthenticatedError`."""
         ...
+
+
+# ---------------------------------------------------------------- organization directory (ADR 0077)
+#
+# The auth provider also owns organization invitations and memberships: an invitation emails the
+# invitee a link; accepting it creates the provider's membership, which reaches us through the
+# provider's webhook (ADR 0037). Roles still live only in our database. Called only by the outbox
+# (hard rule 4): `app/clients/auth/sender.py` carries out the `auth.*` outbox kinds.
+
+
+class InvitationRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    org_external_id: str
+    email: str
+    # Our invitation id, echoed in the provider's metadata (correlation only, never a role).
+    invitation_id: str
+    inviter_subject: str | None = None
+    redirect_url: str | None = None
+    expires_in_days: int | None = None
+
+
+class InvitationResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    external_id: str
+    status: str
+
+
+class DirectoryError(Exception):
+    """The provider refused (`retryable` False) or could not be reached (`retryable` True)."""
+
+    def __init__(self, message: str, *, retryable: bool) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
+class OrganizationDirectory(Protocol):
+    async def create_invitation(self, request: InvitationRequest) -> InvitationResult: ...
+
+    async def revoke_invitation(
+        self, org_external_id: str, external_id: str, *, requesting_subject: str | None
+    ) -> None:
+        """Revoke a pending invitation. An invitation that is already gone is not an error."""
+        ...
+
+    async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
+        """Remove the user from the organization. Not a member any more is not an error."""
+        ...
