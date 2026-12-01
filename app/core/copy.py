@@ -2242,6 +2242,7 @@ SUBJECT_LABELS: Final[dict[str, str]] = {
     "document_template": "Template",
     "saved_view": "Saved view",
     "company_registration": "Registration",
+    "price_list": "Price list",
 }
 
 ARCHIVE: Final[dict[str, str]] = {

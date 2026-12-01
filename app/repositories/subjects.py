@@ -42,6 +42,7 @@ from app.models.message import MessageThread
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice, PaymentReceived
+from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.shipment import Booking, Container, Shipment
 from app.models.task import Task
@@ -124,6 +125,9 @@ def _kinds() -> dict[SubjectType, _Kind]:
             CompanyRegistration.number,
             CompanyRegistration.type_code,
             CompanyRegistration.archived_at,
+        ),
+        SubjectType.PRICE_LIST: _Kind(
+            PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
         ),
     }
 
@@ -344,6 +348,10 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         ],
         SubjectType.PAYMENT: [
             _own(SubjectType.PAYMENT, "bank_reference", PaymentReceived.bank_reference)
+        ],
+        SubjectType.PRICE_LIST: [
+            _own(SubjectType.PRICE_LIST, "ref", PriceList.ref),
+            _own(SubjectType.PRICE_LIST, "name", PriceList.name),
         ],
     }
     return sources
