@@ -95,4 +95,7 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "bank_submission": ("BS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     # Master records (ADR 0083): `PL` is the packing list's.
     "price_list": ("PRL-{seq:4}", NumberingReset.NEVER),
+    # Samples sent to buyers and LC terms sheets (ADR 0137).
+    "sample": ("SMP-{seq:4}", NumberingReset.NEVER),
+    "lc_terms_sheet": ("LTS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }

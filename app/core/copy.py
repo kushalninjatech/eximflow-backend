@@ -3572,3 +3572,191 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
     "maturity_detail": "The bill was accepted; follow up with the bank if the proceeds aren't in.",
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
+
+# ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
+
+SUBJECT_LABELS.update({"sample": "Sample"})
+MATCHED_ON_LABELS.update({"tracking_number": "Tracking number"})
+DOCUMENT_TYPES.update({"LC_TERMS": "LC terms sheet"})
+TIMER_KIND_LABELS.update({"sample.feedback_due": "asking a buyer for feedback on a sample"})
+LC_SCRUTINY_FLAGS.update(
+    {
+        "terms_sheet_deviation": "Differs from the terms sheet we sent the buyer",
+        "not_in_terms_sheet": "Not in the terms sheet we sent the buyer: check we can comply",
+    }
+)
+
+# One line per difference between a buyer's PO and the quotation (ADR 0136).
+BUYER_PO_DIFFERENCES: Final[dict[str, str]] = {
+    "currency": "The PO is in {ordered}; we quoted in {quoted}.",
+    "incoterm": "The PO says {ordered}; we quoted {quoted}.",
+    "payment_method": "The PO's payment method is {ordered}; we quoted {quoted}.",
+    "incoterm_place": "The PO names the place as “{ordered}”; we quoted “{quoted}”.",
+    "payment_terms": "The PO's payment terms read “{ordered}”; we quoted “{quoted}”.",
+    "ship_date_new": "The PO asks for shipment by {ordered}; the order has no latest date yet.",
+    "ship_date_earlier": "The PO asks for shipment by {ordered}, before the order's {quoted}.",
+    "partial_shipment_allowed": "The PO doesn't allow partial shipments; the order does.",
+    "transhipment_allowed": "The PO doesn't allow transhipment; the order does.",
+    "line_not_quoted": "PO line {n} isn't on {ref}.",
+    "line_not_ordered": "Quoted line {q} ({description}) isn't on the PO.",
+    "matched_by_position": "PO line {n} names no product or code; it was matched to line {q} by position.",
+    "line_product": "PO line {n} names a different product from quoted line {q}.",
+    "unit_incompatible": "PO line {n} is in {ordered}, which can't be compared with {quoted}.",
+    "unit_converted": "PO line {n} is in {ordered}; compared with the quoted {quoted} after conversion.",
+    "quantity": "PO line {n} orders {ordered}; we quoted {quoted}.",
+    "price_lower": "PO line {n} pays {ordered}, less than the quoted {quoted}.",
+    "price_higher": "PO line {n} pays {ordered}, more than the quoted {quoted}.",
+    "line_amount": "PO line {n}'s amount isn't the quantity times the price ({expected}).",
+    "total": "The PO's total isn't the sum of its lines ({expected}).",
+    "document_not_planned": "The PO asks for “{name}”, which isn't among the documents planned.",
+    "document_unknown": "The PO asks for “{name}”: check what it is and that we can provide it.",
+    "marking": "The PO gives marking instructions: follow them on the packing.",
+    "quotation_expired": "The PO is dated after the quotation's validity ({until}).",
+}
+
+BUYER_PO_DECISION_LABELS: Final[dict[str, str]] = {
+    "pending": "Waiting for a decision",
+    "accepted": "Accepted as in the PO",
+    "rejected": "Buyer asked to amend the PO",
+}
+
+BUYER_PO: Final[dict[str, str]] = {
+    "not_found": "Buyer PO not found.",
+    "none": "No buyer PO has been captured on this order.",
+    "superseded": "A newer capture of the buyer's PO replaced this one.",
+    "order_closed": "The sales order is {status}: its buyer PO can't change.",
+    "document_not_found": "That document isn't on this sales order.",
+    "document_archived": "That document is archived.",
+    "document_not_ready": "The document is still being prepared. Try again in a moment.",
+    "document_no_text": "No text could be read from this document. Type the PO's terms instead.",
+    "read_failed": "The PO couldn't be read. Type its terms instead.",
+    "not_a_po": "This document doesn't look like a purchase order.",
+    "difference_unknown": "Difference {id} isn't on this buyer PO.",
+    "difference_resolved": "That difference no longer applies.",
+    "difference_info": "Information only: no decision is needed for this difference.",
+    "difference_twice": "Decide each difference once.",
+    "reject_needs_note": "Say what the buyer must change.",
+    "differences_open": (
+        "The buyer's PO differs from the quotation: decide each difference before confirming "
+        "({pending} waiting, {rejected} sent back to the buyer)."
+    ),
+    "not_reviewed": "The PO was read by AI: check its values before confirming the order.",
+    "product_unknown": "Line {n}: that product isn't in your catalogue.",
+    "lines_twice": "Each PO line number can be used once.",
+    "captured": "Buyer PO {po} captured on sales order {ref} (revision {rev})",
+    "read_by_ai": "Buyer PO read by AI on sales order {ref} (revision {rev})",
+    "updated": "Buyer PO on sales order {ref} corrected (revision {rev})",
+    "decided": "Sales order {ref}: {accepted} PO differences accepted, {rejected} sent back",
+}
+
+SAMPLES: Final[dict[str, str]] = {
+    "not_found": "Sample not found.",
+    "customer_not_found": "Choose a customer from your parties.",
+    "not_a_customer": "{name} isn't marked as a customer.",
+    "requirement_not_found": "That enquiry isn't in this workspace.",
+    "requirement_other_customer": "That enquiry is from another customer.",
+    "product_not_found": "Line {n}: that product isn't in your catalogue.",
+    "bad_transition": "A {current} sample can't become {target}.",
+    "reason_required": "Give a reason for cancelling the sample.",
+    "not_editable": "A {status} sample can't change its request or lines.",
+    "not_a_draft": "Only a requested sample can be archived. Cancel it instead, with a reason.",
+    "dispatch_status": "Only a requested or prepared sample can be dispatched.",
+    "dispatch_future": "The dispatch date can't be in the future.",
+    "dispatch_before_request": "The dispatch date can't be before the request.",
+    "feedback_due_before_dispatch": "Ask for feedback after the sample is dispatched.",
+    "feedback_status": "Feedback is recorded on a dispatched sample.",
+    "feedback_before_dispatch": "Feedback can't be dated before the dispatch.",
+    "feedback_future": "The feedback date can't be in the future.",
+    "convert_status": "Only a sample the buyer approved becomes a quotation.",
+    "convert_line_unknown": "Line {line} isn't on this sample.",
+    "convert_needs_product": "Line {line} has no catalogued product to quote.",
+    "costs_currency": "Give the currency of the sample's costs.",
+    "created": "Sample {ref} requested",
+    "updated": "Sample {ref} updated",
+    "moved": "Sample {ref}: {status}",
+    "dispatched": "Sample {ref} dispatched by {courier} ({tracking})",
+    "feedback": "Sample {ref}: buyer feedback {outcome}",
+    "converted": "Sample {ref} converted to quotation {quotation}",
+    "archived": "Sample {ref} archived",
+    "feedback_task": "Ask {customer} for feedback on sample {ref}",
+    "feedback_detail": "Sample {ref} was dispatched on {dispatched}; no feedback recorded yet.",
+}
+
+SAMPLE_STATUS_LABELS: Final[dict[str, str]] = {
+    "requested": "Requested",
+    "prepared": "Prepared",
+    "dispatched": "Dispatched",
+    "approved": "Approved by the buyer",
+    "rejected": "Rejected by the buyer",
+    "converted": "Converted to a quotation",
+    "cancelled": "Cancelled",
+}
+
+LC_TERMS: Final[dict[str, str]] = {
+    "not_found": "LC terms sheet not found.",
+    "not_priced": "Price the sales order before preparing LC terms ({missing}).",
+    "order_closed": "The sales order is {status}: no LC terms can be prepared.",
+    "not_draft": "Only a draft terms sheet can be edited. Prepare a new revision instead.",
+    "already_sent": "This terms sheet is already marked as sent.",
+    "superseded": "A newer terms sheet replaced this one.",
+    "sent_before_created": "A terms sheet can't be sent before it was prepared.",
+    "expiry_before_shipment": "The expiry date must be after the latest shipment date.",
+    "none_for_lc": "No LC terms sheet is linked to this letter of credit's orders.",
+    "created": "LC terms sheet {ref} (revision {rev}) prepared for sales order {order}",
+    "updated": "LC terms sheet {ref} (revision {rev}) edited",
+    "sent": "LC terms sheet {ref} (revision {rev}) marked as sent",
+    "default_expiry_place": "In {country}, at the counters of the nominated bank",
+    "default_available": "Any bank, by negotiation",
+    "default_confirmation": "May add",
+    "default_charges": (
+        "All bank charges outside the issuing bank's country for the applicant's account"
+    ),
+    "default_rules": "UCP latest version",
+    "any_port_in": "Any port in {country}",
+    "condition_third_party": "Third-party documents acceptable, except drafts and invoices.",
+    "condition_dated_before": "Documents dated before the LC issue date are acceptable.",
+    "condition_short_form": "Short-form and blank-back bills of lading are acceptable.",
+}
+
+LC_TERMS_FIELD_LABELS: Final[dict[str, str]] = {
+    "32B": "Currency and amount",
+    "39A": "Amount tolerance",
+    "31D": "Expiry date and place",
+    "40E": "Applicable rules",
+    "41A": "Available with / by",
+    "42C": "Drafts at",
+    "43P": "Partial shipments",
+    "43T": "Transhipment",
+    "44E": "Port of loading",
+    "44F": "Port of discharge",
+    "44C": "Latest shipment date",
+    "45A": "Description of goods",
+    "46A": "Documents required",
+    "47A": "Additional conditions",
+    "48": "Presentation period",
+    "49": "Confirmation",
+    "71D": "Charges",
+}
+
+# One line per deviation of a received LC from our terms sheet (ADR 0137).
+LC_TERMS_DEVIATIONS: Final[dict[str, str]] = {
+    "currency": "The LC is in {found}; the terms sheet asked for {expected}.",
+    "amount": "The LC is for {found}, less than the {expected} on the terms sheet.",
+    "tolerance": "The LC's tolerance is {found}; the terms sheet asked for {expected}.",
+    "expiry_date": "The LC expires on {found}, before the {expected} on the terms sheet.",
+    "expiry_place": "The LC expires “{found}”; the terms sheet asked for “{expected}”.",
+    "latest_shipment_date": (
+        "The latest shipment date is {found}, before the {expected} on the terms sheet."
+    ),
+    "presentation_days": (
+        "The LC allows {found} days to present; the terms sheet asked for {expected}."
+    ),
+    "partial_shipments": "The LC says partial shipments are {found}; the terms sheet: {expected}.",
+    "transhipment": "The LC says transhipment is {found}; the terms sheet: {expected}.",
+    "port_of_loading": "Port of loading “{found}”; the terms sheet: “{expected}”.",
+    "port_of_discharge": "Port of discharge “{found}”; the terms sheet: “{expected}”.",
+    "draft_terms": "Drafts at “{found}”; the terms sheet: “{expected}”.",
+    "available_with_by": "Available “{found}”; the terms sheet: “{expected}”.",
+    "goods_description": "The goods description differs from the terms sheet.",
+    "document_not_in_sheet": "The LC asks for a document the terms sheet didn't offer.",
+}

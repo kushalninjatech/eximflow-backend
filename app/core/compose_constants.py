@@ -28,10 +28,12 @@ class ComposeDocType(StrEnum):
     DRAFT = "DRAFT"
     QUOTATION = "QUOTATION"  # our offer to a buyer (migration 0051, ADR 0089)
     SUPPLIER_PO = "SUPPLIER_PO"  # our purchase order to a supplier (migration 0051, ADR 0089)
+    # The LC terms we ask the buyer to open, from a sales order (migration 0072, ADR 0137).
+    LC_TERMS = "LC_TERMS"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
-SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI})
+SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS})
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})

@@ -10,6 +10,7 @@ from app.models.bank_submission import (
     BankSubmissionDocument,
     BankSubmissionShipment,
 )
+from app.models.buyer_po import BuyerPoDifference, BuyerPoLine, BuyerPurchaseOrder
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.comment import Comment, CommentRevision
 from app.models.company import (
@@ -49,6 +50,7 @@ from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.interaction import Interaction
 from app.models.invitation import Invitation
+from app.models.lc_terms_sheet import LcTermsSheet
 from app.models.letter_of_credit import (
     LCAmendment,
     LCCondition,
@@ -123,6 +125,7 @@ from app.models.sales import (
     SalesOrderLineCancellation,
     SalesOrderVersion,
 )
+from app.models.sample import Sample, SampleLine
 from app.models.shipment import (
     Booking,
     Container,
@@ -167,6 +170,9 @@ __all__ = [
     "BankSubmissionShipment",
     "Booking",
     "BookingRollover",
+    "BuyerPoDifference",
+    "BuyerPoLine",
+    "BuyerPurchaseOrder",
     "CanonicalField",
     "CheckRule",
     "CheckRun",
@@ -232,6 +238,7 @@ __all__ = [
     "LCRequiredDocument",
     "LCScrutinyItem",
     "LLMCall",
+    "LcTermsSheet",
     "LetterOfCredit",
     "Membership",
     "MemoryItem",
@@ -293,6 +300,8 @@ __all__ = [
     "SalesOrderLine",
     "SalesOrderLineCancellation",
     "SalesOrderVersion",
+    "Sample",
+    "SampleLine",
     "SavedView",
     "Shipment",
     "ShipmentDocRequirement",
