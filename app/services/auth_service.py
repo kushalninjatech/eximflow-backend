@@ -64,16 +64,16 @@ class AuthService:
                 raise PermissionDeniedError("You don't have access to this workspace.")
             role = Role(membership.role)
             membership_id = membership.id
-            allowed = await MembershipEntityRepository(s).for_membership(membership.id)
-            scope = frozenset(allowed) if allowed and role is not Role.OWNER else None
+            limited, live_entities = await MembershipEntityRepository(s).scope_of(membership.id)
+            scope = frozenset(limited) if limited and role is not Role.OWNER else None
             chosen = entity_id
             if chosen is not None:
                 live = await LegalEntityRepository(s).get_live(chosen)
                 if live is None or (scope is not None and chosen not in scope):
                     raise EntityForbiddenError(chosen)
-            elif scope is not None:
+            elif scope is not None and live_entities:
                 # A restricted member's new records default to their home entity.
-                chosen = allowed[0]
+                chosen = live_entities[0]
 
         structlog.contextvars.bind_contextvars(user_id=str(user_id), tenant_id=str(tenant_id))
         return CurrentUser(

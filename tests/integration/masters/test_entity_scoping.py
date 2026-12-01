@@ -134,3 +134,27 @@ async def test_a_restricted_admin_cannot_manage_entities(
         403,
         "entity_restricted",
     )
+
+
+async def test_archiving_a_members_only_entity_never_widens_their_access(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    buyer, acet = await customer(client, ws), await acetone(client, ws)
+    india_so = await sales_order(client, ws, buyer, acet)
+    spare = await dubai_entity(client, ws, code="SPARE")
+    sales, member_id = await member_headers(client, ws, Role.SALES)
+    await _restrict(client, ws, member_id, [spare["id"]])
+    archived = await client.delete(
+        f"{ENTITIES}/{spare['id']}", headers={**ws.headers(), "If-Match": 'W/"1"'}
+    )
+    assert archived.status_code == 204
+    listed = (await ok(await client.get(SO, headers=sales)))["items"]
+    assert india_so["id"] not in {s["id"] for s in listed}
+    body = {
+        "customer_id": buyer,
+        "currency": "USD",
+        "incoterm": "FOB",
+        "incoterm_place": "Nhava Sheva",
+        "lines": [line(acet)],
+    }
+    problem(await client.post(SO, json=body, headers=sales), 403, "entity_forbidden")

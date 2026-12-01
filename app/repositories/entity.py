@@ -209,6 +209,20 @@ class LegalEntityRepository(BaseRepository[LegalEntity]):
 class MembershipEntityRepository(BaseRepository[MembershipEntity]):
     model = MembershipEntity
 
+    async def scope_of(
+        self, membership_id: uuid.UUID
+    ) -> tuple[builtins.list[uuid.UUID], builtins.list[uuid.UUID]]:
+        """Every entity the member is limited to (archived ones too: archiving an entity must
+        never widen a member's access) and the live ones, home entity first."""
+        stmt = (
+            select(MembershipEntity.entity_id, LegalEntity.archived_at)
+            .join(LegalEntity, LegalEntity.id == MembershipEntity.entity_id)
+            .where(MembershipEntity.membership_id == membership_id)
+            .order_by(MembershipEntity.position, MembershipEntity.created_at)
+        )
+        rows = (await self.db.execute(stmt)).all()
+        return [r[0] for r in rows], [r[0] for r in rows if r[1] is None]
+
     async def for_membership(self, membership_id: uuid.UUID) -> builtins.list[uuid.UUID]:
         """The member's entities, home entity first (empty: every entity)."""
         stmt = (
