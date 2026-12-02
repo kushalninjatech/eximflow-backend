@@ -12,9 +12,8 @@ The same trade runs for two exporters (global from day one, ADR 0003):
 
 Each step is its own test so a gap is one precise failure. Steps run in order and share one
 `Journey` per pack; a step whose prerequisites failed is skipped (the first failure is the one to
-read). Steps that wait on work in flight are `xfail(strict=True)` with the reason: B3A (reports,
-open-balance imports) or a gap recorded in docs/plans/C-acceptance-gaps.md. Strict: they fail the
-run the moment the work lands, so the mark is removed then.
+read). A step waiting on work in flight is marked with `xfail(...)` (strict, with the gap's id in
+docs/plans/C-acceptance-gaps.md), so it fails the run the moment the work lands; today none is.
 
 All companies, people, numbers and documents are synthetic.
 """
@@ -51,6 +50,7 @@ from app.core.config import get_settings
 from app.core.webhook_signing import sign, svix_key
 from app.db.session import tenant_session
 from app.repositories.export import export_scope
+from app.services.compose.agreement import extract_fields
 from app.services.export_service import ExportJobs, ExportSettings
 from tests.access_support import (
     AD_CODE,
@@ -84,9 +84,6 @@ AI_TABLES = (
     "requirement_analyses",
     "purser_conversations",
 )
-
-B3A = "B3A pending (G4): reports (GET /reports/{key}, POST /exports {report}) — feat/reports"
-B3A_IMPORTS = "B3A pending (G1): open-balance import kinds (open_invoices…) — feat/import-balances"
 
 
 # ============================================================================ the two exporters
@@ -670,20 +667,35 @@ def product_rows(case: PackCase) -> list[dict[str, str]]:
 
 
 async def import_file(
-    api: Api, kind: str, rows: list[dict[str, str]], name: str
+    api: Api, kind: str, rows: list[dict[str, str]], name: str, *, as_: str = "owner"
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Template -> filled in -> uploaded -> every column mapped (no AI) -> checked."""
-    template = await api.get(f"/imports/templates/{kind}", format="json")
+    template = await api.get(f"/imports/templates/{kind}", format="json", as_=as_)
     fields = [(f["header"], f["field"]) for f in template["fields"]]
     data = xlsx([[h for h, _ in fields], *[[r.get(f, "") for _, f in fields] for r in rows]])
-    created = await api.upload("/imports", name, data, XLSX, {"kind": kind})
+    created = await api.upload("/imports", name, data, XLSX, {"kind": kind}, as_=as_)
     assert created["row_count"] == len(rows)
     assert not any(p["source"] == "ai" for p in created["proposal"])
     by_header = dict(fields)
     choice = {"columns": [{"column": p["column"], "field": by_header[p["header"]]}
                           for p in created["proposal"]]}  # fmt: skip
-    mapped = await api.post(f"/imports/{created['id']}/confirm-mapping", choice)
+    mapped = await api.post(f"/imports/{created['id']}/confirm-mapping", choice, as_=as_)
     return created, mapped
+
+
+async def import_open(
+    api: Api, kind: str, rows: list[dict[str, str]], *, as_: str, created: int
+) -> list[dict[str, Any]]:
+    """An open-balance kind through the wizard by the person who owns it: valid, confirmed,
+    confirming again creates nothing. Returns the import's rows (with the records made)."""
+    imp, mapped = await import_file(api, kind, rows, f"{kind}.xlsx", as_=as_)
+    assert (mapped["summary"]["valid"], mapped["summary"]["invalid"]) == (len(rows), 0), mapped
+    done = await api.post(f"/imports/{imp['id']}/confirm", as_=as_)
+    assert done["summary"]["created"] == created, done["summary"]
+    again = await api.post(f"/imports/{imp['id']}/confirm", as_=as_)
+    assert again["summary"] == done["summary"]
+    page = await api.get(f"/imports/{imp['id']}/rows", limit=200, as_=as_)
+    return list(page["items"])
 
 
 async def invalid_rows(api: Api, import_id: str) -> list[dict[str, Any]]:
@@ -769,35 +781,107 @@ async def test_step_02_import_50_parties_and_30_products_fixing_two_errors(
     j.done.add("step_02")
 
 
+def day_first(offset: int) -> str:
+    """A date `offset` days from today, written day first as spreadsheets do."""
+    return f"{TODAY + timedelta(days=offset):%d/%m/%Y}"
+
+
+# The customer whose business predates EximFlow: a party of the step-2 file in another country
+# than the exporter (Aurora, Germany, for the Indian exporter; Juniper, UK, for the German one).
+OPEN_BUYER = {"IN": ("Aurora Textiles Synthetic IN", "DEHAM", "Germany"),
+              "DE": ("Juniper Ceramics Synthetic DE", "GBFXT", "United Kingdom")}  # fmt: skip
+
+
 @packs()
-async def test_step_02b_import_open_balances(client: httpx.AsyncClient, journey: Journey) -> None:
-    """The open book a new workspace starts with: an invoice raised before EximFlow, still open
-    (API_PLAN §14 import kinds; docs/plans/C0-import-balances.md on feat/import-balances)."""
+async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey: Journey) -> None:
+    """The open book a new workspace starts with, through the wizard's open-balance kinds (ADRs
+    0112-0114), each imported by the person who owns it: a price list and an open order (sales),
+    a shipment at sea and an LC drawn on (operations), an invoice part paid and (IN) its part
+    realised (finance). The EU pack tracks no realisation: that row is refused, not required."""
     j = journey
     j.needs("step_02")
     api = Api(client, j)
-    template = await api.get("/imports/templates/open_invoices", format="json")
-    values = {
-        "invoice_number": f"OLD-{j.case.code}-0001",
-        "buyer": f"Aurora Textiles Synthetic {j.case.code}",
-        "currency": "USD",
-        "amount": "1500.00",
-        "issue_date": (TODAY - timedelta(days=50)).isoformat(),
-        "due_date": (TODAY - timedelta(days=20)).isoformat(),
-    }
-    fields = [(f["header"], f["field"]) for f in template["fields"]]
-    data = xlsx([[h for h, _ in fields], [values.get(f, "") for _, f in fields]])
-    created = await api.upload("/imports", "open_invoices.xlsx", data, XLSX,
-                               {"kind": "open_invoices"})  # fmt: skip
-    by_header = dict(fields)
-    choice = {"columns": [{"column": p["column"], "field": by_header[p["header"]]}
-                          for p in created["proposal"]]}  # fmt: skip
-    mapped = await api.post(f"/imports/{created['id']}/confirm-mapping", choice, as_="finance")
-    assert mapped["summary"]["invalid"] == 0
-    done = await api.post(f"/imports/{created['id']}/confirm", as_="finance")
-    assert done["summary"]["created"] == 1
+    code, case = j.case.code, j.case
+    buyer, pod, country = OPEN_BUYER[code]
+    sku = f"SYN-{code}-002"  # toluene, not the product the 13-step trade sells
+    order, shipment, invoice, lc = (f"OB-{x}-{code}-1" for x in ("SO", "EXP", "INV", "LC"))
+
+    await import_open(api, "price_lists", [
+        {"price_list_name": f"General FOB {code}", "currency": "USD", "incoterm": "FOB",
+         "sku": sku, "unit": "kg", "unit_price": "1.10", "price_breaks": "5000=1.05"},
+    ], as_="sales", created=1)  # fmt: skip
+    [order_row] = await import_open(api, "open_orders", [
+        {"order_number": order, "buyer": buyer, "customer_po_number": f"PO-{code}-OLD",
+         "currency": "USD", "incoterm": "FOB", "incoterm_place": case.port,
+         "payment_method": "CAD", "sku": sku, "quantity": "8000", "unit": "kg",
+         "unit_price": "1.10", "shipped_quantity": "2000"},
+    ], as_="sales", created=1)  # fmt: skip
+    await import_open(api, "open_shipments", [
+        {"shipment_number": shipment, "trade_direction": "Export", "buyer": buyer,
+         "order_number": order, "mode": "Sea", "pol": case.port, "pod": pod,
+         "origin_country": COUNTRY_NAMES[case.country], "destination_country": country,
+         "incoterm": "FOB", "incoterm_place": case.port, "payment_method": "CAD",
+         "etd": day_first(-12), "eta": day_first(16), "container_numbers": "MSCU1234566",
+         "bl_number": f"MEDU{code}OB1", "ops_state": "Sailed", "documents_state": "In progress",
+         "money_state": "Invoiced", "sku": sku, "quantity": "3000", "unit": "kg"},
+    ], as_="operations", created=1)  # fmt: skip
+    [invoice_row] = await import_open(api, "open_invoices", [
+        {"invoice_number": invoice, "buyer": buyer, "order_number": order,
+         "shipment_number": shipment, "currency": "USD", "invoice_date": day_first(-10),
+         "due_date": day_first(20), "invoice_amount": "3300.00", "outstanding_amount": "2300.00",
+         "fx_rate": case.fx_rate},
+    ], as_="finance", created=1)  # fmt: skip
+    [lc_row] = await import_open(api, "open_lcs", [
+        {"lc_number": lc, "applicant": buyer, "issuing_bank": "Synthetic Handelsbank AG",
+         "currency": "USD", "lc_amount": "8800.00", "tolerance_plus": "5",
+         "tolerance_minus": "5", "issue_date": day_first(-60), "expiry_date": day_first(60),
+         "latest_ship_date": day_first(30), "partial_shipments": "Allowed",
+         "drawn_amount": "3300.00", "settled_amount": "1000.00", "lc_status": "Accepted",
+         "order_number": order},
+    ], as_="operations", created=1)  # fmt: skip
+    realised = {"invoice_number": invoice, "realised_amount": "1000.00",
+                "realised_on": day_first(-5), "payment_reference": f"SWIFT-{code}-OB1",
+                "realisation_stage": "Bank advice", "stage_reference": f"FIRA-{code}-OB1",
+                "stage_date": day_first(-4), "declaration_number": "7712345",
+                "declaration_date": day_first(-13)}  # fmt: skip
+    if case.realisation:
+        await import_open(api, "open_realisations", [realised], as_="finance", created=1)
+    else:
+        imp, mapped = await import_file(api, "open_realisations", [realised],
+                                        "open_realisations.xlsx", as_="finance")  # fmt: skip
+        assert mapped["summary"]["invalid"] == 1
+        [refused] = await invalid_rows(api, imp["id"])
+        assert [e["code"] for e in refused["errors"]] == ["invoice_direction"]
+
+    # The book reads right from day one: the invoice owes USD 2,300 in ageing, the order has
+    # 3,000 kg left to ship, the LC USD 3,300 drawn, and (IN) the realisation is under way.
+    buyer_id = (await find_party(api, buyer))["id"]
     ageing = await api.get("/payments/ageing", as_="finance", group_by="buyer")
-    assert any(t["currency"] == "USD" for t in ageing["totals"])
+    [group] = [g for g in ageing["groups"] if g["key"] == buyer_id]
+    assert [(c["currency"], c["total"]) for c in group["currencies"]] == [("USD", "2300.0000")]
+    fulfilment = await api.get(f"{SO}/{order_row['entity_id']}/fulfilment", as_="sales")
+    [line] = fulfilment["lines"]
+    assert (line["ordered"], line["shipped"], line["balance"]) == (
+        "8000.0000",
+        "5000.0000",
+        "3000.0000",
+    )
+    use = await api.get(f"/letters-of-credit/{lc_row['entity_id']}/utilisation", as_="operations")
+    assert use["drawn_amount"] == "3300.0000"
+    register = await api.get("/realisations", as_="finance")
+    open_entries = [r for r in register["items"] if r["invoice_ref"] == invoice]
+    if case.realisation:
+        [entry] = open_entries
+        assert entry["current_stage"] == "bank_advice"
+    else:
+        assert open_entries == []
+    j.ids["open_invoice"] = invoice
+    j.ids["open_order"] = order_row["entity_id"]
+    j.records["open_invoice"] = ("invoice", invoice_row["entity_id"])
+    j.records["open_order"] = ("sales_order", order_row["entity_id"])
+
+    await assert_ai_off(j)
+    j.done.add("step_02b")
 
 
 # ============================================================================ step 3: quotation
@@ -1031,26 +1115,39 @@ async def test_step_04_sales_order_with_buyer_po_proforma_and_30pct_advance(
     so = await api.post(f"{SO}/{so['id']}/transitions", {"to": "confirmed"}, as_="sales")
     assert so["status"] == "confirmed"
 
-    # ---- the 30% advance: requested by the proforma, received, matched (finance)
-    advance = await api.post(
+    # ---- the 30% advance (ADR 0121): the proforma asks for it; the receipt is held for the
+    # order as an advance answering the proforma, until it is applied to the commercial invoice
+    proforma = await api.post(
         "/invoices", {"sales_order_id": so["id"], "kind": "proforma"}, as_="finance", code=201
     )
-    assert (advance["total_amount"], advance["ref"]) == (money(ADVANCE), so["pi_number"])
+    assert (proforma["total_amount"], proforma["ref"]) == (money(ADVANCE), so["pi_number"])
     received = await api.post(
         "/payments",
         {"amount": f"{ADVANCE:.2f}", "currency": "USD", "value_date": TODAY.isoformat(),
-         "payer_party_id": j.ids["buyer"], "bank_reference": f"SYN-ADV-{j.case.code}-001"},
+         "payer_party_id": j.ids["buyer"], "bank_reference": f"SYN-ADV-{j.case.code}-001",
+         "sales_order_id": so["id"], "proforma_invoice_id": proforma["id"]},
         as_="finance", code=201,
     )  # fmt: skip
-    matched = await api.post(
-        f"/payments/{received['id']}/allocate",
-        {"lines": [{"invoice_id": advance["id"], "amount": f"{ADVANCE:.2f}"}]},
-        as_="finance",
+    [advance] = received["advances"]
+    assert (advance["status"], advance["amount"], advance["proforma_ref"]) == (
+        "held",
+        money(ADVANCE),
+        so["pi_number"],
     )
-    assert matched["invoices"][0]["status"] == "paid"
-    on_order = await api.get("/invoices", as_="finance", sales_order_id=so["id"])
-    assert [(i["kind"], i["status"]) for i in on_order["items"]] == [("proforma", "paid")]
-    j.ids["advance_invoice"] = advance["id"]
+    # The proforma is answered (it stops ageing); the money stays held for the order.
+    proforma = await api.get(f"/invoices/{proforma['id']}", as_="finance")
+    assert proforma["status"] == "paid"
+    order_money = await api.get(f"{SO}/{so['id']}/money", as_="finance")
+    [held] = order_money["advance_totals"]
+    assert (held["currency"], held["received"], held["applied"], held["remaining"]) == (
+        "USD",
+        money(ADVANCE),
+        money(Decimal(0)),
+        money(ADVANCE),
+    )
+    assert order_money["advance_requested"] == money(ADVANCE)
+    j.ids["advance_invoice"] = proforma["id"]
+    j.ids["advance"] = advance["id"]
     j.ids["advance_payment"] = received["id"]
     j.records["advance_payment"] = ("payment", received["id"])
 
@@ -1358,23 +1455,14 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
                              as_=ops, code=201)  # fmt: skip
         assert gen["mime_type"] == is_pdf(renderer)
         generated[doc_type] = gen
-    j.ids["generated_status"] = {t: g["status"] for t, g in generated.items()}
-    assert (generated["DRAFT"]["status"], generated["LC_COVER"]["status"]) == (
-        "proposed",
-        "proposed",
-    )
+    # The 30% advance was received (step 4): the CI deducts it and the LC (the 70% balance)
+    # covers what is drawn, so the Document check finds nothing to decide (step 7b looks closer).
+    assert {t: g["status"] for t, g in generated.items()} == {
+        "CI": "proposed",
+        "DRAFT": "proposed",
+        "LC_COVER": "proposed",
+    }, {t: g["findings"] for t, g in generated.items()}
     j.ids["generated"] = {t: g["id"] for t, g in generated.items()}
-    # The CI shows the full USD 20,000; the LC covers the 70% balance. Until the paid advance is
-    # deducted on the invoice (step 7b, a recorded gap) the Document check flags the amount, and
-    # the documentation person decides it by hand: the amount drawn is within the LC.
-    if generated["CI"]["status"] == "blocked":
-        found = await api.get("/discrepancies", as_=ops, shipment_id=sid, status="open")
-        blocking = [d for d in found["items"] if d["severity"] == "blocking"]
-        assert {d["rule_key"] for d in blocking} == {"lc.amount_within_tolerance"}
-        for d in blocking:
-            note = f"Advance USD {ADVANCE:,.2f} received; USD {BALANCE:,.2f} drawn under the LC"
-            decided = await api.post(f"/discrepancies/{d['id']}/accept", {"note": note}, as_=ops)
-            assert decided["status"] == "accepted"
     # The documents carry the LC's number (LC condition 47A) and the shipment's figures.
     ci_data = await api.get(f"/documents/{generated['CI']['document_id']}/data", as_=ops)
     lc = await api.get(f"/letters-of-credit/{j.ids['lc']}", as_=ops)
@@ -1441,37 +1529,40 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     j.done.add("step_07")
 
 
-GAP_ADVANCE_ON_DOCUMENTS = (
-    "gap G2 (money-gaps: advances applied to later invoices): the paid advance isn't deducted "
-    "on the CI, and the bill of exchange and covering letter draw the full invoice value under "
-    "the LC — docs/plans/C-acceptance-gaps.md"
-)
+def printed(html: str) -> dict[str, list[str]]:
+    """What a generated document printed, by field (its `data-field` marks)."""
+    return extract_fields(html)
 
 
-def plain(html: str) -> str:
-    return html.replace(",", "").replace("\u00a0", " ")
-
-
-@packs(IN=xfail(GAP_ADVANCE_ON_DOCUMENTS), DE=xfail(GAP_ADVANCE_ON_DOCUMENTS))
+@packs()
 async def test_step_07b_paid_advance_deducted_and_only_the_balance_drawn_under_the_lc(
     client: httpx.AsyncClient, journey: Journey
 ) -> None:
     """With USD 6,000 received in advance, the invoice shows the full USD 20,000 less the
-    advance, and the bill of exchange and covering letter draw USD 14,000 under the LC (ISBP 745
-    C10: an invoice may show a deduction for an advance payment). The Document check compares the
-    amount drawn with the LC, so nothing needs deciding by hand."""
+    advance and USD 14,000 due, and the bill of exchange and covering letter draw USD 14,000
+    under the USD 14,000 LC (ISBP 745: an invoice may show a deduction for an advance payment).
+    The Document check compares the amount due with the LC, so nothing needs deciding by hand."""
     j = journey
     j.needs("step_07")
     api = Api(client, j)
-    assert j.ids["generated_status"]["CI"] == "proposed"
-    ci = plain((await api.raw("GET", f"/generated-documents/{j.ids['generated']['CI']}/html")).text)
-    assert f"{ADVANCE:.2f}" in ci
-    assert f"{BALANCE:.2f}" in ci
-    for doc_type in ("DRAFT", "LC_COVER"):
-        html = await api.raw("GET", f"/generated-documents/{j.ids['generated'][doc_type]}/html")
-        assert html.status_code == 200
-        assert f"{BALANCE:.2f}" in plain(html.text), doc_type
-        assert f"{TOTAL:.2f}" not in plain(html.text), doc_type
+    html = {
+        doc_type: (await api.raw("GET", f"/generated-documents/{gid}/html", as_="operations")).text
+        for doc_type, gid in j.ids["generated"].items()
+    }
+    ci = printed(html["CI"])
+    assert (ci["invoice.amount"], ci["totals.advance_received"], ci["totals.amount_due"]) == (
+        ["20,000.00"],
+        ["6,000.00"],
+        ["14,000.00"],
+    )
+    draft = printed(html["DRAFT"])
+    assert draft["bill.amount"] == ["14,000.00"]
+    assert "invoice.amount" not in draft  # never the invoice total
+    assert "FOURTEEN THOUSAND" in html["DRAFT"].upper()
+    cover = printed(html["LC_COVER"])
+    assert cover["bill.amount"] == ["14,000.00"]
+    checks = await api.get("/discrepancies", as_="operations", shipment_id=j.ids["shipment"])
+    assert "lc.amount_within_tolerance" not in {d["rule_key"] for d in checks["items"]}
 
 
 # ============================================================================ step 8: BL, customs
@@ -1694,13 +1785,6 @@ async def test_step_09_documents_presented_under_the_lc_discrepancy_recorded_and
 # ============================================================================ step 10: money
 
 
-GAP_ADVANCE_APPLIED = (
-    "gap G3 (money-gaps: advances applied to later invoices): the commercial invoice of an "
-    "order whose advance was received doesn't take the advance off; it is moved by hand — "
-    "docs/plans/C-acceptance-gaps.md"
-)
-
-
 async def ageing_for_buyer(api: Api, j: Journey) -> tuple[str | None, str | None]:
     """The buyer's open receivables in USD and in the base currency (None: nothing open)."""
     report = await api.get("/payments/ageing", as_="finance", group_by="buyer")
@@ -1734,9 +1818,19 @@ async def test_step_10_commercial_invoice_balance_receipt_with_charges_ageing_to
     j.ids["invoice"] = inv["id"]
     j.ids["invoice_ref"] = inv["ref"]
     j.records["invoice"] = ("invoice", inv["id"])
-    j.ids["invoice_outstanding_at_issue"] = inv["outstanding_amount"]
     usd, _ = await ageing_for_buyer(api, j)
-    assert usd is not None
+    assert usd == money(TOTAL)
+
+    # ---- the advance held for the order is applied to its invoice (ADR 0121)
+    applied = await api.post(
+        f"/advances/{j.ids['advance']}/apply",
+        {"lines": [{"invoice_id": inv["id"], "amount": f"{ADVANCE:.2f}"}]},
+        as_=fin,
+    )
+    assert applied["advance"]["status"] == "applied"
+    [after_advance] = applied["invoices"]
+    assert (after_advance["id"], after_advance["outstanding_amount"]) == (inv["id"], money(BALANCE))
+    j.ids["invoice_outstanding_after_advance"] = after_advance["outstanding_amount"]
 
     # ---- the LC proceeds: USD 14,000 less USD 35 charges credited; matched
     received = await api.post(
@@ -1754,35 +1848,9 @@ async def test_step_10_commercial_invoice_balance_receipt_with_charges_ageing_to
     )  # fmt: skip
     j.ids["balance_payment"] = received["id"]
     j.records["balance_payment"] = ("payment", received["id"])
-
-    # ---- the advance: until it applies itself (step 10b), moved from the proforma by hand
-    inv = await api.get(f"/invoices/{inv['id']}", as_=fin)
-    if Decimal(inv["outstanding_amount"]) == ADVANCE:
-        advance = await api.get(f"/payments/{j.ids['advance_payment']}", as_=fin)
-        [allocation] = advance["allocations"]
-        assert allocation["invoice_id"] == j.ids["advance_invoice"]
-        r = await api.raw(
-            "DELETE",
-            f"/payments/{advance['id']}/allocations/{allocation['id']}",
-            params={"reason": "Advance applied to the commercial invoice"},
-            as_=fin,
-            version=advance["version"],
-        )
-        assert r.status_code == 200, r.text
-        proforma = await api.get(f"/invoices/{j.ids['advance_invoice']}", as_=fin)
-        await api.post(
-            f"/invoices/{proforma['id']}/transitions",
-            {"to": "cancelled", "reason": "Advance applied to the commercial invoice"},
-            as_=fin, version=proforma["version"],
-        )  # fmt: skip
-        await api.post(
-            f"/payments/{advance['id']}/allocate",
-            {"lines": [{"invoice_id": inv["id"], "amount": f"{ADVANCE:.2f}"}]},
-            as_=fin,
-        )
+    assert matched["invoices"][0]["id"] == inv["id"]
     inv = await api.get(f"/invoices/{inv['id']}", as_=fin)
     assert (inv["status"], inv["outstanding_amount"]) == ("paid", money(Decimal(0)))
-    assert matched["invoices"][0]["id"] == inv["id"]
 
     # ---- ageing: nothing open for the buyer, in USD or in the base currency
     usd, base = await ageing_for_buyer(api, j)
@@ -1802,15 +1870,31 @@ async def test_step_10_commercial_invoice_balance_receipt_with_charges_ageing_to
     j.done.add("step_10")
 
 
-@packs(IN=xfail(GAP_ADVANCE_APPLIED), DE=xfail(GAP_ADVANCE_APPLIED))
-async def test_step_10b_the_paid_advance_is_applied_to_the_commercial_invoice(
+@packs()
+async def test_step_10b_the_advance_applied_and_the_buyers_account_settled(
     client: httpx.AsyncClient, journey: Journey
 ) -> None:
-    """The invoice raised for an order whose 30% advance was received owes only the balance:
-    USD 14,000 outstanding when it is issued, without moving the advance by hand."""
+    """The order's money (SO-02f) shows the 30% advance received and applied, nothing held and
+    nothing owed; the buyer's statement of account (PTY-03h) closes at zero."""
     j = journey
     j.needs("step_10")
-    assert j.ids["invoice_outstanding_at_issue"] == money(BALANCE)
+    api = Api(client, j)
+    assert j.ids["invoice_outstanding_after_advance"] == money(BALANCE)
+    order_money = await api.get(f"{SO}/{j.ids['so']}/money", as_="finance")
+    [advances] = order_money["advance_totals"]
+    assert (advances["received"], advances["applied"], advances["remaining"]) == (
+        money(ADVANCE),
+        money(ADVANCE),
+        money(Decimal(0)),
+    )
+    assert [a["status"] for a in order_money["advances"]] == ["applied"]
+    assert order_money["invoiced"] == money(TOTAL)
+    # Nothing owed on the order in any currency, net of advances.
+    assert [r for r in order_money["receivable"] if Decimal(r["net"] or 0) != 0] == []
+    statement = await api.get(f"/parties/{j.ids['buyer']}/statement", as_="finance",
+                              currency="USD")  # fmt: skip
+    [account] = statement["currencies"]
+    assert account["closing_balance"] == money(Decimal(0))
 
 
 # ============================================================================ step 11: closing
@@ -1989,11 +2073,12 @@ async def test_step_12_order_book_export_register_ageing_and_realisation_exporte
     client: httpx.AsyncClient, journey: Journey, s3: S3Storage
 ) -> None:
     """Run order book, export register, receivables ageing and realisation pending; export each
-    to XLSX (API_PLAN §14: `GET /reports/{key}`, `POST /exports {report, format}`; B3A
-    feat/reports, docs/plans/C7-reports.md). Realisation pending exists only where the pack
-    tracks realisation: for the EU exporter it is correctly not offered."""
+    to XLSX (API_PLAN §14: `GET /reports/{key}`, `POST /exports {report, format}`; ADRs
+    0109-0111). Realisation pending exists only where the pack tracks realisation: for the EU
+    exporter it is correctly not offered. The open book imported in step 2b is on the pending
+    lists; the 13-step trade, closed, is only on the export register."""
     j = journey
-    j.needs("step_11")
+    j.needs("step_11", "step_02b")
     api = Api(client, j)
     case = j.case
     keys = ["order-book", "export-register", "receivables-ageing"]
@@ -2016,6 +2101,11 @@ async def test_step_12_order_book_export_register_ageing_and_realisation_exporte
     assert j.ids["so"] not in json.dumps([r["links"] for r in data["order-book"]["rows"]])
     if case.realisation:
         assert j.ids["invoice_ref"] not in refs["realisation-pending"]  # realised, e-BRC in
+    # The imported open book: still owed, still to ship, (IN) still to realise.
+    assert j.ids["open_invoice"] in refs["receivables-ageing"]
+    assert j.ids["open_order"] in json.dumps([r["links"] for r in data["order-book"]["rows"]])
+    if case.realisation:
+        assert j.ids["open_invoice"] in refs["realisation-pending"]
 
     # Each to XLSX: the job runs, the file downloads, the sheet has the report's columns.
     for key in keys:
