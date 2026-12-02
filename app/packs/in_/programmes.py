@@ -1,0 +1,238 @@
+"""India: export incentive, refund and relief programmes for the tracker (ADR 0045, ADR 0126).
+
+Checked 2026-12-02:
+
+- RoDTEP: the claim is the item-level declaration on the shipping bill; the credit issues after
+  the LEO and the export manifest (Customs Notification 76/2021-Cus (N.T.)). The exporter creates
+  the e-scrip within one year of the scroll, else the system creates it (Electronic Duty Credit
+  Ledger Regulations 2021 reg. 4(1); Bengaluru Customs PN 34/2021); e-scrips are valid two years
+  (Notification 79/2022-Cus (N.T.); PN 09/2022). The scheme runs to 31 Dec 2026 (DGFT
+  Notification 41/2026-27). No separate claim deadline exists, so no window.
+- RoSCTL: declared on the shipping bill like RoDTEP (PN 35/2021); extended to 31 Dec 2026.
+- IGST refund: the shipping bill is the refund application once the export manifest and GSTR-3B
+  are filed (CGST Rules r. 96(1)); refunds are applied for within two years of the relevant date,
+  for goods by sea or air the day the ship or aircraft leaves India (CGST Act s. 54(1), Expl. 2).
+- Advance Authorisation: export obligation within 18 months of issue (HBP 2023 para 4.40(a));
+  EODC application within six months after it ends (para 4.43(b)).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from app.packs.base import (
+    ClaimStep,
+    ClaimWindow,
+    DeadlineAnchor,
+    IncentiveProgram,
+    ProgrammeKind,
+    ReliefTerms,
+)
+from app.packs.in_.payments import (
+    DECLARATION_FIELDS,
+    DECLARATION_ONLY,
+    DRAWBACK_RULES,
+    IGST_REFUND_RULES,
+    RODTEP_RULES,
+)
+
+PN_34_2021 = "https://bangalorecustoms.gov.in/wp-content/uploads/2024/05/mcc_pn_34_2021.pdf"
+PN_35_2021 = "https://bangalorecustoms.gov.in/wp-content/uploads/2024/05/mcc_pn_35_2021.pdf"
+PN_09_2022 = "https://bangalorecustoms.gov.in/wp-content/uploads/2023/12/cco_pn_09_2022-1.pdf"
+HBP_CH4 = "https://content.dgft.gov.in/Website/HBP_07_2026_Chapter_04.pdf"
+FTP_CH4 = "https://content.dgft.gov.in/Website/Chapter_4_Revised_FTP_2026.pdf"
+DGFT_41_2026 = (
+    "https://content.dgft.gov.in/Website/dgftprod/be0b7ef2-e1e3-48a1-adc8-529ba4de48c5/"
+    "RODTEP%20NOTIFICATION.pdf"
+)
+ROSCTL_2026_COPY = (
+    "https://a2ztaxcorp.net/wp-content/uploads/2026/10/"
+    "Notification-dated-30.09.2026-reg-extension-of-RoSCTL-English.pdf"
+)
+DRAWBACK_RULES_COPY = "https://taxguru.in/?p=624490"
+CGST_RULE_96 = (
+    "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/"
+    "chapter10/rule96_v1.00.html"
+)
+CGST_S54 = (
+    "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/"
+    "active/chapter11/section54_v1.00.html"
+)
+
+SCHEME_END = date(2026, 12, 31)
+_EGM = ClaimStep("Export manifest (EGM)", "the shipping line", "Filed after sailing.")
+_LEO = ClaimStep("Let export order (LEO)", "customs")
+
+RODTEP = IncentiveProgram(
+    "RODTEP",
+    "RoDTEP (Remission of Duties and Taxes on Exported Products)",
+    rules=RODTEP_RULES,
+    declaration_fields=(*DECLARATION_FIELDS, "rodtep_claimed"),
+    kind=ProgrammeKind.INCENTIVE,
+    sources=(DGFT_41_2026, PN_34_2021, PN_09_2022, HBP_CH4),
+    effective_to=SCHEME_END,
+    steps=(
+        ClaimStep(
+            "Declare RoDTEP on the shipping bill",
+            "your customs broker",
+            "Item by item; the declaration is the claim.",
+        ),
+        _LEO,
+        _EGM,
+        ClaimStep("Scroll generated", "customs", "The credit is listed in your ledger on ICEGATE."),
+        ClaimStep(
+            "Create the e-scrip",
+            "you",
+            "Within one year of the scroll, else ICEGATE creates it.",
+        ),
+        ClaimStep(
+            "Use or transfer the e-scrip",
+            "you",
+            "Within its two-year validity; unused credit lapses.",
+        ),
+        ClaimStep(
+            "Annual RoDTEP return",
+            "you",
+            "Missed past 30 June, further scrolls stop (HBP 2023 para 4.94).",
+        ),
+    ),
+    records=(
+        "Shipping bill with the RoDTEP declaration on each item",
+        "Export manifest (EGM)",
+        "e-scrip number and its use or transfer",
+    ),
+    notes=(
+        "Exports up to 31 Dec 2026 (DGFT Notification 41/2026-27).",
+        "e-scrips are valid two years from creation.",
+    ),
+)
+
+ROSCTL = IncentiveProgram(
+    "ROSCTL",
+    "RoSCTL (Rebate of State and Central Taxes and Levies)",
+    rules=DECLARATION_ONLY,
+    kind=ProgrammeKind.INCENTIVE,
+    sources=(PN_35_2021, ROSCTL_2026_COPY),
+    effective_to=SCHEME_END,
+    steps=(
+        ClaimStep(
+            "Declare RoSCTL on the shipping bill",
+            "your customs broker",
+            "Item by item, with the drawback claim.",
+        ),
+        _LEO,
+        _EGM,
+        ClaimStep("Create and use the e-scrip", "you", "As for RoDTEP."),
+    ),
+    records=("Shipping bill with the RoSCTL declaration on each item",),
+    verified=False,
+    verify="the Ministry of Textiles notification of 30.09.2026 extending RoSCTL to "
+    "31.12.2026 (read from a copy on a secondary site; texmin.gov.in refused access)",
+)
+
+DRAWBACK = IncentiveProgram(
+    "DRAWBACK",
+    "Duty drawback",
+    rules=DRAWBACK_RULES,
+    declaration_fields=(*DECLARATION_FIELDS, "drawback_claimed"),
+    kind=ProgrammeKind.DRAWBACK,
+    sources=(DRAWBACK_RULES_COPY,),
+    steps=(
+        ClaimStep(
+            "File the shipping bill under drawback",
+            "your customs broker",
+            "With the drawback serial numbers; the shipping bill is the claim from the LEO date.",
+        ),
+        _LEO,
+        _EGM,
+        ClaimStep("Drawback credited", "customs", "To your bank account registered with customs."),
+        ClaimStep(
+            "Supplementary claim, if under-paid",
+            "you",
+            "Within three months (extendable for a fee).",
+        ),
+    ),
+    records=("Shipping bill filed under the drawback scheme", "Export manifest (EGM)"),
+    verified=False,
+    verify="Drawback Rules 2017 rule 14(1) (the EDI shipping bill is the claim, filed on the LEO "
+    "date) and rule 16 (supplementary claims within three months), read on a secondary site; "
+    "check the gazette G.S.R. 1177(E) of 21.09.2017",
+)
+
+IGST_REFUND = IncentiveProgram(
+    "IGST_REFUND",
+    "IGST refund on exports",
+    rules=IGST_REFUND_RULES,
+    declaration_fields=(*DECLARATION_FIELDS, "egm_filed"),
+    kind=ProgrammeKind.REFUND,
+    sources=(CGST_RULE_96, CGST_S54),
+    windows=(
+        ClaimWindow(
+            anchor=DeadlineAnchor.EXIT_DATE,
+            months=24,
+            basis="two years from the day the ship or aircraft carrying the goods leaves India "
+            "(CGST Act s. 54(1), Explanation 2(a))",
+            sources=(CGST_S54,),
+        ),
+    ),
+    steps=(
+        ClaimStep(
+            "Report the export with IGST paid",
+            "you",
+            "In GSTR-1 (table 6A) and file GSTR-3B for the month.",
+        ),
+        ClaimStep("Shipping bill with IGST paid", "your customs broker"),
+        _EGM,
+        ClaimStep(
+            "Refund processed",
+            "customs",
+            "The shipping bill is the refund application once the EGM and GSTR-3B are filed and "
+            "they match GSTR-1 (CGST Rules r. 96(1)).",
+        ),
+    ),
+    records=("Shipping bill", "Export manifest (EGM)", "GSTR-1 and GSTR-3B for the month"),
+)
+
+ADVANCE_AUTHORISATION = IncentiveProgram(
+    "ADVANCE_AUTHORISATION",
+    "Advance Authorisation",
+    rules=DECLARATION_ONLY,
+    kind=ProgrammeKind.RELIEF,
+    sources=(HBP_CH4, FTP_CH4),
+    relief=ReliefTerms(
+        authorisation_label="Advance Authorisation number",
+        debit="Inputs imported duty-free against the authorisation",
+        discharge="Exports against the authorisation within the export obligation period: 18 "
+        "months from the date of issue (HBP 2023 para 4.40(a))",
+        closing="Export obligation discharge (EODC) application within six months after the "
+        "export obligation period ends (HBP 2023 para 4.43(b))",
+        sources=(HBP_CH4,),
+    ),
+    steps=(
+        ClaimStep("Hold the authorisation", "you", "Issued by DGFT."),
+        ClaimStep("Import inputs duty-free", "your customs broker"),
+        ClaimStep(
+            "Export against the authorisation",
+            "your customs broker",
+            "Shipping bills name the authorisation.",
+        ),
+        ClaimStep(
+            "Apply for EODC",
+            "you",
+            "Within six months after the export obligation period ends.",
+        ),
+    ),
+    records=(
+        "Shipping bills and bills of entry against the authorisation",
+        "EODC application and the redemption letter",
+    ),
+)
+
+EPCG = IncentiveProgram(
+    "EPCG", "Export Promotion Capital Goods", rules=DECLARATION_ONLY, kind=ProgrammeKind.RELIEF
+)
+EOU_SEZ = IncentiveProgram(
+    "EOU_SEZ", "EOU / SEZ schemes", rules=DECLARATION_ONLY, kind=ProgrammeKind.RELIEF
+)
+
+PROGRAMMES = (RODTEP, ROSCTL, DRAWBACK, ADVANCE_AUTHORISATION, EPCG, IGST_REFUND, EOU_SEZ)

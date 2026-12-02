@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -66,10 +67,12 @@ PACK = CountryPack(
         DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ASYCUDA World"),
     ),
     incentive_programs=(
-        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouse", IMPORT),
-        IncentiveProgram("DRAWBACK", "Duty drawback (DEDO)"),
-        IncentiveProgram("CASH_INCENTIVE", "Export cash incentives"),
-        IncentiveProgram("EPZ", "Export processing zones / economic zones", IMPORT),
+        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouse", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram("DRAWBACK", "Duty drawback (DEDO)", kind=ProgrammeKind.DRAWBACK),
+        IncentiveProgram("CASH_INCENTIVE", "Export cash incentives", kind=ProgrammeKind.INCENTIVE),
+        IncentiveProgram(
+            "EPZ", "Export processing zones / economic zones", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("ASYCUDA World", "Bangladesh Single Window"),
     notes=(

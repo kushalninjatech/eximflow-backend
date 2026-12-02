@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -88,9 +89,13 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram("SCHEDULE_4_REBATE", "Schedule 4 rebates", IMPORT),
-        IncentiveProgram("SCHEDULE_5_DRAWBACK", "Schedule 5 drawbacks"),
-        IncentiveProgram("SEZ", "Special economic zones", IMPORT),
+        IncentiveProgram(
+            "SCHEDULE_4_REBATE", "Schedule 4 rebates", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "SCHEDULE_5_DRAWBACK", "Schedule 5 drawbacks", kind=ProgrammeKind.DRAWBACK
+        ),
+        IncentiveProgram("SEZ", "Special economic zones", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
     customs_systems=("SARS eFiling (customs)",),
     notes=(

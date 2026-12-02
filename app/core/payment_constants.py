@@ -147,6 +147,13 @@ class IncentiveStatus(StrEnum):
     EXPIRED = "expired"
 
 
+class DeadlineSource(StrEnum):
+    """Where a claim's deadline came from (ADR 0126): the pack's claim window, or a person."""
+
+    PACK = "pack"
+    PERSON = "person"
+
+
 # Claims still expected to bring money in ("incentives due" on the summary).
 OPEN_INCENTIVE_STATUSES = frozenset(
     {

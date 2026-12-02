@@ -34,6 +34,16 @@ PackCode = Annotated[
 ]
 
 
+class CapabilityRead(BaseModel):
+    """How deep the pack goes for one capability (ADR 0127), computed from its data."""
+
+    key: str  # tax_ids, tariff, customs, incentives, realisation, registrations, ...
+    label: str
+    depth: str  # deep / standard / basic / none
+    depth_label: str
+    basis: str  # why, from the pack's data
+
+
 class CountryPackSummary(BaseModel):
     code: str
     name: str
@@ -44,6 +54,7 @@ class CountryPackSummary(BaseModel):
     realises_proceeds: bool
     incentive_programmes: int
     parameters: int
+    capabilities: list[CapabilityRead]
 
 
 class CountryPackList(BaseModel):
@@ -107,10 +118,68 @@ class RemittanceInfo(BaseModel):
     notes: list[str]
 
 
+class ClaimWindowInfo(BaseModel):
+    anchor: str  # export_date / exit_date / import_date
+    months: int
+    days: int
+    # "MM-DD" of the year after the anchor, instead of a period (China: 04-30).
+    next_year_by: str | None
+    basis: str
+    effective_from: date | None
+    effective_to: date | None
+    current: bool
+    # A claim not filed by the deadline is lost; the tracker blocks it once the date has passed.
+    lapses: bool
+    verified: bool
+    verify: str | None
+    sources: list[str]
+
+
+class ClaimTypeInfo(BaseModel):
+    code: str
+    name: str
+    basis: str
+    records: list[str]
+    windows: list[ClaimWindowInfo]
+    notes: list[str]
+
+
+class ClaimStepInfo(BaseModel):
+    name: str
+    by: str
+    detail: str
+
+
+class ReliefInfo(BaseModel):
+    authorisation_label: str
+    authorisation_fact: str
+    debit: str
+    discharge: str
+    closing: str
+    sources: list[str]
+
+
 class ProgrammeInfo(BaseModel):
     code: str
     name: str
     declaration_fields: list[str]
+    # incentive / refund / drawback / relief (ADR 0126).
+    kind: str
+    direction: str
+    effective_from: date | None
+    effective_to: date | None
+    # Covers declarations dated today (the workspace's date).
+    in_force: bool
+    windows: list[ClaimWindowInfo]
+    claim_types: list[ClaimTypeInfo]
+    steps: list[ClaimStepInfo]
+    records: list[str]
+    relief: ReliefInfo | None
+    notes: list[str]
+    sources: list[str]
+    # False while its dates or process await a primary source; `verify` says what to check.
+    verified: bool
+    verify: str | None
 
 
 class NamedCode(BaseModel):

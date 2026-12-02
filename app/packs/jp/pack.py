@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
@@ -68,9 +69,13 @@ PACK = CountryPack(
         DeclarationType("IMPORT_DECLARATION", "Import declaration (輸入申告)", IMPORT, "NACCS"),
     ),
     incentive_programs=(
-        IncentiveProgram("DRAWBACK", "Duty drawback (戻し税)"),
-        IncentiveProgram("PROCESSING_RELIEF", "Processing-trade duty relief", IMPORT),
-        IncentiveProgram("BONDED_AREA", "Bonded areas (保税地域)", IMPORT),
+        IncentiveProgram("DRAWBACK", "Duty drawback (戻し税)", kind=ProgrammeKind.DRAWBACK),
+        IncentiveProgram(
+            "PROCESSING_RELIEF", "Processing-trade duty relief", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "BONDED_AREA", "Bonded areas (保税地域)", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("NACCS",),
     notes=(

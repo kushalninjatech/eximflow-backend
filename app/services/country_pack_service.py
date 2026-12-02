@@ -15,13 +15,25 @@ from app.core.exceptions import NotFoundError, UnprocessableError
 from app.core.tenancy import TenantContext
 from app.models.country_pack import WorkspaceCountryPack
 from app.models.tenant import Tenant
-from app.packs.base import CountryPack, PackParameter, RealisationPeriod
+from app.packs.base import (
+    ClaimWindow,
+    CountryPack,
+    IncentiveProgram,
+    PackParameter,
+    RealisationPeriod,
+)
+from app.packs.coverage import coverage
 from app.packs.registry import GLOBAL_CODE, get_pack, has_deep_pack, list_packs
+from app.packs.tariff_registry import tariff_data
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.identity import TenantRepository
 from app.schemas.country_pack import (
+    CapabilityRead,
     CertificateInfo,
+    ClaimStepInfo,
+    ClaimTypeInfo,
+    ClaimWindowInfo,
     CountryPackDetail,
     CountryPackList,
     CountryPackSummary,
@@ -30,6 +42,7 @@ from app.schemas.country_pack import (
     ProgrammeInfo,
     PurposeInfo,
     RealisationInfo,
+    ReliefInfo,
     RemittanceInfo,
     StageInfo,
     WorkspacePacksUpdate,
@@ -74,6 +87,80 @@ def _parameter(p: PackParameter, today: date) -> ParameterRead:
     )
 
 
+def _window(w: ClaimWindow, today: date) -> ClaimWindowInfo:
+    by = w.next_year_by
+    return ClaimWindowInfo(
+        anchor=w.anchor.value,
+        months=w.months,
+        days=w.days,
+        next_year_by=f"{by[0]:02d}-{by[1]:02d}" if by else None,
+        basis=w.basis,
+        effective_from=w.effective_from,
+        effective_to=w.effective_to,
+        current=_current(w.effective_from, w.effective_to, today),
+        lapses=w.lapses,
+        verified=w.verified,
+        verify=w.verify,
+        sources=list(w.sources),
+    )
+
+
+def _programme(p: IncentiveProgram, today: date) -> ProgrammeInfo:
+    relief = p.relief
+    return ProgrammeInfo(
+        code=p.code,
+        name=p.name,
+        declaration_fields=list(p.declaration_fields),
+        kind=p.kind.value,
+        direction=p.direction.value,
+        effective_from=p.effective_from,
+        effective_to=p.effective_to,
+        in_force=p.in_force(today),
+        windows=[_window(w, today) for w in p.windows],
+        claim_types=[
+            ClaimTypeInfo(
+                code=t.code,
+                name=t.name,
+                basis=t.basis,
+                records=list(t.records),
+                windows=[_window(w, today) for w in t.windows],
+                notes=list(t.notes),
+            )
+            for t in p.claim_types
+        ],
+        steps=[ClaimStepInfo(name=s.name, by=s.by, detail=s.detail) for s in p.steps],
+        records=list(p.records),
+        relief=ReliefInfo(
+            authorisation_label=relief.authorisation_label,
+            authorisation_fact=relief.authorisation_fact,
+            debit=relief.debit,
+            discharge=relief.discharge,
+            closing=relief.closing,
+            sources=list(relief.sources),
+        )
+        if relief
+        else None,
+        notes=list(p.notes),
+        sources=list(p.sources),
+        verified=p.verified,
+        verify=p.verify,
+    )
+
+
+def capabilities(pack: CountryPack) -> list[CapabilityRead]:
+    """The pack's depth per capability (ADR 0127). EU member states share the EU pack's."""
+    return [
+        CapabilityRead(
+            key=c.capability.value,
+            label=copy.PACK_CAPABILITY_LABELS[c.capability.value],
+            depth=c.depth.value,
+            depth_label=copy.PACK_DEPTH_LABELS[c.depth.value],
+            basis=c.basis,
+        )
+        for c in coverage(pack, tariff_data(pack.country))
+    ]
+
+
 class CountryPackService:
     def __init__(
         self,
@@ -108,6 +195,7 @@ class CountryPackService:
             realises_proceeds=realisation is not None,
             incentive_programmes=len(pack.incentive_programs),
             parameters=len(pack.parameters) + (len(realisation.periods) if realisation else 0),
+            capabilities=capabilities(pack),
         )
 
     async def list(self) -> CountryPackList:
@@ -153,12 +241,7 @@ class CountryPackService:
             declarations=[NamedCode(code=d.code, name=d.name) for d in pack.declarations],
             registrations=[NamedCode(code=r.code, name=r.name) for r in pack.registration_types()],
             customs_systems=list(pack.customs_systems),
-            programmes=[
-                ProgrammeInfo(
-                    code=p.code, name=p.name, declaration_fields=list(p.declaration_fields)
-                )
-                for p in pack.incentive_programs
-            ],
+            programmes=[_programme(p, today) for p in pack.incentive_programs],
             realisation=RealisationInfo(
                 name=realisation.name,
                 stages=[

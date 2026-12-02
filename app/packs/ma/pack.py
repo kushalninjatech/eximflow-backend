@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
@@ -64,10 +65,19 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram("ACCELERATION_ZONE", "Industrial acceleration zones", IMPORT),
-        IncentiveProgram("TEMPORARY_ADMISSION", "Admission temporaire (AT/ATPA)", IMPORT),
-        IncentiveProgram("CUSTOMS_WAREHOUSE", "Customs warehouses", IMPORT),
-        IncentiveProgram("DRAWBACK", "Drawback"),
+        IncentiveProgram(
+            "ACCELERATION_ZONE", "Industrial acceleration zones", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "TEMPORARY_ADMISSION",
+            "Admission temporaire (AT/ATPA)",
+            IMPORT,
+            kind=ProgrammeKind.RELIEF,
+        ),
+        IncentiveProgram(
+            "CUSTOMS_WAREHOUSE", "Customs warehouses", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram("DRAWBACK", "Drawback", kind=ProgrammeKind.DRAWBACK),
     ),
     customs_systems=("BADR", "PortNet"),
     notes=(

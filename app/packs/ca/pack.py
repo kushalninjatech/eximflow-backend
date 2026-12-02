@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
@@ -66,11 +67,20 @@ PACK = CountryPack(
         DeclarationType("CAD", "Commercial Accounting Declaration", IMPORT, "CARM"),
     ),
     incentive_programs=(
-        IncentiveProgram("DRAWBACK", "Duty drawback"),
-        IncentiveProgram("DUTY_DEFERRAL", "Duty Deferral / Duty Relief Program", IMPORT),
-        IncentiveProgram("EDC", "Export Distribution Centre program"),
-        IncentiveProgram("EOPS", "Exporters of Processing Services program"),
-        IncentiveProgram("BONDED_WAREHOUSE", "Customs bonded warehouses", IMPORT),
+        IncentiveProgram("DRAWBACK", "Duty drawback", kind=ProgrammeKind.DRAWBACK),
+        IncentiveProgram(
+            "DUTY_DEFERRAL",
+            "Duty Deferral / Duty Relief Program",
+            IMPORT,
+            kind=ProgrammeKind.RELIEF,
+        ),
+        IncentiveProgram("EDC", "Export Distribution Centre program", kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "EOPS", "Exporters of Processing Services program", kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "BONDED_WAREHOUSE", "Customs bonded warehouses", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("CBSA CARM Client Portal", "CERS"),
     notes=(

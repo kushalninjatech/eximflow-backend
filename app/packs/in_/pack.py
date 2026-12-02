@@ -8,7 +8,6 @@ from app.packs.base import (
     ChecksumStatus,
     CountryPack,
     DeclarationType,
-    IncentiveProgram,
     RecordRetention,
     TariffSchedule,
     TaxIdHolder,
@@ -25,14 +24,8 @@ from app.packs.in_.facts import (
     RETENTION,
     TAX_TREATMENTS,
 )
-from app.packs.in_.payments import (
-    DECLARATION_FIELDS,
-    DECLARATION_ONLY,
-    DRAWBACK_RULES,
-    IGST_REFUND_RULES,
-    REALISATION,
-    RODTEP_RULES,
-)
+from app.packs.in_.payments import REALISATION
+from app.packs.in_.programmes import PROGRAMMES
 from app.packs.in_.registrations import REGISTRATIONS
 from app.packs.in_.remittance import PARAMETERS, REMITTANCE
 from app.packs.in_.tax_ids import validate_gstin, validate_iec, validate_pan
@@ -88,34 +81,7 @@ PACK = CountryPack(
         DeclarationType("SHIPPING_BILL", "Shipping bill", EXPORT, "ICEGATE", SHIPPING_BILL),
         DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ICEGATE", BILL_OF_ENTRY),
     ),
-    incentive_programs=(
-        IncentiveProgram(
-            "RODTEP",
-            "RoDTEP (Remission of Duties and Taxes on Exported Products)",
-            rules=RODTEP_RULES,
-            declaration_fields=(*DECLARATION_FIELDS, "rodtep_claimed"),
-        ),
-        IncentiveProgram(
-            "ROSCTL",
-            "RoSCTL (Rebate of State and Central Taxes and Levies)",
-            rules=DECLARATION_ONLY,
-        ),
-        IncentiveProgram(
-            "DRAWBACK",
-            "Duty drawback",
-            rules=DRAWBACK_RULES,
-            declaration_fields=(*DECLARATION_FIELDS, "drawback_claimed"),
-        ),
-        IncentiveProgram("ADVANCE_AUTHORISATION", "Advance Authorisation", rules=DECLARATION_ONLY),
-        IncentiveProgram("EPCG", "Export Promotion Capital Goods", rules=DECLARATION_ONLY),
-        IncentiveProgram(
-            "IGST_REFUND",
-            "IGST refund on exports",
-            rules=IGST_REFUND_RULES,
-            declaration_fields=(*DECLARATION_FIELDS, "egm_filed"),
-        ),
-        IncentiveProgram("EOU_SEZ", "EOU / SEZ schemes", rules=DECLARATION_ONLY),
-    ),
+    incentive_programs=PROGRAMMES,
     realisation=REALISATION,
     customs_systems=("ICEGATE", "SWIFT (Single Window Interface for Facilitating Trade)"),
     notes=(

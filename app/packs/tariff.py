@@ -16,7 +16,8 @@ product screen then shows the code only). The rules:
 
 Rates are percentages of the FOB value with an optional cap per unit of quantity, as the schemes
 publish them. Nothing here computes a claim amount: costing reads the rate, claims stay with the
-incentive module (ADR 0045).
+incentive module (ADR 0045). A rate not confirmed against a primary source carries
+`verified=False`; `costing_rates` leaves it out, so automatic costing never prices it in (ADR 0126).
 """
 
 from __future__ import annotations
@@ -194,6 +195,11 @@ class TariffData:
             if rate is not None:
                 out.append(self._adjusted(rate, code, on))
         return tuple(out)
+
+    def costing_rates(self, code: str, on: date) -> tuple[RateResult, ...]:
+        """The rates automatic costing may use (ADR 0126): verified only. A rate (or an adjustment
+        to it) awaiting confirmation is shown to people, never priced in automatically."""
+        return tuple(r for r in self.incentive_rates(code, on) if r.verified)
 
     def _adjusted(self, rate: IncentiveRate, code: str, on: date) -> RateResult:
         factor = Decimal(1)

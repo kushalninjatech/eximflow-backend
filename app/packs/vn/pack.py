@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -91,10 +92,21 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram("PROCESSING", "Processing / export production duty exemption", IMPORT),
-        IncentiveProgram("DUTY_REFUND", "Import duty refund on re-export"),
-        IncentiveProgram("EPE", "Export processing enterprises and zones", IMPORT),
-        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouses", IMPORT),
+        IncentiveProgram(
+            "PROCESSING",
+            "Processing / export production duty exemption",
+            IMPORT,
+            kind=ProgrammeKind.RELIEF,
+        ),
+        IncentiveProgram(
+            "DUTY_REFUND", "Import duty refund on re-export", kind=ProgrammeKind.DRAWBACK
+        ),
+        IncentiveProgram(
+            "EPE", "Export processing enterprises and zones", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "BONDED_WAREHOUSE", "Bonded warehouses", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("VNACCS/VCIS", "Vietnam National Single Window"),
     notes=(
