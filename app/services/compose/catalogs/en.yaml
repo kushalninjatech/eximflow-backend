@@ -146,6 +146,8 @@ ci:
   heading: "COMMERCIAL INVOICE"
   number: "Invoice no."
   total_value: "Total {incoterm} value {currency}"
+  less_advance: "Less advance received {currency}"
+  balance_due: "Balance due {currency}"
 
 pl:
   heading: "PACKING LIST"
@@ -221,6 +223,8 @@ lc_cover:
   heading_collection: "DOCUMENTS FOR COLLECTION"
   our_bankers: "Our bankers"
   amount: "Amount"
+  invoice_value: "Invoice value"
+  less_advance: "less advance received {currency} {amount}"
   in_words: "In words"
   tenor: "Tenor"
   terms: "Terms"

@@ -36,6 +36,8 @@
 </table>
 <table class="totals grid">
   <tr><th>{{ t.ci.total_value | fill(incoterm=terms.incoterm, currency=terms.currency) }}</th><td class="num"><strong>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</strong></td></tr>
+  {% if totals.advance_received %}<tr><th>{{ t.ci.less_advance | fill(currency=terms.currency) }}</th><td class="num">{{ m.f("totals.advance_received", totals.advance_received) }}</td></tr>
+  <tr><th>{{ t.ci.balance_due | fill(currency=terms.currency) }}</th><td class="num"><strong>{{ m.f("totals.amount_due", totals.amount_due) }}</strong></td></tr>{% endif %}
   {% if totals.net_weight_kg %}<tr><th>{{ t.totals.net_weight_kg }}</th><td class="num">{{ totals.net_weight_kg }}</td></tr>{% endif %}
   {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.gross_weight_kg }}</th><td class="num">{{ totals.gross_weight_kg }}</td></tr>{% endif %}
   {% if totals.packages %}<tr><th>{{ t.totals.packages }}</th><td class="num">{{ totals.packages }}</td></tr>{% endif %}

@@ -22,6 +22,7 @@ from app.core import copy
 from app.core.rules_constants import CheckOperator, Severity, ShipmentTerm
 from app.rules.checks import normalize as n
 from app.rules.checks.model import (
+    AMOUNT_DUE_FIELD,
     LC_TAG,
     AsSetParams,
     CheckInput,
@@ -612,6 +613,12 @@ def _lc_term(rule: CheckRuleSpec, inp: CheckInput, emit: _Emit, lc: LCTerms, as_
         subject_ev = _evidence(src, sv)
         if term == "amount_within_tolerance":
             amount = n.parse_decimal(sv.value)
+            # The same document's balance due after an advance, when it shows one: that is what
+            # is drawn under the credit (ISBP 745), so that is what the LC amount bounds.
+            due = inp.fields.get(AMOUNT_DUE_FIELD, {}).get(src)
+            drawn = n.parse_decimal(due.value) if due is not None else None
+            if due is not None and drawn is not None and amount is not None and drawn <= amount:
+                amount, subject_ev = drawn, _evidence(src, due)
             if amount is None:
                 emit.unreadable(src, sv, "an amount")
             elif amount > lc.maximum_amount:

@@ -7,10 +7,12 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.money_constants import AdvanceStatus
 from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.rules_constants import DiscrepancyStatus, Severity
 from app.core.sell_constants import TERMS_SHEET_LIVE
@@ -19,6 +21,7 @@ from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import Document, DocumentField
 from app.models.lc_terms_sheet import LcTermsSheet
 from app.models.letter_of_credit import LetterOfCredit
+from app.models.money import OrderAdvance
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -27,7 +30,7 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
-from app.models.payments import Invoice
+from app.models.payments import Invoice, PaymentAllocation
 from app.models.product import Product
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
@@ -292,6 +295,39 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         )
         refs = list((await self.db.execute(stmt)).scalars())
         return refs[0] if len(refs) == 1 else None
+
+    async def advance_for_shipment(
+        self, sales_order_id: uuid.UUID, currency: str, shipment_id: uuid.UUID
+    ) -> Decimal:
+        """Advances received for the order in `currency` (ADR 0121) that this shipment's invoice
+        deducts: every live advance (held or applied; released ones are given back), less what
+        was applied to invoices of the order's other shipments."""
+        live = (
+            select(OrderAdvance.id)
+            .where(
+                OrderAdvance.sales_order_id == sales_order_id,
+                OrderAdvance.currency == currency,
+                OrderAdvance.status != AdvanceStatus.RELEASED.value,
+            )
+            .scalar_subquery()
+        )
+        received = select(func.coalesce(func.sum(OrderAdvance.amount), 0)).where(
+            OrderAdvance.sales_order_id == sales_order_id,
+            OrderAdvance.currency == currency,
+            OrderAdvance.status != AdvanceStatus.RELEASED.value,
+        )
+        elsewhere = (
+            select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
+            .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
+            .where(
+                PaymentAllocation.advance_id.in_(live),
+                PaymentAllocation.reversed_at.is_(None),
+                Invoice.shipment_id.is_distinct_from(shipment_id),
+            )
+        )
+        total: Decimal = (await self.db.execute(received)).scalar_one()
+        used: Decimal = (await self.db.execute(elsewhere)).scalar_one()
+        return max(Decimal(total) - Decimal(used), Decimal(0))
 
     async def current_documents(self, shipment_id: uuid.UUID) -> builtins.list[Document]:
         stmt = (
