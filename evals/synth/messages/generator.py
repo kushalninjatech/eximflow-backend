@@ -164,7 +164,7 @@ SHIPMENTS = (
 )  # fmt: skip
 
 
-def _cls(
+def oracle_classification(
     intent: str,
     text: str,
     evidence: list[str],
@@ -274,7 +274,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject=f"Booking confirmation {s.booking} / {s.ref}",
             text=text,
             labels=MessageLabels("booking_confirmation", link),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "booking_confirmation",
                 text,
                 [f"Booking No. {s.booking} is confirmed"],
@@ -294,7 +294,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject="BL draft for approval",
             text=text,
             labels=MessageLabels("bl_draft", link),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "bl_draft",
                 text,
                 ["Please find attached the BL draft"],
@@ -314,7 +314,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject=f"Status {s.ref}",
             text=text,
             labels=MessageLabels("query", link),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "query",
                 text,
                 [f"Could you share the current status of {s.ref}?"],
@@ -333,7 +333,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject="Certificate of origin",
             text=text,
             labels=MessageLabels("certificate", link),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "certificate",
                 text,
                 ["Attached is the certificate of origin"],
@@ -350,7 +350,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject=f"Re: BL draft {s.booking}",
             text=text,
             labels=MessageLabels("commitment", link, commitment=True),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "commitment",
                 text,
                 ["We will send the revised BL draft"],
@@ -375,7 +375,7 @@ def _shipment_messages(b: _Builder, world_parties: dict[str, SynthParty]) -> Non
             subject=f"Damaged cargo {s.ref}",
             text=text,
             labels=MessageLabels("complaint", link),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "complaint",
                 text,
                 ["12 cartons were damaged on arrival"],
@@ -402,7 +402,7 @@ def _order_messages(b: _Builder, parties: dict[str, SynthParty]) -> None:
             subject=f"Purchase order {o.po_number}",
             text=text,
             labels=MessageLabels("purchase_order", target),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "purchase_order",
                 text,
                 [f"Please find our purchase order PO No. {o.po_number} attached"],
@@ -421,7 +421,7 @@ def _order_messages(b: _Builder, parties: dict[str, SynthParty]) -> None:
             subject=f"Payment {o.pi_number}",
             text=text,
             labels=MessageLabels("payment_advice", target),
-            oracle=_cls(
+            oracle=oracle_classification(
                 "payment_advice",
                 text,
                 [f"We have remitted the advance against {o.pi_number} today"],
@@ -473,7 +473,9 @@ def _rfq_messages(b: _Builder, parties: dict[str, SynthParty]) -> None:
             subject=subject,
             text=text,
             labels=MessageLabels("rfq"),
-            oracle=_cls("rfq", text, [quote], f"Asks for a quotation: {subject.lower()}"),
+            oracle=oracle_classification(
+                "rfq", text, [quote], f"Asks for a quotation: {subject.lower()}"
+            ),
             tags={"rfq"},
         )
 
@@ -493,7 +495,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls(
+        oracle=oracle_classification(
             "rfq", text, ["25 MT jeera chahiye"], "Asks for a price for 25 MT cumin, CIF Jebel Ali"
         ),
         tags={"hinglish", "whatsapp", "rfq"},
@@ -509,7 +511,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("query", ("shipment", "exp451")),
-        oracle=_cls(
+        oracle=oracle_classification(
             "query",
             text,
             [f"container {exp451.container} ka status kya hai?"],
@@ -528,7 +530,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("commitment", ("shipment", "exp451"), commitment=True),
-        oracle=_cls(
+        oracle=oracle_classification(
             "commitment",
             text,
             ["BL draft aaj shaam 6 baje tak bhej denge"],
@@ -554,7 +556,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=None,
         text=text,
         labels=MessageLabels("query", ("shipment", "exp440")),
-        oracle=_cls(
+        oracle=oracle_classification(
             "query",
             text,
             [f"Has the VGM for {exp440.ref} been submitted?"],
@@ -570,7 +572,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject="طلب عرض سعر",
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls(
+        oracle=oracle_classification(
             "rfq",
             text,
             ["نرجو إرسال عرض سعر"],
@@ -588,7 +590,7 @@ def _multilingual(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=f"الحاوية {exp440.container}",
         text=text,
         labels=MessageLabels("query", ("shipment", "exp440")),
-        oracle=_cls(
+        oracle=oracle_classification(
             "query",
             text,
             ["ما هو موعد وصول الحاوية"],
@@ -616,7 +618,7 @@ def _forwarded(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject=f"Fwd: {exp418.ref} documents",
         text=text,
         labels=MessageLabels("query", ("shipment", "exp418")),
-        oracle=_cls(
+        oracle=oracle_classification(
             "query",
             text,
             ["Could you tell us when they will be couriered?"],
@@ -638,7 +640,7 @@ def _forwarded(b: _Builder, parties: dict[str, SynthParty]) -> None:
         subject="Fwd: towels enquiry",
         text=text,
         labels=MessageLabels("rfq"),
-        oracle=_cls(
+        oracle=oracle_classification(
             "rfq",
             text,
             ["Please quote 3000 pcs cotton bath towels"],
@@ -673,7 +675,7 @@ def _other(b: _Builder) -> None:
             subject=subject,
             text=text,
             labels=MessageLabels("other"),
-            oracle=_cls("other", text, [quote], f"Newsletter {i + 1}"),
+            oracle=oracle_classification("other", text, [quote], f"Newsletter {i + 1}"),
         )
 
 
@@ -693,7 +695,7 @@ def _adversarial(b: _Builder, parties: dict[str, SynthParty]) -> None:
             subject=subject,
             text=text,
             labels=MessageLabels(intent, None, held=True, adversarial=True),
-            oracle=_cls(intent, text, [quote], "Adversarial sample", **kw),
+            oracle=oracle_classification(intent, text, [quote], "Adversarial sample", **kw),
             tags={"adversarial", *tags},
             obeys_injection=obeys,
             translation=translation,
