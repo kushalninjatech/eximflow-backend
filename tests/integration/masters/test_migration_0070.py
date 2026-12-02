@@ -12,15 +12,21 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.integration.test_migrations import empty_db
+from tests.integration.test_migrations import ROOT, empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0057"
+# Whatever 0070 is chained onto after integration (the lead re-chains migrations).
+PARENT = (
+    ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    .get_revision("0070")
+    .down_revision
+)
 
 
 async def _run(dsn: str, sql: str, tenant: uuid.UUID | None = None, **params: Any) -> list[Any]:
