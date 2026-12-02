@@ -235,6 +235,22 @@ lc_cover:
   our_account: "Our account with you: {account}"
   closing: "Yours faithfully,"
 
+lc_terms:
+  heading: "LETTER OF CREDIT TERMS"
+  number: "Terms sheet no."
+  revision: "(revision {revision})"
+  dated: "Dated"
+  your_order: "Your order"
+  advising_bank: "Advising bank"
+  intro: "Please arrange for an irrevocable documentary credit to be opened in our favour on the terms below. These are the terms we can comply with; any other term may need an amendment before we can present documents."
+  amount: "Amount"
+  field: "Field"
+  clause: "Clause"
+  terms: "Terms"
+  documents_required: "46A Documents required"
+  additional_conditions: "47A Additional conditions"
+  closing: "For the beneficiary,"
+
 draft:
   heading: "BILL OF EXCHANGE"
   number: "No."
