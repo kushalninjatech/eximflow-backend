@@ -328,6 +328,42 @@ async def test_clerk_provisions_org_owner_and_member(
     assert back.json()["role"] == "viewer"
 
 
+@pytest.mark.parametrize(
+    ("meta", "fiscal_year_start_month"),
+    [
+        ({"country": "IN", "base_currency": "INR"}, 4),  # April-March (IN pack)
+        ({"country": "de", "base_currency": "EUR"}, 1),  # EU pack: calendar year
+        ({"country": "BR", "base_currency": "BRL"}, 1),  # no pack of its own: _global
+        ({}, 1),  # country unknown until onboarding
+    ],
+)
+async def test_clerk_sign_up_takes_the_fiscal_year_from_the_country_pack(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    queue: FakeTaskQueue,
+    meta: dict[str, str],
+    fiscal_year_start_month: int,
+) -> None:
+    tag = uuid.uuid4().hex[:8]
+    org_id, owner = f"org_{tag}", f"user_{tag}"
+    body, headers = clerk("organization.created", {**org(org_id, owner), "public_metadata": meta})
+    assert (await client.post(CLERK_URL, content=body, headers=headers)).json() == {
+        "status": "processed"
+    }
+    tenant = await tenant_by_org(ws.sessions, org_id)
+    assert tenant is not None
+    assert tenant.fiscal_year_start_month == fiscal_year_start_month
+    body, headers = clerk(
+        "organizationMembership.created", membership(org_id, owner, f"{owner}@example.test")
+    )
+    await client.post(CLERK_URL, content=body, headers=headers)
+    auth = {"Authorization": f"Bearer fake:{org_id}:{owner}"}
+    preview = await client.get("/api/v1/numbering-series/invoice/preview", headers=auth)
+    assert preview.status_code == 200, preview.text
+    fy = preview.json()["next_number"].split("/")[1]
+    assert ("-" in fy) is (fiscal_year_start_month != 1)
+
+
 async def test_clerk_membership_before_organization_creates_both(
     client: httpx.AsyncClient, ws: Workspace, queue: FakeTaskQueue
 ) -> None:

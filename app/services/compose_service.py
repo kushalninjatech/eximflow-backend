@@ -645,6 +645,9 @@ class ComposeService:
         )
         if current is not None and current.source == "generated" and current.doc_number:
             return current.doc_number
+        if doc_type is ComposeDocType.CI:
+            # Invoiced first, drawn up after: the document prints the invoice's number.
+            return await self._r.lookups.invoice_ref(loaded.shipment.id)
         return None
 
     async def _number(self, doc_type: ComposeDocType, loaded: Loaded) -> str:

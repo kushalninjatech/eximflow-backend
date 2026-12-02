@@ -69,6 +69,8 @@ from app.services.payments_support import (
 from app.services.realised_fx_service import RealisedFxCalculator
 
 BOARD_PER_GROUP = 20
+# The document type of the commercial invoice EximFlow draws up (compose `CI`).
+PRINTED_INVOICE = "CI"
 PATTERN_WINDOW = 12
 
 _COMMERCIAL_FROM = frozenset(
@@ -141,7 +143,7 @@ class ReceivablesService:
         invoice = Invoice(
             tenant_id=self._ctx.tenant_id,
             # A draft is numbered when it is finalised (ADR 0102).
-            ref=None if draft else await self._ref(data.kind, so),
+            ref=None if draft else await self.next_ref(data.kind, so, shipment=data.shipment_id),
             kind=data.kind.value,
             status=(InvoiceStatus.DRAFT if draft else InvoiceStatus.OPEN).value,
             trade_direction=so.trade_direction,
@@ -368,14 +370,18 @@ class ReceivablesService:
             )
         return amount
 
-    async def _ref(self, kind: InvoiceKind, so: SalesOrder) -> str:
-        return await self.next_ref(kind, so)
-
     async def next_ref(
-        self, kind: InvoiceKind, so: SalesOrder, *, exclude: uuid.UUID | None = None
+        self,
+        kind: InvoiceKind,
+        so: SalesOrder,
+        *,
+        exclude: uuid.UUID | None = None,
+        shipment: uuid.UUID | None = None,
     ) -> str:
         """The number an invoice takes when it is issued: the first proforma of an order
-        carries its PI number, everything else comes from the series."""
+        carries its PI number; a commercial invoice for a shipment whose commercial invoice
+        document was already drawn up carries the number printed on it (one invoice, one
+        number); everything else comes from the series."""
         if kind is InvoiceKind.PROFORMA:
             issued = await self._r.invoices.invoiced_total(
                 so.id, kind, exclude=exclude, drafts=False
@@ -383,6 +389,10 @@ class ReceivablesService:
             if so.pi_number and issued == 0:
                 return so.pi_number
             return await self._numbering.next("proforma")
+        if shipment is not None:
+            printed = await self._r.invoices.printed_number(shipment, PRINTED_INVOICE)
+            if printed and not await self._r.invoices.ref_in_use(printed, exclude=exclude):
+                return printed
         return await self._numbering.next("invoice")
 
     def invoiceable(self, kind: InvoiceKind, so: SalesOrder) -> None:

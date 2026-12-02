@@ -1026,6 +1026,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "invoice.number": "invoice number",
     "invoice.date": "invoice date",
     "invoice.amount": "invoice amount",
+    "invoice.amount_due": "amount due after the advance",
     "invoice.currency": "currency",
     "goods.description": "goods description",
     "goods.hs_code": "HS code",

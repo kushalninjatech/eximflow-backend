@@ -33,6 +33,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
 from app.models.tenant import Tenant
+from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.invitation import InvitationRepository
@@ -140,17 +141,21 @@ class ClerkSyncService:
             slug = slugify(_s(org.get("slug")) or name, org_id)
             if await tenants.get_by_slug(slug) is not None:
                 slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
+            iso2 = country.upper() if country and len(country) == 2 else UNKNOWN_COUNTRY
             tenant = await tenants.add(
                 Tenant(
                     name=name,
                     slug=slug,
                     external_org_id=org_id,
                     home_cell=self._cell,
-                    country=country,
+                    country=iso2,
                     base_currency=(
                         currency.upper() if currency and len(currency) == 3 else UNKNOWN_CURRENCY
                     ),
                     timezone="UTC",
+                    # The country's usual fiscal year (April in India): fiscal-year number series
+                    # (PI/26-27/001) are right from the first document; the owner may change it.
+                    fiscal_year_start_month=get_pack(iso2).fiscal_year_start_month,
                     trade_roles=[TradeRole.EXPORTER.value],
                 )
             )

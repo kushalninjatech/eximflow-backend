@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.rules.checks.model import FieldData, SourceValue
+from app.rules.checks.model import AMOUNT_DUE_FIELD, FieldData, SourceValue
 from app.services.compose import formatting as fmt
 from app.services.compose.context import (
     ComposeContext,
@@ -121,6 +121,11 @@ def document_values(printed: Mapping[str, str], currency: str | None) -> Values:
     if printed.get("invoice.amount") and amount_currency:
         with contextlib.suppress(fmt.FormatError):
             out["invoice.amount"] = fmt.parse_money(printed["invoice.amount"], amount_currency)
+    # An invoice deducting an advance received: the balance it says is due (ADR 0121), which is
+    # what may be drawn under an LC.
+    if printed.get("totals.amount_due") and amount_currency:
+        with contextlib.suppress(fmt.FormatError):
+            out[AMOUNT_DUE_FIELD] = fmt.parse_money(printed["totals.amount_due"], amount_currency)
     number("totals.net_weight_kg", "goods.net_weight_kg")
     number("totals.gross_weight_kg", "goods.gross_weight_kg")
     if printed.get("totals.packages", "").isdigit():

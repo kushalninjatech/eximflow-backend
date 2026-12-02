@@ -442,6 +442,10 @@ class MasterSnapshot(_Frozen):
     # Declarations from the country pack (ADR 0124). None: the data predates them, and the
     # document prints the `_global` ones for its type.
     declarations: list[DeclarationSnap] | None = None
+    # Advances received for the order (ADR 0121) that this shipment's invoice deducts: the CI
+    # shows them taken off the total, the bill of exchange and covering letter draw what is left
+    # (ISBP 745: an invoice may show a deduction for an advance payment).
+    advance_received: Decimal | None = None
     # The shipment's current commercial invoice, which certificates and advices quote.
     invoice_number: str | None = None
     invoice_date: date | None = None
@@ -503,6 +507,22 @@ def goods_total(master: MasterSnapshot) -> Decimal | None:
     if any(a is None for a in amounts):
         return None
     return sum((fmt.round_money(a, master.currency) for a in amounts if a is not None), Decimal(0))
+
+
+def advance_deducted(master: MasterSnapshot) -> Decimal | None:
+    """The advance the invoice takes off its total (never more than the total), or None."""
+    total = goods_total(master)
+    if not master.advance_received or master.advance_received <= 0 or total is None:
+        return None
+    return min(master.advance_received, total)
+
+
+def amount_drawn(master: MasterSnapshot) -> Decimal | None:
+    """What a bill of exchange or covering letter draws: the total less the advance received."""
+    total = goods_total(master)
+    if total is None:
+        return None
+    return total - (advance_deducted(master) or Decimal(0))
 
 
 def single_hs(lines: list[LineSnap]) -> str | None:
@@ -717,6 +737,10 @@ def build_view(
             "insurance": money(t.insurance) if t and t.insurance is not None else "",
             "advance": money(t.advance) if t and t.advance is not None else "",
             "amount": money(total),
+            # An advance received, taken off the invoice; what is left is due and drawn.
+            "advance_received": money(advance_deducted(m)),
+            "amount_due": money(amount_drawn(m)) if advance_deducted(m) else "",
+            "amount_drawn": money(amount_drawn(m)),
             "net_weight_kg": _measure(net_kg),
             "gross_weight_kg": _measure(gross_kg),
             "packages": str(packages) if packages is not None else "",
@@ -752,8 +776,8 @@ def build_view(
                 "drawn_under": m.bill.drawn_under or "",
                 "collection_terms": m.bill.collection_terms or "",
                 "instructions": list(m.bill.instructions),
-                "amount_words": fmt.amount_in_words(total, cur)
-                if total is not None and cur
+                "amount_words": fmt.amount_in_words(drawn, cur)
+                if (drawn := amount_drawn(m)) is not None and cur
                 else "",
             }
             if m.bill

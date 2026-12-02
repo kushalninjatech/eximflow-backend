@@ -83,6 +83,9 @@ BANK_DOC_TYPES = frozenset(
 )
 # Documents drawn on the buyer or its bank for the invoice value (ADR 0095).
 BILL_DOC_TYPES = frozenset({ComposeDocType.DRAFT, ComposeDocType.LC_COVER})
+# Documents that take an advance received off the invoice total (ADR 0121): the invoice shows the
+# deduction, the bill and the covering letter draw what is left.
+ADVANCE_DOC_TYPES = frozenset({ComposeDocType.CI, *BILL_DOC_TYPES})
 
 _ADDRESS_PREFERENCE = ("registered", "billing", "shipping", "pickup", "other")
 
@@ -840,6 +843,11 @@ class SnapshotLoader:
         )
         consignee, notify = await self._consignee_notify(shipment, buyer)
         ports = await r.shipments.shipments.ports([p for p in (shipment.pol, shipment.pod) if p])
+        advance = (
+            await r.lookups.advance_for_shipment(so.id, currency, shipment.id)
+            if doc_type in ADVANCE_DOC_TYPES and so is not None and currency
+            else None
+        )
         master = MasterSnapshot(
             subject="shipment",
             trade_direction=shipment.trade_direction,
@@ -877,6 +885,7 @@ class SnapshotLoader:
             latest_ship_date=so.latest_ship_date if so else None,
             partial_shipment_allowed=so.partial_shipment_allowed if so else None,
             transhipment_allowed=so.transhipment_allowed if so else None,
+            advance_received=advance or None,
         )
         return Loaded(master, shipment, so, buyer_party, buyer_party.language)
 

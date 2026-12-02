@@ -22,6 +22,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
 from app.core.customs_constants import LIVE_DECLARATION_STATUSES
+from app.core.document_constants import DocumentSource
 from app.core.exceptions import BadRequestError
 from app.core.money_constants import UNAPPLIED_ADVANCE_STATUSES
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
@@ -40,6 +41,7 @@ from app.core.payment_constants import (
 )
 from app.models.approval import Approval
 from app.models.customs import CustomsDeclaration
+from app.models.document import Document
 from app.models.money import OrderAdvance
 from app.models.orders import SalesOrder
 from app.models.party import Party
@@ -158,6 +160,31 @@ class InvoiceRepository(BaseRepository[Invoice]):
         """An invoice of this workspace has this number (case-insensitive)."""
         stmt = select(Invoice.id).where(func.upper(Invoice.ref) == ref.upper()).limit(1)
         return (await self.db.execute(stmt)).first() is not None
+
+    async def ref_in_use(self, ref: str, *, exclude: uuid.UUID | None = None) -> bool:
+        """Whether any invoice (cancelled ones too: a number is never reused) carries `ref`."""
+        stmt = select(Invoice.id).where(Invoice.ref == ref)
+        if exclude is not None:
+            stmt = stmt.where(Invoice.id != exclude)
+        return (await self.db.execute(stmt.limit(1))).first() is not None
+
+    async def printed_number(self, shipment_id: uuid.UUID, type_code: str) -> str | None:
+        """The number printed on the shipment's current generated document of `type_code` (the
+        commercial invoice EximFlow drew up), if any."""
+        stmt = (
+            select(Document.doc_number)
+            .where(
+                Document.shipment_id == shipment_id,
+                Document.document_type_code == type_code,
+                Document.source == DocumentSource.GENERATED.value,
+                Document.is_current.is_(True),
+                Document.doc_number.is_not(None),
+            )
+            .order_by(Document.created_at.desc(), Document.id.desc())
+            .limit(1)
+        )
+        found: str | None = (await self.db.execute(stmt)).scalar_one_or_none()
+        return found
 
     async def lock_many(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Invoice]:
         """Row locks in id order, so two allocations over the same invoices can't deadlock."""

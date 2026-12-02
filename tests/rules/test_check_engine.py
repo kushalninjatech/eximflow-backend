@@ -11,7 +11,13 @@ from pydantic import ValidationError
 
 from app.core.rules_constants import CheckOperator, Severity, ShipmentTerm
 from app.rules.checks.engine import display, equipment, run_checks, source_label
-from app.rules.checks.model import CheckInput, CheckRuleSpec, Finding, SourceValue
+from app.rules.checks.model import (
+    AMOUNT_DUE_FIELD,
+    CheckInput,
+    CheckRuleSpec,
+    Finding,
+    SourceValue,
+)
 from app.rules.lc.terms import LCTerms
 
 AS_OF = date(2026, 12, 1)
@@ -496,6 +502,34 @@ def test_lc_amount_within_tolerance(amount: str, flagged: bool | None) -> None:
     if flagged:
         assert "maximum USD 110000.00" in findings[0].explanation
         assert findings[0].sources[0].role == "lc"
+
+
+@pytest.mark.parametrize(
+    ("total", "due", "flagged"),
+    [
+        # ISBP 745: the invoice deducts an advance; what is due (drawn) is within the credit.
+        ("150000.00", "105000.00", False),
+        ("150000.00", "110000.01", True),
+        # No deduction shown: the total is what is drawn.
+        ("105000.00", None, False),
+        # A "due" above the total is not a deduction: the total is compared.
+        ("120000.00", "130000.00", True),
+        # An unreadable "due" doesn't hide the total.
+        ("120000.00", "n/a", True),
+    ],
+)
+def test_lc_amount_compares_what_is_due_after_an_advance(
+    total: str, due: str | None, flagged: bool
+) -> None:
+    r = lc_rule("amount_within_tolerance", "invoice.amount", ["CI"])
+    fields: dict[str, dict[str, str]] = {"invoice.amount": {"CI": total}}
+    if due is not None:
+        fields[AMOUNT_DUE_FIELD] = {"CI": due}
+    findings = run(r, fields, lc=LC)
+    assert bool(findings) is flagged
+    if flagged and due == "110000.01":
+        assert "110000.01" in findings[0].explanation
+        assert findings[0].sources[1].value == "110000.01"
 
 
 def test_lc_currency() -> None:

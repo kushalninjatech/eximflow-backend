@@ -11,7 +11,8 @@
   <div class="party"><h3>{{ t.parties.drawee }}</h3>{% if bill %}{% for l in bill.drawee %}<div>{{ l }}</div>{% endfor %}{% else %}{% for l in buyer.block %}<div>{{ l }}</div>{% endfor %}{% endif %}</div>
 </div>
 <table class="meta">
-  <tr><th>{{ t.lc_cover.amount }}</th><td>{{ m.f("invoice.currency", terms.currency) }} {% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td></tr>
+  <tr><th>{{ t.lc_cover.amount }}</th><td>{{ m.f("invoice.currency", terms.currency) }} {% if totals.advance_received %}{{ m.f("bill.amount", totals.amount_drawn) }}{% elif totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td></tr>
+  {% if totals.advance_received %}<tr><th>{{ t.lc_cover.invoice_value }}</th><td>{{ terms.currency }} {{ totals.amount }}, {{ t.lc_cover.less_advance | fill(currency=terms.currency, amount=totals.advance_received) }}</td></tr>{% endif %}
   {% if bill %}<tr><th>{{ t.lc_cover.in_words }}</th><td>{{ bill.amount_words }}</td></tr>
   <tr><th>{{ t.lc_cover.tenor }}</th><td>{{ bill.tenor }}</td></tr>
   {% if bill.collection_terms %}<tr><th>{{ t.lc_cover.terms }}</th><td>{{ bill.collection_terms }}</td></tr>{% endif %}

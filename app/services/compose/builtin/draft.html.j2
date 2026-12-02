@@ -8,7 +8,7 @@
   <tr><th>{{ t.draft.number }}</th><td>{{ m.f("doc.number", doc.number) if loop.first else doc.number }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) if loop.first else doc.date }}</td></tr>
   {% if lc %}<tr><th>{{ t.refs.credit_no_short }}</th><td colspan="3">{{ m.f("lc.number", lc.number) if loop.first else lc.number }}</td></tr>{% endif %}
   <tr><th>{{ t.draft.place }}</th><td colspan="3">{{ seller.address[-1] if seller.address else seller.country_name }}</td></tr>
-  <tr><th>{{ t.draft.amount_for }}</th><td colspan="3"><strong>{% if loop.first %}{{ m.f("invoice.currency", terms.currency) }} {% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}{% else %}{{ terms.currency }} {{ totals.amount }}{% endif %}</strong></td></tr>
+  <tr><th>{{ t.draft.amount_for }}</th><td colspan="3"><strong>{% if loop.first %}{{ m.f("invoice.currency", terms.currency) }} {% if totals.advance_received %}{{ m.f("bill.amount", totals.amount_drawn) }}{% elif totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}{% else %}{{ terms.currency }} {{ totals.amount_drawn }}{% endif %}</strong></td></tr>
 </table>
 {% if bill %}
 <p>{{ t.draft[which] | fill(tenor=bill.tenor, payee=bill.payee, amount=bill.amount_words) }}</p>

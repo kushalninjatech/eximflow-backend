@@ -158,6 +158,11 @@ LcTerm = Literal[
     "goods_correspond",
     "lc_number",
 ]
+# What an invoice that deducts an advance received says is still due (ADR 0121). The LC amount
+# check compares it, not the invoice total: ISBP 745 lets an invoice show a deduction for an
+# advance payment, and the amount drawn is what must stay within the credit.
+AMOUNT_DUE_FIELD = "invoice.amount_due"
+
 LC_TAG: dict[str, str] = {
     "amount_within_tolerance": "32B/39A",
     "currency": "32B",
