@@ -4,11 +4,12 @@ the series row, so two shipments created at once never get the same number."""
 from __future__ import annotations
 
 import builtins
+import uuid
 
-from app.core import clock
+from app.core import clock, copy
 from app.core.constants import AuditAction, NumberingReset
 from app.core.diff import changes_between
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.numbering import DEFAULT_SERIES, period_label, render
 from app.core.tenancy import TenantContext
@@ -32,9 +33,18 @@ class NumberingService:
         self._audit = audit
         self._fy_start = fiscal_year_start_month
 
-    async def next(self, key: str) -> str:
-        """Allocate the next number. Call inside the transaction that creates the record."""
-        series = await self._series.get_by_key(key, lock=True)
+    async def next(self, key: str, *, entity_id: uuid.UUID | None = None) -> str:
+        """Allocate the next number. Call inside the transaction that creates the record.
+
+        `entity_id`: the legal entity of the record being numbered (default: the caller's chosen
+        entity). Its own series for `key` is used when it has one, else the workspace series
+        (ADR 0130 §4)."""
+        series = None
+        entity = entity_id or self._ctx.entity_id
+        if entity is not None:
+            series = await self._series.get_by_key(key, lock=True, entity_id=entity)
+        if series is None:
+            series = await self._series.get_by_key(key, lock=True)
         if series is None:
             series = await self._create_default(key)
         today = clock.now().date()
@@ -66,10 +76,37 @@ class NumberingService:
                 existing[key] = await self._create_default(key)
         return [NumberingSeriesRead.model_validate(existing[k]) for k in sorted(existing)]
 
+    async def list_for_entity(self, entity_id: uuid.UUID) -> builtins.list[NumberingSeriesRead]:
+        """An entity's own series (keys without one use the workspace series)."""
+        return [
+            NumberingSeriesRead.model_validate(s)
+            for s in await self._series.all(entity_id=entity_id)
+        ]
+
     async def upsert(
-        self, key: str, data: NumberingSeriesWrite, *, expected_version: int | None
+        self,
+        key: str,
+        data: NumberingSeriesWrite,
+        *,
+        expected_version: int | None,
+        entity_id: uuid.UUID | None = None,
     ) -> NumberingSeriesRead:
-        series = await self._series.get_by_key(key, lock=True)
+        """Set the workspace series of `key`, or with `entity_id` that entity's own one. An
+        entity's template must differ from every other series of the key: references stay
+        unique across the workspace (lookup, ADR 0075)."""
+        if entity_id is not None:
+            self._default_for(key)
+            taken = [
+                s
+                for s in await self._series.with_template(key, data.template)
+                if s.entity_id != entity_id
+            ]
+            if taken:
+                raise ConflictError(
+                    copy.ENTITIES["numbering_template_taken"].format(key=key),
+                    details={"code": "numbering_template_taken", "key": key},
+                )
+        series = await self._series.get_by_key(key, lock=True, entity_id=entity_id)
         before = (
             {"template": series.template, "reset": series.reset, "next_value": series.next_value}
             if series is not None
@@ -83,6 +120,7 @@ class NumberingService:
                     template=data.template,
                     reset=data.reset.value,
                     next_value=data.next_value or 1,
+                    entity_id=entity_id,
                 )
             )
         else:
@@ -101,7 +139,8 @@ class NumberingService:
             action=AuditAction.UPDATE,
             subject_type="numbering_series",
             subject_id=series.id,
-            summary=f"Numbering for {key}: {data.template}",
+            summary=f"Numbering for {key}: {data.template}"
+            + (f" (entity {entity_id})" if entity_id is not None else ""),
             changes=changes_between(
                 before,
                 {

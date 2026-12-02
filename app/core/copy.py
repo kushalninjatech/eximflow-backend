@@ -3187,6 +3187,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "shipment_alert": "Shipment alerts",
     "export_ready": "Exports ready",
     "ai_allowance": "AI allowances",
+    "expiry_reminder": "KYC files and registrations expiring",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
@@ -4233,3 +4234,218 @@ LC_TERMS_DEVIATIONS: Final[dict[str, str]] = {
     "goods_description": "The goods description differs from the terms sheet.",
     "document_not_in_sheet": "The LC asks for a document the terms sheet didn't offer.",
 }
+
+
+# ---------------------------------------------------------------- masters-ext (ADRs 0130-0132)
+
+ENTITIES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that entity.",
+    "forbidden": "You don't have access to that entity.",
+    "header_invalid": "X-Entity-Id must be an entity id.",
+    "restricted": "Only members who work across every entity can do that.",
+    "archived": "That entity is archived. Choose a live entity.",
+    "code_taken": "Another entity already uses the code {code}.",
+    "default_archive": "The default entity can't be archived. Make another entity the default first.",
+    "default_unset": "Make another entity the default instead; a workspace always has one.",
+    "party_taken": "That party already stands for the entity {code}.",
+    "party_not_found": "We couldn't find that party.",
+    "owner_unrestricted": "Owners always work across every entity.",
+    "member_not_found": "We couldn't find that member.",
+    "numbering_template_taken": "Another series already uses this template for {key}. "
+    "Give this entity's numbers their own prefix so references stay unique.",
+    "intercompany_not": "This order's customer isn't one of your entities.",
+    "intercompany_same": "The customer is the same entity that sells. Choose another customer.",
+    "intercompany_status": "Raise the inter-company purchase order once the order is agreed "
+    "(PI issued, confirmed or partly shipped).",
+    "intercompany_exists": "This order already has an inter-company purchase order ({ref}).",
+    "intercompany_no_party": "Link the selling entity {code} to a party first, so the purchase "
+    "order can name it as the supplier.",
+    "intercompany_unpriced": "Price every line before raising the inter-company purchase order.",
+    "created": "Entity {code} added",
+    "updated": "Entity {code} updated",
+    "archived_summary": "Entity {code} archived",
+    "default_set": "Entity {code} is now the default",
+    "members_set": "Entities for {name}: {entities}",
+    "members_all": "every entity",
+    "intercompany_summary": "Inter-company purchase order {po} raised for sales order {so}",
+}
+
+LOCATIONS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that location.",
+    "code_taken": "Another location already uses the code {code}.",
+    "timezone_invalid": "{zone} isn't a time zone we know. Use a name like Asia/Kolkata.",
+    "invalid": "That location can't be used here: it must be live and belong to the record's "
+    "entity.",
+    "created": "Location {code} added",
+    "updated": "Location {code} updated",
+    "archived": "Location {code} archived",
+}
+
+LOCATION_KIND_LABELS: Final[dict[str, str]] = {
+    "head_office": "Head office",
+    "branch": "Branch",
+    "plant": "Plant",
+    "warehouse": "Warehouse",
+    "other": "Other",
+}
+
+PARTY_MERGE: Final[dict[str, str]] = {
+    "same": "Choose two different parties to merge.",
+    "merged": "This party was merged into another one. Open that one instead.",
+    "archived": "Restore the party before merging it.",
+    "entities": "Both parties stand for your own entities; they can't be merged.",
+    "bank_reverify": "{count} verified bank account(s) would move to {target}. Merge with "
+    "re-verification: a second person then checks them again before any payment.",
+    "field_unknown": "These fields can't be chosen in a merge: {fields}.",
+    "restore_merged": "A merged party can't be restored.",
+    "summary_source": "Merged into {target}",
+    "summary_target": "Merged {source} into this party",
+    "field_note_union": "Combined from both",
+    "field_note_target": "Kept",
+    "field_note_source": "Taken from the duplicate",
+    "conflict_primary_contact": "{name} stops being a primary contact (the survivor has one)",
+    "conflict_default_address": "A {kind} address stops being the default (the survivor has one)",
+    "conflict_document_rule": "The duplicate's rule for {type} is archived (the survivor has one)",
+    "conflict_price_list": "The duplicate's link to price list {ref} is dropped (already linked)",
+    "conflict_bank_duplicate": "Bank account {label} is archived (the survivor has the same one)",
+    "conflict_bank_reverify": "Bank account {label} must be verified again",
+    "conflict_file_link": "{count} file(s) on both parties stay once on the survivor",
+    "conflict_credit_limit": "The duplicate's {source} credit limit is archived (the survivor "
+    "has one for the same period)",
+}
+
+KYC: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that KYC file.",
+    "expiry_required": "A {kind} needs an expiry date.",
+    "dates": "The expiry date can't be before the issue date.",
+    "document_not_found": "We couldn't find that file. Upload it to the party first.",
+    "added": "KYC file added: {kind}",
+    "updated": "KYC file updated: {kind}",
+    "archived": "KYC file archived: {kind}",
+    "expiring_task": "{party}: {kind} expires on {date}",
+    "expired_task": "{party}: {kind} expired on {date}",
+    "expiring_detail": "Ask the party for the renewed document and add it to their KYC files.",
+}
+
+KYC_KIND_LABELS: Final[dict[str, str]] = {
+    "trade_licence": "Trade licence",
+    "company_registration": "Company registration",
+    "tax_registration": "Tax registration",
+    "import_export_licence": "Import/export licence",
+    "bank_letter": "Bank letter",
+    "beneficial_ownership": "Beneficial ownership declaration",
+    "identity_document": "Identity document",
+    "address_proof": "Proof of address",
+    "sanctions_declaration": "Sanctions declaration",
+    "credit_report": "Credit report",
+    "other": "Other KYC file",
+}
+
+KYC_STATUS_LABELS: Final[dict[str, str]] = {
+    "none": "No KYC files",
+    "valid": "Valid",
+    "expiring": "Expiring soon",
+    "expired": "Expired",
+}
+
+CREDIT: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that credit limit.",
+    "overlap": "This party already has a {source} limit for part of that period. End it first "
+    "or choose other dates.",
+    "dates": "The limit can't end before it starts.",
+    "insurer_required": "Name the credit insurer for an insurer's limit.",
+    "added": "Credit limit added: {source} {currency} {amount}",
+    "updated": "Credit limit updated: {source}",
+    "archived": "Credit limit archived: {source}",
+    "hold_summary": "Sales order {ref} is over the customer's credit limit and waits for a credit "
+    "approval",
+    "hold_fx_summary": "Sales order {ref} waits for a credit approval: an amount couldn't be "
+    "converted to {currency}",
+    "not_requested": "This order isn't waiting for a credit approval.",
+    "cannot_decide": "You don't have permission to decide credit approvals.",
+    "self": "Someone other than the person who prepared the order or asked to confirm it must "
+    "decide the credit approval.",
+    "no_limit": "You don't have an approval limit. Ask an owner to set one.",
+    "over_limit": "This order ({amount}) is above your approval limit ({limit}).",
+    "needs_rate": "Record a {base}/{quote} exchange rate first: the order is compared with your "
+    "approval limit in {quote}.",
+    "status": "Only orders waiting to be confirmed can be approved (this one is {status}).",
+    "approved_summary": "Credit approved for sales order {ref}",
+    "rejected_summary": "Credit refused for sales order {ref}",
+}
+
+CREDIT_SOURCE_LABELS: Final[dict[str, str]] = {
+    "internal": "Internal",
+    "credit_insurer": "Credit insurer",
+}
+
+EXPOSURE_STATUS_LABELS: Final[dict[str, str]] = {
+    "no_limit": "No credit limit",
+    "within_limit": "Within limit",
+    "over_limit": "Over limit",
+    "unknown": "Can't tell: an amount couldn't be converted",
+}
+
+CREDIT_HOLD_LABELS: Final[dict[str, str]] = {
+    "pending": "Waiting for credit approval",
+    "approved": "Credit approved",
+    "rejected": "Credit refused",
+}
+
+NOTIFICATION_TEXT.update(
+    {"expiry_reminder": {"title": "{record}: {what} {when}", "body": "{detail}"}}
+)
+SUBJECT_LABELS.update(
+    {
+        "legal_entity": "Entity",
+        "location": "Location",
+        "party_kyc_document": "KYC file",
+        "party_credit_limit": "Credit limit",
+    }
+)
+TIMER_KIND_LABELS.update({"party_kyc.expiry": "a KYC file reaching its expiry date"})
+EXPIRY_WHEN: Final[dict[str, str]] = {
+    "expiring": "expires in {days} days ({date})",
+    "expired": "expired on {date}",
+}
+MERGE_MOVE_LABELS: Final[dict[str, str]] = {
+    "contacts": "Contacts",
+    "party_addresses": "Addresses",
+    "party_bank_accounts": "Bank accounts",
+    "party_kyc_documents": "KYC files",
+    "party_credit_limits": "Credit limits",
+    "party_document_requirements": "Document rules",
+    "price_list_buyers": "Price lists",
+    "requirements": "Enquiries",
+    "quotations": "Quotations",
+    "quotation_lines": "Quotation lines (supplier)",
+    "sales_orders": "Sales orders",
+    "sales_order_lines": "Sales order lines (supplier)",
+    "purchase_orders": "Purchase orders",
+    "shipments": "Shipments",
+    "bookings": "Bookings",
+    "transport_documents": "Transport documents",
+    "invoices": "Invoices",
+    "payments_received": "Payments",
+    "inward_remittances": "Inward remittances",
+    "incentive_claims": "Incentive claims",
+    "documents": "Documents",
+    "message_threads": "Conversations",
+    "outbound_messages": "Messages",
+    "approvals": "Approvals",
+    "follow_ups": "Follow-ups",
+    "customs_jobs": "Customs jobs",
+    "bank_submissions": "Bank submissions",
+    "freight_quotes": "Freight quotes",
+    "comments": "Notes",
+    "file_links": "Files",
+    "interactions": "Calls and meetings",
+    "tasks": "Tasks",
+    "notifications": "Notifications",
+    "feedback": "Feedback",
+    "memory_items": "Learned facts",
+    "commitments": "Promises from messages",
+    "legal_entities": "Legal entity",
+    "sales_order_credit_holds": "Credit holds",
+}
+MATCHED_ON_LABELS.update({"former_name": "Former name (merged)"})

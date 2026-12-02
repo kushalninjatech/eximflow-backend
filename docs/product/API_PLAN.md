@@ -86,7 +86,9 @@ Rules added by this plan:
 | `GET/POST /workspace/invitations` · `DELETE /workspace/invitations/{id}` | Invite and revoke (through the AuthProvider port to Clerk) | SET-06, ONB-03, ACC-03 | C0 | main |
 | `GET /registration-types` · `GET /registrations` · `POST` · `GET/PATCH/DELETE /registrations/{id}` | IEC, GSTIN, AD codes, LUT, RCMC, AEO with expiry; validated by country pack (types per pack) | SET-03, ONB-01, CUS (LUT) | C0 | main |
 | `GET /bank-accounts` · `POST` · `GET/PATCH/DELETE /bank-accounts/{id}` | Company bank accounts (current, EEFC, AD code); default for PI and invoices | SET-04, ONB-02 | C0 | main |
-| `GET/POST /locations` · `PATCH/DELETE /locations/{id}` | Branches, factories, warehouses | SET-05 | P1 | new |
+| `GET/POST /locations` · `GET/PATCH/DELETE /locations/{id}` | Branches, plants, warehouses with address, time zone and their own registrations (`GET /registrations?location_id=`); orders reference ship-from, bill-from and ship-to locations (ADR 0130) | SET-05 | P1 | main |
+| `GET/POST /entities` · `GET/PATCH/DELETE /entities/{id}` · `GET /entities/{id}/numbering-series` · `PUT /entities/{id}/numbering-series/{key}` · `GET /entities/group-summary` · `GET /entities/intercompany-links` | Legal entities in one workspace across countries: profile, country pack, base currency, own numbering; the default one mirrors the company profile; group summary without inter-company double counting (ADR 0130) | SET-18 | P1 | main |
+| `GET/PUT /workspace/members/{id}/entities` | Limit a member to some entities (`X-Entity-Id` chooses the entity new records go to) | SET-06, SET-18 | P1 | main |
 | `GET /roles` | Default roles and their permissions | SET-07 | C0 | main |
 | `POST /roles` · `PATCH/DELETE /roles/{id}` | Custom roles, field-level hiding | SET-07 | P1 | new |
 | `GET/PUT /settings/approval-limits` | Limits by role, margin floor, payment thresholds | SET-08, QUO-07 | C0 | main |
@@ -106,16 +108,18 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main (((((((`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board))))))) |
+| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main ((((((((`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board)))))))) |
 | `…/addresses` · `…/contacts` (CRUD) | Addresses and contacts | PTY-03b/c, PTY-04/05 | C0 | main |
 | `POST /parties/{id}/contacts/{id}/restore` | Restore an archived contact (admins, ADR 0074) | PTY-03b | C0 | main |
 | `GET/POST /parties/{id}/bank-accounts` · `GET/PATCH/DELETE …/{bank_account_id}` | Party bank accounts | PTY-03d, PTY-06 | C0 | main |
 | `POST /parties/{id}/bank-accounts/{bank_account_id}/verify` | Second-person verification (verifier ≠ editor; any change resets it) | PTY-07 | C0 | main |
 | `GET /parties/{id}/summary` | Counts and totals: open orders, shipments in transit, receivables, last contact | PTY-03a, PTY-03g/h | C1 | main |
 | `GET/POST /parties/{id}/document-requirements` · `PATCH/DELETE …/{rule_id}` | Per-buyer document rules feeding the shipment checklist | PTY-03f, PTY-08 | C2 | main |
-| `POST /parties/{id}/merge {into_party_id}` | Merge duplicates and re-point records | PTY-09 | P1 | new |
+| `GET /parties/{id}/merge-preview?into_party_id=` · `POST /parties/{id}/merge {into_party_id}` | Preview, then merge duplicates: every reference re-pointed, redirect kept, verified bank accounts re-verified (ADR 0131) | PTY-09 | P1 | main |
 | `GET/POST /parties/{id}/screenings` | Sanctions/denied-party screening log | PTY-10, SCR-01 | P1 | new |
-| `GET/POST /parties/{id}/credit-limits` · `PATCH …/{id}` · `GET /parties/{id}/exposure` | Credit limits and exposure check | PTY-11, SO-08 | P1 | new |
+| `GET/POST /parties/{id}/credit-limits` · `GET/PATCH/DELETE /parties/{id}/credit-limits/{id}` · `GET /parties/{id}/exposure` | Internal and credit-insurer limits; exposure (open orders + shipped-not-invoiced + unpaid invoices) in base currency (ADR 0132) | PTY-03e, PTY-11, SO-08 | P1 | main |
+| `POST /orders/sales-orders/{id}/credit-approval {decision, note}` | Approve (and confirm) or refuse an order held over the credit limit; confirming over the limit answers 202 with the hold (ADR 0132) | SO-08 | P1 | main |
+| `GET/POST /parties/{id}/kyc-documents` · `GET/PATCH/DELETE /parties/{id}/kyc-documents/{id}` · `GET /kyc-documents?status=` | KYC files with expiry, status and reminders; the party's KYC status (ADR 0131) | PTY-03i, PTY-13 | P1 | main |
 | `GET /parties/{id}/memory` · `POST /memory/{id}/confirm, /reject` | AI-learned facts | PTY-12 | AI | main |
 
 ## 4. Products and pricing (E)
@@ -171,6 +175,7 @@ Rules added by this plan:
 | `POST /samples/{id}/dispatch` | Dispatch: courier, tracking number, date; feedback reminder | SMP-04 | P1 | main |
 | `POST /samples/{id}/feedback` | The buyer's feedback: approved or rejected | SMP-05 | P1 | main |
 | `POST /samples/{id}/convert-to-quotation` | Draft a quotation from an approved sample | SMP-02, QUO-02 | P1 | main |
+| `POST /orders/sales-orders/{id}/intercompany-purchase-order` | The buying entity's purchase order for a sale to another of our entities, linked to it (ADR 0130) | SO-02, SO-02d, PO-02 | P1 | main |
 
 ## 6. Purchasing and stock (G)
 
@@ -373,14 +378,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **540 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **572 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 493 |
+| `main` (exists, serves the screen) | 525 |
 | `change` (exists in part, or needs work) | 24 |
-| `new` | 165 |
-| **Total the screens need** | **682** |
+| `new` | 156 |
+| **Total the screens need** | **705** |
 
 New endpoints by phase:
 
@@ -395,7 +400,7 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 10 |
 | **Core v1 (C0–C7)** | **12** |
-| P1 | 127 |
+| P1 | 118 |
 | P2 | 23 |
 | AI | 3 |
 

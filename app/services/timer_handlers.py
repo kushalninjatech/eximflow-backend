@@ -289,6 +289,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.registration_timers import handle_registration_expiry
 
     registry.register(REGISTRATION_EXPIRY_TIMER, handle_registration_expiry)
+    # KYC files of parties about to lapse (ADR 0131).
+    from app.core.masters_constants import KYC_EXPIRY_TIMER
+    from app.services.kyc_timers import handle_kyc_expiry
+
+    registry.register(KYC_EXPIRY_TIMER, handle_kyc_expiry)
     from app.services.record_timers import register_record_timers
 
     register_record_timers(registry)

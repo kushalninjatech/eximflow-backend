@@ -26,6 +26,8 @@ class NotificationKind(StrEnum):
     EXPORT_READY = "export_ready"
     # An AI allowance reached 80% or 100% this month (ADR 0214); owners and admins.
     AI_ALLOWANCE = "ai_allowance"
+    # A KYC file or a registration is about to expire, or has (ADRs 0078, 0131).
+    EXPIRY_REMINDER = "expiry_reminder"
 
 
 class NotificationChannel(StrEnum):

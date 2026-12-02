@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     compose,
     consistency,
     country_packs,
+    credit,
     customs,
     dashboards,
     desk_cases,
@@ -26,6 +27,7 @@ from app.api.v1.endpoints import (
     document_editor,
     document_templates,
     documents,
+    entities,
     exports,
     extraction,
     files,
@@ -40,6 +42,7 @@ from app.api.v1.endpoints import (
     interactions,
     lc_terms_sheets,
     letters_of_credit,
+    locations,
     memory,
     messages,
     notifications,
@@ -52,6 +55,8 @@ from app.api.v1.endpoints import (
     parties,
     party_banking,
     party_document_requirements,
+    party_kyc,
+    party_merge,
     payments,
     price_lists,
     product_catalog,
@@ -83,6 +88,11 @@ api_router.include_router(workspace.router)
 api_router.include_router(access.router)
 api_router.include_router(company.router)
 api_router.include_router(onboarding.router)
+api_router.include_router(entities.router)
+api_router.include_router(locations.router)
+api_router.include_router(credit.router)
+api_router.include_router(party_kyc.router)
+api_router.include_router(party_merge.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)

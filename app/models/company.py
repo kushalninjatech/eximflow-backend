@@ -28,6 +28,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 # Encrypted bank-detail columns shared by company and party bank accounts (ADR 0067/0079).
 BANK_SECRET_COLUMNS: tuple[str, ...] = (
@@ -66,7 +67,14 @@ class _BankDetails:
 
 
 class CompanyRegistration(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    ArchiveMixin,
+    VersionMixin,
+    Base,
 ):
     """A registration the company holds (IEC, GSTIN, AD code, LUT, RCMC, AEO, VAT, EORI...).
     The number is validated by the pack of `country` (ADR 0078)."""
@@ -104,9 +112,15 @@ class CompanyRegistration(
     )
     print_on_documents: Mapped[bool] = mapped_column(default=False)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # The branch, plant or warehouse it belongs to (a GSTIN per state), else the whole entity
+    # (ADR 0130 §6).
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None, index=True
+    )
 
 
 class CompanyBankAccount(
+    EntityScopedMixin,
     _BankDetails,
     UUIDPrimaryKeyMixin,
     TenantMixin,
@@ -122,9 +136,11 @@ class CompanyBankAccount(
     __tablename__ = "company_bank_accounts"
     __table_args__ = (
         enum_check("kind", BankAccountKind),
+        # One default account per entity and currency (ADR 0130 §1).
         Index(
             "uq_company_bank_accounts_default",
             "tenant_id",
+            "entity_id",
             "currency",
             unique=True,
             postgresql_where=text("is_default AND archived_at IS NULL"),

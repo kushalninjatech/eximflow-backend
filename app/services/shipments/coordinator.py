@@ -160,7 +160,14 @@ class ShipmentCoordinator(ExecutionHandlers):
         await self._check_ports(data.pol, data.pod)
         await self._check_links(data.sales_order_id, data.lc_id)
         series = "shipment" if data.trade_direction is TradeDirection.EXPORT else "import_shipment"
-        ref = await self._numbering.next(series)
+        # A shipment from a sales order belongs to the order's entity and takes its numbering
+        # (ADR 0130); the trigger sets the same entity on insert.
+        entity_id = (
+            await self._r.shipments.sales_order_entity(data.sales_order_id)
+            if data.sales_order_id is not None
+            else None
+        )
+        ref = await self._numbering.next(series, entity_id=entity_id)
         now = clock.now()
         shipment = await self._r.shipments.add(
             Shipment(

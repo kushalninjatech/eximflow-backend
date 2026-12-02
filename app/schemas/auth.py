@@ -35,6 +35,10 @@ class CurrentUser(BaseModel):
     permissions: frozenset[Permission]
     # A second factor was verified in this session (ADR 0119 §3).
     two_factor: bool = False
+    # Legal entities (ADR 0130 §3): the ones this member may work in (None: every entity) and
+    # the one new records default to (the entity switcher, else a restricted member's home).
+    entity_ids: frozenset[uuid.UUID] | None = None
+    entity_id: uuid.UUID | None = None
 
 
 class TenantRead(BaseModel):

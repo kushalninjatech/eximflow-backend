@@ -25,6 +25,7 @@ from app.api.deps import (
 from app.api.screens import screens
 from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
+from app.core.masters_constants import CreditHoldStatus
 from app.core.order_constants import (
     OrderGroupBy,
     PurchaseOrderGroupBy,
@@ -653,6 +654,12 @@ async def restore_sales_order(
     response_model=SalesOrderDetail,
     dependencies=WRITE,
     openapi_extra=screens("SO-01", "SO-02"),
+    responses={
+        202: {
+            "model": SalesOrderDetail,
+            "description": "Over the customer's credit limit: waiting for a credit approval",
+        }
+    },
 )
 async def transition_sales_order(
     sales_order_id: uuid.UUID,
@@ -661,9 +668,20 @@ async def transition_sales_order(
     if_match: IfMatch = None,
     service: SalesOrderService = Depends(get_sales_order_service),
 ) -> SalesOrderDetail:
+    """Confirming an order over the customer's credit limit doesn't confirm it: it answers 202
+    with the order unchanged and its pending `credit_hold`; a credit approval confirms it
+    (SO-08, ADR 0132)."""
     result = await service.transition(
         sales_order_id, body, expected_version=_optional_version(if_match)
     )
+    held = (
+        body.to is SalesOrderStatus.CONFIRMED
+        and result.status is not SalesOrderStatus.CONFIRMED
+        and result.credit_hold is not None
+        and result.credit_hold.status is CreditHoldStatus.PENDING
+    )
+    if held:
+        response.status_code = status.HTTP_202_ACCEPTED
     response.headers["ETag"] = etag_for(result.version)
     return result
 

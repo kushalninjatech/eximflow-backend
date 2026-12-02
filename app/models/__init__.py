@@ -22,6 +22,7 @@ from app.models.company import (
 )
 from app.models.compose import DocumentDataOverride, DocumentTemplate, GeneratedDocument
 from app.models.country_pack import WorkspaceCountryPack
+from app.models.credit import PartyCreditLimit, SalesOrderCreditHold
 from app.models.customs import (
     CustomsChecklist,
     CustomsDeclaration,
@@ -42,6 +43,7 @@ from app.models.document import (
     FieldCorrection,
     FieldEvidence,
 )
+from app.models.entity import IntercompanyLink, LegalEntity, Location, MembershipEntity
 from app.models.export import ExportJob
 from app.models.extraction import DiscrepancyAIReview, ExtractionRun, ExtractionThreshold
 from app.models.file_link import FileLink
@@ -83,6 +85,8 @@ from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.party_bank import PartyBankAccount
 from app.models.party_document_requirement import PartyDocumentRequirement
+from app.models.party_kyc import PartyKycDocument
+from app.models.party_merge import PartyMerge
 from app.models.payments import (
     FxRateRecord,
     IncentiveClaim,
@@ -239,6 +243,7 @@ __all__ = [
     "Incoterm",
     "IntegrationConnection",
     "Interaction",
+    "IntercompanyLink",
     "Invitation",
     "Invoice",
     "InvoiceNote",
@@ -250,8 +255,11 @@ __all__ = [
     "LCScrutinyItem",
     "LLMCall",
     "LcTermsSheet",
+    "LegalEntity",
     "LetterOfCredit",
+    "Location",
     "Membership",
+    "MembershipEntity",
     "MemoryItem",
     "Message",
     "MessageAnalysis",
@@ -276,7 +284,10 @@ __all__ = [
     "Party",
     "PartyAddress",
     "PartyBankAccount",
+    "PartyCreditLimit",
     "PartyDocumentRequirement",
+    "PartyKycDocument",
+    "PartyMerge",
     "PaymentAllocation",
     "PaymentReceived",
     "PaymentReminder",
@@ -311,6 +322,7 @@ __all__ = [
     "RulePackVersion",
     "RuleSuggestion",
     "SalesOrder",
+    "SalesOrderCreditHold",
     "SalesOrderLine",
     "SalesOrderLineCancellation",
     "SalesOrderVersion",

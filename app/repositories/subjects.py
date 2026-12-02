@@ -30,7 +30,7 @@ from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from app.core.subjects import SubjectType
 from app.core.tracking_constants import TrackingRefType
@@ -44,6 +44,7 @@ from app.models.message import MessageThread
 from app.models.money import OutgoingPayment
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
+from app.models.party_merge import PartyMerge
 from app.models.payments import (
     Invoice,
     InvoiceNote,
@@ -348,11 +349,28 @@ def _via_shipment(
     return _Source(SubjectType.SHIPMENT, matched_on, column, fk, base)
 
 
+_MERGED = aliased(Party, name="merged_party")
+_SURVIVOR = aliased(Party, name="survivor_party")
+
+
+def _merged(matched_on: str, column: _Col) -> _Source:
+    base = (
+        select(PartyMerge.target_party_id)
+        .join(_MERGED, _MERGED.id == PartyMerge.source_party_id)
+        .join(_SURVIVOR, _SURVIVOR.id == PartyMerge.target_party_id)
+        .where(_SURVIVOR.archived_at.is_(None))
+    )
+    return _Source(SubjectType.PARTY, matched_on, column, PartyMerge.target_party_id, base)
+
+
 def _all_sources() -> dict[SubjectType, list[_Source]]:
     sources: dict[SubjectType, list[_Source]] = {
         SubjectType.PARTY: [
             _own(SubjectType.PARTY, "name", Party.legal_name),
             _own(SubjectType.PARTY, "trade_name", Party.display_name),
+            # A merged party's names lead to the survivor (the redirect, ADR 0131).
+            _merged("former_name", _MERGED.legal_name),
+            _merged("former_name", _MERGED.display_name),
         ],
         SubjectType.PRODUCT: [
             _own(SubjectType.PRODUCT, "sku", Product.sku),

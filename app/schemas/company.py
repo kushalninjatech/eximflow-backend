@@ -113,6 +113,11 @@ class RegistrationCreate(_RegistrationDates):
     # Default: the pack's choice for this type (IEC and GSTIN print; AD codes don't).
     print_on_documents: bool | None = None
     notes: Annotated[str, Field(max_length=2000)] | None = None
+    # The legal entity that holds it (default: the location's entity, else the caller's) and the
+    # branch, plant or warehouse it belongs to (ADR 0130). With a location, the country defaults
+    # to the location's and the number is validated by that country's pack.
+    entity_id: uuid.UUID | None = None
+    location_id: uuid.UUID | None = None
 
     @field_validator("type_code")
     @classmethod
@@ -154,6 +159,8 @@ class RegistrationRead(BaseModel):
     notes: str | None
     # A warning-level finding of the pack validator (e.g. an unofficial check digit).
     warning: str | None = None
+    entity_id: uuid.UUID | None = None
+    location_id: uuid.UUID | None = None
     archived_at: datetime | None
     version: int
     created_at: datetime
@@ -196,6 +203,8 @@ class _BankCreate(_BankFields):
 class CompanyBankAccountCreate(_BankCreate):
     kind: BankAccountKind = BankAccountKind.CURRENT
     ad_code: BankCode | None = None
+    # The legal entity that holds it (default: the caller's entity, else the default one).
+    entity_id: uuid.UUID | None = None
 
 
 class CompanyBankAccountUpdate(_BankFields):
@@ -253,6 +262,7 @@ class _BankRead(BaseModel):
 class CompanyBankAccountRead(_BankRead):
     kind: BankAccountKind
     ad_code: str | None
+    entity_id: uuid.UUID | None = None
 
 
 class PartyBankAccountRead(_BankRead):

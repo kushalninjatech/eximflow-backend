@@ -48,6 +48,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 Rate = Numeric(18, 8)
 Confidence = Numeric(5, 4)
@@ -68,7 +69,15 @@ def _non_negative(column: str) -> CheckConstraint:
     return CheckConstraint(f"{column} IS NULL OR {column} >= 0", name=f"{column}_non_negative")
 
 
-class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+class Invoice(
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
+):
     """A commercial or proforma invoice to a customer: the receivable once issued.
 
     Balance (ADR 0102): `outstanding = total + debited - credited - settled`, where credit and
@@ -169,7 +178,15 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
     booked_base_currency: Mapped[str | None] = mapped_column(String(3), default=None)
 
 
-class InvoiceNote(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+class InvoiceNote(
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
+):
     """A credit or debit note against an invoice (INV-03, ADR 0102). Issued when created; its
     amount is part of the invoice's `credited_amount` or `debited_amount` until cancelled."""
 
@@ -203,7 +220,13 @@ class InvoiceNote(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, 
 
 
 class PaymentReceived(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """Money in, as the bank advice or statement shows it."""
 
@@ -457,7 +480,13 @@ class RealisationRecord(
 
 
 class IncentiveClaim(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """A claim under a pack-defined export incentive programme, with its blockers."""
 
@@ -532,7 +561,13 @@ class IncentiveClaim(
 
 
 class InwardRemittance(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """A bank's message about money received from abroad (India: the IRM), mapped by a person to
     invoices and shipping bills for the realisation certificate (RLS-02/03, ADR 0104). It records

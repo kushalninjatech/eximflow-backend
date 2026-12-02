@@ -249,8 +249,9 @@ class ReceivablesService:
             )
             if so.pi_number and issued == 0:
                 return so.pi_number
-            return await self._numbering.next("proforma")
-        return await self._numbering.next("invoice")
+            return await self._numbering.next("proforma", entity_id=so.entity_id)
+        # Invoices are numbered in the selling entity's series (GST: per registration).
+        return await self._numbering.next("invoice", entity_id=so.entity_id)
 
     def invoiceable(self, kind: InvoiceKind, so: SalesOrder) -> None:
         """The order may be invoiced in this kind (status and pricing), else 409."""

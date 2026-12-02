@@ -105,6 +105,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | PTY-10 | Screening result | Dialog | — | Record a sanctions/denied-party check: lists, date, result, reviewer | P1 | New |
 | PTY-11 | Credit limit | Dialog | — | Limit, source (internal/ECGC), validity, conditions | P1 | New |
 | PTY-12 | Learned facts | Panel | /parties/[id] | AI-proposed facts to confirm or reject | AI | Exists |
+| PTY-13 | KYC file | Dialog | — | Add or edit a KYC file: type, number, issuer, dates, the file; status and reminders | P1 | New |
 
 ## E — Products and pricing
 
@@ -388,6 +389,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SET-15 | Security | Page | /settings/security | Two-factor, sessions, allowed sign-in methods | C0 | Exists |
 | SET-16 | Billing and plan | Page | /settings/billing | Plan, seats, invoices | C0 | Exists |
 | SET-17 | Delete workspace | Dialog | — | Typed confirmation; retention rules for statutory documents | P1 | New |
+| SET-18 | Legal entities | Page | /settings/entities | Entities of the group across countries: profile, country pack, base currency, registrations, bank accounts, numbering, members per entity; inter-company trades and the group summary | P1 | New |
 
 ## R — Risk and claims
 

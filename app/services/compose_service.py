@@ -72,7 +72,7 @@ from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap, build_view, shared_fields
 from app.services.compose.finalize import blocking_rules, doc_name
-from app.services.compose.loader import Loaded, SnapshotLoader
+from app.services.compose.loader import Loaded, SnapshotLoader, loaded_entity
 from app.services.compose.matrix import (
     Source,
     booking_values,
@@ -267,7 +267,9 @@ class ComposeService:
             loaded = await self._scoped(doc_type, loaded, container)
         shipment = loaded.shipment
         if container is not None:
-            number = container.doc_number or await self._numbering.next(SERIES[doc_type])
+            number = container.doc_number or await self._numbering.next(
+                SERIES[doc_type], entity_id=loaded_entity(loaded)
+            )
         else:
             number = await self._number(doc_type, loaded)
         lc = loaded.master.lc
@@ -625,7 +627,8 @@ class ComposeService:
         existing = await self._existing_number(doc_type, loaded)
         if existing:
             return existing
-        return await self._numbering.next(SERIES[doc_type])
+        # Numbered in the series of the record's legal entity (ADR 0130 §4).
+        return await self._numbering.next(SERIES[doc_type], entity_id=loaded_entity(loaded))
 
     async def _logo(self, document_id: uuid.UUID | None) -> str | None:
         if document_id is None:
