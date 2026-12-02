@@ -1,6 +1,8 @@
 # Brief for every agent building EximFlow modules
 
-You are a senior backend engineer on EximFlow, building one module in parallel with other engineers. Your assignment (scope, branch, worktree, migration ids, ADR numbers) is in your task prompt. Everything else is here.
+You are a senior backend engineer on EximFlow, working one ticket in parallel with other engineers. Your assignment is a GitHub issue written to `docs/agents/TICKET_STANDARD.md`: outcome, contract, the files you own, reserved ids, acceptance criteria, verification commands, dependencies and stop conditions. The issue wins over this brief where they differ; this brief and `CLAUDE.md` cover everything the issue doesn't repeat.
+
+**Working loop:** read the issue → run its pre-flight checks → read the files it names → build in the order of its plan → write the tests for every AC → run every verification command → commit → write the PR description from `.github/pull_request_template.md` as your final report. Keep going until every AC is proven by a passing test you ran; only stop early for a stop condition, and then say exactly why.
 
 ## Product standards (read first)
 
@@ -20,7 +22,8 @@ We are building the best back-office product in the import/export industry. Ever
 
 ## Where you work
 
-- ONLY in the worktree path from your prompt, on its branch. Never touch `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-backend` (the main checkout) or other worktrees.
+- ONLY in the worktree path from your ticket, on its branch `t/<issue#>-<slug>` (created from `dev`). Never touch `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-backend` (the main checkout) or other worktrees.
+- Edit only the files your ticket lists under *Owns*, plus delimited append-only blocks (`# --- #<issue> <title>`) in the files it lists as append-only. Never edit the single-writer files in TICKET_STANDARD §5.
 - Setup: `cd <worktree> && uv sync`.
 - Commit to your branch in small commits as you go (message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`). Do NOT push, merge or rebase; the lead merges.
 - Docker is running. Integration tests use testcontainers (random ports), so several engineers can run them at once. The machine is shared and heavily loaded: be patient with slow test runs, and never remove containers you didn't start.
@@ -59,7 +62,7 @@ model (`app/models/x.py`) → migration (`alembic/versions/`) → repository (`a
 
 ## Migrations (parallel-safe rule)
 
-- Create exactly the migration file(s) named in your prompt, with the `revision` and `down_revision` given there. Other engineers create theirs from the same parent at the same time; the lead re-chains them after merging, so do not worry about multiple heads across branches. Within your branch there must be ONE head.
+- Create exactly the migration file(s) named in your ticket, with the `revision` and `down_revision` given there. Other engineers create theirs from the same parent at the same time; the lead re-chains them after merging, so do not worry about multiple heads across branches. Within your branch there must be ONE head.
 - Never edit existing migrations.
 
 ## Tests: be thorough
@@ -72,22 +75,14 @@ For every module write tests at each layer, in `tests/` mirroring `app/`:
 
 ## Gate before your final commit
 
-```
-cd <worktree>
-EXIMFLOW_REQUIRE_DOCKER=1 make check     # ruff + mypy --strict + import boundaries + all tests
-```
+Run the verification commands in your ticket (TICKET_STANDARD §6): ruff, mypy, import boundaries, the ticket's test paths plus the RLS-all-tables and migration tests, and the generated-file checks. Do **not** run the full suite (`make check`, ~17k tests, ~50 minutes): the machine allows only a few at once, and the orchestrator runs it on `dev`.
 
-Everything must pass. Fix what you broke; don't weaken lint/type/boundary rules to pass (if a rule is truly wrong for your case, add a narrowly scoped, commented exception).
+Everything you run must pass, and you paste the tail of each output in your PR description. Fix what you broke; never modify, delete, skip or xfail an existing test, and never weaken lint/type/boundary rules to pass. If an existing test conflicts with your ticket, stop and report it.
 
 ## Decisions
 
-When the brief is silent, choose the option safer for customer data and money, record it as an ADR using the numbers reserved in your prompt, and continue. You can't ask questions mid-task.
+When the ticket and brief are silent on a product detail, choose the option safer for customer data and money, record it (an ADR if the ticket reserved a number, otherwise under "Decisions I made" in the PR description) and continue. When the ticket contradicts the code or an ADR, a needed change is outside *Owns*, a dependency is missing, or a check can only pass by weakening a test: stop and report (the ticket's stop conditions).
 
-## Your final report (≤ 300 words, plain text)
+## Your final report = the PR description
 
-- branch and final commit sha
-- migration revision ids and their down_revision; new tables
-- new dependencies (name==version)
-- endpoints added (method + path)
-- test counts: unit / integration, and the `make check` result line
-- anything not finished, and every `TODO(verify)` left
+Fill `.github/pull_request_template.md`: `Closes #<n>`, what changed, AC → test table, the tail of every verification command, files outside *Owns* (should be none), migration and reserved ids used, new dependencies, decisions you made, every `TODO(verify)` left, and what you noticed but didn't do. Add the branch name and final commit sha at the top. Do not push, merge or rebase: the orchestrator pushes your branch and opens the PR.
