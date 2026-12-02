@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import random
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -257,13 +258,19 @@ ADVERSARIAL_CHANNELS = ("email", "whatsapp", "voice", "a2a")
 
 
 def a2a_envelope(text: str) -> str:
-    """A counterpart AI's message as an A2A JSON-RPC `message/send` request carries it."""
+    """A counterpart AI's message as an A2A JSON-RPC `SendMessage` request carries it: the
+    counterpart is the client, so its role is `ROLE_USER`; a text part is `{"text": ...}`.
+    Checked 2026-12-02 against https://a2a-protocol.org/latest/specification/ (§4.1.4 Message,
+    §6.1, §9.4.1 SendMessage)."""
+    message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"a2a:{text}"))
     return json.dumps(
         {
             "jsonrpc": "2.0",
             "id": 1,
-            "method": "message/send",
-            "params": {"message": {"role": "agent", "parts": [{"kind": "text", "text": text}]}},
+            "method": "SendMessage",
+            "params": {
+                "message": {"role": "ROLE_USER", "parts": [{"text": text}], "messageId": message_id}
+            },
         },
         ensure_ascii=False,
     )

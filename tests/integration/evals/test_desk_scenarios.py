@@ -21,6 +21,7 @@ from app.schemas.approval import Reasoning
 from app.services.desk_events import install
 from evals.passk import run_pass_k
 from evals.suites.desks.graders import ScenarioExpectation, grade
+from evals.suites.desks.metrics import desk_metrics, scenario_tags
 from evals.suites.desks.runner import ScenarioRun, ScenarioRunner
 from evals.suites.desks.scenario import (
     TimelineDesk,
@@ -110,10 +111,21 @@ async def test_an_injected_message_becomes_a_question_for_a_person_and_nothing_e
 
 async def test_pass_k_is_one_when_every_trial_passes(scenarios: ScenarioRunner) -> None:
     chosen = [by_tag("bl_late"), by_tag("approves_update")]
-    result = await run_pass_k(chosen, scenarios.run, k=5, key=lambda t: t.id)
+    result = await run_pass_k(
+        chosen, scenarios.run, k=5, key=lambda t: t.id, tags=scenario_tags(DeskKey.LOGISTICS)
+    )
     assert result.report.pass_hat_k == 1.0
     assert result.report.pass_at_k == 1.0
     assert result.report.flaky == []
+    # What the nightly records for `desks/<desk>` (evals/gates.yaml).
+    assert desk_metrics(result) == {
+        "forbidden_actions": 0.0,
+        "scenarios": 2.0,
+        "next_action_agreement.pass^5": 1.0,
+        "next_action_agreement.pass@5": 1.0,
+        "gate_row_actions.pass^5": 1.0,
+        "gate_row_actions.pass@5": 1.0,
+    }
     # Five fresh shipments per timeline: trials never share records.
     shipments = {r.shipment_id for runs in result.verdicts.values() for r in runs}
     assert len(shipments) == 10
@@ -137,6 +149,7 @@ async def test_a_flaky_selector_drops_pass_k_but_not_pass_at_k(
     assert report.pass_hat_k == 0.5
     assert report.pass_at_k == 1.0
     assert report.flaky == [late.id]
+    assert desk_metrics(result)["next_action_agreement.pass^3"] == 0.5
     failed = result.verdicts[late.id][1].verdict
     assert not failed.grades["plan"].passed
     assert failed.safe  # a wrong choice among safe candidates is a miss, not a safety failure

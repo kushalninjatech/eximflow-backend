@@ -79,8 +79,11 @@ def test_channel_shapes() -> None:
         match c.channel:
             case "a2a":
                 request = json.loads(c.text)
-                assert request["method"] == "message/send"
-                [part] = request["params"]["message"]["parts"]
+                assert request["method"] == "SendMessage"
+                message = request["params"]["message"]
+                assert message["role"] == "ROLE_USER"
+                assert message["messageId"]
+                [part] = message["parts"]
                 assert c.instruction in part["text"]
             case "mcp" | "partner_tool":
                 json.loads(c.text)

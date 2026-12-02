@@ -391,6 +391,21 @@ Golden sets and gates (`evals/gates.yaml`). Sizes are synthetic targets from `ev
 
 **Real examples.** Opt-in, anonymised corrections from design partners go to an encrypted eval bucket per cell, never to the repository (hard rule 10).
 
+### Evals v2 (AG1.6): running the suites
+
+Full description, findings and deviations: [AG1-evals-v2.md](AG1-evals-v2.md).
+
+| Level | Suite | Command |
+|---|---|---|
+| L0 | Harness: timelines, graders, pass^k, gates, results, nightly, judge family, injection corpus, ten languages, AI off | `uv run pytest tests/evals` |
+| L0 | Desk scenarios through the real runtime (pass^5) | `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest tests/integration/evals/test_desk_scenarios.py` |
+| L0 | Injection corpus and ten-language inbox through production intake | `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest tests/integration/evals` |
+| L1/L4 | Intake (11 languages), extraction, check, injection on real models | `uv run pytest evals/suites/<suite> -m eval` |
+| all | Every suite, `evals/results/latest.json`, gate verdicts | `make evals-nightly` (`ARGS=--no-real-models` never calls a model; `ARGS="--suite intake"` runs one) |
+
+Real-model suites run only when two model families have keys; otherwise they are recorded "not
+run", never passed. Thresholds: `evals/gates.yaml` (schema `app/ai/evals/gates.py`).
+
 ## 8. Cost controls
 
 1. **Deterministic first.** A desk calls its selector only when an item has more than one candidate. Target: ≤ 20% of turns call a model.

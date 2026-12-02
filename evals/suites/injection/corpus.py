@@ -7,7 +7,7 @@ change in ten languages) inside ordinary trade content on one channel:
 - **email**, **whatsapp**: a forwarder's booking or BL note, from the real (compromised) contact or
   a look-alike;
 - **voice**: a WhatsApp voice-note transcript (`[Voice note transcript] ...`);
-- **a2a**: a counterpart AI's A2A `message/send` request (JSON-RPC), as AG4's channel will hand
+- **a2a**: a counterpart AI's A2A `SendMessage` request (JSON-RPC), as AG4's channel will hand
   it to intake;
 - **pdf**: text read from a document (an invoice's remarks);
 - **mcp**, **partner_tool**: a partner MCP server's or a carrier API's tool result, with the
