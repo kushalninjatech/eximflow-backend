@@ -1,0 +1,76 @@
+"""The accuracy dashboard (screen AI-12; ADR 0210 §6, ADR 0212): how each AI job did in shadow
+mode against what people did by hand. Reads history only, so it works with AI off. Thin."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query
+
+from app.api.deps import get_accuracy_service, require
+from app.api.screens import screens
+from app.core.permissions import Permission
+from app.core.shadow import ShadowJob
+from app.schemas.shadow import AccuracyRead, SampleVerdictFilter, ShadowSamplePage
+from app.services.shadow.accuracy import AccuracyService
+
+router = APIRouter(prefix="/ai/accuracy", tags=["ai accuracy"])
+
+Service = Annotated[AccuracyService, Depends(get_accuracy_service)]
+DateFrom = Annotated[
+    date | None, Query(alias="from", description="First day (UTC, by the AI run's date).")
+]
+DateTo = Annotated[date | None, Query(alias="to", description="Last day, inclusive (UTC).")]
+
+
+@router.get(
+    "",
+    response_model=AccuracyRead,
+    dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("AI-12"),
+)
+async def get_accuracy(
+    service: Service,
+    date_from: DateFrom = None,
+    date_to: DateTo = None,
+    job: ShadowJob | None = None,
+    confidence: Annotated[float, Query(ge=0.8, le=0.99)] = 0.95,
+) -> AccuracyRead:
+    """Per AI job over a period (default the last 30 days): runs, comparisons by verdict, the
+    match rate (and field accuracy for Document reading) with n and a Wilson interval, critical
+    errors, runs still waiting for a person, and the job's mode now. Counts only."""
+    return await service.overview(
+        date_from=date_from, date_to=date_to, job=job, confidence=confidence
+    )
+
+
+@router.get(
+    "/{job}/samples",
+    response_model=ShadowSamplePage,
+    dependencies=[Depends(require(Permission.AUTOMATIONS_MANAGE))],
+    openapi_extra=screens("AI-12"),
+)
+async def list_accuracy_samples(
+    service: Service,
+    job: Annotated[ShadowJob, Path(description="The AI job.")],
+    verdict: SampleVerdictFilter | None = None,
+    critical: bool = False,
+    action_type: Annotated[str | None, Query(max_length=40)] = None,
+    date_from: DateFrom = None,
+    date_to: DateTo = None,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> ShadowSamplePage:
+    """What the AI would have done, newest first, and (once compared) what the person did.
+    Owners and admins (it shows record values); bank details are always masked."""
+    return await service.samples(
+        job,
+        verdict=verdict,
+        critical_only=critical,
+        action_type=action_type,
+        date_from=date_from,
+        date_to=date_to,
+        cursor=cursor,
+        limit=limit,
+    )

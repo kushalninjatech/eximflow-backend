@@ -98,6 +98,7 @@ def build_intake_graph(sessions: SessionMaker = SessionFactory) -> IntakeGraph:
         ),
         settings=IntakeSettings(approvals=approvals),
         features=AIFeatureGate.on(sessions),
+        queue=queue,
     )
 
 

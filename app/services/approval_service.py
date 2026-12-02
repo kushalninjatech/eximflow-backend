@@ -61,7 +61,9 @@ from app.core.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
+from app.core.ids import new_id
 from app.core.outbound_scanner import PriceFact, ScanContext, ScanResult, scan_outbound
+from app.core.shadow import ShadowJob
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
@@ -89,9 +91,11 @@ from app.schemas.approval import (
     UndoResult,
 )
 from app.schemas.auth import CurrentUser
+from app.schemas.shadow import ProposalShadowOutput, ShadowRunCreate
 from app.services.approval_guards import ApprovalGuards
 from app.services.approval_guards import guards as default_guards
 from app.services.payee_checks import payee_risk_flags
+from app.services.shadow.sink import ShadowSink
 from app.services.subject_access import SubjectAccess
 
 SUBJECT = "approval"
@@ -201,9 +205,17 @@ class ApprovalService:
         prices: PriceFactsSource | None = None,
         guards: ApprovalGuards | None = None,
         appliers: Mapping[ActionType, ApprovalApplier] | None = None,
+        shadow: ShadowSink | None = None,
+        shadow_job: ShadowJob | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
+        # Shadow mode (ADR 0212): `propose` records what it would have done in this sink and
+        # writes no approval, timer or outbox item. Only code running a job in shadow gets one.
+        if (shadow is None) != (shadow_job is None):
+            raise ValueError("a shadow sink needs the job it records for, and the other way round")
+        self._shadow = shadow
+        self._shadow_job = shadow_job
         self._settings = settings or ApprovalSettings()
         self._prices: PriceFactsSource = prices or NoPriceFacts()
         # Module conditions checked before a person's approval is accepted (finalize document:
@@ -214,7 +226,7 @@ class ApprovalService:
     # ================================================================ propose
 
     async def propose(self, data: ProposalCreate) -> ProposalOutcome:
-        if data.dedupe_key is not None:
+        if data.dedupe_key is not None and self._shadow is None:
             existing = await self._r.approvals.by_dedupe_key(data.dedupe_key)
             if existing is not None:
                 return await self._outcome(existing)
@@ -266,6 +278,10 @@ class ApprovalService:
             decision = RouteDecision(
                 ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
             )
+        if self._shadow is not None:
+            # Shadow mode (ADR 0212): record the route it would really have taken (a paused
+            # allowance included) and stop here; nothing is written.
+            return await self._propose_in_shadow(data, payload, flags, recipient, decision, now)
         approval = await self._r.approvals.add(
             Approval(
                 tenant_id=self._ctx.tenant_id,
@@ -316,6 +332,96 @@ class ApprovalService:
             route=ApprovalRoute.REQUIRE_APPROVAL,
             route_reason=decision.reason,
             approval=await self._read(approval),
+        )
+
+    async def _propose_in_shadow(
+        self,
+        data: ProposalCreate,
+        payload: dict[str, Any],
+        flags: set[str],
+        recipient: ResolvedRecipient,
+        decision: RouteDecision,
+        now: datetime,
+    ) -> ProposalOutcome:
+        """Shadow mode (ADR 0212): record the approval this proposal would have been, and how it
+        would have been routed, in the shadow sink. Nothing is written: no approval, no expiry
+        timer, no outbox item, no audit entry or event. The returned approval is not stored (its
+        id is the shadow run's) and must not be kept anywhere."""
+        assert self._shadow is not None
+        assert self._shadow_job is not None
+        route = (
+            ApprovalRoute.AUTO_WITH_UNDO if decision.automatic else ApprovalRoute.REQUIRE_APPROVAL
+        )
+        output = ProposalShadowOutput(
+            automation=data.automation.value,
+            action_type=data.action_type.value,
+            summary=data.summary,
+            channel=data.channel.value if data.channel else None,
+            recipient_party_id=data.recipient_party_id,
+            recipient_contact_ids=list(data.recipient_contact_ids),
+            recipient_class=recipient.recipient_class.value,
+            first_contact=recipient.first_contact,
+            route=route.value,
+            route_reason=decision.reason.value,
+            risk_flags=sorted(flags),
+            payload=payload,
+        )
+        ref = await self._shadow.record(
+            ShadowRunCreate(
+                job=self._shadow_job,
+                subject_type=(data.subject_type or SUBJECT)[:40],
+                subject_id=data.subject_id or new_id(),
+                output=output.model_dump(mode="json"),
+                context={
+                    "recipient_party_id": str(data.recipient_party_id)
+                    if data.recipient_party_id
+                    else None,
+                    "proposed_at": now.isoformat(),
+                    "desk_case_id": str(data.desk_case_id) if data.desk_case_id else None,
+                    "desk_turn_id": str(data.desk_turn_id) if data.desk_turn_id else None,
+                },
+                action_type=data.action_type.value,
+                recipient_class=recipient.recipient_class.value,
+                ai_run_ids=[data.ai_run_id] if data.ai_run_id else [],
+                confidence=data.confidence,
+                dedupe_key=f"{self._shadow_job.value}:{data.dedupe_key or new_id()}"[:200],
+            )
+        )
+        approval = Approval(
+            id=ref.id,
+            created_at=now,
+            tenant_id=self._ctx.tenant_id,
+            automation=data.automation.value,
+            action_type=data.action_type.value,
+            summary=data.summary,
+            subject_type=data.subject_type,
+            subject_id=data.subject_id,
+            channel=data.channel.value if data.channel else None,
+            recipient_party_id=data.recipient_party_id,
+            recipient_contact_ids=list(data.recipient_contact_ids),
+            recipient_class=recipient.recipient_class.value,
+            first_contact=recipient.first_contact,
+            target_system=data.target_system,
+            payload=payload,
+            reasoning=data.reasoning.model_dump(),
+            confidence=data.confidence,
+            risk_flags=sorted(flags),
+            scan_findings=[],
+            inbound_excerpts=[],
+            expires_at=data.expires_at,
+            route=route.value,
+            route_reason=decision.reason.value,
+            status=ApprovalStatus.PENDING.value,
+            ai_run_id=data.ai_run_id,
+            desk_case_id=data.desk_case_id,
+            desk_turn_id=data.desk_turn_id,
+            version=1,
+        )
+        return ProposalOutcome(
+            route=route,
+            route_reason=decision.reason,
+            approval=await self._read(approval),
+            shadow_run_id=ref.id,
         )
 
     async def _automatic_paused(self) -> bool:

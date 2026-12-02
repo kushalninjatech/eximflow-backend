@@ -141,6 +141,7 @@ from app.models.sales import (
 )
 from app.models.sample import Sample, SampleLine
 from app.models.screening import SignupScreening
+from app.models.shadow import AIJobMetricDaily, ShadowMatch, ShadowRun
 from app.models.shipment import (
     Booking,
     Container,
@@ -173,6 +174,7 @@ from app.models.view import SavedView, ViewPreference
 
 __all__ = [
     "AIFeatureSetting",
+    "AIJobMetricDaily",
     "AIRun",
     "AIUsageAllowance",
     "AIUsageEvent",
@@ -332,6 +334,8 @@ __all__ = [
     "Sample",
     "SampleLine",
     "SavedView",
+    "ShadowMatch",
+    "ShadowRun",
     "Shipment",
     "ShipmentDocRequirement",
     "ShipmentException",

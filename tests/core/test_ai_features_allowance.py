@@ -18,12 +18,12 @@ PAUSED = features_paused_by([Meter.DOCUMENT_PAGES_READ])
 
 
 def test_a_paused_feature_is_off_with_its_own_reason() -> None:
-    d = decide(AIFeature.DOCUMENT_READING, deployment(), {}, PAUSED)
+    d = decide(AIFeature.DOCUMENT_READING, deployment(), {}, paused=PAUSED)
     assert not d.enabled
     assert d.reason is FeatureReason.ALLOWANCE_EXHAUSTED
     assert d.deployment_enabled
     assert d.workspace_enabled
-    other = decide(AIFeature.SMART_INBOX, deployment(), {}, PAUSED)
+    other = decide(AIFeature.SMART_INBOX, deployment(), {}, paused=PAUSED)
     assert other.enabled
 
 
@@ -43,11 +43,11 @@ def test_a_paused_feature_is_off_with_its_own_reason() -> None:
 def test_switch_reasons_come_before_the_allowance(
     dep: Any, workspace: dict[str, bool], reason: FeatureReason
 ) -> None:
-    assert decide(AIFeature.DOCUMENT_READING, dep, workspace, PAUSED).reason is reason
+    assert decide(AIFeature.DOCUMENT_READING, dep, workspace, paused=PAUSED).reason is reason
 
 
 def test_the_409_says_paused_until_next_month_and_the_manual_way() -> None:
-    err = disabled_error(decide(AIFeature.DOCUMENT_READING, deployment(), {}, PAUSED))
+    err = disabled_error(decide(AIFeature.DOCUMENT_READING, deployment(), {}, paused=PAUSED))
     assert err.details == {
         "code": "ai_feature_disabled",
         "feature": "document_reading",

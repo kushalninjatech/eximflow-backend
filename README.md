@@ -128,6 +128,15 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   feature's state and why). With a feature off its manual path keeps working, workers skip the AI
   step, AI-only endpoints answer 409 `ai_feature_disabled`, and the router refuses the feature's
   tasks before any model call.
+- **Shadow mode and accuracy (ADR 0212).** Each feature runs `off`, `shadow` or `on`
+  (`AI_DEFAULT_MODE` for the deployment, `PUT /api/v1/ai/features/{key}` with `{"mode": …}` for a
+  workspace; the stricter wins). In `shadow` seven jobs (document reading, inbox linking and intent,
+  follow-ups, payment matching, freight quote reading, buyer updates) run on real events but write
+  only `shadow_runs`; nightly `eximflow.shadow.compare` matches each run with what a person did
+  (`shadow_matches`) and `eximflow.shadow.rollup` writes `ai_job_metrics_daily`, served by
+  `GET /api/v1/ai/accuracy` (rates with Wilson intervals, `app/core/stats.py`) and
+  `GET /api/v1/ai/accuracy/{job}/samples`. Shadow rows are kept `SHADOW_RETENTION_DAYS` (180).
+  Shadow work records no usage and a `pause` allowance never stops it (it is not billable).
 - **AI usage meters and allowances (ADR 0214).** Nine meters (pages read, messages analysed,
   drafts, automatic actions, Purser questions, voice minutes, AI-followed records, external AI
   calls, tracked containers) are counted in `ai_usage_events` inside the transaction that finishes

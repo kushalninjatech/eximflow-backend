@@ -216,6 +216,7 @@ from app.repositories.samples import (
     SampleLookupRepository,
     SampleRepository,
 )
+from app.repositories.shadow import ShadowRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
@@ -341,6 +342,7 @@ from app.services.sales_order_service import SalesOrderService
 from app.services.sample_service import SampleRepositories, SampleService
 from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
+from app.services.shadow.accuracy import AccuracyService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
@@ -521,6 +523,16 @@ def get_desk_case_service(
 def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
     """The switches in short transactions of their own (services that hold none across calls)."""
     return AIFeatureGate.on(sessions)
+
+
+def get_accuracy_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> AccuracyService:
+    """The accuracy dashboard (ADR 0212): shadow runs, matches and daily metrics. Reads history
+    only, so it works with AI switched off."""
+    return AccuracyService(ctx, ShadowRepositories.for_session(db), features)
 
 
 # ---------------------------------------------------------------- services

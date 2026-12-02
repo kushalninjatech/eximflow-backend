@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.extraction_constants import ACTIVE_EXTRACTION_STATUSES
+from app.core.extraction_constants import ACTIVE_EXTRACTION_STATUSES, ExtractionTrigger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
 from app.models.document import Document, DocumentField
@@ -37,9 +37,13 @@ class ExtractionRunRepository(BaseRepository[ExtractionRun]):
     model = ExtractionRun
 
     async def latest_for_document(self, document_id: uuid.UUID) -> ExtractionRun | None:
+        """The document's latest reading. Shadow readings (ADR 0212) are never the document's."""
         stmt = (
             select(ExtractionRun)
-            .where(ExtractionRun.document_id == document_id)
+            .where(
+                ExtractionRun.document_id == document_id,
+                ExtractionRun.trigger != ExtractionTrigger.SHADOW.value,
+            )
             .order_by(ExtractionRun.created_at.desc(), ExtractionRun.id.desc())
             .limit(1)
         )
@@ -62,6 +66,7 @@ class ExtractionRunRepository(BaseRepository[ExtractionRun]):
             .where(
                 ExtractionRun.document_id.in_(ids),
                 ExtractionRun.document_type_code.is_not(None),
+                ExtractionRun.trigger != ExtractionTrigger.SHADOW.value,
             )
             .order_by(ExtractionRun.created_at)
         )

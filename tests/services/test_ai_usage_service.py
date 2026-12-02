@@ -365,3 +365,25 @@ async def test_set_allowance_validates_and_re_arms(tenant_a: TenantContext) -> N
     assert audit.items[-1]["changes"]["included_quantity"] == {"from": "2", "to": "100"}
     view = await svc.set_allowance(Meter.AI_DRAFTS, None)
     assert view.status is AllowanceStatus.NO_ALLOWANCE
+
+
+# ---------------------------------------------------------------- shadow mode (ADR 0212)
+
+
+@pytest.mark.parametrize("m", list(Meter))
+async def test_nothing_is_recorded_under_a_shadow_scope(tenant_a: TenantContext, m: Meter) -> None:
+    """Shadow work is never billable (ADR 0210 §9): no event, no monthly total, no notice, no
+    lock taken; the same key counts normally outside the scope."""
+    from app.core.shadow import ShadowJob, shadow_scope
+
+    repo, events = FakeRepo(), Recorder()
+    allowance(repo, m, 1)
+    key = usage_key(m, "subject", uuid.uuid4())
+    with shadow_scope(ShadowJob.DOCUMENT_READING):
+        got = await meter(repo, events, tenant_a).record(m, 1, key)
+    assert got.shadow is True
+    assert (got.quantity, got.overage, got.used, got.event_id) == (D(0), D(0), D(0), None)
+    assert (repo.calls, repo.stored, repo.months, events.items) == ([], [], {}, [])
+    counted = await meter(repo, events, tenant_a).record(m, 1, key)
+    assert counted.shadow is False
+    assert len(repo.stored) == 1

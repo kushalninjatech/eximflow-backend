@@ -68,7 +68,69 @@ AI_FEATURE_REASONS: Final[dict[str, str]] = {
     "feature_off_for_deployment": "This feature is turned off for this installation.",
     "ai_off_for_workspace": "AI is turned off for this workspace.",
     "feature_off_for_workspace": "Turned off for this workspace.",
+    "shadow_for_deployment": (
+        "Measuring in the background for this installation: AI runs, nobody sees its results yet."
+    ),
+    "shadow_for_workspace": (
+        "Measuring in the background for this workspace: AI runs, nobody sees its results yet."
+    ),
+    "shadow_unsupported": (
+        "Off while AI is measured in the background: this feature can't run unseen."
+    ),
     "allowance_exhausted": "Paused: this month's AI allowance is used up.",
+}
+
+# Shadow mode and the accuracy dashboard (ADR 0212, screen AI-12).
+SHADOW_JOB_NAMES: Final[dict[str, str]] = {
+    "document_reading": "Document reading",
+    "intake_linking": "Smart inbox: linking conversations",
+    "intake_intent": "Smart inbox: what a message is about",
+    "follow_ups": "Follow-ups",
+    "payment_matching": "Payment suggestions from bank advices",
+    "freight_quote_reading": "Freight quote reading",
+    "buyer_updates": "Buyer updates from tracking",
+}
+
+SHADOW_JOB_DESCRIPTIONS: Final[dict[str, str]] = {
+    "document_reading": "Each field AI read from a document, compared with what your team typed.",
+    "intake_linking": "The shipment or order AI would have linked a conversation to, compared "
+    "with the one your team chose.",
+    "intake_intent": "What AI thought a message was about, compared with what your team did next.",
+    "follow_ups": "Reminders AI would have sent, compared with the chasers your team sent "
+    "themselves.",
+    "payment_matching": "The payment AI would have suggested from a bank advice, compared with the "
+    "payment your team recorded.",
+    "freight_quote_reading": "The charges AI would have read from a forwarder's reply, compared "
+    "with the quote your team entered.",
+    "buyer_updates": "Updates AI would have sent a buyer, compared with the updates your team "
+    "sent.",
+}
+
+SHADOW_VERDICT_LABELS: Final[dict[str, str]] = {
+    "match": "Same as your team",
+    "partial": "Partly the same",
+    "miss": "Different from your team",
+    "false_positive": "Your team didn't think it was needed",
+    "no_human_action": "Nothing to compare with",
+}
+
+SHADOW: Final[dict[str, str]] = {
+    "method": (
+        "While a feature measures in the background, AI runs on your real messages, documents "
+        "and shipments but nothing it produces is shown, saved to a record or sent. Each result "
+        "is later compared with what your team did by hand. Rates count only results that could "
+        "be compared, and each comes with its number of samples and a 95% range (Wilson "
+        "interval): with few samples the range is wide. Figures are refreshed every night."
+    ),
+    "bad_period": "The start date must be on or before the end date.",
+    "period_too_long": "Choose a period of at most {days} days.",
+    "unknown_job": "There is no AI job called {job}.",
+}
+
+AI_MODE_LABELS: Final[dict[str, str]] = {
+    "off": "Off",
+    "shadow": "Measuring in the background",
+    "on": "On",
 }
 
 AI_FEATURE_ERRORS: Final[dict[str, str]] = {
@@ -79,6 +141,15 @@ AI_FEATURE_ERRORS: Final[dict[str, str]] = {
     "unknown": "There is no AI feature called {key}.",
     "turned_on": "{name} turned on",
     "turned_off": "{name} turned off",
+    "disabled_shadow": (
+        "{name} is measuring its accuracy in the background, so its results aren't shown yet. "
+        "{manual}"
+    ),
+    "turned_shadow": "{name} set to measure in the background",
+    "shadow_unsupported": "{name} can't measure in the background; turn it on or off instead.",
+    "mode_conflict": "Send either `enabled` or `mode`, and make them agree (`enabled: false` is "
+    "`mode: off`).",
+    "mode_missing": "Send `enabled` or `mode`.",
 }
 
 # AI usage and allowances (ADR 0214, screen AI-14). Meters, not prices: no amounts of money here.

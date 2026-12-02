@@ -274,10 +274,12 @@ class FollowUpGraph:
                 dedupe_key=f"follow_up:{fu.id}:step:{fu.steps_taken + 1}",
             )
         )
-        state.approval_id = outcome.approval.id
+        # In shadow mode (ADR 0212) the proposal is a shadow run, not an approval: no id to keep.
+        approval_id = outcome.approval.id if outcome.shadow_run_id is None else None
+        state.approval_id = approval_id
         state.route = outcome.route.value
         state.outcome = FollowUpStepOutcome.DRAFTED
-        fu.last_approval_id = outcome.approval.id
+        fu.last_approval_id = approval_id
 
     async def _notify_owner(
         self, fu: FollowUp, state: FollowUpState, *, no_recipient: bool = False

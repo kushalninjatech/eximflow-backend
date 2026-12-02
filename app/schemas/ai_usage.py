@@ -75,6 +75,8 @@ class UsageRecorded:
     event_id: uuid.UUID | None = None
     # A notice went out with this record (80% / 100%), once per period.
     warned: bool = False
+    # Shadow work is never billable (ADR 0210 §9, ADR 0212): nothing was recorded.
+    shadow: bool = False
     exhausted: bool = False
 
 
