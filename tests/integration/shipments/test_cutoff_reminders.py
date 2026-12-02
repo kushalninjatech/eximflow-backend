@@ -349,4 +349,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "sample.feedback_due",
         # Lots reaching their expiry date (ADR 0140).
         "lot.expiry",
+        # Tally sync work from domain events (ADR 0116).
+        "tally.reconcile",
     }

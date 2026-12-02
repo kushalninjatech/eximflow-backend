@@ -36,6 +36,7 @@ from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
 from app.services.notification_rules import install as install_notifications
+from app.services.tally.hooks import install as install_tally_sync
 
 log = get_logger("startup")
 
@@ -79,6 +80,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
             rf"{p}/shipments/[^/]+/customs-job/checklists", settings.document_max_bytes + extra
         ),
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
+        # A Tally bridge result may carry every ledger and stock item name of a company.
+        BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
     ]
 
 
@@ -113,6 +116,8 @@ def create_app() -> FastAPI:
     install_customs_links()
     # Desk cases open and wake on the events their desks name (ADR 0211).
     install_desk_events()
+    # Tally sync work is queued from money and party events through a timer (ADR 0116).
+    install_tally_sync()
 
     app = FastAPI(
         title="EximFlow API",

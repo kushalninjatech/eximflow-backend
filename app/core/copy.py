@@ -3313,6 +3313,12 @@ def all_strings() -> list[str]:
         *ONBOARDING_STEP_HINTS.values(),
         *BANK.values(),
         *PAYMENT_TERMS.values(),
+        *TALLY.values(),
+        *TALLY_SYNC_ERRORS.values(),
+        *TALLY_SYNC_KIND_LABELS.values(),
+        *TALLY_SYNC_STATUS_LABELS.values(),
+        *TALLY_MAPPING_LABELS.values(),
+        *TALLY_NARRATIONS.values(),
     ]
 
 
@@ -5353,3 +5359,135 @@ QUALITY: Final[dict[str, str]] = {
     ),
     "supplier_coa_read": "{count} result(s) read by AI from {name}",
 }
+
+
+# Tally sync (ADR 0115-0118). Never "agent": the Windows program is "the Tally bridge".
+TALLY: Final[dict[str, str]] = {
+    "key_not_found": "Bridge key not found.",
+    "key_revoked": "This key is already revoked.",
+    "key_expired": "This key has expired; create a new one instead.",
+    "key_unauthorized": (
+        "This Tally bridge key isn't valid. Create a new key in Integrations → Tally and put it "
+        "in the bridge's settings."
+    ),
+    "key_created": "Tally bridge key {hint} created",
+    "key_rotated": "Tally bridge key {hint} replaced; the old key works until {until}",
+    "key_revoked_summary": "Tally bridge key {hint} revoked",
+    "bridge_registered": "Tally bridge on {machine} connected",
+    "mappings_updated": "Tally settings updated",
+    "company_required": "Name the Tally company to post into before turning sync on.",
+    "template_tokens": "A ledger name can use only these fields: {tokens}.",
+    "template_needs_name": "A ledger name must include the customer's legal or display name.",
+    "template_braces": "Write fields in a ledger name as {example}.",
+    "party_not_found": "Choose customers from this workspace.",
+    "bank_account_not_found": "Choose bank accounts of your own company.",
+    "item_not_found": "Sync entry not found.",
+    "not_retryable": "Only entries that failed or need attention can be retried.",
+    "not_in_doubt": "Only an entry whose outcome is unknown can be marked as already in Tally.",
+    "retried": "Tally sync of {what} queued again",
+    "confirmed_in_tally": "{what} marked as already in Tally",
+    "masters_refresh": "Reading ledger and voucher type names from Tally",
+    "bridge_not_registered": "The bridge must register before it asks for work.",
+    "job_not_found": "Job not found.",
+    "job_already_reported": "This job's result was already recorded, and differently.",
+    "item_not_in_job": "Item {id} isn't part of this job.",
+    "outcome_mismatch": "Item {id}: “{outcome}” doesn't fit what was asked of it.",
+    "masters_missing": "Item {id}: an export result needs the names Tally sent.",
+    "job_reported": "Tally bridge reported {done} done and {failed} not done",
+}
+
+# What a sync entry is waiting for or why it stopped, in words a finance person acts on.
+TALLY_SYNC_ERRORS: Final[dict[str, str]] = {
+    "mapping_missing": "Choose the {field} in Tally settings, then this is sent by itself.",
+    "rate_missing": (
+        "Add the {currency} to {base} exchange rate for {date} (or up to {days} days before) "
+        "to book {ref} in Tally."
+    ),
+    "dependency_failed": "Waiting for {what}, which did not reach Tally. Fix and retry that first.",
+    "invoice_not_synced": (
+        "{ref} is dated before Tally sync starts ({date}), so it isn't in Tally from EximFlow. "
+        "Post this by hand in Tally."
+    ),
+    "source_missing": "The record behind this entry no longer exists.",
+    "tally_rejected": "Tally refused this: {detail}",
+    "ledger_missing": (
+        "Tally has no ledger named “{name}”. Create it in Tally or choose another one in Tally "
+        "settings, then retry."
+    ),
+    "voucher_type_missing": (
+        "Tally has no voucher type named “{name}”. Create it in Tally or choose another one in "
+        "Tally settings, then retry."
+    ),
+    "totals_mismatch": "Tally says the debit and credit totals differ ({detail}).",
+    "duplicate_ledger": (
+        "A ledger with this name already exists in Tally. Link the customer to it under party "
+        "ledgers in Tally settings, then retry."
+    ),
+    "company_not_open": (
+        "The company isn't open in Tally. Open it on the Tally computer, then retry."
+    ),
+    "tally_unreachable": (
+        "The bridge couldn't reach Tally after {attempts} tries. Check that Tally is running "
+        "with its XML server switched on, then retry."
+    ),
+    "in_doubt": (
+        "The bridge sent {what} to Tally but never got an answer. Look for it in Tally's Day "
+        "Book: if it's there, mark it as already in Tally; if not, retry."
+    ),
+    "lease_expired": (
+        "The bridge took this {attempts} times without reporting back. Check the bridge's log, "
+        "then retry."
+    ),
+    "cancelled_before_sent": "Cancelled in EximFlow before it reached Tally.",
+    "superseded": "Replaced by a newer change to the same record.",
+    "nothing_to_cancel": "The original never reached Tally, so there was nothing to cancel.",
+    "matched_existing_ledger": "Linked to the existing Tally ledger “{name}”.",
+    "ledger_unchanged": "Nothing Tally shows for this customer changed, so nothing was sent.",
+    "unsupported_by_bridge": "The bridge on the Tally computer is too old for this; update it.",
+}
+
+TALLY_SYNC_KIND_LABELS: Final[dict[str, str]] = {
+    "ledger": "Customer ledger",
+    "sales_voucher": "Sales voucher",
+    "receipt_voucher": "Receipt voucher",
+    "credit_note_voucher": "Credit note voucher",
+    "debit_note_voucher": "Debit note voucher",
+    "cancel_voucher": "Voucher cancellation",
+    "export_masters": "Names from Tally",
+}
+
+TALLY_SYNC_STATUS_LABELS: Final[dict[str, str]] = {
+    "pending": "Waiting",
+    "leased": "With the bridge",
+    "succeeded": "In Tally",
+    "failed": "Failed",
+    "needs_attention": "Needs attention",
+    "cancelled": "Not sent",
+    "superseded": "Replaced",
+}
+
+# Mapping fields named in "Choose the … in Tally settings".
+TALLY_MAPPING_LABELS: Final[dict[str, str]] = {
+    "company_name": "Tally company",
+    "sales_ledger": "sales ledger",
+    "credit_note_ledger": "credit note ledger",
+    "debit_note_ledger": "debit note ledger",
+    "bank_ledger": "bank ledger",
+    "bank_charges_ledger": "bank charges ledger",
+    "forex_gain_loss_ledger": "forex gain/loss ledger",
+    "round_off_ledger": "round-off ledger",
+    "tax_ledger": "{tax} ledger",
+}
+
+# Voucher narrations: what a person reading Tally's Day Book sees.
+TALLY_NARRATIONS: Final[dict[str, str]] = {
+    "sales": "EximFlow invoice {ref}",
+    "credit_note": "EximFlow credit note {ref} against {invoice}: {reason}",
+    "debit_note": "EximFlow debit note {ref} against {invoice}: {reason}",
+    "receipt": "EximFlow receipt against {invoice}",
+    "bank_reference": "bank ref {reference}",
+    "foreign": "{amount} at {rate} {base} ({source} rate of {rate_date})",
+    "cancel": "Cancelled in EximFlow: {reason}",
+    "cancel_default": "Cancelled in EximFlow",
+}
+TIMER_KIND_LABELS.update({"tally.reconcile": "a Tally sync update"})

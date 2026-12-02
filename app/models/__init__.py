@@ -169,6 +169,15 @@ from app.models.shipment_execution import (
 )
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.skill import Skill, SkillVersion
+from app.models.tally import (
+    TallyBridge,
+    TallyBridgeKey,
+    TallyJob,
+    TallyMaster,
+    TallyPartyLedger,
+    TallySettings,
+    TallySyncItem,
+)
 from app.models.task import Task, TaskChecklistItem
 from app.models.tenant import Tenant
 from app.models.tracking import (
@@ -359,6 +368,13 @@ __all__ = [
     "Skill",
     "SkillVersion",
     "StockMovement",
+    "TallyBridge",
+    "TallyBridgeKey",
+    "TallyJob",
+    "TallyMaster",
+    "TallyPartyLedger",
+    "TallySettings",
+    "TallySyncItem",
     "TariffLine",
     "Task",
     "TaskChecklistItem",

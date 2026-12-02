@@ -1,0 +1,31 @@
+<!-- Synthesised in the shape the documentation describes for exported data (DATA/COLLECTION with
+     one element per object). TODO(verify) against a real TallyPrime export. Tally writes the
+     character reference &#4; before reserved names; the parser drops it. -->
+<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <STATUS>1</STATUS>
+  </HEADER>
+  <BODY>
+    <DESC></DESC>
+    <DATA>
+      <COLLECTION>
+        <LEDGER NAME="Cash" RESERVEDNAME="">
+          <PARENT TYPE="String">Cash-in-Hand</PARENT>
+        </LEDGER>
+        <LEDGER NAME="Profit &amp; Loss A/c" RESERVEDNAME="Profit &amp; Loss A/c">
+          <PARENT TYPE="String">&#4; Primary</PARENT>
+        </LEDGER>
+        <LEDGER NAME="Export Sales">
+          <PARENT TYPE="String">Sales Accounts</PARENT>
+        </LEDGER>
+        <LEDGER NAME="Rhein Chemie Synthetic GmbH">
+          <PARENT TYPE="String">Sundry Debtors</PARENT>
+        </LEDGER>
+        <LEDGER NAME="Export Sales">
+          <PARENT TYPE="String">Sales Accounts</PARENT>
+        </LEDGER>
+      </COLLECTION>
+    </DATA>
+  </BODY>
+</ENVELOPE>

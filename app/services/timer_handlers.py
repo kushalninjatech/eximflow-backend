@@ -365,6 +365,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.certificate_timers import handle_certificate_expiry
 
     registry.register(CERTIFICATE_EXPIRY_TIMER, handle_certificate_expiry)
+
+    # Tally sync: a domain event's record reconciled into sync items (ADR 0116).
+    from app.services.tally.hooks import register_tally_timers
+
+    register_tally_timers(registry)
     return registry
 
 

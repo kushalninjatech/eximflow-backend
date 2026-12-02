@@ -35,7 +35,7 @@ moved with `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`, ... when several stacks ru
 ## Check
 
 ```bash
-make check       # ruff + mypy --strict + import boundaries + pytest
+make check       # ruff + mypy --strict + import boundaries + pytest + the Tally bridge's tests
 ```
 
 Also: `make migrate-check` (upgrade/downgrade on an empty DB + `alembic check`), `make audit`
@@ -377,6 +377,38 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   with a quarantined reader and returns the `POST /payments` body (`source = advice_email`) with
   candidate invoices and evidence. Nothing is recorded, and payments from an advice are never
   auto-applied. The Operations summary's receivables block comes from this module.
+## Tally sync (C7, ADRs 0115-0118)
+
+Tally Prime runs on the customer's Windows PC with its XML server on port 9000 and is never on the
+internet, so EximFlow never calls it: a small Windows service, the **Tally bridge**
+(`connectors/tally-bridge/`, its own package, README and tests; `app/` never imports it), polls
+the API over HTTPS and talks XML to Tally locally.
+
+- **Keys** (ADR 0115): `POST /integrations/tally/bridge-keys` shows a key `eftb_<id>.<secret>`
+  once (only its SHA-256 is stored); `…/{id}/rotate` issues a new one while the old keeps working
+  for `overlap_hours`; `…/{id}/revoke` stops it at once. Bridge routes (`/bridge/tally/register`,
+  `GET /bridge/tally/jobs`, `POST /bridge/tally/jobs/{id}/result`) accept only bridge keys, which
+  work nowhere else; the key's workspace is found through a SECURITY DEFINER lookup.
+- **Queue** (ADR 0116): money and party events schedule a `tally.reconcile` timer while sync is on;
+  the worker turns the record into idempotent `tally_sync_items` (customer ledger, sales voucher,
+  credit/debit note voucher, receipt per allocation, cancellation of something already in Tally).
+  The bridge leases them (payloads built then from the current records and mapping), posts them,
+  and reports per item: succeeded, failed with a readable message ("Tally has no ledger named …"),
+  retried with backoff when Tally was unreachable, or "needs attention" when the outcome is
+  unknown (a person checks Tally, then retries or confirms it is there). Nothing is posted twice:
+  the bridge keeps a write-ahead job log.
+- **Vouchers** (ADR 0117): base currency, exact `Decimal`, a foreign invoice booked at one recorded
+  rate reused by its notes and receipts, forex gain/loss and bank charges on receipts, bill-wise
+  `New Ref`/`Agst Ref` to the invoice number, the tax part of notes to the ledger the pack names
+  (IN: GST). A missing ledger or rate is never guessed: the entry waits with what to add.
+- **Screen TLY-01**: `GET /integrations/tally` (bridge last seen, companies, counts, missing
+  mappings), `GET/PUT /integrations/tally/mappings` (If-Match; with the names Tally exported),
+  `GET /integrations/tally/sync-log`, `POST …/sync-log/{id}/retry`, `POST …/masters/refresh`.
+  Reading needs `finance:read`; the mapping `finance:write`; keys `integrations:manage`.
+- What still needs a real Tally Prime (encoding, a few tags, error wording, export shapes,
+  forex vouchers) is listed in ADR 0118 and the bridge README; `make bridge-test` runs the
+  bridge's own lint, types and tests (part of `make check`).
+
 ## Smart inbox and Orders AI analysis
 
 - After the ingest task stores a message it enqueues `eximflow.intake.run` (`ai_fast` queue,

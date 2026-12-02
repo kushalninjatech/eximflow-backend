@@ -443,6 +443,31 @@ items:
     anchors:
       - {path: docs/adr/0109-*.md, text: "p95 at full scale (500 tenants)"}
       - {path: docs/plans/C7-reports.md, text: "p95 < 300 ms on demo-sized data"}
+  - id: ENG-TALLY-XML
+    country: global
+    topic: Tally Prime XML interface details
+    assumed: "Request encoding UTF-16LE (UTF-8 optional); ISBILLWISEON on ledgers; the cancel tag spelling and which counter a cancel moves; LINEERROR/EXCEPTION wording; collection export shapes and type names; VOUCHERNUMBER kept under automatic numbering; reading Tally's release; base-currency vouchers only; no GST details on ledgers."
+    used_in: The Windows Tally bridge (connectors/tally-bridge) and Tally voucher mapping (ADRs 0115-0118).
+    why: A wrong assumption fails imports into Tally or duplicates or misnumbers vouchers in the customer's books.
+    source: A Tally Prime test instance (owner decision) and Tally's XML integration documentation.
+    expert: engineer
+    anchors:
+      - {path: "app/core/tally_constants.py", text: "Tally's documentation (ADR 0117); foreign-cur"}
+      - {path: "app/services/tally/outcomes.py", text: "messages Tally is known to print and are TODO"}
+      - {path: "app/services/tally/vouchers.py", text: "documentation; foreign-currency vouchers are "}
+      - {path: "connectors/tally-bridge/README.md", text: "## What still needs a real Tally Prime (`TODO"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/config.py", text: "# TODO(verify): Tally's documentation doesn't"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/config.py", text: "# TODO(verify): how to read the running Tally"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/tally.py", text: "TODO(verify): the encoding Tally expects isn'"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/testing.py", text: "TODO(verify): the exact shape against a real "}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/xml_build.py", text: "# TODO(verify): ISBILLWISEON (\"maintain balan"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/xml_build.py", text: "TODO(verify): the documentation spells the ta"}
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/xml_build.py", text: "\"\"\"The companies open in Tally. TODO(verify):"}
+      - {path: "docs/adr/0117-*.md", text: "TODO(verify)."}
+      - {path: "docs/adr/0117-*.md", text: "TODO(verify) (ADR 0118)."}
+      - {path: "docs/adr/0118-*.md", text: "## Not verifiable from the documentation — TO"}
+      - {path: "docs/plans/C7-tally.md", text: "invoice nets to exactly zero in Tally. Foreig"}
+      - {path: "docs/plans/C7-tally.md", text: "encoding, voucher numbering with automatic nu"}
   # ------------------------------------------------------------------------- engineering
   - id: ENG-REC20-ANALYSIS-UNITS
     country: global
@@ -908,3 +933,5 @@ ignore:
   - {path: docs/product/GLOBAL_PLAN.md, text: "`verify-signoff`", reason: "the plan row for G5 sign-off"}
   - {path: docs/product/GLOBAL_PLAN.md, text: "290 facts unverified", reason: "risk row; the facts are in research/global/UNVERIFIED.md"}
   - {path: docs/adr/0211-*.md, text: "## TODO(verify)", reason: "section heading; the ADR says there is nothing to verify"}
+  - {path: "connectors/tally-bridge/README.md", text: "synthetic ones marked", reason: "describes the convention, not a fact to check"}
+  - {path: "docs/adr/0118-tally-xml-interface-and-windows-bridge.md", text: "The first install at a customer", reason: "describes the convention, not a fact to check"}

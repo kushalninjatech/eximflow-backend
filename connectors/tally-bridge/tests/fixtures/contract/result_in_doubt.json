@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000a1",
+      "outcome": "created"
+    },
+    {
+      "id": "0193a9f0-1c00-7000-8000-0000000000a2",
+      "outcome": "in_doubt",
+      "message": "The bridge stopped after sending this to Tally and before hearing back. Check Tally before retrying."
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+# EximFlow Tally bridge settings. Copy to %ProgramData%\EximFlow\TallyBridge\bridge.conf.
+# Any setting can also come from an environment variable EXIMFLOW_BRIDGE_<NAME>.
+
+# Your EximFlow address (https only).
+api_url = https://app.eximflow.online
+
+# A file holding only the bridge key (eftb_…), readable by the service account alone.
+# Never put the key itself in this file. EXIMFLOW_BRIDGE_KEY also works.
+api_key_file = bridge.key
+
+# Tally Prime's XML/HTTP server on this computer (F1 Help > Settings > Advanced Configuration).
+tally_url = http://127.0.0.1:9000
+
+# utf-16 (default) or utf-8: switch if names with accents or ₹ arrive garbled in Tally.
+tally_encoding = utf-16
+
+# Optional: the companies to report (separate with ;). By default the bridge asks Tally.
+# companies = Meridian Exports Pvt Ltd
+
+# Optional: shown on the Tally page in EximFlow.
+# machine_name = ACCOUNTS-PC
+# tally_version = TallyPrime 7.2
+
+poll_interval_s = 30
+max_backoff_s = 900
+tally_timeout_s = 60
+job_log_retention_days = 30
+log_level = INFO

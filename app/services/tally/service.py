@@ -1,0 +1,531 @@
+"""The Tally screen (TLY-01): status, the mapping, the sync log and retry, bridge keys
+(ADR 0115-0117). Returns schemas; every write is audited and emits an event."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+from app.core import bridge_keys, clock, copy
+from app.core.constants import AuditAction
+from app.core.diff import changes_between
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.http import ensure_version
+from app.core.tally_constants import (
+    LEDGER_NAME_TOKENS,
+    RETRYABLE_STATUSES,
+    BridgeKeyState,
+    BridgeKeyStatus,
+    MasterKind,
+    SyncKind,
+    SyncSource,
+    SyncStatus,
+)
+from app.core.tenancy import TenantContext
+from app.models.tally import TallyBridge, TallyBridgeKey, TallySettings, TallySyncItem
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.tally import SyncFilters, TallyRepositories
+from app.schemas.tally import (
+    BridgeKeyCreate,
+    BridgeKeyCreated,
+    BridgeKeyPage,
+    BridgeKeyRead,
+    BridgeKeyRotate,
+    BridgeRead,
+    MappingFields,
+    MappingsRead,
+    MappingsUpdate,
+    MasterName,
+    MastersRefreshRead,
+    RetryRequest,
+    SyncCounts,
+    SyncItemRead,
+    SyncLogPage,
+    TallyMasterNames,
+    TallyStatusRead,
+)
+from app.services.tally.engine import TallySyncEngine
+from app.services.tally.outcomes import what
+from app.services.tally.vouchers import validate_template
+
+SETTINGS_SUBJECT = "tally_settings"
+ITEM_SUBJECT = "tally_sync_item"
+KEY_SUBJECT = "tally_bridge_key"
+_MAPPING_FIELDS = tuple(MappingFields.model_fields)
+
+
+def key_state(key: TallyBridgeKey, now: datetime) -> BridgeKeyState:
+    if key.status == BridgeKeyStatus.REVOKED.value:
+        return BridgeKeyState.REVOKED
+    if key.expires_at is not None:
+        return BridgeKeyState.EXPIRING if key.expires_at > now else BridgeKeyState.EXPIRED
+    return BridgeKeyState.ACTIVE
+
+
+def key_read(key: TallyBridgeKey, now: datetime) -> BridgeKeyRead:
+    return BridgeKeyRead(
+        id=key.id,
+        label=key.label,
+        hint=f"eftb_{key.key_id}",
+        state=key_state(key, now),
+        created_at=key.created_at,
+        created_by=key.created_by,
+        expires_at=key.expires_at,
+        revoked_at=key.revoked_at,
+        last_used_at=key.last_used_at,
+        last_used_ip=key.last_used_ip,
+        bridge_id=key.bridge_id,
+        replaced_by_id=key.replaced_by_id,
+    )
+
+
+def item_read(item: TallySyncItem) -> SyncItemRead:
+    detail = item.error_detail or {}
+    lines = detail.get("line_errors")
+    sent = (item.payload or {}).get("item")
+    return SyncItemRead(
+        id=item.id,
+        kind=SyncKind(item.kind),
+        kind_label=copy.TALLY_SYNC_KIND_LABELS[item.kind],
+        source_type=item.source_type,
+        source_id=item.source_id,
+        source_ref=item.source_ref,
+        party_id=item.party_id,
+        status=SyncStatus(item.status),
+        status_label=copy.TALLY_SYNC_STATUS_LABELS[item.status],
+        attempts=item.attempts,
+        generation=item.generation,
+        next_attempt_at=item.next_attempt_at if item.status == SyncStatus.PENDING.value else None,
+        depends_on_id=item.depends_on_id,
+        error_code=item.error_code,
+        error_message=item.error_message,
+        tally_errors=[str(x) for x in lines] if isinstance(lines, list) else [],
+        tally_id=item.tally_id,
+        voucher_type=item.voucher_type,
+        voucher_number=item.voucher_number,
+        voucher_date=item.voucher_date,
+        sent=sent if isinstance(sent, dict) else None,
+        last_attempt_at=item.last_attempt_at,
+        succeeded_at=item.succeeded_at,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
+        can_retry=SyncStatus(item.status) in RETRYABLE_STATUSES,
+    )
+
+
+def _mapping_values(settings: TallySettings | None) -> dict[str, Any]:
+    if settings is None:
+        return MappingFields().model_dump()
+    values = {name: getattr(settings, name) for name in _MAPPING_FIELDS}
+    values["bank_ledgers"] = {uuid.UUID(k): val for k, val in (settings.bank_ledgers or {}).items()}
+    values["party_ledgers"] = {
+        uuid.UUID(k): val for k, val in (settings.party_ledgers or {}).items()
+    }
+    return values
+
+
+class TallyService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: TallyRepositories,
+        audit: AuditRepository,
+        events: EventRepository,
+        *,
+        offline_after_s: int = 300,
+    ) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._audit = audit
+        self._events = events
+        self._offline_after = timedelta(seconds=offline_after_s)
+        self._engine = TallySyncEngine(ctx, repos)
+
+    # ============================================================ status
+
+    async def status(self) -> TallyStatusRead:
+        now = clock.now()
+        settings = await self._r.settings.current()
+        bridges = await self._r.bridges.all()
+        keys = await self._r.keys.usable_count(now)
+        last_seen = max((b.last_seen_at for b in bridges), default=None)
+        if not bridges:
+            connection = "waiting_for_bridge" if keys else "not_set_up"
+        elif last_seen is not None and now - last_seen <= self._offline_after:
+            connection = "online"
+        else:
+            connection = "offline"
+        company = settings.company_name if settings else None
+        return TallyStatusRead(
+            enabled=bool(settings and settings.enabled),
+            company=company,
+            connection=connection,
+            bridges=[self._bridge_read(b, company) for b in bridges],
+            last_seen_at=last_seen,
+            active_keys=keys,
+            counts=SyncCounts(**await self._r.items.counts()),
+            last_success_at=await self._r.items.last_success_at(),
+            masters_synced_at=settings.masters_synced_at if settings else None,
+            missing_mappings=await self._r.items.missing_fields(),
+        )
+
+    @staticmethod
+    def _bridge_read(bridge: TallyBridge, company: str | None) -> BridgeRead:
+        read = BridgeRead.model_validate(bridge)
+        if company and bridge.companies:
+            read.company_open = company.casefold() in {c.casefold() for c in bridge.companies}
+        return read
+
+    # ============================================================ mappings
+
+    async def mappings(self) -> MappingsRead:
+        settings = await self._r.settings.current()
+        base, _country, tax_label = await self._engine.workspace()
+        ledgers = [
+            MasterName(name=m.name, parent=m.parent)
+            for m in await self._r.masters.names(MasterKind.LEDGER.value)
+        ]
+        groups = [
+            MasterName(name=m.name, parent=m.parent)
+            for m in await self._r.masters.names(MasterKind.GROUP.value)
+        ]
+        types = [
+            MasterName(name=m.name, parent=m.parent)
+            for m in await self._r.masters.names(MasterKind.VOUCHER_TYPE.value)
+        ]
+        return MappingsRead(
+            **_mapping_values(settings),
+            version=settings.version if settings else 0,
+            tax_label=tax_label,
+            base_currency=base,
+            masters_synced_at=settings.masters_synced_at if settings else None,
+            tally=TallyMasterNames(
+                ledgers=ledgers,
+                groups=groups,
+                voucher_types=types,
+                stock_items_count=await self._r.masters.count(MasterKind.STOCK_ITEM.value),
+            ),
+            updated_at=settings.updated_at if settings else None,
+        )
+
+    async def _validate(self, data: MappingsUpdate) -> None:
+        problem = validate_template(data.party_ledger_template)
+        if problem:
+            raise UnprocessableError(
+                copy.TALLY[problem].format(
+                    tokens=", ".join(sorted(LEDGER_NAME_TOKENS)), example="{legal_name}"
+                ),
+                details={"code": problem, "field": "party_ledger_template"},
+            )
+        if data.enabled and not data.company_name:
+            raise UnprocessableError(
+                copy.TALLY["company_required"],
+                details={"code": "company_required", "field": "company_name"},
+            )
+        parties = list(data.party_ledgers)
+        if parties and await self._r.sources.existing_parties(parties) != set(parties):
+            raise UnprocessableError(
+                copy.TALLY["party_not_found"],
+                details={"code": "party_not_found", "field": "party_ledgers"},
+            )
+        accounts = list(data.bank_ledgers)
+        if accounts and await self._r.sources.existing_bank_accounts(accounts) != set(accounts):
+            raise UnprocessableError(
+                copy.TALLY["bank_account_not_found"],
+                details={"code": "bank_account_not_found", "field": "bank_ledgers"},
+            )
+
+    async def update_mappings(self, data: MappingsUpdate, *, expected_version: int) -> MappingsRead:
+        await self._validate(data)
+        settings = await self._r.settings.current(lock=True)
+        before = _mapping_values(settings)
+        ensure_version(expected_version, settings.version if settings else 0)
+        values = data.model_dump()
+        stored = {
+            **values,
+            "bank_ledgers": {str(k): v for k, v in data.bank_ledgers.items()},
+            "party_ledgers": {str(k): v for k, v in data.party_ledgers.items()},
+            "currency_mode": data.currency_mode.value,
+            "rate_source": data.rate_source.value,
+        }
+        if settings is None:
+            settings = await self._r.settings.add(
+                TallySettings(
+                    tenant_id=self._ctx.tenant_id,
+                    version=1,
+                    created_by=self._ctx.actor_id,
+                    updated_by=self._ctx.actor_id,
+                    **stored,
+                )
+            )
+        else:
+            for name, value in stored.items():
+                setattr(settings, name, value)
+            settings.version += 1
+            settings.updated_by = self._ctx.actor_id
+        await self._r.settings.flush()
+        changes = changes_between(
+            {k: _jsonable(v) for k, v in before.items()},
+            {k: _jsonable(v) for k, v in values.items()},
+        )
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id,
+            summary=copy.TALLY["mappings_updated"],
+            changes=changes,
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.settings_updated",
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id,
+            payload={"fields": sorted(changes), "enabled": settings.enabled},
+        )
+        # Items that waited for a mapping or a rate try again with the new one.
+        now = clock.now()
+        for item in await self._r.items.needing_mapping():
+            item.status = SyncStatus.PENDING.value
+            item.next_attempt_at = now
+            item.error_code = None
+            item.error_message = None
+        if settings.enabled and settings.masters_synced_at is None:
+            await self._engine.ensure_export()
+        await self._r.settings.refresh(settings)
+        return await self.mappings()
+
+    # ============================================================ sync log
+
+    async def sync_log(
+        self,
+        *,
+        status: SyncStatus | None = None,
+        kind: SyncKind | None = None,
+        source_type: SyncSource | None = None,
+        source_id: uuid.UUID | None = None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> SyncLogPage:
+        filters = SyncFilters(
+            status=status.value if status else None,
+            kind=kind.value if kind else None,
+            source_type=source_type.value if source_type else None,
+            source_id=source_id,
+        )
+        rows, next_cursor = await self._r.items.search(filters, cursor=cursor, limit=limit)
+        return SyncLogPage(items=[item_read(i) for i in rows], next_cursor=next_cursor)
+
+    async def get_item(self, item_id: uuid.UUID) -> SyncItemRead:
+        item = await self._r.items.get_one(item_id)
+        if item is None:
+            raise NotFoundError(copy.TALLY["item_not_found"])
+        return item_read(item)
+
+    async def retry(self, item_id: uuid.UUID, data: RetryRequest) -> SyncItemRead:
+        item = await self._r.items.get_one(item_id, lock=True)
+        if item is None:
+            raise NotFoundError(copy.TALLY["item_not_found"])
+        label = what(SyncKind(item.kind), item.source_ref)
+        now = clock.now()
+        if data.confirm_in_tally:
+            if item.error_code != "in_doubt" or item.status != SyncStatus.NEEDS_ATTENTION.value:
+                raise ConflictError(copy.TALLY["not_in_doubt"], details={"code": "not_in_doubt"})
+            item.status = SyncStatus.SUCCEEDED.value
+            item.succeeded_at = now
+            item.error_code = None
+            item.error_message = None
+            item.updated_by = self._ctx.actor_id
+            summary = copy.TALLY["confirmed_in_tally"].format(what=label)
+            event = "tally.sync_confirmed"
+        else:
+            if SyncStatus(item.status) not in RETRYABLE_STATUSES:
+                raise ConflictError(copy.TALLY["not_retryable"], details={"code": "not_retryable"})
+            await self._requeue(item, now)
+            # A dependency that failed is retried with it.
+            if item.depends_on_id is not None:
+                dependency = await self._r.items.get_one(item.depends_on_id, lock=True)
+                if dependency is not None and SyncStatus(dependency.status) in RETRYABLE_STATUSES:
+                    await self._requeue(dependency, now)
+            summary = copy.TALLY["retried"].format(what=label)
+            event = "tally.sync_retried"
+        await self._r.items.flush()
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=ITEM_SUBJECT,
+            subject_id=item.id,
+            summary=summary,
+            changes={"status": {"to": item.status}, "generation": item.generation},
+        )
+        await self._events.append(
+            self._ctx,
+            type=event,
+            subject_type=ITEM_SUBJECT,
+            subject_id=item.id,
+            payload={"kind": item.kind, "ref": item.source_ref},
+        )
+        await self._r.items.refresh(item)
+        return item_read(item)
+
+    async def _requeue(self, item: TallySyncItem, now: datetime) -> None:
+        item.status = SyncStatus.PENDING.value
+        item.attempts = 0
+        # The bridge re-sends an item it reported in doubt only for a newer generation.
+        item.generation += 1
+        item.next_attempt_at = now
+        item.error_code = None
+        item.error_message = None
+        item.error_detail = None
+        item.job_id = None
+        item.updated_by = self._ctx.actor_id
+
+    async def refresh_masters(self) -> MastersRefreshRead:
+        item, created = await self._engine.ensure_export()
+        if created:
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.CREATE,
+                subject_type=ITEM_SUBJECT,
+                subject_id=item.id,
+                summary=copy.TALLY["masters_refresh"],
+            )
+            await self._events.append(
+                self._ctx,
+                type="tally.masters_requested",
+                subject_type=ITEM_SUBJECT,
+                subject_id=item.id,
+                payload={},
+            )
+        return MastersRefreshRead(item=item_read(item), created=created)
+
+    # ============================================================ bridge keys
+
+    async def list_keys(self, *, cursor: str | None, limit: int | None) -> BridgeKeyPage:
+        now = clock.now()
+        rows, next_cursor = await self._r.keys.search(cursor=cursor, limit=limit)
+        return BridgeKeyPage(items=[key_read(k, now) for k in rows], next_cursor=next_cursor)
+
+    async def _new_key(self, label: str) -> tuple[TallyBridgeKey, str]:
+        new = bridge_keys.generate()
+        key = await self._r.keys.add(
+            TallyBridgeKey(
+                tenant_id=self._ctx.tenant_id,
+                key_id=new.key_id,
+                secret_hash=new.secret_hash,
+                label=label,
+                status=BridgeKeyStatus.ACTIVE.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._r.keys.refresh(key)
+        return key, new.token
+
+    async def create_key(self, data: BridgeKeyCreate) -> BridgeKeyCreated:
+        key, token = await self._new_key(data.label)
+        hint = f"eftb_{key.key_id}"
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=KEY_SUBJECT,
+            subject_id=key.id,
+            summary=copy.TALLY["key_created"].format(hint=hint),
+            changes={"label": {"to": key.label}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.key_created",
+            subject_type=KEY_SUBJECT,
+            subject_id=key.id,
+            payload={"hint": hint, "label": key.label},
+        )
+        return BridgeKeyCreated(**key_read(key, clock.now()).model_dump(), token=token)
+
+    async def _usable(self, key_id: uuid.UUID) -> TallyBridgeKey:
+        key = await self._r.keys.get_one(key_id, lock=True)
+        if key is None:
+            raise NotFoundError(copy.TALLY["key_not_found"])
+        state = key_state(key, clock.now())
+        if state is BridgeKeyState.REVOKED:
+            raise ConflictError(copy.TALLY["key_revoked"], details={"code": "key_revoked"})
+        if state is BridgeKeyState.EXPIRED:
+            raise ConflictError(copy.TALLY["key_expired"], details={"code": "key_expired"})
+        return key
+
+    async def rotate_key(self, key_id: uuid.UUID, data: BridgeKeyRotate) -> BridgeKeyCreated:
+        """A new key now; the old one keeps working for the overlap (never longer than it had
+        left), so the bridge can be switched over without missing a poll."""
+        old = await self._usable(key_id)
+        now = clock.now()
+        until = now + timedelta(hours=data.overlap_hours)
+        if old.expires_at is not None:
+            until = min(until, old.expires_at)
+        new, token = await self._new_key(data.label or old.label)
+        old.expires_at = until
+        old.replaced_by_id = new.id
+        old.updated_by = self._ctx.actor_id
+        await self._r.keys.flush()
+        hint = f"eftb_{old.key_id}"
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=KEY_SUBJECT,
+            subject_id=old.id,
+            summary=copy.TALLY["key_rotated"].format(hint=hint, until=until.isoformat()),
+            changes={
+                "expires_at": {"to": until.isoformat()},
+                "replaced_by": {"to": f"eftb_{new.key_id}"},
+            },
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.key_rotated",
+            subject_type=KEY_SUBJECT,
+            subject_id=old.id,
+            payload={"hint": hint, "replaced_by": str(new.id), "expires_at": until.isoformat()},
+        )
+        return BridgeKeyCreated(**key_read(new, now).model_dump(), token=token)
+
+    async def revoke_key(self, key_id: uuid.UUID) -> BridgeKeyRead:
+        key = await self._r.keys.get_one(key_id, lock=True)
+        if key is None:
+            raise NotFoundError(copy.TALLY["key_not_found"])
+        if key.status == BridgeKeyStatus.REVOKED.value:
+            raise ConflictError(copy.TALLY["key_revoked"], details={"code": "key_revoked"})
+        now = clock.now()
+        key.status = BridgeKeyStatus.REVOKED.value
+        key.revoked_at = now
+        key.revoked_by = self._ctx.actor_id
+        key.updated_by = self._ctx.actor_id
+        await self._r.keys.flush()
+        hint = f"eftb_{key.key_id}"
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=KEY_SUBJECT,
+            subject_id=key.id,
+            summary=copy.TALLY["key_revoked_summary"].format(hint=hint),
+            changes={"status": {"from": "active", "to": "revoked"}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.key_revoked",
+            subject_type=KEY_SUBJECT,
+            subject_id=key.id,
+            payload={"hint": hint},
+        )
+        return key_read(key, now)
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "value"):
+        return value.value
+    return value

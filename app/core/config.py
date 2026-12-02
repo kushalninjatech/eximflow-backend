@@ -295,6 +295,17 @@ class Settings(BaseSettings):
     # Events committed slightly out of id order are replayed too; clients dedupe by event id.
     sse_replay_skew_s: float = 5.0
 
+    # Tally sync (ADR 0115-0116): how long a bridge holds leased items, how many per lease, how
+    # often an idle bridge polls, and requests per key per minute on the bridge routes.
+    tally_lease_s: int = Field(default=600, ge=60, le=3600)
+    tally_lease_max_items: int = Field(default=25, ge=1, le=100)
+    tally_poll_s: int = Field(default=30, ge=5, le=600)
+    tally_bridge_requests_per_minute: int = Field(default=120, ge=10)
+    # A bridge not seen for this long shows as offline.
+    tally_offline_after_s: int = Field(default=300, ge=60)
+    # A result body may list a company's master names (up to 20,000 per kind).
+    tally_result_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024 * 1024)
+
     # Readiness: how long each dependency check may take.
     readiness_timeout_s: float = 2.0
 
