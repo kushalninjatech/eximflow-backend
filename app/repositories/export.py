@@ -31,7 +31,10 @@ from app.models.product import Product
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
+from app.repositories.identity import TenantRepository
+from app.repositories.membership import MembershipRepository
 from app.repositories.reliability import TimerRepository
+from app.repositories.reports import ReportRepository
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,8 @@ def _statement(resource: ExportResource, f: ExportQuery) -> Select[*tuple[Any, .
                     )
                 )
             return _created(stmt, PriceList, f).order_by(PriceList.name, PriceList.id)
+        case ExportResource.REPORT:  # pragma: no cover - reports stream through the report engine
+            raise ValueError("reports are exported through ReportRepository")
 
 
 def _created(
@@ -221,6 +226,10 @@ class ExportUnit:
         self.audit = AuditRepository(session)
         self.events = EventRepository(session)
         self.timers = TimerRepository(session)
+        # Report exports (ADR 0111): the report engine, the workspace, the requester's role.
+        self.reports = ReportRepository(session)
+        self.tenants = TenantRepository(session)
+        self.memberships = MembershipRepository(session)
 
 
 type ExportScope = Callable[[TenantContext], AbstractAsyncContextManager[ExportUnit]]

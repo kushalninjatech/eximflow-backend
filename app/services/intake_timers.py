@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -19,22 +20,25 @@ from typing import TYPE_CHECKING
 from app.clients.embeddings.factory import get_embeddings
 from app.clients.vectors.factory import get_vector_store
 from app.core import clock, copy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, AIMode
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.intake_constants import CommitmentStatus
 from app.core.logging import get_logger
+from app.core.shadow import ShadowJob
 from app.core.tenancy import TenantContext
 from app.db.vectors import VectorRepository
+from app.models.intake import Commitment
 from app.repositories.activity import EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.memory import MemoryItemRepository
 from app.repositories.unit_of_work import UnitOfWork
-from app.services.ai_feature_service import feature_enabled
+from app.services.ai_feature_service import feature_enabled, feature_mode
 from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts
 from app.services.product_index_service import ProductIndexService
+from app.services.shadow.dry_runs import follow_up_enricher, run_dry
 
 if TYPE_CHECKING:  # timer_handlers imports this module to build its registry
     from app.services.timer_handlers import TimerHandler, TimerJob
@@ -51,6 +55,48 @@ def default_approval_settings() -> ApprovalSettings:
         raise_after=settings.approvals_raise_after,
         app_link_domains=frozenset(d.lower() for d in settings.app_link_domains),
     )
+
+
+async def _chase_in_shadow(
+    ctx: TenantContext,
+    uow: UnitOfWork,
+    commitment: Commitment,
+    party_id: uuid.UUID,
+    shipment_id: uuid.UUID | None,
+) -> None:
+    """The overdue promise's first chase, measured in a dry run (ADR 0212)."""
+    item = copy.FOLLOW_UPS[
+        "commitment_documents" if commitment.involves_document else "commitment_update"
+    ]
+
+    async def chase(approvals: ApprovalService) -> None:
+        follow_ups = FollowUpService(
+            ctx,
+            uow.follow_ups,
+            approvals,
+            memory=ConfirmedMemoryFacts(uow.repo(MemoryItemRepository)),
+            settings=FollowUpServiceSettings.from_config(),
+        )
+        await follow_ups.open_commitment(
+            key=str(commitment.id),
+            item=item,
+            party_id=party_id,
+            due_at=commitment.due_at,
+            shipment_id=shipment_id,
+            commitment_id=commitment.id,
+            start_now=True,
+        )
+
+    try:
+        await run_dry(
+            ctx,
+            uow.timers.db,
+            ShadowJob.FOLLOW_UPS,
+            chase,
+            enrich=follow_up_enricher(uow.follow_ups),
+        )
+    except AppError as exc:
+        log.warning("follow_up_shadow_refused", error=type(exc).__name__)
 
 
 def make_commitment_check(
@@ -75,8 +121,17 @@ def make_commitment_check(
             return
         thread = await repos.lookup.thread(commitment.thread_id)
         party_id = thread.party_id if thread else None
-        # Follow-ups off (ADR 0080): nothing is chased on its own; a person sees it overdue.
-        chase = await feature_enabled(uow.repo(AIFeatureSettingRepository), AIFeature.FOLLOW_UPS)
+        # Follow-ups off (ADR 0080): nothing is chased on its own; a person sees it overdue. In
+        # shadow (ADR 0212) the same happens, and the chase is measured in a dry run.
+        mode = await feature_mode(uow.repo(AIFeatureSettingRepository), AIFeature.FOLLOW_UPS)
+        chase = mode is AIMode.ON
+        if (
+            mode is AIMode.SHADOW
+            and thread is not None
+            and party_id is not None
+            and not thread.held
+        ):
+            await _chase_in_shadow(ctx, uow, commitment, party_id, thread.shipment_id)
         if thread is None or party_id is None or thread.held or not chase:
             commitment.status = CommitmentStatus.OVERDUE.value
             await repos.commitments.flush()

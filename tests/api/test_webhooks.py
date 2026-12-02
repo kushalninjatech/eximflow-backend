@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -48,21 +49,24 @@ def svix_headers(
     return {"svix-id": "msg_c1", "svix-timestamp": ts, "svix-signature": f"v1,{sig}"}
 
 
+# Headers are built when the test runs, not at collection: a slow run could otherwise turn the
+# "an hour ahead" case into a current, valid timestamp.
 @pytest.mark.parametrize(
-    "headers",
+    "make_headers",
     [
-        {},
-        {"webhook-id": "msg_1", "webhook-timestamp": "1", "webhook-signature": "v1,abc"},
-        composio_headers(BODY, secret="wrong-secret"),
-        composio_headers(BODY, at=int(time.time()) - 3600),
-        composio_headers(BODY, at=int(time.time()) + 3600),
-        composio_headers(b"other body"),
+        lambda: {},
+        lambda: {"webhook-id": "msg_1", "webhook-timestamp": "1", "webhook-signature": "v1,abc"},
+        lambda: composio_headers(BODY, secret="wrong-secret"),
+        lambda: composio_headers(BODY, at=int(time.time()) - 3600),
+        lambda: composio_headers(BODY, at=int(time.time()) + 3600),
+        lambda: composio_headers(b"other body"),
     ],
+    ids=["none", "fake-signature", "wrong-secret", "an-hour-old", "an-hour-ahead", "other-body"],
 )
 async def test_composio_rejects_unsigned_or_stale_requests(
-    client: httpx.AsyncClient, headers: dict[str, str]
+    client: httpx.AsyncClient, make_headers: Callable[[], dict[str, str]]
 ) -> None:
-    r = await client.post("/api/v1/webhooks/composio", content=BODY, headers=headers)
+    r = await client.post("/api/v1/webhooks/composio", content=BODY, headers=make_headers())
     assert r.status_code == 401
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["type"].endswith("/unauthenticated")
@@ -86,20 +90,21 @@ async def test_composio_signed_garbage_is_a_400(client: httpx.AsyncClient) -> No
 
 
 @pytest.mark.parametrize(
-    "headers",
+    "make_headers",
     [
-        {},
-        svix_headers(
+        lambda: {},
+        lambda: svix_headers(
             BODY, secret="whsec_" + base64.b64encode(b"another-secret-0123456789abcdef").decode()
         ),
-        svix_headers(BODY, at=int(time.time()) - 600),
-        composio_headers(BODY),  # right shape, wrong header family
+        lambda: svix_headers(BODY, at=int(time.time()) - 600),
+        lambda: composio_headers(BODY),  # right shape, wrong header family
     ],
+    ids=["none", "other-secret", "ten-minutes-old", "composio-headers"],
 )
 async def test_clerk_rejects_unsigned_or_stale_requests(
-    client: httpx.AsyncClient, headers: dict[str, str]
+    client: httpx.AsyncClient, make_headers: Callable[[], dict[str, str]]
 ) -> None:
-    r = await client.post("/api/v1/webhooks/clerk", content=BODY, headers=headers)
+    r = await client.post("/api/v1/webhooks/clerk", content=BODY, headers=make_headers())
     assert r.status_code == 401
 
 

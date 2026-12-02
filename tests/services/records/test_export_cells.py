@@ -91,7 +91,8 @@ def test_xlsx_writer_writes_a_workbook() -> None:
 
 
 def test_registry_has_the_starting_resources_with_valid_defaults() -> None:
-    assert set(REGISTRY) == set(ExportResource)
+    # Every list resource is registered; reports export through the report engine (ADR 0111).
+    assert set(REGISTRY) == set(ExportResource) - {ExportResource.REPORT}
     for spec in REGISTRY.values():
         assert spec.defaults
         assert all(spec.column(k) is not None for k in spec.defaults)

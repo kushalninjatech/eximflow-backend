@@ -13,12 +13,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, AIMode
 from app.core.compose_constants import FollowUpTimer
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
 from app.core.payment_constants import TimerKind as PaymentTimerKind
+from app.core.shadow import ShadowJob
 from app.core.shipment_constants import CutoffKind, TimerKind
 from app.core.tenancy import TenantContext
 from app.core.tracking_constants import TrackingTimerKind
@@ -39,7 +40,7 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.unit_of_work import UnitOfWork
-from app.services.ai_feature_service import feature_enabled
+from app.services.ai_feature_service import feature_enabled, feature_mode
 from app.services.approval_service import EXPIRY_TIMER, ApprovalService, ApprovalSettings
 from app.services.collections_service import CollectionsService
 from app.services.exception_planner_service import ExceptionPlannerService
@@ -50,6 +51,7 @@ from app.services.order_support import QUOTATION_EXPIRE_TIMER, OrderRepositories
 from app.services.payments_support import ShipmentSignals
 from app.services.quotation_service import QuotationService
 from app.services.recovery_wording import TemplateRecoveryWriter
+from app.services.shadow.dry_runs import follow_up_enricher, run_dry
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import CutoffReminderDue
 from app.services.tracking_service import TrackingService
@@ -97,6 +99,32 @@ async def _on(uow: UnitOfWork, feature: AIFeature) -> bool:
     return await feature_enabled(uow.repo(AIFeatureSettingRepository), feature)
 
 
+async def _mode(uow: UnitOfWork, feature: AIFeature) -> AIMode:
+    """`off`, `shadow` or `on` for the timer's workspace (ADR 0212)."""
+    return await feature_mode(uow.repo(AIFeatureSettingRepository), feature)
+
+
+async def follow_ups_in_shadow(
+    ctx: TenantContext,
+    uow: UnitOfWork,
+    work: Callable[[FollowUpService], Awaitable[object]],
+) -> int:
+    """Follow-ups in shadow mode (ADR 0212): the real chase runs in a dry run; the reminders it
+    would have proposed become shadow runs and everything else it wrote is rolled back."""
+
+    async def chase(approvals: ApprovalService) -> None:
+        await work(follow_up_service(ctx, uow, approvals))
+
+    refs = await run_dry(
+        ctx,
+        uow.timers.db,
+        ShadowJob.FOLLOW_UPS,
+        chase,
+        enrich=follow_up_enricher(uow.follow_ups),
+    )
+    return len(refs)
+
+
 async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Ask the coordinator to create the reminder task (it drops stale reminders)."""
     if job.dedupe_key is None:  # pragma: no cover - the coordinator always sets one
@@ -116,24 +144,35 @@ async def handle_cutoff_reminder(ctx: TenantContext, uow: UnitOfWork, job: Timer
         return
     # Follow-ups (ADR 0054): chase the forwarder about this cut-off, and look for required
     # documents nobody has sent yet. Idempotent: one follow-up per cut-off, one step per reminder.
-    # Turned off (ADR 0080): the reminder task above is all; people chase by hand.
-    if not await _on(uow, AIFeature.FOLLOW_UPS):
+    # Turned off (ADR 0080): the reminder task above is all; people chase by hand. In shadow
+    # (ADR 0212) the chase is a dry run: measured, never proposed.
+    mode = await _mode(uow, AIFeature.FOLLOW_UPS)
+    if mode is AIMode.OFF:
         return
-    follow_ups = follow_up_service(ctx, uow)
-    await follow_ups.on_cutoff_reminder(
-        job.subject_id,
-        booking_id=proposal.booking_id,
-        cutoff=proposal.cutoff,
-        cutoff_at=proposal.cutoff_at,
-    )
-    await follow_ups.scan_missing_documents(job.subject_id)
+
+    async def chase(follow_ups: FollowUpService) -> None:
+        await follow_ups.on_cutoff_reminder(
+            job.subject_id,
+            booking_id=proposal.booking_id,
+            cutoff=proposal.cutoff,
+            cutoff_at=proposal.cutoff_at,
+        )
+        await follow_ups.scan_missing_documents(job.subject_id)
+
+    if mode is AIMode.SHADOW:
+        await follow_ups_in_shadow(ctx, uow, chase)
+        await follow_up_service(ctx, uow).schedule_next_scan(job.subject_id)
+        return
+    await chase(follow_up_service(ctx, uow))
 
 
-def follow_up_service(ctx: TenantContext, uow: UnitOfWork) -> FollowUpService:
+def follow_up_service(
+    ctx: TenantContext, uow: UnitOfWork, approvals: ApprovalService | None = None
+) -> FollowUpService:
     return FollowUpService(
         ctx,
         uow.follow_ups,
-        ApprovalService(ctx, uow.approvals, settings=ApprovalSettings.from_config()),
+        approvals or ApprovalService(ctx, uow.approvals, settings=ApprovalSettings.from_config()),
         memory=ConfirmedMemoryFacts(uow.repo(MemoryItemRepository)),
         settings=FollowUpServiceSettings.from_config(),
     )
@@ -141,7 +180,8 @@ def follow_up_service(ctx: TenantContext, uow: UnitOfWork) -> FollowUpService:
 
 async def handle_follow_up_step(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """A follow-up's next step (or its snooze, or its quiet hours) is due. Nothing is proposed
-    while Follow-ups is off (the follow-up waits; a person can stop it)."""
+    unless Follow-ups is on (the follow-up waits; a person can stop it). In shadow a follow-up
+    never has a next step of its own: each item is measured at its first reminder."""
     if not await _on(uow, AIFeature.FOLLOW_UPS):
         log.info("follow_up_step_skipped_ai_off", follow_up_id=str(job.subject_id))
         return
@@ -150,7 +190,16 @@ async def handle_follow_up_step(ctx: TenantContext, uow: UnitOfWork, job: TimerJ
 
 async def handle_missing_documents(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     """Daily look for required documents a third party still owes (subject: the shipment)."""
-    if not await _on(uow, AIFeature.FOLLOW_UPS):
+    mode = await _mode(uow, AIFeature.FOLLOW_UPS)
+    if mode is AIMode.OFF:
+        return
+    if mode is AIMode.SHADOW:
+
+        async def scan(follow_ups: FollowUpService) -> None:
+            await follow_ups.scan_missing_documents(job.subject_id)
+
+        await follow_ups_in_shadow(ctx, uow, scan)
+        await follow_up_service(ctx, uow).schedule_next_scan(job.subject_id)
         return
     await follow_up_service(ctx, uow).scan_missing_documents(job.subject_id)
 
@@ -305,6 +354,22 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.sample_timers import register_sample_timers
 
     register_sample_timers(registry)
+
+    # Lots reaching their expiry date (ADR 0140).
+    from app.services.lot_timers import register_lot_timers
+
+    register_lot_timers(registry)
+
+    # Product certificates about to lapse (ADR 0134).
+    from app.core.quality_constants import CERTIFICATE_EXPIRY_TIMER
+    from app.services.certificate_timers import handle_certificate_expiry
+
+    registry.register(CERTIFICATE_EXPIRY_TIMER, handle_certificate_expiry)
+
+    # Tally sync: a domain event's record reconciled into sync items (ADR 0116).
+    from app.services.tally.hooks import register_tally_timers
+
+    register_tally_timers(registry)
     return registry
 
 

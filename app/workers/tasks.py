@@ -50,5 +50,6 @@ from app.workers import (  # noqa: E402
     maintenance,  # noqa: F401
     memory_tasks,  # noqa: F401
     ops,  # noqa: F401
+    shadow,  # noqa: F401
     tracking_tasks,  # noqa: F401
 )

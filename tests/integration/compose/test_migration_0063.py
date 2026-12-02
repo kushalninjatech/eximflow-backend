@@ -20,7 +20,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0057"
+PARENT = "0062"
 TABLES = ("generated_documents", "document_templates")
 OURS = {"BC", "SHIPPING_ADVICE"}
 

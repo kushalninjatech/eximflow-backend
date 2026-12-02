@@ -18,6 +18,7 @@ from app.core.compose_constants import ComposeDocType
 from app.core.constants import TradeDirection
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.execution_constants import InsuranceResponsibility
+from app.core.quality_constants import ParameterKind
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -28,6 +29,7 @@ from app.models.orders import (
 )
 from app.models.party import Party, PartyAddress
 from app.models.product import Product
+from app.models.quality import Inspection
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
@@ -38,6 +40,8 @@ from app.services.compose import labels as catalog
 from app.services.compose.context import (
     AddressSnap,
     AdviceSnap,
+    AnalysisRowSnap,
+    AnalysisSnap,
     BankSnap,
     BillSnap,
     BookingSnap,
@@ -60,6 +64,8 @@ from app.services.compose.context import (
     TransportDocSnap,
     kg,
 )
+from app.services.quality.evaluation import ParameterRule
+from app.services.quality.formatting import specification_text
 from app.services.shipments import packing
 from app.services.shipments.execution import row_facts
 
@@ -104,10 +110,13 @@ class Loaded:
     master: MasterSnapshot
     shipment: Shipment | None
     sales_order: SalesOrder | None
-    buyer: Party
+    # None for a certificate of analysis not addressed to a customer.
+    buyer: Party | None
     locale_hint: str | None
     quotation: Quotation | None = None
     purchase_order: PurchaseOrder | None = None
+    # The quality check a certificate of analysis is drafted from (ADR 0135).
+    inspection: Inspection | None = None
 
 
 class SnapshotLoader:
@@ -261,10 +270,18 @@ class SnapshotLoader:
         letterhead_lines: Sequence[str],
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
+        inspection_id: uuid.UUID | None = None,
         language: str = catalog.DEFAULT_LANGUAGE,
     ) -> Loaded:
         """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
         statements) is in `language`."""
+        if doc_type is ComposeDocType.COA or inspection_id is not None:
+            if doc_type is not ComposeDocType.COA or inspection_id is None:
+                raise ConflictError(
+                    copy.QUALITY["coa_wrong_subject"], details={"code": "wrong_subject"}
+                )
+            loaded = await self.inspection(inspection_id, letterhead_lines)
+            return await self.company_extras(doc_type, loaded)
         offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
         if offer or quotation_id is not None or purchase_order_id is not None:
             loaded = await self._offer(doc_type, quotation_id, purchase_order_id, letterhead_lines)
@@ -404,6 +421,93 @@ class SnapshotLoader:
                 subject=subject,
             )
         )
+
+    # ---------------------------------------------------------------- certificate of analysis
+
+    async def inspection(self, inspection_id: uuid.UUID, letterhead_lines: Sequence[str]) -> Loaded:
+        """A certificate of analysis from a completed quality check that passed, or whose failed
+        goods a person accepted under a concession (ADR 0135)."""
+        q = self._r.quality
+        insp = await q.inspections.get_one(inspection_id)
+        if insp is None:
+            raise NotFoundError(copy.QUALITY["inspection_not_found"])
+        if insp.status != "completed":
+            raise ConflictError(
+                copy.QUALITY["coa_not_completed"], details={"code": "inspection_not_completed"}
+            )
+        concession = insp.disposition == "accepted" and insp.outcome != "pass"
+        if insp.outcome != "pass" and not concession:
+            raise ConflictError(copy.QUALITY["coa_failed"], details={"code": "inspection_failed"})
+        product = await q.lookups.product(insp.product_id)
+        spec = await q.specs.get(insp.spec_id)
+        if product is None or spec is None:  # pragma: no cover - foreign keys keep them
+            raise NotFoundError(copy.QUALITY["inspection_not_found"])
+        results = {r.spec_parameter_id: r for r in await q.results.for_inspection(insp.id)}
+        rows: list[AnalysisRowSnap] = []
+        for p in await q.parameters.for_spec(spec.id):
+            r = results.get(p.id)
+            rule = ParameterRule(
+                kind=ParameterKind(p.kind),
+                unit=p.unit,
+                min_value=p.min_value,
+                max_value=p.max_value,
+                min_inclusive=p.min_inclusive,
+                max_inclusive=p.max_inclusive,
+                round_to=p.round_to,
+                accepted_values=tuple(p.accepted_values),
+            )
+            if r is None and not p.required:
+                continue
+            rows.append(
+                AnalysisRowSnap(
+                    parameter=p.name,
+                    method=p.method,
+                    unit=p.unit,
+                    specification=specification_text(rule),
+                    result=r.result_text if r else None,
+                    result_unit=r.result_unit if r else None,
+                    outcome=r.outcome if r else None,
+                )
+            )
+        agency = None
+        if insp.agency_party_id is not None:
+            agency = (await q.lookups.parties([insp.agency_party_id])).get(insp.agency_party_id)
+        seller = await self.seller(None)
+        buyer_party: Party | None = None
+        if insp.shipment_id is not None:
+            shipment = await self._r.shipments.shipments.get(insp.shipment_id)
+            if shipment is not None:
+                buyer_party = await self._r.shipments.parties.get(shipment.customer_id)
+        buyer = await self.party_snap(buyer_party) if buyer_party is not None else seller
+        analysis = AnalysisSnap(
+            inspection_ref=insp.ref,
+            product_name=product.name,
+            sku=product.sku,
+            grade=spec.grade,
+            spec_revision=spec.revision,
+            spec_title=spec.title,
+            cas_number=product.cas_number,
+            batch_number=insp.batch_number,
+            manufactured_on=insp.manufactured_on,
+            expires_on=insp.expires_on,
+            inspected_on=insp.inspected_on,
+            quantity=insp.quantity,
+            quantity_unit=insp.quantity_unit,
+            tested_by=agency.name if agency else insp.inspector_name,
+            rows=rows,
+            outcome=insp.outcome,
+            concession=insp.disposition_reason if concession else None,
+        )
+        master = MasterSnapshot(
+            subject="inspection",
+            seller=seller,
+            letterhead_lines=list(letterhead_lines),
+            buyer=buyer,
+            consignee_lines=[],
+            analysis=analysis,
+        )
+        locale = buyer_party.language if buyer_party is not None else None
+        return Loaded(master, None, None, buyer_party, locale, inspection=insp)
 
     # ---------------------------------------------------------------- quotation / supplier PO
 

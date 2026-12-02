@@ -324,21 +324,25 @@ def parse_status(cell: str) -> tuple[str | None, str]:
     if m is None:
         return None, cell
     note = m.group(2).strip()
-    while _wrapped(note):  # also heals notes an earlier run wrapped twice
-        note = note[1:-1].strip()
+    while (inner := _unwrap(note)) != note:
+        note = inner
     return m.group(1), note
 
 
-def _wrapped(note: str) -> bool:
-    """True when the note's first "(" is closed by its last ")": "(a (b))", not "(a) (b)"."""
+def _unwrap(note: str) -> str:
+    """`(a note (with brackets))` -> `a note (with brackets)`: one outer pair, and only when it
+    encloses the whole note (`(one) and (two)` stays as it is)."""
     if not (note.startswith("(") and note.endswith(")")):
-        return False
+        return note
     depth = 0
     for i, ch in enumerate(note):
-        depth += {"(": 1, ")": -1}.get(ch, 0)
-        if depth == 0:
-            return i == len(note) - 1
-    return False
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i != len(note) - 1:
+                return note
+    return note[1:-1].strip()
 
 
 def parse_plan(text: str) -> list[Row]:

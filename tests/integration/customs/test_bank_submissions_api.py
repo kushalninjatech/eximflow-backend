@@ -18,7 +18,6 @@ from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
     BS_URL,
-    TODAY,
     bank,
     bs_body,
     code,
@@ -30,6 +29,7 @@ from tests.integration.customs.conftest import (
     move,
     ok,
     shipment_states,
+    today,
     upload,
 )
 from tests.integration.records.conftest import ctx_for
@@ -143,9 +143,9 @@ async def test_lc_route_checks_currency_status_and_balance(
     second = await create_submission(
         client, ws, bank_id, [sid], route="lc", lc_id=lc["id"], amount="30000"
     )
-    await ok(await move(client, ws, first, "submitted", date=TODAY.isoformat()))
+    await ok(await move(client, ws, first, "submitted", date=today().isoformat()))
     # Both drafts fit alone; the second no longer fits once the first is drawn.
-    r = await move(client, ws, second, "submitted", date=TODAY.isoformat())
+    r = await move(client, ws, second, "submitted", date=today().isoformat())
     assert r.status_code == 409
     assert code(r) == "lc_amount_exceeded"
     edit = await client.patch(
@@ -154,7 +154,7 @@ async def test_lc_route_checks_currency_status_and_balance(
         headers={**ws.headers(), **match(1)},
     )
     second = await ok(edit)
-    await ok(await move(client, ws, second, "submitted", date=TODAY.isoformat()))
+    await ok(await move(client, ws, second, "submitted", date=today().isoformat()))
     closed = await client.post(
         f"{API}/letters-of-credit/{lc['id']}/transitions",
         json={"to": "cancelled", "reason": "x"},
@@ -169,15 +169,17 @@ async def test_status_machine_and_locked_fields(client: httpx.AsyncClient, ws: W
     no_date = await move(client, ws, sub, "submitted")
     assert no_date.status_code == 409
     assert code(no_date) == "date_required"
-    future = await move(client, ws, sub, "submitted", date=(TODAY + timedelta(days=5)).isoformat())
+    future = await move(
+        client, ws, sub, "submitted", date=(today() + timedelta(days=5)).isoformat()
+    )
     assert future.status_code == 422
     accepted = await move(client, ws, sub, "accepted")
     assert accepted.status_code == 422  # not a transition target
     sub = await ok(
-        await move(client, ws, sub, "submitted", date=TODAY.isoformat(), reference="FBN0012345")
+        await move(client, ws, sub, "submitted", date=today().isoformat(), reference="FBN0012345")
     )
     assert sub["bank_reference"] == "FBN0012345"
-    assert sub["submitted_on"] == TODAY.isoformat()
+    assert sub["submitted_on"] == today().isoformat()
     locked = await client.patch(
         f"{BS_URL}/{sub['id']}", json={"amount": "1"}, headers={**ws.headers(), **match(2)}
     )
@@ -191,16 +193,16 @@ async def test_status_machine_and_locked_fields(client: httpx.AsyncClient, ws: W
         )
     )
     sub = await ok(await move(client, ws, noted, "forwarded"))
-    assert sub["forwarded_on"] == TODAY.isoformat()
+    assert sub["forwarded_on"] == today().isoformat()
     sight = await client.post(
         f"{BS_URL}/{sub['id']}/acceptance",
-        json={"date": TODAY.isoformat(), "maturity": TODAY.isoformat()},
+        json={"date": today().isoformat(), "maturity": today().isoformat()},
         headers={**ws.headers(), **match(sub["version"])},
     )
     assert sight.status_code == 409
     assert code(sight) == "acceptance_not_applicable"
     settled = await ok(
-        await move(client, ws, sub, "settled", date=TODAY.isoformat(), amount="45000.00")
+        await move(client, ws, sub, "settled", date=today().isoformat(), amount="45000.00")
     )
     assert settled["status"] == "settled"
     assert settled["settled_amount"] == "45000.0000"
@@ -219,7 +221,7 @@ async def test_cancel_and_refuse_need_reasons(client: httpx.AsyncClient, ws: Wor
     cancelled = await ok(await move(client, ws, sub, "cancelled", reason="Buyer paid in advance"))
     assert cancelled["status_reason"] == "Buyer paid in advance"
     other = await create_submission(client, ws, bank_id, [sid])
-    other = await ok(await move(client, ws, other, "submitted", date=TODAY.isoformat()))
+    other = await ok(await move(client, ws, other, "submitted", date=today().isoformat()))
     refused = await ok(await move(client, ws, other, "refused", reason="Unpaid by drawee"))
     assert refused["status"] == "refused"
 
@@ -231,16 +233,16 @@ async def test_discrepancies_block_acceptance_until_resolved(
     sub = await create_submission(client, ws, bank_id, [sid], route="da", tenor_days=90)
     early = await client.post(
         f"{BS_URL}/{sub['id']}/discrepancies",
-        json={"raised_on": TODAY.isoformat(), "description": "Late shipment"},
+        json={"raised_on": today().isoformat(), "description": "Late shipment"},
         headers=ws.headers(),
     )
     assert early.status_code == 409
     assert code(early) == "not_presented"
-    sub = await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+    sub = await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
     r = await client.post(
         f"{BS_URL}/{sub['id']}/discrepancies",
         json={
-            "raised_on": TODAY.isoformat(),
+            "raised_on": today().isoformat(),
             "description": "Invoice amount differs from the draft",
             "document_type_code": "ci",
             "fee_amount": "75",
@@ -252,7 +254,10 @@ async def test_discrepancies_block_acceptance_until_resolved(
     assert disc["status"] == "open"
     assert disc["document_type_code"] == "CI"
     assert r.headers["ETag"] == 'W/"1"'
-    acceptance = {"date": TODAY.isoformat(), "maturity": (TODAY + timedelta(days=90)).isoformat()}
+    acceptance = {
+        "date": today().isoformat(),
+        "maturity": (today() + timedelta(days=90)).isoformat(),
+    }
     blocked = await client.post(
         f"{BS_URL}/{sub['id']}/acceptance",
         json=acceptance,
@@ -275,7 +280,7 @@ async def test_discrepancies_block_acceptance_until_resolved(
             headers={**ws.headers(), **match(2)},
         )
     )
-    assert waived["resolved_on"] == TODAY.isoformat()
+    assert waived["resolved_on"] == today().isoformat()
     final = await client.patch(durl, json={"status": "open"}, headers={**ws.headers(), **match(3)})
     assert final.status_code == 409
     assert code(final) == "discrepancy_resolved"
@@ -297,7 +302,7 @@ async def test_discrepancies_block_acceptance_until_resolved(
     assert accepted["open_discrepancies"] == 0
     bad = await client.post(
         f"{BS_URL}/{sub['id']}/acceptance",
-        json={"date": TODAY.isoformat(), "maturity": (TODAY - timedelta(days=1)).isoformat()},
+        json={"date": today().isoformat(), "maturity": (today() - timedelta(days=1)).isoformat()},
         headers={**ws.headers(), **match(accepted["version"])},
     )
     assert bad.status_code == 422
@@ -308,12 +313,12 @@ async def test_acceptance_schedules_the_maturity_timer(
 ) -> None:
     bank_id, sid = await _setup(client, ws)
     sub = await create_submission(client, ws, bank_id, [sid], route="dp", tenor_days=30)
-    sub = await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
-    maturity = TODAY + timedelta(days=30)
+    sub = await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
+    maturity = today() + timedelta(days=30)
     accepted = await ok(
         await client.post(
             f"{BS_URL}/{sub['id']}/acceptance",
-            json={"date": TODAY.isoformat(), "maturity": maturity.isoformat()},
+            json={"date": today().isoformat(), "maturity": maturity.isoformat()},
             headers={**ws.headers(), **match(sub["version"])},
         )
     )
@@ -326,7 +331,7 @@ async def test_acceptance_schedules_the_maturity_timer(
         ).all()
     assert [(t[0], t[1]) for t in timers] == [("bank_submission.maturity", "pending")]
     assert timers[0][2]["maturity_date"] == maturity.isoformat()
-    settled = await ok(await move(client, ws, accepted, "settled", date=TODAY.isoformat()))
+    settled = await ok(await move(client, ws, accepted, "settled", date=today().isoformat()))
     assert settled["status"] == "settled"
     async with tenant_session(ctx_for(ws), ws.sessions) as s:
         status = (
@@ -371,7 +376,7 @@ async def test_lodging_releases_the_documents_track(
     assert (await shipment_states(client, ws, sid))["documents"] == "approved"
     sub = await create_submission(client, ws, bank_id, [sid])
     assert (await shipment_states(client, ws, sid))["documents"] == "approved"
-    await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+    await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
     assert (await shipment_states(client, ws, sid))["documents"] == "released"
 
 

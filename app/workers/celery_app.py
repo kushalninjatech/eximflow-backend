@@ -70,6 +70,10 @@ def _init_process(**_: Any) -> None:
     from app.services.desk_events import install as install_desk_events
 
     install_desk_events()  # desk cases open and wake on domain events (ADR 0211)
+
+    from app.services.tally.hooks import install as install_tally_sync
+
+    install_tally_sync()  # Tally sync work from money and party events (ADR 0116)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

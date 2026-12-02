@@ -17,13 +17,14 @@ from app.models.document import Document
 from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
 
-# Partition functions by the tables they cover (migrations 0004, 0015, 0020, 0120, 0123).
+# Partition functions by the tables they cover (migrations 0004, 0015, 0020, 0120, 0121, 0123).
 PARTITION_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "ensure_ai_log_partitions": ("ai_runs", "llm_calls"),
     "ensure_message_partitions": ("messages",),
     "ensure_log_partitions": ("audit_log", "domain_events"),
     "ensure_ai_usage_partitions": ("ai_usage_events",),
     "ensure_desk_turn_partitions": ("desk_turns",),
+    "ensure_shadow_partitions": ("shadow_runs",),
 }
 
 

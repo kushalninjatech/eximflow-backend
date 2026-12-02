@@ -85,6 +85,15 @@ def _escape_like(text: str) -> str:
 class ShipmentRepository(BaseRepository[Shipment]):
     model = Shipment
 
+    async def ref_taken(self, ref: str) -> bool:
+        """A live shipment of this workspace has this number (case-insensitive)."""
+        stmt = (
+            select(Shipment.id)
+            .where(Shipment.archived_at.is_(None), func.upper(Shipment.ref) == ref.upper())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).first() is not None
+
     async def get_live(self, shipment_id: uuid.UUID, *, lock: bool = False) -> Shipment | None:
         stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))
         if lock:

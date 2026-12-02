@@ -23,8 +23,6 @@ from tests.integration.customs.conftest import (
     API,
     BS_URL,
     LC_URL,
-    SB_DATE,
-    TODAY,
     add_checklist,
     bank,
     broker,
@@ -34,7 +32,9 @@ from tests.integration.customs.conftest import (
     match,
     ok,
     sb_body,
+    sb_date,
     shipment_states,
+    today,
     upload,
     waive_all,
 )
@@ -70,7 +70,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
             json={
                 "broker_id": cha,
                 "broker_job_ref": "CHA-JOB-0042",
-                "documents_sent": [{"document_id": invoice["id"], "sent_on": str(SB_DATE)}],
+                "documents_sent": [{"document_id": invoice["id"], "sent_on": str(sb_date())}],
                 "charges": [{"description": "Agency", "currency": "INR", "amount": "3500"}],
             },
             headers={**h, **match(0)},
@@ -121,7 +121,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
     leo = await ok(
         await client.post(
             f"{API}/customs-declarations/{sb['id']}/events",
-            json={"kind": "leo", "date": str(SB_DATE + timedelta(days=1))},
+            json={"kind": "leo", "date": str(sb_date() + timedelta(days=1))},
             headers=h,
         ),
         201,
@@ -131,7 +131,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
     egm = await ok(
         await client.post(
             f"{API}/customs-declarations/{sb['id']}/events",
-            json={"kind": "egm", "date": str(SB_DATE + timedelta(days=2)), "ref": "EGM-5521"},
+            json={"kind": "egm", "date": str(sb_date() + timedelta(days=2)), "ref": "EGM-5521"},
             headers=h,
         ),
         201,
@@ -215,7 +215,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
     sub = await ok(
         await client.post(
             f"{BS_URL}/{sub['id']}/transitions",
-            json={"to": "submitted", "date": str(TODAY), "reference": "FBN0099887"},
+            json={"to": "submitted", "date": str(today()), "reference": "FBN0099887"},
             headers={**h, **match(sub["version"])},
         )
     )
@@ -224,7 +224,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
         await client.post(
             f"{BS_URL}/{sub['id']}/discrepancies",
             json={
-                "raised_on": str(TODAY),
+                "raised_on": str(today()),
                 "description": "Invoice doesn't show the LC number",
                 "document_type_code": "CI",
             },
@@ -233,8 +233,8 @@ async def test_c4_customs_and_lc_presentation_by_hand(
         201,
     )
     acceptance = {
-        "date": str(TODAY),
-        "maturity": str(TODAY + timedelta(days=60)),
+        "date": str(today()),
+        "maturity": str(today() + timedelta(days=60)),
         "ref": "ACC-SYN-1",
     }
     blocked = await client.post(
@@ -257,7 +257,7 @@ async def test_c4_customs_and_lc_presentation_by_hand(
         )
     )
     assert accepted["status"] == "accepted"
-    assert accepted["maturity_date"] == str(TODAY + timedelta(days=60))
+    assert accepted["maturity_date"] == str(today() + timedelta(days=60))
     assert accepted["days_to_maturity"] == 60
 
     # ---- utilisation: the drawing and what is left within the tolerance

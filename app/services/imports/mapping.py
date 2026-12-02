@@ -162,6 +162,209 @@ SYNONYMS: dict[ImportField, tuple[str, ...]] = {
         "principal", "contacto principal", "contact principal", "hauptkontakt",
         "contato principal", "主要联系人", "ana kisi",
     ),
+    # open balances (ADR 0112)
+    F.BUYER: (
+        "buyer", "buyer name", "customer", "customer name", "client", "client name", "importer",
+        "party", "bill to", "sold to", "kunde", "cliente", "comprador", "acheteur", "खरीदार",
+        "المشتري", "买方", "客户", "alici",
+    ),
+    F.BUYER_TAX_ID: (
+        "buyer tax id", "customer tax id", "buyer vat", "buyer gstin", "customer vat",
+        "customer gstin", "tax id", "vat", "vat no", "gstin", "tax number", "trn", "ein",
+    ),
+    F.CURRENCY: (
+        "currency", "curr", "ccy", "invoice currency", "order currency", "lc currency",
+        "price currency", "moneda", "devise", "wahrung", "waehrung", "moeda", "मुद्रा", "العملة",
+        "币种", "货币", "para birimi",
+    ),
+    F.INCOTERM: (
+        "incoterm", "incoterms", "inco term", "delivery terms", "terms of delivery",
+        "trade terms", "price basis", "basis", "lieferbedingung", "condicion de entrega",
+    ),
+    F.INCOTERM_PLACE: (
+        "incoterm place", "named place", "incoterm location", "incoterms place", "place",
+        "delivery place",
+    ),
+    F.PRICE_LIST_NAME: (
+        "price list", "price list name", "pricelist", "list name", "list", "tariff name",
+        "lista de precios", "liste de prix", "preisliste", "价格表",
+    ),
+    F.VALID_FROM: (
+        "valid from", "effective from", "from date", "start date", "valid since", "from",
+        "gultig ab", "valido desde", "valable a partir de",
+    ),
+    F.VALID_TO: (
+        "valid to", "valid until", "valid till", "effective to", "to date", "end date", "until",
+        "gultig bis", "valido hasta", "valable jusqu au",
+    ),
+    F.COUNTRIES: ("countries", "markets", "country list", "for countries", "market"),
+    F.MOQ: (
+        "moq", "minimum order quantity", "min order qty", "min qty", "minimum quantity",
+        "minimum order",
+    ),
+    F.UNIT_PRICE: (
+        "unit price", "price", "price per unit", "unit rate", "selling price", "rate",
+        "precio unitario", "precio", "prix unitaire", "prix", "stuckpreis", "einzelpreis",
+        "preis", "preco unitario", "单价", "birim fiyat",
+    ),
+    F.PRICE_BREAKS: (
+        "quantity breaks", "price breaks", "breaks", "volume breaks", "tiered prices",
+        "slab rates", "slabs", "staffelpreise",
+    ),
+    F.ACTIVE: ("active", "is active", "status", "in use", "enabled"),
+    F.ORDER_NUMBER: (
+        "order number", "order no", "order", "so number", "so no", "sales order",
+        "sales order number", "order ref", "order reference", "contract number", "contract no",
+        "pedido", "numero de pedido", "commande", "auftrag", "auftragsnummer", "订单号",
+        "siparis no",
+    ),
+    F.CUSTOMER_PO_NUMBER: (
+        "buyer po number", "buyer po", "po number", "po no", "customer po", "customer po number",
+        "purchase order", "purchase order number", "buyer reference", "customer reference",
+        "your reference", "buyer ref",
+    ),
+    F.CUSTOMER_PO_DATE: ("buyer po date", "po date", "customer po date", "purchase order date"),
+    F.PI_NUMBER: (
+        "pi number", "pi no", "proforma number", "proforma invoice number", "proforma no",
+        "proforma", "pi",
+    ),
+    F.PI_DATE: ("pi date", "proforma date", "proforma invoice date"),
+    F.PAYMENT_TERM: (
+        "payment term", "payment terms", "terms of payment", "terms", "condiciones de pago",
+        "conditions de paiement", "zahlungsbedingungen", "付款方式",
+    ),
+    F.PAYMENT_METHOD: (
+        "payment method", "payment mode", "mode of payment", "payment type", "forma de pago",
+        "mode de paiement", "zahlungsart",
+    ),
+    F.LATEST_SHIP_DATE: (
+        "latest shipment date", "latest ship date", "last shipment date", "ship by",
+        "shipment date", "lsd", "44c",
+    ),
+    F.QUANTITY: (
+        "quantity", "qty", "order qty", "ordered quantity", "ordered qty", "cantidad",
+        "quantite", "menge", "quantidade", "数量", "miktar",
+    ),
+    F.SHIPPED_QUANTITY: (
+        "shipped quantity", "shipped qty", "qty shipped", "quantity shipped", "dispatched qty",
+        "dispatched quantity", "delivered qty", "shipped",
+    ),
+    F.SHIPMENT_NUMBER: (
+        "shipment number", "shipment no", "shipment", "shipment ref", "file number", "file no",
+        "job number", "job no", "shipment id", "envio", "expedition", "sendung",
+    ),
+    F.TRADE_DIRECTION: ("direction", "export import", "trade direction", "exp imp", "imp exp"),
+    F.MODE: ("mode", "transport mode", "mode of transport", "shipping mode", "via"),
+    F.POL: (
+        "port of loading", "pol", "loading port", "origin port", "load port", "puerto de carga",
+        "port de chargement", "verladehafen",
+    ),
+    F.POD: (
+        "port of discharge", "pod", "discharge port", "destination port", "port of destination",
+        "puerto de descarga", "port de dechargement", "loschhafen",
+    ),
+    F.DESTINATION_COUNTRY: (
+        "destination country", "country of destination", "destination", "to country",
+        "pais de destino", "pays de destination", "bestimmungsland",
+    ),
+    F.ETD: (
+        "etd", "departure", "departure date", "sailing date", "date of departure",
+        "estimated departure",
+    ),
+    F.ETA: ("eta", "arrival", "arrival date", "estimated arrival", "date of arrival"),
+    F.CONTAINER_NUMBERS: (
+        "container numbers", "container number", "containers", "container no", "container nos",
+        "cntr no", "container",
+    ),
+    F.BL_NUMBER: (
+        "bl number", "bl no", "b l number", "b l no", "bill of lading", "bill of lading number",
+        "awb", "awb number", "mbl", "hbl", "bl",
+    ),
+    F.OPS_STATE: (
+        "operations status", "ops status", "shipment status", "status", "cargo status", "stage",
+    ),
+    F.DOCUMENTS_STATE: ("documents status", "document status", "docs status"),
+    F.MONEY_STATE: ("money status", "payment status", "finance status", "collection status"),
+    F.REGULATORY_STATE: (
+        "customs status", "regulatory status", "clearance status", "customs",
+    ),
+    F.INVOICE_NUMBER: (
+        "invoice number", "invoice no", "invoice", "inv no", "inv number", "bill number",
+        "bill no", "factura", "numero de factura", "facture", "rechnung", "rechnungsnummer",
+        "发票号", "fatura no",
+    ),
+    F.INVOICE_DATE: (
+        "invoice date", "inv date", "bill date", "fecha de factura", "date de facture",
+        "rechnungsdatum",
+    ),
+    F.DUE_DATE: (
+        "due date", "due on", "payment due", "due", "maturity date", "vencimiento", "echeance",
+        "falligkeit",
+    ),
+    F.INVOICE_AMOUNT: (
+        "invoice amount", "invoice value", "invoice total", "total", "total amount", "value",
+        "gross amount", "importe", "montant", "betrag",
+    ),
+    F.OUTSTANDING_AMOUNT: (
+        "outstanding amount", "outstanding", "balance", "balance due", "amount due", "unpaid",
+        "open amount", "pending amount", "saldo", "solde", "offener betrag",
+    ),
+    F.FX_RATE: (
+        "exchange rate", "fx rate", "rate", "conversion rate", "roe", "rate of exchange",
+        "tipo de cambio", "taux de change", "wechselkurs",
+    ),
+    F.FX_RATE_DATE: ("rate date", "fx date", "exchange rate date", "fx rate date"),
+    F.REALISED_AMOUNT: (
+        "realised amount", "realized amount", "amount realised", "amount realized",
+        "realised value", "realized value", "amount received", "received amount", "amount",
+    ),
+    F.REALISED_ON: (
+        "realised on", "realized on", "realisation date", "realization date",
+        "date of realisation", "payment date", "received on", "value date",
+    ),
+    F.PAYMENT_REFERENCE: (
+        "payment reference", "payment ref", "bank reference", "utr", "swift reference",
+        "transaction reference", "remittance reference",
+    ),
+    F.REALISATION_STAGE: (
+        "realisation stage", "realization stage", "stage", "status", "realisation status",
+        "realization status", "ebrc status", "brc status",
+    ),
+    F.STAGE_REFERENCE: (
+        "stage reference", "fira number", "fira no", "irm number", "irm no", "advice number",
+        "ebrc number", "ebrc no", "brc number",
+    ),
+    F.STAGE_DATE: ("stage date", "fira date", "irm date", "advice date", "ebrc date"),
+    F.DECLARATION_NUMBER: (
+        "export declaration number", "declaration number", "shipping bill number",
+        "shipping bill no", "sb number", "sb no", "shipping bill", "declaration no",
+        "customs declaration", "export declaration",
+    ),
+    F.DECLARATION_DATE: (
+        "export declaration date", "declaration date", "shipping bill date", "sb date",
+    ),
+    F.LC_NUMBER: (
+        "lc number", "lc no", "l c number", "l c no", "letter of credit number",
+        "letter of credit", "credit number", "documentary credit number", "lc", "dc number",
+    ),
+    F.APPLICANT: ("applicant", "lc applicant", "opener", "ordering customer"),
+    F.ISSUING_BANK: ("issuing bank", "opening bank", "lc bank", "issuer"),
+    F.LC_AMOUNT: ("lc amount", "lc value", "credit amount", "32b"),
+    F.TOLERANCE_PLUS: (
+        "tolerance plus", "plus tolerance", "tolerance", "tolerance plus pct", "39a",
+    ),
+    F.TOLERANCE_MINUS: ("tolerance minus", "minus tolerance", "tolerance minus pct"),
+    F.ISSUE_DATE: ("issue date", "date of issue", "issued on", "lc date", "opening date", "31c"),
+    F.EXPIRY_DATE: ("expiry date", "expiry", "date of expiry", "expires", "valid until", "31d"),
+    F.EXPIRY_PLACE: ("expiry place", "place of expiry"),
+    F.PRESENTATION_DAYS: ("presentation days", "presentation period", "days for presentation"),
+    F.PARTIAL_SHIPMENTS: ("partial shipments", "partial shipment", "part shipments", "43p"),
+    F.DRAWN_AMOUNT: (
+        "drawn amount", "drawn", "utilised", "utilized", "utilised amount", "utilized amount",
+        "amount drawn", "availed",
+    ),
+    F.SETTLED_AMOUNT: ("settled amount", "settled", "paid by bank", "amount settled"),
+    F.LC_STATUS: ("lc status", "status"),
 }  # fmt: skip
 
 # Headers that could mean several fields; the person must choose (BUILD_PROMPT §13 example).
@@ -191,6 +394,47 @@ AMBIGUOUS: dict[ImportKind, dict[str, tuple[ImportField, ...]]] = {
         "no": (F.PHONE, F.TAX_ID),
         "id": (F.TAX_ID, F.NOTES),
     },
+    ImportKind.PRICE_LISTS: {
+        "name": (F.PRICE_LIST_NAME, F.SKU),
+        "date": (F.VALID_FROM, F.VALID_TO),
+    },
+    ImportKind.OPEN_ORDERS: {
+        "number": (F.ORDER_NUMBER, F.CUSTOMER_PO_NUMBER, F.PI_NUMBER),
+        "no": (F.ORDER_NUMBER, F.CUSTOMER_PO_NUMBER, F.PI_NUMBER),
+        "ref": (F.ORDER_NUMBER, F.CUSTOMER_PO_NUMBER),
+        "reference": (F.ORDER_NUMBER, F.CUSTOMER_PO_NUMBER),
+        "date": (F.CUSTOMER_PO_DATE, F.PI_DATE, F.LATEST_SHIP_DATE),
+    },
+    ImportKind.OPEN_SHIPMENTS: {
+        "number": (F.SHIPMENT_NUMBER, F.ORDER_NUMBER, F.BL_NUMBER),
+        "no": (F.SHIPMENT_NUMBER, F.ORDER_NUMBER, F.BL_NUMBER),
+        "ref": (F.SHIPMENT_NUMBER, F.ORDER_NUMBER),
+        "reference": (F.SHIPMENT_NUMBER, F.ORDER_NUMBER),
+        "date": (F.ETD, F.ETA),
+        "port": (F.POL, F.POD),
+        "country": (F.DESTINATION_COUNTRY, F.ORIGIN_COUNTRY),
+    },
+    ImportKind.OPEN_INVOICES: {
+        "number": (F.INVOICE_NUMBER, F.ORDER_NUMBER, F.SHIPMENT_NUMBER),
+        "no": (F.INVOICE_NUMBER, F.ORDER_NUMBER, F.SHIPMENT_NUMBER),
+        "ref": (F.INVOICE_NUMBER, F.CUSTOMER_PO_NUMBER),
+        "reference": (F.CUSTOMER_PO_NUMBER, F.INVOICE_NUMBER),
+        "amount": (F.INVOICE_AMOUNT, F.OUTSTANDING_AMOUNT),
+        "date": (F.INVOICE_DATE, F.DUE_DATE, F.FX_RATE_DATE),
+    },
+    ImportKind.OPEN_REALISATIONS: {
+        "number": (F.INVOICE_NUMBER, F.DECLARATION_NUMBER, F.STAGE_REFERENCE),
+        "no": (F.INVOICE_NUMBER, F.DECLARATION_NUMBER, F.STAGE_REFERENCE),
+        "ref": (F.PAYMENT_REFERENCE, F.STAGE_REFERENCE),
+        "reference": (F.PAYMENT_REFERENCE, F.STAGE_REFERENCE),
+        "date": (F.REALISED_ON, F.STAGE_DATE, F.DECLARATION_DATE),
+    },
+    ImportKind.OPEN_LCS: {
+        "amount": (F.LC_AMOUNT, F.DRAWN_AMOUNT, F.SETTLED_AMOUNT),
+        "date": (F.ISSUE_DATE, F.EXPIRY_DATE, F.LATEST_SHIP_DATE),
+        "number": (F.LC_NUMBER, F.ORDER_NUMBER, F.SHIPMENT_NUMBER),
+        "no": (F.LC_NUMBER, F.ORDER_NUMBER, F.SHIPMENT_NUMBER),
+    },
 }
 
 # Generic headers that mean one field in one kind, matched only as the whole header ("Contact
@@ -210,6 +454,12 @@ EXACT_ONLY: dict[ImportKind, dict[str, ImportField]] = {
         "नाम": F.CONTACT_NAME,
         "الاسم": F.CONTACT_NAME,
     },
+    ImportKind.PRICE_LISTS: {},
+    ImportKind.OPEN_ORDERS: {},
+    ImportKind.OPEN_SHIPMENTS: {},
+    ImportKind.OPEN_INVOICES: {},
+    ImportKind.OPEN_REALISATIONS: {},
+    ImportKind.OPEN_LCS: {},
 }
 
 EXACT_CONFIDENCE = 0.97
@@ -369,6 +619,7 @@ def sniff_values(values: Sequence[str], kind: ImportKind) -> ImportField | None:
         (F.EMAIL, _EMAIL),
         (F.WEBSITE, _URL),
         (F.DEFAULT_CURRENCY, _CURRENCIES),
+        (F.CURRENCY, _CURRENCIES),
         (F.HS_CODE, _HS),
         (F.PHONE, _PHONE),
     ]

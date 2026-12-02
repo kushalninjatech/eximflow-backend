@@ -26,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.buying_constants import DutySource
 from app.core.constants import TradeDirection
 from app.core.order_constants import (
     CostSource,
@@ -39,6 +40,7 @@ from app.core.order_constants import (
     RequirementStatus,
     SalesOrderStatus,
 )
+from app.core.rules_constants import TransportMode
 from app.core.sales_constants import MarginApprovalStatus
 from app.db.base import (
     ArchiveMixin,
@@ -392,6 +394,10 @@ class SalesOrderLine(_PricedLine, Base):
         CheckConstraint(
             "cancelled_qty >= 0 AND cancelled_qty <= quantity", name="cancelled_qty_range"
         ),
+        CheckConstraint(
+            "opening_shipped_qty >= 0 AND cancelled_qty + opening_shipped_qty <= quantity",
+            name="opening_shipped_qty_range",
+        ),
     )
 
     sales_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -402,6 +408,11 @@ class SalesOrderLine(_PricedLine, Base):
     )
     # Cancelled or short-closed in the line's unit (SO-05, ADR 0088); the priced quantity stays.
     cancelled_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
+    # Shipped before the workspace started, on shipments that aren't in EximFlow (an imported
+    # open order, ADR 0114). Counts as shipped in fulfilment; set only by the import.
+    opening_shipped_qty: Mapped[Decimal] = mapped_column(
+        default=Decimal(0), server_default=text("0")
+    )
     # Documents (PI, CI, PL) are generated from catalogued products.
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True
@@ -412,12 +423,41 @@ class SalesOrderLine(_PricedLine, Base):
 
 
 class PurchaseOrder(_PricedHeader, Base):
-    """An order to a supplier, usually back-to-back with a sales order."""
+    """An order to a supplier, usually back-to-back with a sales order. An import purchase order
+    (`trade_direction = import`) also carries where the goods come from and go to, and a manual
+    expected-duty placeholder that import-core replaces from the declaration (ADR 0139)."""
 
     __tablename__ = "purchase_orders"
     __table_args__ = (
         UniqueConstraint("tenant_id", "ref", name="uq_purchase_orders_tenant_ref"),
         enum_check("status", PurchaseOrderStatus),
+        enum_check("transport_mode", TransportMode, nullable=True),
+        enum_check("expected_duty_source", DutySource, nullable=True),
+        CheckConstraint(
+            "origin_country IS NULL OR origin_country ~ '^[A-Z]{2}$'", name="origin_format"
+        ),
+        CheckConstraint(
+            "destination_country IS NULL OR destination_country ~ '^[A-Z]{2}$'",
+            name="destination_format",
+        ),
+        CheckConstraint(
+            "port_of_loading IS NULL OR port_of_loading ~ '^[A-Z]{2}[A-Z0-9]{3}$'",
+            name="port_of_loading_format",
+        ),
+        CheckConstraint(
+            "port_of_discharge IS NULL OR port_of_discharge ~ '^[A-Z]{2}[A-Z0-9]{3}$'",
+            name="port_of_discharge_format",
+        ),
+        CheckConstraint(
+            "(expected_duty_amount IS NULL) = (expected_duty_currency IS NULL)"
+            " AND (expected_duty_amount IS NULL) = (expected_duty_source IS NULL)",
+            name="expected_duty_complete",
+        ),
+        _non_negative("expected_duty_amount"),
+        CheckConstraint(
+            "expected_duty_currency IS NULL OR expected_duty_currency ~ '^[A-Z]{3}$'",
+            name="expected_duty_currency_format",
+        ),
         *_priced_checks("purchase_orders"),
     )
 
@@ -432,6 +472,17 @@ class PurchaseOrder(_PricedHeader, Base):
     # The date the supplier confirmed the order (PO-04).
     acknowledged_on: Mapped[date | None] = mapped_column(Date, default=None)
     status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Import purchase orders (ADR 0139): where the goods come from and go to.
+    origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    destination_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    port_of_loading: Mapped[str | None] = mapped_column(String(5), default=None)
+    port_of_discharge: Mapped[str | None] = mapped_column(String(5), default=None)
+    transport_mode: Mapped[str | None] = mapped_column(String(16), default=None)
+    # Expected duty: typed by a person (manual) or from the import declaration (import-core).
+    expected_duty_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    expected_duty_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    expected_duty_source: Mapped[str | None] = mapped_column(String(16), default=None)
+    expected_duty_note: Mapped[str | None] = mapped_column(String(500), default=None)
 
 
 class PurchaseOrderLine(_Line, Base):
@@ -441,6 +492,10 @@ class PurchaseOrderLine(_Line, Base):
         *_line_checks(),
         _non_negative("unit_price"),
         CheckConstraint("discount_pct >= 0 AND discount_pct <= 100", name="discount_pct_range"),
+        CheckConstraint(
+            "accepted_qty >= 0 AND rejected_qty >= 0 AND received_qty = accepted_qty + rejected_qty",
+            name="received_adds_up",
+        ),
     )
 
     purchase_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -458,3 +513,7 @@ class PurchaseOrderLine(_Line, Base):
     line_amount: Mapped[Decimal | None] = mapped_column(default=None)
     line_discount: Mapped[Decimal | None] = mapped_column(default=None)
     line_total: Mapped[Decimal | None] = mapped_column(default=None)
+    # Goods receipts (ADR 0139), in this line's unit.
+    received_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
+    accepted_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
+    rejected_qty: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))

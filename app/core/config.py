@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -151,6 +151,12 @@ class Settings(BaseSettings):
     ai_memory_enabled: bool = True
     ai_skills_enabled: bool = True
     ai_import_mapping_enabled: bool = True
+    # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
+    # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
+    # `off`. The effective mode is the stricter of this and the workspace's own mode.
+    ai_default_mode: Literal["off", "shadow", "on"] = "on"
+    # Shadow runs and their comparisons are kept this long (they hold AI outputs, ADR 0212).
+    shadow_retention_days: int = Field(default=180, ge=30, le=730)
 
     # LLM providers (ADR 0004, 0013). A provider without a key is simply unavailable: the router
     # skips its models and degrades. `fake` (development/test only) scripts every provider.
@@ -289,6 +295,17 @@ class Settings(BaseSettings):
     # Events committed slightly out of id order are replayed too; clients dedupe by event id.
     sse_replay_skew_s: float = 5.0
 
+    # Tally sync (ADR 0115-0116): how long a bridge holds leased items, how many per lease, how
+    # often an idle bridge polls, and requests per key per minute on the bridge routes.
+    tally_lease_s: int = Field(default=600, ge=60, le=3600)
+    tally_lease_max_items: int = Field(default=25, ge=1, le=100)
+    tally_poll_s: int = Field(default=30, ge=5, le=600)
+    tally_bridge_requests_per_minute: int = Field(default=120, ge=10)
+    # A bridge not seen for this long shows as offline.
+    tally_offline_after_s: int = Field(default=300, ge=60)
+    # A result body may list a company's master names (up to 20,000 per kind).
+    tally_result_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024 * 1024)
+
     # Readiness: how long each dependency check may take.
     readiness_timeout_s: float = 2.0
 
@@ -361,11 +378,12 @@ class Settings(BaseSettings):
     @property
     def ai_switches(self) -> DeploymentSwitches:
         """The deployment side of every AI feature switch (ADR 0080)."""
-        from app.core.ai_features import AIFeature, DeploymentSwitches
+        from app.core.ai_features import AIFeature, AIMode, DeploymentSwitches
 
         return DeploymentSwitches(
             ai_enabled=self.ai_enabled,
             features={f: bool(getattr(self, f"ai_{f.value}_enabled")) for f in AIFeature},
+            default_mode=AIMode(self.ai_default_mode),
         )
 
     @property

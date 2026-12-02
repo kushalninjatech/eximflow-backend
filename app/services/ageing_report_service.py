@@ -1,6 +1,8 @@
 """Receivables ageing in each currency and in the workspace's base currency (AGE-01, RPT-06;
 ADR 0103). Buckets as ADR 0044, today in the tenant's time zone. Conversions use one explicit,
-listed rate per currency; a missing rate leaves the base figures empty rather than partial."""
+listed rate per currency; a missing rate leaves the base figures empty rather than partial. Each
+base figure is rounded once from the exact conversion of what it covers, so the receivables-ageing
+report (ADR 0109) shows the same figures to the minor unit."""
 
 from __future__ import annotations
 
@@ -28,9 +30,10 @@ from app.services.payments.ageing import (
     REPORT_RATE_MAX_AGE_DAYS,
     RateRow,
     ReportRate,
+    exact_base,
     report_rate,
-    to_base,
 )
+from app.services.payments.money import round_money
 from app.services.payments_support import tenant_today
 
 
@@ -186,7 +189,9 @@ class AgeingReportService:
         missing: Sequence[str],
         held: dict[str, Decimal],
     ) -> AgeingBase | None:
-        """Every figure in the base currency, rounded once per currency and bucket. None while
+        """Every figure in the base currency, each rounded once (half up, ISO 4217 minor units)
+        from the exact conversion of what it covers (ADR 0103 amendment 1): a bucket from all its
+        currencies, the total from every cell, the advances held from every currency. None while
         a rate the cells (or the advances held) need is missing (never a partial total) or
         amounts are hidden."""
         if not self._visible or any(c.currency in missing for c in cells):
@@ -195,28 +200,30 @@ class AgeingReportService:
             return None
         advances = Decimal(0)
         for code, amount in held.items():
-            converted_held = to_base(amount, code, base, rates.get(code))
+            converted_held = exact_base(amount, code, base, rates.get(code))
             assert converted_held is not None
             advances += converted_held
-        sums: dict[str, tuple[Decimal, int]] = {}
-        secured = Decimal(0)
+        exact: dict[str, tuple[Decimal, int]] = {}
+        total = secured = Decimal(0)
         for cell in cells:
-            converted = to_base(cell.outstanding, cell.currency, base, rates.get(cell.currency))
-            converted_secured = to_base(cell.secured, cell.currency, base, rates.get(cell.currency))
+            converted = exact_base(cell.outstanding, cell.currency, base, rates.get(cell.currency))
+            converted_secured = exact_base(
+                cell.secured, cell.currency, base, rates.get(cell.currency)
+            )
             assert converted is not None
             assert converted_secured is not None
-            amount, count = sums.get(cell.bucket, (Decimal(0), 0))
-            sums[cell.bucket] = (amount + converted, count + cell.count)
+            amount, count = exact.get(cell.bucket, (Decimal(0), 0))
+            exact[cell.bucket] = (amount + converted, count + cell.count)
+            total += converted
             secured += converted_secured
-        total = sum((v for v, _ in sums.values()), Decimal(0))
         return AgeingBase(
             currency=base,
-            buckets=self._buckets(sums),
-            total=total,
-            secured=secured,
-            unsecured=total - secured,
-            advances_held=advances,
-            net=total - advances,
+            buckets=self._buckets({b: (round_money(v, base), n) for b, (v, n) in exact.items()}),
+            total=round_money(total, base),
+            secured=round_money(secured, base),
+            unsecured=round_money(total - secured, base),
+            advances_held=round_money(advances, base),
+            net=round_money(total - advances, base),
         )
 
 

@@ -63,11 +63,12 @@ class AIRunService:
             return decide(feature, switches, {})
         paused: frozenset[str] = frozenset()
         async with self._scope(ctx) as repos:
-            stored = await repos.features.switches() if repos.features is not None else {}
-            if repos.features is not None:
-                # A used-up `pause` allowance refuses with `allowance_exhausted` (ADR 0214).
-                paused = await repos.features.paused_features(clock.now())
-        return decide(feature, switches, stored, paused)
+            if repos.features is None:
+                return decide(feature, switches, {})
+            stored, modes = await repos.features.state()
+            # A used-up `pause` allowance refuses with `allowance_exhausted` (ADR 0214).
+            paused = await repos.features.paused_features(clock.now())
+        return decide(feature, switches, stored, modes=modes, paused=paused)
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
         async with self._scope(ctx) as repos:

@@ -35,7 +35,7 @@ moved with `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`, ... when several stacks ru
 ## Check
 
 ```bash
-make check       # ruff + mypy --strict + import boundaries + pytest
+make check       # ruff + mypy --strict + import boundaries + pytest + the Tally bridge's tests
 ```
 
 Also: `make migrate-check` (upgrade/downgrade on an empty DB + `alembic check`), `make audit`
@@ -128,6 +128,15 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   feature's state and why). With a feature off its manual path keeps working, workers skip the AI
   step, AI-only endpoints answer 409 `ai_feature_disabled`, and the router refuses the feature's
   tasks before any model call.
+- **Shadow mode and accuracy (ADR 0212).** Each feature runs `off`, `shadow` or `on`
+  (`AI_DEFAULT_MODE` for the deployment, `PUT /api/v1/ai/features/{key}` with `{"mode": …}` for a
+  workspace; the stricter wins). In `shadow` seven jobs (document reading, inbox linking and intent,
+  follow-ups, payment matching, freight quote reading, buyer updates) run on real events but write
+  only `shadow_runs`; nightly `eximflow.shadow.compare` matches each run with what a person did
+  (`shadow_matches`) and `eximflow.shadow.rollup` writes `ai_job_metrics_daily`, served by
+  `GET /api/v1/ai/accuracy` (rates with Wilson intervals, `app/core/stats.py`) and
+  `GET /api/v1/ai/accuracy/{job}/samples`. Shadow rows are kept `SHADOW_RETENTION_DAYS` (180).
+  Shadow work records no usage and a `pause` allowance never stops it (it is not billable).
 - **AI usage meters and allowances (ADR 0214).** Nine meters (pages read, messages analysed,
   drafts, automatic actions, Purser questions, voice minutes, AI-followed records, external AI
   calls, tracked containers) are counted in `ai_usage_events` inside the transaction that finishes
@@ -171,6 +180,12 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`uv run python -m evals.synth.generate --out .scratch/golden`), and `evals/suites` score
   extraction and checks. The deterministic variant runs in `make check`;
   `uv run pytest evals -m eval` runs real models (costs money, needs keys).
+- Evals v2 (`docs/plans/AG1-evals-v2.md`): trade timelines (`evals/synth/timelines.py`) replayed
+  through the desk runtime and graded on end state, pass^k, the 400-case injection corpus, messages
+  in ten languages and the AI-off suite run in `make check`. `make evals-nightly` writes
+  `evals/results/latest.json`: real-model suites run only with keys for two model families,
+  otherwise they are recorded "not run"; `evals/gates.yaml` holds the bars a job must meet before it
+  is switched on.
 
 ## Approvals, outbox and live stream
 
@@ -276,6 +291,17 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`PATCH /imports/{import_id}/rows/{row_number}`), then `POST /imports/{import_id}/confirm`
   creates the valid ones, idempotently. Templates come from the same field specs the checks use
   (`GET /imports/templates/{kind}`; ADR 0106, 0107).
+- Open balances (ADR 0112-0114): the same wizard imports `price_lists`, `open_orders`,
+  `open_shipments` (rows are lines grouped by list name, order or shipment number; a group is
+  imported whole or not at all), `open_invoices`, `open_realisations` and `open_lcs`, in that
+  order after parties and products (rows link to earlier imports by number, exactly). Records are
+  created through their modules (an order confirmed by its transitions, a shipment's tracks set
+  once by the coordinator's `OpeningBalanceRecorded`, an invoice issued with what was settled
+  before, a realisation entry without a payment record, an LC with what was drawn before), keep
+  their own numbers unless a workspace series could still issue them, and are listed in
+  `imported_records` with an "Imported as an opening balance" entry in their history. Each kind
+  needs the permission that creating it by hand needs (finance imports invoices and realisation
+  entries; trade roles orders, shipments and LCs).
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 
@@ -357,6 +383,38 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   with a quarantined reader and returns the `POST /payments` body (`source = advice_email`) with
   candidate invoices and evidence. Nothing is recorded, and payments from an advice are never
   auto-applied. The Operations summary's receivables block comes from this module.
+## Tally sync (C7, ADRs 0115-0118)
+
+Tally Prime runs on the customer's Windows PC with its XML server on port 9000 and is never on the
+internet, so EximFlow never calls it: a small Windows service, the **Tally bridge**
+(`connectors/tally-bridge/`, its own package, README and tests; `app/` never imports it), polls
+the API over HTTPS and talks XML to Tally locally.
+
+- **Keys** (ADR 0115): `POST /integrations/tally/bridge-keys` shows a key `eftb_<id>.<secret>`
+  once (only its SHA-256 is stored); `…/{id}/rotate` issues a new one while the old keeps working
+  for `overlap_hours`; `…/{id}/revoke` stops it at once. Bridge routes (`/bridge/tally/register`,
+  `GET /bridge/tally/jobs`, `POST /bridge/tally/jobs/{id}/result`) accept only bridge keys, which
+  work nowhere else; the key's workspace is found through a SECURITY DEFINER lookup.
+- **Queue** (ADR 0116): money and party events schedule a `tally.reconcile` timer while sync is on;
+  the worker turns the record into idempotent `tally_sync_items` (customer ledger, sales voucher,
+  credit/debit note voucher, receipt per allocation, cancellation of something already in Tally).
+  The bridge leases them (payloads built then from the current records and mapping), posts them,
+  and reports per item: succeeded, failed with a readable message ("Tally has no ledger named …"),
+  retried with backoff when Tally was unreachable, or "needs attention" when the outcome is
+  unknown (a person checks Tally, then retries or confirms it is there). Nothing is posted twice:
+  the bridge keeps a write-ahead job log.
+- **Vouchers** (ADR 0117): base currency, exact `Decimal`, a foreign invoice booked at one recorded
+  rate reused by its notes and receipts, forex gain/loss and bank charges on receipts, bill-wise
+  `New Ref`/`Agst Ref` to the invoice number, the tax part of notes to the ledger the pack names
+  (IN: GST). A missing ledger or rate is never guessed: the entry waits with what to add.
+- **Screen TLY-01**: `GET /integrations/tally` (bridge last seen, companies, counts, missing
+  mappings), `GET/PUT /integrations/tally/mappings` (If-Match; with the names Tally exported),
+  `GET /integrations/tally/sync-log`, `POST …/sync-log/{id}/retry`, `POST …/masters/refresh`.
+  Reading needs `finance:read`; the mapping `finance:write`; keys `integrations:manage`.
+- What still needs a real Tally Prime (encoding, a few tags, error wording, export shapes,
+  forex vouchers) is listed in ADR 0118 and the bridge README; `make bridge-test` runs the
+  bridge's own lint, types and tests (part of `make check`).
+
 ## Smart inbox and Orders AI analysis
 
 - After the ingest task stores a message it enqueues `eximflow.intake.run` (`ai_fast` queue,
@@ -452,6 +510,23 @@ AI steps skipped).
   another currency, and `GET /price-lists/lookup` (buyer list > country list > general; validity,
   MOQ, breaks, units; explains every candidate).
 
+## Product quality (P1, ADRs 0133–0135)
+
+- Specifications per grade (`/products/{id}/specs`): versions with effective dates, draft → in
+  force → superseded (frozen once in force). Pass/fail is pure and deterministic
+  (`app/services/quality/evaluation.py`: results as ranges, detection limits, inclusive/exclusive
+  limits, rounding rule, exact unit conversion in `measures.py`).
+- Certificates and SDS (`/products/{id}/certificates`): status per type, expiry reminders on
+  timers (`product_certificate.expiry`), and valid certificates count on shipment checklists that
+  ask for them (Halal, GMP, REACH, SDS...).
+- Approved suppliers (`/products/{id}/suppliers`): approval, one preferred, last price hidden
+  without cost visibility (a newer purchase order wins), lead time, MOQ.
+- Quality checks (`/inspections`): against a spec version, linked to a PO line, a shipment line and
+  a lot / goods-receipt reference; the certificate of analysis is generated with
+  `POST /documents/generate {type: COA, inspection_id}`; a supplier's CoA is read by AI with
+  `POST /inspections/{id}/read-coa` (Document reading switch; results wait for a person) or typed
+  by hand.
+
 ## Record framework: files, tasks, comments, history, notifications, exports, search (ADR 0074–0076)
 
 Every record page gets the same sub-resources, addressed by `subject_type` + `subject_id`
@@ -516,6 +591,46 @@ then the `If-Match` version (412).
 - **Pack refund rates in costing**: cost-sheet incentives with `source: pack` take each line's
   rate from the country pack (code, date, destination); unverified rates are shown but applied
   only with `confirm_unverified` (`GET /orders/quotations/{id}/incentive-rates` previews them).
+
+## Buying and stock (P1, ADRs 0139–0141)
+
+- Import purchase orders share the PO model (`trade_direction: import`): origin (the supplier's
+  country by default) and destination (the workspace's), ports, mode, a manual expected-duty
+  estimate (a cost, hidden like PO prices); an Incoterm with its place before issuing.
+  `GET /orders/purchase-orders/{id}/requirements` lists what the destination's rule packs
+  require (licences, permits, documents) and its import declarations.
+- Goods receipts (`/goods-receipts`, `POST …/{id}/reverse {reason}`): received = accepted +
+  rejected per PO line, in any unit that converts exactly (`quantity_not_exact` otherwise), into a
+  warehouse location or straight into a shipment container; PO lines keep received/accepted/
+  rejected and the PO its `receipt_status`.
+- Lots (`/lots`, opening stock by hand) in the product's unit, with a movement ledger
+  (`POST /lots/{id}/movements`: issue, adjust, write off), allocations to sales-order or shipment
+  lines (`POST/DELETE /lots/{id}/allocations`), `GET /stock?group_by=product|location|lot`,
+  `GET /stock/fefo-suggestion`, and `lot.expiry` timers that raise a task on the lot.
+- Supplier bills (`/vendor-bills`, `/match`, `/transitions`): 2-way or 3-way matching within the
+  tolerances of `GET/PUT /settings/purchasing`; a mismatch is approved only with a reason. Bills are
+  costs: 403 `costs_hidden` for roles that may not see them; writes need `finance:write`.
+
+## Reports (C7, ADRs 0109–0111)
+
+- `GET /reports`: the catalogue for the caller — each report's columns (type, currency or unit
+  column, sortable, summable, `restricted` when it needs cost or amount rights), filters, group-by
+  options and default sort. Labels follow the workspace's country pack (India: shipping bill,
+  port code, FOB value, e-BRC, RoDTEP); a report the pack has no use for isn't listed.
+- `GET /reports/{key}?filters={JSON}&group_by=&sort=[-]col&cursor=&limit=` for `order-book`,
+  `shipment-register`, `pending-documents`, `receivables-ageing`, `realisation-pending`,
+  `incentives-pending`, `export-register`: rows (cells typed; times in the workspace's zone;
+  `links` to the records), subtotals of the groups on the page, totals per currency/unit, base
+  currency at the listed report rates (`missing_rates` named, never a partial total; every
+  total rounded once from exact values, equal to `/payments/ageing` to the minor unit), keyset
+  cursor bound to the query. One SQL engine (`app/repositories/reports/`), one source per report.
+- Who sees what: cost columns need `can_see_costs`, receivable amounts `finance:read`; hidden
+  columns are absent from JSON, sorting, filters, grouping and files.
+- Export: `POST /exports {report, filters, group_by, sort, columns?, format: xlsx|csv|pdf}` → the
+  export job (typed XLSX with subtotals and an About sheet, CSV rows, PDF through the document
+  renderer; PDF ≤ 2,000 rows), `GET /exports/{id}` for the signed link.
+- Saved views: `/saved-views` and `/me/view-preferences/report:<key>`; filters and grouping are
+  checked against the catalogue (team views as every member sees the report).
 
 ## API contract
 

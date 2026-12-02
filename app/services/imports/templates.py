@@ -88,7 +88,7 @@ def render_xlsx(kind: ImportKind) -> RenderedTemplate:
 
     t = copy.IMPORT_TEMPLATES
     notes = wb.create_sheet(t["notes_sheet"])
-    notes.append([t["intro"]])
+    notes.append([copy.IMPORT_TEMPLATE_INTROS.get(kind.value, t["intro"])])
     notes.append([])
     notes.append([t["column"], t["required"], t["what_to_enter"], t["example"]])
     for cell in notes[3]:

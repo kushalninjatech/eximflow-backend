@@ -148,6 +148,8 @@ disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The Windows Tally bridge (a separate package, never imported by `app/`) for its end-to-end test.
+pythonpath = ["connectors/tally-bridge/src"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"

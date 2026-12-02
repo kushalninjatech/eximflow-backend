@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.purser.planner import PlannerSettings
 from app.ai.readers.buyer_po import BuyerPoReader
+from app.ai.readers.coa import CoaReader
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -30,7 +31,7 @@ from app.ai.readers.payment_advice import PaymentAdviceReader
 from app.ai.readers.recovery_wording import RecoveryWordingReader
 from app.ai.router.factory import build_model_router
 from app.ai.router.router import ModelRouter
-from app.api.ratelimits import get_request_rate_limiter, record_auth_failure
+from app.api.ratelimits import client_ip, enforce, get_request_rate_limiter, record_auth_failure
 from app.clients.auth.base import AuthProvider
 from app.clients.auth.factory import get_auth_provider
 from app.clients.composio.base import ComposioClient
@@ -48,7 +49,7 @@ from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
-from app.core import tenancy
+from app.core import copy, tenancy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.config import Settings, get_settings
@@ -83,6 +84,7 @@ from app.repositories.buyer_po import (
     BuyerPoLookupRepository,
     BuyerPoRepository,
 )
+from app.repositories.buying import BuyingRepositories
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -115,9 +117,11 @@ from app.repositories.extraction import ExtractionRepositories, workflow_scope
 from app.repositories.follow_up import FollowUpRepositories
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.imports import (
+    ImportedRecordRepository,
     ImportRepository,
     ImportRowRepository,
     MasterDataLookupRepository,
+    OpeningLookupRepository,
 )
 from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
@@ -180,6 +184,7 @@ from app.repositories.product_catalog import (
     ProductUnitRepository,
 )
 from app.repositories.purser import PurserStoreRepositories, purser_store_repositories
+from app.repositories.quality import QualityRepositories
 from app.repositories.records import (
     CommentRepository,
     FileLinkRepository,
@@ -200,6 +205,7 @@ from app.repositories.reference import (
     UnitRepository,
 )
 from app.repositories.reliability import IdempotencyRepository, OutboxRepository, TimerRepository
+from app.repositories.reports import ReportRepository
 from app.repositories.rule_pack import (
     DocRequirementRuleRepository,
     DocumentDependencyRepository,
@@ -213,9 +219,11 @@ from app.repositories.samples import (
     SampleLookupRepository,
     SampleRepository,
 )
+from app.repositories.shadow import ShadowRepositories
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
+from app.repositories.tally import TallyRepositories
 from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
@@ -266,6 +274,7 @@ from app.services.file_service import FileService
 from app.services.follow_up_service import FollowUpService, FollowUpServiceSettings
 from app.services.followups.memory import ConfirmedMemoryFacts, MemoryFactsSource
 from app.services.freight_quote_service import FreightQuoteService, MessageTextSource
+from app.services.goods_receipt_service import GoodsReceiptService
 from app.services.health_service import HealthService
 from app.services.idempotency_service import IdempotencyService
 from app.services.import_service import (
@@ -274,10 +283,13 @@ from app.services.import_service import (
     NoColumnMapper,
     ReaderColumnMapper,
 )
+from app.services.imports.opening.kit import OpeningKit, workspace_facts
+from app.services.imports.opening.refs import WorkspaceFacts
 from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
 from app.services.incentive_service import IncentiveService
+from app.services.inspection_service import InspectionService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
@@ -309,8 +321,12 @@ from app.services.pipeline_service import PipelineService
 from app.services.price_history_service import PriceHistoryService
 from app.services.price_list_service import PriceListService
 from app.services.product_catalog_service import CatalogRepositories, ProductCatalogService
+from app.services.product_certificate_service import ProductCertificateService
 from app.services.product_index_service import ProductIndexService
+from app.services.product_records import ProductRecords
 from app.services.product_service import ProductService
+from app.services.product_spec_service import ProductSpecService
+from app.services.product_supplier_service import ProductSupplierService
 from app.services.profile_service import ProfileService, ProfileSettings
 from app.services.purchase_order_service import PurchaseOrderService
 from app.services.purser.sources import ModuleSources
@@ -327,6 +343,7 @@ from app.services.recovery_wording import (
 )
 from app.services.reference_service import ReferenceRepositories, ReferenceService
 from app.services.remittance_service import RemittanceService
+from app.services.report_service import ReportService
 from app.services.requirement_analysis_service import RequirementAnalysisService
 from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
@@ -335,6 +352,7 @@ from app.services.sales_order_service import SalesOrderService
 from app.services.sample_service import SampleRepositories, SampleService
 from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
+from app.services.shadow.accuracy import AccuracyService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
 from app.services.shipment_service import ShipmentService
@@ -344,19 +362,35 @@ from app.services.shipments.signals import TrackSignals
 from app.services.shipping_instructions_service import ShippingInstructionsService
 from app.services.skill_service import SkillService
 from app.services.statement_service import StatementService
+from app.services.stock_service import PurchasingSettingsService, StockService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
+from app.services.supplier_coa_service import SupplierCoaService
+from app.services.tally.bridge import (
+    BridgeAuthenticator,
+    BridgeIdentity,
+    BridgeSettings,
+    TallyBridgeService,
+)
+from app.services.tally.service import TallyService
 from app.services.task_service import TaskService
 from app.services.tenant_service import TenantService
 from app.services.tracking_service import TrackingService
 from app.services.tracking_sync_service import TrackingSyncService
 from app.services.tracking_wiring import build_tracking_service, tracking_settings
 from app.services.transport_document_service import TransportDocumentService
+from app.services.vendor_bill_service import VendorBillService
 from app.services.vgm_service import VgmService
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
 
 _bearer = HTTPBearer(auto_error=False)
+# The Tally bridge's own key (ADR 0115): a separate scheme, accepted only on `/bridge/tally/*`.
+_bridge_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="TallyBridgeKey",
+    description="A Tally bridge key (`eftb_…`), created in Integrations → Tally.",
+)
 
 # ---------------------------------------------------------------- infrastructure
 
@@ -513,6 +547,16 @@ def get_desk_case_service(
 def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
     """The switches in short transactions of their own (services that hold none across calls)."""
     return AIFeatureGate.on(sessions)
+
+
+def get_accuracy_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> AccuracyService:
+    """The accuracy dashboard (ADR 0212): shadow runs, matches and daily metrics. Reads history
+    only, so it works with AI switched off."""
+    return AccuracyService(ctx, ShadowRepositories.for_session(db), features)
 
 
 # ---------------------------------------------------------------- services
@@ -708,12 +752,21 @@ def get_file_service(
     )
 
 
+def get_report_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ReportService:
+    return ReportService(ctx, current.permissions, ReportRepository(db), TenantRepository(db))
+
+
 def get_export_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
     queue: TaskQueue = Depends(get_queue),
     storage: ObjectStorage = Depends(get_object_storage),
+    reports: ReportService = Depends(get_report_service),
 ) -> ExportService:
     return ExportService(
         ctx,
@@ -724,6 +777,7 @@ def get_export_service(
         queue,
         storage,
         export_settings(get_settings()),
+        reports,
     )
 
 
@@ -1042,6 +1096,7 @@ def get_view_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    reports: ReportService = Depends(get_report_service),
 ) -> ViewService:
     return ViewService(
         ctx,
@@ -1049,6 +1104,7 @@ def get_view_service(
         SavedViewRepository(db),
         AuditRepository(db),
         can_manage_team=Permission.SETTINGS_MANAGE in current.permissions,
+        reports=reports,
     )
 
 
@@ -1122,19 +1178,6 @@ async def get_pipeline_service(
     )
 
 
-async def get_purchase_order_service(
-    db: AsyncSession = DB,
-    ctx: TenantContext = Depends(get_tenant_context),
-    current: CurrentUser = Depends(get_current_user),
-) -> PurchaseOrderService:
-    return PurchaseOrderService(
-        ctx,
-        _order_repositories(db),
-        await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
-    )
-
-
 # ---------------------------------------------------------------- rule packs, checks, LCs
 
 
@@ -1150,6 +1193,72 @@ def get_rule_pack_service(
         RuleSuggestionRepository(db),
         AuditRepository(db),
         EventRepository(db),
+    )
+
+
+async def get_purchase_order_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    rule_packs: RulePackService = Depends(get_rule_pack_service),
+) -> PurchaseOrderService:
+    """Import purchase orders list what the destination's rule packs require (ADR 0139)."""
+    return PurchaseOrderService(
+        ctx,
+        _order_repositories(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        rule_packs=rule_packs,
+    )
+
+
+# ---------------------------------------------------------------- buying and stock (ADRs 0139-0141)
+
+
+async def get_vendor_bill_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> VendorBillService:
+    """Supplier bills are costs: roles that may not see costs get 403 `costs_hidden`."""
+    return VendorBillService(
+        ctx,
+        BuyingRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_goods_receipt_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> GoodsReceiptService:
+    """Receipts match their purchase order's draft bills again; that matching is internal and
+    shows nothing to the caller, so it runs with costs visible."""
+    repos = BuyingRepositories.on(db)
+    numbering = await get_numbering_service(db, ctx)
+    bills = VendorBillService(ctx, repos, numbering, costs_visible=True)
+    return GoodsReceiptService(ctx, repos, numbering, bills=bills)
+
+
+async def get_stock_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> StockService:
+    return StockService(
+        ctx,
+        BuyingRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+async def get_purchasing_settings_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> PurchasingSettingsService:
+    return PurchasingSettingsService(
+        ctx, BuyingRepositories.on(db), await get_numbering_service(db, ctx), costs_visible=True
     )
 
 
@@ -1708,6 +1817,91 @@ def get_integration_service(
     )
 
 
+# ---------------------------------------------------------------- Tally sync (ADR 0115-0118)
+
+
+def get_tally_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> TallyService:
+    return TallyService(
+        ctx,
+        TallyRepositories.on(db),
+        AuditRepository(db),
+        EventRepository(db),
+        offline_after_s=get_settings().tally_offline_after_s,
+    )
+
+
+async def get_bridge_identity(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bridge_bearer),
+    sessions: SessionMaker = Depends(get_session_factory),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+) -> BridgeIdentity:
+    """The bridge key on `/bridge/tally/*` (never a user's token). A refused key counts towards
+    the per-IP sign-in failure limit; a good one is limited per key (ADR 0066)."""
+    if credentials is None:
+        await record_auth_failure(request, limiter)
+        raise UnauthorizedError(copy.TALLY["key_unauthorized"])
+    try:
+        identity = await BridgeAuthenticator(sessions).authenticate(
+            credentials.credentials, ip=client_ip(request)
+        )
+    except UnauthorizedError:
+        await record_auth_failure(request, limiter)
+        raise
+    await enforce(
+        limiter,
+        f"tally-bridge:{identity.key_id}",
+        limit=get_settings().tally_bridge_requests_per_minute,
+        window_s=60,
+        fail_open=True,
+    )
+    return identity
+
+
+def get_bridge_context(
+    request: Request, identity: BridgeIdentity = Depends(get_bridge_identity)
+) -> TenantContext:
+    rid = getattr(request.state, "request_id", None)
+    return identity.context(rid if isinstance(rid, str) else None)
+
+
+async def get_bridge_db(
+    ctx: TenantContext = Depends(get_bridge_context),
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> AsyncIterator[AsyncSession]:
+    """The bridge request's tenant transaction (RLS-scoped to the key's workspace)."""
+    with tenancy.use(ctx):
+        async with tenant_session(ctx, sessions) as session:
+            yield session
+
+
+BRIDGE_DB = Depends(get_bridge_db, scope="function")
+
+
+def get_tally_bridge_service(
+    request: Request,
+    db: AsyncSession = BRIDGE_DB,
+    ctx: TenantContext = Depends(get_bridge_context),
+    identity: BridgeIdentity = Depends(get_bridge_identity),
+) -> TallyBridgeService:
+    settings = get_settings()
+    return TallyBridgeService(
+        ctx,
+        identity,
+        TallyRepositories.on(db),
+        AuditRepository(db),
+        EventRepository(db),
+        settings=BridgeSettings(
+            lease_s=settings.tally_lease_s,
+            max_items=settings.tally_lease_max_items,
+            poll_s=settings.tally_poll_s,
+        ),
+        ip=client_ip(request),
+    )
+
+
 async def get_column_mapper(
     sessions: SessionMaker = Depends(get_session_factory),
     features: AIFeatureService = Depends(get_ai_feature_service),
@@ -1724,14 +1918,64 @@ async def get_column_mapper(
     return ReaderColumnMapper(ImportColumnMappingReader(router))
 
 
-def get_import_service(
+def _opening_kit(
+    db: AsyncSession, ctx: TenantContext, current: CurrentUser, numbering: NumberingService
+) -> OpeningKit:
+    """The modules open-balance imports create records through (ADR 0112 §7), on the request's
+    session: each record is created as by hand, in the import's transaction."""
+    audit, events = AuditRepository(db), EventRepository(db)
+    repos, lookups, signals = _payment_parts(db, ctx)
+    shipping_bills = get_shipping_bills(db, ctx)
+    realisation = RealisationService(
+        ctx, repos, lookups, amounts_visible=True, signals=signals, shipping_bills=shipping_bills
+    )
+    tenants = TenantRepository(db)
+
+    async def workspace() -> WorkspaceFacts:
+        return workspace_facts(await tenants.get(ctx.tenant_id))
+
+    return OpeningKit(
+        lookup=OpeningLookupRepository(db),
+        parties=MasterDataLookupRepository(db),
+        records=ImportedRecordRepository(db),
+        audit=audit,
+        workspace=workspace,
+        price_lists=PriceListService(
+            ctx,
+            PriceListRepository(db),
+            ProductUnitRepository(db),
+            CatalogReferenceRepository(db),
+            audit,
+            events,
+            numbering,
+            permissions=current.permissions,
+        ),
+        sales_orders=SalesOrderService(
+            ctx,
+            _order_repositories(db),
+            numbering,
+            costs_visible=can_see_costs(current.permissions),
+        ),
+        shipments=ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db), numbering),
+        invoices=ReceivablesService(
+            ctx, repos, lookups, numbering, amounts_visible=True, signals=signals
+        ),
+        fx_rates=PaymentService(ctx, repos, lookups, realisation, signals),
+        realisations=realisation,
+        lcs=get_letter_of_credit_service(db, ctx),
+    )
+
+
+async def get_import_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
     storage: ObjectStorage = Depends(get_object_storage),
     mapper: ColumnMapper = Depends(get_column_mapper),
 ) -> ImportService:
     settings = get_settings()
     audit, events = AuditRepository(db), EventRepository(db)
+    numbering = await get_numbering_service(db, ctx)
     return ImportService(
         ctx,
         ImportRepository(db),
@@ -1760,6 +2004,8 @@ def get_import_service(
         max_bytes=settings.import_max_bytes,
         max_rows=settings.import_max_rows,
         max_columns=settings.import_max_columns,
+        permissions=current.permissions,
+        opening=_opening_kit(db, ctx, current, numbering),
     )
 
 
@@ -2410,4 +2656,81 @@ async def get_lc_terms_sheet_service(
         await get_numbering_service(db, ctx),
         drafter=compose,
         planned=RulePackDocuments(orders),
+    )
+
+
+# ---------------------------------------------------------------- product quality (ADRs 0133-0135)
+
+
+def _product_records(db: AsyncSession, ctx: TenantContext) -> ProductRecords:
+    return ProductRecords(ctx, ProductRepository(db), AuditRepository(db), EventRepository(db))
+
+
+def get_product_spec_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductSpecService:
+    return ProductSpecService(
+        _product_records(db, ctx), QualityRepositories.on(db), permissions=current.permissions
+    )
+
+
+def get_product_certificate_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductCertificateService:
+    return ProductCertificateService(
+        _product_records(db, ctx),
+        QualityRepositories.on(db),
+        TimerRepository(db),
+        TenantRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_product_supplier_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ProductSupplierService:
+    return ProductSupplierService(
+        _product_records(db, ctx),
+        QualityRepositories.on(db),
+        ProductUnitRepository(db),
+        CatalogReferenceRepository(db),
+        costs_visible=can_see_costs(current.permissions),
+        permissions=current.permissions,
+    )
+
+
+async def get_inspection_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> InspectionService:
+    return InspectionService(
+        ctx,
+        QualityRepositories.on(db),
+        await get_numbering_service(db, ctx),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+def get_coa_reader(router: ModelRouter = Depends(get_model_router)) -> CoaReader:
+    return CoaReader(router)
+
+
+def get_supplier_coa_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    inspections: InspectionService = Depends(get_inspection_service),
+    reader: CoaReader = Depends(get_coa_reader),
+) -> SupplierCoaService:
+    return SupplierCoaService(
+        ctx,
+        inspections,
+        QualityRepositories.on(db),
+        DocumentRepositories.for_session(db),
+        reader,
     )

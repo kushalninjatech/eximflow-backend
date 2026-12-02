@@ -12,6 +12,16 @@ from app.models.bank_submission import (
     BankSubmissionShipment,
 )
 from app.models.buyer_po import BuyerPoDifference, BuyerPoLine, BuyerPurchaseOrder
+from app.models.buying import (
+    GoodsReceipt,
+    GoodsReceiptLine,
+    Lot,
+    LotAllocation,
+    PurchasingSettings,
+    StockMovement,
+    VendorBill,
+    VendorBillLine,
+)
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.comment import Comment, CommentRevision
 from app.models.company import (
@@ -101,6 +111,14 @@ from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, Pri
 from app.models.product import Product, ProductDGInfo
 from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.models.purser import PurserConversation, PurserMessage
+from app.models.quality import (
+    Inspection,
+    InspectionResult,
+    ProductCertificate,
+    ProductSpec,
+    ProductSpecParameter,
+    ProductSupplier,
+)
 from app.models.reference import (
     ContainerType,
     Country,
@@ -131,6 +149,7 @@ from app.models.sales import (
 )
 from app.models.sample import Sample, SampleLine
 from app.models.screening import SignupScreening
+from app.models.shadow import AIJobMetricDaily, ShadowMatch, ShadowRun
 from app.models.shipment import (
     Booking,
     Container,
@@ -150,6 +169,15 @@ from app.models.shipment_execution import (
 )
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.skill import Skill, SkillVersion
+from app.models.tally import (
+    TallyBridge,
+    TallyBridgeKey,
+    TallyJob,
+    TallyMaster,
+    TallyPartyLedger,
+    TallySettings,
+    TallySyncItem,
+)
 from app.models.task import Task, TaskChecklistItem
 from app.models.tenant import Tenant
 from app.models.tracking import (
@@ -163,6 +191,7 @@ from app.models.view import SavedView, ViewPreference
 
 __all__ = [
     "AIFeatureSetting",
+    "AIJobMetricDaily",
     "AIRun",
     "AIUsageAllowance",
     "AIUsageEvent",
@@ -228,6 +257,8 @@ __all__ = [
     "FreightQuoteLine",
     "FxRateRecord",
     "GeneratedDocument",
+    "GoodsReceipt",
+    "GoodsReceiptLine",
     "HsChapter",
     "HsHeading",
     "HsSection",
@@ -237,6 +268,8 @@ __all__ = [
     "ImportRow",
     "IncentiveClaim",
     "Incoterm",
+    "Inspection",
+    "InspectionResult",
     "IntegrationConnection",
     "Interaction",
     "Invitation",
@@ -251,6 +284,8 @@ __all__ = [
     "LLMCall",
     "LcTermsSheet",
     "LetterOfCredit",
+    "Lot",
+    "LotAllocation",
     "Membership",
     "MemoryItem",
     "Message",
@@ -288,12 +323,17 @@ __all__ = [
     "PriceListBuyer",
     "PriceListLine",
     "Product",
+    "ProductCertificate",
     "ProductClassification",
     "ProductDGInfo",
     "ProductPacking",
+    "ProductSpec",
+    "ProductSpecParameter",
+    "ProductSupplier",
     "ProductUnit",
     "PurchaseOrder",
     "PurchaseOrderLine",
+    "PurchasingSettings",
     "PurserConversation",
     "PurserMessage",
     "Quotation",
@@ -317,6 +357,8 @@ __all__ = [
     "Sample",
     "SampleLine",
     "SavedView",
+    "ShadowMatch",
+    "ShadowRun",
     "Shipment",
     "ShipmentDocRequirement",
     "ShipmentException",
@@ -325,6 +367,14 @@ __all__ = [
     "SignupScreening",
     "Skill",
     "SkillVersion",
+    "StockMovement",
+    "TallyBridge",
+    "TallyBridgeKey",
+    "TallyJob",
+    "TallyMaster",
+    "TallyPartyLedger",
+    "TallySettings",
+    "TallySyncItem",
     "TariffLine",
     "Task",
     "TaskChecklistItem",
@@ -336,6 +386,8 @@ __all__ = [
     "TransportDocument",
     "Unit",
     "User",
+    "VendorBill",
+    "VendorBillLine",
     "VesselPositionRow",
     "VgmDeclaration",
     "ViewPreference",

@@ -1,0 +1,61 @@
+[project]
+name = "eximflow-tally-bridge"
+version = "0.1.0"
+description = "EximFlow Tally bridge: a small Windows service that pulls sync jobs from EximFlow over HTTPS and talks XML to Tally Prime on the same machine"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "httpx==0.29.0",
+]
+
+[project.scripts]
+eximflow-tally-bridge = "eximflow_tally_bridge.__main__:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eximflow_tally_bridge"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT", "T20", "BLE"]
+ignore = ["S101", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["eximflow_tally_bridge", "bridge_support"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use fixed synthetic keys, a local test HTTP server, seeded randomness, and parse the XML
+# this package built itself.
+"tests/**" = ["S105", "S106", "S311", "S104", "S314"]
+# The command line prints its results (no secrets: see `check`).
+"src/eximflow_tally_bridge/__main__.py" = ["T20"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+addopts = "-ra --strict-markers --import-mode=importlib"

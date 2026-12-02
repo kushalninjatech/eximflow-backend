@@ -34,3 +34,18 @@
 
 - A missing rate never invents a number: the base column says which rate to add.
 - Historic ("as of") ageing would need balances by date; not offered.
+
+## Amendment 1 (2026-12-02, C7 reports): each base figure is rounded once from exact values
+
+§2 rounded each conversion per currency and bucket and then added the rounded parts, so a bucket
+holding two currencies, or the total over five buckets, carried up to half a minor unit of drift
+per part — and the receivables-ageing report (ADR 0109), which totals invoices, showed another
+figure. Now every base figure is the exact conversion of what it covers, rounded once with
+`round_money` (half up, ISO 4217 minor units): a bucket = round(Σ over its currencies of FC sum ×
+rate), the total = round(Σ over every bucket and currency), secured likewise, unsecured =
+round(exact total − exact secured); per buyer the same over that buyer's invoices. Per-currency
+(FC) figures were and stay exact sums. The base buckets may differ from the base total by a
+minor unit or two in the last place (each is rounded once); the report and this endpoint agree on
+every figure they both show. Figures without such drift (one currency per bucket at a
+terminating rate) are unchanged.
+

@@ -154,6 +154,11 @@ class InvoiceRepository(BaseRepository[Invoice]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def ref_taken(self, ref: str) -> bool:
+        """An invoice of this workspace has this number (case-insensitive)."""
+        stmt = select(Invoice.id).where(func.upper(Invoice.ref) == ref.upper()).limit(1)
+        return (await self.db.execute(stmt)).first() is not None
+
     async def lock_many(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Invoice]:
         """Row locks in id order, so two allocations over the same invoices can't deadlock."""
         stmt = select(Invoice).where(Invoice.id.in_(ids)).order_by(Invoice.id).with_for_update()
@@ -570,6 +575,15 @@ class AllocationRepository(BaseRepository[PaymentAllocation]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def applied_to_invoice(self, invoice_id: uuid.UUID) -> Decimal:
+        """What live allocations settled of the invoice (`invoice_amount + bank_charges`)."""
+        stmt = select(
+            func.coalesce(
+                func.sum(PaymentAllocation.invoice_amount + PaymentAllocation.bank_charges), 0
+            )
+        ).where(PaymentAllocation.invoice_id == invoice_id, PaymentAllocation.reversed_at.is_(None))
+        return Decimal((await self.db.execute(stmt)).scalar_one())
+
     async def live_count_for_invoice(self, invoice_id: uuid.UUID) -> int:
         stmt = select(func.count()).where(
             PaymentAllocation.invoice_id == invoice_id, PaymentAllocation.reversed_at.is_(None)
@@ -759,6 +773,16 @@ class RealisationRepository(BaseRepository[RealisationRecord]):
             limit=limit,
             descending=True,
         )
+
+    async def opening_total(self, invoice_id: uuid.UUID) -> Decimal:
+        """What the invoice's opening entries (no payment record, ADR 0114) realise, cancelled
+        ones left out."""
+        stmt = select(func.coalesce(func.sum(RealisationRecord.amount), 0)).where(
+            RealisationRecord.invoice_id == invoice_id,
+            RealisationRecord.payment_id.is_(None),
+            RealisationRecord.status != RealisationStatus.CANCELLED.value,
+        )
+        return Decimal((await self.db.execute(stmt)).scalar_one())
 
     async def open_count(self) -> int:
         stmt = select(func.count()).where(RealisationRecord.status == "open")

@@ -9,7 +9,6 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
-    TODAY,
     add_checklist,
     broker,
     code,
@@ -17,6 +16,7 @@ from tests.integration.customs.conftest import (
     make_shipment,
     match,
     ok,
+    today,
     upload,
 )
 
@@ -47,7 +47,7 @@ async def test_put_creates_then_updates_with_if_match(
     body = {
         "broker_id": cha,
         "broker_job_ref": "JOB-77",
-        "documents_sent": [{"document_id": doc["id"], "sent_on": TODAY.isoformat()}],
+        "documents_sent": [{"document_id": doc["id"], "sent_on": today().isoformat()}],
         "charges": [
             {"description": "Agency", "currency": "INR", "amount": "3500", "tax_amount": "630"},
             {"description": "Transport", "currency": "INR", "amount": "1200.50"},

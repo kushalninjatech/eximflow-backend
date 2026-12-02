@@ -1,0 +1,30 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{# Certificate of analysis (PRN-17, ADR 0135): one batch's results against the specification
+   version it was tested to. Every row prints what the quality check recorded; the agreement
+   check refuses a template that drops or changes a parameter, a limit or a result. Words come
+   from the label catalog (section `coa`, ADR 0124). #}
+{% block heading %}{{ t.coa.heading }}{% endblock %}
+{% block body %}
+{% set a = analysis %}
+<table class="meta">
+  <tr><th>{{ t.coa.certificate_no }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.coa.product }}</th><td>{{ m.f("analysis.product", a.product) }}</td><th>{{ t.coa.code }}</th><td>{{ a.sku }}</td></tr>
+  <tr><th>{{ t.coa.grade_specification }}</th><td>{{ a.spec }}{% if a.spec_title %} ({{ a.spec_title }}){% endif %}</td><th>{{ t.coa.cas_no }}</th><td>{{ a.cas_number }}</td></tr>
+  <tr><th>{{ t.coa.batch_no }}</th><td>{% if a.batch_number %}{{ m.f("analysis.batch_number", a.batch_number) }}{% endif %}</td><th>{{ t.goods.quantity }}</th><td>{% if a.quantity %}{{ a.quantity }} {{ a.quantity_unit }}{% endif %}</td></tr>
+  <tr><th>{{ t.coa.manufactured }}</th><td>{{ a.manufactured_on }}</td><th>{{ t.coa.best_before }}</th><td>{{ a.expires_on }}</td></tr>
+  <tr><th>{{ t.coa.tested_on }}</th><td>{{ a.inspected_on }}</td><th>{{ t.coa.tested_by }}</th><td>{{ a.tested_by }}</td></tr>
+  <tr><th>{{ t.coa.issued_by }}</th><td colspan="3">{{ m.f("seller.name", seller.name) }}</td></tr>
+</table>
+{% if buyer and buyer.name != seller.name %}<p>{{ t.coa.issued_to }} <strong>{{ buyer.name }}</strong></p>{% endif %}
+<table class="grid">
+  <tr><th>#</th><th>{{ t.coa.parameter }}</th><th>{{ t.coa.method }}</th><th>{{ t.coa.specification }}</th><th>{{ t.coa.result }}</th><th>{{ t.coa.conformity }}</th></tr>
+  {% for r in a.rows %}
+  <tr><td>{{ loop.index }}</td><td>{{ m.f("analysis.rows." ~ loop.index0 ~ ".parameter", r.parameter) }}</td><td>{{ r.method }}</td><td>{{ m.f("analysis.rows." ~ loop.index0 ~ ".specification", r.specification) }}</td><td>{% if r.result %}{{ m.f("analysis.rows." ~ loop.index0 ~ ".result", r.result) }}{% endif %}</td><td>{{ r.outcome }}</td></tr>
+  {% endfor %}
+</table>
+<p class="declaration"><strong>{{ a.conclusion }}</strong>{% if a.concession %} {{ t.coa.concession | fill(reason=a.concession) }}{% endif %}</p>
+{% if a.remarks %}<p>{{ a.remarks }}</p>{% endif %}
+<p>{{ t.coa.quality_check | fill(ref=a.inspection_ref) }}</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

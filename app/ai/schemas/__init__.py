@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.ai.router.selector import schema_root
 from app.ai.schemas.buyer_po import BuyerPoExtraction
+from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
 from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
@@ -43,6 +44,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "transcript.v1": Transcript,
     "desk_selection.v1": DeskSelection,
     "buyer_po_extraction.v1": BuyerPoExtraction,
+    "coa_reading.v1": CoaReading,
 }
 
 

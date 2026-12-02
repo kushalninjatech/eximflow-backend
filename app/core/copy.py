@@ -68,7 +68,69 @@ AI_FEATURE_REASONS: Final[dict[str, str]] = {
     "feature_off_for_deployment": "This feature is turned off for this installation.",
     "ai_off_for_workspace": "AI is turned off for this workspace.",
     "feature_off_for_workspace": "Turned off for this workspace.",
+    "shadow_for_deployment": (
+        "Measuring in the background for this installation: AI runs, nobody sees its results yet."
+    ),
+    "shadow_for_workspace": (
+        "Measuring in the background for this workspace: AI runs, nobody sees its results yet."
+    ),
+    "shadow_unsupported": (
+        "Off while AI is measured in the background: this feature can't run unseen."
+    ),
     "allowance_exhausted": "Paused: this month's AI allowance is used up.",
+}
+
+# Shadow mode and the accuracy dashboard (ADR 0212, screen AI-12).
+SHADOW_JOB_NAMES: Final[dict[str, str]] = {
+    "document_reading": "Document reading",
+    "intake_linking": "Smart inbox: linking conversations",
+    "intake_intent": "Smart inbox: what a message is about",
+    "follow_ups": "Follow-ups",
+    "payment_matching": "Payment suggestions from bank advices",
+    "freight_quote_reading": "Freight quote reading",
+    "buyer_updates": "Buyer updates from tracking",
+}
+
+SHADOW_JOB_DESCRIPTIONS: Final[dict[str, str]] = {
+    "document_reading": "Each field AI read from a document, compared with what your team typed.",
+    "intake_linking": "The shipment or order AI would have linked a conversation to, compared "
+    "with the one your team chose.",
+    "intake_intent": "What AI thought a message was about, compared with what your team did next.",
+    "follow_ups": "Reminders AI would have sent, compared with the chasers your team sent "
+    "themselves.",
+    "payment_matching": "The payment AI would have suggested from a bank advice, compared with the "
+    "payment your team recorded.",
+    "freight_quote_reading": "The charges AI would have read from a forwarder's reply, compared "
+    "with the quote your team entered.",
+    "buyer_updates": "Updates AI would have sent a buyer, compared with the updates your team "
+    "sent.",
+}
+
+SHADOW_VERDICT_LABELS: Final[dict[str, str]] = {
+    "match": "Same as your team",
+    "partial": "Partly the same",
+    "miss": "Different from your team",
+    "false_positive": "Your team didn't think it was needed",
+    "no_human_action": "Nothing to compare with",
+}
+
+SHADOW: Final[dict[str, str]] = {
+    "method": (
+        "While a feature measures in the background, AI runs on your real messages, documents "
+        "and shipments but nothing it produces is shown, saved to a record or sent. Each result "
+        "is later compared with what your team did by hand. Rates count only results that could "
+        "be compared, and each comes with its number of samples and a 95% range (Wilson "
+        "interval): with few samples the range is wide. Figures are refreshed every night."
+    ),
+    "bad_period": "The start date must be on or before the end date.",
+    "period_too_long": "Choose a period of at most {days} days.",
+    "unknown_job": "There is no AI job called {job}.",
+}
+
+AI_MODE_LABELS: Final[dict[str, str]] = {
+    "off": "Off",
+    "shadow": "Measuring in the background",
+    "on": "On",
 }
 
 AI_FEATURE_ERRORS: Final[dict[str, str]] = {
@@ -79,6 +141,15 @@ AI_FEATURE_ERRORS: Final[dict[str, str]] = {
     "unknown": "There is no AI feature called {key}.",
     "turned_on": "{name} turned on",
     "turned_off": "{name} turned off",
+    "disabled_shadow": (
+        "{name} is measuring its accuracy in the background, so its results aren't shown yet. "
+        "{manual}"
+    ),
+    "turned_shadow": "{name} set to measure in the background",
+    "shadow_unsupported": "{name} can't measure in the background; turn it on or off instead.",
+    "mode_conflict": "Send either `enabled` or `mode`, and make them agree (`enabled: false` is "
+    "`mode: off`).",
+    "mode_missing": "Send `enabled` or `mode`.",
 }
 
 # AI usage and allowances (ADR 0214, screen AI-14). Meters, not prices: no amounts of money here.
@@ -558,6 +629,7 @@ PHASE_LABELS: Final[dict[str, str]] = {
 TRACK_SOURCE_LABELS: Final[dict[str, str]] = {
     "manual": "Changed by a person",
     "derived": "Updated from recorded facts",
+    "opening_balance": "Opening balance (imported)",
 }
 
 
@@ -611,6 +683,7 @@ SHIPMENT_EVENTS: Final[dict[str, str]] = {
     "shipment.created": "Shipment created",
     "shipment.updated": "Shipment details updated",
     "shipment.track_changed": "Status changed",
+    "shipment.opening_balance": "Opening balance recorded",
     "shipment.status_changed": "Shipment status changed",
     "shipment.tracks_updated": "Status updated from recorded facts",
     "shipment.line_added": "Cargo line added",
@@ -1150,6 +1223,19 @@ IMPORTS: Final[dict[str, str]] = {
     "in_file_row": "row {row} of this file",
     "validated_summary": "{valid} rows ready, {invalid} to fix, {duplicate} already exist",
     "completed_summary": "{created} imported, {invalid} to fix, {duplicate} already exist",
+    "kind_forbidden": "Your role can't import {kind}.",
+}
+
+IMPORT_KIND_LABELS: Final[dict[str, str]] = {
+    "parties": "parties",
+    "products": "products",
+    "contacts": "contacts",
+    "price_lists": "price lists",
+    "open_orders": "open orders",
+    "open_shipments": "open shipments",
+    "open_invoices": "open invoices",
+    "open_realisations": "open realisation entries",
+    "open_lcs": "open letters of credit",
 }
 
 # What each import column holds: the template header and the label of a row error's field.
@@ -1186,6 +1272,72 @@ IMPORT_FIELD_LABELS: Final[dict[str, str]] = {
     "is_dg": "Dangerous goods",
     "title": "Job title",
     "is_primary": "Primary contact",
+    "buyer": "Buyer",
+    "buyer_tax_id": "Buyer tax ID",
+    "currency": "Currency",
+    "incoterm": "Incoterm",
+    "incoterm_place": "Incoterm place",
+    "price_list_name": "Price list",
+    "valid_from": "Valid from",
+    "valid_to": "Valid to",
+    "countries": "Countries",
+    "moq": "MOQ",
+    "unit_price": "Unit price",
+    "price_breaks": "Quantity breaks",
+    "active": "Active",
+    "order_number": "Order number",
+    "customer_po_number": "Buyer PO number",
+    "customer_po_date": "Buyer PO date",
+    "pi_number": "PI number",
+    "pi_date": "PI date",
+    "payment_term": "Payment term",
+    "payment_method": "Payment method",
+    "latest_ship_date": "Latest shipment date",
+    "quantity": "Quantity",
+    "shipped_quantity": "Shipped quantity",
+    "shipment_number": "Shipment number",
+    "trade_direction": "Direction",
+    "mode": "Mode",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination country",
+    "etd": "ETD",
+    "eta": "ETA",
+    "container_numbers": "Container numbers",
+    "bl_number": "BL number",
+    "ops_state": "Operations status",
+    "documents_state": "Documents status",
+    "money_state": "Money status",
+    "regulatory_state": "Customs status",
+    "invoice_number": "Invoice number",
+    "invoice_date": "Invoice date",
+    "due_date": "Due date",
+    "invoice_amount": "Invoice amount",
+    "outstanding_amount": "Outstanding amount",
+    "fx_rate": "Exchange rate",
+    "fx_rate_date": "Rate date",
+    "realised_amount": "Realised amount",
+    "realised_on": "Realised on",
+    "payment_reference": "Payment reference",
+    "realisation_stage": "Realisation stage",
+    "stage_reference": "Stage reference",
+    "stage_date": "Stage date",
+    "declaration_number": "Export declaration number",
+    "declaration_date": "Export declaration date",
+    "lc_number": "LC number",
+    "applicant": "Applicant",
+    "issuing_bank": "Issuing bank",
+    "lc_amount": "LC amount",
+    "tolerance_plus": "Tolerance plus %",
+    "tolerance_minus": "Tolerance minus %",
+    "issue_date": "Issue date",
+    "expiry_date": "Expiry date",
+    "expiry_place": "Expiry place",
+    "presentation_days": "Presentation days",
+    "partial_shipments": "Partial shipments",
+    "drawn_amount": "Drawn amount",
+    "settled_amount": "Settled amount",
+    "lc_status": "LC status",
     "ignore": "Don't import",
 }
 
@@ -1242,6 +1394,121 @@ IMPORT_FIELD_NOTES: Final[dict[str, dict[str, str]]] = {
         "is_primary": "Yes makes this person the company's primary contact. Blank means no.",
         "notes": "Optional.",
     },
+    "price_lists": {
+        "price_list_name": "The list's name. Rows with the same name are lines of one list; fill the list's own columns on its first row.",
+        "currency": "3-letter code of the list's prices, like USD or EUR.",
+        "incoterm": "The prices' Incoterm, like FOB or CIF. Optional.",
+        "incoterm_place": "The Incoterm's named place, like Nhava Sheva. Optional.",
+        "valid_from": "First day the prices apply. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30. Blank means always.",
+        "valid_to": "Last day the prices apply. Blank means until changed.",
+        "buyer": "For a list agreed with one buyer: the buyer as named in your parties. Blank means for everyone.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "countries": "For a list for some countries: names or 2-letter codes separated by commas. Optional.",
+        "sku": "The product's SKU, as in your products.",
+        "unit": "Unit the price is per (kg, MT, pcs…). Blank means the product's own unit.",
+        "moq": "Minimum order quantity, in that unit. Optional.",
+        "unit_price": "Price per unit, in the list's currency (up to 4 decimals).",
+        "price_breaks": "Lower prices from a quantity up: 500=9.50; 1000=9.00. Optional.",
+        "active": "Yes puts the list in use; no keeps it as a draft. Blank means yes.",
+        "notes": "Optional.",
+    },
+    "open_orders": {
+        "order_number": "The order's number. It stays its number in EximFlow. Rows with the same number are lines of one order; fill the order's own columns on its first row.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "customer_po_number": "The buyer's purchase order number. Optional.",
+        "customer_po_date": "Date of the buyer's PO. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "pi_number": "The proforma invoice number already issued. Optional.",
+        "pi_date": "Date of that proforma invoice.",
+        "currency": "3-letter code of the order's prices.",
+        "incoterm": "FOB, CIF, CFR, EXW, DAP…",
+        "incoterm_place": "The Incoterm's named place. Optional.",
+        "payment_term": "A payment term from Settings by its name, or the wording of the terms.",
+        "payment_method": "Advance, LC at sight, LC usance, CAD, DP, DA or open account. Optional.",
+        "latest_ship_date": "The latest date the order may ship. Optional.",
+        "sku": "The product's SKU, as in your products.",
+        "description": "The line's wording on documents. Blank means the product name.",
+        "quantity": "The quantity ordered on this line.",
+        "unit": "Unit of the quantity. Blank means the product's own unit.",
+        "unit_price": "Price per unit, in the order's currency.",
+        "shipped_quantity": "What already shipped on this line on shipments you are not importing. Blank means nothing.",
+        "notes": "Optional.",
+    },
+    "open_shipments": {
+        "shipment_number": "The shipment's file number. It stays its number in EximFlow. Rows with the same number are its cargo lines; fill the shipment's own columns on its first row.",
+        "trade_direction": "Export or import. Blank means export.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "order_number": "The sales order it ships, by its number in EximFlow. Optional.",
+        "mode": "Sea, air, road, rail or multimodal. Blank means sea.",
+        "pol": "Port of loading as a UN/LOCODE, like INNSA. Optional.",
+        "pod": "Port of discharge as a UN/LOCODE, like DEHAM. Optional.",
+        "origin_country": "The country's name or 2-letter code. Optional.",
+        "destination_country": "The country's name or 2-letter code.",
+        "incoterm": "FOB, CIF, CFR, EXW, DAP…",
+        "incoterm_place": "The Incoterm's named place. Optional.",
+        "payment_method": "Advance, LC at sight, LC usance, CAD, DP, DA or open account.",
+        "etd": "Departure date (estimated or actual). Optional.",
+        "eta": "Arrival date (estimated or actual). Optional.",
+        "container_numbers": "Container numbers separated by commas, like MSCU1234566. Optional.",
+        "bl_number": "The bill of lading (or air waybill) number. Optional.",
+        "ops_state": "Where the cargo is: planning, booked, cargo ready, gated in, sailed, arrived or delivered.",
+        "documents_state": "Not started, in progress, approved or released. Blank means not started.",
+        "money_state": "Not invoiced, invoiced, partly paid or paid. Blank means not invoiced.",
+        "regulatory_state": "Not started, filed, cleared, post shipment, complete or not applicable. An export that sailed has cleared customs.",
+        "sku": "A cargo line: the product's SKU. Leave the line columns blank for a shipment without lines.",
+        "quantity": "The line's quantity.",
+        "unit": "Unit of the quantity. Blank means the product's own unit.",
+        "notes": "Optional.",
+    },
+    "open_invoices": {
+        "invoice_number": "The invoice's number. It stays its number in EximFlow.",
+        "buyer": "The buyer as named in your parties (or its short name). Use the tax ID instead when two companies share a name.",
+        "buyer_tax_id": "The buyer's tax ID. When given, it decides the buyer.",
+        "order_number": "The sales order invoiced, by its number in EximFlow. Optional.",
+        "shipment_number": "The shipment invoiced, by its number in EximFlow. Optional.",
+        "currency": "3-letter code of the invoice.",
+        "invoice_date": "The invoice date. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "due_date": "When payment is due. Blank means invoice date plus credit days.",
+        "payment_terms_days": "Days of credit when there is no due date. Blank means the buyer's terms.",
+        "invoice_amount": "The invoice total, in its currency.",
+        "outstanding_amount": "What is still unpaid today (0 for a paid invoice still awaiting realisation).",
+        "customer_po_number": "The reference the buyer pays against. Optional.",
+        "fx_rate": "Today's rate: 1 unit of the invoice currency in your base currency. Optional; recorded as an exchange rate.",
+        "fx_rate_date": "The rate's date. Blank means today.",
+        "notes": "Optional.",
+    },
+    "open_realisations": {
+        "invoice_number": "The invoice the proceeds belong to, by its number in EximFlow.",
+        "realised_amount": "The amount received, in the invoice's currency.",
+        "realised_on": "When the payment was received. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "payment_reference": "The bank's reference of the payment. Optional.",
+        "realisation_stage": "The last step done, as your country pack names it (for India: bank advice or e-BRC filed).",
+        "stage_reference": "That step's reference, like the FIRA or IRM number. Optional.",
+        "stage_date": "When that step was done. Blank means the payment date.",
+        "declaration_number": "The export declaration the proceeds belong to (in India the shipping bill). Optional.",
+        "declaration_date": "That declaration's date. Optional.",
+    },
+    "open_lcs": {
+        "lc_number": "The LC number (MT700 field 20).",
+        "applicant": "The applicant (usually the buyer) as written on the LC. Optional.",
+        "issuing_bank": "The issuing bank. Optional.",
+        "currency": "3-letter code of the LC.",
+        "lc_amount": "The LC amount (field 32B).",
+        "tolerance_plus": "Plus tolerance in percent (field 39A). Optional.",
+        "tolerance_minus": "Minus tolerance in percent. Optional.",
+        "issue_date": "The issue date. Optional. A date, day first: 30/11/2026, 30-Nov-2026 or 2026-11-30.",
+        "expiry_date": "The expiry date (field 31D).",
+        "expiry_place": "The place of expiry. Optional.",
+        "latest_ship_date": "The latest shipment date (field 44C). Optional.",
+        "presentation_days": "Days to present documents after shipment. Blank means 21.",
+        "partial_shipments": "Allowed or not allowed. Optional.",
+        "drawn_amount": "What was already drawn under the LC. Blank means nothing.",
+        "settled_amount": "What of that the bank already paid. Blank means nothing.",
+        "lc_status": "Received, under review, accepted or utilized. Blank means accepted.",
+        "order_number": "The sales order it covers, by its number in EximFlow. Optional.",
+        "shipment_number": "The shipment it covers, by its number in EximFlow. Optional.",
+    },
 }
 
 # Row errors of an import (ADR 0106). `{label}` is the field's label; validators' own codes use
@@ -1268,6 +1535,80 @@ IMPORT_ROW_ERRORS: Final[dict[str, str]] = {
     "contact_unreachable": "Add an email, phone or WhatsApp number for this contact.",
     "not_created": "This row couldn't be imported: {detail}",
     "row_invalid": "This row isn't valid.",
+    # Open balances (ADR 0112).
+    "date_invalid": "{label} '{value}' isn't a date. Write it like 30/11/2026 or 2026-11-30.",
+    "date_month_first": (
+        "{label} '{value}' looks month first. Write the day first (30/11/2026) or as 2026-11-30."
+    ),
+    "number_ambiguous": (
+        "{label} '{value}' could be a decimal or a thousand. Write it without thousands "
+        "separators (12500) or with a point for decimals (12.5)."
+    ),
+    "not_positive": "{label} must be more than 0, not '{value}'.",
+    "amount_precision": "{label} '{value}' has more decimals than {currency} allows.",
+    "breaks_invalid": (
+        "{label} '{value}' isn't readable. Write quantity=price pairs separated by semicolons, "
+        "like 500=9.50; 1000=9.00 (up to {limit})."
+    ),
+    "container_invalid": "'{value}' isn't a valid container number (4 letters, 7 digits).",
+    "breaks_below_moq": "Quantity breaks must start above the MOQ ({moq}).",
+    "choice_unknown": "{label} '{value}' isn't one we know. {choices}",
+    "currency_unknown": "'{value}' isn't a currency code we know. Use a 3-letter code like USD.",
+    "incoterm_unknown": "'{value}' isn't an Incoterm. Use FOB, CIF, CFR, EXW, DAP…",
+    "port_unknown": "'{value}' isn't a UN/LOCODE (5 characters, like INNSA).",
+    "buyer_archived": "'{value}' is archived. Restore it before importing its {what}.",
+    "buyer_role": "'{value}' isn't a {role} in your parties. Add that role to it first.",
+    "product_not_found": "No product has the SKU '{value}'.",
+    "product_archived": "The product '{value}' is archived. Restore it first.",
+    "unit_not_convertible": "'{value}' can't be converted to the product's unit ({unit}).",
+    "order_not_found": "No sales order is numbered '{value}'. Import the open orders first.",
+    "order_line_not_found": (
+        "Order {order} has no line for '{value}' in a unit that converts. Add it to the order first."
+    ),
+    "order_line_ambiguous": "Order {order} has {count} lines for '{value}'. Split the cargo by hand.",
+    "order_other_buyer": "Order {order} is for another buyer.",
+    "order_currency": "Order {order} is in {currency}.",
+    "order_not_invoiceable": "Order {order} isn't confirmed yet; invoice a confirmed order.",
+    "shipment_other_order": "Shipment {shipment} belongs to another order.",
+    "invoice_cancelled": "Invoice {invoice} is cancelled.",
+    "order_closed": "Order {order} is {status}.",
+    "shipment_not_found": "No shipment is numbered '{value}'. Import the open shipments first.",
+    "shipment_other_buyer": "Shipment {shipment} is for another buyer.",
+    "invoice_not_found": "No invoice is numbered '{value}'. Import the open invoices first.",
+    "invoice_not_settled": (
+        "Only {available} of invoice {invoice} was paid before the import and isn't realised yet."
+    ),
+    "invoice_direction": "Your country pack doesn't track realisation for invoice {invoice}.",
+    "stage_unknown": "'{value}' isn't a realisation stage. Use one of: {stages}.",
+    "stage_complete": "'{value}' is the last stage: a complete entry isn't open. Leave it out.",
+    "number_taken": "'{value}' already exists.",
+    "number_in_series": (
+        "'{value}' could still be issued by your {series} numbering (next {next_number}). Raise "
+        "its next number in Settings, Numbering first, so the two never collide."
+    ),
+    "group_mismatch": (
+        "{label} '{value}' differs from row {row}, the first row of this {what} ('{first}')."
+    ),
+    "group_has_errors": "Fix row {rows} first: this {what} is imported with all its rows.",
+    "group_already_imported": (
+        "This {what} was already imported. Add the line on the record itself."
+    ),
+    "line_duplicate": "Row {row} has the same product and unit in this {what}.",
+    "nothing_open": "Every line has shipped in full, so this order isn't open.",
+    "shipped_above_ordered": "Shipped quantity is more than the quantity ordered.",
+    "outstanding_above_total": "The outstanding amount is more than the invoice amount.",
+    "settled_above_drawn": "Settled is more than drawn.",
+    "drawn_above_maximum": "Drawn is more than the LC allows ({maximum}).",
+    "date_order": "{label} can't be before {other}.",
+    "state_unknown": "'{value}' isn't a {track} status. Use one of: {states}.",
+    "state_not_available": "{label} '{value}' doesn't apply here: {why}",
+    "states_conflict": "{label} doesn't fit the other statuses: {why}",
+    "fx_same_currency": "The invoice is in your base currency; leave the exchange rate empty.",
+    "fx_rate_conflict": (
+        "A rate of {rate} is already recorded for {pair} on {date}. Use it or leave this empty."
+    ),
+    "lc_status_unknown": "'{value}' isn't an open LC status. Use received, under review, accepted or utilized.",
+    "realisation_duplicate": "Row {row} is the same realisation entry.",
 }
 
 # Why a row is a duplicate; `{other}` names the existing record or "row 2 of this file".
@@ -1279,6 +1620,79 @@ IMPORT_DUPLICATE_REASONS: Final[dict[str, str]] = {
     "product": "Same product as {other}",
     "contact_email": "Same email as {other}",
     "contact_phone": "Same phone number as {other}",
+    "price_list_name": "Same name as price list {other}",
+    "order_number": "Same number as sales order {other}",
+    "shipment_number": "Same number as shipment {other}",
+    "invoice_number": "Same number as invoice {other}",
+    "lc_number": "Same number as LC {other}",
+    "realisation": "Same entry as {other}",
+}
+
+# Why an imported shipment's statuses don't fit together (ADR 0113 §3), by the requirement code.
+OPENING_STATE_CONFLICTS: Final[dict[str, str]] = {
+    "track:regulatory:cleared": (
+        "cargo that sailed (export) or was delivered (import) has cleared customs. Set the "
+        "customs status to cleared or later."
+    ),
+    "track:ops:sailed": (
+        "documents released or customs post-shipment mean the cargo sailed. Set the operations "
+        "status to sailed or later."
+    ),
+    "track:money:realised": "customs complete needs the proceeds realised first.",
+    "money_realised": "your country pack doesn't realise proceeds for this direction.",
+}
+
+# Template intros per kind where a row is a line, not a record (ADR 0112 §2).
+IMPORT_TEMPLATE_INTROS: Final[dict[str, str]] = {
+    "price_lists": (
+        "One row per price line from row 3 on; rows with the same price list name make one "
+        "list. Fill the list's own columns (currency, validity, buyer) on its first row. Delete "
+        "the example in row 2."
+    ),
+    "open_orders": (
+        "One row per order line from row 3 on; rows with the same order number make one "
+        "order. Fill the order's own columns (buyer, currency, Incoterm) on its first row. "
+        "Import your parties and products first. Delete the example in row 2."
+    ),
+    "open_shipments": (
+        "One row per cargo line from row 3 on; rows with the same shipment number make one "
+        "shipment. Fill the shipment's own columns on its first row. Import your open orders "
+        "first. Delete the example in row 2."
+    ),
+}
+
+# Records created as opening balances (ADR 0112-0114): what the target modules say.
+OPENING_BALANCES: Final[dict[str, str]] = {
+    "imported_summary": "Imported as an opening balance from {filename}",
+    "order_number_taken": "A sales order numbered {number} already exists.",
+    "pi_number_taken": "PI number {number} is already on another sales order.",
+    "shipped_above_ordered": "Line {line} shipped more than was ordered.",
+    "order_not_open": (
+        "Order {number} has shipped in full. Only orders with something left to ship are open."
+    ),
+    "opening_balance_refused": (
+        "An opening balance is set once, on a new shipment whose tracks haven't moved yet."
+    ),
+    "opening_states_conflict": "These track states don't fit together: {conflicts}.",
+    "shipment_number_taken": "A shipment numbered {number} already exists.",
+    "invoice_number_taken": "An invoice numbered {number} already exists.",
+    "outstanding_above_total": "The outstanding amount can't be more than the invoice amount.",
+    "invoice_dates": "The due date can't be before the invoice date.",
+    "realisation_not_tracked": (
+        "Your country pack doesn't track the realisation of {direction} proceeds."
+    ),
+    "realisation_invoice_status": "Realisation entries are recorded for issued invoices only.",
+    "realisation_above_settled": (
+        "Only {amount} of invoice {number} was paid before the import and isn't realised yet."
+    ),
+    "realisation_stage_unknown": "{stage} isn't a realisation stage of your country pack.",
+    "realisation_complete": "An entry at its last stage is complete, not open.",
+    "lc_drawn_above_maximum": "Drawn {drawn} is more than this LC allows ({maximum}).",
+    "lc_settled_above_drawn": "Settled can't be more than drawn.",
+    "fx_rate_conflict": (
+        "A {base}/{quote} rate of {rate} is already recorded for {date}. Use that rate or leave "
+        "the rate empty."
+    ),
 }
 
 # The downloadable import templates (ADR 0106).
@@ -1971,6 +2385,9 @@ PAYMENTS: Final[dict[str, str]] = {
     "over_invoiced": "That would invoice more than the order total ({remaining} left to invoice).",
     "shipment_other_customer": "That shipment is for a different customer.",
     "shipment_other_order": "That shipment belongs to a different order.",
+    "order_other_customer": "That sales order is for a different customer.",
+    "order_other_currency": "That sales order is in {currency}.",
+    "customer_not_found": "Choose an existing customer.",
     "amount_precision": "{currency} amounts can't have that many decimal places.",
     "bank_account_invalid": "Choose one of your {currency} bank accounts.",
     "fx_incomplete": "Give the converted amount, its currency, the rate and the rate date together.",
@@ -2085,6 +2502,8 @@ PAYMENTS: Final[dict[str, str]] = {
 # Activity feed lines (domain events).
 PAYMENT_EVENTS: Final[dict[str, str]] = {
     "invoice.issued": "Invoice issued",
+    "invoice.imported": "Invoice imported as an opening balance",
+    "realisation.imported": "Realisation entry imported as an opening balance",
     "invoice.paid": "Invoice paid",
     "invoice.overdue": "Invoice overdue",
     "payment.recorded": "Payment recorded",
@@ -2832,6 +3251,10 @@ def all_strings() -> list[str]:
         *IMPORT_ROW_ERRORS.values(),
         *IMPORT_DUPLICATE_REASONS.values(),
         *IMPORT_TEMPLATES.values(),
+        *IMPORT_TEMPLATE_INTROS.values(),
+        *IMPORT_KIND_LABELS.values(),
+        *OPENING_STATE_CONFLICTS.values(),
+        *OPENING_BALANCES.values(),
         *INVOICE_STATUS_LABELS.values(),
         *PAYMENT_STATUS_LABELS.values(),
         *BUCKET_LABELS.values(),
@@ -2890,6 +3313,12 @@ def all_strings() -> list[str]:
         *ONBOARDING_STEP_HINTS.values(),
         *BANK.values(),
         *PAYMENT_TERMS.values(),
+        *TALLY.values(),
+        *TALLY_SYNC_ERRORS.values(),
+        *TALLY_SYNC_KIND_LABELS.values(),
+        *TALLY_SYNC_STATUS_LABELS.values(),
+        *TALLY_MAPPING_LABELS.values(),
+        *TALLY_NARRATIONS.values(),
     ]
 
 
@@ -3234,6 +3663,7 @@ EXPORT_RESOURCE_LABELS: Final[dict[str, str]] = {
     "sales_orders": "Sales orders",
     "invoices": "Invoices",
     "price_lists": "Price lists",
+    "report": "Report",
 }
 
 EXPORT_COLUMNS: Final[dict[str, str]] = {
@@ -3297,6 +3727,329 @@ EXPORT_COLUMNS: Final[dict[str, str]] = {
     "valid_from": "Valid from",
     "valid_to": "Valid to",
     "countries": "Countries",
+}
+
+# ---------------------------------------------------------------- reports (RPT-01…09, ADR 0109)
+
+REPORTS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that report.",
+    "not_available": "This report doesn't apply to your workspace's country.",
+    "no_access": "Your role can't open this report.",
+    "unknown_filter": "These filters don't apply to this report: {filters}.",
+    "unknown_group": "This report can't be grouped by {group}.",
+    "unknown_sort": "This report can't be sorted by {sort}.",
+    "filters_json": "Filters must be a JSON object.",
+    "filters_too_large": "The filters are too large.",
+    "filter_id": "{filter}: give the record's id.",
+    "filter_code": "{filter}: give a valid code.",
+    "filter_option": "{filter}: choose from the listed options.",
+    "filter_flag": "{filter}: use true or false.",
+    "filter_text": "{filter}: use at most 200 characters.",
+    "filter_dates": "{filter}: give from and to dates (YYYY-MM-DD), from on or before to.",
+    "bad_cursor": "This page link is no longer valid. Reload the report.",
+    "pdf_too_many_rows": (
+        "A PDF of this report would have {rows} rows; the limit is {limit}. "
+        "Narrow the filters or export to Excel."
+    ),
+    "columns_hidden": "Your role can't export these columns: {columns}.",
+    "export_hidden": "This export has columns your role can no longer see.",
+    "export_refused": (
+        "The export was stopped: the person who asked for it can no longer run this report."
+    ),
+    "missing_rates": (
+        "Base-currency figures are blank for {currencies}: record a rate (Settings > FX rates)."
+    ),
+    "total": "Total",
+    "subtotal": "Subtotal",
+    "none": "(none)",
+    "about_sheet": "About",
+    "generated": "Generated",
+    "as_of": "As of",
+    "time_zone": "Times in",
+    "base_currency": "Base currency",
+    "filters": "Filters",
+    "group_by": "Grouped by",
+    "sort": "Sorted by",
+    "rates": "Exchange rates used",
+    "rate_line": "1 {currency} = {rate} {base} ({date}, {source})",
+    "no_filters": "None",
+    "rows": "Rows",
+    "customs_currency_value": "{value} (customs currency)",
+    "yes": "Yes",
+    "no": "No",
+    "report": "Report",
+    "workspace": "Workspace",
+}
+
+REPORT_TITLES: Final[dict[str, str]] = {
+    "order-book": "Order book",
+    "shipment-register": "Shipment register",
+    "pending-documents": "Pending documents",
+    "receivables-ageing": "Receivables ageing",
+    "realisation-pending": "Realisation pending",
+    "incentives-pending": "Incentives pending",
+    "export-register": "Export register",
+}
+
+REPORT_DESCRIPTIONS: Final[dict[str, str]] = {
+    "order-book": (
+        "Open sales-order lines: ordered, shipped and balance quantity and value, "
+        "and how late they are against the latest ship date."
+    ),
+    "shipment-register": (
+        "Every shipment with its status tracks, dates, ports, parties, booking and BL."
+    ),
+    "pending-documents": (
+        "Required documents not yet approved or waived on open shipments, by owner and due date."
+    ),
+    "receivables-ageing": (
+        "Open invoices by how late they are, in the invoice currency and the base currency."
+    ),
+    "realisation-pending": (
+        "Export invoices whose proceeds aren't fully received or certified yet, by deadline."
+    ),
+    "incentives-pending": "Open incentive claims by programme, status and amount.",
+    "export-register": (
+        "Every export invoice with its customs declaration, port, buyer, HS codes, value, "
+        "transport document and realisation."
+    ),
+}
+
+REPORT_COLUMNS: Final[dict[str, str]] = {
+    "order_ref": "Order",
+    "customer": "Customer",
+    "customer_po": "Customer PO",
+    "order_status": "Order status",
+    "line_no": "Line",
+    "product": "Product",
+    "sku": "SKU",
+    "unit": "Unit",
+    "ordered_qty": "Ordered",
+    "cancelled_qty": "Cancelled",
+    "shipped_qty": "Shipped",
+    "balance_qty": "Balance",
+    "unconverted_units": "Units not converted",
+    "currency": "Currency",
+    "unit_price": "Unit price",
+    "balance_value": "Balance value",
+    "balance_value_base": "Balance value (base)",
+    "latest_ship_date": "Ship by",
+    "days_late": "Days late",
+    "supplier": "Supplier",
+    "unit_cost": "Unit cost",
+    "balance_cost": "Balance cost",
+    "margin_pct": "Margin %",
+    "shipment_ref": "Shipment",
+    "trade_direction": "Direction",
+    "consignee": "Consignee",
+    "status": "Status",
+    "phase": "Phase",
+    "ops_state": "Operations",
+    "documents_state": "Documents",
+    "money_state": "Money",
+    "regulatory_state": "Regulatory",
+    "mode": "Mode",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination",
+    "incoterm": "Incoterm",
+    "etd": "ETD",
+    "eta": "ETA",
+    "forwarder": "Forwarder",
+    "carrier": "Carrier",
+    "customs_broker": "Customs broker",
+    "booking_number": "Booking",
+    "vessel": "Vessel",
+    "voyage": "Voyage",
+    "bl_number": "BL / AWB",
+    "containers": "Containers",
+    "risk_level": "Risk",
+    "delay_hours": "Delay (hours)",
+    "value_currency": "Value currency",
+    "value": "Value",
+    "owner": "Owner",
+    "document": "Document",
+    "document_type": "Document type",
+    "provider": "Provided by",
+    "stage": "Needed by",
+    "level": "Level",
+    "due_at": "Due",
+    "overdue": "Overdue",
+    "days_to_due": "Days to due",
+    "doc_cutoff": "Documents cut-off",
+    "note": "Note",
+    "invoice_ref": "Invoice",
+    "customer_country": "Country",
+    "issue_date": "Invoice date",
+    "due_date": "Due date",
+    "days_overdue": "Days overdue",
+    "bucket": "Ageing",
+    "outstanding": "Outstanding",
+    "bucket_current": "Not due yet",
+    "bucket_1_30": "1-30 days",
+    "bucket_31_60": "31-60 days",
+    "bucket_61_90": "61-90 days",
+    "bucket_90_plus": "Over 90 days",
+    "lc_secured": "Under LC",
+    "outstanding_base": "Outstanding (base)",
+    "base_rate": "Rate to base",
+    "base_rate_date": "Rate date",
+    "invoice_date": "Invoice date",
+    "declaration_number": "Declaration number",
+    "declaration_date": "Declaration date",
+    "port": "Customs office",
+    "invoice_value": "Invoice value",
+    "received": "Received",
+    "awaiting_certificate": "Awaiting certificate",
+    "deadline": "Deadline",
+    "days_left": "Days left",
+    "progress": "Realisation",
+    "programme": "Programme",
+    "blockers": "Blockers",
+    "blocker": "First blocker",
+    "expected": "Expected",
+    "claimed": "Claimed",
+    "pending": "Pending",
+    "claim_deadline": "Claim by",
+    "scrip_ref": "Credit reference",
+    "broker": "Customs broker",
+    "buyer_country": "Buyer country",
+    "cleared_on": "Cleared on",
+    "hs_codes": "HS codes",
+    "fob_currency": "Declared currency",
+    "fob_value": "Declared value",
+    "fob_base_currency": "Customs currency",
+    "fob_base": "Declared value (customs currency)",
+    "fob_rate": "Customs exchange rate",
+    "bl_date": "BL date",
+    "realised": "Realised",
+    "realisation": "Realisation",
+    "certificate_number": "Realisation certificate",
+    "certificate_date": "Certificate date",
+}
+
+REPORT_FILTERS: Final[dict[str, str]] = {
+    "customer_id": "Customer",
+    "product_id": "Product",
+    "supplier_id": "Supplier",
+    "shipment_id": "Shipment",
+    "owner_id": "Owner",
+    "currency": "Currency",
+    "order_status": "Order status",
+    "latest_ship_date": "Ship by",
+    "late_only": "Late only",
+    "trade_direction": "Direction",
+    "status": "Status",
+    "phase": "Phase",
+    "ops_state": "Operations",
+    "documents_state": "Documents",
+    "money_state": "Money",
+    "regulatory_state": "Regulatory",
+    "mode": "Mode",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination",
+    "etd": "ETD",
+    "eta": "ETA",
+    "risk_level": "Risk",
+    "provider": "Provided by",
+    "stage": "Needed by",
+    "level": "Level",
+    "overdue_only": "Overdue only",
+    "due_at": "Due",
+    "bucket": "Ageing",
+    "due_date": "Due date",
+    "lc_secured": "Under LC only",
+    "rate_source": "Rate source",
+    "progress": "Realisation",
+    "deadline": "Deadline",
+    "invoice_date": "Invoice date",
+    "programme": "Programme",
+    "claim_deadline": "Claim by",
+    "blocked_only": "Blocked only",
+    "declaration_date": "Declaration date",
+    "port": "Customs office",
+    "realisation": "Realisation",
+    "missing_declaration": "Without a customs declaration",
+    "q": "Search",
+}
+
+REPORT_GROUPS: Final[dict[str, str]] = {
+    "customer": "Customer",
+    "product": "Product",
+    "order": "Order",
+    "currency": "Currency",
+    "ship_month": "Ship-by month",
+    "order_status": "Order status",
+    "supplier": "Supplier",
+    "phase": "Phase",
+    "status": "Status",
+    "ops_state": "Operations",
+    "documents_state": "Documents",
+    "money_state": "Money",
+    "regulatory_state": "Regulatory",
+    "pol": "Port of loading",
+    "pod": "Port of discharge",
+    "destination_country": "Destination",
+    "etd_month": "ETD month",
+    "risk_level": "Risk",
+    "mode": "Mode",
+    "forwarder": "Forwarder",
+    "carrier": "Carrier",
+    "owner": "Owner",
+    "shipment": "Shipment",
+    "provider": "Provided by",
+    "stage": "Needed by",
+    "document_type": "Document",
+    "bucket": "Ageing",
+    "due_month": "Due month",
+    "customer_country": "Country",
+    "progress": "Realisation",
+    "deadline_month": "Deadline month",
+    "port": "Customs office",
+    "programme": "Programme",
+    "invoice_month": "Invoice month",
+    "realisation": "Realisation",
+}
+
+REPORT_OPTIONS: Final[dict[str, dict[str, str]]] = {
+    "trade_direction": {"export": "Export", "import": "Import"},
+    "mode": {
+        "sea": "Sea",
+        "air": "Air",
+        "road": "Road",
+        "rail": "Rail",
+        "multimodal": "Multimodal",
+    },
+    "provider": {
+        "us": "Us",
+        "supplier": "Supplier",
+        "buyer": "Buyer",
+        "forwarder": "Forwarder",
+        "carrier": "Carrier",
+        "broker": "Customs broker",
+        "authority": "Authority",
+        "inspection_agency": "Inspection agency",
+        "insurer": "Insurer",
+        "bank": "Bank",
+    },
+    "stage": {
+        "planning": "Planning",
+        "booking": "Booking",
+        "docs": "Documents",
+        "customs": "Customs",
+        "at_sea": "Sailing",
+        "arrived": "Arrival",
+        "payment": "Payment",
+    },
+    "level": {"mandatory": "Mandatory", "conditional": "Conditional"},
+    "progress": {
+        "not_received": "Nothing received",
+        "part_received": "Part received",
+        "awaiting_certificate": "Awaiting certificate",
+        "complete": "Complete",
+    },
+    "rate_source": {"reference": "Reference", "bank": "Bank", "manual": "Manual"},
 }
 
 SEARCH: Final[dict[str, str]] = {
@@ -4233,3 +4986,508 @@ LC_TERMS_DEVIATIONS: Final[dict[str, str]] = {
     "goods_description": "The goods description differs from the terms sheet.",
     "document_not_in_sheet": "The LC asks for a document the terms sheet didn't offer.",
 }
+
+
+# ---------------------------------------------------------------- buying and stock (ADRs 0139-0141)
+
+SUBJECT_LABELS.update(
+    {"goods_receipt": "Goods receipt", "lot": "Lot", "vendor_bill": "Supplier bill"}
+)
+MATCHED_ON_LABELS.update(
+    {
+        "delivery_reference": "Delivery reference",
+        "batch_number": "Batch number",
+        "supplier_bill_number": "Supplier bill number",
+    }
+)
+TIMER_KIND_LABELS.update({"lot.expiry": "a lot expiry alert"})
+
+BUYING: Final[dict[str, str]] = {
+    # Import purchase orders (ADR 0139 §1)
+    "origin_required": (
+        "An import needs the country the goods come from: set it, or the supplier's country."
+    ),
+    "destination_required": (
+        "An import needs the country the goods go to: set it, or the workspace's country."
+    ),
+    "not_an_import": "An import comes from another country: origin and destination are the same.",
+    "incoterm_required": "Set the Incoterm before issuing an import purchase order.",
+    "only_imports": "Requirements are listed for import purchase orders.",
+    "duty_currency": "Expected duty needs an amount and its currency together.",
+    "po_has_receipts": (
+        "Goods were received against this purchase order; reverse the receipts first."
+    ),
+    "po_has_bills": "This purchase order has supplier bills; cancel them first.",
+    # Goods receipts (ADR 0139 §2-3)
+    "receipt_not_found": "Goods receipt not found.",
+    "po_not_found": "Choose a purchase order from this workspace.",
+    "po_not_receivable": "Goods are received against an issued, open purchase order.",
+    "po_line_not_found": "Line {n}: choose a line of this purchase order.",
+    "quantities_dont_add_up": "Line {n}: received must equal accepted plus rejected.",
+    "rejection_reason": "Line {n}: say why goods were rejected.",
+    "unit_not_convertible": "{from_unit} doesn't convert to {to_unit} for this product.",
+    "quantity_not_exact": (
+        "{quantity} {from_unit} isn't a whole number of 0.0001 {to_unit}; enter it in {to_unit}."
+    ),
+    "over_receipt": (
+        "Line {n}: {received} {unit} would be accepted against {ordered} ordered "
+        "(allowance {pct}%)."
+    ),
+    "future_date": "The date can't be in the future.",
+    "location_required": "Choose the warehouse location the goods went to.",
+    "container_not_found": "Choose a container of a live shipment in this workspace.",
+    "expired_on_receipt": (
+        "Line {n}: these goods expired on {date}; record them as rejected, not accepted."
+    ),
+    "already_reversed": "This goods receipt was reversed already.",
+    "receipt_reversed": "This goods receipt was reversed; it can't change.",
+    "lots_in_use": "Lots from this receipt are allocated or have moved: {refs}.",
+    "receipt_billed": (
+        "An approved supplier bill covers these goods ({refs}); cancel or reopen it first."
+    ),
+    "receipt_posted": "Goods receipt {ref} posted against {po}",
+    "receipt_updated": "Goods receipt {ref} updated",
+    "receipt_reversed_summary": "Goods receipt {ref} reversed: {reason}",
+    # Lots and stock (ADR 0140)
+    "lot_not_found": "Lot not found.",
+    "product_not_found": "Choose a product from this workspace.",
+    "supplier_not_found": "Choose a supplier from this workspace.",
+    "dates_in_order": "The manufacture date can't be after the expiry date.",
+    "lot_reversed": "This lot's receipt was reversed; it can't change.",
+    "lot_on_hold": "Lot {ref} is on hold: {reason}",
+    "lot_expired": "Lot {ref} expired on {date}.",
+    "hold_reason": "Say why the lot is on hold.",
+    "insufficient_stock": "Lot {ref} has {available} {unit} free.",
+    "allocation_not_found": "Allocation not found on this lot.",
+    "allocation_not_active": "This allocation was released or used up already.",
+    "allocation_too_large": "The allocation has {remaining} {unit} left to issue.",
+    "target_required": "Allocate to one sales-order line or one shipment line.",
+    "order_line_not_found": "Choose a line of a sales order in this workspace.",
+    "shipment_line_not_found": "Choose a line of a live shipment in this workspace.",
+    "order_not_open": "Stock is allocated to open orders (not shipped, closed or cancelled).",
+    "shipment_not_open": "Stock is allocated to live shipments (not closed or cancelled).",
+    "product_mismatch": "This lot is {lot_product}; the line is for another product.",
+    "over_allocation": ("The line needs {needed} {unit}; {allocated} {unit} is allocated already."),
+    "target_unit": "The line's unit {unit} doesn't convert to the lot's unit {lot_unit}.",
+    "movement_quantity": "Issues and write-offs are positive; an adjustment can't be zero.",
+    "negative_stock": "Lot {ref} has {available} {unit} free; it can't go below zero.",
+    "allocation_for_issue": "Only an issue is recorded against an allocation.",
+    "lot_created": "Lot {ref} recorded: {quantity} {unit}",
+    "lot_updated": "Lot {ref} updated",
+    "allocated": "Lot {ref}: {quantity} {unit} allocated to {target}",
+    "released": "Lot {ref}: allocation to {target} released",
+    "moved": "Lot {ref}: {kind} {quantity} {unit}",
+    "expiring_task": "Lot {ref} ({product}) expires on {date}",
+    "expired_task": "Lot {ref} ({product}) expired on {date}",
+    "expiry_detail": "Use, sell or write off what is left ({quantity} {unit} on hand).",
+    "fefo_quantity": "Give the quantity to cover.",
+    # Supplier bills (ADR 0141)
+    "bill_not_found": "Supplier bill not found.",
+    "po_not_billable": "Bills are recorded against an issued, non-cancelled purchase order.",
+    "supplier_mismatch": "The bill's supplier must be the purchase order's.",
+    "currency_mismatch": "This purchase order is in {currency}; bill it in {currency}.",
+    "duplicate_bill": "Bill {number} from this supplier is recorded already ({ref}).",
+    "bill_line_not_found": "Line {n}: choose a line of this purchase order.",
+    "too_precise": "Line {n}: {currency} amounts have {digits} decimals at most.",
+    "amount_too_precise": "{field}: {currency} amounts have {digits} decimals at most.",
+    "bill_not_draft": "Only a draft bill can be changed; reopen it first.",
+    "bill_mismatch": "This bill doesn't match its purchase order: give a reason to approve it.",
+    "bill_settled": "Payments are recorded against this bill; it can't change.",
+    "bill_cancelled": "This bill was cancelled.",
+    "bill_transition": "A {status} bill can't move to {to}.",
+    "reason_required": "Give a reason.",
+    "bill_created": "Supplier bill {ref} ({number}) recorded: {status}",
+    "bill_updated": "Supplier bill {ref} updated: {status}",
+    "bill_matched": "Supplier bill {ref} matched: {status}",
+    "bill_moved": "Supplier bill {ref}: {from_} → {to}",
+    "settings_changed": "Purchasing settings changed",
+}
+
+RECEIPT_STATUS_LABELS: Final[dict[str, str]] = {
+    "not_received": "Not received",
+    "partially_received": "Partly received",
+    "received": "Received",
+}
+LOT_STATUS_LABELS: Final[dict[str, str]] = {
+    "available": "Available",
+    "on_hold": "On hold",
+    "reversed": "Reversed",
+}
+EXPIRY_STATE_LABELS: Final[dict[str, str]] = {
+    "no_expiry": "No expiry",
+    "ok": "In date",
+    "expiring": "Expiring soon",
+    "expired": "Expired",
+}
+MOVEMENT_LABELS: Final[dict[str, str]] = {
+    "receipt": "Received",
+    "receipt_reversal": "Receipt reversed",
+    "opening": "Opening stock",
+    "issue": "Issued",
+    "adjustment": "Adjusted",
+    "write_off": "Written off",
+}
+MATCH_STATUS_LABELS: Final[dict[str, str]] = {
+    "matched": "Matched",
+    "within_tolerance": "Within tolerance",
+    "mismatch": "Mismatch",
+}
+MATCH_ISSUE_LABELS: Final[dict[str, str]] = {
+    "price_over": "Billed above the order price",
+    "price_under": "Billed below the order price",
+    "qty_over_ordered": "Billed more than ordered",
+    "qty_over_received": "Billed more than was accepted",
+    "not_received": "Nothing accepted yet",
+    "unit_not_convertible": "Unit doesn't convert to the order's",
+    "no_price_on_order": "The order line has no price",
+    "charges_over": "Charges above the order's",
+    "stated_total_differs": "The supplier's total differs from the lines",
+}
+VENDOR_BILL_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "approved": "Approved",
+    "partially_paid": "Partly paid",
+    "paid": "Paid",
+    "cancelled": "Cancelled",
+}
+FEFO_SKIP_LABELS: Final[dict[str, str]] = {
+    "on_hold": "On hold",
+    "expired": "Expired",
+    "expires_too_soon": "Expires before the date needed",
+    "nothing_free": "Nothing free",
+}
+
+
+# ---------------------------------------------------------------- product quality (P1, ADRs 0133-0135)
+
+SUBJECT_LABELS.update(
+    {
+        "product_certificate": "Product certificate",
+        "inspection": "Quality check",
+        "product_spec": "Specification",
+    }
+)
+MATCHED_ON_LABELS.update(
+    {"certificate_number": "Certificate number", "batch_number": "Batch number"}
+)
+DOCUMENT_TYPES.update(
+    {
+        "KOSHER_CERT": "Kosher certificate",
+        "ISO_CERT": "ISO management system certificate",
+        "ORGANIC_CERT": "Organic certificate",
+        "FDA_REG": "FDA registration",
+        "CE_DOC": "CE declaration of conformity",
+        "MSDS": "Safety data sheet",
+    }
+)
+TIMER_KIND_LABELS.update({"product_certificate.expiry": "a product certificate renewal reminder"})
+EVENT_LINES.update(
+    {
+        "product.spec_added": "Specification added",
+        "product.spec_updated": "Specification updated",
+        "product.spec_activated": "Specification put in force",
+        "product.spec_archived": "Specification archived",
+        "product.certificate_added": "Certificate added",
+        "product.certificate_updated": "Certificate updated",
+        "product.certificate_archived": "Certificate archived",
+        "product_certificate.expiring": "A product certificate is about to expire",
+        "product_certificate.expired": "A product certificate has expired",
+        "product.supplier_added": "Supplier added to a product",
+        "product.supplier_updated": "Product supplier updated",
+        "product.supplier_archived": "Supplier removed from a product",
+        "inspection.created": "Quality check recorded",
+        "inspection.updated": "Quality check updated",
+        "inspection.completed": "Quality check completed",
+        "inspection.cancelled": "Quality check cancelled",
+        "inspection.results_read": "Supplier certificate of analysis read by AI",
+    }
+)
+
+CERTIFICATE_TYPE_LABELS: Final[dict[str, str]] = {
+    "halal": "Halal",
+    "kosher": "Kosher",
+    "gmp": "GMP",
+    "iso": "ISO",
+    "organic": "Organic",
+    "reach_registration": "REACH registration",
+    "fda_registration": "FDA registration",
+    "kc": "KC certification",
+    "ce": "CE declaration",
+    "sds": "Safety data sheet",
+    "other": "Other certificate",
+}
+PRODUCT_CERTIFICATE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Valid",
+    "expiring": "Expiring soon",
+    "expired": "Expired",
+    "not_yet_valid": "Not yet valid",
+}
+SUPPLIER_APPROVAL_LABELS: Final[dict[str, str]] = {
+    "pending": "Awaiting approval",
+    "approved": "Approved",
+    "conditional": "Approved with conditions",
+    "suspended": "Suspended",
+    "rejected": "Rejected",
+}
+SPEC_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "active": "In force",
+    "superseded": "Superseded",
+}
+INSPECTION_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "In progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+}
+INSPECTION_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "pass": "Passed",
+    "fail": "Failed",
+    "incomplete": "Incomplete",
+}
+RESULT_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "pass": "Within specification",
+    "fail": "Out of specification",
+    "reported": "Reported",
+    "not_evaluated": "Needs a decision",
+}
+# Why a result failed or couldn't be judged (ADR 0133 §3).
+RESULT_REASONS: Final[dict[str, str]] = {
+    "below_min": "Below the minimum.",
+    "above_max": "Above the maximum.",
+    "not_accepted": "Not one of the accepted answers.",
+    "unreadable": "Not a number we can read (write it like 0.05 or < 0.05).",
+    "unit_conflict": "The value's unit and the unit given don't match.",
+    "unit_not_convertible": "This unit doesn't convert to the specification's unit.",
+    "straddles_limit": "The reported range lies on both sides of a limit.",
+}
+
+QUALITY: Final[dict[str, str]] = {
+    # specifications
+    "spec_not_found": "Specification not found.",
+    "spec_frozen": (
+        "This specification version is in force or was superseded, so inspections rely on it. "
+        "Create a new version to change it."
+    ),
+    "spec_no_parameters": "Add at least one parameter before putting the specification in force.",
+    "spec_effective_from_required": "Give the date the specification applies from.",
+    "spec_effective_order": "The specification can't end before it starts.",
+    "spec_effective_before_current": (
+        "The new version must apply after {date}, when the version in force started."
+    ),
+    "spec_based_on_other_product": "Copy a specification of the same product.",
+    "spec_draft_only": "Only a draft can be put in force.",
+    "spec_in_use": "Inspections were judged against this specification.",
+    "spec_none_on_date": "No specification of this product applies on {date}.",
+    "spec_not_in_force": "Inspections are judged against a version in force (or superseded).",
+    "spec_status_change": "A specification only moves from draft to in force.",
+    "spec_added": "Specification {grade} v{revision} added to {sku}",
+    "spec_updated": "Specification {grade} v{revision} of {sku} updated",
+    "spec_activated": "Specification {grade} v{revision} of {sku} in force from {date}",
+    "spec_archived": "Specification {grade} v{revision} of {sku} archived",
+    "parameter_duplicate": "Each parameter once: {name} is listed twice.",
+    "parameter_limits_text": "A text parameter has accepted answers, not limits.",
+    "parameter_answers_numeric": "A numeric parameter has limits, not accepted answers.",
+    "parameter_limits_order": "{name}: the minimum is above the maximum.",
+    # certificates
+    "certificate_not_found": "Certificate not found.",
+    "certificate_validity_order": "A certificate can't expire before it becomes valid.",
+    "certificate_document_not_found": "That document isn't in this workspace.",
+    "certificate_issuer_not_found": "Choose the issuer from your parties.",
+    "certificate_market_invalid": "Markets are country codes (AE) or regions (EU, GCC, ASEAN, USMCA).",
+    "certificate_added": "{name} added to {sku}",
+    "certificate_updated": "{name} of {sku} updated",
+    "certificate_archived": "{name} of {sku} archived",
+    "certificate_expiring_task": "Renew {name} for {sku} (expires {date})",
+    "certificate_expired_task": "{name} for {sku} expired on {date}: renew it",
+    "certificate_expiring_detail": (
+        "Shipments whose destination asks for this certificate can't count it once it expires."
+    ),
+    # suppliers
+    "supplier_not_found": "Supplier not found on this product.",
+    "supplier_party_not_found": "Choose the supplier from your parties.",
+    "supplier_role": "That party isn't marked as a supplier; add the role to it first.",
+    "supplier_exists": "This supplier is already listed for the product.",
+    "supplier_not_approved": "Only an approved supplier can be the preferred one.",
+    "supplier_price_currency": "Give the last price with its currency and unit.",
+    "supplier_moq_unit": "Give the minimum order quantity with its unit.",
+    "supplier_unit_not_convertible": "{unit} doesn't convert to the product's unit ({base}).",
+    "supplier_added": "{supplier} added as a supplier of {sku}",
+    "supplier_updated": "Supplier {supplier} of {sku} updated",
+    "supplier_archived": "Supplier {supplier} removed from {sku}",
+    # inspections
+    "inspection_not_found": "Quality check not found.",
+    "inspection_closed": "This quality check is {status}; it can't change.",
+    "inspection_product_mismatch": "The {what} is for another product.",
+    "inspection_line_not_found": "That {what} line doesn't belong to the {what}.",
+    "inspection_po_not_found": "Purchase order not found.",
+    "inspection_shipment_not_found": "Shipment not found.",
+    "inspection_agency_not_found": "Choose the laboratory or inspection agency from your parties.",
+    "inspection_document_not_found": "That document isn't in this workspace.",
+    "inspection_parameter_unknown": "That parameter isn't in the specification version used.",
+    "inspection_parameter_twice": "Give each parameter's result once.",
+    "inspection_unreviewed": (
+        "{count} result(s) read by AI still need a person to check them before completing."
+    ),
+    "inspection_no_results": "Enter the results before completing the quality check.",
+    "inspection_reason_required": "Give a reason.",
+    "inspection_concession": (
+        "Accepting goods that failed the specification needs a reason (a concession)."
+    ),
+    "inspection_status_change": "A quality check moves from in progress to completed or cancelled.",
+    "inspection_spec_change": "The specification can only change while no results are entered.",
+    "inspection_quantity_unit": "Give the quantity with its unit.",
+    "inspection_shelf_life": "The batch can't expire before it was made.",
+    "spec_choose": "Several grades of this product apply on that date: choose the specification.",
+    "inspection_created": "Quality check {ref} recorded for {sku}",
+    "inspection_updated": "Quality check {ref} updated",
+    "inspection_completed": "Quality check {ref} completed: {outcome}",
+    "inspection_cancelled": "Quality check {ref} cancelled: {reason}",
+    "coa_not_completed": "Complete the quality check before drafting its certificate of analysis.",
+    "coa_failed": (
+        "The batch failed its specification. Accept it under a concession before issuing a "
+        "certificate of analysis."
+    ),
+    "coa_wrong_subject": "A certificate of analysis is drafted from a quality check.",
+    "supplier_coa_required": "Attach the supplier's certificate of analysis first.",
+    "supplier_coa_type": "Attach a certificate of analysis (or an inspection certificate).",
+    "supplier_coa_unreadable": (
+        "AI couldn't read this certificate of analysis. Enter the results by hand."
+    ),
+    "supplier_coa_no_text": (
+        "This document's pages aren't ready to read yet. Try again shortly, or enter the results "
+        "by hand."
+    ),
+    "supplier_coa_read": "{count} result(s) read by AI from {name}",
+}
+
+
+# Tally sync (ADR 0115-0118). Never "agent": the Windows program is "the Tally bridge".
+TALLY: Final[dict[str, str]] = {
+    "key_not_found": "Bridge key not found.",
+    "key_revoked": "This key is already revoked.",
+    "key_expired": "This key has expired; create a new one instead.",
+    "key_unauthorized": (
+        "This Tally bridge key isn't valid. Create a new key in Integrations → Tally and put it "
+        "in the bridge's settings."
+    ),
+    "key_created": "Tally bridge key {hint} created",
+    "key_rotated": "Tally bridge key {hint} replaced; the old key works until {until}",
+    "key_revoked_summary": "Tally bridge key {hint} revoked",
+    "bridge_registered": "Tally bridge on {machine} connected",
+    "mappings_updated": "Tally settings updated",
+    "company_required": "Name the Tally company to post into before turning sync on.",
+    "template_tokens": "A ledger name can use only these fields: {tokens}.",
+    "template_needs_name": "A ledger name must include the customer's legal or display name.",
+    "template_braces": "Write fields in a ledger name as {example}.",
+    "party_not_found": "Choose customers from this workspace.",
+    "bank_account_not_found": "Choose bank accounts of your own company.",
+    "item_not_found": "Sync entry not found.",
+    "not_retryable": "Only entries that failed or need attention can be retried.",
+    "not_in_doubt": "Only an entry whose outcome is unknown can be marked as already in Tally.",
+    "retried": "Tally sync of {what} queued again",
+    "confirmed_in_tally": "{what} marked as already in Tally",
+    "masters_refresh": "Reading ledger and voucher type names from Tally",
+    "bridge_not_registered": "The bridge must register before it asks for work.",
+    "job_not_found": "Job not found.",
+    "job_already_reported": "This job's result was already recorded, and differently.",
+    "item_not_in_job": "Item {id} isn't part of this job.",
+    "outcome_mismatch": "Item {id}: “{outcome}” doesn't fit what was asked of it.",
+    "masters_missing": "Item {id}: an export result needs the names Tally sent.",
+    "job_reported": "Tally bridge reported {done} done and {failed} not done",
+}
+
+# What a sync entry is waiting for or why it stopped, in words a finance person acts on.
+TALLY_SYNC_ERRORS: Final[dict[str, str]] = {
+    "mapping_missing": "Choose the {field} in Tally settings, then this is sent by itself.",
+    "rate_missing": (
+        "Add the {currency} to {base} exchange rate for {date} (or up to {days} days before) "
+        "to book {ref} in Tally."
+    ),
+    "dependency_failed": "Waiting for {what}, which did not reach Tally. Fix and retry that first.",
+    "invoice_not_synced": (
+        "{ref} is dated before Tally sync starts ({date}), so it isn't in Tally from EximFlow. "
+        "Post this by hand in Tally."
+    ),
+    "source_missing": "The record behind this entry no longer exists.",
+    "tally_rejected": "Tally refused this: {detail}",
+    "ledger_missing": (
+        "Tally has no ledger named “{name}”. Create it in Tally or choose another one in Tally "
+        "settings, then retry."
+    ),
+    "voucher_type_missing": (
+        "Tally has no voucher type named “{name}”. Create it in Tally or choose another one in "
+        "Tally settings, then retry."
+    ),
+    "totals_mismatch": "Tally says the debit and credit totals differ ({detail}).",
+    "duplicate_ledger": (
+        "A ledger with this name already exists in Tally. Link the customer to it under party "
+        "ledgers in Tally settings, then retry."
+    ),
+    "company_not_open": (
+        "The company isn't open in Tally. Open it on the Tally computer, then retry."
+    ),
+    "tally_unreachable": (
+        "The bridge couldn't reach Tally after {attempts} tries. Check that Tally is running "
+        "with its XML server switched on, then retry."
+    ),
+    "in_doubt": (
+        "The bridge sent {what} to Tally but never got an answer. Look for it in Tally's Day "
+        "Book: if it's there, mark it as already in Tally; if not, retry."
+    ),
+    "lease_expired": (
+        "The bridge took this {attempts} times without reporting back. Check the bridge's log, "
+        "then retry."
+    ),
+    "cancelled_before_sent": "Cancelled in EximFlow before it reached Tally.",
+    "superseded": "Replaced by a newer change to the same record.",
+    "nothing_to_cancel": "The original never reached Tally, so there was nothing to cancel.",
+    "matched_existing_ledger": "Linked to the existing Tally ledger “{name}”.",
+    "ledger_unchanged": "Nothing Tally shows for this customer changed, so nothing was sent.",
+    "unsupported_by_bridge": "The bridge on the Tally computer is too old for this; update it.",
+}
+
+TALLY_SYNC_KIND_LABELS: Final[dict[str, str]] = {
+    "ledger": "Customer ledger",
+    "sales_voucher": "Sales voucher",
+    "receipt_voucher": "Receipt voucher",
+    "credit_note_voucher": "Credit note voucher",
+    "debit_note_voucher": "Debit note voucher",
+    "cancel_voucher": "Voucher cancellation",
+    "export_masters": "Names from Tally",
+}
+
+TALLY_SYNC_STATUS_LABELS: Final[dict[str, str]] = {
+    "pending": "Waiting",
+    "leased": "With the bridge",
+    "succeeded": "In Tally",
+    "failed": "Failed",
+    "needs_attention": "Needs attention",
+    "cancelled": "Not sent",
+    "superseded": "Replaced",
+}
+
+# Mapping fields named in "Choose the … in Tally settings".
+TALLY_MAPPING_LABELS: Final[dict[str, str]] = {
+    "company_name": "Tally company",
+    "sales_ledger": "sales ledger",
+    "credit_note_ledger": "credit note ledger",
+    "debit_note_ledger": "debit note ledger",
+    "bank_ledger": "bank ledger",
+    "bank_charges_ledger": "bank charges ledger",
+    "forex_gain_loss_ledger": "forex gain/loss ledger",
+    "round_off_ledger": "round-off ledger",
+    "tax_ledger": "{tax} ledger",
+}
+
+# Voucher narrations: what a person reading Tally's Day Book sees.
+TALLY_NARRATIONS: Final[dict[str, str]] = {
+    "sales": "EximFlow invoice {ref}",
+    "credit_note": "EximFlow credit note {ref} against {invoice}: {reason}",
+    "debit_note": "EximFlow debit note {ref} against {invoice}: {reason}",
+    "receipt": "EximFlow receipt against {invoice}",
+    "bank_reference": "bank ref {reference}",
+    "foreign": "{amount} at {rate} {base} ({source} rate of {rate_date})",
+    "cancel": "Cancelled in EximFlow: {reason}",
+    "cancel_default": "Cancelled in EximFlow",
+}
+TIMER_KIND_LABELS.update({"tally.reconcile": "a Tally sync update"})

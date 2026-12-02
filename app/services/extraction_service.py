@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from contextlib import nullcontext
 from decimal import Decimal
 from typing import Any
 
@@ -40,6 +41,7 @@ from app.clients.ocr.base import OcrEngine, OcrPage
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
+from app.core.ai_features import AIMode
 from app.core.constants import ActorType, AuditAction, TaskQueueName
 from app.core.document_constants import (
     DocumentSource,
@@ -65,11 +67,13 @@ from app.core.extraction_constants import (
 )
 from app.core.http import ensure_version
 from app.core.logging import get_logger
+from app.core.shadow import ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.models.document import CanonicalField, DocumentType
 from app.models.extraction import ExtractionRun, ExtractionThreshold
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, WorkflowScope
+from app.repositories.shadow import ShadowRunRepository
 from app.schemas.document import ExtractedFieldIn, ExtractionWriteResult
 from app.schemas.extraction import (
     CalibrationRequest,
@@ -83,10 +87,13 @@ from app.services import ai_usage_emitters as emit
 from app.services.ai_usage_service import UsageMeter
 from app.services.document_field_service import DocumentFieldService, mask
 from app.services.document_render_service import words_from_json
+from app.services.shadow.sink import DbShadowSink
 
 log = get_logger("documents.extraction")
 
 EXTRACTION_TASK = "eximflow.extraction.run"
+# Why a queued run closed without reading, by Document reading's mode at the time.
+SKIPPED_REASON = {AIMode.OFF: "ai_feature_disabled", AIMode.SHADOW: "ai_feature_shadow"}
 CHECK_TASK = "eximflow.checks.run_shipment"
 SUBJECT = "document"
 THRESHOLD_SUBJECT = "extraction_threshold"
@@ -217,13 +224,15 @@ class ExtractionService:
                 updated_by=self._ctx.actor_id,
             )
         )
-        await self._r.audit.record(
-            self._ctx,
-            action=AuditAction.CREATE,
-            subject_type=SUBJECT,
-            subject_id=doc.id,
-            summary=copy.EXTRACTION["queued"].format(name=doc.original_filename)[:500],
-        )
+        if trigger is not ExtractionTrigger.SHADOW:
+            # A shadow reading (ADR 0212) leaves nothing on the document's history.
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.CREATE,
+                subject_type=SUBJECT,
+                subject_id=doc.id,
+                summary=copy.EXTRACTION["queued"].format(name=doc.original_filename)[:500],
+            )
         await self._queue.enqueue(
             EXTRACTION_TASK, self._ctx, {"run_id": str(run.id)}, queue=TaskQueueName.AI_HEAVY
         )
@@ -402,11 +411,16 @@ class _Ports:
         scope: WorkflowScope,
         storage: ObjectStorage,
         queue: TaskQueue,
+        *,
+        shadow: bool = False,
     ) -> None:
         self._ctx = ctx
         self._scope = scope
         self._storage = storage
         self._queue = queue
+        # Shadow mode (ADR 0212): fields go to a shadow run, never to the document.
+        self._shadow = shadow
+        self.document_type: str | None = None
 
     async def load_document(self, document_id: uuid.UUID) -> DocumentSnapshot | None:
         async with self._scope(self._ctx) as r:
@@ -462,11 +476,17 @@ class _Ports:
         self, document_id: uuid.UUID, items: list[ExtractedFieldIn]
     ) -> ExtractionWriteResult:
         async with self._scope(self._ctx) as r:
-            return await DocumentFieldService(self._ctx, r.documents).write_extracted(
-                document_id, items
+            service = DocumentFieldService(self._ctx, r.documents)
+            if not self._shadow:
+                return await service.write_extracted(document_id, items)
+            sink = DbShadowSink(self._ctx, ShadowRunRepository(r.documents.documents.db))
+            return await service.write_extracted(
+                document_id, items, shadow=sink, document_type=self.document_type
             )
 
     async def trigger_check(self, shipment_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        if self._shadow:  # nothing was written, so there is nothing to check
+            return
         await self._queue.enqueue(
             CHECK_TASK,
             self._ctx,
@@ -508,15 +528,22 @@ class ExtractionRunner:
         self._ocr = ocr
         self._settings = settings or ExtractionSettings()
 
-    async def run(self, ctx: TenantContext, run_id: uuid.UUID) -> ExtractionStatus:
+    async def run(
+        self, ctx: TenantContext, run_id: uuid.UUID, *, mode: AIMode = AIMode.ON
+    ) -> ExtractionStatus:
+        """Drive one run. `mode` is Document reading's mode now (ADR 0212): a run queued as a
+        shadow reading runs in shadow (its fields go only to a shadow run) while the feature is
+        not off; any other run needs the feature `on`, and is closed `skipped` in shadow."""
         ctx = ctx.model_copy(update={"actor_type": ActorType.AI, "actor_id": None})
-        claimed = await self._claim(ctx, run_id)
+        claimed = await self._claim(ctx, run_id, mode)
         if claimed is None:
             return ExtractionStatus.SKIPPED
-        state, resume_after, registry = claimed
+        state, resume_after, registry, shadow = claimed
+        ports = _Ports(ctx, self._scope, self._storage, self._queue, shadow=shadow)
+        ports.document_type = state.document_type  # a resumed run may go straight to `write`
         graph = ExtractionGraph(
             ctx,
-            _Ports(ctx, self._scope, self._storage, self._queue),
+            ports,
             self._readers,
             registry,
             ocr=self._ocr,
@@ -524,10 +551,14 @@ class ExtractionRunner:
         )
 
         async def checkpoint(step: str, current: ExtractionState) -> None:
+            ports.document_type = current.document_type
             await self._save(ctx, run_id, step, current)
 
         try:
-            final = await graph.machine.run(state, checkpoint=checkpoint, resume_after=resume_after)
+            with shadow_scope(ShadowJob.DOCUMENT_READING) if shadow else nullcontext():
+                final = await graph.machine.run(
+                    state, checkpoint=checkpoint, resume_after=resume_after
+                )
         except AIFeatureDisabledError as exc:
             # Turned off, or its allowance used up (ADR 0214), after the run started: the
             # router refused before any call; close the run like a queued one.
@@ -536,7 +567,7 @@ class ExtractionRunner:
         except Exception:
             await self._fail(ctx, run_id, state)
             raise
-        await self._finish(ctx, run_id, final)
+        await self._finish(ctx, run_id, final, shadow=shadow)
         return final.status
 
     async def skip(self, ctx: TenantContext, run_id: uuid.UUID, *, reason: str) -> bool:
@@ -556,8 +587,8 @@ class ExtractionRunner:
             return True
 
     async def _claim(
-        self, ctx: TenantContext, run_id: uuid.UUID
-    ) -> tuple[ExtractionState, str | None, FieldRegistry] | None:
+        self, ctx: TenantContext, run_id: uuid.UUID, mode: AIMode
+    ) -> tuple[ExtractionState, str | None, FieldRegistry, bool] | None:
         async with self._scope(ctx) as r:
             run = await r.extraction.runs.get_for_update(run_id)
             if run is None:
@@ -567,6 +598,14 @@ class ExtractionRunner:
                 *(s.value for s in ACTIVE_EXTRACTION_STATUSES),
                 ExtractionStatus.DEFERRED.value,
             }:
+                return None
+            shadow = run.trigger == ExtractionTrigger.SHADOW.value
+            if mode is AIMode.OFF or (mode is AIMode.SHADOW and not shadow):
+                # Not allowed to run as queued: close it without a model call (ADR 0080, 0212).
+                run.status = ExtractionStatus.SKIPPED.value
+                run.reason = SKIPPED_REASON[mode]
+                run.finished_at = clock.now()
+                await r.extraction.runs.flush()
                 return None
             resume_after = run.current_step if run.status == ExtractionStatus.RUNNING else None
             if resume_after and run.state:
@@ -579,7 +618,7 @@ class ExtractionRunner:
             run.started_at = run.started_at or clock.now()
             await r.extraction.runs.flush()
             registry = await load_registry(r.documents)
-            return state, resume_after, registry
+            return state, resume_after, registry, shadow
 
     async def _save(
         self, ctx: TenantContext, run_id: uuid.UUID, step: str, state: ExtractionState
@@ -613,7 +652,9 @@ class ExtractionRunner:
             run.auto_accepted = state.written.auto_accepted
             run.needs_review = state.written.needs_review
 
-    async def _finish(self, ctx: TenantContext, run_id: uuid.UUID, state: ExtractionState) -> None:
+    async def _finish(
+        self, ctx: TenantContext, run_id: uuid.UUID, state: ExtractionState, *, shadow: bool
+    ) -> None:
         async with self._scope(ctx) as r:
             run = await r.extraction.runs.get_for_update(run_id)
             if run is None:
@@ -625,6 +666,9 @@ class ExtractionRunner:
             run.reason = state.reason[:200] if state.reason else None
             run.finished_at = clock.now()
             await r.extraction.runs.flush()
+            if shadow:
+                # Staff see nothing of a shadow reading, and it is never billable (ADR 0212).
+                return
             if state.status in METERED_STATUSES:
                 # Pages read, in this transaction: a redelivered or resumed run counts once.
                 await emit.document_pages_read(

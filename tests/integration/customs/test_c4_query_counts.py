@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
-    TODAY,
     bank,
     create_lc,
     create_submission,
@@ -21,6 +20,7 @@ from tests.integration.customs.conftest import (
     make_shipment,
     move,
     ok,
+    today,
 )
 from tests.integration.test_query_counts import counting
 
@@ -58,11 +58,11 @@ async def _submissions(client: httpx.AsyncClient, ws: Workspace, n: int) -> None
     lc = await create_lc(client, ws, amount="10000000")
     for _ in range(n):
         sub = await create_submission(client, ws, bank_id, [sid], route="lc", lc_id=lc["id"])
-        sub = await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+        sub = await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
         await ok(
             await client.post(
                 f"{API}/bank-submissions/{sub['id']}/discrepancies",
-                json={"raised_on": TODAY.isoformat(), "description": "Late"},
+                json={"raised_on": today().isoformat(), "description": "Late"},
                 headers=ws.headers(),
             ),
             201,

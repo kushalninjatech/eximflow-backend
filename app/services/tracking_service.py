@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -26,12 +26,13 @@ from pydantic import JsonValue, ValidationError
 from app.clients.tracking.base import ProviderEvent, TrackingSnapshot
 from app.clients.tracking.factory import TrackingProviders
 from app.core import clock, copy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, AIMode
 from app.core.approval_constants import ActionType, AutomationKey
 from app.core.constants import AuditAction, Channel, TimerStatus, TradeDirection
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.logging import get_logger
+from app.core.shadow import ShadowJob
 from app.core.shipment_constants import (
     PARALLEL_TRACKS,
     TERMINAL_STATUSES,
@@ -73,9 +74,10 @@ from app.schemas.tracking import (
     VesselPositionRead,
 )
 from app.services import ai_usage_emitters as emit
-from app.services.ai_feature_service import feature_enabled
+from app.services.ai_feature_service import feature_mode
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalService
+from app.services.shadow.dry_runs import buyer_update_enricher, run_dry
 from app.services.shipments.coordinator import DEAD_BOOKING_STATUSES, ShipmentCoordinator
 from app.services.shipments.proposals import (
     MilestoneRecorded,
@@ -416,16 +418,51 @@ class TrackingService:
         await self._r.subscriptions.flush()
         if not new_keys and not lfds_changed:
             return report
-        if self._features is not None and not await feature_enabled(
-            self._features, AIFeature.LIVE_TRACKING
-        ):
+        mode = AIMode.ON
+        if self._features is not None:
+            mode = await feature_mode(self._features, AIFeature.LIVE_TRACKING)
+        if mode is AIMode.OFF:
             # Turned off: the events are stored and shown on the shipment; nothing is applied,
             # alerted or drafted. A person records milestones and dates by hand.
             return report
         if shipment.status in TERMINAL_STATUSES:
             return report
+        if mode is AIMode.SHADOW:
+            # Shadow (ADR 0212): staff see what they see with it off, and nothing is metered.
+            # The automations run in a dry run; the buyer updates they would have drafted become
+            # shadow runs.
+            await self._apply_in_shadow(shipment, new_keys, now=now)
+            return report
         await self._meter_containers(sub, shipment.id, snapshot)
+        await self._apply(shipment, new_keys, report, now=now)
+        return report
 
+    async def _apply_in_shadow(
+        self, shipment: Shipment, new_keys: Collection[str], *, now: datetime
+    ) -> None:
+        db = self._r.events.db
+        saved_approvals, saved_exceptions = self._approvals, self._exceptions
+
+        async def apply(approvals: ApprovalService) -> None:
+            self._approvals, self._exceptions = approvals, None
+            await self._apply(shipment, new_keys, IngestReport(), now=now)
+
+        try:
+            await run_dry(
+                self._ctx, db, ShadowJob.BUYER_UPDATES, apply, enrich=buyer_update_enricher()
+            )
+        finally:
+            self._approvals, self._exceptions = saved_approvals, saved_exceptions
+
+    async def _apply(
+        self,
+        shipment: Shipment,
+        new_keys: Collection[str],
+        report: IngestReport,
+        *,
+        now: datetime,
+    ) -> None:
+        """Work out what the new events mean and apply it (the Live tracking automations)."""
         stored = await self._r.events.for_shipment(shipment.id)
         tracked = [to_tracked(r) for r in stored]
         before = [t for t in tracked if t.key not in new_keys]
@@ -448,7 +485,6 @@ class TrackingService:
                 if alert.kind is TrackingAlertKind.ROLLED and self._exceptions is not None:
                     await self._exceptions.open_for_alert(shipment, alert, view)
         await self.plan_free_time(shipment, now=now)
-        return report
 
     async def _meter_containers(
         self, sub: TrackingSubscription, shipment_id: uuid.UUID, snapshot: TrackingSnapshot

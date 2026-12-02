@@ -11,6 +11,7 @@ import pytest
 from app.ai.confidence import TARGET_PRECISION, threshold_for_precision
 from app.clients.llm.base import LLMProvider
 from evals.conftest import write_report
+from evals.reporting import record_metrics
 from evals.suites.extraction.metrics import labelled_scores, report
 from evals.suites.extraction.runner import run_extraction_eval
 from evals.synth.generate import golden_set
@@ -46,6 +47,13 @@ async def test_auto_accept_precision_on_held_out_documents(
         },
     )
     r = second.report
+    precisions = [
+        k.auto_accept_precision for k in r.per_key.values() if k.auto_accept_precision is not None
+    ]
+    measured = {"coverage": r.overall.coverage or 0.0}
+    if precisions:
+        measured["auto_accept_precision.min_field_type"] = min(precisions)
+    record_metrics("extraction", measured)
     assert r.unboxed_auto_accepted == 0  # every auto-accepted field has evidence
     if r.overall.auto_accepted:
         assert (r.overall.auto_accept_precision or 0) >= TARGET_PRECISION

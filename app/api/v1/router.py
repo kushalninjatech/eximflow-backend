@@ -7,12 +7,14 @@ from app.api.v1.endpoints import (
     access,
     activity,
     advances,
+    ai_accuracy,
     ai_features,
     ai_usage,
     approvals,
     automations,
     bank_submissions,
     buyer_pos,
+    buying,
     checks,
     comments,
     company,
@@ -36,6 +38,7 @@ from app.api.v1.endpoints import (
     inbox,
     inbox_actions,
     inbox_ai,
+    inspections,
     integrations,
     interactions,
     lc_terms_sheets,
@@ -55,10 +58,12 @@ from app.api.v1.endpoints import (
     payments,
     price_lists,
     product_catalog,
+    product_quality,
     products,
     purser,
     reference,
     remittances,
+    reports,
     rule_packs,
     sales,
     samples,
@@ -67,6 +72,8 @@ from app.api.v1.endpoints import (
     shipments,
     skills,
     stream,
+    tally,
+    tally_bridge,
     tasks,
     tracking,
     views,
@@ -88,6 +95,8 @@ api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
 api_router.include_router(products.router)
 api_router.include_router(product_catalog.router)
+api_router.include_router(product_quality.router)
+api_router.include_router(inspections.router)
 api_router.include_router(price_lists.router)
 api_router.include_router(activity.router)
 api_router.include_router(operations.router)
@@ -116,12 +125,17 @@ api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
 api_router.include_router(ai_features.router)
+api_router.include_router(ai_accuracy.router)
 api_router.include_router(ai_usage.router)
 api_router.include_router(desk_cases.router)
 api_router.include_router(outbox.router)
 api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
+# Before integrations.router: `/integrations/tally/...` is its own resource, not a provider.
+api_router.include_router(tally.router)
 api_router.include_router(integrations.router)
+# The Windows Tally bridge's routes: its own key, no user token (ADR 0115).
+api_router.include_router(tally_bridge.router)
 api_router.include_router(inbox.router)
 api_router.include_router(inbox_actions.router)
 api_router.include_router(messages.router)
@@ -139,6 +153,7 @@ api_router.include_router(files.links_router)
 api_router.include_router(interactions.router)
 api_router.include_router(notifications.router)
 api_router.include_router(exports.router)
+api_router.include_router(reports.router)
 api_router.include_router(search.router)
 for payments_router in payments.routers:
     api_router.include_router(payments_router)
@@ -149,6 +164,10 @@ for advances_router in advances.routers:
     api_router.include_router(advances_router)
 api_router.include_router(outgoing_payments.router)
 api_router.include_router(dashboards.router)
+
+# Buying and stock: goods receipts, lots, stock, supplier bills (ADRs 0139-0141).
+for buying_router in buying.routers:
+    api_router.include_router(buying_router)
 api_router.include_router(country_packs.router)
 # Development and test only: 404 elsewhere (ADR 0120 §5).
 api_router.include_router(dev.router)

@@ -274,3 +274,40 @@ def test_screens_helper_validates_ids() -> None:
         screens("shipments")
     with pytest.raises(ValueError, match="screen ids"):
         screens()
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "a plain note",
+        "validated by the pack (ADR 0119), invalid ones 422",
+        "(one) and (two)",
+        "nested (a (b) c) remark",
+    ],
+)
+def test_a_note_survives_regeneration_unchanged(note: str) -> None:
+    # status_cell writes `<status> (<note>)`; reading it back must give the same note, or every
+    # `make api-coverage` run wraps it in another pair of brackets.
+    assert cov.parse_status(f"main ({note})") == ("main", note)
+
+
+def test_brackets_left_by_earlier_runs_are_removed() -> None:
+    assert cov.parse_status("main (((a note (with brackets))))") == (
+        "main",
+        "a note (with brackets)",
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "status", "note"),
+    [
+        ("main", "main", ""),
+        ("change (add a diff)", "change", "add a diff"),
+        ("main ((nested (ADR 0119); more))", "main", "nested (ADR 0119); more"),
+        ("main (a) (b)", "main", "(a) (b)"),
+        ("new (`/x` covers (part))", "new", "`/x` covers (part)"),
+    ],
+)
+def test_status_notes_unwrap_their_outer_brackets_once(cell: str, status: str, note: str) -> None:
+    """A note holding bracketed text keeps one pair of brackets however often it's rewritten."""
+    assert cov.parse_status(cell) == (status, note)

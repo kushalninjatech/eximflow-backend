@@ -11,12 +11,20 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
 from app.core import copy
-from app.core.integration_constants import ImportField, ImportKind, ImportRowStatus
+from app.core.exceptions import AppError
+from app.core.integration_constants import (
+    ImportedSubject,
+    ImportField,
+    ImportKind,
+    ImportRowStatus,
+)
+from app.core.logging import get_logger
 from app.repositories.imports import MasterDataLookupRepository
 from app.services.imports.dedupe import (
     ContactKey,
@@ -44,6 +52,10 @@ from app.services.party_service import PartyService
 from app.services.product_service import ProductService
 
 Values = Mapping[ImportField, str]
+# A savepoint around one record's creation: undone together if it raises (ADR 0106 §4).
+Savepoint = Callable[[], AbstractAsyncContextManager[None]]
+
+log = get_logger("imports")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,12 +67,46 @@ class Decision:
     reason: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class RowInput:
+    """One row as an importer sees it: its effective values and where it stands."""
+
+    number: int
+    values: Values
+    status: ImportRowStatus
+    entity_id: uuid.UUID | None = None
+
+
+class RecordMarker(Protocol):
+    """Marks a record an open-balance import created (ADR 0112 §7)."""
+
+    async def mark(
+        self, subject: ImportedSubject, subject_id: uuid.UUID, rows: Sequence[int]
+    ) -> None: ...
+
+
 class Importer(Protocol):
+    # Grouped kinds (ADR 0112 §2) decide rows a whole file at a time.
+    grouped: bool
+
     async def load(self) -> None: ...
 
     def assess(self, values: Values, row_number: int) -> Decision: ...
 
     async def commit(self, values: Values, row_number: int) -> Decision: ...
+
+    def assess_rows(self, rows: Sequence[RowInput]) -> dict[int, Decision]: ...
+
+    async def commit_rows(
+        self, rows: Sequence[RowInput], savepoint: Savepoint
+    ) -> dict[int, Decision]: ...
+
+
+def not_created(exc: AppError) -> Decision:
+    """A record the target service refused: the row stays to fix (ADR 0106 §4)."""
+    return Decision(
+        ImportRowStatus.INVALID, (row_error(None, "not_created", detail=exc.safe_message),)
+    )
 
 
 class DedupeKey(Protocol):
@@ -80,6 +126,8 @@ def duplicate_reason(code: str, other: DedupeKey) -> str:
 
 
 class _Importer[R, K: DedupeKey](ABC):
+    grouped = False
+
     def __init__(self, spec: KindSpec) -> None:
         self.spec = spec
         self._keys: list[K] = []
@@ -136,6 +184,7 @@ class _Importer[R, K: DedupeKey](ABC):
         if duplicate is not None:
             return duplicate
         self._keys.append(key)
+        self.accepted(row)
         return Decision(ImportRowStatus.VALID, parent_id=self.parent(row))
 
     async def commit(self, values: Values, row_number: int) -> Decision:
@@ -147,8 +196,44 @@ class _Importer[R, K: DedupeKey](ABC):
         if duplicate is not None:
             return duplicate
         entity_id = await self.create(row)
+        await self.created(row, entity_id, row_number)
         self._keys.append(self.key(row, entity_id=entity_id, row_number=None))
+        self.accepted(row)
         return Decision(ImportRowStatus.CREATED, entity_id=entity_id, parent_id=self.parent(row))
+
+    def accepted(self, row: R) -> None:
+        """A row was found valid (or created): later rows of the file see what it takes."""
+        return None
+
+    async def created(self, row: R, entity_id: uuid.UUID, row_number: int) -> None:
+        """After a record was created from `row` (open balances mark it, ADR 0112 §7)."""
+        return None
+
+    def assess_rows(self, rows: Sequence[RowInput]) -> dict[int, Decision]:
+        """Every row in row order (validation): created rows stay as they are."""
+        return {
+            r.number: self.assess(r.values, r.number)
+            for r in sorted(rows, key=lambda r: r.number)
+            if r.status is not ImportRowStatus.CREATED
+        }
+
+    async def commit_rows(
+        self, rows: Sequence[RowInput], savepoint: Savepoint
+    ) -> dict[int, Decision]:
+        """Create the valid rows in row order, each in its own savepoint; duplicates are decided
+        again against live data. Other rows aren't touched."""
+        out: dict[int, Decision] = {}
+        wanted = (ImportRowStatus.VALID, ImportRowStatus.DUPLICATE)
+        for r in sorted(rows, key=lambda r: r.number):
+            if r.status not in wanted:
+                continue
+            try:
+                async with savepoint():
+                    out[r.number] = await self.commit(r.values, r.number)
+            except AppError as exc:
+                log.info("import_row_not_created", row=r.number, error=type(exc).__name__)
+                out[r.number] = not_created(exc)
+        return out
 
 
 class PartyImporter(_Importer[PartyRow, PartyKey]):

@@ -14,8 +14,6 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
-    SB_DATE,
-    TODAY,
     code,
     declaration,
     event,
@@ -23,7 +21,9 @@ from tests.integration.customs.conftest import (
     match,
     ok,
     sb_body,
+    sb_date,
     shipment_states,
+    today,
     waive_all,
 )
 
@@ -191,7 +191,7 @@ async def test_patch_files_a_draft_merges_data_and_replaces_lines(
     sid = (await make_shipment(client, ws))["id"]
     draft = await declaration(client, ws, sid, number=None, declaration_date=None)
     url = f"{URL}/{draft['id']}"
-    body = {"number": "7654321", "declaration_date": SB_DATE.isoformat()}
+    body = {"number": "7654321", "declaration_date": sb_date().isoformat()}
     assert (await client.patch(url, json=body, headers=ws.headers())).status_code == 428
     stale = await client.patch(url, json=body, headers={**ws.headers(), **match(7)})
     assert stale.status_code == 412
@@ -247,26 +247,26 @@ async def test_events_leo_then_egm_and_their_rules(
     early = await event(client, ws, did, "egm", ref="EGM-1")
     assert early.status_code == 409
     assert code(early) == "not_cleared"
-    before = await event(client, ws, did, "leo", on=SB_DATE - timedelta(days=1))
+    before = await event(client, ws, did, "leo", on=sb_date() - timedelta(days=1))
     assert before.status_code == 422
     assert code(before) == "event_before_declaration"
-    future = await event(client, ws, did, "leo", on=TODAY + timedelta(days=5))
+    future = await event(client, ws, did, "leo", on=today() + timedelta(days=5))
     assert future.status_code == 422
     assert code(future) == "event_in_future"
 
-    leo = await event(client, ws, did, "LEO", on=SB_DATE + timedelta(days=1))
+    leo = await event(client, ws, did, "LEO", on=sb_date() + timedelta(days=1))
     cleared = await ok(leo, 201)
     assert cleared["status"] == "cleared"
-    assert cleared["cleared_on"] == (SB_DATE + timedelta(days=1)).isoformat()
+    assert cleared["cleared_on"] == (sb_date() + timedelta(days=1)).isoformat()
     assert cleared["events"][0]["kind_name"].startswith("Let export order")
-    twice = await event(client, ws, did, "leo", on=SB_DATE + timedelta(days=1))
+    twice = await event(client, ws, did, "leo", on=sb_date() + timedelta(days=1))
     assert twice.status_code == 409
     assert code(twice) == "already_cleared"
-    no_ref = await event(client, ws, did, "egm", on=SB_DATE + timedelta(days=2))
+    no_ref = await event(client, ws, did, "egm", on=sb_date() + timedelta(days=2))
     assert no_ref.status_code == 422
     assert code(no_ref) == "event_ref_required"
     egm = await ok(
-        await event(client, ws, did, "egm", on=SB_DATE + timedelta(days=2), ref="EGM-5521"), 201
+        await event(client, ws, did, "egm", on=sb_date() + timedelta(days=2), ref="EGM-5521"), 201
     )
     assert egm["status"] == "completed"
     assert egm["exit_ref"] == "EGM-5521"
@@ -335,7 +335,7 @@ async def test_permissions_and_tenants(
     for headers in (viewer, finance):
         assert (await client.post(URL, json=sb_body(sid), headers=headers)).status_code == 403
         r = await client.post(
-            f"{URL}/{d['id']}/events", json={"kind": "leo", "date": str(SB_DATE)}, headers=headers
+            f"{URL}/{d['id']}/events", json={"kind": "leo", "date": str(sb_date())}, headers=headers
         )
         assert r.status_code == 403
     assert (await client.post(URL, json=sb_body(sid), headers=ops)).status_code == 201

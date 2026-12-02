@@ -36,6 +36,7 @@ from app.core.subjects import SubjectType
 from app.core.tracking_constants import TrackingRefType
 from app.db.base import Base
 from app.models.bank_submission import BankSubmission
+from app.models.buying import GoodsReceipt, Lot, VendorBill
 from app.models.company import CompanyRegistration
 from app.models.customs import CustomsDeclaration
 from app.models.document import Document
@@ -53,6 +54,7 @@ from app.models.payments import (
 )
 from app.models.price_list import PriceList
 from app.models.product import Product
+from app.models.quality import Inspection, ProductCertificate
 from app.models.sample import Sample
 from app.models.shipment import Booking, Container, Shipment
 from app.models.shipment_execution import TransportDocument
@@ -172,6 +174,30 @@ def _kinds() -> dict[SubjectType, _Kind]:
         ),
         SubjectType.SAMPLE: _Kind(
             Sample, Sample.id, Sample.ref, Sample.purpose, Sample.archived_at
+        ),
+        # Buying and stock (ADRs 0139-0141): receipts and lots are reversed, never archived;
+        # draft bills can be archived.
+        SubjectType.GOODS_RECEIPT: _Kind(
+            GoodsReceipt, GoodsReceipt.id, GoodsReceipt.ref, GoodsReceipt.delivery_reference
+        ),
+        SubjectType.LOT: _Kind(Lot, Lot.id, Lot.ref, Lot.batch_number),
+        SubjectType.VENDOR_BILL: _Kind(
+            VendorBill,
+            VendorBill.id,
+            VendorBill.ref,
+            VendorBill.supplier_bill_number,
+            VendorBill.archived_at,
+        ),
+        # Product quality (ADRs 0134, 0135).
+        SubjectType.PRODUCT_CERTIFICATE: _Kind(
+            ProductCertificate,
+            ProductCertificate.id,
+            ProductCertificate.number,
+            ProductCertificate.name,
+            ProductCertificate.archived_at,
+        ),
+        SubjectType.INSPECTION: _Kind(
+            Inspection, Inspection.id, Inspection.ref, Inspection.batch_number
         ),
     }
 
@@ -417,6 +443,25 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         SubjectType.SAMPLE: [
             _own(SubjectType.SAMPLE, "ref", Sample.ref),
             _own(SubjectType.SAMPLE, "tracking_number", Sample.tracking_number),
+        ],
+        SubjectType.GOODS_RECEIPT: [
+            _own(SubjectType.GOODS_RECEIPT, "ref", GoodsReceipt.ref),
+            _own(SubjectType.GOODS_RECEIPT, "delivery_reference", GoodsReceipt.delivery_reference),
+        ],
+        SubjectType.LOT: [
+            _own(SubjectType.LOT, "ref", Lot.ref),
+            _own(SubjectType.LOT, "batch_number", Lot.batch_number),
+        ],
+        SubjectType.VENDOR_BILL: [
+            _own(SubjectType.VENDOR_BILL, "ref", VendorBill.ref),
+            _own(SubjectType.VENDOR_BILL, "supplier_bill_number", VendorBill.supplier_bill_number),
+        ],
+        SubjectType.PRODUCT_CERTIFICATE: [
+            _own(SubjectType.PRODUCT_CERTIFICATE, "certificate_number", ProductCertificate.number)
+        ],
+        SubjectType.INSPECTION: [
+            _own(SubjectType.INSPECTION, "ref", Inspection.ref),
+            _own(SubjectType.INSPECTION, "batch_number", Inspection.batch_number),
         ],
     }
     return sources

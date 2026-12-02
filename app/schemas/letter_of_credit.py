@@ -157,6 +157,36 @@ class LCUpdate(LCTermsIn):
         return self
 
 
+MoneyOrZero = Annotated[
+    Decimal, BeforeValidator(_no_float), Field(ge=0, max_digits=18, decimal_places=4)
+]
+OPENING_LC_STATUSES = (
+    LCStatus.RECEIVED,
+    LCStatus.UNDER_REVIEW,
+    LCStatus.AMENDMENT_REQUESTED,
+    LCStatus.ACCEPTED,
+    LCStatus.UTILIZED,
+)
+
+
+class LCOpening(StrictModel):
+    """Where an LC stood when the workspace started (an open-balance import, ADR 0114 §4): drawn
+    and settled before, and its review status (an ended LC isn't open)."""
+
+    drawn: MoneyOrZero = Decimal(0)
+    settled: MoneyOrZero = Decimal(0)
+    status: LCStatus = LCStatus.ACCEPTED
+    reason: Reason
+
+    @model_validator(mode="after")
+    def _consistent(self) -> LCOpening:
+        if self.settled > self.drawn:
+            raise ValueError("Settled can't be more than drawn.")
+        if self.status not in OPENING_LC_STATUSES:
+            raise ValueError("An open LC is received, under review, accepted or utilized.")
+        return self
+
+
 class LCTransitionIn(StrictModel):
     to: LCStatus
     reason: Reason | None = None
@@ -250,6 +280,10 @@ class LCRead(BaseModel):
     source: Literal["mt700", "manual"] = "mt700"
     utilised_amount: Decimal4 | None = None
     balance: Decimal4 | None = None
+    # Drawn and settled before the workspace started (an imported open LC, ADR 0114 §4); part of
+    # `utilised_amount`.
+    opening_drawn_amount: Decimal4 = Decimal(0)
+    opening_settled_amount: Decimal4 = Decimal(0)
     days_to_expiry: int | None = None
     days_to_latest_shipment: int | None = None
     links: list[LCLinkRead] = Field(default_factory=list)
@@ -354,8 +388,11 @@ class UtilisationRead(BaseModel):
     tolerance_minus_pct: Decimal4
     maximum_amount: Decimal4
     minimum_full_drawing: Decimal4
+    # Drawings recorded here plus what was drawn before the workspace started (ADR 0114 §4).
     drawn_amount: Decimal4
     settled_amount: Decimal4
+    opening_drawn_amount: Decimal4 = Decimal(0)
+    opening_settled_amount: Decimal4 = Decimal(0)
     balance: Decimal4
     utilised_pct: Decimal4
     partial_shipments: ShipmentTerm | None

@@ -51,6 +51,15 @@ class SubjectType(StrEnum):
     OUTGOING_PAYMENT = "outgoing_payment"
     # A sample sent to a buyer (ADR 0137): courier receipts, feedback notes, reminder tasks.
     SAMPLE = "sample"
+    # Buying and stock (ADRs 0139-0141): a goods receipt (delivery note, photos), a lot (its CoA,
+    # expiry tasks) and a supplier bill (the supplier's invoice; finance only).
+    GOODS_RECEIPT = "goods_receipt"
+    LOT = "lot"
+    VENDOR_BILL = "vendor_bill"
+    # Product quality (ADRs 0134, 0135): a certificate's renewal tasks and notes; an inspection's
+    # reports, photos and comments.
+    PRODUCT_CERTIFICATE = "product_certificate"
+    INSPECTION = "inspection"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +106,13 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
             SubjectType.OUTGOING_PAYMENT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
         ),
         SubjectSpec(SubjectType.SAMPLE, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.GOODS_RECEIPT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.LOT, Permission.TRADE_READ, Permission.TRADE_WRITE),
+        SubjectSpec(SubjectType.VENDOR_BILL, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
+        SubjectSpec(
+            SubjectType.PRODUCT_CERTIFICATE, Permission.MASTER_READ, Permission.MASTER_WRITE
+        ),
+        SubjectSpec(SubjectType.INSPECTION, Permission.TRADE_READ, Permission.TRADE_WRITE),
     )
 }
 

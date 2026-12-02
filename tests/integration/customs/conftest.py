@@ -21,8 +21,19 @@ from tests.integration.shipments.conftest import make_party, make_shipment, waiv
 from tests.synthetic_documents import pdf
 
 API = "/api/v1"
-TODAY = clock.now().date()
-SB_DATE = TODAY - timedelta(days=3)
+
+
+def today() -> date:
+    """Today, read when a test runs: a module constant goes stale when a slow run crosses midnight
+    UTC, while the API's own "today" moves on."""
+    return clock.now().date()
+
+
+def sb_date() -> date:
+    """The shipping bill date the C4 fixtures use: three days ago."""
+    return today() - timedelta(days=3)
+
+
 LUT_ARN = "AD2704260012345"
 
 __all__ = ["make_party", "make_shipment", "waive_all"]
@@ -109,7 +120,7 @@ def sb_body(shipment_id: str, **overrides: Any) -> dict[str, Any]:
         "shipment_id": shipment_id,
         "type_code": "SHIPPING_BILL",
         "number": f"{uuid.uuid4().int % 10_000_000:07d}",
-        "declaration_date": SB_DATE.isoformat(),
+        "declaration_date": sb_date().isoformat(),
         "customs_office": "INNSA1",
         "currency": "USD",
         "value": "45000.50",
@@ -144,10 +155,10 @@ async def event(
     ws: Workspace,
     declaration_id: str,
     kind: str,
-    on: date = SB_DATE,
+    on: date | None = None,
     ref: str | None = None,
 ) -> httpx.Response:
-    body: dict[str, Any] = {"kind": kind, "date": on.isoformat()}
+    body: dict[str, Any] = {"kind": kind, "date": (on or sb_date()).isoformat()}
     if ref is not None:
         body["ref"] = ref
     return await client.post(
@@ -172,8 +183,8 @@ def lc_body(**overrides: Any) -> dict[str, Any]:
     """An LC entered by hand (synthetic, MT700-shaped)."""
     body: dict[str, Any] = {
         "lc_number": f"SYNLC{uuid.uuid4().hex[:8].upper()}",
-        "issue_date": (TODAY - timedelta(days=20)).isoformat(),
-        "expiry_date": (TODAY + timedelta(days=90)).isoformat(),
+        "issue_date": (today() - timedelta(days=20)).isoformat(),
+        "expiry_date": (today() + timedelta(days=90)).isoformat(),
         "expiry_place": "INDIA",
         "issuing_bank": "SYNTHETIC BANK AG, HAMBURG",
         "applicant": "SYNTHETIC BUYER GMBH",
@@ -186,7 +197,7 @@ def lc_body(**overrides: Any) -> dict[str, Any]:
         "transhipment": "not_allowed",
         "port_of_loading": "NHAVA SHEVA",
         "port_of_discharge": "HAMBURG",
-        "latest_shipment_date": (TODAY + timedelta(days=60)).isoformat(),
+        "latest_shipment_date": (today() + timedelta(days=60)).isoformat(),
         "goods_description": "SYNTHETIC RESIN AS PER PROFORMA",
         "documents_required_text": (
             "+SIGNED COMMERCIAL INVOICE IN 3 COPIES\n"

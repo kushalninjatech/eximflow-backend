@@ -14,7 +14,8 @@ from app.core.document_constants import DocumentStatus
 from app.core.execution_constants import TransportDocumentStatus
 from app.models.document import Document
 from app.models.product import Product
-from app.models.shipment import ShipmentLine
+from app.models.quality import ProductCertificate
+from app.models.shipment import Shipment, ShipmentLine
 from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.base import BaseRepository
@@ -119,6 +120,41 @@ class ShipmentDocRequirementRepository(BaseRepository[ShipmentDocRequirement]):
         for issued, draft, code, status, at in (await self.db.execute(transport)).all():
             facts.append(RequirementFact(issued or draft, code, TRANSPORT_AS_DOCUMENT[status], at))
         return facts
+
+    async def certificate_inputs(
+        self, shipment_id: uuid.UUID
+    ) -> tuple[str | None, builtins.list[uuid.UUID | None], builtins.list[ProductCertificate]]:
+        """What product certificates can count for on the checklist (ADR 0134 §4): the
+        destination, the product of each goods line (None for a line without one) and the live
+        certificates of those products."""
+        destination = (
+            await self.db.execute(
+                select(Shipment.destination_country).where(Shipment.id == shipment_id)
+            )
+        ).scalar_one_or_none()
+        lines = builtins.list(
+            (
+                await self.db.execute(
+                    select(ShipmentLine.product_id)
+                    .where(ShipmentLine.shipment_id == shipment_id)
+                    .order_by(ShipmentLine.line_no)
+                )
+            ).scalars()
+        )
+        products = {p for p in lines if p is not None}
+        if not products:
+            return destination, lines, []
+        certificates = (
+            await self.db.execute(
+                select(ProductCertificate)
+                .where(
+                    ProductCertificate.product_id.in_(products),
+                    ProductCertificate.archived_at.is_(None),
+                )
+                .order_by(ProductCertificate.created_at, ProductCertificate.id)
+            )
+        ).scalars()
+        return destination, lines, builtins.list(certificates)
 
     async def cargo(self, shipment_id: uuid.UUID) -> builtins.list[CargoFact]:
         stmt = (

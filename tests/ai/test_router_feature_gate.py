@@ -16,6 +16,7 @@ from app.clients.llm.base import LLMMessage
 from app.clients.llm.fake import FakeReply
 from app.core.ai_features import AIFeature
 from app.core.exceptions import AIFeatureDisabledError
+from app.core.shadow import ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.services.ai_run_service import AIRunService
 from tests.ai.conftest import VALID_INTENT, Harness, MakeHarness, chat_task, config, task
@@ -142,3 +143,46 @@ async def test_ai_run_service_skips_the_database_when_the_deployment_has_it_off(
     finally:
         monkeypatch.delenv("AI_ENABLED")
         get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------- shadow mode (ADR 0212)
+
+
+async def test_shadow_mode_refuses_a_call_outside_a_shadow_scope(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
+    """A code path that is not shadow-aware fails closed: no call, no `ai_runs` row."""
+    h = make_harness()
+    h.a.push("message_intent", VALID_INTENT)
+    router = gated(h, StubFeatures(shadow={AIFeature.SMART_INBOX}))
+    with pytest.raises(AIFeatureDisabledError) as caught:
+        await run(router, tenant_a)
+    assert caught.value.details is not None
+    assert caught.value.details["reason"] == "shadow_for_workspace"
+    assert provider_calls(h) == 0
+    assert h.recorder.runs == {}
+
+
+async def test_shadow_mode_allows_a_call_inside_its_own_scope_only(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
+    h = make_harness()
+    h.a.push("message_intent", VALID_INTENT)
+    router = gated(h, StubFeatures(shadow={AIFeature.SMART_INBOX}))
+    with shadow_scope(ShadowJob.DOCUMENT_READING), pytest.raises(AIFeatureDisabledError):
+        await run(router, tenant_a)  # another feature's scope does not count
+    with shadow_scope(ShadowJob.INTAKE_INTENT):
+        result = await run(router, tenant_a)
+    assert result.ok
+    assert provider_calls(h) == 1
+
+
+async def test_a_scope_never_turns_on_a_feature_that_is_off(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
+    h = make_harness()
+    h.a.push("message_intent", VALID_INTENT)
+    router = gated(h, StubFeatures(off={AIFeature.SMART_INBOX}))
+    with shadow_scope(ShadowJob.INTAKE_INTENT), pytest.raises(AIFeatureDisabledError):
+        await run(router, tenant_a)
+    assert provider_calls(h) == 0

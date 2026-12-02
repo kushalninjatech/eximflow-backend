@@ -48,11 +48,15 @@ class ExportResource(StrEnum):
     INVOICES = "invoices"
     # Price lists (PRL-01, ADR 0083).
     PRICE_LISTS = "price_lists"
+    # A report (RPT-02, ADR 0111): `exports.report` names which one.
+    REPORT = "report"
 
 
 class ExportFormat(StrEnum):
     CSV = "csv"
     XLSX = "xlsx"
+    # Reports only (ADR 0111): rendered from HTML by the document engine's PDF renderer.
+    PDF = "pdf"
 
 
 class ExportStatus(StrEnum):

@@ -1,0 +1,34 @@
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>All Masters</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>Meridian Exports Synthetic Pvt Ltd</SVCURRENTCOMPANY>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          <LEDGER NAME="Sharma &amp; Sons &quot;Synthetic&quot; Traders" ACTION="Alter">
+            <PARENT>Sundry Debtors</PARENT>
+            <MAILINGNAME.LIST TYPE="String">
+              <MAILINGNAME>Sharma &amp; Sons "Synthetic" Traders</MAILINGNAME>
+            </MAILINGNAME.LIST>
+            <ADDRESS.LIST TYPE="String">
+              <ADDRESS>12 Synthetic Market Road</ADDRESS>
+              <ADDRESS>Fort, Mumbai</ADDRESS>
+            </ADDRESS.LIST>
+            <COUNTRYNAME>India</COUNTRYNAME>
+            <LEDSTATENAME>Maharashtra</LEDSTATENAME>
+            <PINCODE>400001</PINCODE>
+            <EMAIL>accounts@sharma-synthetic.example</EMAIL>
+            <ISBILLWISEON>Yes</ISBILLWISEON>
+          </LEDGER>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>

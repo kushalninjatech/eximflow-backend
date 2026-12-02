@@ -92,6 +92,7 @@ Rules added by this plan:
 | `GET/PUT /settings/approval-limits` | Limits by role, margin floor, payment thresholds | SET-08, QUO-07 | C0 | main |
 | `GET /numbering-series` · `PUT /numbering-series/{key}` · `GET …/preview` | Numbering | SET-09 | C0 | main |
 | `GET/POST /payment-terms` · `GET/PATCH/DELETE /payment-terms/{id}` | Reusable structured payment terms (advance %, LC, days) | SET-10, QUO-02, SO-02a | C1 | main |
+| `GET/PUT /settings/purchasing` | Matching tolerances, over-receipt allowance, default match type, lot expiry alerts (ADR 0141) | SET-01 | P1 | main |
 | `GET/POST /master-lists/{kind}` | Custom units, package types, ports | SET-10 | P1 | new |
 | `GET /country-packs` · `GET /country-packs/{code}` | Enabled packs and their effective-dated parameters (realisation period, rates) | SET-11 | C6 | main |
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
@@ -131,9 +132,9 @@ Rules added by this plan:
 | `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | main |
 | `GET /reference/hs` | WCO HS search | PRD-05 | C1 | main |
 | `GET /reference/tariff/{country}?q=` | National tariff lines (ITC-HS 8, HTS 10, CN 8…) | PRD-05 | C1 | main |
-| `GET/POST /products/{id}/specs` · `PATCH/DELETE …` | Specifications for CoA | PRD-03e, PRD-06 | P1 | new |
-| `GET/POST /products/{id}/suppliers` · `PATCH/DELETE …` | Approved suppliers | PRD-03g | P1 | new |
-| Certificates and SDS | Product certificates with expiry | PRD-03f | P1 | via `/files` (§1) + expiry field |
+| `GET/POST /products/{id}/specs` · `GET/PATCH/DELETE …/{spec_id}` | Specifications for CoA: per grade, versioned with effective dates (draft → in force → superseded); parameters with method, unit, limits, rounding rule, accepted answers | PRD-03e, PRD-06 | P1 | main |
+| `GET/POST /products/{id}/suppliers` · `GET/PATCH/DELETE …/{product_supplier_id}` | Approved suppliers: their code, last price (hidden without cost visibility; newest purchase order wins), lead time, MOQ, approval, preferred | PRD-03g | P1 | main |
+| `GET/POST /products/{id}/certificates` · `GET/PATCH/DELETE …/{certificate_id}` | Product certificates and SDS with expiry, status per type, reminders; valid ones count on shipment checklists that ask for them | PRD-03f | P1 | main |
 | `GET/POST /price-lists` · `GET/PATCH/DELETE /price-lists/{id}` · `POST /price-lists/{id}/restore` | Price lists: currency, Incoterm basis, validity, buyers and countries, status; `DELETE` archives, admins restore | PRL-01/02 | C1 | main |
 | `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | main |
 | `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | main |
@@ -178,10 +179,15 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `/orders/purchase-orders` CRUD + `/transitions` `/restore` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | main |
 | `GET/POST /outgoing-payments` · `GET/PATCH …/{id}` · `POST …/{id}/transitions` | Advances and payments to suppliers: drafted → recorded → cancelled; recorded, never made (ADR 0122) | PO-02, PO-05 | C5 | main |
-| `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt | GRN-01 | P1 | new |
-| `GET /stock` · `GET/POST /lots` · `GET/PATCH /lots/{id}` | Stock and lots | STK-01/02 | P1 | new |
-| `POST /lots/{id}/allocations` · `DELETE …/{alloc_id}` | Allocate lots to orders or shipments | STK-03 | P1 | new |
-| `GET/POST /inspections` · `PATCH …/{id}` | QC and inspection records | QC-01 | P1 | new |
+| `GET /orders/purchase-orders/{id}/requirements` | Import purchase orders: documents, licences and permits the destination's rule packs require, and its import declarations (ADR 0139) | PO-02 | P1 | main |
+| `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt: received, accepted and rejected per PO line, into a location or a container; reversal with a reason (ADR 0139) | GRN-01, PO-02 | P1 | main |
+| `GET /stock` · `GET/POST /lots` · `GET/PATCH /lots/{id}` | Stock and lots | STK-01/02 | P1 | main |
+| `POST /lots/{id}/allocations` · `DELETE …/{alloc_id}` | Allocate lots to orders or shipments | STK-03 | P1 | main |
+| `GET /stock/fefo-suggestion` | Lots to allocate, first expired first out (ADR 0140) | STK-03 | P1 | main |
+| `POST /lots/{id}/movements` | Issue, adjust or write off stock by hand (ADR 0140) | STK-02 | P1 | main |
+| `/vendor-bills` CRUD + `/match` `/transitions` | Supplier bills against purchase orders, matched 2-way or 3-way within tolerances; payables (ADR 0141) | CST-01/02, PO-02 | P1 | main |
+| `GET/POST /inspections` · `GET/PATCH …/{id}` | QC and inspection records against a spec version; results per parameter judged deterministically; complete, cancel, disposition | QC-01 | P1 | main |
+| `GET/PATCH /inspections/{id}` | Certificate of analysis screen: spec vs results; the CoA itself is generated with `POST /documents/generate {type: COA, inspection_id}` (§10) | QC-02 | P1 | main |
 | `/purchasing/rfqs` CRUD + `/quotes` + `/award` | Supplier RFQs | RFQ-01 | P2 | new |
 
 ## 7. Shipments (H)
@@ -292,7 +298,7 @@ Rules added by this plan:
 | `GET /parties/{id}/statement` | A buyer's statement of account per currency, advances included | PTY-03h | C5 | main |
 | `GET /payments/realised-fx` | Realised FX gain or loss per allocation, summed by month, buyer, shipment, invoice or receipt (ADR 0123) | FX-01, INV-02, PAY-01, RCP-01 | C5 | main |
 | `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` | Forward contracts | FX-02 | P1 | new |
-| `/vendor-bills` CRUD + `/allocations` | Costs and vendor bills | CST-01/02 | P1 | new |
+| `/vendor-bills` CRUD + `/allocations` | Costs and vendor bills | CST-01/02 | P1 | change — missing: `/vendor-bills/{id}/allocations` |
 | `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
 
 ## 12. Realisation, incentives and licences (M)
@@ -327,18 +333,18 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts (ADR 0123) | HOM-04 | C7 | main |
-| `GET /reports` | Report catalogue | RPT-01 | C7 | new |
-| `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | new |
-| `POST /exports {report: key}` | Report to XLSX/PDF | RPT-02 | C7 | change (list exports exist, §1; the `report` key comes with the reports) |
+| `GET /reports` | Report catalogue | RPT-01 | C7 | main |
+| `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
+| `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
-| `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | change (kinds: parties, products, contacts; add price lists, open orders, shipments, invoices, realisation entries, LCs) |
+| `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
-| `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `POST …/sync-log/{id}/retry` | Tally status, voucher mapping, errors | TLY-01 | C7 | new |
-| `POST /bridge/tally/register` · `GET /bridge/tally/jobs` · `POST /bridge/tally/jobs/{id}/result` | Endpoints the Windows Tally bridge calls (scoped API key) | TLY-01 | C7 | new |
+| `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `GET /integrations/tally/sync-log/{id}` · `POST /integrations/tally/sync-log/{id}/retry` · `POST /integrations/tally/masters/refresh` · `GET/POST /integrations/tally/bridge-keys` · `POST /integrations/tally/bridge-keys/{id}/rotate` · `POST /integrations/tally/bridge-keys/{id}/revoke` | Tally status, voucher mapping, errors and retry, names from Tally, bridge keys (shown once, rotated with overlap, revoked) | TLY-01 | C7 | main |
+| `POST /bridge/tally/register` · `GET /bridge/tally/jobs` · `POST /bridge/tally/jobs/{id}/result` | Endpoints the Windows Tally bridge calls (scoped API key) | TLY-01 | C7 | main |
 
 ## 15. Risk, claims, portals (R, S)
 
@@ -361,11 +367,13 @@ Rules added by this plan:
 | `GET /inbox/threads/{id}/analysis` · `POST /inbox/threads/{id}/draft-reply` | Smart inbox card; reply drafted by AI into Approvals | INB-06 | AI | main |
 | `POST /orders/requirements/{id}/analyse` · `GET …/analysis` | AI analysis of an enquiry (manual twin: edit the enquiry's lines) | ENQ-06 | AI | main |
 | `POST /inbox/messages/{id}/suggest-payment` | Payment suggested from a bank advice email (manual twin: `POST /payments`) | RCP-02 | AI | main |
-| `GET /ai/features` · `PUT /ai/features/{key}` | AI switches: each feature's effective state, why, and the manual way; owners and admins turn features off | AI-06, SET-01 | AI | main |
+| `GET /ai/features` · `PUT /ai/features/{key}` | AI switches: each feature's effective state and mode (`off`, `shadow`, `on`), why, and the manual way; owners and admins turn features off or set them to measure in the background (ADR 0212) | AI-06, SET-01 | AI | main |
+| `GET /ai/accuracy` · `GET /ai/accuracy/{job}/samples` | Accuracy dashboard: per AI job, shadow comparisons with what people did, match rates with n and a Wilson interval, critical errors; examples of what AI would have done (ADR 0212) | AI-12 | AI | main |
 | `GET /memory` · `GET /memory/{id}` | Learned facts awaiting confirmation | AI-07 | AI | main |
 | `GET /ai/usage` · `GET /ai/usage/export` · `PUT /ai/usage/allowances/{id}` | AI usage and allowances (ADR 0214): this month's usage per meter against the plan's allowance, overage and what is paused; the usage rows as CSV; what happens at 100% (pause or continue). Meters only, no prices | AI-14 | AI | main |
 | `GET /desk-cases` · `GET …/{id}` · `POST …/{id}/pause` · `POST …/{id}/resume` · `POST …/{id}/wake` | Desk cases (ADR 0211): a desk's open items on a record; pause, resume, look now (wake needs the desk's AI switch) | AI-10, AI-11 | AI | main |
 | `GET /desk-cases/{id}/turns` | A desk case's turns: trigger, plan, candidates, choice and why, results | AI-10, AI-11 | AI | main |
+| `POST /inspections/{id}/read-coa` | A supplier's certificate of analysis read by AI into the quality check, evidence on every value, results wait for a person (manual twin: results typed in `PATCH /inspections/{id}`) | QC-01, QC-02 | AI | main |
 
 ---
 
@@ -373,14 +381,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **540 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **602 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 493 |
-| `change` (exists in part, or needs work) | 24 |
-| `new` | 165 |
-| **Total the screens need** | **682** |
+| `main` (exists, serves the screen) | 563 |
+| `change` (exists in part, or needs work) | 23 |
+| `new` | 127 |
+| **Total the screens need** | **713** |
 
 New endpoints by phase:
 
@@ -393,9 +401,9 @@ New endpoints by phase:
 | C4 | 0 |
 | C5 | 0 |
 | C6 | 0 |
-| C7 | 10 |
-| **Core v1 (C0–C7)** | **12** |
-| P1 | 127 |
+| C7 | 0 |
+| **Core v1 (C0–C7)** | **2** |
+| P1 | 99 |
 | P2 | 23 |
 | AI | 3 |
 

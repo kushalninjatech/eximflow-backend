@@ -50,6 +50,7 @@ from app.core.ai_usage import (
 from app.core.constants import ActorType, AuditAction
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.core.shadow import current_shadow
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
@@ -135,6 +136,21 @@ class UsageMeter:
         qty = normalize_quantity(meter, quantity)
         if key_meter(idempotency_key) is not meter or len(idempotency_key) > KEY_MAX:
             raise ValueError(f"usage key must start with '{meter.value}:' (usage_key builds one)")
+        if (scope := current_shadow()) is not None:
+            # Shadow work is never billable (ADR 0210 §9, ADR 0212): it records nothing, uses
+            # no allowance and sends no notice.
+            log.info("ai_usage_skipped_shadow", meter=meter.value, job=scope.job.value)
+            return UsageRecorded(
+                meter=meter,
+                idempotency_key=idempotency_key,
+                duplicate=False,
+                period=(occurred_at or clock.now()).date(),
+                quantity=ZERO,
+                overage=ZERO,
+                used=ZERO,
+                included=None,
+                shadow=True,
+            )
         tenant_id = self._ctx.tenant_id
         await self._repo.lock_key(tenant_id, idempotency_key)
         seen = await self._repo.by_key(idempotency_key)

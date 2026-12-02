@@ -1,4 +1,5 @@
-"""List exports (IMX-01, IMX-03): a background job writes a CSV/XLSX file to object storage."""
+"""List and report exports (IMX-01, IMX-03, RPT-02): a background job writes a CSV, XLSX or PDF
+file to object storage (ADR 0076, 0111)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.record_constants import ExportFormat, ExportResource, ExportStatus
+from app.core.report_constants import ReportKey
 from app.db.base import (
     AuditMixin,
     Base,
@@ -26,7 +28,9 @@ class ExportJob(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Ba
         enum_check("resource", ExportResource),
         enum_check("format", ExportFormat),
         enum_check("status", ExportStatus),
+        enum_check("report", ReportKey, nullable=True),
         CheckConstraint("row_count IS NULL OR row_count >= 0", name="row_count_not_negative"),
+        CheckConstraint("(resource = 'report') = (report IS NOT NULL)", name="report_named"),
         Index("ix_exports_requester", "tenant_id", "created_by", "created_at"),
     )
 
@@ -43,3 +47,7 @@ class ExportJob(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Ba
     started_at: Mapped[datetime | None] = mapped_column(default=None)
     finished_at: Mapped[datetime | None] = mapped_column(default=None)
     expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Report exports (ADR 0111): which report, grouped and sorted how.
+    report: Mapped[str | None] = mapped_column(String(40), default=None)
+    group_by: Mapped[str | None] = mapped_column(String(32), default=None)
+    sort: Mapped[str | None] = mapped_column(String(40), default=None)

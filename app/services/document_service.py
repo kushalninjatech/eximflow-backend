@@ -270,12 +270,15 @@ class DocumentService:
             ),
             ("sales_order", None),
         )
-        if subject_id is None:
+        # A document with a lineage of its own (a container's VGM, an inspection's certificate of
+        # analysis) needs no trade subject: its lineage is its identity.
+        if subject_id is None and not data.own_lineage:
             raise BadRequestError(copy.COMPOSE["subject_required"])
         code = data.document_type_code
         if data.own_lineage:
             previous = await self._lineage_current(data)
         else:
+            assert subject_id is not None
             await self._r.documents.lock_key(f"{tenant}:{subject}:{subject_id}:{code}")
             previous = await self._r.documents.current_for_subject(
                 subject=subject, subject_id=subject_id, type_code=code

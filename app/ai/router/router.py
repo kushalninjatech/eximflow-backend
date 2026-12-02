@@ -105,6 +105,7 @@ from app.core.constants import (
 )
 from app.core.ids import new_id
 from app.core.logging import get_logger
+from app.core.shadow import in_shadow
 from app.core.tenancy import TenantContext
 from app.schemas.ai_run import AIRunCreate, AIRunFinish, AIRunRef, LLMCallCreate
 
@@ -289,9 +290,12 @@ class ModelRouter:
         if self._features is None:
             return resolved
         decision = await self._features.feature_decision(ctx, resolved)
-        if not decision.enabled:
-            raise disabled_error(decision)
-        return resolved
+        if decision.enabled:
+            return resolved
+        # Shadow mode (ADR 0212): only a job running in shadow for this feature may call a model.
+        if decision.shadow and in_shadow(resolved):
+            return resolved
+        raise disabled_error(decision)
 
     def _check_output_type(
         self, task_name: str, task: TaskSpec, output_type: type[BaseModel]

@@ -51,6 +51,10 @@ class _Features:
     async def switches(self) -> dict[str, bool]:
         return self.stored
 
+    async def state(self) -> tuple[dict[str, bool], dict[str, Any]]:
+        """Switches and modes (ADR 0212): no workspace mode set."""
+        return self.stored, {}
+
     async def paused_features(self, at: datetime) -> frozenset[str]:
         self.asked_at.append(at)
         return self.paused
