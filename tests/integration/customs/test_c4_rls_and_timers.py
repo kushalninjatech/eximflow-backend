@@ -21,7 +21,6 @@ from tests.integration.customs.conftest import (
     API,
     BS_URL,
     LC_URL,
-    TODAY,
     add_checklist,
     bank,
     broker,
@@ -33,6 +32,7 @@ from tests.integration.customs.conftest import (
     match,
     move,
     ok,
+    today,
 )
 from tests.integration.records.conftest import ctx_for
 
@@ -95,11 +95,11 @@ async def _populate(client: httpx.AsyncClient, ws: Workspace) -> None:
         lc_id=lc["id"],
         documents=[{"document_id": checklist["document_id"]}],
     )
-    sub = await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+    sub = await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
     await ok(
         await client.post(
             f"{BS_URL}/{sub['id']}/discrepancies",
-            json={"raised_on": TODAY.isoformat(), "description": "Late presentation"},
+            json={"raised_on": today().isoformat(), "description": "Late presentation"},
             headers=ws.headers(),
         ),
         201,
@@ -151,11 +151,11 @@ async def test_maturity_timer_adds_a_task_once_and_skips_settled_bills(
     sid = (await make_shipment(client, ws))["id"]
     bank_id = await bank(client, ws)
     sub = await create_submission(client, ws, bank_id, [sid], route="da", tenor_days=30)
-    sub = await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+    sub = await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
     sub = await ok(
         await client.post(
             f"{BS_URL}/{sub['id']}/acceptance",
-            json={"date": TODAY.isoformat(), "maturity": TODAY.isoformat(), "ref": "ACC-1"},
+            json={"date": today().isoformat(), "maturity": today().isoformat(), "ref": "ACC-1"},
             headers={**ws.headers(), **match(sub["version"])},
         )
     )
@@ -182,15 +182,15 @@ async def test_maturity_timer_adds_a_task_once_and_skips_settled_bills(
 
     # A settled bill's timer does nothing (and settling cancels it).
     other = await create_submission(client, ws, bank_id, [sid], route="da", tenor_days=30)
-    other = await ok(await move(client, ws, other, "submitted", date=TODAY.isoformat()))
+    other = await ok(await move(client, ws, other, "submitted", date=today().isoformat()))
     other = await ok(
         await client.post(
             f"{BS_URL}/{other['id']}/acceptance",
-            json={"date": TODAY.isoformat(), "maturity": TODAY.isoformat()},
+            json={"date": today().isoformat(), "maturity": today().isoformat()},
             headers={**ws.headers(), **match(other["version"])},
         )
     )
-    await ok(await move(client, ws, other, "settled", date=TODAY.isoformat()))
+    await ok(await move(client, ws, other, "settled", date=today().isoformat()))
     await dispatcher.fire_due(ctx_for(ws), now=later)
     none = await ok(
         await client.get(

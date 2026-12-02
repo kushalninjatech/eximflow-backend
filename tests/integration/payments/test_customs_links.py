@@ -14,7 +14,7 @@ import pytest
 
 from app.core import clock
 from tests.integration.conftest import Workspace
-from tests.integration.customs.conftest import SB_DATE, event, sb_body
+from tests.integration.customs.conftest import event, sb_body, sb_date
 from tests.integration.payments.money_support import IRMS, allocate, get, irm, rows
 from tests.integration.payments.support import (
     API,
@@ -74,7 +74,7 @@ async def test_a_realisation_names_the_shipping_bill_in_customs(
     assert rec["id"] == record_id
     assert (rec["declaration_ref"], rec["declaration_date"], rec["customs_declaration_id"]) == (
         sb["number"],
-        SB_DATE.isoformat(),
+        sb_date().isoformat(),
         sb["id"],
     )
 
@@ -107,7 +107,7 @@ async def test_irm_mapping_by_declaration_id_and_by_number(
         "INNSA1",
     )
     assert (line["declaration_date"], line["shipment_id"]) == (
-        SB_DATE.isoformat(),
+        sb_date().isoformat(),
         made["shipment"]["id"],
     )
     by_number = ok(
@@ -179,7 +179,7 @@ async def test_incentive_claims_link_the_shipping_bill_and_read_its_facts(
         ws.headers(),
     )
     assert (rodtep["customs_declaration_id"], rodtep["declaration_ref"]) == (sb["id"], sb["number"])
-    assert rodtep["declaration_date"] == SB_DATE.isoformat()
+    assert rodtep["declaration_date"] == sb_date().isoformat()
     assert rodtep["declaration_data"]["rodtep_claimed"] is True
     assert rodtep["status"] == "eligible"
     assert rodtep["blockers"] == []
@@ -296,7 +296,7 @@ async def test_an_amended_shipping_bill_updates_claims_realisations_and_mappings
             headers=if_match(ws.headers(), remittance["version"]),
         )
     )
-    new_date = (SB_DATE - timedelta(days=1)).isoformat()
+    new_date = (sb_date() - timedelta(days=1)).isoformat()
     amended = await _patch_sb(
         client,
         ws,

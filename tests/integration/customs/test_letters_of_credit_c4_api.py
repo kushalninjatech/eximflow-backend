@@ -14,7 +14,6 @@ from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     LC_URL,
-    TODAY,
     bank,
     code,
     create_lc,
@@ -24,6 +23,7 @@ from tests.integration.customs.conftest import (
     match,
     move,
     ok,
+    today,
 )
 from tests.integration.links_support import new_sales_order
 
@@ -91,7 +91,7 @@ async def test_create_validation(
 
 
 async def test_dates_and_duplicate_numbers(client: httpx.AsyncClient, ws: Workspace) -> None:
-    late = lc_body(latest_shipment_date=(TODAY + timedelta(days=200)).isoformat())
+    late = lc_body(latest_shipment_date=(today() + timedelta(days=200)).isoformat())
     r = await client.post(LC_URL, json=late, headers=ws.headers())
     assert r.status_code == 422
     assert code(r) == "lc_dates"
@@ -168,9 +168,9 @@ async def test_expired_after_the_date(client: httpx.AsyncClient, ws: Workspace) 
     lc = await create_lc(
         client,
         ws,
-        issue_date=(TODAY - timedelta(days=100)).isoformat(),
-        expiry_date=(TODAY - timedelta(days=1)).isoformat(),
-        latest_shipment_date=(TODAY - timedelta(days=30)).isoformat(),
+        issue_date=(today() - timedelta(days=100)).isoformat(),
+        expiry_date=(today() - timedelta(days=1)).isoformat(),
+        latest_shipment_date=(today() - timedelta(days=30)).isoformat(),
     )
     url = f"{LC_URL}/{lc['id']}/transitions"
     expired = await client.post(url, json={"to": "expired"}, headers={**ws.headers(), **match(1)})
@@ -195,7 +195,7 @@ async def test_cancel_refused_while_a_drawing_is_live(
     assert r.status_code == 409
     assert code(r) == "has_dependents"
     assert r.json()["details"]["dependents"][0]["refs"] == [sub["ref"]]
-    await ok(await move(client, ws, sub, "submitted", date=TODAY.isoformat()))
+    await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
     close = await client.post(
         f"{LC_URL}/{lc['id']}/transitions",
         json={"to": "closed"},
@@ -345,7 +345,7 @@ async def test_utilisation_shows_drawings_and_balance(
     first = await create_submission(
         client, ws, bank_id, [ship["id"]], route="lc", lc_id=lc["id"], amount="60000"
     )
-    await ok(await move(client, ws, first, "submitted", date=TODAY.isoformat()))
+    await ok(await move(client, ws, first, "submitted", date=today().isoformat()))
     draft = await create_submission(
         client, ws, bank_id, [ship["id"]], route="lc", lc_id=lc["id"], amount="40000"
     )
