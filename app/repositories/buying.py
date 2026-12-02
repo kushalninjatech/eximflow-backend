@@ -41,6 +41,7 @@ from app.models.buying import (
     VendorBill,
     VendorBillLine,
 )
+from app.models.entity import Location
 from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine
 from app.models.party import Party
 from app.models.product import Product
@@ -668,6 +669,11 @@ class BuyingLookupRepository:
         stmt = select(PurchaseOrder).where(PurchaseOrder.id == id)
         if lock:
             stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def location(self, id: uuid.UUID) -> Location | None:
+        """A live location (masters-ext, ADR 0130)."""
+        stmt = select(Location).where(Location.id == id, Location.archived_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def purchase_order_lines(self, purchase_order_id: uuid.UUID) -> list[PurchaseOrderLine]:

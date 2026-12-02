@@ -24,7 +24,6 @@ from tests.integration.buying.support import (
     LOTS,
     NOW,
     TODAY,
-    WAREHOUSE,
     batch,
     ctx,
     import_po,
@@ -210,14 +209,17 @@ async def test_lookup_finds_the_new_numbers(
     assert "lot" in {h["subject_type"] for h in found["items"]}
 
 
-async def test_location_ids_are_plain_references_until_masters_merge(
-    filled: dict[str, Any], ws: Workspace
-) -> None:
+async def test_a_lots_place_is_its_location(filled: dict[str, Any], ws: Workspace) -> None:
+    """`location_id` points at a masters-ext location (a foreign key since the merge, ADR 0130)."""
     async with tenant_session(ctx(ws), ws.sessions) as s:
         place = (
             await s.execute(
-                text("SELECT place_id, location_id FROM lots WHERE id = :id"),
+                text(
+                    "SELECT l.place_id, l.location_id, loc.code FROM lots l "
+                    "JOIN locations loc ON loc.id = l.location_id WHERE l.id = :id"
+                ),
                 {"id": uuid.UUID(filled["lot_id"])},
             )
         ).one()
-    assert str(place[0]) == str(place[1]) == WAREHOUSE
+    assert str(place[0]) == str(place[1])
+    assert place[2] == "WH-MAIN"

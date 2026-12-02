@@ -24,7 +24,6 @@ from tests.integration.buying.support import (
     SHIP,
     SO,
     TODAY,
-    WAREHOUSE,
     Masters,
     batch,
     if_match,
@@ -37,6 +36,7 @@ from tests.integration.buying.support import (
     receipt_line,
     receive,
     sales_order,
+    warehouse,
 )
 from tests.integration.conftest import Workspace
 
@@ -302,7 +302,7 @@ async def test_a_conversion_that_would_need_rounding_is_refused(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(po), "100", unit="KGM")],
         },
         headers=ws.headers(),
@@ -321,7 +321,7 @@ async def test_units_that_dont_convert_are_refused(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(po), "10", unit="C62")],
         },
         headers=ws.headers(),
@@ -347,7 +347,7 @@ async def test_receipt_line_rules(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [{"purchase_order_line_id": line_id(po), **line}],
         },
         headers=ws.headers(),
@@ -365,7 +365,7 @@ async def test_a_line_of_another_purchase_order_is_refused(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(other), "10")],
         },
         headers=ws.headers(),
@@ -382,7 +382,7 @@ async def test_over_receipt_needs_the_workspace_allowance(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(po), "410")],
         },
         headers=ws.headers(),
@@ -408,7 +408,7 @@ async def test_only_an_issued_open_po_receives(
         GRN,
         json={
             "purchase_order_id": draft["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(draft), "10")],
         },
         headers=ws.headers(),
@@ -424,7 +424,7 @@ async def test_goods_are_not_received_in_the_future(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "received_on": (TODAY + timedelta(days=1)).isoformat(),
             "lines": [receipt_line(line_id(po), "10")],
         },
@@ -442,7 +442,7 @@ async def test_expired_goods_are_rejected_not_accepted(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(po), "10", lot=old)],
         },
         headers=ws.headers(),
@@ -549,7 +549,7 @@ async def test_create_is_idempotent(client: httpx.AsyncClient, ws: Workspace, m:
     po = await import_po(client, ws, m)
     body = {
         "purchase_order_id": po["id"],
-        "location_id": WAREHOUSE,
+        "location_id": await warehouse(client, ws),
         "lines": [receipt_line(line_id(po), "100")],
     }
     headers = {**ws.headers(), "Idempotency-Key": "grn-once-1"}
@@ -665,7 +665,7 @@ async def test_permissions(client: httpx.AsyncClient, ws: Workspace, m: Masters)
     ops = await ws.add_member(Role.OPS)
     body = {
         "purchase_order_id": po["id"],
-        "location_id": WAREHOUSE,
+        "location_id": await warehouse(client, ws),
         "lines": [receipt_line(line_id(po), "10")],
     }
     assert (await client.post(GRN, json=body, headers=viewer)).status_code == 403
@@ -686,7 +686,7 @@ async def test_another_workspace_sees_nothing(
         GRN,
         json={
             "purchase_order_id": po["id"],
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "lines": [receipt_line(line_id(po), "10")],
         },
         headers=other_ws.headers(),

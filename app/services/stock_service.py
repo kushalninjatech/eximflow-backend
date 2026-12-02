@@ -162,12 +162,19 @@ class StockService(BuyingBase):
                 raise UnprocessableError(
                     copy.BUYING["container_not_found"], details={"code": "container_not_found"}
                 )
+        # Opening stock belongs to its location's entity (ADR 0130).
+        entity_id = (
+            await self._live_location(data.location_id, entity_id=None)
+            if data.location_id is not None
+            else None
+        )
         converter = (await self._converters(products))[product.id]
         quantity = self._convert(data.quantity, data.unit or product.unit, product.unit, converter)
         lot = await self._r.lots.add(
             Lot(
                 tenant_id=self._ctx.tenant_id,
-                ref=await self._numbering.next("lot"),
+                entity_id=entity_id,
+                ref=await self._numbering.next("lot", entity_id=entity_id),
                 product_id=product.id,
                 unit=product.unit,
                 status=LotStatus.AVAILABLE.value,

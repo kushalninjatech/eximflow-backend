@@ -29,8 +29,24 @@ SHIP = f"{API}/shipments"
 NOW = datetime(2026, 12, 2, 9, 30, tzinfo=UTC)
 TODAY = NOW.date()
 # A warehouse location (a masters-ext `locations.id`; any UUID until both are merged).
-WAREHOUSE = "0193a5e0-0000-7000-8000-00000000a001"
-WAREHOUSE_2 = "0193a5e0-0000-7000-8000-00000000a002"
+LOCATIONS = f"{API}/locations"
+
+
+async def warehouse(client: httpx.AsyncClient, ws: Workspace, code: str = "WH-MAIN") -> str:
+    """The workspace's warehouse location `code` (masters-ext, ADR 0130), created on first use."""
+    found = ok(await client.get(LOCATIONS, params={"q": code}, headers=ws.headers()))
+    for location in found["items"]:
+        if location["code"] == code:
+            return str(location["id"])
+    body = {
+        "code": code,
+        "name": f"Synthetic warehouse {code}",
+        "kind": "warehouse",
+        "line1": "Plot 9, Synthetic Logistics Park",
+        "city": "Navi Mumbai",
+        "country": "IN",
+    }
+    return str((await post(client, LOCATIONS, body, ws.headers()))["id"])
 
 
 def ctx(ws: Workspace) -> TenantContext:
@@ -199,10 +215,11 @@ async def receive(
     headers: dict[str, str] | None = None,
     **kw: Any,
 ) -> dict[str, Any]:
+    if "location_id" not in kw:
+        kw["location_id"] = await warehouse(client, ws)
     body: dict[str, Any] = {
         "purchase_order_id": po["id"],
         "destination": "warehouse",
-        "location_id": WAREHOUSE,
         "location_label": "Bay 3",
         "delivery_reference": f"DN-{uuid.uuid4().hex[:6]}",
         "lines": lines,
@@ -261,13 +278,13 @@ async def opening_lot(
     *,
     expires: date | None = None,
     made: date | None = None,
-    location: str = WAREHOUSE,
+    location: str | None = None,
     **kw: Any,
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
         "product_id": product_id,
         "quantity": qty,
-        "location_id": location,
+        "location_id": location or await warehouse(client, ws),
         "batch_number": kw.pop("batch_number", f"B-{uuid.uuid4().hex[:5]}"),
         "reason": "Opening balance",
         **kw,

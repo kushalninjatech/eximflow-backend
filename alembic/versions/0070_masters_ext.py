@@ -15,8 +15,9 @@ ADRs 0130-0132 (P1-W1).
   `BEFORE INSERT` trigger (`set_entity_id`) fills it from the row's parent, else the caller's
   chosen entity (`app.entity_id`), else the default entity.
 - `locations` (tenant); registrations gain `location_id`; sales orders reference ship-from and
-  bill-from locations, purchase orders a ship-to location; `check_location_entity` keeps the
-  location in the record's entity.
+  bill-from locations, purchase orders a ship-to location; goods receipts' and lots' `location_id`
+  become foreign keys (NOT VALID: older rows predate locations); `check_location_entity` keeps the
+  location live and in the record's entity.
 - `numbering_series.entity_id`: an entity's own series beside the workspace's.
 - Company bank accounts: one default per entity and currency.
 - `parties.merged_into_id`/`merged_at`, `party_merges`; `party_kyc_documents`;
@@ -83,6 +84,11 @@ SCOPED: dict[str, tuple[tuple[str, str], ...]] = {
     "samples": (("quotations", "quotation_id"), ("requirements", "requirement_id")),
     "buyer_purchase_orders": (("sales_orders", "sales_order_id"),),
     "lc_terms_sheets": (("sales_orders", "sales_order_id"),),
+    # Buy-stock (0073): a receipt and a bill follow their purchase order, a lot its receipt, else
+    # its location (opening stock). Lot allocations and stock movements follow their lot.
+    "goods_receipts": (("purchase_orders", "purchase_order_id"),),
+    "lots": (("goods_receipts", "goods_receipt_id"), ("locations", "location_id")),
+    "vendor_bills": (("purchase_orders", "purchase_order_id"),),
 }
 TRIGGER_ONLY: dict[str, tuple[tuple[str, str], ...]] = {"locations": ()}
 
@@ -91,7 +97,12 @@ LOCATION_REFS: dict[str, tuple[str, ...]] = {
     "sales_orders": ("ship_from_location_id", "bill_from_location_id"),
     "purchase_orders": ("ship_to_location_id",),
     "company_registrations": ("location_id",),
+    "goods_receipts": ("location_id",),
+    "lots": ("location_id",),
 }
+# Buy-stock's location columns, plain UUIDs until locations existed: foreign keys now. NOT VALID:
+# rows written before 0070 named locations that couldn't exist yet; every new write is checked.
+STOCK_LOCATION_FKS = ("goods_receipts", "lots")
 
 NOTIFICATION_KIND = ("notifications", "kind")
 ADDED_KINDS = ("expiry_reminder",)
@@ -883,6 +894,11 @@ def upgrade() -> None:
                 ["id"],
                 ondelete="RESTRICT",
             )
+    for table in STOCK_LOCATION_FKS:
+        op.execute(
+            f"ALTER TABLE {table} ADD CONSTRAINT fk_{table}_location_id_locations "
+            "FOREIGN KEY (location_id) REFERENCES locations (id) ON DELETE RESTRICT NOT VALID"
+        )
     for table, columns in LOCATION_REFS.items():
         listed = ", ".join(columns)
         args = ", ".join(f"'{c}'" for c in columns)
@@ -922,6 +938,10 @@ def downgrade() -> None:
 
     for table in LOCATION_REFS:
         op.execute(f"DROP TRIGGER IF EXISTS trg_{table}_location_entity ON {table}")
+    for table in STOCK_LOCATION_FKS:
+        op.execute(
+            f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS fk_{table}_location_id_locations"
+        )
     for table, column in (
         ("sales_orders", "bill_from_location_id"),
         ("sales_orders", "ship_from_location_id"),

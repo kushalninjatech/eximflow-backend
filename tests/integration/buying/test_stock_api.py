@@ -29,8 +29,6 @@ from tests.integration.buying.support import (
     SO,
     STOCK,
     TODAY,
-    WAREHOUSE,
-    WAREHOUSE_2,
     Masters,
     ctx,
     if_match,
@@ -40,6 +38,7 @@ from tests.integration.buying.support import (
     post,
     problem,
     sales_order,
+    warehouse,
 )
 from tests.integration.conftest import Workspace
 
@@ -87,7 +86,7 @@ async def test_opening_stock_is_a_lot_with_its_movement(
             "product_id": m.sorbitol,
             "quantity": "40",
             "unit": "XBG",
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "batch_number": "OB-1",
             "expires_on": days(200).isoformat(),
             "unit_cost": "2.4000",
@@ -119,7 +118,7 @@ async def test_opening_stock_needs_known_masters(
     body = {
         "product_id": m.sorbitol,
         "quantity": "1",
-        "location_id": WAREHOUSE,
+        "location_id": await warehouse(client, ws),
         "reason": "Opening balance",
         field: str(uuid.uuid4()),
     }
@@ -132,12 +131,12 @@ async def test_opening_stock_needs_a_place_a_reason_and_dates_in_order(
 ) -> None:
     base = {"product_id": m.sorbitol, "quantity": "1", "reason": "Opening balance"}
     assert (await client.post(LOTS, json=base, headers=ws.headers())).status_code == 422
-    no_reason = {**base, "location_id": WAREHOUSE}
+    no_reason = {**base, "location_id": await warehouse(client, ws)}
     no_reason.pop("reason")
     assert (await client.post(LOTS, json=no_reason, headers=ws.headers())).status_code == 422
     bad_dates = {
         **base,
-        "location_id": WAREHOUSE,
+        "location_id": await warehouse(client, ws),
         "manufactured_on": days(10).isoformat(),
         "expires_on": days(5).isoformat(),
     }
@@ -507,7 +506,14 @@ async def test_stock_by_product_location_and_lot(
 ) -> None:
     so = await sales_order(client, ws, m, m.sorbitol)
     a = await opening_lot(client, ws, m.sorbitol, "1000", expires=days(20))
-    await opening_lot(client, ws, m.sorbitol, "500", expires=days(300), location=WAREHOUSE_2)
+    await opening_lot(
+        client,
+        ws,
+        m.sorbitol,
+        "500",
+        expires=days(300),
+        location=await warehouse(client, ws, "WH-2"),
+    )
     held = await opening_lot(client, ws, m.sorbitol, "50", expires=days(400))
     await opening_lot(client, ws, m.citric, "75")
     ok(
@@ -543,8 +549,8 @@ async def test_stock_by_product_location_and_lot(
         )
     )["items"]
     assert {(r["location_id"], r["on_hand"]) for r in places} == {
-        (WAREHOUSE, "1050.0000"),
-        (WAREHOUSE_2, "500.0000"),
+        (await warehouse(client, ws), "1050.0000"),
+        (await warehouse(client, ws, "WH-2"), "500.0000"),
     }
     lots = ok(
         await client.get(
@@ -563,7 +569,9 @@ async def test_stock_by_product_location_and_lot(
     )["items"]
     assert [r["lot_id"] for r in soon] == [a["id"]]
     only_here = ok(
-        await client.get(STOCK, params={"location_id": WAREHOUSE_2}, headers=ws.headers())
+        await client.get(
+            STOCK, params={"location_id": await warehouse(client, ws, "WH-2")}, headers=ws.headers()
+        )
     )["items"]
     assert [(r["product_id"], r["on_hand"]) for r in only_here] == [(m.sorbitol, "500.0000")]
 
@@ -796,7 +804,12 @@ async def test_permissions_and_isolation(
     viewer = await ws.add_member(Role.VIEWER)
     assert ok(await client.get(f"{LOTS}/{lot['id']}", headers=viewer))["id"] == lot["id"]
     assert ok(await client.get(STOCK, headers=viewer))["items"]
-    body = {"product_id": m.sorbitol, "quantity": "1", "location_id": WAREHOUSE, "reason": "x"}
+    body = {
+        "product_id": m.sorbitol,
+        "quantity": "1",
+        "location_id": await warehouse(client, ws),
+        "reason": "x",
+    }
     assert (await client.post(LOTS, json=body, headers=viewer)).status_code == 403
     r = await client.post(
         f"{LOTS}/{lot['id']}/movements",
@@ -818,7 +831,12 @@ async def test_permissions_and_isolation(
 async def test_opening_stock_is_idempotent(
     client: httpx.AsyncClient, ws: Workspace, m: Masters
 ) -> None:
-    body = {"product_id": m.sorbitol, "quantity": "5", "location_id": WAREHOUSE, "reason": "OB"}
+    body = {
+        "product_id": m.sorbitol,
+        "quantity": "5",
+        "location_id": await warehouse(client, ws),
+        "reason": "OB",
+    }
     headers = {**ws.headers(), "Idempotency-Key": "lot-once-1"}
     a = ok(await client.post(LOTS, json=body, headers=headers), 201)
     b = ok(await client.post(LOTS, json=body, headers=headers), 201)

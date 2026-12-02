@@ -30,7 +30,6 @@ from tests.integration.buying.support import (
     SETTINGS,
     STOCK,
     TODAY,
-    WAREHOUSE,
     ctx,
     if_match,
     masters,
@@ -39,6 +38,7 @@ from tests.integration.buying.support import (
     post,
     problem,
     sales_order,
+    warehouse,
 )
 from tests.integration.conftest import Workspace
 
@@ -98,7 +98,7 @@ async def test_import_to_payable_by_hand_with_ai_off(
         {
             "purchase_order_id": po["id"],
             "destination": "warehouse",
-            "location_id": WAREHOUSE,
+            "location_id": await warehouse(client, ws),
             "location_label": "Bay 4, rack B",
             "delivery_reference": "BL-NGB-26-0042",
             "lines": [

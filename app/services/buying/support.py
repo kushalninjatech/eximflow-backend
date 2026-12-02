@@ -80,6 +80,19 @@ class BuyingBase:
         self._numbering = numbering
         self._costs_visible = costs_visible
 
+    async def _live_location(
+        self, location_id: uuid.UUID, *, entity_id: uuid.UUID | None
+    ) -> uuid.UUID:
+        """A live location, of `entity_id` when one is given (422 otherwise, ADR 0130); returns
+        the location's entity."""
+        location = await self._r.lookups.location(location_id)
+        if location is None or (entity_id is not None and location.entity_id != entity_id):
+            raise UnprocessableError(
+                copy.LOCATIONS["invalid"],
+                details={"code": "location_invalid", "location_id": str(location_id)},
+            )
+        return location.entity_id
+
     async def _log(
         self,
         *,
