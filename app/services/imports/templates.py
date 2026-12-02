@@ -1,14 +1,15 @@
 """Import templates rendered from the kind specs (ADR 0106): XLSX, CSV and the field list.
 
 The data sheet (the first sheet, the one imports read) has the headers and one example row; the
-XLSX "Notes" sheet says what each column takes. Output is deterministic (fixed workbook times), so
-the same build always serves the same bytes.
+XLSX "Notes" sheet says what each column takes. Output is deterministic (fixed workbook and ZIP entry
+times), so the same build always serves the same bytes.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -107,7 +108,29 @@ def render_xlsx(kind: ImportKind) -> RenderedTemplate:
     wb.properties.modified = FIXED_TIME
     out = io.BytesIO()
     wb.save(out)
-    return RenderedTemplate(_filename(kind, ImportTemplateFormat.XLSX), XLSX_MEDIA, out.getvalue())
+    data = _fixed_zip_times(out.getvalue())
+    return RenderedTemplate(_filename(kind, ImportTemplateFormat.XLSX), XLSX_MEDIA, data)
+
+
+def _fixed_zip_times(data: bytes) -> bytes:
+    """The XLSX with every ZIP entry stamped FIXED_TIME. openpyxl stamps entries with the current
+    time, so two renders a few seconds apart would otherwise serve different bytes."""
+    stamp = (
+        FIXED_TIME.year,
+        FIXED_TIME.month,
+        FIXED_TIME.day,
+        FIXED_TIME.hour,
+        FIXED_TIME.minute,
+        FIXED_TIME.second,
+    )
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        for info in src.infolist():
+            entry = zipfile.ZipInfo(info.filename, date_time=stamp)
+            entry.compress_type = info.compress_type
+            entry.external_attr = info.external_attr
+            dst.writestr(entry, src.read(info.filename))
+    return out.getvalue()
 
 
 def render(kind: ImportKind, fmt: ImportTemplateFormat) -> RenderedTemplate:
