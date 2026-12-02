@@ -41,6 +41,7 @@ from app.models.customs import CustomsDeclaration
 from app.models.document import Document
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
+from app.models.money import OutgoingPayment
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import (
@@ -53,6 +54,7 @@ from app.models.payments import (
 from app.models.price_list import PriceList
 from app.models.product import Product
 from app.models.quality import Inspection, ProductCertificate
+from app.models.sample import Sample
 from app.models.shipment import Booking, Container, Shipment
 from app.models.shipment_execution import TransportDocument
 from app.models.task import Task
@@ -165,6 +167,12 @@ def _kinds() -> dict[SubjectType, _Kind]:
         ),
         SubjectType.PRICE_LIST: _Kind(
             PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
+        ),
+        SubjectType.OUTGOING_PAYMENT: _Kind(
+            OutgoingPayment, OutgoingPayment.id, OutgoingPayment.ref, OutgoingPayment.bank_reference
+        ),
+        SubjectType.SAMPLE: _Kind(
+            Sample, Sample.id, Sample.ref, Sample.purpose, Sample.archived_at
         ),
         # Product quality (ADRs 0134, 0135).
         SubjectType.PRODUCT_CERTIFICATE: _Kind(
@@ -417,6 +425,10 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
         SubjectType.PRICE_LIST: [
             _own(SubjectType.PRICE_LIST, "ref", PriceList.ref),
             _own(SubjectType.PRICE_LIST, "name", PriceList.name),
+        ],
+        SubjectType.SAMPLE: [
+            _own(SubjectType.SAMPLE, "ref", Sample.ref),
+            _own(SubjectType.SAMPLE, "tracking_number", Sample.tracking_number),
         ],
         SubjectType.PRODUCT_CERTIFICATE: [
             _own(SubjectType.PRODUCT_CERTIFICATE, "certificate_number", ProductCertificate.number)

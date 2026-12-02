@@ -296,6 +296,15 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.bank_timers import register_bank_timers
 
     register_bank_timers(registry)
+    # A desk case's next look (ADR 0211).
+    from app.services.desk_timers import register_desk_timers
+
+    register_desk_timers(registry)
+
+    # Asking a buyer for feedback on a dispatched sample (ADR 0137).
+    from app.services.sample_timers import register_sample_timers
+
+    register_sample_timers(registry)
     # Product certificates about to lapse (ADR 0134).
     from app.core.quality_constants import CERTIFICATE_EXPIRY_TIMER
     from app.services.certificate_timers import handle_certificate_expiry

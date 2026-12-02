@@ -83,6 +83,8 @@ class BuiltinTemplateRead(BaseModel):
     name: str
     ref: str
     source: str
+    # Languages the built-in prints in (label catalogs, ADR 0124); `locale` is the default.
+    languages: list[str] = Field(default_factory=lambda: ["en"])
 
 
 class DocumentTemplatePage(Page[DocumentTemplateRead]):
@@ -107,6 +109,10 @@ class GenerateRequest(StrictModel):
     # Ask the AI to pick the template variant and quote LC 45A (needs Document drafting's AI
     # turned on, ADR 0080; ignored otherwise).
     ai_assist: bool = False
+    # The language to print in (ADR 0124): a workspace template of that language, else the
+    # built-in with that language's labels. Default: the buyer's language when the workspace has
+    # a template or labels for it, else the workspace's, else English.
+    language: Locale | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> Self:
@@ -195,6 +201,8 @@ class TemplatePreviewRequest(StrictModel):
     letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] = Field(
         default_factory=list
     )
+    # The language whose labels `t.*` print (ADR 0124).
+    locale: Locale = "en"
 
 
 def finding_summaries(rows: list[dict[str, Any]]) -> list[FindingSummary]:

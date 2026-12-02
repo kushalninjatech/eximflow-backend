@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -47,10 +48,12 @@ PACK = CountryPack(
         DeclarationType("IMPORT_ENTRY", "Import entry", IMPORT, "iCMS"),
     ),
     incentive_programs=(
-        IncentiveProgram("EPZ", "Export processing zones", IMPORT),
-        IncentiveProgram("SEZ", "Special economic zones", IMPORT),
-        IncentiveProgram("MUB", "Manufacturing under bond", IMPORT),
-        IncentiveProgram("DUTY_REMISSION", "Duty remission scheme", IMPORT),
+        IncentiveProgram("EPZ", "Export processing zones", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram("SEZ", "Special economic zones", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram("MUB", "Manufacturing under bond", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "DUTY_REMISSION", "Duty remission scheme", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("KRA iCMS", "KenTrade NESWS"),
     notes=(

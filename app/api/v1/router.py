@@ -6,16 +6,23 @@ from app.api.ratelimits import webhook_limit
 from app.api.v1.endpoints import (
     access,
     activity,
+    advances,
     ai_features,
+    ai_usage,
     approvals,
     automations,
     bank_submissions,
+    buyer_pos,
     checks,
     comments,
     company,
     compose,
+    consistency,
     country_packs,
     customs,
+    dashboards,
+    desk_cases,
+    dev,
     document_editor,
     document_templates,
     documents,
@@ -32,14 +39,17 @@ from app.api.v1.endpoints import (
     inspections,
     integrations,
     interactions,
+    lc_terms_sheets,
     letters_of_credit,
     memory,
     messages,
     notifications,
+    onboarding,
     operations,
     order_shipments,
     orders,
     outbox,
+    outgoing_payments,
     parties,
     party_banking,
     party_document_requirements,
@@ -53,6 +63,7 @@ from app.api.v1.endpoints import (
     remittances,
     rule_packs,
     sales,
+    samples,
     search,
     shipment_documents,
     shipments,
@@ -73,6 +84,7 @@ api_router.include_router(reference.router)
 api_router.include_router(workspace.router)
 api_router.include_router(access.router)
 api_router.include_router(company.router)
+api_router.include_router(onboarding.router)
 api_router.include_router(parties.router)
 api_router.include_router(party_banking.router)
 api_router.include_router(party_document_requirements.router)
@@ -101,12 +113,15 @@ api_router.include_router(sales.router)
 api_router.include_router(sales.costing_router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
+api_router.include_router(consistency.router)
 api_router.include_router(customs.router)
 api_router.include_router(bank_submissions.router)
 api_router.include_router(letters_of_credit.router)
 api_router.include_router(approvals.router)
 api_router.include_router(automations.router)
 api_router.include_router(ai_features.router)
+api_router.include_router(ai_usage.router)
+api_router.include_router(desk_cases.router)
 api_router.include_router(outbox.router)
 api_router.include_router(follow_ups.router)
 api_router.include_router(stream.router)
@@ -133,7 +148,19 @@ for payments_router in payments.routers:
     api_router.include_router(payments_router)
 for remittances_router in remittances.routers:
     api_router.include_router(remittances_router)
+# Advances, an order's money, statements (ADR 0121); payments out (0122); owner dashboard (0123).
+for advances_router in advances.routers:
+    api_router.include_router(advances_router)
+api_router.include_router(outgoing_payments.router)
+api_router.include_router(dashboards.router)
 api_router.include_router(country_packs.router)
+# Development and test only: 404 elsewhere (ADR 0120 §5).
+api_router.include_router(dev.router)
+# Sell extras: samples (ADR 0137).
+api_router.include_router(samples.router)
+api_router.include_router(buyer_pos.router)
+api_router.include_router(lc_terms_sheets.router)
+api_router.include_router(lc_terms_sheets.lc_router)
 # Webhooks: per-provider, per-IP request limits (ADR 0066).
 api_router.include_router(
     composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]

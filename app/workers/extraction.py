@@ -22,7 +22,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, FeatureReason
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.extraction_constants import ExtractionStatus, ExtractionTrigger
@@ -129,9 +129,16 @@ async def queue_after_render(
 async def run_extraction(ctx: TenantContext, run_id: uuid.UUID) -> ExtractionStatus:
     sessions = session_factory()
     runner = build_runner(sessions)
-    if not await AIFeatureGate.on(sessions).enabled(ctx, AIFeature.DOCUMENT_READING):
-        # Turned off after the run was queued: close it without a model call.
-        await runner.skip(ctx, run_id, reason=AI_OFF_REASON)
+    decision = await AIFeatureGate.on(sessions).decision(ctx, AIFeature.DOCUMENT_READING)
+    if not decision.enabled:
+        # Turned off (or paused by a used-up allowance, ADR 0214) after the run was queued:
+        # close it without a model call.
+        reason = (
+            decision.reason.value
+            if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED
+            else AI_OFF_REASON
+        )
+        await runner.skip(ctx, run_id, reason=reason)
         return ExtractionStatus.SKIPPED
     return await runner.run(ctx, run_id)
 

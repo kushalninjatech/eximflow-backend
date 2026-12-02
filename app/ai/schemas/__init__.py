@@ -8,8 +8,11 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.ai.router.selector import schema_root
+from app.ai.schemas.buyer_po import BuyerPoExtraction
 from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
+from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
@@ -22,6 +25,7 @@ from app.ai.schemas.intake import (
 from app.ai.schemas.message_intent import MessageIntent
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
+from app.ai.schemas.transcript import Transcript
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "message_intent.v1": MessageIntent,
@@ -37,6 +41,9 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "freight_quote_extraction.v1": FreightQuoteExtraction,
     "recovery_wording.v1": RecoveryWording,
     "payment_advice_extraction.v1": PaymentAdviceExtraction,
+    "transcript.v1": Transcript,
+    "desk_selection.v1": DeskSelection,
+    "buyer_po_extraction.v1": BuyerPoExtraction,
     "coa_reading.v1": CoaReading,
 }
 
@@ -53,7 +60,10 @@ def resolve_output_schema(name: str) -> type[BaseModel]:
 
 
 def schema_name_of(output_type: type[BaseModel]) -> str | None:
+    """The registered name of an output type, or of the schema a per-call selector type narrows
+    (`app/ai/router/selector.py`)."""
+    root = schema_root(output_type)
     for name, model in OUTPUT_SCHEMAS.items():
-        if model is output_type:
+        if model is root:
             return name
     return None

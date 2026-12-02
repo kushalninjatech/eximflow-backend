@@ -1,38 +1,39 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}VERIFIED GROSS MASS DECLARATION (SOLAS VI/2){% endblock %}
+{% block heading %}{{ t.vgm.heading }}{% endblock %}
 {% block body %}
 <table class="meta">
-  <tr><th>Reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
-  <tr><th>Shipper</th><td>{{ m.f("seller.name", seller.name) }}</td><th>Booking no.</th><td>{{ transport.booking_number }}</td></tr>
-  <tr><th>Vessel / voyage</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>VGM cut-off</th><td>{{ transport.vgm_cutoff }}</td></tr>
-  {% if transport.pol %}<tr><th>Port of loading</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th></th><td></td></tr>{% endif %}
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.parties.shipper }}</th><td>{{ m.f("seller.name", seller.name) }}</td><th>{{ t.transport.booking_no }}</th><td>{{ transport.booking_number }}</td></tr>
+  <tr><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td><th>{{ t.transport.vgm_cutoff }}</th><td>{{ transport.vgm_cutoff }}</td></tr>
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th></th><td></td></tr>{% endif %}
 </table>
 {% if vgm %}
 <table class="grid">
-  <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">VERIFIED GROSS MASS</th><th>Unit</th><th>Method</th></tr>
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.vgm.verified_gross_mass_caps }}</th><th>{{ t.goods.unit }}</th><th>{{ t.vgm.method }}</th></tr>
   {# One container of several: its fields are not `containers.N.*`, which the document check reads as the shipment's whole container list (ADR 0091). #}
   <tr><td>{{ m.f("vgm.container_number", vgm.container_number) }}</td><td>{{ vgm.size_type }}</td><td>{{ vgm.seals }}</td><td class="num"><strong>{{ m.f("vgm.verified_gross_mass", vgm.verified_gross_mass) }}</strong></td><td>{{ vgm.mass_unit }}</td><td>{{ vgm.method_label }}</td></tr>
 </table>
 <table class="meta">
-  {% if vgm.tare_mass %}<tr><th>Container tare</th><td>{{ vgm.tare_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
-  {% if vgm.cargo_mass %}<tr><th>Packages and cargo items</th><td>{{ vgm.cargo_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
-  {% if vgm.packing_mass %}<tr><th>Packing and securing material</th><td>{{ vgm.packing_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
-  {% if vgm.max_gross_mass %}<tr><th>Maximum gross mass (CSC plate)</th><td>{{ vgm.max_gross_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
-  {% if vgm.weighed_at %}<tr><th>Weighed</th><td>{{ vgm.weighed_at }} {{ vgm.weighing_place }}</td></tr>{% endif %}
-  {% if vgm.weighing_reference %}<tr><th>Weighbridge ticket / certificate</th><td>{{ vgm.weighing_reference }}</td></tr>{% endif %}
-  {% if vgm.method_approval_reference %}<tr><th>Method approval</th><td>{{ vgm.method_approval_reference }}</td></tr>{% endif %}
+  {% if vgm.tare_mass %}<tr><th>{{ t.vgm.container_tare }}</th><td>{{ vgm.tare_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.cargo_mass %}<tr><th>{{ t.vgm.cargo_items }}</th><td>{{ vgm.cargo_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.packing_mass %}<tr><th>{{ t.vgm.packing_material }}</th><td>{{ vgm.packing_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.max_gross_mass %}<tr><th>{{ t.vgm.max_gross_mass }}</th><td>{{ vgm.max_gross_mass }} {{ vgm.mass_unit }}</td></tr>{% endif %}
+  {% if vgm.weighed_at %}<tr><th>{{ t.vgm.weighed }}</th><td>{{ vgm.weighed_at }} {{ vgm.weighing_place }}</td></tr>{% endif %}
+  {% if vgm.weighing_reference %}<tr><th>{{ t.vgm.weighing_reference }}</th><td>{{ vgm.weighing_reference }}</td></tr>{% endif %}
+  {% if vgm.method_approval_reference %}<tr><th>{{ t.vgm.method_approval }}</th><td>{{ vgm.method_approval_reference }}</td></tr>{% endif %}
 </table>
-<p class="declaration">The shipper declares that the gross mass stated above is the VERIFIED GROSS MASS of the packed container, obtained by {{ vgm.method_label }} in accordance with SOLAS Chapter VI, Regulation 2.</p>
-<div class="signature">Signed for {{ seller.name }} by {{ vgm.signatory_name }}{% if vgm.signatory_position %}, {{ vgm.signatory_position }}{% endif %} on {{ vgm.signed_at }}</div>
+<p class="declaration">{{ t.vgm.declaration_one | fill(method=vgm.method_label) }}</p>
+{% set who = vgm.signatory_name ~ (", " ~ vgm.signatory_position if vgm.signatory_position else "") %}
+<div class="signature">{{ t.vgm.signed_by | fill(company=seller.name, name=who, date=vgm.signed_at) }}</div>
 {% else %}
 <table class="grid">
-  <tr><th>Container</th><th>Size/type</th><th>Seals</th><th class="num">Verified gross mass</th><th>Unit</th><th>Method</th><th class="num">Tare</th><th class="num">Cargo</th></tr>
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.vgm.verified_gross_mass }}</th><th>{{ t.goods.unit }}</th><th>{{ t.vgm.method }}</th><th class="num">{{ t.vgm.tare }}</th><th class="num">{{ t.vgm.cargo }}</th></tr>
   {% for c in containers %}{% set i = loop.index0 %}
   <tr><td>{% if c.number %}{{ m.f("containers." ~ i ~ ".number", c.number) }}{% endif %}</td><td>{{ c.size_type }}</td><td>{{ c.seals }}</td><td class="num">{% if c.vgm_weight %}{{ m.f("containers." ~ i ~ ".vgm_weight", c.vgm_weight) }}{% endif %}</td><td>{{ c.weight_unit }}</td><td>{{ c.vgm_method }}</td><td class="num">{{ c.tare_weight }}</td><td class="num">{{ c.cargo_weight }}</td></tr>
   {% endfor %}
 </table>
-<p class="declaration">The shipper declares that the verified gross mass stated above was obtained by the method shown, in accordance with SOLAS Chapter VI, Regulation 2.</p>
-<div class="signature">Authorised person: ______________________ &nbsp; For {{ seller.name }}</div>
+<p class="declaration">{{ t.vgm.declaration_all }}</p>
+<div class="signature">{{ t.vgm.authorised_person }} ______________________ &nbsp; {{ t.signature.for_company }} {{ seller.name }}</div>
 {% endif %}
 {% endblock %}

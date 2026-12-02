@@ -36,6 +36,8 @@
    - The data is master data only: the product, the spec version and every required parameter with
      its printed limits, the results and conformity, batch details, the lab. The issuer is our
      company; the shipment's customer is named when the inspection is on a shipment.
+   - Its words come from the label catalog (section `coa`, ADR 0124), so it prints in the
+     template's language; conformity words and the conclusion are catalog keys the data picks.
    - It is part of the agreement check (ADR 0052): product, batch and each row's parameter,
      specification and result must print exactly, so a workspace template can't drop or change a
      result. Through the data editor (ADR 0095) the rows, outcome and concession can't be

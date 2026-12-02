@@ -52,6 +52,7 @@ from app.schemas.document_editor import (
     OverrideRead,
     RevisionRead,
 )
+from app.services.compose import labels as catalog
 from app.services.compose import overrides as ov
 from app.services.compose.agreement import extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap
@@ -235,7 +236,8 @@ class DocumentEditorService(ComposeService):
             row = await self._r.templates.get(gen.template_id)
             if row is not None:
                 return _tenant_resolved(row)
-        return _builtin_resolved(builtin(ComposeDocType(gen.document_type_code)))
+        language = catalog.supported(gen.locale) or catalog.DEFAULT_LANGUAGE
+        return _builtin_resolved(builtin(ComposeDocType(gen.document_type_code)), language)
 
     async def _data_read(self, doc: Document, gen: GeneratedDocument) -> DocumentDataRead:
         base = dict(gen.base_context or gen.context)
@@ -393,6 +395,7 @@ class DocumentEditorService(ComposeService):
             shipment_id=gen.shipment_id,
             sales_order_id=None if gen.shipment_id else gen.sales_order_id,
             letterhead_lines=template.letterhead_lines,
+            language=template.locale,
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,

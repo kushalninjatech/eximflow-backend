@@ -56,6 +56,9 @@ class RouteReason(StrEnum):
     CONDITIONS_NOT_MET = "conditions_not_met"
     POLICY_ALLOWS = "policy_allows"
     SENT_BY_PERSON = "sent_by_person"
+    # It would have run on its own, but this month's allowance for automatic actions is used up
+    # and the workspace chose to pause (ADR 0214): a person approves it instead.
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
 
 
 class AutonomyLevel(StrEnum):
@@ -143,6 +146,10 @@ class ActionType(StrEnum):
     # Internal decisions on what the AI learned (BUILD_PROMPT §11.2): always a person's call.
     CONFIRM_MEMORY = "confirm_memory"
     ADOPT_RULE = "adopt_rule"
+    # A change to a record that AI read or worked out (ETD from a booking confirmation, a
+    # container number from a BL draft). Applied inside our database by the approving person
+    # through the record's single writer, at the version the AI saw (ADR 0210 §4.4, ADR 0211).
+    APPLY_RECORD_CHANGE = "apply_record_change"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -157,6 +164,12 @@ NEVER_AUTOMATIC: Final = frozenset(
         ActionType.ADOPT_RULE,
     }
 )
+
+# Not NEVER_AUTOMATIC, but with no automatic path in v1: no policy may raise them above
+# `always_ask` and routing always asks a person. `apply_record_change` is applied as the person
+# who approves it, so an automatic route has no one to apply it as (ADR 0211). Earned-autonomy
+# gates (ADR 0213) may open a path later; until then this set is the guard.
+PERSON_ONLY: Final = frozenset({ActionType.APPLY_RECORD_CHANGE})
 
 # Outbox kind for every outbound message; other approved actions use `approval.<action_type>`.
 MESSAGE_OUTBOX_KIND: Final = "message.send"
@@ -228,6 +241,7 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         _spec(ActionType.DELETE_DATA, sends=False, decision=True),
         _spec(ActionType.CONFIRM_MEMORY, sends=False, decision=True, internal=True),
         _spec(ActionType.ADOPT_RULE, sends=False, decision=True, internal=True),
+        _spec(ActionType.APPLY_RECORD_CHANGE, sends=False, decision=True, internal=True),
     )
 }
 
@@ -251,8 +265,11 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
     AutomationKey.FREIGHT_QUOTES: frozenset(
         {ActionType.SELECT_FREIGHT_QUOTE, ActionType.SEND_MESSAGE}
     ),
-    # Buyer updates, and the carrier/forwarder messages of a chosen recovery plan (ADR 0057).
-    AutomationKey.LIVE_TRACKING: frozenset({ActionType.SEND_BUYER_UPDATE, ActionType.SEND_MESSAGE}),
+    # Buyer updates, and the carrier/forwarder messages of a chosen recovery plan (ADR 0057);
+    # carrier data that changes a record a person typed is proposed as a record change (ADR 0211).
+    AutomationKey.LIVE_TRACKING: frozenset(
+        {ActionType.SEND_BUYER_UPDATE, ActionType.SEND_MESSAGE, ActionType.APPLY_RECORD_CHANGE}
+    ),
     # Payment reminders, and correction requests to the customs broker when a declaration
     # blocks an incentive claim (ADR 0045). Government filings stay drafted for a person.
     AutomationKey.COLLECTIONS: frozenset(

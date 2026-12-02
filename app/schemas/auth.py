@@ -33,6 +33,8 @@ class CurrentUser(BaseModel):
     role: Role
     email: str
     permissions: frozenset[Permission]
+    # A second factor was verified in this session (ADR 0119 §3).
+    two_factor: bool = False
 
 
 class TenantRead(BaseModel):
@@ -56,6 +58,8 @@ class TenantRead(BaseModel):
     signatories: list[Signatory] = Field(default_factory=list)
     has_logo: bool = False
     has_letterhead: bool = False
+    # Every member must sign in with a second factor (ADR 0119 §3; `/workspace/security`).
+    require_two_factor: bool = False
 
 
 class TenantUpdate(StrictModel):
@@ -136,3 +140,23 @@ class TenantProvision(StrictModel):
     owner_name: ShortText
     owner_auth_provider: str
     owner_auth_subject: str
+
+
+class SecurityPolicyRead(BaseModel):
+    """Sign-in security of the workspace (SET-15, ADR 0119 §3)."""
+
+    require_two_factor: bool = Field(
+        description="Every request needs a second factor verified in the member's session."
+    )
+    session_two_factor: bool = Field(
+        description="Your current session has a verified second factor (required before you can "
+        "turn the policy on)."
+    )
+    sso: str = Field(
+        description="Single sign-on is set up with the sign-in provider's enterprise connections "
+        "(SAML or OIDC), not through this API."
+    )
+
+
+class SecurityPolicyUpdate(StrictModel):
+    require_two_factor: bool

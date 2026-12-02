@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
@@ -48,9 +49,16 @@ PACK = CountryPack(
         DeclarationType("TRANSIT_DECLARATION", "Transit declaration", IMPORT),
     ),
     incentive_programs=(
-        IncentiveProgram("FREE_ZONE", "Free zones (e.g. JAFZA)", IMPORT),
-        IncentiveProgram("DUTY_SUSPENSION", "Customs duty suspension / bonded warehouses", IMPORT),
-        IncentiveProgram("REEXPORT_REFUND", "GCC duty refund on re-export", EXPORT),
+        IncentiveProgram("FREE_ZONE", "Free zones (e.g. JAFZA)", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "DUTY_SUSPENSION",
+            "Customs duty suspension / bonded warehouses",
+            IMPORT,
+            kind=ProgrammeKind.RELIEF,
+        ),
+        IncentiveProgram(
+            "REEXPORT_REFUND", "GCC duty refund on re-export", EXPORT, kind=ProgrammeKind.DRAWBACK
+        ),
     ),
     customs_systems=("Dubai Trade / Mirsal 2", "ATLP (Abu Dhabi)"),
     notes=(

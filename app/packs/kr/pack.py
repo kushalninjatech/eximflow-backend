@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
@@ -61,9 +62,15 @@ PACK = CountryPack(
         DeclarationType("IMPORT_DECLARATION", "Import declaration (수입신고)", IMPORT, "UNI-PASS"),
     ),
     incentive_programs=(
-        IncentiveProgram("DRAWBACK", "Customs duty drawback (individual / simplified)"),
-        IncentiveProgram("BONDED_FACTORY", "Bonded factories", IMPORT),
-        IncentiveProgram("FEZ_FTZ", "Free economic / free trade zones", IMPORT),
+        IncentiveProgram(
+            "DRAWBACK",
+            "Customs duty drawback (individual / simplified)",
+            kind=ProgrammeKind.DRAWBACK,
+        ),
+        IncentiveProgram("BONDED_FACTORY", "Bonded factories", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "FEZ_FTZ", "Free economic / free trade zones", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("UNI-PASS",),
     notes=(

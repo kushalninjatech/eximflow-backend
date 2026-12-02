@@ -1,7 +1,7 @@
 # P1-W1 · product-quality
 
-*Branch `feat/product-quality` from main `6875a9f` (head migration 0057). Migration `0071`
-(down `0057`). ADRs 0133–0135.*
+*Branch `feat/product-quality` from main `6875a9f` (head migration 0057); merged with `merge/build-3` and re-chained. Migration `0071`
+(down `0072`). ADRs 0133–0135.*
 
 Build Map rows: 49 Specifications for certificates of analysis · 50 Product certificates and SDS
 with expiry · 51 Approved suppliers per product · 71 Quality checks and certificates of analysis.

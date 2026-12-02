@@ -12,12 +12,14 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
     check_tax_id,
     normalize_tax_id,
 )
+from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
 
@@ -92,12 +94,17 @@ PACK = CountryPack(
         DeclarationType("MVE", "Manifestación de valor (MVE)", IMPORT, "VUCEM"),
     ),
     incentive_programs=(
-        IncentiveProgram("IMMEX", "IMMEX (manufacturing, maquila and export services)", IMPORT),
-        IncentiveProgram("PROSEC", "PROSEC sectoral promotion programmes", IMPORT),
-        IncentiveProgram("DRAWBACK", "Draw back (duty refund)"),
-        IncentiveProgram("IVA_IEPS_CERT", "Certificación IVA/IEPS", IMPORT),
-        IncentiveProgram("RFE", "Recinto Fiscalizado Estratégico", IMPORT),
+        IMMEX,
+        IncentiveProgram(
+            "PROSEC", "PROSEC sectoral promotion programmes", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram("DRAWBACK", "Draw back (duty refund)", kind=ProgrammeKind.DRAWBACK),
+        IVA_IEPS_CERT,
+        IncentiveProgram(
+            "RFE", "Recinto Fiscalizado Estratégico", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
+    parameters=PARAMETERS,
     customs_systems=("VUCEM", "SAAI"),
     notes=(
         "Fiscal year is the calendar year (Código Fiscal de la Federación).",
@@ -107,5 +114,6 @@ PACK = CountryPack(
     sources=(
         "https://www.solucionfactible.com/sfic/capitulos/timbrado/rfc-digito-verificador_en.jsp",
         "https://www.pwc.com/mx/es/impuestos/novedades-fiscales/decreto-reforma-diversas-disposiciones-ley-aduanera.html",
+        "https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf",
     ),
 )

@@ -2,7 +2,7 @@
 certificates of analysis
 
 Revision ID: 0071
-Revises: 0057
+Revises: 0072
 Create Date: 2026-12-02
 
 ADRs 0133-0135. Tables generated from the models, then edited by hand.
@@ -40,7 +40,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0071"
-down_revision: str | None = "0057"
+down_revision: str | None = "0072"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

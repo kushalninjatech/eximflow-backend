@@ -34,6 +34,15 @@ class CheckRuleRepository(BaseRepository[CheckRule]):
 class CheckRunRepository(BaseRepository[CheckRun]):
     model = CheckRun
 
+    async def latest_for_shipment(self, shipment_id: uuid.UUID) -> CheckRun | None:
+        stmt = (
+            select(CheckRun)
+            .where(CheckRun.shipment_id == shipment_id)
+            .order_by(CheckRun.started_at.desc(), CheckRun.id.desc())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
 
 class DiscrepancyRepository(BaseRepository[Discrepancy]):
     model = Discrepancy

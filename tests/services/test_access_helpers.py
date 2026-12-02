@@ -27,19 +27,22 @@ from tests.access_support import DE_BIC, DE_IBAN, DE_VAT, GSTIN, IN_IFSC, IN_SWI
 
 def test_tax_ids_are_typed_and_normalised_by_the_party_country() -> None:
     assert validate_tax_ids("IN", [{"type": "gstin", "value": GSTIN.lower()}]) == [
-        {"type": "GSTIN", "value": GSTIN}
+        {"type": "GSTIN", "value": GSTIN, "status": "verified"}
     ]
     assert validate_tax_ids("DE", [{"type": "VAT", "value": "DE 987 654 328"}]) == [
-        {"type": "VAT", "value": DE_VAT}
+        {"type": "VAT", "value": DE_VAT, "status": "verified"}
+    ]
+    assert validate_tax_ids("US", [{"type": "EIN", "value": "12-3456789"}]) == [
+        {"type": "EIN", "value": "123456789", "status": "format_checked"}
     ]
 
 
 def test_untyped_and_unknown_jurisdictions_keep_the_value() -> None:
     assert validate_tax_ids("IN", [{"type": "TAX", "value": "ab-12 34"}]) == [
-        {"type": "TAX", "value": "AB1234"}
+        {"type": "TAX", "value": "AB1234", "status": "unverified"}
     ]
     assert validate_tax_ids("ZZ", [{"type": "NIF", "value": "x 1"}]) == [
-        {"type": "NIF", "value": "X1"}
+        {"type": "NIF", "value": "X1", "status": "unverified"}
     ]
 
 
@@ -56,6 +59,44 @@ def test_invalid_tax_ids_are_422(country: str, entry: dict[str, str], code: str)
         validate_tax_ids(country, [entry])
     assert err.value.details is not None
     assert err.value.details["code"] == code
+    assert err.value.field_errors is not None
+    assert len(err.value.field_errors) == 1
+    field = "type" if code == "tax_id_type_unknown" else "value"
+    assert err.value.field_errors[0]["loc"] == ["body", "tax_ids", 0, field]
+
+
+def test_every_refused_tax_id_is_a_field_error() -> None:
+    entries = [
+        {"type": "GSTIN", "value": GSTIN},
+        {"type": "GSTIN", "value": "27AAPFU0939F1ZX"},
+        {"type": "TAX", "value": "anything"},
+        {"type": "VAT", "value": DE_VAT},
+    ]
+    with pytest.raises(UnprocessableError) as err:
+        validate_tax_ids("IN", entries)
+    exc = err.value
+    assert exc.message == "2 tax ids need attention."
+    assert exc.details is not None
+    assert exc.details["code"] == "tax_id_invalid"  # the first refused id
+    assert exc.details["validation"] == "tax_id.checksum"
+    assert exc.field_errors == [
+        {
+            "loc": ["body", "tax_ids", 1, "value"],
+            "msg": "GSTIN: This GSTIN has a wrong check character; please re-check the number.",
+            "type": "tax_id.checksum",
+        },
+        {
+            "loc": ["body", "tax_ids", 3, "type"],
+            "msg": "VAT is not a tax id used in India. Use one of: GSTIN, IEC, PAN, OTHER, TAX.",
+            "type": "tax_id.type_unknown",
+        },
+    ]
+
+
+def test_unofficial_check_digit_mismatch_is_kept_with_format_status() -> None:
+    # Canadian BN: Luhn is widely used but unpublished (ADR 0011): never a block.
+    out = validate_tax_ids("CA", [{"type": "BN", "value": "123456789"}])
+    assert out == [{"type": "BN", "value": "123456789", "status": "format_checked"}]
 
 
 # ---------------------------------------------------------------- bank values

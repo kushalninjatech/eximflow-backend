@@ -28,8 +28,8 @@ def _data(**kw: object) -> TariffData:
     return TariffData(**base)  # type: ignore[arg-type]
 
 
-def test_registry_has_india_only_for_now() -> None:
-    assert set(TARIFF_DATA) == {"IN"}
+def test_registry_has_india_and_china() -> None:
+    assert set(TARIFF_DATA) == {"IN", "CN"}
     assert tariff_data("in") is IN_DATA
     assert tariff_data("DE") is None
     assert tariff_data(None) is None

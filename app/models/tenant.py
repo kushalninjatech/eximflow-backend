@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, String
+from sqlalchemy import CheckConstraint, String, false, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TenantStatus, TradeRole
+from app.core.setup_constants import ScreeningStatus
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_array_check, enum_check
 
 
@@ -16,6 +18,7 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "tenants"
     __table_args__ = (
         enum_check("status", TenantStatus),
+        enum_check("screening_status", ScreeningStatus),
         enum_array_check("trade_roles", TradeRole),
         CheckConstraint(
             "fiscal_year_start_month BETWEEN 1 AND 12", name="fiscal_year_start_month_valid"
@@ -48,6 +51,17 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Object keys (under the tenant's storage root) of the validated brand images.
     logo_key: Mapped[str | None] = mapped_column(String(300), default=None)
     letterhead_key: Mapped[str | None] = mapped_column(String(300), default=None)
+    # Every request needs a second factor verified in the session (ADR 0119 §3; owners/admins
+    # set it; enforced from the auth provider's session claims in `AuthService.resolve`).
+    require_two_factor: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Sign-up screening (ADR 0120): `review` when the workspace's jurisdiction is on the dated
+    # list; the workspace keeps working until a person decides.
+    screening_status: Mapped[str] = mapped_column(
+        String(16), default=ScreeningStatus.CLEAR, server_default=text("'clear'")
+    )
+    screening_jurisdiction: Mapped[str | None] = mapped_column(String(8), default=None)
+    screened_at: Mapped[datetime | None] = mapped_column(default=None)
+    screening_list_version: Mapped[date | None] = mapped_column(default=None)
 
     @property
     def has_logo(self) -> bool:

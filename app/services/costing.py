@@ -150,13 +150,33 @@ class ElementIn:
 
 
 @dataclass(frozen=True)
-class IncentiveIn:
-    code: str
-    name: str
+class IncentiveLineIn:
+    """A rate for one line (pack data, ADR 0138): `line` is the 0-based line index. A cap limits
+    the amount per unit of the line's own unit, in `cap_currency` (converted with the sheet's
+    exchange rates)."""
+
+    line: int
     rate_pct: Decimal
+    cap_per_unit: Decimal | None = None
+    cap_currency: str | None = None
 
     def __post_init__(self) -> None:
         _decimal("rate_pct", self.rate_pct)
+        _decimal("cap_per_unit", self.cap_per_unit, optional=True)
+
+
+@dataclass(frozen=True)
+class IncentiveIn:
+    """One programme: a single rate on the whole FOB value (typed by a person), or a rate per
+    line read from the country pack (`lines`; lines without one earn nothing)."""
+
+    code: str
+    name: str
+    rate_pct: Decimal | None = None
+    lines: tuple[IncentiveLineIn, ...] = ()
+
+    def __post_init__(self) -> None:
+        _decimal("rate_pct", self.rate_pct, optional=True)
 
 
 @dataclass(frozen=True)
@@ -206,11 +226,22 @@ class LineTermResult:
 
 
 @dataclass(frozen=True)
+class IncentiveLineResult:
+    ref: str | None
+    rate_pct: Decimal
+    amount: Decimal
+    # The cap, not the rate, decided the amount.
+    capped: bool
+
+
+@dataclass(frozen=True)
 class IncentiveResult:
     code: str
     name: str
-    rate_pct: Decimal
+    # None when the rate is per line (pack data).
+    rate_pct: Decimal | None
     amount: Decimal
+    lines: tuple[IncentiveLineResult, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -370,8 +401,23 @@ def _validate(data: CostingInput) -> None:
         if inc.code in codes:
             raise CostingError("duplicate_incentive", code=inc.code)
         codes.add(inc.code)
-        if not ZERO <= inc.rate_pct < HUNDRED:
+        if inc.rate_pct is not None and inc.lines:
+            raise CostingError("incentive_rate_or_lines", code=inc.code)
+        if inc.rate_pct is not None and not ZERO <= inc.rate_pct < HUNDRED:
             raise CostingError("percent_out_of_range")
+        seen_lines: set[int] = set()
+        for ln in inc.lines:
+            if not 0 <= ln.line < len(data.lines) or ln.line in seen_lines:
+                raise CostingError("incentive_line_unknown", code=inc.code, line=ln.line + 1)
+            seen_lines.add(ln.line)
+            if not ZERO <= ln.rate_pct < HUNDRED:
+                raise CostingError("percent_out_of_range")
+            if (ln.cap_per_unit is None) != (ln.cap_currency is None):
+                raise CostingError("incentive_cap_currency", code=inc.code)
+            if ln.cap_per_unit is not None and ln.cap_per_unit < ZERO:
+                raise CostingError("negative_amount")
+            if ln.cap_currency is not None:
+                _digits(ln.cap_currency)
 
 
 def _build_lines(data: CostingInput, fx: _Fx) -> list[_Line]:
@@ -467,8 +513,9 @@ def calculate(data: CostingInput) -> CostingResult:
                 assert data.margin_pct is not None
                 ln.margin = data.margin_pct / HUNDRED
         terms = [_term(term, lines, data, quantum) for term in LADDER]
-        fob = next(t for t in terms if t.incoterm is IncotermCode.FOB).price_total
-        terms = [_with_incentives(t, fob, data.incentives, quantum) for t in terms]
+        fob_term = next(t for t in terms if t.incoterm is IncotermCode.FOB)
+        found = _incentives(fob_term, data.incentives, fx, quantum)
+        terms = [_with_incentives(t, found) for t in terms]
     margins = tuple(
         LineMargin(ln.ref, _round(ln.margin * HUNDRED, PCT_QUANTUM), ln.from_target) for ln in lines
     )
@@ -555,15 +602,37 @@ def _term(
     )
 
 
-def _with_incentives(
-    term: TermResult, fob: Decimal, incentives: Sequence[IncentiveIn], quantum: Decimal
-) -> TermResult:
-    if term.incoterm is IncotermCode.EXW or not incentives:
+def _incentives(
+    fob: TermResult, incentives: Sequence[IncentiveIn], fx: _Fx, quantum: Decimal
+) -> tuple[IncentiveResult, ...]:
+    """Each programme's amount on the FOB value: one rate on the total, or per line (each line
+    rounded once, never above its cap; the programme's amount is the sum of its printed lines)."""
+    out: list[IncentiveResult] = []
+    for inc in incentives:
+        if inc.rate_pct is not None:
+            amount = _round(fob.price_total * inc.rate_pct / HUNDRED, quantum)
+            out.append(IncentiveResult(inc.code, inc.name, inc.rate_pct, amount))
+            continue
+        lines: list[IncentiveLineResult] = []
+        for ln in sorted(inc.lines, key=lambda x: x.line):
+            priced = fob.lines[ln.line]
+            exact = priced.line_total * ln.rate_pct / HUNDRED
+            capped = False
+            if ln.cap_per_unit is not None:
+                limit = ln.cap_per_unit * priced.quantity * fx.factor(ln.cap_currency)
+                if limit < exact:
+                    exact, capped = limit, True
+            lines.append(
+                IncentiveLineResult(priced.ref, ln.rate_pct, _round(exact, quantum), capped)
+            )
+        total = sum((x.amount for x in lines), ZERO)
+        out.append(IncentiveResult(inc.code, inc.name, None, total, tuple(lines)))
+    return tuple(out)
+
+
+def _with_incentives(term: TermResult, found: tuple[IncentiveResult, ...]) -> TermResult:
+    if term.incoterm is IncotermCode.EXW or not found:
         return term
-    found = tuple(
-        IncentiveResult(i.code, i.name, i.rate_pct, _round(fob * i.rate_pct / HUNDRED, quantum))
-        for i in incentives
-    )
     total = sum((i.amount for i in found), ZERO)
     with_inc = term.margin_amount + total
     return TermResult(

@@ -15,6 +15,10 @@ certificate_arn = "arn:aws:acm:ap-south-1:111111111111:certificate/00000000-0000
 waf_web_acl_arn = null
 cors_origins    = ["https://app.eximflow.online"]
 
+# Data residency for AI providers (ADR 0013 amendment 1). Decide per cell: "global" admits the
+# providers' global endpoints; an in-region-only list admits no model until one is configured.
+ai_allowed_regions = ["global"] # TODO(verify) with the owner for the India cell
+
 db_instance_class       = "db.t4g.medium"
 db_allocated_storage_gb = 50
 redis_node_type         = "cache.t4g.small"

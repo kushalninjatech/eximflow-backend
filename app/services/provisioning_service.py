@@ -8,6 +8,7 @@ import uuid
 from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction, MembershipStatus, Role
 from app.core.exceptions import ConflictError
+from app.core.setup_constants import ScreeningSource
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
@@ -18,6 +19,7 @@ from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
 from app.schemas.auth import TenantProvision
 from app.services.numbering_service import NumberingService
+from app.services.screening_service import ScreeningService
 
 
 class ProvisioningService:
@@ -27,7 +29,23 @@ class ProvisioningService:
     async def provision(
         self, data: TenantProvision, *, fiscal_year_start_month: int = 1
     ) -> tuple[uuid.UUID, uuid.UUID]:
-        """Returns (tenant_id, owner user_id)."""
+        """Returns (tenant_id, owner user_id). A new workspace is screened first (ADR 0120): one in
+        a refused jurisdiction is not created (403 `jurisdiction_restricted`, logged); one that
+        matches a review entry is created and flagged for review."""
+        screening = ScreeningService(self._sessions)
+        async with system_session(self._sessions) as s:
+            tenants = TenantRepository(s)
+            existing = await tenants.get_by_slug(data.slug)
+            if existing is None and data.external_org_id:
+                existing = await tenants.get_by_external_org_id(data.external_org_id)
+        review = None
+        if existing is None:
+            review = await screening.check_new_workspace(
+                country=data.country,
+                source=ScreeningSource.SIGNUP,
+                name=data.name,
+                external_org_id=data.external_org_id,
+            )
         async with system_session(self._sessions) as s:
             tenants, users, identities = (
                 TenantRepository(s),
@@ -87,6 +105,8 @@ class ProvisioningService:
                 ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
             )
             await numbering.ensure_defaults()
+        if review is not None:
+            await screening.flag_new_workspace(tenant_id, review, source=ScreeningSource.SIGNUP)
         return tenant_id, user_id
 
     async def add_member(

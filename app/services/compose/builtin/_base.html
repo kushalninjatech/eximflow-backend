@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="{% block lang %}en{% endblock %}">
+<html lang="{% block lang %}{{ lang }}{% endblock %}">
 <head>
 <meta charset="utf-8">
 <title>{% block title %}{{ doc.type }} {{ doc.number }}{% endblock %}</title>
 <style>
 @page { size: A4; margin: 14mm 12mm 16mm 12mm;
-  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; } }
+  @bottom-right { content: "{{ t.common.page }} " counter(page) " {{ t.common.page_of }} " counter(pages); font-size: 8pt; } }
 body { font-family: "DejaVu Sans", "Helvetica", "Arial", sans-serif; font-size: 9pt; color: #111; }
 h1 { font-size: 15pt; margin: 0 0 4mm 0; letter-spacing: 0.5px; }
 h3 { font-size: 8pt; text-transform: uppercase; color: #555; margin: 0 0 1mm 0; }

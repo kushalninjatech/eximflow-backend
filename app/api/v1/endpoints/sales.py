@@ -10,9 +10,10 @@ or anyone who writes trade data) use them (ADR 0025). Writes to an existing reco
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import (
     get_cost_sheet_service,
@@ -34,6 +35,7 @@ from app.schemas.sales import (
     CostSheetPut,
     CostSheetRead,
     Fulfilment,
+    IncentiveRatesPreview,
     LineCancelRequest,
     MarginApprovalRequest,
     OrderRequirements,
@@ -140,6 +142,28 @@ async def put_cost_sheet(
     result = await service.put_sheet(quotation_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+@router.get(
+    "/quotations/{quotation_id}/incentive-rates",
+    response_model=IncentiveRatesPreview,
+    dependencies=COSTS,
+    summary="Export incentive and refund rates the country pack notifies for each line",
+    openapi_extra=screens("QUO-03"),
+)
+async def list_quotation_incentive_rates(
+    quotation_id: uuid.UUID,
+    on: date | None = None,
+    destination: Annotated[str | None, Query(pattern=r"^[A-Za-z]{2}$")] = None,
+    service: CostSheetService = Depends(get_cost_sheet_service),
+) -> IncentiveRatesPreview:
+    """Per line and programme: the rate in force on `on` (default today) for the line's export
+    tariff code and the destination (default the buyer's country), with its source, effective
+    dates and `verified` flag. A cost sheet takes them with `source: pack`; unverified rates are
+    applied only when a person confirms them."""
+    return await service.incentive_rates(
+        quotation_id, on=on, destination=destination.upper() if destination else None
+    )
 
 
 # ---------------------------------------------------------------- quotations (QUO-05/07/08)

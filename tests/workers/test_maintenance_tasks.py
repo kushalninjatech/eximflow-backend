@@ -12,6 +12,7 @@ from app.clients.queue.fake import FakeTaskQueue
 from app.core.constants import ActorType
 from app.core.tenancy import NoTenantContextError, TenantContext
 from app.services.maintenance_service import TENANT_SWEEP_TASK, PurgeReport, SweepReport
+from app.services.screening_service import RescreenReport
 from app.workers import maintenance
 from app.workers.base import TENANT_KWARG
 from app.workers.celery_app import celery_app
@@ -39,10 +40,19 @@ class FakeMaintenance:
         return SweepReport(risk_changed=1, documents_requeued=2)
 
 
+class FakeScreening:
+    def __init__(self, sessions: object) -> None:
+        pass
+
+    async def rescreen_all(self) -> RescreenReport:
+        return RescreenReport(screened=9, flagged=[uuid.uuid4(), uuid.uuid4()])
+
+
 @pytest.fixture(autouse=True)
 def fake(monkeypatch: pytest.MonkeyPatch) -> None:
     FakeMaintenance.seen = []
     monkeypatch.setattr(maintenance, "MaintenanceService", FakeMaintenance)
+    monkeypatch.setattr(maintenance, "ScreeningService", FakeScreening)
     monkeypatch.setattr(maintenance, "get_task_queue", FakeTaskQueue)
 
 
@@ -51,7 +61,9 @@ def test_beat_schedules_maintenance() -> None:
     assert schedule["maintenance-partitions"]["task"] == maintenance.PARTITIONS_TASK
     assert schedule["maintenance-purge"]["task"] == maintenance.PURGE_TASK
     assert schedule["maintenance-sweep"]["task"] == maintenance.SWEEP_SCAN_TASK
+    assert schedule["maintenance-rescreen"]["task"] == maintenance.RESCREEN_TASK
     for name in (
+        maintenance.RESCREEN_TASK,
         maintenance.PARTITIONS_TASK,
         maintenance.PURGE_TASK,
         maintenance.SWEEP_SCAN_TASK,
@@ -64,6 +76,7 @@ def test_cell_tasks_return_counts() -> None:
     assert maintenance.ensure_partitions() == 3
     assert maintenance.purge() == 7
     assert maintenance.sweep_scan() == 5
+    assert maintenance.rescreen() == 2
 
 
 def test_tenant_sweep_needs_and_uses_its_tenant() -> None:

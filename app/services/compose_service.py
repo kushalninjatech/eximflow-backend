@@ -68,6 +68,7 @@ from app.services.approval_service import ApprovalService
 from app.services.brand_images import load_image
 from app.services.check_service import CheckService
 from app.services.compose import exports
+from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap, build_view, shared_fields
 from app.services.compose.finalize import blocking_rules, doc_name
@@ -106,6 +107,10 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.INS: "insurance_declaration",
     ComposeDocType.LC_COVER: "lc_presentation",
     ComposeDocType.DRAFT: "bill_of_exchange",
+    ComposeDocType.BC: "beneficiary_certificate",
+    ComposeDocType.SHIPPING_ADVICE: "shipment_advice",
+    # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
+    ComposeDocType.LC_TERMS: "lc_terms_sheet",
     ComposeDocType.COA: "certificate_of_analysis",
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
@@ -169,12 +174,15 @@ def safe_name(doc_type: ComposeDocType, number: str, extension: str) -> str:
     return f"{doc_type.value}-{stem}{extension}"[:200]
 
 
-def _builtin_resolved(t: BuiltinTemplate) -> ResolvedTemplate:
+def _builtin_resolved(
+    t: BuiltinTemplate, language: str = catalog.DEFAULT_LANGUAGE
+) -> ResolvedTemplate:
+    """A built-in template printing in `language` (its labels, ADR 0124)."""
     return ResolvedTemplate(
         source=t.source,
         ref=t.ref,
         variant=t.variant,
-        locale=t.locale,
+        locale=language,
         template_id=None,
         letterhead_lines=(),
         logo_document_id=None,
@@ -246,31 +254,17 @@ class ComposeService:
     ) -> GeneratedDocumentRead:
         doc_type = req.type
         self._ensure_cost_access(doc_type)
-        explicit = await self._explicit_template(req.template_id, doc_type)
-        letterhead = tuple(explicit.letterhead_lines) if explicit else ()
-        loader = SnapshotLoader(self._r, self._ctx.tenant_id)
-        loaded = await loader.for_request(
-            doc_type,
-            shipment_id=req.shipment_id,
-            sales_order_id=req.sales_order_id,
-            letterhead_lines=letterhead,
-            quotation_id=req.quotation_id,
-            purchase_order_id=req.purchase_order_id,
-            inspection_id=req.inspection_id,
-        )
+        explicit = await self._explicit_template(req.template_id, doc_type, req.language)
+        loaded = await self._load(req, explicit)
         loaded = await self._scoped(doc_type, loaded, container)
         assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
-        template = explicit or await self._pick_template(doc_type, loaded, assist.variant)
-        if explicit is None and template.letterhead_lines:
-            loaded = await loader.for_request(
-                doc_type,
-                shipment_id=req.shipment_id,
-                sales_order_id=req.sales_order_id,
-                letterhead_lines=template.letterhead_lines,
-                quotation_id=req.quotation_id,
-                purchase_order_id=req.purchase_order_id,
-                inspection_id=req.inspection_id,
-            )
+        template = explicit or await self._pick_template(
+            doc_type, loaded, assist.variant, req.language
+        )
+        if explicit is None and (
+            template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
+        ):
+            loaded = await self._load(req, template)
             loaded = await self._scoped(doc_type, loaded, container)
         shipment = loaded.shipment
         if loaded.inspection is not None:
@@ -420,28 +414,13 @@ class ComposeService:
         proposed (the number shows as a placeholder unless the document already has one)."""
         doc_type = req.type
         self._ensure_cost_access(doc_type)
-        explicit = await self._explicit_template(req.template_id, doc_type)
-        loader = SnapshotLoader(self._r, self._ctx.tenant_id)
-        loaded = await loader.for_request(
-            doc_type,
-            shipment_id=req.shipment_id,
-            sales_order_id=req.sales_order_id,
-            letterhead_lines=explicit.letterhead_lines if explicit else (),
-            quotation_id=req.quotation_id,
-            purchase_order_id=req.purchase_order_id,
-            inspection_id=req.inspection_id,
-        )
-        template = explicit or await self._pick_template(doc_type, loaded, None)
-        if explicit is None and template.letterhead_lines:
-            loaded = await loader.for_request(
-                doc_type,
-                shipment_id=req.shipment_id,
-                sales_order_id=req.sales_order_id,
-                letterhead_lines=template.letterhead_lines,
-                quotation_id=req.quotation_id,
-                purchase_order_id=req.purchase_order_id,
-                inspection_id=req.inspection_id,
-            )
+        explicit = await self._explicit_template(req.template_id, doc_type, req.language)
+        loaded = await self._load(req, explicit)
+        template = explicit or await self._pick_template(doc_type, loaded, None, req.language)
+        if explicit is None and (
+            template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
+        ):
+            loaded = await self._load(req, template)
         number = await self._existing_number(doc_type, loaded) or "DRAFT"
         lc = loaded.master.lc
         goods = (
@@ -504,9 +483,9 @@ class ComposeService:
             raise ConflictError(copy.COMPOSE["no_export"].format(format=fmt.value.upper()))
         ctx = ComposeContext.model_validate(gen.context)
         if fmt is ExportFormat.DOCX:
-            data, media = exports.to_docx(ctx), exports.DOCX_MIME
+            data, media = exports.to_docx(ctx, gen.locale), exports.DOCX_MIME
         else:
-            data, media = exports.to_xlsx(ctx), exports.XLSX_MIME
+            data, media = exports.to_xlsx(ctx, gen.locale), exports.XLSX_MIME
         return GeneratedExport(
             format=fmt,
             filename=safe_name(doc_type, gen.doc_number, f".{fmt.value}"),
@@ -516,8 +495,21 @@ class ComposeService:
 
     # ================================================================ steps
 
+    async def _load(self, req: GenerateRequest, template: ResolvedTemplate | None) -> Loaded:
+        """The snapshot for the request, with the template's letterhead and language."""
+        return await SnapshotLoader(self._r, self._ctx.tenant_id).for_request(
+            req.type,
+            shipment_id=req.shipment_id,
+            sales_order_id=req.sales_order_id,
+            letterhead_lines=template.letterhead_lines if template else (),
+            quotation_id=req.quotation_id,
+            purchase_order_id=req.purchase_order_id,
+            inspection_id=req.inspection_id,
+            language=template.locale if template else catalog.DEFAULT_LANGUAGE,
+        )
+
     async def _explicit_template(
-        self, template_id: uuid.UUID | None, doc_type: ComposeDocType
+        self, template_id: uuid.UUID | None, doc_type: ComposeDocType, language: str | None = None
     ) -> ResolvedTemplate | None:
         if template_id is None:
             return None
@@ -532,13 +524,53 @@ class ComposeService:
             )
         if not row.is_active:
             raise ConflictError(copy.COMPOSE["template_inactive"])
+        if language is not None and language != row.locale:
+            raise UnprocessableError(
+                copy.COMPOSE["template_language"].format(
+                    template_language=row.locale, language=language
+                ),
+                details={"code": "template_language", "template_language": row.locale},
+            )
         return _tenant_resolved(row)
 
     async def _pick_template(
-        self, doc_type: ComposeDocType, loaded: Loaded, variant: str | None
+        self,
+        doc_type: ComposeDocType,
+        loaded: Loaded,
+        variant: str | None,
+        language: str | None = None,
     ) -> ResolvedTemplate:
+        """A requested language: the workspace's template in it, else the built-in with its
+        labels (422 when there is neither). Otherwise the buyer's language, then the workspace's,
+        decides: the workspace's templates first (that language's, then its default), else the
+        built-in in the first of those languages it has labels for, else English (ADR 0124)."""
+        if language is not None:
+            rows = [
+                c
+                for c in await self._r.templates.candidates(doc_type.value, language)
+                if c.locale == language
+            ]
+            if variant:
+                rows = [c for c in rows if c.variant == variant] or rows
+            if rows:
+                return _tenant_resolved(rows[0])
+            found = catalog.supported(language)
+            if found is None:
+                raise UnprocessableError(
+                    copy.COMPOSE["language_unavailable"].format(
+                        language=language,
+                        available=", ".join(catalog.available_languages()),
+                    ),
+                    details={
+                        "code": "language_unavailable",
+                        "available": list(catalog.available_languages()),
+                    },
+                )
+            return _builtin_resolved(builtin(doc_type), found)
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
-        locale = (loaded.locale_hint or (tenant.locale if tenant else "en") or "en")[:2].lower()
+        workspace = (tenant.locale if tenant else None) or catalog.DEFAULT_LANGUAGE
+        hint = loaded.locale_hint or workspace
+        locale = hint[:2].lower()
         candidates = await self._r.templates.candidates(doc_type.value, locale)
         if variant:
             chosen = [c for c in candidates if c.variant == variant]
@@ -546,7 +578,8 @@ class ComposeService:
                 return _tenant_resolved(chosen[0])
         if candidates:
             return _tenant_resolved(candidates[0])
-        return _builtin_resolved(builtin(doc_type))
+        found = catalog.supported(hint) or catalog.supported(workspace) or catalog.DEFAULT_LANGUAGE
+        return _builtin_resolved(builtin(doc_type), found)
 
     async def _variants(self, doc_type: ComposeDocType) -> list[str]:
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
@@ -598,6 +631,8 @@ class ComposeService:
             return quotation_number(loaded.quotation.ref, loaded.quotation.revision)
         if doc_type is ComposeDocType.SUPPLIER_PO and loaded.purchase_order is not None:
             return loaded.purchase_order.ref
+        if doc_type is ComposeDocType.LC_TERMS and loaded.master.lc_terms is not None:
+            return loaded.master.lc_terms.ref
         if loaded.inspection is not None:
             # A new version of an inspection's certificate keeps its number.
             previous = await self._r.quality.inspections.coa_documents([loaded.inspection.id])
@@ -660,9 +695,10 @@ class ComposeService:
             logo_data_uri=logo,
             letterhead_data_uri=letterhead,
             signature_data_uri=signature,
+            language=template.locale,
         )
         try:
-            html = render(template.source, view)
+            html = render(template.source, view, language=template.locale)
         except TemplateRenderError as exc:
             raise UnprocessableError(
                 copy.COMPOSE["template_invalid"].format(reason=exc.message),

@@ -43,7 +43,8 @@
      site stand in. Per-consignment certificates (organic certificate of inspection, health,
      phytosanitary) are never satisfied by a product's certificate.
    - Safety data sheets: the starter packs say `SDS`, the document registry `MSDS`; an `sds`
-     certificate covers both codes. TODO(owner): align the two codes in the registry and packs.
+     certificate covers both codes. TODO(verify): align the SDS and MSDS codes in the registry
+     and the rule packs.
    - A product certificate is reviewed master data, so it counts as approved. It is checked on
      every read (statuses are computed live), so an expired certificate stops counting the day
      after it expires and the reminders warn before that.

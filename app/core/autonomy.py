@@ -4,7 +4,7 @@
 It fails closed: anything it does not positively recognise as allowed goes to Approvals.
 
 Order of checks (first match wins):
-1. the action type is NEVER_AUTOMATIC                     -> require approval
+1. the action type is NEVER_AUTOMATIC or person-only       -> require approval
 2. first contact with this recipient                       -> require approval
 3. a sensitive recipient class (government, new recipient) -> require approval
 4. any risk flag (scanner findings, intake fraud signals)   -> require approval
@@ -26,6 +26,7 @@ from decimal import Decimal, InvalidOperation
 from app.core.approval_constants import (
     LEVEL_LADDER,
     NEVER_AUTOMATIC,
+    PERSON_ONLY,
     SENSITIVE_RECIPIENT_CLASSES,
     ActionType,
     ApprovalRoute,
@@ -97,7 +98,7 @@ def decide_route(
     risk_flags: Sequence[str],
     recipient: RecipientView,
 ) -> RouteDecision:
-    if action.action_type in NEVER_AUTOMATIC:
+    if action.action_type in NEVER_AUTOMATIC or action.action_type in PERSON_ONLY:
         return _ask(RouteReason.NEVER_AUTOMATIC)
     if recipient.first_contact:
         return _ask(RouteReason.FIRST_CONTACT)
@@ -170,7 +171,7 @@ def policy_violation(
     """Why a policy may not be stored at this level (None when it may)."""
     if level is AutonomyLevel.ALWAYS_ASK:
         return None
-    if action_type in NEVER_AUTOMATIC:
+    if action_type in NEVER_AUTOMATIC or action_type in PERSON_ONLY:
         return RouteReason.NEVER_AUTOMATIC
     if recipient_class in SENSITIVE_RECIPIENT_CLASSES:
         return RouteReason.SENSITIVE_RECIPIENT

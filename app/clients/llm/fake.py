@@ -8,6 +8,11 @@ the request (planner scripts read earlier tool results to pick ids). Every call 
 
 Planner steps (`stream_turn`) use `FakeReply.tool_calls`: `(name, arguments)` pairs the "model"
 asks for; the call ids are deterministic.
+
+Batches (`submit_batch`) take one scripted reply per item at submission and hold the results
+until `batch_polls_before_end` polls have answered "in progress". A reply's `error` becomes a
+failed item and `batch_outcome` an expired or cancelled one; `fail_next_batch` makes the next
+submission itself raise.
 """
 
 from __future__ import annotations
@@ -16,11 +21,17 @@ import json
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from app.clients.llm.base import (
+    BatchItem,
+    BatchItemOutcome,
+    BatchItemResult,
+    BatchPoll,
+    BatchState,
+    BatchSubmission,
     ContentPart,
     LLMMessage,
     LLMProviderError,
@@ -49,6 +60,8 @@ class FakeReply:
     chunks: Sequence[str] = ()
     latency_ms: int = 5
     tool_calls: Sequence[tuple[str, Mapping[str, Any]]] = ()
+    # Batch items only: the provider never ran this request.
+    batch_outcome: Literal["expired", "canceled"] | None = None
 
 
 type ScriptItem = (
@@ -62,6 +75,7 @@ class FakeCall:
     output_type: str | None
     tools: tuple[str, ...] = ()
     tools_enabled: bool | None = None
+    batch_id: str | None = None
 
 
 def estimate_tokens(text: str) -> int:
@@ -75,6 +89,13 @@ class FakeLLMProvider:
     default: Callable[[LLMRequest], ScriptItem] | None = None
     calls: list[FakeCall] = field(default_factory=list)
     closed: bool = False
+    # Batches: polls answered "in progress" before a batch ends, results held per batch id, the
+    # ids collected, and errors the next submissions raise.
+    batch_polls_before_end: int = 0
+    batches: dict[str, list[BatchItemResult[Any]]] = field(default_factory=dict)
+    batch_polls: dict[str, int] = field(default_factory=dict)
+    collected: list[str] = field(default_factory=list)
+    batch_submit_errors: deque[LLMProviderError] = field(default_factory=deque)
 
     @property
     def name(self) -> str:
@@ -172,6 +193,63 @@ class FakeLLMProvider:
             request_id=f"fake-{step}",
             stop_reason="tool_use" if calls else "end_turn",
         )
+
+    def fail_next_batch(self, error: LLMProviderError) -> FakeLLMProvider:
+        self.batch_submit_errors.append(error)
+        return self
+
+    async def submit_batch(
+        self, items: Sequence[BatchItem], output_type: type[BaseModel]
+    ) -> BatchSubmission:
+        if not items:
+            raise ValueError("a batch needs at least one request")
+        model = items[0].request.model
+        if self.batch_submit_errors:
+            raise self.batch_submit_errors.popleft()
+        batch_id = f"fakebatch_{len(self.batches) + 1}"
+        results: list[BatchItemResult[Any]] = []
+        for item in items:
+            self.calls.append(FakeCall(item.request, output_type.__name__, batch_id=batch_id))
+            results.append(self._batch_item(item, output_type))
+        self.batches[batch_id] = results
+        self.batch_polls[batch_id] = self.batch_polls_before_end
+        return BatchSubmission(self.name, model, batch_id, f"fake-{batch_id}")
+
+    def _batch_item(self, item: BatchItem, output_type: type[BaseModel]) -> BatchItemResult[Any]:
+        try:
+            reply = self._next(item.request)
+        except LLMProviderError as exc:
+            return BatchItemResult(item.custom_id, BatchItemOutcome.FAILED, error=exc)
+        if reply.batch_outcome is not None:
+            outcome = BatchItemOutcome(reply.batch_outcome)
+            return BatchItemResult(item.custom_id, outcome)
+        if reply.error is not None:
+            return BatchItemResult(item.custom_id, BatchItemOutcome.FAILED, error=reply.error)
+        raw = reply.output if isinstance(reply.output, str) else json.dumps(reply.output or {})
+        parsed, error = parse_output(raw, output_type)
+        response = StructuredResponse(
+            model=item.request.model,
+            provider=self.name,
+            raw_text=raw,
+            parsed=parsed,
+            validation_error=error,
+            usage=self._usage(item.request, reply, raw),
+            latency_ms=0,
+            request_id=f"msg_{item.custom_id}",
+            stop_reason="end_turn",
+        )
+        return BatchItemResult(item.custom_id, BatchItemOutcome.SUCCEEDED, response=response)
+
+    async def collect_batch[T: BaseModel](
+        self, batch_id: str, model: str, output_type: type[T]
+    ) -> BatchPoll[T]:
+        if batch_id not in self.batches:
+            raise ProviderRejectedError(self.name, model, f"unknown batch {batch_id}")
+        self.collected.append(batch_id)
+        if self.batch_polls[batch_id] > 0:
+            self.batch_polls[batch_id] -= 1
+            return BatchPoll(BatchState.IN_PROGRESS)
+        return BatchPoll(BatchState.ENDED, tuple(self.batches[batch_id]))
 
     async def close(self) -> None:
         self.closed = True

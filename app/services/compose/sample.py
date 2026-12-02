@@ -9,20 +9,27 @@ from decimal import Decimal
 from app.core.compose_constants import ComposeDocType
 from app.services.compose.context import (
     AddressSnap,
+    AdviceSnap,
     AnalysisRowSnap,
     AnalysisSnap,
     BillSnap,
     BookingSnap,
+    CertificateSnap,
     ComposeContext,
     ContainerSnap,
     DGSnap,
     EnclosureSnap,
     LCSnap,
+    LcTermsClauseSnap,
+    LcTermsDocumentSnap,
+    LcTermsSnap,
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
     PartySnap,
+    StatementSnap,
     TaxIdSnap,
+    TransportDocSnap,
 )
 
 
@@ -175,7 +182,12 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
 
 
 def sample_context(doc_type: ComposeDocType) -> ComposeContext:
-    priced = doc_type in (ComposeDocType.PI, ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+    priced = doc_type in (
+        ComposeDocType.PI,
+        ComposeDocType.QUOTATION,
+        ComposeDocType.SUPPLIER_PO,
+        ComposeDocType.LC_TERMS,
+    )
     master = sample_master(with_totals=priced)
     if doc_type is ComposeDocType.QUOTATION:
         master = master.model_copy(
@@ -197,6 +209,31 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 "incoterm_place": "Vapi",
             }
         )
+    elif doc_type is ComposeDocType.LC_TERMS:
+        master = master.model_copy(
+            update={
+                "subject": "sales_order",
+                "lc_terms": LcTermsSnap(
+                    ref="LTS-SAMPLE-0001",
+                    revision=1,
+                    clauses=[
+                        LcTermsClauseSnap(tag="32B", label="Currency and amount", text="USD 22450"),
+                        LcTermsClauseSnap(
+                            tag="48", label="Presentation period", text="21 days after shipment"
+                        ),
+                    ],
+                    documents=[
+                        LcTermsDocumentSnap(
+                            code="CI",
+                            name="Commercial invoice",
+                            wording="Signed commercial invoice in 3 originals.",
+                            originals=3,
+                        )
+                    ],
+                    conditions=["Third-party documents acceptable, except drafts and invoices."],
+                ),
+            }
+        )
     elif doc_type in (ComposeDocType.DRAFT, ComposeDocType.LC_COVER):
         master = master.model_copy(
             update={
@@ -214,6 +251,48 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                     ),
                     EnclosureSnap(type_code="CI", name="Commercial invoice", number="INV-1"),
                 ],
+            }
+        )
+    elif doc_type is ComposeDocType.BC:
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "certificate": CertificateSnap(
+                    title="BENEFICIARY'S CERTIFICATE",
+                    statements=[
+                        StatementSnap(
+                            source="lc_46a",
+                            reference="46A 6",
+                            clause=(
+                                "BENEFICIARY'S CERTIFICATE CERTIFYING THAT ONE SET OF"
+                                " NON-NEGOTIABLE DOCUMENTS HAS BEEN SENT TO THE APPLICANT"
+                            ),
+                            text=(
+                                "WE HEREBY CERTIFY THAT ONE SET OF NON-NEGOTIABLE DOCUMENTS"
+                                " HAS BEEN SENT TO THE APPLICANT."
+                            ),
+                        )
+                    ],
+                ),
+            }
+        )
+    elif doc_type is ComposeDocType.SHIPPING_ADVICE:
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "advice": AdviceSnap(
+                    transport_document=TransportDocSnap(
+                        type_code="BL",
+                        number="SYNBL0000001",
+                        issue_date=date(2026, 12, 10),
+                        on_board_date=date(2026, 12, 10),
+                        status="issued",
+                    ),
+                    buyer_insures=False,
+                    lc_clauses=["COPY OF SHIPMENT ADVICE SENT TO APPLICANT WITHIN 3 DAYS"],
+                ),
             }
         )
     elif doc_type is ComposeDocType.COA:

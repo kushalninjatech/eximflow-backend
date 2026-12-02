@@ -248,3 +248,18 @@ def test_screens_helper_validates_ids() -> None:
         screens("shipments")
     with pytest.raises(ValueError, match="screen ids"):
         screens()
+
+
+@pytest.mark.parametrize(
+    ("cell", "status", "note"),
+    [
+        ("main", "main", ""),
+        ("change (add a diff)", "change", "add a diff"),
+        ("main ((nested (ADR 0119); more))", "main", "nested (ADR 0119); more"),
+        ("main (a) (b)", "main", "(a) (b)"),
+        ("new (`/x` covers (part))", "new", "`/x` covers (part)"),
+    ],
+)
+def test_status_notes_unwrap_their_outer_brackets_once(cell: str, status: str, note: str) -> None:
+    """A note holding bracketed text keeps one pair of brackets however often it's rewritten."""
+    assert cov.parse_status(cell) == (status, note)

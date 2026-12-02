@@ -10,10 +10,12 @@ Packs import only `app.core` and `app.validators`. No database, no vendor SDKs.
 
 from __future__ import annotations
 
+import calendar
+import itertools
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -113,6 +115,8 @@ class IncentiveFacts:
     invoice_currency: str | None
     realised: bool
     today: date
+    # The programme's claim type the claim names (US drawback: unused merchandise...), if any.
+    claim_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,18 +131,268 @@ class Blocker:
 type IncentiveRule = Callable[[IncentiveFacts], Blocker | None]
 
 
+class ProgrammeKind(StrEnum):
+    """What a programme gives the trader (ADR 0126). The core treats the money kinds alike; a
+    relief has no credit to record, it is discharged."""
+
+    INCENTIVE = "incentive"  # a credit, scrip or grant for exporting (RoDTEP, EEG, cash incentives)
+    REFUND = "refund"  # taxes paid come back (export VAT rebate, IGST refund)
+    DRAWBACK = "drawback"  # import duties come back when the goods (or their products) leave
+    RELIEF = "relief"  # duties suspended up front, discharged by exporting (IP, IMMEX, AA, FTZ)
+
+
+MONEY_KINDS: frozenset[ProgrammeKind] = frozenset(
+    {ProgrammeKind.INCENTIVE, ProgrammeKind.REFUND, ProgrammeKind.DRAWBACK}
+)
+
+
+class DeadlineAnchor(StrEnum):
+    """The date a claim window counts from. When the exact date isn't recorded, the core counts
+    from an earlier one it knows (exit -> clearance -> declaration date), so a deadline shown is
+    never later than the legal one."""
+
+    EXPORT_DATE = "export_date"  # the export declaration's date
+    EXIT_DATE = "exit_date"  # the goods left the country (ship sailed, aircraft departed)
+    # When the goods were imported: the claim fact `import_date`; for an import-side relief, the
+    # date of the claim's own (import) declaration.
+    IMPORT_DATE = "import_date"
+
+
+IMPORT_DATE_FACT = "import_date"
+
+
+def add_months(day: date, months: int) -> date:
+    """Same day `months` later, clamped to the month's last day (31 Jan + 1 month = 28/29 Feb)."""
+    month0 = day.month - 1 + months
+    year, month = day.year + month0 // 12, month0 % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _in_window(start: date | None, end: date | None, on: date) -> bool:
+    return (start is None or start <= on) and (end is None or on <= end)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimWindow:
+    """How long a claim (or a relief's discharge) may wait (ADR 0126): a period counted from an
+    anchor date, or "by month/day of the year after the anchor". Effective-dated by the anchor
+    date. A window not confirmed against a primary source carries `verified=False` and says what
+    to check; its deadline is still shown, marked to verify."""
+
+    anchor: DeadlineAnchor
+    basis: str  # the rule, in the regulation's words
+    sources: tuple[str, ...]
+    months: int = 0
+    days: int = 0
+    next_year_by: tuple[int, int] | None = None  # (month, day) of the year after the anchor
+    effective_from: date | None = None  # inclusive, on the anchor date
+    effective_to: date | None = None  # inclusive
+    verified: bool = True
+    verify: str | None = None
+    # A claim not filed by the deadline is lost (US drawback: abandoned). The core then blocks an
+    # unfiled claim; windows that allow late claims (China, with proceeds) leave this False.
+    lapses: bool = False
+
+    def __post_init__(self) -> None:
+        period = self.months > 0 or self.days > 0
+        if period == (self.next_year_by is not None):
+            raise ValueError("a claim window is a period or a day of the next year, not both")
+        if not 0 <= self.months <= 120 or not 0 <= self.days <= 366:
+            raise ValueError("a claim window is at most 120 months and 366 days")
+        if self.next_year_by is not None:
+            date(2001, *self.next_year_by)  # raises on an impossible day (29 Feb never allowed)
+        if not self.sources or not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("a claim window cites its https sources")
+        if self.effective_from and self.effective_to and self.effective_to < self.effective_from:
+            raise ValueError("a window can't end before it starts")
+        if not self.verified and not self.verify:
+            raise ValueError("an unverified window says what to verify")
+
+    def applies(self, on: date) -> bool:
+        return _in_window(self.effective_from, self.effective_to, on)
+
+    def deadline(self, anchor_date: date) -> date:
+        if self.next_year_by is not None:
+            return date(anchor_date.year + 1, *self.next_year_by)
+        return add_months(anchor_date, self.months) + timedelta(days=self.days)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimDates:
+    """The dates the core knows about a claim, for its window's anchor."""
+
+    declaration_date: date | None
+    cleared_on: date | None = None
+    exited_on: date | None = None
+    facts: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Deadline:
+    on: date
+    window: ClaimWindow
+    anchor_date: date
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimType:
+    """A kind of claim under one programme (US drawback: 19 USC 1313(j)(1) unused merchandise,
+    direct identification). Its windows, when it has any, replace the programme's."""
+
+    code: str  # stable, upper-case
+    name: str
+    basis: str  # the legal basis, cited
+    records: tuple[str, ...] = ()  # records this type needs beyond the programme's
+    windows: tuple[ClaimWindow, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimStep:
+    """One step of the claim process, as the trader lives it. Nothing is filed for the tenant:
+    steps a government system takes are recorded by a person (hard rule 9)."""
+
+    name: str
+    by: str  # who does it: "you", "your customs broker", "the bank", "customs", "tax office"
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ReliefTerms:
+    """How a relief is held and discharged, for the duty-relief ledgers (P1, ADR 0126). Each claim
+    under a relief programme is one ledger entry; the ledger groups them by the authorisation the
+    claim fact `authorisation_fact` names."""
+
+    authorisation_label: str  # what the authorisation is called ("IMMEX programme number")
+    debit: str  # what puts goods under the relief
+    discharge: str  # what discharges it
+    closing: str  # the return or report that closes a period, with its deadline
+    sources: tuple[str, ...]
+    authorisation_fact: str = "authorisation_ref"
+
+
+def _unique(codes: Sequence[str], what: str) -> None:
+    if len(codes) != len(set(codes)):
+        raise ValueError(f"{what} codes must be unique")
+
+
+def _no_overlap(windows: Sequence[ClaimWindow], what: str) -> None:
+    ranges = sorted((w.effective_from or date.min, w.effective_to or date.max) for w in windows)
+    for (_, end), (start, _) in itertools.pairwise(ranges):
+        if start <= end:
+            raise ValueError(f"{what} windows overlap")
+
+
 @dataclass(frozen=True, slots=True)
 class IncentiveProgram:
+    """A refund, drawback, incentive or relief a pack offers (ADR 0045, ADR 0126): its rules,
+    claim windows, claim types, steps and records, all effective-dated with cited sources."""
+
     code: str
     name: str
     direction: TradeDirection = TradeDirection.EXPORT
     rules: tuple[IncentiveRule, ...] = ()
     # Declaration facts the rules read, for the API to show and accept.
     declaration_fields: tuple[str, ...] = ()
+    kind: ProgrammeKind = field(kw_only=True)
+    sources: tuple[str, ...] = field(default=(), kw_only=True)
+    # The exports (or imports, for a relief) the programme covers, by declaration date.
+    effective_from: date | None = field(default=None, kw_only=True)
+    effective_to: date | None = field(default=None, kw_only=True)
+    windows: tuple[ClaimWindow, ...] = field(default=(), kw_only=True)
+    claim_types: tuple[ClaimType, ...] = field(default=(), kw_only=True)
+    steps: tuple[ClaimStep, ...] = field(default=(), kw_only=True)
+    records: tuple[str, ...] = field(default=(), kw_only=True)
+    relief: ReliefTerms | None = field(default=None, kw_only=True)
+    notes: tuple[str, ...] = field(default=(), kw_only=True)
+    # False while the programme's dates or process come from a secondary source; `verify` says
+    # what to check. An unverified end date never blocks a claim.
+    verified: bool = field(default=True, kw_only=True)
+    verify: str | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:
+            raise ValueError("only a relief programme has relief terms")
+        if self.effective_from and self.effective_to and self.effective_to < self.effective_from:
+            raise ValueError("a programme can't end before it starts")
+        if not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("programme sources are https links")
+        if (self.windows or self.claim_types or self.steps) and not self.sources:
+            raise ValueError("a documented programme cites its sources")
+        if not self.verified and not self.verify:
+            raise ValueError("an unverified programme says what to verify")
+        _unique([t.code for t in self.claim_types], "claim type")
+        _no_overlap(self.windows, f"{self.code}")
+        for t in self.claim_types:
+            _no_overlap(t.windows, f"{self.code}/{t.code}")
+
+    def claim_type(self, code: str | None) -> ClaimType | None:
+        key = (code or "").strip().upper()
+        return next((t for t in self.claim_types if t.code == key), None)
+
+    def in_force(self, on: date) -> bool:
+        return _in_window(self.effective_from, self.effective_to, on)
+
+    def windows_for(self, claim_type: str | None) -> tuple[ClaimWindow, ...]:
+        chosen = self.claim_type(claim_type)
+        return chosen.windows if chosen is not None and chosen.windows else self.windows
+
+    def anchor_date(self, anchor: DeadlineAnchor, dates: ClaimDates) -> date | None:
+        if anchor is DeadlineAnchor.IMPORT_DATE:
+            found = _iso_date(dates.facts.get(IMPORT_DATE_FACT))
+            if found is None and self.direction is TradeDirection.IMPORT:
+                return dates.declaration_date
+            return found
+        if anchor is DeadlineAnchor.EXIT_DATE:
+            return dates.exited_on or dates.cleared_on or dates.declaration_date
+        return dates.declaration_date
+
+    def deadline(self, claim_type: str | None, dates: ClaimDates) -> Deadline | None:
+        """The claim's deadline: the window in force on its anchor date (None when the anchor
+        isn't known or no window covers it)."""
+        for window in self.windows_for(claim_type):
+            anchor_date = self.anchor_date(window.anchor, dates)
+            if anchor_date is not None and window.applies(anchor_date):
+                return Deadline(window.deadline(anchor_date), window, anchor_date)
+        return None
 
     def blockers(self, facts: IncentiveFacts) -> tuple[Blocker, ...]:
+        built_in: list[Blocker] = []
+        if self.claim_types and self.claim_type(facts.claim_type) is None:
+            names = ", ".join(t.name for t in self.claim_types)
+            built_in.append(
+                Blocker("claim_type_missing", f"Choose the kind of {self.name} claim: {names}.")
+            )
+        on = facts.declaration_date
+        if self.verified and on is not None and not self.in_force(on):
+            built_in.append(
+                Blocker(
+                    "programme_not_in_force",
+                    f"{self.name} doesn't cover declarations dated {on.isoformat()}"
+                    f" (in force {_span(self.effective_from, self.effective_to)}).",
+                )
+            )
         found = (rule(facts) for rule in self.rules)
-        return tuple(b for b in found if b is not None)
+        return (*built_in, *(b for b in found if b is not None))
+
+
+def _span(start: date | None, end: date | None) -> str:
+    if start and end:
+        return f"{start.isoformat()} to {end.isoformat()}"
+    if start:
+        return f"from {start.isoformat()}"
+    return f"until {end.isoformat()}" if end else "always"
+
+
+def _iso_date(value: object) -> date | None:
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -449,6 +703,63 @@ class RegistrationType:
 OTHER_REGISTRATION = RegistrationType("OTHER", "Other registration", hint="as issued", expires=True)
 
 
+# ---------------------------------------------------------------------------------------------
+# Declarations printed on documents we generate (ADR 0124): the wording a jurisdiction prescribes
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationFacts:
+    """What a document declaration's condition may look at. Master data only, never message
+    text: the document's type and direction, and the registrations the issuing company holds on
+    the document date (type code -> number)."""
+
+    document_type: str
+    trade_direction: TradeDirection
+    registrations: Mapping[str, str] = field(default_factory=dict)
+    payment_method: str | None = None
+    has_lc: bool = False
+
+
+type DeclarationCondition = Callable[[DeclarationFacts], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentDeclaration:
+    """A sentence a document of these types prints. `text` is the wording as the rule gives it;
+    `{TYPE}` placeholders take the number of the company's registration of that type (a
+    declaration whose registration is missing never applies). `label` names a translatable
+    version in the document label catalog (generic wording only: statutory wording prints as the
+    law words it). `replaces` drops `_global` declarations of those codes."""
+
+    code: str  # stable, lower_snake with dots ("in.ci.export_under_lut")
+    document_types: frozenset[str]
+    text: str
+    directions: tuple[TradeDirection, ...] = (TradeDirection.EXPORT,)
+    when: DeclarationCondition | None = None
+    label: str | None = None
+    replaces: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    verify: str | None = None
+
+    def placeholders(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(re.findall(r"\{([A-Z][A-Z0-9_]*)\}", self.text)))
+
+    def applies(self, facts: DeclarationFacts) -> bool:
+        if facts.document_type not in self.document_types:
+            return False
+        if facts.trade_direction not in self.directions:
+            return False
+        if any(not facts.registrations.get(p) for p in self.placeholders()):
+            return False
+        return self.when is None or self.when(facts)
+
+    def render(self, facts: DeclarationFacts) -> str:
+        """The text with each registration number filled in (call only when it applies)."""
+        return re.sub(
+            r"\{([A-Z][A-Z0-9_]*)\}", lambda m: facts.registrations[m.group(1)], self.text
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class CountryPack:
     code: str  # ISO alpha-2, "EU", or "_global"
@@ -473,6 +784,9 @@ class CountryPack:
     remittance: RemittanceScheme | None = None
     # Effective-dated parameters shown on SET-11 (ADR 0105).
     parameters: tuple[PackParameter, ...] = ()
+    # Declarations its documents must print (ADR 0124); `_global`'s print everywhere unless
+    # a country declaration replaces them.
+    document_declarations: tuple[DocumentDeclaration, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
