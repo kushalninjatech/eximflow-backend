@@ -10,9 +10,10 @@ product screen then shows the code only). The rules:
   and `rules_complete` says whether the pack holds the jurisdiction's full list of regulated
   entries (if not, the screen asks the person to confirm against the official schedule).
 - **Incentive rates**: per programme, the longest prefix in force on the date (ties: the latest
-  `valid_from`). Scheme-wide adjustments in force on the date (e.g. "50% of the notified rates
-  outside chapters 1-24") multiply the notified rate and cap; the result keeps both figures and
-  every source.
+  `valid_from`) among the rates that cover the destination (a rate may be limited to some
+  destination countries or exclude some; without a destination only unrestricted rates apply).
+  Scheme-wide adjustments in force on the date (e.g. "50% of the notified rates outside chapters
+  1-24") multiply the notified rate and cap; the result keeps both figures and every source.
 
 Rates are percentages of the FOB value with an optional cap per unit of quantity, as the schemes
 publish them. Nothing here computes a claim amount: costing reads the rate, claims stay with the
@@ -76,9 +77,19 @@ class IncentiveRate:
     source: str = ""
     # False when the figure comes from a secondary source and is awaiting confirmation.
     verified: bool = True
+    # ISO countries the rate is limited to (empty: every destination) or that it excludes.
+    destinations: frozenset[str] = frozenset()
+    excluded_destinations: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         _check_prefix(self.prefix)
+        for country in (*self.destinations, *self.excluded_destinations):
+            if not (
+                len(country) == 2 and country.isascii() and country.isalpha() and country.isupper()
+            ):
+                raise ValueError(f"destination must be an ISO country code: {country!r}")
+        if self.destinations & self.excluded_destinations:
+            raise ValueError("a destination can't be both listed and excluded")
         if not Decimal(0) <= self.rate_pct <= Decimal(100):
             raise ValueError("rate_pct must be 0-100")
         cap = (self.cap_amount, self.cap_currency, self.cap_unit)
@@ -86,6 +97,14 @@ class IncentiveRate:
             raise ValueError("a cap needs its amount, currency and unit")
         if self.valid_to is not None and self.valid_to < self.valid_from:
             raise ValueError("valid_to is before valid_from")
+
+    def covers(self, destination: str | None) -> bool:
+        """Whether the rate applies to exports to `destination` (None: not known yet)."""
+        if destination is None:
+            return not self.destinations
+        if destination in self.excluded_destinations:
+            return False
+        return not self.destinations or destination in self.destinations
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,24 +201,37 @@ class TariffData:
             self.policy_default_basis,
         )
 
-    def incentive_rates(self, code: str, on: date) -> tuple[RateResult, ...]:
-        """One rate per programme with a rate in force for `code` on `on`, by programme code."""
+    def incentive_rates(
+        self, code: str, on: date, *, destination: str | None = None
+    ) -> tuple[RateResult, ...]:
+        """One rate per programme with a rate in force for `code` on `on` (for exports to
+        `destination` when given), by programme code."""
         out: list[RateResult] = []
         for programme in sorted({r.programme for r in self.rates}):
-            candidates = [r for r in self.rates if r.programme == programme]
-            rate = _best(
-                [r for r in candidates if _matches(r.prefix, code)],
-                on,
-                key=lambda r: (len(r.prefix), r.valid_from),
-            )
-            if rate is not None:
-                out.append(self._adjusted(rate, code, on))
+            found = self.incentive_rate(programme, code, on, destination=destination)
+            if found is not None:
+                out.append(found)
         return tuple(out)
 
     def costing_rates(self, code: str, on: date) -> tuple[RateResult, ...]:
         """The rates automatic costing may use (ADR 0126): verified only. A rate (or an adjustment
         to it) awaiting confirmation is shown to people, never priced in automatically."""
         return tuple(r for r in self.incentive_rates(code, on) if r.verified)
+
+    def incentive_rate(
+        self, programme: str, code: str, on: date, *, destination: str | None = None
+    ) -> RateResult | None:
+        """The rate of one programme for `code` on `on`, or None when the pack has none."""
+        rate = _best(
+            [
+                r
+                for r in self.rates
+                if r.programme == programme and _matches(r.prefix, code) and r.covers(destination)
+            ],
+            on,
+            key=lambda r: (len(r.prefix), r.valid_from),
+        )
+        return None if rate is None else self._adjusted(rate, code, on)
 
     def _adjusted(self, rate: IncentiveRate, code: str, on: date) -> RateResult:
         factor = Decimal(1)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import (
@@ -25,6 +26,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core import copy
 from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.core.order_constants import IncotermCode
 from app.core.sales_constants import (
@@ -85,6 +87,13 @@ ProgramCode = Annotated[
     str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,31}$")
 ]
 Ref = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+# Digits of a national tariff code (dots and spaces are dropped).
+TariffCode = Annotated[
+    str,
+    BeforeValidator(lambda v: "".join(v.split()).replace(".", "") if isinstance(v, str) else v),
+    StringConstraints(pattern=r"^[0-9]{2,12}$"),
+]
+CountryCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z]{2}$")]
 
 
 class _Read(BaseModel):
@@ -124,11 +133,31 @@ class CostElementIn(StrictModel):
     label: ShortText | None = None
 
 
+class IncentiveSource(StrEnum):
+    # A rate a person typed (% of the FOB value).
+    MANUAL = "manual"
+    # The rate the country pack notifies per line's export tariff code, date and destination
+    # (ADR 0138).
+    PACK = "pack"
+
+
 class IncentiveRateIn(StrictModel):
-    """An export incentive programme of the workspace's country pack and its rate (% of FOB)."""
+    """An export incentive programme of the workspace's country pack: a typed rate (% of FOB), or
+    `source: pack` to take each line's rate from the pack's dated data. Unverified pack rates are
+    shown but applied only with `confirm_unverified`."""
 
     code: ProgramCode
-    rate_pct: RatePct
+    source: IncentiveSource = IncentiveSource.MANUAL
+    rate_pct: RatePct | None = None
+    confirm_unverified: bool = False
+
+    @model_validator(mode="after")
+    def _rate_by_source(self) -> IncentiveRateIn:
+        if self.source is IncentiveSource.MANUAL and self.rate_pct is None:
+            raise ValueError(copy.COSTING["incentive_manual_needs_rate"].format(code=self.code))
+        if self.source is IncentiveSource.PACK and self.rate_pct is not None:
+            raise ValueError(copy.COSTING["incentive_pack_no_rate"].format(code=self.code))
+        return self
 
 
 class CostingLineIn(StrictModel):
@@ -141,6 +170,8 @@ class CostingLineIn(StrictModel):
     # Reverse calculation: the price per unit wanted at `target_incoterm`.
     target_unit_price: Price | None = None
     ref: Ref | None = None
+    # The national export tariff code, for incentive rates from pack data (ADR 0138).
+    tariff_code: TariffCode | None = None
 
 
 class _CostingOptions(StrictModel):
@@ -149,6 +180,10 @@ class _CostingOptions(StrictModel):
     elements: Annotated[list[CostElementIn], Field(max_length=100)] = Field(default_factory=list)
     fx_rates: Annotated[list[FxRateIn], Field(max_length=20)] = Field(default_factory=list)
     incentives: Annotated[list[IncentiveRateIn], Field(max_length=20)] = Field(default_factory=list)
+    # Pack rates are read as of this date (default today) for this destination (default: the
+    # buyer's country on a quotation; none on the calculator).
+    rates_on: date | None = None
+    destination_country: CountryCode | None = None
 
 
 class CostingRequest(_CostingOptions):
@@ -185,11 +220,46 @@ class CostLineRead(BaseModel):
     unit_cost: Decimal4
 
 
+class IncentiveLineAmountRead(BaseModel):
+    ref: str | None
+    rate_pct: Decimal4
+    amount: Decimal4
+    capped: bool
+
+
 class IncentiveAmountRead(BaseModel):
     code: str
     name: str
-    rate_pct: Decimal4
+    # None when the rate is per line (from pack data); see `lines`.
+    rate_pct: Decimal4 | None
     amount: Decimal4
+    lines: list[IncentiveLineAmountRead] = Field(default_factory=list)
+
+
+class IncentiveLineRateRead(BaseModel):
+    """The pack rate found for one line of a programme taken from pack data (ADR 0138), with its
+    source, dates and whether it is verified; `applied` says whether the sheet counts it."""
+
+    programme: str
+    ref: str | None
+    line_no: int
+    tariff_code: str | None
+    code_source: str
+    status: str
+    status_label: str
+    applied: bool
+    confirmed: bool
+    rate_pct: Decimal4 | None = None
+    notified_rate_pct: Decimal4 | None = None
+    cap_amount: Decimal4 | None = None
+    cap_currency: str | None = None
+    cap_unit: str | None = None
+    matched_prefix: str | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
+    verified: bool | None = None
+    sources: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 class LadderTermRead(BaseModel):
@@ -220,11 +290,27 @@ class CostingResultRead(BaseModel):
     ladder: list[LadderTermRead]
     margins: list[LineMarginRead]
     fx: list[FxUsed]
+    # Pack rates per line for programmes taken from pack data (ADR 0138).
+    incentive_rates: list[IncentiveLineRateRead] = Field(default_factory=list)
+    rates_on: date | None = None
+    destination_country: str | None = None
 
 
 class IncentiveProgramRead(BaseModel):
     code: str
     name: str
+
+
+class IncentiveRatesPreview(BaseModel):
+    """The rates the workspace's country pack notifies for each line of a quotation (ADR 0138)."""
+
+    quotation_id: uuid.UUID
+    country: str | None
+    rates_on: date
+    destination_country: str | None
+    # Programmes the pack holds rate data for.
+    programmes: list[IncentiveProgramRead]
+    rates: list[IncentiveLineRateRead]
 
 
 class CostSheetLineIn(StrictModel):

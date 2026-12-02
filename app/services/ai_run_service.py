@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import date
 
+from app.core import clock
 from app.core.ai_features import AIFeature, FeatureDecision, decide
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
@@ -60,9 +61,13 @@ class AIRunService:
         switches = get_settings().ai_switches
         if not switches.allows(feature):
             return decide(feature, switches, {})
+        paused: frozenset[str] = frozenset()
         async with self._scope(ctx) as repos:
             stored = await repos.features.switches() if repos.features is not None else {}
-        return decide(feature, switches, stored)
+            if repos.features is not None:
+                # A used-up `pause` allowance refuses with `allowance_exhausted` (ADR 0214).
+                paused = await repos.features.paused_features(clock.now())
+        return decide(feature, switches, stored, paused)
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
         async with self._scope(ctx) as repos:

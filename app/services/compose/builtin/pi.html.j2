@@ -1,42 +1,44 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}PROFORMA INVOICE{% endblock %}
+{% block heading %}{{ t.pi.heading }}{% endblock %}
 {% block body %}
 <table class="meta">
-  <tr><th>Proforma invoice no.</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
-  {% if refs.customer_po %}<tr><th>Buyer's order</th><td>{{ refs.customer_po }}</td><th>Order date</th><td>{{ refs.customer_po_date }}</td></tr>{% endif %}
-  {% if refs.sales_order %}<tr><th>Our reference</th><td>{{ refs.sales_order }}</td><th></th><td></td></tr>{% endif %}
+  <tr><th>{{ t.pi.number }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if refs.customer_po %}<tr><th>{{ t.refs.buyers_order }}</th><td>{{ refs.customer_po }}</td><th>{{ t.refs.order_date }}</th><td>{{ refs.customer_po_date }}</td></tr>{% endif %}
+  {% if refs.sales_order %}<tr><th>{{ t.common.our_reference }}</th><td>{{ refs.sales_order }}</td><th></th><td></td></tr>{% endif %}
 </table>
 <div class="parties">
-  <div class="party"><h3>Seller</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}{% for t in seller.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
+  <div class="party"><h3>{{ t.parties.seller }}</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}{% for x in seller.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
   {{ m.buyer_block(buyer) }}
-  <div class="party"><h3>Consignee</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
+  <div class="party"><h3>{{ t.parties.consignee }}</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
 </div>
-{% if notify.text %}<div class="parties"><div class="party"><h3>Notify party</h3>{{ m.block("notify.text", notify.lines) }}</div></div>{% endif %}
+{% if notify.text %}<div class="parties"><div class="party"><h3>{{ t.parties.notify }}</h3>{{ m.block("notify.text", notify.lines) }}</div></div>{% endif %}
 <table class="meta">
-  <tr><th>Delivery terms</th><td>{{ m.f("incoterm", terms.incoterm) }} {% if terms.incoterm_place %}{{ m.f("incoterm.place", terms.incoterm_place) }}{% endif %} (Incoterms&reg; 2020)</td></tr>
-  {% if terms.payment_terms %}<tr><th>Payment terms</th><td>{{ terms.payment_terms }}</td></tr>{% endif %}
-  {% if transport.pol %}<tr><th>Port of loading</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
-  {% if transport.pod %}<tr><th>Port of discharge</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
-  {% if terms.latest_ship_date %}<tr><th>Latest shipment</th><td>{{ terms.latest_ship_date }}</td></tr>{% endif %}
-  {% if terms.partial_shipment %}<tr><th>Partial shipment</th><td>{{ terms.partial_shipment }}</td></tr>{% endif %}
-  {% if terms.transhipment %}<tr><th>Transhipment</th><td>{{ terms.transhipment }}</td></tr>{% endif %}
-  <tr><th>Currency</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
+  <tr><th>{{ t.terms.delivery_terms }}</th><td>{{ m.f("incoterm", terms.incoterm) }} {% if terms.incoterm_place %}{{ m.f("incoterm.place", terms.incoterm_place) }}{% endif %} (Incoterms&reg; 2020)</td></tr>
+  {% if terms.payment_terms %}<tr><th>{{ t.terms.payment_terms }}</th><td>{{ terms.payment_terms }}</td></tr>{% endif %}
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
+  {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
+  {% if terms.latest_ship_date %}<tr><th>{{ t.terms.latest_shipment }}</th><td>{{ terms.latest_ship_date }}</td></tr>{% endif %}
+  {% if terms.partial_shipment %}<tr><th>{{ t.terms.partial_shipment }}</th><td>{{ terms.partial_shipment }}</td></tr>{% endif %}
+  {% if terms.transhipment %}<tr><th>{{ t.terms.transhipment }}</th><td>{{ terms.transhipment }}</td></tr>{% endif %}
+  <tr><th>{{ t.terms.currency }}</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
 </table>
 <table class="grid">
-  <tr><th>#</th><th>Description of goods</th><th>HS code</th><th class="num">Quantity</th><th>Unit</th><th class="num">Unit price</th><th class="num">Amount</th></tr>
+  <tr><th>#</th><th>{{ t.goods.description_of_goods }}</th><th>{{ t.goods.hs_code }}</th><th class="num">{{ t.goods.quantity }}</th><th>{{ t.goods.unit }}</th><th class="num">{{ t.goods.unit_price }}</th><th class="num">{{ t.goods.amount }}</th></tr>
   {% for l in lines %}
   <tr><td>{{ l.no }}</td><td>{{ m.f("lines." ~ loop.index0 ~ ".description", l.description) }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ loop.index0 ~ ".hs_code", l.hs_code) }}{% endif %}</td><td class="num">{{ m.f("lines." ~ loop.index0 ~ ".quantity", l.quantity) }}</td><td>{{ m.f("lines." ~ loop.index0 ~ ".unit", l.unit) }}</td><td class="num">{% if l.unit_price %}{{ m.f("lines." ~ loop.index0 ~ ".unit_price", l.unit_price) }}{% endif %}</td><td class="num">{% if l.amount %}{{ m.f("lines." ~ loop.index0 ~ ".amount", l.amount) }}{% endif %}</td></tr>
   {% endfor %}
 </table>
 <table class="totals grid">
-  {% if totals.subtotal %}<tr><th>Subtotal</th><td class="num">{{ m.f("totals.subtotal", totals.subtotal) }}</td></tr>{% endif %}
-  {% if totals.discount %}<tr><th>Discount</th><td class="num">-{{ m.f("totals.discount", totals.discount) }}</td></tr>{% endif %}
-  {% if totals.freight %}<tr><th>Freight</th><td class="num">{{ m.f("totals.freight", totals.freight) }}</td></tr>{% endif %}
-  {% if totals.insurance %}<tr><th>Insurance</th><td class="num">{{ m.f("totals.insurance", totals.insurance) }}</td></tr>{% endif %}
-  <tr><th>Total {{ terms.currency }}</th><td class="num"><strong>{{ m.f("invoice.amount", totals.amount) }}</strong></td></tr>
-  {% if totals.advance %}<tr><th>Advance due</th><td class="num">{{ totals.advance }}</td></tr>{% endif %}
+  {% if totals.subtotal %}<tr><th>{{ t.totals.subtotal }}</th><td class="num">{{ m.f("totals.subtotal", totals.subtotal) }}</td></tr>{% endif %}
+  {% if totals.discount %}<tr><th>{{ t.totals.discount }}</th><td class="num">-{{ m.f("totals.discount", totals.discount) }}</td></tr>{% endif %}
+  {% if totals.freight %}<tr><th>{{ t.totals.freight }}</th><td class="num">{{ m.f("totals.freight", totals.freight) }}</td></tr>{% endif %}
+  {% if totals.insurance %}<tr><th>{{ t.totals.insurance }}</th><td class="num">{{ m.f("totals.insurance", totals.insurance) }}</td></tr>{% endif %}
+  <tr><th>{{ t.totals.total_currency | fill(currency=terms.currency) }}</th><td class="num"><strong>{{ m.f("invoice.amount", totals.amount) }}</strong></td></tr>
+  {% if totals.advance %}<tr><th>{{ t.totals.advance_due }}</th><td class="num">{{ totals.advance }}</td></tr>{% endif %}
 </table>
+{% for d in declarations %}<p class="declaration">{{ d.text }}</p>
+{% endfor %}
 {{ m.bank_block(bank) }}
 {{ m.signature(seller, signatory) }}
 {% endblock %}

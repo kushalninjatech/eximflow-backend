@@ -1,0 +1,145 @@
+"""Value sets for advances against orders, payments out, realised FX and the owner dashboard
+(ADR 0121-0123). Each mirrors a CHECK constraint in migration 0062 (ADR 0006). Lowest layer:
+imports nothing from the app."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+# ---------------------------------------------------------------- advances (ADR 0121)
+
+
+class AdvanceStatus(StrEnum):
+    """An advance's balance: nothing applied, part applied, all applied, or given back to the
+    receipt (`released`, kept for the record)."""
+
+    HELD = "held"
+    PARTIALLY_APPLIED = "partially_applied"
+    APPLIED = "applied"
+    RELEASED = "released"
+
+
+# Advances whose money still sits with the order (counted as advances held when not all applied).
+LIVE_ADVANCE_STATUSES = frozenset(
+    {AdvanceStatus.HELD, AdvanceStatus.PARTIALLY_APPLIED, AdvanceStatus.APPLIED}
+)
+UNAPPLIED_ADVANCE_STATUSES = frozenset({AdvanceStatus.HELD, AdvanceStatus.PARTIALLY_APPLIED})
+
+
+class StatementLineKind(StrEnum):
+    """Lines of a buyer's statement of account (ADR 0121 §8)."""
+
+    INVOICE = "invoice"
+    DEBIT_NOTE = "debit_note"
+    CREDIT_NOTE = "credit_note"
+    RECEIPT = "receipt"
+    BANK_CHARGES = "bank_charges"
+    ADVANCE_RECEIVED = "advance_received"
+    ADVANCE_APPLIED = "advance_applied"
+    UNMATCHED_RECEIPT = "unmatched_receipt"
+
+
+# ---------------------------------------------------------------- payments out (ADR 0122)
+
+
+class OutgoingPaymentKind(StrEnum):
+    ADVANCE = "advance"
+    PAYMENT = "payment"
+
+
+class OutgoingPaymentStatus(StrEnum):
+    DRAFTED = "drafted"
+    RECORDED = "recorded"
+    CANCELLED = "cancelled"
+
+
+class OutgoingPaymentTransition(StrEnum):
+    """Moves a person asks for with `POST /outgoing-payments/{id}/transitions`."""
+
+    RECORDED = "recorded"
+    CANCELLED = "cancelled"
+
+
+class OutgoingPaymentMethod(StrEnum):
+    BANK_TRANSFER = "bank_transfer"
+    CHEQUE = "cheque"
+    CARD = "card"
+    CASH = "cash"
+    OTHER = "other"
+
+
+# ---------------------------------------------------------------- realised FX (ADR 0123)
+
+
+class RealisedFxKind(StrEnum):
+    # Money that settled the invoice directly.
+    RECEIPT = "receipt"
+    # An advance applied to the invoice: fixed at the advance's rate, no gain or loss.
+    ADVANCE = "advance"
+
+
+class RealisedFxStatus(StrEnum):
+    COMPUTED = "computed"
+    BOOKED_RATE_MISSING = "booked_rate_missing"
+    REALISED_RATE_MISSING = "realised_rate_missing"
+
+
+class FxRateBasis(StrEnum):
+    """Where a rate to the base currency came from."""
+
+    # The currency is the base currency: 1.
+    BASE = "base"
+    # Copied onto the invoice when it was issued.
+    STORED = "stored"
+    # Looked up in the recorded rates (ADR 0103 rule).
+    RATE_TABLE = "rate_table"
+    # The bank converted the receipt into the base currency (its own rate).
+    BANK_CONVERSION = "bank_conversion"
+
+
+class RealisedFxGroupBy(StrEnum):
+    MONTH = "month"
+    CUSTOMER = "customer"
+    SHIPMENT = "shipment"
+    INVOICE = "invoice"
+    PAYMENT = "payment"
+
+
+# ---------------------------------------------------------------- owner dashboard (ADR 0123)
+
+
+class DashboardPeriod(StrEnum):
+    MONTH = "month"
+    QUARTER = "quarter"
+    # The workspace's fiscal year.
+    YEAR = "year"
+
+
+class AlertSeverity(StrEnum):
+    CRITICAL = "critical"
+    WARNING = "warning"
+    INFO = "info"
+
+
+ALERT_SEVERITY_ORDER: tuple[AlertSeverity, ...] = tuple(AlertSeverity)
+
+
+class AlertCode(StrEnum):
+    OVERDUE_90_PLUS = "overdue_90_plus"
+    OVERDUE = "overdue"
+    SHIPMENT_BLOCKING = "shipment_blocking"
+    PROCEEDS_DEADLINE_PASSED = "proceeds_deadline_passed"
+    PROCEEDS_DEADLINE_NEAR = "proceeds_deadline_near"
+    APPROVALS_WAITING = "approvals_waiting"
+    FX_RATES_MISSING = "fx_rates_missing"
+    RECEIPTS_UNMATCHED = "receipts_unmatched"
+    ADVANCE_ON_CLOSED_ORDER = "advance_on_closed_order"
+
+
+class ProceedsSource(StrEnum):
+    """Why an export's proceeds deadline is at risk."""
+
+    # Not (fully) paid yet.
+    INVOICE = "invoice"
+    # Paid, but the realisation (certificate) is not complete.
+    REALISATION = "realisation"

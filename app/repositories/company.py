@@ -11,7 +11,7 @@ import builtins
 import uuid
 from datetime import date
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 
 from app.models.company import (
     ApprovalLimitSettings,
@@ -78,6 +78,20 @@ class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
     async def document_exists(self, document_id: uuid.UUID) -> bool:
         stmt = select(Document.id).where(Document.id == document_id)
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def live_on(self, country: str, on: date) -> builtins.list[CompanyRegistration]:
+        """Registrations of `country` in force on `on` (no dates = always), oldest first."""
+        stmt = (
+            select(CompanyRegistration)
+            .where(
+                CompanyRegistration.archived_at.is_(None),
+                CompanyRegistration.country == country,
+                or_(CompanyRegistration.valid_from.is_(None), CompanyRegistration.valid_from <= on),
+                or_(CompanyRegistration.valid_to.is_(None), CompanyRegistration.valid_to >= on),
+            )
+            .order_by(CompanyRegistration.type_code, CompanyRegistration.created_at)
+        )
+        return list((await self.db.execute(stmt)).scalars())
 
     async def printable(self) -> builtins.list[CompanyRegistration]:
         """Live registrations marked to print as the seller's ids, in a stable order."""

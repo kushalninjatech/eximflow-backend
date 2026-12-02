@@ -1,9 +1,11 @@
 """Documents -> checks -> shipment -> approvals glue (M5 demo path, ADR 0041).
 
-`run` builds the check engine's field matrix from the shipment's current documents (their
-extracted, confirmed or corrected fields) plus master data (POL/POD and the cargo lines' HS code),
-runs `CheckService.run`, and tells the coordinator how many blocking mismatches are open
-(`RiskSignalsUpdated`), so shipment risk follows the paperwork.
+`run` builds the check engine's field matrix — the consistency view's (ADR 0125): master data,
+booking, every current document (generated ones by what they printed, received ones by their
+stored fields), the transport document record, the LC terms and the export declaration — runs
+`CheckService.run`, and tells the coordinator how many blocking mismatches are open
+(`RiskSignalsUpdated`), so shipment risk follows the paperwork. Without the consistency service
+(older wiring) it falls back to the received documents' fields plus POL/POD and HS code.
 
 `propose_correction` drafts the correction request for one discrepancy, deterministically from
 the finding (no model), and proposes it through `ApprovalService` (hard rule 2): a person approves
@@ -30,6 +32,7 @@ from app.schemas.check import CheckRunRead, CheckRunRequest
 from app.schemas.shipment_requirement import CorrectionRequestCreate
 from app.services.approval_service import ApprovalService
 from app.services.check_service import CheckService
+from app.services.consistency_service import ConsistencyService
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import RiskSignalsUpdated
 
@@ -54,8 +57,11 @@ class ShipmentCheckService:
         discrepancies: DiscrepancyRepository,
         checks: CheckService,
         approvals: ApprovalService,
+        consistency: ConsistencyService | None = None,
     ) -> None:
         self._ctx = ctx
+        # The consistency view's matrix (ADR 0125): a check run records what DOC-09 shows.
+        self._consistency = consistency
         self._s = shipments
         self._coordinator = coordinator
         self._d = documents
@@ -100,11 +106,24 @@ class ShipmentCheckService:
     async def run(
         self, shipment_id: uuid.UUID, *, trigger: CheckRunTrigger = CheckRunTrigger.MANUAL
     ) -> CheckRunRead:
-        fields, sources = await self.matrix(shipment_id)
-        shipment = await self._s.shipments.get_live(shipment_id)
-        assert shipment is not None
-        result = await self._checks.run(
-            CheckRunRequest.model_validate(
+        record_only: frozenset[str] = frozenset()
+        if self._consistency is not None:
+            m = await self._consistency.matrix(shipment_id)
+            record_only = m.record_only
+            request = CheckRunRequest.model_validate(
+                {
+                    "shipment_id": shipment_id,
+                    "fields": m.fields,
+                    "documents": m.documents[:100],
+                    "lc_id": m.lc_id,
+                    "trigger": trigger,
+                }
+            )
+        else:
+            fields, sources = await self.matrix(shipment_id)
+            shipment = await self._s.shipments.get_live(shipment_id)
+            assert shipment is not None
+            request = CheckRunRequest.model_validate(
                 {
                     "shipment_id": shipment_id,
                     "fields": fields,
@@ -113,7 +132,7 @@ class ShipmentCheckService:
                     "trigger": trigger,
                 }
             )
-        )
+        result = await self._checks.run(request, record_only=record_only)
         blocking = sum(
             1
             for d in await self._discrepancies.for_shipment(shipment_id)

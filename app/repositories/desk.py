@@ -1,0 +1,370 @@
+"""Desk cases, links, turns and their wake timers (ADR 0211). Tenant-scoped (RLS)."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Awaitable, Callable, Collection, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import case, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.constants import TimerStatus
+from app.core.desk_constants import (
+    DESK_CASE_SUBJECT,
+    DESK_WAKE_TIMER,
+    DeskCaseStatus,
+    DeskLinkRole,
+    TurnStatus,
+)
+from app.db.after_commit import after_commit
+from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
+from app.models.outbox import Timer
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_feature import AIFeatureSettingRepository
+from app.repositories.base import BaseRepository
+
+
+class DeskCaseRepository(BaseRepository[DeskCase]):
+    model = DeskCase
+
+    async def get_locked(self, case_id: uuid.UUID) -> DeskCase | None:
+        stmt = (
+            select(DeskCase)
+            .where(DeskCase.id == case_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def for_record(
+        self, desk: str, subject_type: str, subject_id: uuid.UUID
+    ) -> DeskCase | None:
+        stmt = select(DeskCase).where(
+            DeskCase.desk == desk,
+            DeskCase.subject_type == subject_type,
+            DeskCase.subject_id == subject_id,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def open_once(self, row: DeskCase) -> tuple[DeskCase, bool]:
+        """Create the case once per desk and record; concurrent openers find the same row.
+        Returns the case and whether this call created it."""
+        inserted = await self.db.execute(
+            insert(DeskCase)
+            .values(
+                id=row.id,
+                tenant_id=row.tenant_id,
+                desk=row.desk,
+                subject_type=row.subject_type,
+                subject_id=row.subject_id,
+                status=row.status,
+                open_items=row.open_items,
+                version=row.version,
+                turn_count=0,
+                budget_usd_month=row.budget_usd_month,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["tenant_id", "desk", "subject_type", "subject_id"]
+            )
+            .returning(DeskCase.id)
+        )
+        created = inserted.scalar_one_or_none() is not None
+        found = await self.for_record(row.desk, row.subject_type, row.subject_id)
+        assert found is not None
+        return found, created
+
+    async def linked_to(
+        self, subject_type: str, subject_id: uuid.UUID, *, desks: Collection[str]
+    ) -> builtins.list[DeskCase]:
+        """Active cases of these desks that a record is linked to (its own case included)."""
+        if not desks:
+            return []
+        stmt = (
+            select(DeskCase)
+            .join(DeskCaseLink, DeskCaseLink.case_id == DeskCase.id)
+            .where(
+                DeskCaseLink.subject_type == subject_type,
+                DeskCaseLink.subject_id == subject_id,
+                DeskCase.status == DeskCaseStatus.ACTIVE.value,
+                DeskCase.desk.in_(list(desks)),
+            )
+            .order_by(DeskCase.id)
+        )
+        return list((await self.db.execute(stmt)).scalars().unique())
+
+    async def search(
+        self,
+        *,
+        subject_types: Collection[str],
+        desk: str | None,
+        subject_type: str | None,
+        subject_id: uuid.UUID | None,
+        status: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[DeskCase], str | None]:
+        stmt = select(DeskCase).where(DeskCase.subject_type.in_(list(subject_types)))
+        if desk is not None:
+            stmt = stmt.where(DeskCase.desk == desk)
+        if subject_type is not None:
+            stmt = stmt.where(DeskCase.subject_type == subject_type)
+        if subject_id is not None:
+            stmt = stmt.where(DeskCase.subject_id == subject_id)
+        if status is not None:
+            stmt = stmt.where(DeskCase.status == status)
+        return await self.page(
+            stmt,
+            sort=[DeskCase.updated_at, DeskCase.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    def after_commit(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Run once this transaction has committed (enqueue a turn only for a stored wake)."""
+        after_commit(self.db, callback)
+
+
+class DeskCaseLinkRepository(BaseRepository[DeskCaseLink]):
+    model = DeskCaseLink
+
+    async def link(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        case_id: uuid.UUID,
+        subject_type: str,
+        subject_id: uuid.UUID,
+        role: DeskLinkRole,
+    ) -> bool:
+        """Link a record to a case once. True when the link is new."""
+        result = await self.db.execute(
+            insert(DeskCaseLink)
+            .values(
+                tenant_id=tenant_id,
+                case_id=case_id,
+                subject_type=subject_type,
+                subject_id=subject_id,
+                role=role.value,
+            )
+            .on_conflict_do_nothing(index_elements=["case_id", "subject_type", "subject_id"])
+            .returning(DeskCaseLink.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def for_case(self, case_id: uuid.UUID) -> builtins.list[DeskCaseLink]:
+        stmt = (
+            select(DeskCaseLink)
+            .where(DeskCaseLink.case_id == case_id)
+            .order_by(DeskCaseLink.created_at, DeskCaseLink.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_cases(
+        self, case_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, builtins.list[DeskCaseLink]]:
+        """Links of many cases in one query (lists never run one query per row)."""
+        out: dict[uuid.UUID, builtins.list[DeskCaseLink]] = {c: [] for c in case_ids}
+        if not case_ids:
+            return out
+        stmt = (
+            select(DeskCaseLink)
+            .where(DeskCaseLink.case_id.in_(list(case_ids)))
+            .order_by(DeskCaseLink.created_at, DeskCaseLink.id)
+        )
+        for link in (await self.db.execute(stmt)).scalars():
+            out[link.case_id].append(link)
+        return out
+
+
+class DeskTurnRepository(BaseRepository[DeskTurn]):
+    """Append-only: turns are inserted once and never updated (partitioned, ADR 0006)."""
+
+    model = DeskTurn
+
+    async def append(self, turn: DeskTurn) -> DeskTurn:
+        return await self.add(turn)
+
+    async def get(self, id: uuid.UUID) -> DeskTurn | None:
+        # The primary key is (id, created_at) on a partitioned table: look up by id alone.
+        stmt = select(DeskTurn).where(DeskTurn.id == id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def page_for_case(
+        self, case_id: uuid.UUID, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[DeskTurn], str | None]:
+        stmt = select(DeskTurn).where(DeskTurn.case_id == case_id)
+        return await self.page(
+            stmt,
+            sort=[DeskTurn.created_at, DeskTurn.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    async def ran_since(self, case_id: uuid.UUID, since: datetime) -> int:
+        """Turns that ran (anything but `skipped`) since `since` (the daily cap)."""
+        stmt = select(func.count()).where(
+            DeskTurn.case_id == case_id,
+            DeskTurn.created_at >= since,
+            DeskTurn.status != TurnStatus.SKIPPED.value,
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def skipped_since(self, case_id: uuid.UUID, since: datetime, reason: str) -> bool:
+        stmt = (
+            select(DeskTurn.id)
+            .where(
+                DeskTurn.case_id == case_id,
+                DeskTurn.created_at >= since,
+                DeskTurn.status == TurnStatus.SKIPPED.value,
+                DeskTurn.status_reason == reason,
+            )
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def cost_since(self, case_id: uuid.UUID, since: datetime) -> Decimal:
+        """Selector spend of a case since `since` (the monthly budget)."""
+        stmt = select(func.coalesce(func.sum(DeskTurn.cost_usd), 0)).where(
+            DeskTurn.case_id == case_id, DeskTurn.created_at >= since
+        )
+        return Decimal((await self.db.execute(stmt)).scalar_one())
+
+    async def costs_since(
+        self, case_ids: Sequence[uuid.UUID], since: datetime
+    ) -> dict[uuid.UUID, Decimal]:
+        if not case_ids:
+            return {}
+        stmt = (
+            select(DeskTurn.case_id, func.sum(DeskTurn.cost_usd))
+            .where(DeskTurn.case_id.in_(list(case_ids)), DeskTurn.created_at >= since)
+            .group_by(DeskTurn.case_id)
+        )
+        return {cid: Decimal(total) for cid, total in await self.db.execute(stmt)}
+
+
+class DeskWakeRepository:
+    """The `desk.wake` timers of cases. A case has at most one pending wake in normal operation;
+    asking for an earlier one moves it earlier, never later (events coalesce into one turn)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def request(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        case_id: uuid.UUID,
+        at: datetime,
+        payload: dict[str, Any],
+        replace: bool = False,
+    ) -> datetime:
+        """Wake the case no later than `at` (with `replace`, at exactly `at`: the daily cap
+        pushes the next look to tomorrow); returns when its pending wake is now due. A wake moved
+        earlier takes the new payload (what made it earlier is why the turn runs).
+
+        The UPDATE locks the pending timer, so the dispatcher (which claims with SKIP LOCKED)
+        can't fire it under us; if the dispatcher already holds it, the UPDATE waits, finds it
+        fired and a new wake is inserted. Either way the change that asked is seen by a turn."""
+        earlier = Timer.due_at > at
+        new_payload = literal(payload, type_=JSONB)
+        moved = await self.db.execute(
+            update(Timer)
+            .where(
+                Timer.kind == DESK_WAKE_TIMER,
+                Timer.subject_type == DESK_CASE_SUBJECT,
+                Timer.subject_id == case_id,
+                Timer.status == TimerStatus.PENDING.value,
+            )
+            .values(
+                due_at=at if replace else func.least(Timer.due_at, at),
+                payload=new_payload
+                if replace
+                else case((earlier, new_payload), else_=Timer.payload),
+            )
+            .returning(Timer.due_at)
+            .execution_options(synchronize_session=False)
+        )
+        due = [d for (d,) in moved]
+        if due:
+            return min(due)
+        self.db.add(
+            Timer(
+                tenant_id=tenant_id,
+                kind=DESK_WAKE_TIMER,
+                subject_type=DESK_CASE_SUBJECT,
+                subject_id=case_id,
+                due_at=at,
+                payload=payload,
+            )
+        )
+        await self.db.flush()
+        return at
+
+    async def cancel(self, case_id: uuid.UUID) -> int:
+        stmt = (
+            update(Timer)
+            .where(
+                Timer.kind == DESK_WAKE_TIMER,
+                Timer.subject_type == DESK_CASE_SUBJECT,
+                Timer.subject_id == case_id,
+                Timer.status == TimerStatus.PENDING.value,
+            )
+            .values(status=TimerStatus.CANCELLED.value)
+            .returning(Timer.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self.db.execute(stmt)).all())
+
+    async def pending(self, case_id: uuid.UUID) -> builtins.list[datetime]:
+        stmt = (
+            select(Timer.due_at)
+            .where(
+                Timer.kind == DESK_WAKE_TIMER,
+                Timer.subject_type == DESK_CASE_SUBJECT,
+                Timer.subject_id == case_id,
+                Timer.status == TimerStatus.PENDING.value,
+            )
+            .order_by(Timer.due_at)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+
+@dataclass(frozen=True)
+class DeskRepositories:
+    """Everything the desk runtime and the case service touch, on one tenant session."""
+
+    cases: DeskCaseRepository
+    links: DeskCaseLinkRepository
+    turns: DeskTurnRepository
+    wakes: DeskWakeRepository
+    features: AIFeatureSettingRepository
+    audit: AuditRepository
+    events: EventRepository
+    # The tenant session itself: the gates (`AIGateway`, `ApprovalService`) and desks' snapshot
+    # readers assemble their repositories on the same transaction.
+    session: AsyncSession
+
+    @classmethod
+    def on(cls, session: AsyncSession) -> DeskRepositories:
+        return cls(
+            cases=DeskCaseRepository(session),
+            links=DeskCaseLinkRepository(session),
+            turns=DeskTurnRepository(session),
+            wakes=DeskWakeRepository(session),
+            features=AIFeatureSettingRepository(session),
+            audit=AuditRepository(session),
+            events=EventRepository(session),
+            session=session,
+        )
+
+    def repo[R](self, factory: Callable[[AsyncSession], R]) -> R:
+        """Any repository on this transaction (desk snapshots read other modules' records)."""
+        return factory(self.session)

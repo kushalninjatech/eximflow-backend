@@ -7,7 +7,7 @@ import builtins
 import re
 import uuid
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
@@ -149,6 +149,12 @@ _PAYMENT = {"cad": RulePaymentMethod.DP}
 UNKNOWN_COUNTRY = "ZZ"
 
 
+class ConfirmGuard(Protocol):
+    """Raises (409) when the order may not be confirmed yet."""
+
+    async def ensure_can_confirm(self, sales_order_id: uuid.UUID) -> None: ...
+
+
 def build_lines(
     data: builtins.list[SalesOrderLineIn],
     tenant_id: uuid.UUID,
@@ -199,9 +205,12 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
+        confirm_guard: ConfirmGuard | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
+        # Checks before the buyer's commitment is recorded (the buyer PO's differences, ADR 0136).
+        self._confirm_guard = confirm_guard
 
     # ------------------------------------------------------------ reads
 
@@ -350,6 +359,8 @@ class SalesOrderService(OrderBase):
         ensure_transition(
             "sales order", SALES_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
+        if data.to is SalesOrderStatus.CONFIRMED and self._confirm_guard is not None:
+            await self._confirm_guard.ensure_can_confirm(so.id)
         so.status = data.to.value
         if data.to is SalesOrderStatus.CONFIRMED:
             so.confirmed_at = clock.now()

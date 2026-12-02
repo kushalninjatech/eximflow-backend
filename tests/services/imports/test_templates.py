@@ -86,6 +86,18 @@ def test_templates_are_byte_stable(kind: ImportKind) -> None:
     assert render_csv(kind).data == render_csv(kind).data
 
 
+def test_xlsx_bytes_do_not_depend_on_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The XLSX is a ZIP whose entries carry a modification time; renders seconds apart (here 10 s,
+    # across ZIP's 2-second resolution) must still serve the same bytes.
+    import time
+
+    monkeypatch.setattr(time, "time", lambda: 1_767_225_600.0)
+    first = render_xlsx(ImportKind.CONTACTS).data
+    monkeypatch.setattr(time, "time", lambda: 1_767_225_610.0)
+    second = render_xlsx(ImportKind.CONTACTS).data
+    assert first == second
+
+
 def test_csv_is_utf8_with_a_bom_and_quotes_commas() -> None:
     rendered = render_csv(ImportKind.PRODUCTS)
     assert rendered.media_type == CSV_MEDIA

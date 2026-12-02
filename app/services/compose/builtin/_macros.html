@@ -1,5 +1,6 @@
 {# Shared fields are printed through these macros: `data-field` lets the agreement check read the
-   exact printed value back (ADR 0052). Keep values on one element, no extra whitespace. #}
+   exact printed value back (ADR 0052). Keep values on one element, no extra whitespace. Labels
+   come from `t`, the document language's catalog (ADR 0124). #}
 {% macro f(key, value) -%}
 <span class="f" data-field="{{ key }}">{{ value }}</span>
 {%- endmacro %}
@@ -10,22 +11,22 @@
 <div class="party"><h3>{{ title }}</h3>{{ block(key ~ ".block", p.block) }}{% for t in p.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
 {%- endmacro %}
 {% macro buyer_block(p) -%}
-<div class="party"><h3>Buyer</h3><div class="name">{{ f("buyer.name", p.name) }}</div>{{ block("buyer.address", p.address) }}{% for t in p.tax_ids %}<div class="tax">{{ t.type }}: {{ t.value }}</div>{% endfor %}</div>
+<div class="party"><h3>{{ t.parties.buyer }}</h3><div class="name">{{ f("buyer.name", p.name) }}</div>{{ block("buyer.address", p.address) }}{% for x in p.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
 {%- endmacro %}
 {% macro bank_block(bank) -%}
-{% if bank %}<div class="bank"><h3>Bank details for payment</h3><table class="meta">
-<tr><th>Beneficiary</th><td>{{ bank.account_holder }}</td></tr>
-<tr><th>Bank</th><td>{{ bank.bank_name }}{% if bank.bank_address %}, {{ bank.bank_address }}{% endif %}</td></tr>
-{% if bank.account_number %}<tr><th>Account no.</th><td>{{ bank.account_number }}</td></tr>{% endif %}
-{% if bank.iban %}<tr><th>IBAN</th><td>{{ bank.iban }}</td></tr>{% endif %}
-{% if bank.swift_bic %}<tr><th>SWIFT/BIC</th><td>{{ bank.swift_bic }}</td></tr>{% endif %}
-{% if bank.routing_code %}<tr><th>{{ bank.routing_type or "Routing code" }}</th><td>{{ bank.routing_code }}</td></tr>{% endif %}
-{% if bank.ad_code %}<tr><th>AD code</th><td>{{ bank.ad_code }}</td></tr>{% endif %}
-{% if bank.intermediary_bank %}<tr><th>Intermediary bank</th><td>{{ bank.intermediary_bank }}{% if bank.intermediary_swift %} ({{ bank.intermediary_swift }}){% endif %}</td></tr>{% endif %}
+{% if bank %}<div class="bank"><h3>{{ t.bank.heading }}</h3><table class="meta">
+<tr><th>{{ t.bank.beneficiary }}</th><td>{{ bank.account_holder }}</td></tr>
+<tr><th>{{ t.bank.bank }}</th><td>{{ bank.bank_name }}{% if bank.bank_address %}, {{ bank.bank_address }}{% endif %}</td></tr>
+{% if bank.account_number %}<tr><th>{{ t.bank.account_no }}</th><td>{{ bank.account_number }}</td></tr>{% endif %}
+{% if bank.iban %}<tr><th>{{ t.bank.iban }}</th><td>{{ bank.iban }}</td></tr>{% endif %}
+{% if bank.swift_bic %}<tr><th>{{ t.bank.swift_bic }}</th><td>{{ bank.swift_bic }}</td></tr>{% endif %}
+{% if bank.routing_code %}<tr><th>{{ bank.routing_type or t.bank.routing_code }}</th><td>{{ bank.routing_code }}</td></tr>{% endif %}
+{% if bank.ad_code %}<tr><th>{{ t.bank.ad_code }}</th><td>{{ bank.ad_code }}</td></tr>{% endif %}
+{% if bank.intermediary_bank %}<tr><th>{{ t.bank.intermediary }}</th><td>{{ bank.intermediary_bank }}{% if bank.intermediary_swift %} ({{ bank.intermediary_swift }}){% endif %}</td></tr>{% endif %}
 </table></div>{% endif %}
 {%- endmacro %}
 {% macro signature(seller, signatory) -%}
-<div class="signature">For {{ seller.name }}<br>{% if signatory and signatory.signature %}<img class="sig" src="{{ signatory.signature }}" alt="">{% else %}<br>{% endif %}<br>{% if signatory %}{{ signatory.name }}, {{ signatory.designation }}{% else %}Authorised signatory{% endif %}</div>
+<div class="signature">{{ t.signature.for_company }} {{ seller.name }}<br>{% if signatory and signatory.signature %}<img class="sig" src="{{ signatory.signature }}" alt="">{% else %}<br>{% endif %}<br>{% if signatory %}{{ signatory.name }}, {{ signatory.designation }}{% else %}{{ t.signature.authorised_signatory }}{% endif %}</div>
 {%- endmacro %}
 {% macro row(label, key, value) -%}
 {% if value %}<tr><th>{{ label }}</th><td>{{ f(key, value) }}</td></tr>{% endif %}

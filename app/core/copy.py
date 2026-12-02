@@ -68,14 +68,81 @@ AI_FEATURE_REASONS: Final[dict[str, str]] = {
     "feature_off_for_deployment": "This feature is turned off for this installation.",
     "ai_off_for_workspace": "AI is turned off for this workspace.",
     "feature_off_for_workspace": "Turned off for this workspace.",
+    "allowance_exhausted": "Paused: this month's AI allowance is used up.",
 }
 
 AI_FEATURE_ERRORS: Final[dict[str, str]] = {
     "disabled": "{name} is turned off. {manual}",
+    "allowance_exhausted": "{name} is paused until next month: this month's AI allowance is "
+    "used up. {manual}",
     "unavailable": "{name} can't be turned on here: {reason}",
     "unknown": "There is no AI feature called {key}.",
     "turned_on": "{name} turned on",
     "turned_off": "{name} turned off",
+}
+
+# AI usage and allowances (ADR 0214, screen AI-14). Meters, not prices: no amounts of money here.
+AI_USAGE_METER_NAMES: Final[dict[str, str]] = {
+    "document_pages_read": "Document pages read",
+    "messages_analysed": "Messages analysed",
+    "ai_drafts": "Drafts written with AI",
+    "autonomous_actions": "Actions done automatically",
+    "assistant_questions": "Questions answered by Purser",
+    "voice_minutes": "Voice minutes transcribed",
+    "ai_managed_records": "Records followed by AI",
+    "external_agent_calls": "Requests from connected AI apps",
+    "tracked_containers": "Containers tracked live",
+}
+
+AI_USAGE_METER_DESCRIPTIONS: Final[dict[str, str]] = {
+    "document_pages_read": "Each page of a document the AI read into fields.",
+    "messages_analysed": "Each email or WhatsApp message the Smart inbox analysed.",
+    "ai_drafts": "Each form filled or message written by AI for a person to check.",
+    "autonomous_actions": "Each action sent automatically under a policy you set.",
+    "assistant_questions": "Each answer Purser gave.",
+    "voice_minutes": "Minutes of voice notes and calls turned into text.",
+    "ai_managed_records": "Each record AI followed for at least a day in the month.",
+    "external_agent_calls": "Each request your connected AI apps or a partner's system made.",
+    "tracked_containers": "Each container live tracking followed in the month.",
+}
+
+AI_USAGE_UNITS: Final[dict[str, tuple[str, str]]] = {
+    "page": ("page", "pages"),
+    "message": ("message", "messages"),
+    "draft": ("draft", "drafts"),
+    "action": ("action", "actions"),
+    "question": ("question", "questions"),
+    "minute": ("minute", "minutes"),
+    "record_month": ("record", "records"),
+    "call": ("request", "requests"),
+    "container_month": ("container", "containers"),
+}
+
+AI_USAGE_STATUS_LABELS: Final[dict[str, str]] = {
+    "no_allowance": "No monthly allowance",
+    "within": "Within this month's allowance",
+    "warning": "Over 80% of this month's allowance",
+    "exhausted": "This month's allowance is used up",
+}
+
+AI_USAGE_BEHAVIOUR_LABELS: Final[dict[str, str]] = {
+    "pause": "Pause the AI and carry on by hand until next month",
+    "continue": "Carry on and count the extra as overage",
+}
+
+AI_USAGE: Final[dict[str, str]] = {
+    "unknown_meter": "There is no AI meter called {meter}.",
+    "bad_period": "Choose a month like 2027-01.",
+    "behaviour_changed": "{meter}: at 100% of the allowance, {behaviour}",
+    "export_too_large": (
+        "This month has {rows} usage rows; the limit for one file is {limit}. Export one meter "
+        "at a time."
+    ),
+    "warning": "80% of this month's allowance used",
+    "exhausted": "this month's allowance is used up",
+    "next_pause": "The AI pauses at 100%; people carry on by hand.",
+    "next_paused": "Paused until next month; people carry on by hand.",
+    "next_continue": "Further use counts as overage.",
 }
 
 LABELS: Final[dict[str, str]] = {
@@ -314,6 +381,23 @@ COSTING: Final[dict[str, str]] = {
     "sheet_lines": "Cost each line of the quotation at most once, by its line id.",
     "sheet_line_unknown": "Line {line} isn't on this quotation.",
     "apply_needs_draft": "Only a draft quotation takes prices from its cost sheet.",
+    # Rates from country-pack data (ADR 0138).
+    "incentive_rate_or_lines": "{code} takes one rate on the total or a rate per line, not both.",
+    "incentive_line_unknown": "{code} names line {line}, which isn't on this cost sheet.",
+    "incentive_cap_currency": "A cap on {code} needs its amount and its currency together.",
+    "incentive_manual_needs_rate": "Enter the rate of {code}, or take it from your country pack.",
+    "incentive_pack_no_rate": "{code} comes from your country pack: don't type a rate for it.",
+    "incentive_pack_no_data": "Your country pack has no {code} rates to take.",
+}
+
+# Why a pack rate was or wasn't applied to a cost-sheet line (ADR 0138).
+INCENTIVE_RATE_STATUS: Final[dict[str, str]] = {
+    "applied": "Applied",
+    "unverified": "Not applied: the rate still has to be confirmed against its source",
+    "no_code": "No export tariff code on this product for your country",
+    "no_rate": "No rate in force for this code, date and destination",
+    "cap_unit": "Not applied: the rate's cap is per a unit this line can't be converted to",
+    "fx_missing": "Not applied: no exchange rate for the cap's currency",
 }
 
 # Where a quotation line's cost came from when a cost sheet set it.
@@ -834,7 +918,7 @@ DOCUMENT_TYPES: Final[dict[str, str]] = {
     "HALAL": "Halal certificate",
     "KC_CERT": "KC safety confirmation",
     "MILL_CERT": "Mill test certificate (melt and pour)",
-    "SHIPPING_ADVICE": "Shipping advice",
+    "SHIPPING_ADVICE": "Shipment advice",
     "OTHER": "Other document",
 }
 
@@ -1410,6 +1494,7 @@ ACTION_LABELS: Final[dict[str, str]] = {
     "delete_data": "Delete data",
     "confirm_memory": "Remember a fact learned by AI",
     "adopt_rule": "Add a suggested document rule",
+    "apply_record_change": "Update a record with what AI read",
 }
 
 RECIPIENT_CLASS_LABELS: Final[dict[str, str]] = {
@@ -1449,6 +1534,9 @@ ROUTE_REASON_LABELS: Final[dict[str, str]] = {
     "conditions_not_met": "This falls outside what you allowed to run on its own.",
     "policy_allows": "Done for you, as you allowed.",
     "sent_by_person": "Written and sent by a person.",
+    "allowance_exhausted": (
+        "This month's allowance for automatic actions is used up, so this waits for you."
+    ),
 }
 
 SCAN_FINDING_LABELS: Final[dict[str, str]] = {
@@ -1487,6 +1575,7 @@ ACTIVITY: Final[dict[str, str]] = {
 }
 
 TIMER_KIND_LABELS: Final[dict[str, str]] = {
+    "desk.wake": "a desk's next look at a record",
     "shipment.cutoff_reminder": "a cut-off reminder",
     "approval.expire": "an approval expiry",
     "quotation.expire": "a quotation expiry",
@@ -2194,6 +2283,19 @@ COMPOSE: Final[dict[str, str]] = {
     "no_dg": "None of the goods on this shipment are dangerous goods.",
     "mixed_currency": "The goods are valued in more than one currency.",
     "unvalued_lines": "Give every line of the shipment a value first.",
+    "no_certificate_statements": (
+        "There is nothing for this beneficiary certificate to certify: the letter of credit"
+        " (46A, 47A) asks for no statement and the buyer's document requirements give no"
+        " wording for it. Add the wording to the buyer's requirements, or link the letter of"
+        " credit to the shipment."
+    ),
+    "template_language": (
+        "This template prints in '{template_language}', not '{language}'. Pick a template in"
+        " that language or leave the language out."
+    ),
+    "language_unavailable": (
+        "Documents can't be printed in '{language}' yet. Available: {available}."
+    ),
     "template_not_found": "Template not found.",
     "template_wrong_type": "This template is for a {template_type}, not a {doc_type}.",
     "template_inactive": "This template is switched off.",
@@ -2217,6 +2319,27 @@ COMPOSE: Final[dict[str, str]] = {
     "ai_quote_used": "Goods description as per the letter of credit (45A), suggested by AI.",
     "ai_quote_rejected": "AI suggestion ignored: the quoted text isn't in the letter of credit.",
     "ai_unavailable": "AI suggestion unavailable; drafted from your records only.",
+}
+
+# The consistency view (DOC-09, ADR 0125): column names and the fields FIELD_LABELS lacks.
+CONSISTENCY: Final[dict[str, dict[str, str]]] = {
+    "columns": {
+        "MASTER": "Shipment record",
+        "BOOKING": "Booking",
+        "LC": "Letter of credit",
+        "EXPORT_DECL": "Export declaration",
+        "BL_DRAFT": "Bill of lading (draft)",
+        "SWB": "Sea waybill",
+    },
+    "fields": {
+        "buyer.name": "buyer",
+        "booking.number": "booking number",
+        "transport.awb_number": "air waybill number",
+        "transport.bl_issue_date": "BL issue date",
+        "customs.declaration_number": "declaration number",
+        "customs.declaration_date": "declaration date",
+        "customs.value": "declared value",
+    },
 }
 
 FOLLOW_UPS: Final[dict[str, str]] = {
@@ -3063,6 +3186,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "payment_overdue": "Overdue payments",
     "shipment_alert": "Shipment alerts",
     "export_ready": "Exports ready",
+    "ai_allowance": "AI allowances",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
@@ -3075,6 +3199,7 @@ NOTIFICATION_TEXT: Final[dict[str, dict[str, str]]] = {
     "payment_overdue": {"title": "Invoice {record} is overdue", "body": "{label}"},
     "shipment_alert": {"title": "{record}: {alert}", "body": ""},
     "export_ready": {"title": "Your export is ready", "body": "{resource}: {rows} rows"},
+    "ai_allowance": {"title": "{meter}: {state}", "body": "{used} of {included} {unit} · {next}"},
 }
 
 # Shipment alerts when a person changes the shipment's status (ADR 0071), with the reason when
@@ -3658,3 +3783,453 @@ EVENT_LINES.update(
         "workspace.security_updated": "Sign-in security changed",
     }
 )
+# ---------------------------------------------------------------- desks (ADR 0210 §4, ADR 0211)
+
+DESK_NAMES: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+
+DESK_CASE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Working",
+    "paused": "Paused",
+    "closed": "Closed",
+}
+
+DESK_TURN_STATUS_LABELS: Final[dict[str, str]] = {
+    "completed": "Done",
+    "stale": "Record changed meanwhile: planned again",
+    "deferred": "Waiting to try again",
+    "failed": "Something went wrong",
+    "skipped": "Nothing done",
+    "needs_review": "Needs a person to look",
+}
+
+DESK_TRIGGER_LABELS: Final[dict[str, str]] = {
+    "opened": "Record created",
+    "event": "Something changed on the record",
+    "timer": "Planned check",
+    "person": "Asked by a person",
+    "replan": "Planned again after a change",
+    "handoff": "Handed over by another desk",
+}
+
+DESK_PROVENANCE_LABELS: Final[dict[str, str]] = {
+    "person": "Entered by a person",
+    "master_data": "From your master data",
+    "deterministic": "Worked out from your records",
+    "external_system": "From a carrier or bank system",
+    "ai_trusted_input": "Suggested by AI from your records",
+    "ai_untrusted_input": "Read by AI from an outside message or document",
+}
+
+DESK_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "done": "Done",
+    "unchanged": "Already done",
+    "proposed": "Sent to Approvals",
+    "enqueued": "Started",
+    "waiting": "Waiting",
+    "deferred": "Later",
+    "not_selected": "Not now",
+    "refused": "Refused",
+    "failed": "Failed",
+    "rolled_back": "Undone: the record changed meanwhile",
+}
+
+DESK_REASONS: Final[dict[str, str]] = {
+    "daily_cap": "Reached today's limit of {limit} looks at this record; it continues tomorrow.",
+    "paused": "Paused by a person.",
+    "closed": "Nothing left to do on this record.",
+    "feature_off": "This desk is turned off.",
+    "desk_unavailable": "This desk isn't available here.",
+    "over_budget": "This record's AI budget for the month is used up; working in the default order.",
+    "snapshot_too_large": "Too much to weigh at once; working in the default order.",
+    "no_selector": "Working in the default order.",
+    "stale_record": "The record changed while AI was planning; it planned again.",
+    "unknown_candidate": "AI picked a step that wasn't offered; nothing was done.",
+    "duplicate_choice": "AI picked the same step twice; nothing was done.",
+    "two_for_one_item": "AI picked two steps for one item; nothing was done.",
+    "deferred_past_deadline": "AI tried to put a step off past its deadline; nothing was done.",
+    "no_valid_output": "AI's answer couldn't be used; nothing was done.",
+    "providers_unavailable": "AI couldn't be reached; it tries again shortly.",
+    "plan_failed": "Something went wrong while planning; it tries again on the next change.",
+}
+
+DESK_ERRORS: Final[dict[str, str]] = {
+    "not_found": "Nothing found for this desk and record.",
+    "command_not_allowed": "AI isn't allowed to make this change.",
+    "command_refused_line": "{actor} was refused: {command}",
+    "bad_command": "AI asked for a change that isn't valid.",
+    "version_unknown": "AI tried to change a record it hadn't read.",
+    "stale_record": "The record changed after AI read it. AI will look again.",
+    "record_changed": "The record changed after AI suggested this. Reject it; AI suggests again "
+    "if it's still needed.",
+    "record_change_not_allowed": "AI can't suggest this kind of change.",
+    "already_paused": "AI is already paused on this record.",
+    "not_paused": "AI isn't paused on this record.",
+    "closed": "Nothing is left for AI on this record.",
+    "desk_unavailable": "This desk isn't available in this workspace.",
+    "handoff_to_itself": "A desk can't hand work to itself.",
+}
+
+DESK_ACTIVITY: Final[dict[str, str]] = {
+    "opened": "{desk} started working on this record",
+    "paused": "{desk} paused",
+    "resumed": "{desk} resumed",
+    "woken": "{desk} asked to look now",
+    "closed": "{desk} finished: nothing left to do",
+    "turn": "{desk}: {status}",
+    "handoff": "{source} handed this to the {target}",
+}
+# ---------------------------------------------------------------- money gaps (ADR 0121-0123)
+
+MONEY: Final[dict[str, str]] = {
+    # Advances against orders (ADR 0121).
+    "advance_not_found": "We couldn't find that advance.",
+    "advance_order_not_agreed": (
+        "Hold an advance for an order once its proforma is issued or it is confirmed (not a "
+        "draft, closed or cancelled order)."
+    ),
+    "advance_other_customer": "This payment came from another customer than the order's.",
+    "advance_exceeds_payment": "That is more than is left on the payment ({left}).",
+    "advance_proforma_invalid": "Choose an issued proforma invoice of this order.",
+    "advance_proforma_currency": "Proforma {invoice} is in {currency}; answer it with a {currency} advance.",
+    "advance_proforma_exceeds": "That is more than is still due on proforma {invoice}.",
+    "proforma_takes_advance": (
+        "{invoice} is a proforma invoice: hold the payment as an advance for its order instead."
+    ),
+    "advance_released": "This advance was released.",
+    "advance_nothing_left": "Everything on this advance is already applied.",
+    "advance_exceeds_left": "These lines add up to more than is left on the advance ({left}).",
+    "advance_other_order": (
+        "{invoice} belongs to another order. Release the advance and hold it for that order "
+        "instead."
+    ),
+    "advance_needs_commercial": "Apply an advance to commercial invoices; {invoice} is a proforma.",
+    "advance_applied": "Undo the applications of this advance before releasing it.",
+    "application_not_found": "We couldn't find that application of the advance.",
+    "application_reversed": "This application is already undone.",
+    "use_advance_undo": "Undo this application from its advance.",
+    # Payments out (ADR 0122).
+    "outgoing_payment_not_found": "We couldn't find that payment.",
+    "payee_not_found": "Choose the payee from your parties.",
+    "payee_role": (
+        "Payments out go to suppliers and service providers; {party} is only on the buyer side."
+    ),
+    "purchase_order_not_found": "Choose a purchase order from this workspace.",
+    "purchase_order_not_issued": (
+        "Pay against a purchase order once it is issued (not a draft or cancelled order)."
+    ),
+    "payee_not_supplier": "That purchase order is with another supplier.",
+    "exceeds_purchase_order": (
+        "That would pay more than the purchase order total ({left} left to pay)."
+    ),
+    "outgoing_payment_locked": (
+        "This payment is recorded: only its notes and references can change. Cancel it and "
+        "record it again to change the rest."
+    ),
+    "outgoing_payment_cancelled": "This payment is cancelled.",
+    "outgoing_illegal_transition": "A {status} payment can't become {to}.",
+    "nothing_changed": "Nothing to change.",
+    "party_not_found": "We couldn't find that party.",
+    # Realised FX (ADR 0123).
+    "range_order": "The start date must be on or before the end date.",
+    "range_too_large": "Too many matches in that period; choose a shorter one.",
+}
+
+MONEY_LABELS: Final[dict[str, str]] = {
+    "no_shipment": "Not on a shipment",
+    "payment_of": "Payment of {date}",
+}
+
+ADVANCE_STATUS_LABELS: Final[dict[str, str]] = {
+    "held": "Held",
+    "partially_applied": "Partly applied",
+    "applied": "Applied",
+    "released": "Released",
+}
+
+OUTGOING_PAYMENT_STATUS_LABELS: Final[dict[str, str]] = {
+    "drafted": "Draft",
+    "recorded": "Recorded",
+    "cancelled": "Cancelled",
+}
+
+OUTGOING_PAYMENT_KIND_LABELS: Final[dict[str, str]] = {
+    "advance": "Advance",
+    "payment": "Payment",
+}
+
+OUTGOING_PAYMENT_METHOD_LABELS: Final[dict[str, str]] = {
+    "bank_transfer": "Bank transfer",
+    "cheque": "Cheque",
+    "card": "Card",
+    "cash": "Cash",
+    "other": "Other",
+}
+
+STATEMENT_LINE_LABELS: Final[dict[str, str]] = {
+    "invoice": "Invoice {ref}",
+    "debit_note": "Debit note {ref}",
+    "credit_note": "Credit note {ref}",
+    "receipt": "Payment received for {ref}",
+    "bank_charges": "Bank charges allowed on {ref}",
+    "advance_received": "Advance received for {ref}",
+    "advance_applied": "Advance applied to {ref}",
+    "unmatched_receipt": "Payment received, not yet matched",
+}
+
+FX_BASIS_LABELS: Final[dict[str, str]] = {
+    "base": "Base currency",
+    "stored": "Rate the invoice was booked at",
+    "rate_table": "Recorded exchange rate",
+    "bank_conversion": "The bank's conversion",
+}
+
+REALISED_FX_STATUS_LABELS: Final[dict[str, str]] = {
+    "computed": "Computed",
+    "booked_rate_missing": "Add the rate on the invoice date",
+    "realised_rate_missing": "Add the rate on the payment date",
+}
+
+REALISED_FX_KIND_LABELS: Final[dict[str, str]] = {
+    "receipt": "Payment",
+    "advance": "Advance applied (no gain or loss)",
+}
+
+DASHBOARD_PERIOD_LABELS: Final[dict[str, str]] = {
+    "month": "This month",
+    "quarter": "This quarter",
+    "year": "This financial year",
+}
+
+PROCEEDS_SOURCE_LABELS: Final[dict[str, str]] = {
+    "invoice": "Not paid yet",
+    "realisation": "Paid; realisation not complete",
+}
+
+ALERT_SEVERITY_LABELS: Final[dict[str, str]] = {
+    "critical": "Act now",
+    "warning": "Needs attention",
+    "info": "For information",
+}
+
+ALERTS: Final[dict[str, str]] = {
+    "overdue_90_plus": "{count} invoice(s) more than 90 days overdue",
+    "overdue": "{count} invoice(s) overdue",
+    "shipment_blocking": "{ref}: {reason}",
+    "shipment_blocking_no_reason": "{ref} is blocked",
+    "proceeds_deadline_passed": "{count} export(s) past the deadline to realise proceeds",
+    "proceeds_deadline_near": "{count} export(s) must realise proceeds within {days} days",
+    "approvals_waiting": "{count} approval(s) waiting more than a day",
+    "fx_rates_missing": "Add exchange rates to {base} for {currencies} to see totals in {base}",
+    "receipts_unmatched": "{count} payment(s) received but not matched to invoices",
+    "advance_on_closed_order": "{count} advance(s) held on closed or cancelled orders",
+}
+
+PAYMENT_EVENTS.update(
+    {
+        "advance.held": "Payment held as an advance for an order",
+        "advance.applied": "Advance applied to invoices",
+        "advance.application_reversed": "Advance application undone",
+        "advance.released": "Advance released",
+        "outgoing_payment.drafted": "Payment out drafted",
+        "outgoing_payment.updated": "Payment out changed",
+        "outgoing_payment.recorded": "Payment out recorded",
+        "outgoing_payment.cancelled": "Payment out cancelled",
+    }
+)
+SUBJECT_LABELS.update({"outgoing_payment": "Payment out"})
+
+
+# ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
+
+SUBJECT_LABELS.update({"sample": "Sample"})
+MATCHED_ON_LABELS.update({"tracking_number": "Tracking number"})
+DOCUMENT_TYPES.update({"LC_TERMS": "LC terms sheet"})
+TIMER_KIND_LABELS.update({"sample.feedback_due": "asking a buyer for feedback on a sample"})
+LC_SCRUTINY_FLAGS.update(
+    {
+        "terms_sheet_deviation": "Differs from the terms sheet we sent the buyer",
+        "not_in_terms_sheet": "Not in the terms sheet we sent the buyer: check we can comply",
+    }
+)
+
+# One line per difference between a buyer's PO and the quotation (ADR 0136).
+BUYER_PO_DIFFERENCES: Final[dict[str, str]] = {
+    "currency": "The PO is in {ordered}; we quoted in {quoted}.",
+    "incoterm": "The PO says {ordered}; we quoted {quoted}.",
+    "payment_method": "The PO's payment method is {ordered}; we quoted {quoted}.",
+    "incoterm_place": "The PO names the place as “{ordered}”; we quoted “{quoted}”.",
+    "payment_terms": "The PO's payment terms read “{ordered}”; we quoted “{quoted}”.",
+    "ship_date_new": "The PO asks for shipment by {ordered}; the order has no latest date yet.",
+    "ship_date_earlier": "The PO asks for shipment by {ordered}, before the order's {quoted}.",
+    "partial_shipment_allowed": "The PO doesn't allow partial shipments; the order does.",
+    "transhipment_allowed": "The PO doesn't allow transhipment; the order does.",
+    "line_not_quoted": "PO line {n} isn't on {ref}.",
+    "line_not_ordered": "Quoted line {q} ({description}) isn't on the PO.",
+    "matched_by_position": "PO line {n} names no product or code; it was matched to line {q} by position.",
+    "line_product": "PO line {n} names a different product from quoted line {q}.",
+    "unit_incompatible": "PO line {n} is in {ordered}, which can't be compared with {quoted}.",
+    "unit_converted": "PO line {n} is in {ordered}; compared with the quoted {quoted} after conversion.",
+    "quantity": "PO line {n} orders {ordered}; we quoted {quoted}.",
+    "price_lower": "PO line {n} pays {ordered}, less than the quoted {quoted}.",
+    "price_higher": "PO line {n} pays {ordered}, more than the quoted {quoted}.",
+    "line_amount": "PO line {n}'s amount isn't the quantity times the price ({expected}).",
+    "total": "The PO's total isn't the sum of its lines ({expected}).",
+    "document_not_planned": "The PO asks for “{name}”, which isn't among the documents planned.",
+    "document_unknown": "The PO asks for “{name}”: check what it is and that we can provide it.",
+    "marking": "The PO gives marking instructions: follow them on the packing.",
+    "quotation_expired": "The PO is dated after the quotation's validity ({until}).",
+}
+
+BUYER_PO_DECISION_LABELS: Final[dict[str, str]] = {
+    "pending": "Waiting for a decision",
+    "accepted": "Accepted as in the PO",
+    "rejected": "Buyer asked to amend the PO",
+}
+
+BUYER_PO: Final[dict[str, str]] = {
+    "not_found": "Buyer PO not found.",
+    "none": "No buyer PO has been captured on this order.",
+    "superseded": "A newer capture of the buyer's PO replaced this one.",
+    "order_closed": "The sales order is {status}: its buyer PO can't change.",
+    "document_not_found": "That document isn't on this sales order.",
+    "document_archived": "That document is archived.",
+    "document_not_ready": "The document is still being prepared. Try again in a moment.",
+    "document_no_text": "No text could be read from this document. Type the PO's terms instead.",
+    "read_failed": "The PO couldn't be read. Type its terms instead.",
+    "not_a_po": "This document doesn't look like a purchase order.",
+    "difference_unknown": "Difference {id} isn't on this buyer PO.",
+    "difference_resolved": "That difference no longer applies.",
+    "difference_info": "Information only: no decision is needed for this difference.",
+    "difference_twice": "Decide each difference once.",
+    "reject_needs_note": "Say what the buyer must change.",
+    "differences_open": (
+        "The buyer's PO differs from the quotation: decide each difference before confirming "
+        "({pending} waiting, {rejected} sent back to the buyer)."
+    ),
+    "not_reviewed": "The PO was read by AI: check its values before confirming the order.",
+    "product_unknown": "Line {n}: that product isn't in your catalogue.",
+    "lines_twice": "Each PO line number can be used once.",
+    "captured": "Buyer PO {po} captured on sales order {ref} (revision {rev})",
+    "read_by_ai": "Buyer PO read by AI on sales order {ref} (revision {rev})",
+    "updated": "Buyer PO on sales order {ref} corrected (revision {rev})",
+    "decided": "Sales order {ref}: {accepted} PO differences accepted, {rejected} sent back",
+}
+
+SAMPLES: Final[dict[str, str]] = {
+    "not_found": "Sample not found.",
+    "customer_not_found": "Choose a customer from your parties.",
+    "not_a_customer": "{name} isn't marked as a customer.",
+    "requirement_not_found": "That enquiry isn't in this workspace.",
+    "requirement_other_customer": "That enquiry is from another customer.",
+    "product_not_found": "Line {n}: that product isn't in your catalogue.",
+    "bad_transition": "A {current} sample can't become {target}.",
+    "reason_required": "Give a reason for cancelling the sample.",
+    "not_editable": "A {status} sample can't change its request or lines.",
+    "not_a_draft": "Only a requested sample can be archived. Cancel it instead, with a reason.",
+    "dispatch_status": "Only a requested or prepared sample can be dispatched.",
+    "dispatch_future": "The dispatch date can't be in the future.",
+    "dispatch_before_request": "The dispatch date can't be before the request.",
+    "feedback_due_before_dispatch": "Ask for feedback after the sample is dispatched.",
+    "feedback_status": "Feedback is recorded on a dispatched sample.",
+    "feedback_before_dispatch": "Feedback can't be dated before the dispatch.",
+    "feedback_future": "The feedback date can't be in the future.",
+    "feedback_needs_notes": "Say why the buyer rejected the sample.",
+    "required_before_request": "The required-by date can't be before the request.",
+    "convert_status": "Only a sample the buyer approved becomes a quotation.",
+    "convert_line_unknown": "Line {line} isn't on this sample.",
+    "convert_needs_product": "Line {line} has no catalogued product to quote.",
+    "costs_currency": "Give the currency of the sample's costs.",
+    "created": "Sample {ref} requested",
+    "updated": "Sample {ref} updated",
+    "moved": "Sample {ref}: {status}",
+    "dispatched": "Sample {ref} dispatched by {courier} ({tracking})",
+    "feedback": "Sample {ref}: buyer feedback {outcome}",
+    "converted": "Sample {ref} converted to quotation {quotation}",
+    "archived": "Sample {ref} archived",
+    "feedback_task": "Ask {customer} for feedback on sample {ref}",
+    "feedback_detail": "Sample {ref} was dispatched on {dispatched}; no feedback recorded yet.",
+}
+
+SAMPLE_STATUS_LABELS: Final[dict[str, str]] = {
+    "requested": "Requested",
+    "prepared": "Prepared",
+    "dispatched": "Dispatched",
+    "approved": "Approved by the buyer",
+    "rejected": "Rejected by the buyer",
+    "converted": "Converted to a quotation",
+    "cancelled": "Cancelled",
+}
+
+LC_TERMS: Final[dict[str, str]] = {
+    "not_found": "LC terms sheet not found.",
+    "not_priced": "Price the sales order before preparing LC terms ({missing}).",
+    "order_closed": "The sales order is {status}: no LC terms can be prepared.",
+    "not_draft": "Only a draft terms sheet can be edited. Prepare a new revision instead.",
+    "already_sent": "This terms sheet is already marked as sent.",
+    "superseded": "A newer terms sheet replaced this one.",
+    "sent_before_created": "A terms sheet can't be sent before it was prepared.",
+    "expiry_before_shipment": "The expiry date must be after the latest shipment date.",
+    "none_for_lc": "No LC terms sheet is linked to this letter of credit's orders.",
+    "created": "LC terms sheet {ref} (revision {rev}) prepared for sales order {order}",
+    "updated": "LC terms sheet {ref} (revision {rev}) edited",
+    "sent": "LC terms sheet {ref} (revision {rev}) marked as sent",
+    "default_expiry_place": "In {country}, at the counters of the nominated bank",
+    "default_available": "Any bank, by negotiation",
+    "default_confirmation": "May add",
+    "default_charges": (
+        "All bank charges outside the issuing bank's country for the applicant's account"
+    ),
+    "default_rules": "UCP latest version",
+    "any_port_in": "Any port in {country}",
+    "condition_third_party": "Third-party documents acceptable, except drafts and invoices.",
+    "condition_dated_before": "Documents dated before the LC issue date are acceptable.",
+    "condition_short_form": "Short-form and blank-back bills of lading are acceptable.",
+}
+
+LC_TERMS_FIELD_LABELS: Final[dict[str, str]] = {
+    "32B": "Currency and amount",
+    "39A": "Amount tolerance",
+    "31D": "Expiry date and place",
+    "40E": "Applicable rules",
+    "41A": "Available with / by",
+    "42C": "Drafts at",
+    "43P": "Partial shipments",
+    "43T": "Transhipment",
+    "44E": "Port of loading",
+    "44F": "Port of discharge",
+    "44C": "Latest shipment date",
+    "45A": "Description of goods",
+    "46A": "Documents required",
+    "47A": "Additional conditions",
+    "48": "Presentation period",
+    "49": "Confirmation",
+    "71D": "Charges",
+}
+
+# One line per deviation of a received LC from our terms sheet (ADR 0137).
+LC_TERMS_DEVIATIONS: Final[dict[str, str]] = {
+    "currency": "The LC is in {found}; the terms sheet asked for {expected}.",
+    "amount": "The LC is for {found}, less than the {expected} on the terms sheet.",
+    "tolerance": "The LC's tolerance is {found}; the terms sheet asked for {expected}.",
+    "expiry_date": "The LC expires on {found}, before the {expected} on the terms sheet.",
+    "expiry_place": "The LC expires “{found}”; the terms sheet asked for “{expected}”.",
+    "latest_shipment_date": (
+        "The latest shipment date is {found}, before the {expected} on the terms sheet."
+    ),
+    "presentation_days": (
+        "The LC allows {found} days to present; the terms sheet asked for {expected}."
+    ),
+    "partial_shipments": "The LC says partial shipments are {found}; the terms sheet: {expected}.",
+    "transhipment": "The LC says transhipment is {found}; the terms sheet: {expected}.",
+    "port_of_loading": "Port of loading “{found}”; the terms sheet: “{expected}”.",
+    "port_of_discharge": "Port of discharge “{found}”; the terms sheet: “{expected}”.",
+    "draft_terms": "Drafts at “{found}”; the terms sheet: “{expected}”.",
+    "available_with_by": "Available “{found}”; the terms sheet: “{expected}”.",
+    "goods_description": "The goods description differs from the terms sheet.",
+    "document_not_in_sheet": "The LC asks for a document the terms sheet didn't offer.",
+}

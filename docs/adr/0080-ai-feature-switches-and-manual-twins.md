@@ -106,3 +106,11 @@ a switch (`COMPOSE_AI_ASSIST`); every other AI step ran whenever a provider key 
   AI endpoint depends on `require_ai`. A new feature key needs a migration for the CHECK
   constraint on `ai_feature_settings.feature`.
 - `COMPOSE_AI_ASSIST` is deprecated in favour of `AI_DOCUMENT_DRAFTING_ENABLED`.
+
+## Amendment (ADR 0214, 2026-12-02): `allowance_exhausted`
+
+A fifth reason, after the four switch reasons: a feature whose AI meter has used up a `pause`
+allowance this month is off with reason `allowance_exhausted` (label "Paused: this month's AI
+allowance is used up."). Every layer above applies it unchanged (`require_ai` 409, worker and
+timer gates, the router backstop, `GET /ai/features`); manual twins carry on, and it clears when
+the month ends or the allowance changes. See ADR 0214 §4.

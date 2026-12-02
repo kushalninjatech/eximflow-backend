@@ -324,6 +324,41 @@ async def export_ready(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     ]
 
 
+async def ai_allowance(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An AI meter reached 80% or 100% of this month's allowance (ADR 0214) → owners and admins,
+    once per meter and period (the meter writes the event once; the key dedupes as well)."""
+    payload = event.payload
+    meter = str(payload.get("meter") or "")
+    if meter not in copy.AI_USAGE_METER_NAMES:
+        return []
+    exhausted = event.type.endswith("exhausted")
+    behaviour = payload.get("behaviour")
+    if behaviour == "continue":
+        follow = copy.AI_USAGE["next_continue"]
+    else:
+        follow = copy.AI_USAGE["next_paused" if exhausted else "next_pause"]
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    state = "exhausted" if exhausted else "warning"
+    return [
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [m.user_id for m in admins],
+            "ai_usage",
+            event.subject_id,
+            key=f"ai_allowance:{meter}:{payload.get('period')}:{state}",
+            params={
+                "meter": copy.AI_USAGE_METER_NAMES[meter],
+                "state": copy.AI_USAGE[state],
+                "used": str(payload.get("used") or "0"),
+                "included": str(payload.get("included") or "0"),
+                "unit": copy.AI_USAGE_UNITS.get(str(payload.get("unit")), ("", ""))[1],
+                "next": follow,
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
 RULES: dict[str, Rule] = {
     "task.created": task_assigned,
     "task.updated": task_assigned,
@@ -339,6 +374,8 @@ RULES: dict[str, Rule] = {
     "tracking.alert": shipment_alert,
     "shipment.status_changed": shipment_status_changed,
     "export.completed": export_ready,
+    "ai_usage.allowance_warning": ai_allowance,
+    "ai_usage.allowance_exhausted": ai_allowance,
 }
 
 

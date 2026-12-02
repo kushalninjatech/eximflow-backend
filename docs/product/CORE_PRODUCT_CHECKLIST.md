@@ -197,12 +197,12 @@ Records: company (legal entity), branches/plants/warehouses, registrations (IEC,
 | Item | Pri | BE | FE |
 |---|---|---|---|
 | **Template engine** (HTML → PDF, plus XLSX/DOCX export) with tenant letterhead | P0 | ✗ | ✗ |
-| Generate from the record, P0 set: **PI, commercial invoice, packing list, shipping instructions, VGM declaration, bill of exchange, bank covering letter / collection instruction, beneficiary certificate, shipment advice, CoO application data, non-hazardous declaration, letter of authority to CHA** | P0 | ✗ | ✗ |
+| Generate from the record, P0 set: **PI, commercial invoice, packing list, shipping instructions, VGM declaration, bill of exchange, bank covering letter / collection instruction, beneficiary certificate, shipment advice, CoO application data, non-hazardous declaration, letter of authority to CHA** | P0 | ✓ all but the non-hazardous declaration and the letter of authority (ADRs 0052, 0095, 0124); pack declarations; label catalogs for other languages | ✗ |
 | P1 set: DG declaration, insurance declaration, CoA, customs invoice / value declaration, preferential CoO data per FTA, labels/shipping marks | P1 | ✗ | ✗ |
 | Draft → final (locked) → revise with reason; version history and diff | P0 | versions on uploads (br:documents) | ✗ |
 | **Upload received documents** (BL draft, SB, LEO, certificates, buyer PO, LC copy), set type and key fields by hand | P0 | ✓ br:documents (upload + manual field entry) | ✗ no upload |
 | Required-documents checklist **saved per shipment** (from rule packs + buyer profile + LC), mark N/A, owner, due date | P0 | preview only (br:rules-checks) | RO / AI |
-| Side-by-side consistency view (invoice vs PL vs BL vs LC vs SB) | P1 | check engine needs manual inputs (br) | AI findings |
+| Side-by-side consistency view (invoice vs PL vs BL vs LC vs SB) | P1 | ✓ `GET /shipments/{id}/consistency` (ADR 0125) | AI findings |
 | Document set: merge PDFs for bank/buyer; courier dispatch record (AWB) | P1 | ✗ | ✗ |
 | Email documents from the record (logged; goes through outbox) | P0 | ✗ (fake sender only) | ✗ |
 | Download/preview any document | P0 | ✓ br (signed URL, page images) | ✗ |

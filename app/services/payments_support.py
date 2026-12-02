@@ -339,6 +339,7 @@ def allocation_read(
         reversed_at=a.reversed_at,
         reversed_by=a.reversed_by,
         reversal_reason=a.reversal_reason,
+        advance_id=a.advance_id,
     )
 
 
