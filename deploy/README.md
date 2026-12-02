@@ -67,6 +67,9 @@ CREATE ROLE eximflow_app   LOGIN PASSWORD :'app_pw'   NOSUPERUSER NOCREATEROLE N
 -- TODO(verify): rds_superuser may create a BYPASSRLS role on RDS PostgreSQL 16.
 CREATE ROLE eximflow_scheduler NOLOGIN BYPASSRLS;
 GRANT eximflow_scheduler TO eximflow_owner;
+-- Writes only the global sanctions-list tables (ADR 0234); the app role must SET ROLE to use it.
+CREATE ROLE eximflow_screening_lists NOLOGIN NOBYPASSRLS;
+GRANT eximflow_screening_lists TO eximflow_app WITH INHERIT FALSE, SET TRUE;
 -- PostgreSQL 16: the master must be able to SET ROLE to the new owner to hand over the database.
 GRANT eximflow_owner TO eximflow_master;
 ALTER DATABASE eximflow OWNER TO eximflow_owner;

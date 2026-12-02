@@ -146,6 +146,18 @@ class AIFeatureDisabledError(ConflictError):
         self.reason = reason
 
 
+class ScreeningUnresolvedError(ConflictError):
+    """A party of the record has a possible sanctions or denied-party match nobody has decided
+    (ADR 0235). `details.code` is `screening_unresolved`, with the parties and their matches."""
+
+    def __init__(self, message: str, *, parties: list[dict[str, Any]]) -> None:
+        super().__init__(
+            message,
+            context={"parties": [str(p.get("party_id")) for p in parties]},
+            details={"code": "screening_unresolved", "parties": parties},
+        )
+
+
 class PreconditionFailedError(AppError):
     """`If-Match` did not match the current version (optimistic concurrency)."""
 

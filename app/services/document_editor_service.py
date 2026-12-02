@@ -70,6 +70,7 @@ from app.services.compose_service import (
 )
 from app.services.cost_visibility import ensure_document_visible
 from app.services.document_guards import ensure_writable
+from app.services.screening.service import PartyScreeningService
 from app.services.subject_access import ensure_not_archived
 
 SUBJECT = "document"
@@ -297,6 +298,10 @@ class DocumentEditorService(ComposeService):
             raise ConflictError(
                 copy.DOCUMENT_RECORDS["not_current"], details={"code": "not_current"}
             )
+        # Sanctions holds (ADR 0235): not while a party of the trade has an undecided match.
+        await PartyScreeningService.on(self._ctx, self._r.approvals.session).ensure_document_clear(
+            doc.id
+        )
         now = clock.now()
         previous = doc.status
         if gen is not None:

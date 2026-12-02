@@ -1,0 +1,80 @@
+{
+  "results": [
+    {
+      "id": "90001",
+      "source": "Specially Designated Nationals (SDN) - Treasury Department",
+      "entity_number": "90001",
+      "type": "Entity",
+      "programs": ["SYN-PROG", "SYN-EO"],
+      "name": "ZORVANTHE PETROTRADE LLC",
+      "alt_names": ["ZORVAN PETRO TRADING", "ZORVANTHE PETROTRADE LLC"],
+      "addresses": [
+        {"address": "1 Example Street", "city": "Exampleville", "state": null, "postal_code": null, "country": "XX"}
+      ],
+      "federal_register_notice": "00 FR 00000",
+      "start_date": "2022-03-01",
+      "remarks": "Synthetic entry for tests.",
+      "ids": [{"type": "Registration Number", "number": "SYN-123", "country": "XX"}],
+      "source_list_url": "https://example.invalid/sdn",
+      "source_information_url": "https://example.invalid/sdn-info"
+    },
+    {
+      "id": "3e1f0c4b2a9d8e7f6a5b4c3d2e1f0a9b",
+      "source": "Entity List (EL) - Bureau of Industry and Security",
+      "name": "Kolvex Orvanto Instruments",
+      "addresses": [{"address": "2 Sample Road", "city": "Sampletown", "country": "YY"}],
+      "start_date": "2020-06-05",
+      "license_requirement": "For all items subject to the EAR.",
+      "license_policy": "Presumption of denial.",
+      "source_list_url": "https://example.invalid/el",
+      "source_information_url": "https://example.invalid/el-info"
+    },
+    {
+      "id": "90002",
+      "source": "Specially Designated Nationals (SDN) - Treasury Department",
+      "entity_number": "90002",
+      "type": "Individual",
+      "programs": ["SYN-PROG"],
+      "name": "SERGEYEV, Ivanor Petrask",
+      "alt_names": ["SERGEEV, Ivanor"],
+      "nationalities": ["XX"],
+      "citizenships": ["XX"],
+      "dates_of_birth": ["1970-01-01", "circa 1971"],
+      "source_list_url": "https://example.invalid/sdn",
+      "source_information_url": "https://example.invalid/sdn-info"
+    },
+    {
+      "id": "90003",
+      "source": "Specially Designated Nationals (SDN) - Treasury Department",
+      "entity_number": "90003",
+      "type": "Vessel",
+      "programs": ["SYN-PROG"],
+      "name": "SYNTHETIC STAR",
+      "vessel_flag": "Examplestan",
+      "source_list_url": "https://example.invalid/sdn",
+      "source_information_url": "https://example.invalid/sdn-info"
+    },
+    {
+      "id": "ab12",
+      "source": "Nonproliferation Sanctions (ACN) - State Department",
+      "name": "Velantra Aero Works",
+      "country": "ZZ",
+      "programs": ["SYN-NP"],
+      "source_list_url": "https://example.invalid/acn",
+      "source_information_url": "https://example.invalid/acn-info"
+    },
+    {
+      "id": "no-name",
+      "source": "Unverified List (UVL) - Bureau of Industry and Security",
+      "source_list_url": "https://example.invalid/uvl",
+      "source_information_url": "https://example.invalid/uvl-info"
+    }
+  ],
+  "total": 6,
+  "offset": 0,
+  "search_performed_at": "2026-12-01T19:15:00+00:00",
+  "sources_used": [
+    {"source": "Specially Designated Nationals (SDN) - Treasury Department", "source_last_updated": "2026-11-28", "last_imported": "2026-12-01T19:00:00+00:00", "import_rate": "Hourly"},
+    {"source": "Entity List (EL) - Bureau of Industry and Security", "source_last_updated": "2026-11-20", "last_imported": "2026-12-01T19:00:00+00:00", "import_rate": "Hourly"}
+  ]
+}

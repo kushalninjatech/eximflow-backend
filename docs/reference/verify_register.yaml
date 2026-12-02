@@ -909,6 +909,55 @@ items:
     anchors:
       - {path: docs/adr/0120-*.md, text: "EU Reg 765/2006"}
 
+  # ------------------------------------------------------------------------- sanctions lists
+  - id: SCR-UN-REUSE
+    country: global
+    topic: UN Security Council Consolidated List, reuse in a commercial product
+    assumed: The UN terms of use allow personal, non-commercial use only, so the list stays off (`SCREENING_LISTS`) until the UN grants permission; UN designations still reach us through the UK, EU, Canadian and Australian lists.
+    used_in: Sanctions screening list sources (ADR 0234 §1).
+    why: Screening paying customers against the UN file without permission may breach its terms; turning it on without that permission is a licensing risk.
+    source: https://www.un.org/en/about-us/terms-of-use and a written request to UN Publications Rights and Permissions.
+    expert: lawyer
+    anchors:
+      - {path: app/clients/screening_lists/un_sc.py, text: "permission for commercial screening"}
+      - {path: docs/adr/0234-*.md, text: "**TODO(verify)** written permission"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "TODO(verify) written permission"}
+  - id: SCR-SECO-REUSE
+    country: global
+    topic: Swiss SECO sanctions list, reuse in a commercial product
+    assumed: The admin.ch terms say any reproduction needs the holder's written consent, and the list isn't on opendata.swiss, so the list stays off until SECO consents.
+    used_in: Sanctions screening list sources (ADR 0234 §1).
+    why: Shipping the Swiss list in a paid product without consent may breach the terms; Swiss tenants would expect it.
+    source: https://www.admin.ch/en/terms-and-conditions and a written request to SECO.
+    expert: lawyer
+    anchors:
+      - {path: app/clients/screening_lists/ch_seco.py, text: "SECO's permission for commercial screening"}
+      - {path: docs/adr/0234-*.md, text: "**TODO(verify)** SECO's permission"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "reproduction needs written consent; TODO(verify)"}
+  - id: SCR-UK-OGL
+    country: global
+    topic: UK Sanctions List files under the Open Government Licence
+    assumed: The gov.uk statement "All content is available under the Open Government Licence v3.0" covers the files on sanctionslist.fcdo.gov.uk, although the files carry no licence text and the XSD has a stricter notice.
+    used_in: Sanctions screening list sources (ADR 0234 §1); on by default.
+    why: If the downloads aren't under the OGL, commercial reuse needs FCDO consent.
+    source: https://www.gov.uk/government/publications/the-uk-sanctions-list and the FCDO sanctions team.
+    expert: lawyer
+    anchors:
+      - {path: app/clients/screening_lists/uk_sanctions_list.py, text: "the files carry no licence text"}
+      - {path: docs/adr/0234-*.md, text: "that it covers the downloads"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "TODO(verify) for the downloads themselves"}
+  - id: SCR-CA-KEY
+    country: CA
+    topic: Identity of a record in the Canadian autonomous sanctions list
+    assumed: Regime + schedule + item identifies a record (the file has no record id); a repeat in one file gets a "#n" suffix.
+    used_in: Loading the Canadian list; carrying a person's decision on a match to the next list version (entry id + fingerprint).
+    why: If the key isn't stable, decisions on Canadian matches don't carry over and reviewers see cleared matches again.
+    source: Global Affairs Canada (sanctions policy) or the open.canada.ca dataset contact.
+    expert: engineer
+    anchors:
+      - {path: app/clients/screening_lists/ca_sema.py, text: "the id is regime + schedule + item"}
+      - {path: docs/adr/0234-*.md, text: "uniqueness; repeats get"}
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}

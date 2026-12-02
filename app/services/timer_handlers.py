@@ -345,6 +345,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.bank_timers import register_bank_timers
 
     register_bank_timers(registry)
+    # Re-screening parties after a sanctions list update (ADR 0235).
+    from app.services.screening.timers import register_screening_timers
+
+    register_screening_timers(registry)
+
     # A desk case's next look (ADR 0211).
     from app.services.desk_timers import register_desk_timers
 

@@ -3386,6 +3386,8 @@ PERMISSION_LABELS: Final[dict[str, str]] = {
     "bank:verify": "Verify party bank accounts",
     "records:archived": "See and restore archived records",
     "documents:finalize": "Finalise documents",
+    "screening:decide": "Clear or confirm sanctions screening matches",
+    "screening:authorise": "Authorise a trade with a confirmed sanctions match",
 }
 
 ACCESS: Final[dict[str, str]] = {
@@ -4470,6 +4472,50 @@ BANK_SUBMISSIONS: Final[dict[str, str]] = {
 }
 TIMER_KIND_LABELS.update({"bank_submission.maturity": "a bank bill reaching maturity"})
 
+# Sanctions and denied-party screening (ADRs 0234, 0235).
+SCREENING: Final[dict[str, str]] = {
+    "unresolved": (
+        "{names} may match a sanctions or denied-party list. An owner or finance person must "
+        "review the match and clear or confirm it with a reason before you {action}."
+    ),
+    "confirmed_hold": (
+        "{names} is confirmed as a match on a sanctions or denied-party list. You can't "
+        "{action} unless an owner authorises the trade with its licence or legal basis."
+    ),
+    "action_confirm_order": "confirm this order",
+    "action_finalize_document": "finalise this document",
+    "action_finalize_invoice": "finalise this invoice",
+    "match_not_found": "Screening match not found.",
+    "screening_not_found": "Screening not found.",
+    "match_superseded": (
+        "A newer screening of this party replaced this match. Review the party's latest screening."
+    ),
+    "reason_short": "Give a reason of at least {min} characters; it is kept with the decision.",
+    "no_lists": "No sanctions list is loaded yet, so nothing was screened.",
+    "screened_clear": "Screened {name} against {lists}: no match",
+    "screened_hits": "Screened {name} against {lists}: {count} possible match(es) to review",
+    "decided_cleared": "Cleared {list} entry {ref} ({listed}) for {name}: {reason}",
+    "decided_confirmed": "Confirmed {list} entry {ref} ({listed}) as {name}: {reason}",
+    "decided_authorised": (
+        "Authorised trade with {name}, confirmed as {list} entry {ref} ({listed}), under "
+        "{reference}: {reason}"
+    ),
+    "authorise_owner_only": "Only an owner can authorise a trade with a confirmed listed party.",
+    "authorisation_reference_required": (
+        "Name the licence, general licence or legal basis that permits this trade."
+    ),
+    "check_official": (
+        "Lists are copies of the publishers' files. Check the official publication before "
+        "acting on a match."
+    ),
+}
+TIMER_KIND_LABELS.update({"screening.rescreen": "a sanctions re-screen after a list update"})
+EVENT_LINES.update(
+    {
+        "party.screened": "Sanctions screening: {match_count} possible match(es)",
+        "screening_match.decided": "Sanctions match {decision}",
+    }
+)
 
 # Workspace setup (ADRs 0119-0120): tax-id review, onboarding, two-factor policy, screening.
 SETUP: Final[dict[str, str]] = {

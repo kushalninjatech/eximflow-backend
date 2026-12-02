@@ -343,6 +343,8 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "export.expire",
         # Accepted bank bills reaching maturity (ADR 0100).
         "bank_submission.maturity",
+        # Re-screening parties after a sanctions list update (ADR 0235).
+        "screening.rescreen",
         # A desk case's next look (ADR 0211).
         "desk.wake",
         # Asking a buyer for feedback on a dispatched sample (ADR 0137).

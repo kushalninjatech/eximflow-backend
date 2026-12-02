@@ -574,6 +574,28 @@ then the `If-Match` version (412).
 - `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
   along is cancelled through its transitions (409 `not_a_draft`).
 
+## Sanctions and denied-party screening (G1, ADRs 0234–0235)
+
+- **Lists** (`app/clients/screening_lists/`): US Consolidated Screening List, UK Sanctions List,
+  EU Financial Sanctions Files, Canada SEMA, Australia DFAT (on by default), UN Security Council
+  and Swiss SECO (built, off until their publishers confirm commercial reuse). `SCREENING_LISTS`
+  picks them; the EU list needs `SCREENING_EU_FSF_TOKEN`. Beat refreshes them every six hours
+  (`eximflow.screening.refresh_lists`); unchanged content is the same version, new content
+  supersedes it and every workspace re-screens through a `screening.rescreen` timer.
+- **Matching** (`app/services/screening/`): deterministic — transliteration, legal forms,
+  word order, Jaro-Winkler with consonant skeletons, thresholds. No model.
+- **Screening** on party create/rename/restore (event hook), after a list update, by hand
+  (`POST /parties/{id}/screenings`); every result names its list and version (`GET /screenings`).
+- **Holds**: confirming a sales order, finalising a document or an invoice answers 409
+  `screening_unresolved` while a match is undecided or confirmed. An owner or finance person
+  clears a false positive with a reason; a confirmed match holds until an owner authorises the
+  trade with its licence or legal basis (`POST /screening-matches/{id}/decide`, ADR 0234 §5). A
+  screening a hold makes on the spot is kept although the request is refused. Nothing is rejected
+  or reported automatically. The list tables are written only by the ingestion job, as the
+  `eximflow_screening_lists` role (provisioned in `infra/postgres/init.sql`).
+- Sign-up screening reuses `NameScreener.on(session).screen_names([...])` (no tenant, nothing
+  stored).
+
 ## Sell extras: buyer POs, samples, LC terms sheets, pack refund rates (P1, ADRs 0136–0138)
 
 - **Buyer PO vs quotation**: `/api/v1/orders/sales-orders/{id}/buyer-pos` — the buyer's PO typed

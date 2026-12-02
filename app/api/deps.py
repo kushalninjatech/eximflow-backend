@@ -350,6 +350,7 @@ from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
 from app.services.sample_service import SampleRepositories, SampleService
+from app.services.screening.service import PartyScreeningRepositories, PartyScreeningService
 from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
 from app.services.shadow.accuracy import AccuracyService
@@ -577,6 +578,19 @@ def get_party_service(
         payment_terms=PaymentTermRepository(db),
         dependents=DependentsRepository(db),
         permissions=current.permissions,
+    )
+
+
+def get_party_screening_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> PartyScreeningService:
+    """Sanctions and denied-party screening, holds and decisions (ADRs 0234, 0235). A hold
+    records an on-the-spot screening in a transaction of its own (`sessions`)."""
+    return PartyScreeningService(
+        ctx, PartyScreeningRepositories.on(db), permissions=current.permissions, sessions=sessions
     )
 
 
@@ -1566,8 +1580,10 @@ async def get_sales_order_service(
     current: CurrentUser = Depends(get_current_user),
     compose: ComposeService = Depends(get_compose_service),
     rule_packs: RulePackService = Depends(get_rule_pack_service),
+    screening: PartyScreeningService = Depends(get_party_screening_service),
 ) -> SalesOrderService:
-    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089)."""
+    """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089);
+    confirming waits for undecided sanctions matches (ADR 0235)."""
     return SalesOrderService(
         ctx,
         _order_repositories(db),
@@ -1575,6 +1591,7 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
+        screening=screening,
         # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
         confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
     )
