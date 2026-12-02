@@ -3620,6 +3620,7 @@ NOTIFICATION_KIND_LABELS: Final[dict[str, str]] = {
     "export_ready": "Exports ready",
     "ai_allowance": "AI allowances",
     "expiry_reminder": "KYC files and registrations expiring",
+    "integration_failed": "Integrations that stopped working",
 }
 
 # Titles and bodies of notifications, by kind. Placeholders: {actor}, {record}, {title} ...
@@ -3633,6 +3634,7 @@ NOTIFICATION_TEXT: Final[dict[str, dict[str, str]]] = {
     "shipment_alert": {"title": "{record}: {alert}", "body": ""},
     "export_ready": {"title": "Your export is ready", "body": "{resource}: {rows} rows"},
     "ai_allowance": {"title": "{meter}: {state}", "body": "{used} of {included} {unit} · {next}"},
+    "integration_failed": {"title": "{integration} stopped working", "body": "{detail}"},
 }
 
 # Shipment alerts when a person changes the shipment's status (ADR 0071), with the reason when
@@ -5753,3 +5755,129 @@ MERGE_MOVE_LABELS: Final[dict[str, str]] = {
     "sales_order_credit_holds": "Credit holds",
 }
 MATCHED_ON_LABELS.update({"former_name": "Former name (merged)"})
+
+# Custom roles, workspace API keys and outbound webhooks (P1, ADR 0145-0147).
+FIELD_CLASS_LABELS: Final[dict[str, str]] = {
+    "cost": "Costs (what we pay suppliers)",
+    "margin": "Margins",
+    "supplier": "Supplier names",
+    "bank": "Full bank details",
+}
+
+SENSITIVE_RESOURCE_LABELS: Final[dict[str, str]] = {
+    "quotation": "Quotations",
+    "sales_order": "Sales orders",
+    "purchase_order": "Purchase orders",
+    "cost_sheet": "Cost sheets",
+    "freight": "Freight quotes and landed cost",
+    "customs_job": "Customs broker jobs",
+    "document": "Documents",
+    "approval": "Approvals",
+    "bank_account": "Bank accounts",
+    "vendor_bill": "Supplier bills",
+    "outgoing_payment": "Payments to suppliers",
+    "stock": "Lots and goods receipts",
+    "sample": "Sample requests",
+    "product_supplier": "Approved suppliers of products",
+}
+
+PLATFORM_ACCESS: Final[dict[str, str]] = {
+    # custom roles
+    "role_not_found": "Role not found.",
+    "role_name_taken": "A role called {name} already exists.",
+    "role_limit": "A workspace can have at most {limit} custom roles.",
+    "role_permission_owner_only": "{permission} belongs to owners and can't be part of a role.",
+    "role_rule_invalid": "{field_class} can't be hidden on {resource}.",
+    "role_wider_than_you": "You can't create or give a role that can do or see more than you.",
+    "role_in_use": "{members} member(s) and {hooks} webhook subscription(s) use this role. "
+    "Move them to another role first.",
+    "role_archived": "This role is archived.",
+    "role_created": "Created role {name}",
+    "role_updated": "Updated role {name}",
+    "role_archived_log": "Archived role {name}",
+    "owner_fixed_role": "Owners always have full access; they can't be given a custom role.",
+    "self_lockout": "That would take away your own access to manage members. Ask another owner "
+    "or admin.",
+    "member_role_assigned": "{name} now has the role {role}",
+    "member_role_cleared": "{name} is back on the {role} role",
+    "cost_write_hidden": "Your role can't see supplier costs or names, so it can't enter them.",
+    "hidden_costs_would_be_lost": "This record holds costs or suppliers your role can't see; "
+    "replacing its lines would erase them. Ask someone who can see costs to change the lines.",
+    "below_margin_floor_hidden": "The margin is below the workspace's floor. Ask someone who "
+    "can see margins to review the price, or ask an owner for approval.",
+    "history_hidden": "Hidden for your role",
+    # API keys
+    "key_unauthorized": "This API key isn't valid, has expired or was revoked.",
+    "key_route_not_public": "API keys can't use this endpoint; it isn't part of the public API.",
+    "key_scope_missing": "This API key doesn't have the {scope} scope.",
+    "key_ip_denied": "This API key can't be used from your address.",
+    "key_not_found": "API key not found.",
+    "key_limit": "A workspace can have at most {limit} active API keys.",
+    "key_revoked_already": "This API key is already revoked.",
+    "key_member_inactive": "That member isn't active in this workspace.",
+    "key_ip_invalid": "{value} isn't an IP address or network (use CIDR like 203.0.113.0/24).",
+    "key_expiry_past": "The expiry must be in the future.",
+    "key_created": "Created API key {name} ({hint})",
+    "key_updated": "Updated API key {name}",
+    "key_rotated": "Rotated API key {name}; the old key works until {until}",
+    "key_revoked": "Revoked API key {name}",
+    "key_rate_limited": "This API key made too many requests. Try again in {seconds} seconds.",
+    "member_keys_revoked": "Revoked {count} API key(s) of {name}",
+    # webhooks
+    "hook_not_found": "Webhook subscription not found.",
+    "hook_delivery_not_found": "Webhook delivery not found.",
+    "hook_limit": "A workspace can have at most {limit} webhook subscriptions.",
+    "hook_url_scheme": "Use an https:// address.",
+    "hook_url_credentials": "Don't put a user name or password in the address.",
+    "hook_url_private": "The address must be on the public internet.",
+    "hook_url_invalid": "That isn't a valid web address.",
+    "hook_event_unknown": "{event} isn't an event we send. See GET /webhook-events.",
+    "hook_event_not_readable": "The subscription's role can't read {event} events.",
+    "hook_role_owner": "A subscription can't act as an owner; pick another role.",
+    "hook_disabled": "This subscription is disabled; enable it first.",
+    "hook_archived": "This subscription is archived.",
+    "hook_created": "Added webhook subscription to {url}",
+    "hook_updated": "Updated webhook subscription to {url}",
+    "hook_archived_log": "Archived webhook subscription to {url}",
+    "hook_secret_rotated": "Rotated the signing secret of {url}",
+    "hook_enabled": "Enabled webhook subscription to {url}",
+    "hook_disabled_log": "Disabled webhook subscription to {url}",
+    "hook_auto_disabled": "Webhook subscription to {url} turned off after {failures} failed "
+    "deliveries",
+    "hook_redelivered": "Queued a redelivery of {event}",
+    "hook_test_queued": "Queued a test event for {url}",
+}
+
+WEBHOOK_EVENT_LABELS: Final[dict[str, str]] = {
+    "shipment.created": "A shipment was created",
+    "shipment.track_changed": "A shipment's status or one of its tracks changed",
+    "document.finalized": "A document was finalised or issued",
+    "invoice.finalized": "An invoice was finalised (issued)",
+    "payment.received": "A payment received was recorded",
+    "approval.decided": "An approval was approved or rejected",
+    "goods_receipt.posted": "Goods were received against a purchase order",
+    "party.created": "A party was created",
+    "party.updated": "A party was changed",
+    "quotation.created": "A quotation was created",
+    "sales_order.created": "A sales order was created",
+    "webhook.test": "A test event you sent yourself",
+}
+
+OUTBOX_ERRORS.update(
+    {
+        "webhook_disabled": "The webhook subscription is turned off.",
+        "webhook_gone": "The webhook subscription was archived.",
+        "webhook_failed": "The receiving endpoint didn't accept the event.",
+        "webhook_blocked_target": "The address resolves to a private network.",
+    }
+)
+OUTBOX_KIND_LABELS.update({"webhook.deliver": "Deliver a webhook event"})
+WEBHOOK_SUMMARY = "Deliver {event} to {url}"
+WEBHOOK_INTEGRATION_NAME = "A webhook"
+WEBHOOK_DISABLED_DETAIL = (
+    "Deliveries to {url} failed {failures} times in a row, so the subscription was turned off. "
+    "Fix the endpoint, then enable it and redeliver what it missed."
+)
+EXPORT_COLUMNS.update(
+    {"cost_total": "Cost total", "margin_amount": "Margin", "margin_pct": "Margin %"}
+)

@@ -28,6 +28,8 @@ class NotificationKind(StrEnum):
     AI_ALLOWANCE = "ai_allowance"
     # A KYC file or a registration is about to expire, or has (ADRs 0078, 0131).
     EXPIRY_REMINDER = "expiry_reminder"
+    # An integration stopped working on its own (a webhook subscription turned off, ADR 0147).
+    INTEGRATION_FAILED = "integration_failed"
 
 
 class NotificationChannel(StrEnum):
@@ -37,7 +39,12 @@ class NotificationChannel(StrEnum):
 
 # Immediate email is on by default only where a person is waiting on the reader.
 EMAIL_BY_DEFAULT = frozenset(
-    {NotificationKind.TASK_ASSIGNED, NotificationKind.MENTION, NotificationKind.APPROVAL_WAITING}
+    {
+        NotificationKind.TASK_ASSIGNED,
+        NotificationKind.MENTION,
+        NotificationKind.APPROVAL_WAITING,
+        NotificationKind.INTEGRATION_FAILED,
+    }
 )
 
 

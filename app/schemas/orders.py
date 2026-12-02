@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from app.core import copy
+from app.core.access_policy import FieldClass
 from app.core.buying_constants import DutySource, ReceiptStatus
 from app.core.constants import TradeDirection
 from app.core.order_constants import (
@@ -299,6 +300,9 @@ class _PricedRead(_ReadModel):
     insurance_total: Decimal4 | None
     total_amount: Decimal4 | None
     costs_visible: bool = False
+    # Field classes (cost, margin, supplier) hidden from the caller on this record (ADR 0145):
+    # their fields are null because they are hidden, not because they are empty.
+    hidden_fields: list[FieldClass] = Field(default_factory=list)
     cost_total: Decimal4 | None = None
     margin_amount: Decimal4 | None = None
     margin_pct: Decimal4 | None = None
@@ -752,7 +756,8 @@ class PurchaseOrderLineRead(_PricedLineRead):
 class PurchaseOrderRead(_PricedRead):
     status: PurchaseOrderStatus
     ship_to_location_id: uuid.UUID | None = None
-    supplier_id: uuid.UUID
+    # Null when the caller's role hides suppliers (ADR 0145).
+    supplier_id: uuid.UUID | None
     supplier_name: str | None = None
     sales_order_id: uuid.UUID | None
     order_date: date

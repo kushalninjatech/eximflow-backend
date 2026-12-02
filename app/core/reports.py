@@ -20,6 +20,7 @@ from datetime import date
 from typing import Final
 
 from app.core import copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.exceptions import ValidationFailedError
 from app.core.permissions import Permission
 from app.core.report_constants import (
@@ -41,6 +42,8 @@ class Column:
     key: str
     type: ColumnType
     sensitivity: Sensitivity = Sensitivity.NONE
+    # COSTS columns: which class of the caller's field policy decides them (ADR 0145).
+    field_class: FieldClass | None = None
     summable: bool = False
     sortable: bool = True
     # MONEY: the row column holding the ISO 4217 code, or the workspace's base currency.
@@ -79,6 +82,7 @@ class Filter:
     columns: tuple[str, ...] = ()
     options: Mapping[str, str] | None = None
     sensitivity: Sensitivity = Sensitivity.NONE
+    field_class: FieldClass | None = None
     # A parameter of the report (the FX rate source) rather than a condition on rows.
     parameter: bool = False
     label: str = ""
@@ -98,6 +102,7 @@ class Group:
     column: str  # the row column holding the group's key
     label_column: str  # ... and its label
     sensitivity: Sensitivity = Sensitivity.NONE
+    field_class: FieldClass | None = None
     label: str = ""
 
     @property
@@ -126,6 +131,8 @@ class Report:
     default_sort: Sort
     requires: ReportRequirement | None = None
     title_override: str = ""
+    # The record whose costs, margins and suppliers the COSTS columns show (ADR 0145).
+    cost_resource: SensitiveResource = SensitiveResource.SALES_ORDER
 
     @property
     def title(self) -> str:
@@ -150,14 +157,21 @@ class Report:
 
 @dataclass(frozen=True, slots=True)
 class Visibility:
-    """What the caller may see: costs (`can_see_costs`) and receivable amounts (`finance:read`)."""
+    """What the caller may see: costs, margins and suppliers (the field policy, ADR 0145; a
+    margin or supplier flag left out follows `costs`) and receivable amounts (`finance:read`)."""
 
     costs: bool
     amounts: bool
+    margins: bool | None = None
+    suppliers: bool | None = None
 
-    def allows(self, sensitivity: Sensitivity) -> bool:
+    def allows(self, sensitivity: Sensitivity, field_class: FieldClass | None = None) -> bool:
         match sensitivity:
             case Sensitivity.COSTS:
+                if field_class is FieldClass.MARGIN:
+                    return self.costs if self.margins is None else self.margins
+                if field_class is FieldClass.SUPPLIER:
+                    return self.costs if self.suppliers is None else self.suppliers
                 return self.costs
             case Sensitivity.AMOUNTS:
                 return self.amounts
@@ -165,17 +179,33 @@ class Visibility:
                 return True
 
 
+def report_visibility(policy: AccessPolicy, report: Report) -> Visibility:
+    """A caller's visibility on one report, from their field policy on the record the report's
+    COSTS columns come from (ADR 0145)."""
+    resource = report.cost_resource
+    return Visibility(
+        costs=field_visible(policy, FieldClass.COST, resource),
+        amounts=Permission.FINANCE_READ in policy.permissions,
+        margins=field_visible(policy, FieldClass.MARGIN, resource),
+        suppliers=field_visible(policy, FieldClass.SUPPLIER, resource),
+    )
+
+
 def visible(report: Report, vis: Visibility) -> Report:
     """The report as this caller may see it: hidden columns, filters and groups removed."""
-    hidden = {c.key for c in report.columns if not vis.allows(c.sensitivity)}
+    hidden = {c.key for c in report.columns if not vis.allows(c.sensitivity, c.field_class)}
     return replace(
         report,
         columns=tuple(c for c in report.columns if c.key not in hidden),
         filters=tuple(
-            f for f in report.filters if vis.allows(f.sensitivity) and f.target not in hidden
+            f
+            for f in report.filters
+            if vis.allows(f.sensitivity, f.field_class) and f.target not in hidden
         ),
         groups=tuple(
-            g for g in report.groups if vis.allows(g.sensitivity) and g.label_column not in hidden
+            g
+            for g in report.groups
+            if vis.allows(g.sensitivity, g.field_class) and g.label_column not in hidden
         ),
     )
 
@@ -318,15 +348,21 @@ ORDER_BOOK = Report(
         _base("balance_value_base", "balance_value"),
         Column("latest_ship_date", ColumnType.DATE),
         Column("days_late", ColumnType.INTEGER),
-        _text("supplier", sensitivity=Sensitivity.COSTS),
-        _money("unit_cost", sensitivity=Sensitivity.COSTS),
+        _text("supplier", sensitivity=Sensitivity.COSTS, field_class=FieldClass.SUPPLIER),
+        _money("unit_cost", sensitivity=Sensitivity.COSTS, field_class=FieldClass.COST),
         _money(
             "balance_cost",
             sensitivity=Sensitivity.COSTS,
+            field_class=FieldClass.COST,
             summable=True,
             exact_column="balance_cost_exact",
         ),
-        Column("margin_pct", ColumnType.PERCENT, sensitivity=Sensitivity.COSTS),
+        Column(
+            "margin_pct",
+            ColumnType.PERCENT,
+            sensitivity=Sensitivity.COSTS,
+            field_class=FieldClass.MARGIN,
+        ),
     ),
     filters=(
         Filter("customer_id", FilterType.PARTY),
@@ -335,7 +371,12 @@ ORDER_BOOK = Report(
         Filter("order_status", FilterType.ENUM, options=_SO_OPEN),
         Filter("latest_ship_date", FilterType.DATE_RANGE),
         Filter("late_only", FilterType.FLAG, column="is_late"),
-        Filter("supplier_id", FilterType.PARTY, sensitivity=Sensitivity.COSTS),
+        Filter(
+            "supplier_id",
+            FilterType.PARTY,
+            sensitivity=Sensitivity.COSTS,
+            field_class=FieldClass.SUPPLIER,
+        ),
         Filter("q", FilterType.TEXT, columns=("order_ref", "customer_po", "product", "sku")),
     ),
     groups=(
@@ -345,7 +386,13 @@ ORDER_BOOK = Report(
         Group("currency", "currency", "currency"),
         Group("ship_month", "ship_month", "ship_month"),
         Group("order_status", "order_status", "order_status"),
-        Group("supplier", "supplier_id", "supplier", sensitivity=Sensitivity.COSTS),
+        Group(
+            "supplier",
+            "supplier_id",
+            "supplier",
+            sensitivity=Sensitivity.COSTS,
+            field_class=FieldClass.SUPPLIER,
+        ),
     ),
     default_sort=Sort("latest_ship_date"),
 )

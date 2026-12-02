@@ -63,8 +63,11 @@ class ProductSupplierService:
         *,
         costs_visible: bool,
         permissions: frozenset[Permission] = frozenset(),
+        suppliers_visible: bool = True,
     ) -> None:
         self._p = records
+        # Every row names a supplier: a role that hides suppliers gets none of it (ADR 0145).
+        self._suppliers_visible = suppliers_visible
         self._r = repos
         self._units = units
         self._reference = reference
@@ -83,6 +86,7 @@ class ProductSupplierService:
         cursor: str | None = None,
         limit: int | None = None,
     ) -> SupplierPage:
+        self._ensure_suppliers_visible()
         ensure_can_see_archived(self._permissions, include_archived)
         await self._p.product(product_id)
         rows, next_cursor = await self._r.suppliers.search(
@@ -95,6 +99,7 @@ class ProductSupplierService:
         return SupplierPage(items=await self._reads(product_id, rows), next_cursor=next_cursor)
 
     async def get(self, product_id: uuid.UUID, row_id: uuid.UUID) -> SupplierRead:
+        self._ensure_suppliers_visible()
         await self._p.product(product_id)
         row = await self._row(product_id, row_id)
         return (await self._reads(product_id, [row]))[0]
@@ -102,6 +107,7 @@ class ProductSupplierService:
     # ---------------------------------------------------------------- writes
 
     async def create(self, product_id: uuid.UUID, data: SupplierCreate) -> SupplierRead:
+        self._ensure_suppliers_visible()
         product = await self._p.product(product_id, lock=True, write=True)
         sent = data.model_dump(exclude_unset=True)
         self._ensure_cost_access(sent)
@@ -149,6 +155,7 @@ class ProductSupplierService:
         *,
         expected_version: int,
     ) -> SupplierRead:
+        self._ensure_suppliers_visible()
         product = await self._p.product(product_id, lock=True, write=True)
         row = await self._row(product_id, row_id, lock=True)
         ensure_not_archived(row.archived_at)
@@ -194,6 +201,7 @@ class ProductSupplierService:
     async def archive(
         self, product_id: uuid.UUID, row_id: uuid.UUID, *, expected_version: int
     ) -> None:
+        self._ensure_suppliers_visible()
         product = await self._p.product(product_id, lock=True, write=True)
         row = await self._row(product_id, row_id, lock=True)
         ensure_not_archived(row.archived_at)
@@ -221,6 +229,12 @@ class ProductSupplierService:
         )
 
     # ---------------------------------------------------------------- rules
+
+    def _ensure_suppliers_visible(self) -> None:
+        if not self._suppliers_visible:
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"], details={"code": "costs_hidden"}
+            )
 
     def _ensure_cost_access(self, sent: dict[str, Any]) -> None:
         if not self._costs_visible and any(f in sent for f in _PRICE_FIELDS):

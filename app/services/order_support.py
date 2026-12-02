@@ -17,10 +17,24 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from app.core import clock, copy
+from app.core.access_policy import (
+    PO_AMOUNTS,
+    PO_LINE_AMOUNTS,
+    AccessPolicy,
+    FieldClass,
+    HiddenField,
+    SensitiveResource,
+    field_visible,
+)
 from app.core.buying_constants import ReceiptStatus
 from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.core.constants import AuditAction, PartyRole, Role
-from app.core.exceptions import BadRequestError, ConflictError, UnprocessableError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version, parse_if_match
 from app.core.order_constants import (
     IncotermCode,
@@ -209,12 +223,39 @@ def missing_text(missing: Iterable[str]) -> str:
     return ", ".join(parts)
 
 
+def costs_hidden_error() -> PermissionDeniedError:
+    return PermissionDeniedError(
+        copy.PLATFORM_ACCESS["cost_write_hidden"], details={"code": "costs_hidden"}
+    )
+
+
 def pricing_error(exc: PricingError) -> UnprocessableError:
     return UnprocessableError(exc.message, details={"code": exc.code})
 
 
+def legacy_policy(costs_visible: bool) -> AccessPolicy:
+    """The field policy of a caller described only by "may see costs" (timers, intake, tests):
+    everything or none of cost, margin and supplier (ADR 0025)."""
+    hidden = (
+        frozenset()
+        if costs_visible
+        else frozenset(
+            {
+                HiddenField(FieldClass.COST),
+                HiddenField(FieldClass.MARGIN),
+                HiddenField(FieldClass.SUPPLIER),
+            }
+        )
+    )
+    return AccessPolicy(frozenset(Permission), hidden)
+
+
 class OrderBase:
-    """Common behaviour of the four commercial services."""
+    """Common behaviour of the four commercial services.
+
+    What a caller sees of costs, margins and suppliers is decided per resource by the caller's
+    field policy (`field_visible`, ADR 0145); `costs_visible` alone describes callers without one.
+    """
 
     def __init__(
         self,
@@ -224,13 +265,67 @@ class OrderBase:
         *,
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
-        self._costs_visible = costs_visible
+        self._policy = policy if policy is not None else legacy_policy(costs_visible)
+        self._costs_visible = costs_visible if policy is None else self._sees(FieldClass.COST)
         # The document engine: issuing a PI drafts its document (ADR 0089).
         self._drafter = drafter
+
+    # The resource this service mainly reads (quotation, sales order, purchase order...).
+    RESOURCE: SensitiveResource = SensitiveResource.QUOTATION
+
+    def _sees(self, field_class: FieldClass, resource: SensitiveResource | None = None) -> bool:
+        return field_visible(self._policy, field_class, resource or self.RESOURCE)
+
+    def _hidden_classes(self, resource: SensitiveResource) -> list[FieldClass]:
+        return [
+            c
+            for c in (FieldClass.COST, FieldClass.MARGIN, FieldClass.SUPPLIER)
+            if not self._sees(c, resource)
+        ]
+
+    def _ensure_may_write_costs(
+        self, resource: SensitiveResource, lines: Iterable[Any] | None
+    ) -> None:
+        """Nobody enters what they can't see: costs or suppliers on lines are refused for a
+        caller whose policy hides them (ADR 0145)."""
+        for ln in lines or ():
+            if getattr(ln, "unit_cost", None) is not None and not self._sees(
+                FieldClass.COST, resource
+            ):
+                raise costs_hidden_error()
+            if getattr(ln, "supplier_id", None) is not None and not self._sees(
+                FieldClass.SUPPLIER, resource
+            ):
+                raise costs_hidden_error()
+
+    def _ensure_purchase_orders_writable(self) -> None:
+        """A purchase order is all costs and a supplier: writing one needs to see both."""
+        resource = SensitiveResource.PURCHASE_ORDER
+        if not (
+            self._sees(FieldClass.COST, resource) and self._sees(FieldClass.SUPPLIER, resource)
+        ):
+            raise costs_hidden_error()
+
+    def _ensure_lines_replaceable(
+        self, resource: SensitiveResource, existing: Iterable[Any]
+    ) -> None:
+        """Replacing the lines of a record that holds costs or suppliers the caller can't see
+        would erase them: refused (409) so a person who sees them makes the change."""
+        cost_hidden = not self._sees(FieldClass.COST, resource)
+        supplier_hidden = not self._sees(FieldClass.SUPPLIER, resource)
+        for ln in existing:
+            if (cost_hidden and getattr(ln, "unit_cost", None) is not None) or (
+                supplier_hidden and getattr(ln, "supplier_id", None) is not None
+            ):
+                raise ConflictError(
+                    copy.PLATFORM_ACCESS["hidden_costs_would_be_lost"],
+                    details={"code": "hidden_fields_would_be_lost"},
+                )
 
     # ------------------------------------------------------------ audit + events
 
@@ -448,6 +543,14 @@ class OrderBase:
             return
         assert q.margin_pct is not None
         assert gate.floor_pct is not None
+        if not self._sees(FieldClass.MARGIN, SensitiveResource.QUOTATION):
+            raise ConflictError(
+                copy.PLATFORM_ACCESS["below_margin_floor_hidden"],
+                details={
+                    "code": "below_margin_floor",
+                    "approval_status": q.margin_approval_status,
+                },
+            )
         raise ConflictError(
             copy.SALES["below_margin_floor"].format(
                 margin=format(q.margin_pct.normalize(), "f"),
@@ -465,7 +568,7 @@ class OrderBase:
         status = (
             MarginApprovalStatus(q.margin_approval_status) if q.margin_approval_status else None
         )
-        visible = self._costs_visible
+        visible = self._sees(FieldClass.MARGIN, SensitiveResource.QUOTATION)
         return MarginApprovalRead(
             status=status,
             label=copy.MARGIN_APPROVAL_LABELS.get(status.value) if status else None,
@@ -624,35 +727,30 @@ class OrderBase:
 
     # ------------------------------------------------------------ reads (with redaction)
 
-    def _redact_header[T: BaseModel](self, read: T) -> T:
-        if self._costs_visible:
-            return read.model_copy(update={"costs_visible": True})
-        return read.model_copy(
-            update={
-                "costs_visible": False,
-                "cost_total": None,
-                "margin_amount": None,
-                "margin_pct": None,
-            }
-        )
+    def _redact_header[T: BaseModel](self, read: T, resource: SensitiveResource) -> T:
+        update: dict[str, Any] = {
+            "costs_visible": self._sees(FieldClass.COST, resource),
+            "hidden_fields": self._hidden_classes(resource),
+        }
+        if not self._sees(FieldClass.COST, resource):
+            update["cost_total"] = None
+        if not self._sees(FieldClass.MARGIN, resource):
+            update |= {"margin_amount": None, "margin_pct": None}
+        return read.model_copy(update=update)
 
-    def _redact_line[T: BaseModel](self, read: T) -> T:
-        if self._costs_visible:
-            return read
-        return read.model_copy(
-            update={
-                "unit_cost": None,
-                "cost_source": None,
-                "cost_source_ref": None,
-                "supplier_id": None,
-            }
-        )
+    def _redact_line[T: BaseModel](self, read: T, resource: SensitiveResource) -> T:
+        update: dict[str, Any] = {}
+        if not self._sees(FieldClass.COST, resource):
+            update |= {"unit_cost": None, "cost_source": None, "cost_source_ref": None}
+        if not self._sees(FieldClass.SUPPLIER, resource):
+            update["supplier_id"] = None
+        return read.model_copy(update=update) if update else read
 
     def quotation_read(self, q: Quotation, names: dict[uuid.UUID, str]) -> QuotationRead:
         read = QuotationRead.model_validate(q).model_copy(
             update={"customer_name": names.get(q.customer_id)}
         )
-        return self._redact_header(read)
+        return self._redact_header(read, SensitiveResource.QUOTATION)
 
     async def quotation_detail(self, q: Quotation) -> QuotationDetail:
         names = await self._names([q.customer_id])
@@ -666,7 +764,10 @@ class OrderBase:
             responses = await self._responses(q.id)
         return QuotationDetail(
             **self.quotation_read(q, names).model_dump(),
-            lines=[self._redact_line(QuotationLineRead.model_validate(ln)) for ln in lines],
+            lines=[
+                self._redact_line(QuotationLineRead.model_validate(ln), SensitiveResource.QUOTATION)
+                for ln in lines
+            ],
             revisions=[
                 QuotationRevision.model_validate(r) for r in revisions if r.archived_at is None
             ],
@@ -715,7 +816,7 @@ class OrderBase:
         read = SalesOrderRead.model_validate(so).model_copy(
             update={"customer_name": names.get(so.customer_id), "balance_amount": balance}
         )
-        return self._redact_header(read)
+        return self._redact_header(read, SensitiveResource.SALES_ORDER)
 
     async def sales_order_detail(self, so: SalesOrder) -> SalesOrderDetail:
         names = await self._names([so.customer_id])
@@ -724,11 +825,16 @@ class OrderBase:
             ListFilters(sales_order_id=so.id), cursor=None, limit=200
         )
         refs = [PurchaseOrderRef.model_validate(p) for p in pos]
-        if not self._costs_visible:
+        if not self._sees(FieldClass.SUPPLIER, SensitiveResource.SALES_ORDER):
             refs = [r.model_copy(update={"supplier_id": None}) for r in refs]
         return SalesOrderDetail(
             **self.sales_order_read(so, names).model_dump(),
-            lines=[self._redact_line(SalesOrderLineRead.model_validate(ln)) for ln in lines],
+            lines=[
+                self._redact_line(
+                    SalesOrderLineRead.model_validate(ln), SensitiveResource.SALES_ORDER
+                )
+                for ln in lines
+            ],
             purchase_orders=refs,
             proforma_document=await self._doc_ref(ComposeDocType.PI, sales_order_id=so.id),
         )
@@ -736,34 +842,18 @@ class OrderBase:
     def purchase_order_read(
         self, po: PurchaseOrder, names: dict[uuid.UUID, str]
     ) -> PurchaseOrderRead:
-        read = PurchaseOrderRead.model_validate(po).model_copy(
-            update={"supplier_name": names.get(po.supplier_id), "costs_visible": True}
-        )
-        if self._costs_visible:
-            return read
-        # A purchase order's prices are our costs: hide every amount (ADR 0025).
-        hidden = {
-            name: None
-            for name in (
-                "freight_amount",
-                "insurance_amount",
-                "insurance_rate_pct",
-                "discount_pct",
-                "discount_amount",
-                "subtotal_amount",
-                "discount_total",
-                "goods_amount",
-                "insurance_total",
-                "total_amount",
-                "cost_total",
-                "margin_amount",
-                "margin_pct",
-                # The duty we expect to pay on an import (ADR 0139).
-                "expected_duty_amount",
-                "expected_duty_note",
-            )
+        resource = SensitiveResource.PURCHASE_ORDER
+        update: dict[str, Any] = {
+            "supplier_name": names.get(po.supplier_id),
+            "costs_visible": self._sees(FieldClass.COST, resource),
+            "hidden_fields": self._hidden_classes(resource),
         }
-        return read.model_copy(update={**hidden, "costs_visible": False})
+        if not self._sees(FieldClass.COST, resource):
+            # A purchase order's prices are our costs: hide every amount (ADR 0025).
+            update |= dict.fromkeys(PO_AMOUNTS)
+        if not self._sees(FieldClass.SUPPLIER, resource):
+            update |= {"supplier_name": None, "supplier_id": None}
+        return PurchaseOrderRead.model_validate(po).model_copy(update=update)
 
     async def purchase_order_detail(self, po: PurchaseOrder) -> PurchaseOrderDetail:
         names = await self._names([po.supplier_id])
@@ -774,18 +864,8 @@ class OrderBase:
             )
             for ln in rows
         ]
-        if not self._costs_visible:
-            lines = [
-                ln.model_copy(
-                    update={
-                        "unit_price": None,
-                        "line_amount": None,
-                        "line_discount": None,
-                        "line_total": None,
-                    }
-                )
-                for ln in lines
-            ]
+        if not self._sees(FieldClass.COST, SensitiveResource.PURCHASE_ORDER):
+            lines = [ln.model_copy(update=dict.fromkeys(PO_LINE_AMOUNTS)) for ln in lines]
         return PurchaseOrderDetail(
             **self.purchase_order_read(po, names).model_dump(),
             lines=lines,

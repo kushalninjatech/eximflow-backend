@@ -15,12 +15,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from app.clients.queue.base import TaskQueue
+from app.core.config import get_settings
 from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.maintenance import MaintenanceRepository, StuckDocumentRepository
+from app.repositories.platform_access import ApiKeyRequestRepository, WebhookDeliveryRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.services.document_service import RENDER_TASK
 from app.services.shipments.coordinator import ShipmentCoordinator
@@ -38,6 +40,14 @@ class MaintenanceSettings:
     # Providers retry webhooks for days (Svix ~3 days); keep the replay log well past that.
     webhook_retention: timedelta = timedelta(days=30)
     webhook_purge_batch: int = 10_000
+    # The audit of API key use and the outbound webhook delivery log (ADR 0146-0147); by
+    # default from API_KEY_LOG_RETENTION_DAYS and WEBHOOK_DELIVERY_RETENTION_DAYS.
+    api_key_log_retention: timedelta = field(
+        default_factory=lambda: timedelta(days=get_settings().api_key_log_retention_days)
+    )
+    webhook_delivery_retention: timedelta = field(
+        default_factory=lambda: timedelta(days=get_settings().webhook_delivery_retention_days)
+    )
     max_tenants: int = 5_000
     # A document still `pending` this long after its last update lost its render task.
     render_stuck_after: timedelta = timedelta(minutes=15)
@@ -49,6 +59,8 @@ class MaintenanceSettings:
 class PurgeReport:
     idempotency_keys: int = 0
     webhook_events: int = 0
+    api_key_requests: int = 0
+    webhook_deliveries: int = 0
 
 
 @dataclass
@@ -86,6 +98,14 @@ class MaintenanceService:
                 ),
                 webhook_events=await repo.purge_webhook_events(
                     before=now - self._settings.webhook_retention,
+                    limit=self._settings.webhook_purge_batch,
+                ),
+                api_key_requests=await ApiKeyRequestRepository(s).purge_requests(
+                    before=now - self._settings.api_key_log_retention,
+                    limit=self._settings.webhook_purge_batch,
+                ),
+                webhook_deliveries=await WebhookDeliveryRepository(s).purge(
+                    before=now - self._settings.webhook_delivery_retention,
                     limit=self._settings.webhook_purge_batch,
                 ),
             )

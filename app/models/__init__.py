@@ -111,6 +111,14 @@ from app.models.payments import (
     RealisationRecord,
     RemittanceAllocation,
 )
+from app.models.platform_access import (
+    ApiKey,
+    ApiKeyRequest,
+    CustomRole,
+    WebhookDelivery,
+    WebhookDeliveryAttempt,
+    WebhookSubscription,
+)
 from app.models.price_list import PriceList, PriceListBreak, PriceListBuyer, PriceListLine
 from app.models.product import Product, ProductDGInfo
 from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
@@ -207,6 +215,8 @@ __all__ = [
     "AIUsageAllowance",
     "AIUsageEvent",
     "AIUsageMonthly",
+    "ApiKey",
+    "ApiKeyRequest",
     "Approval",
     "ApprovalLimitSettings",
     "AuditLog",
@@ -235,6 +245,7 @@ __all__ = [
     "ContainerType",
     "Country",
     "Currency",
+    "CustomRole",
     "CustomsChecklist",
     "CustomsDeclaration",
     "CustomsDeclarationEvent",
@@ -415,7 +426,10 @@ __all__ = [
     "VesselPositionRow",
     "VgmDeclaration",
     "ViewPreference",
+    "WebhookDelivery",
+    "WebhookDeliveryAttempt",
     "WebhookEvent",
+    "WebhookSubscription",
     "WorkspaceCountryPack",
 ]
 

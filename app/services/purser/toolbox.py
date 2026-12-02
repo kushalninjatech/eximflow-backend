@@ -52,14 +52,22 @@ from app.ai.purser.tools import (
 )
 from app.ai.readers.base import UntrustedText
 from app.core import clock, copy
+from app.core.access_policy import (
+    FieldClass,
+    SensitiveResource,
+    cost_documents_visible,
+    field_visible,
+)
 from app.core.approval_constants import ActionType, AutomationKey, RiskFlag
 from app.core.constants import Channel
 from app.core.exceptions import AppError, NotFoundError
-from app.core.permissions import Permission, can_see_costs
+from app.core.masking import mask_tail
+from app.core.permissions import Permission
 from app.core.purser_constants import MemorySource, ToolStatus
 from app.core.rules_constants import RequirementStage, RuleProvider, RuleSuggestionSource
 from app.core.shipment_constants import MilestoneCode
 from app.core.tenancy import TenantContext
+from app.db.field_encryption import is_sensitive_field
 from app.db.session import SessionMaker
 from app.repositories.purser import PurserToolRepositories, purser_tool_repositories
 from app.rules.requirements import RuleConditions, RuleSpec
@@ -483,7 +491,7 @@ class PurserToolbox:
             return ToolOutcome.fail(ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE[key])
         if metric is Metric.FREIGHT_QUOTE_COMPARISON:
             # Quotes are what we pay: cost access (ADR 0025).
-            if not can_see_costs(self._perms):
+            if not field_visible(self.tc.actor.policy, FieldClass.COST, SensitiveResource.FREIGHT):
                 return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
             result = await self.sources.freight_comparison(self.tc.ctx)
         elif metric is Metric.INCENTIVE_CLAIMS_PENDING:
@@ -519,7 +527,11 @@ class PurserToolbox:
         assert isinstance(a, SearchDocumentsInput)
         async with self._repos() as r:
             docs = await r.lookups.documents(
-                shipment_id=a.shipment_id, document_type=a.document_type, q=a.q, limit=a.limit
+                shipment_id=a.shipment_id,
+                document_type=a.document_type,
+                q=a.q,
+                limit=a.limit,
+                exclude_cost_bearing=not cost_documents_visible(self.tc.actor.policy),
             )
             fields = await r.lookups.document_fields([d.id for d in docs])
         items: list[JsonValue] = []
@@ -541,7 +553,7 @@ class PurserToolbox:
             records.append(RecordRef("document", d.id, label))
             lines = [
                 f"{f.field_key}{f'[{f.row_index}]' if f.row_index is not None else ''}: "
-                f"{f.value_text or ''} ({f.status})"
+                f"{self._field_text(f.field_key, f.value_text)} ({f.status})"
                 for f in fields.get(d.id, [])
             ]
             if d.doc_number:
@@ -549,6 +561,16 @@ class PurserToolbox:
             if lines:
                 untrusted.append(UntrustedText("\n".join(lines), source="document", ref=str(d.id)))
         return ToolOutcome.ok({"documents": items}, records, untrusted=untrusted)
+
+    def _field_text(self, field_key: str, value: str | None) -> str:
+        """Bank details read from documents, masked for roles that don't see them in full."""
+        if (
+            value
+            and is_sensitive_field(field_key)
+            and not field_visible(self.tc.actor.policy, FieldClass.BANK, SensitiveResource.DOCUMENT)
+        ):
+            return mask_tail(value) or ""
+        return value or ""
 
     async def _search_messages(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, SearchMessagesInput)

@@ -18,7 +18,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 
-from app.core.permissions import ROLE_PERMISSIONS
 from app.core.record_constants import (
     DIGEST_EMAIL_SUBJECT,
     NOTIFICATION_EMAIL_KIND,
@@ -76,4 +75,4 @@ def _may_read(member: Member, record_type: str) -> bool:
         spec = spec_for(SubjectType(record_type))
     except ValueError:
         return True  # approvals and exports: not a record kind (decided when produced)
-    return spec.inherits_access or spec.read in ROLE_PERMISSIONS[member.role]
+    return spec.inherits_access or spec.read in member.permissions

@@ -9,6 +9,13 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core import copy
+from app.core.access_policy import (
+    AccessPolicy,
+    FieldClass,
+    HiddenField,
+    SensitiveResource,
+    base_hidden,
+)
 from app.core.constants import MembershipStatus, Role, TradeRole
 from app.core.permissions import Permission
 from app.schemas.common import (
@@ -39,6 +46,42 @@ class CurrentUser(BaseModel):
     # the one new records default to (the entity switcher, else a restricted member's home).
     entity_ids: frozenset[uuid.UUID] | None = None
     entity_id: uuid.UUID | None = None
+    # A custom role replaces the fixed role's permissions; its hidden fields add to what the
+    # permissions hide (ADR 0145). `role` stays the member's fixed role (approval-limit fallback).
+    custom_role_id: uuid.UUID | None = None
+    custom_role_name: str | None = None
+    # Every hidden field, explicitly; None means "what the permissions alone hide" (fixed roles).
+    hidden_fields: frozenset[HiddenField] | None = None
+    # Set when the request authenticated with a workspace API key acting for this member
+    # (ADR 0146); `permissions` are then already narrowed to the key's scopes.
+    api_key_id: uuid.UUID | None = None
+
+    @property
+    def policy(self) -> AccessPolicy:
+        """The caller's access, for `field_visible` and permission checks (ADR 0145).
+
+        A member's hidden fields always include what their permissions hide (so a copy with
+        fewer permissions never sees more). An API key's are its member's as they are: its
+        scopes narrow what it may do, never how it sees fields (ADR 0146)."""
+        explicit = self.hidden_fields or frozenset()
+        if self.api_key_id is not None and self.hidden_fields is not None:
+            return AccessPolicy(self.permissions, explicit)
+        return AccessPolicy(self.permissions, explicit | base_hidden(self.permissions))
+
+
+class HiddenFieldRead(BaseModel):
+    field_class: FieldClass
+    # None: hidden everywhere.
+    resource: SensitiveResource | None = None
+
+    @classmethod
+    def of(cls, rule: HiddenField) -> HiddenFieldRead:
+        return cls(field_class=rule.field_class, resource=rule.resource)
+
+
+class CustomRoleRef(BaseModel):
+    id: uuid.UUID
+    name: str
 
 
 class TenantRead(BaseModel):
@@ -93,6 +136,10 @@ class MeRead(BaseModel):
     full_name: str
     role: Role
     permissions: list[Permission]
+    # The custom role that sets this member's access, if any (ADR 0145).
+    custom_role: CustomRoleRef | None = None
+    # Sensitive fields hidden from this member: everywhere (`resource` null) or on one resource.
+    hidden_fields: list[HiddenFieldRead] = Field(default_factory=list)
     tenant: TenantRead
     phone: str | None = None
     timezone: str | None = None
@@ -107,6 +154,7 @@ class MemberRead(BaseModel):
     full_name: str
     role: Role
     status: MembershipStatus
+    custom_role: CustomRoleRef | None = None
     approval_limit_amount: Decimal4 | None
     approval_limit_currency: str | None
 
@@ -114,6 +162,8 @@ class MemberRead(BaseModel):
 class MemberUpdate(StrictModel):
     role: Role | None = None
     status: MembershipStatus | None = None
+    # Assign a custom role (ADR 0145); null clears it and the fixed `role` applies again.
+    custom_role_id: uuid.UUID | None = None
     approval_limit_amount: (
         Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)] | None
     ) = None

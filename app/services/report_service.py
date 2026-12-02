@@ -2,8 +2,8 @@
 
 For each request the service resolves the report for the workspace (its country pack names the
 customs declaration, the realisation certificate and the incentive programmes; reports the pack
-has no use for don't exist there), narrows it to what the caller may see (costs: `can_see_costs`;
-receivable amounts: `finance:read`), validates `filters`, `group_by` and `sort` against that, and
+has no use for don't exist there), narrows it to what the caller may see (costs, margins and
+suppliers: the caller's field policy, `field_visible`, ADR 0145; receivable amounts: `finance:read`), validates `filters`, `group_by` and `sort` against that, and
 builds the SQL context: today and the time zone of the workspace, its base currency and the ADR
 0103 report rate of every currency that has one. The repository pages and totals the rows; the
 service turns them into cells (times in the workspace's zone) and names missing rates instead of
@@ -20,9 +20,10 @@ from decimal import Decimal
 from typing import Any
 
 from app.core import clock, copy
+from app.core.access_policy import AccessPolicy
 from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.payment_constants import FxRateSource
-from app.core.permissions import Permission, can_see_costs
+from app.core.permissions import Permission
 from app.core.record_constants import ExportFormat
 from app.core.report_constants import ColumnType, FilterType, ReportKey, Sensitivity
 from app.core.reports import (
@@ -37,6 +38,7 @@ from app.core.reports import (
     decode_filters,
     may_open,
     parse_request,
+    report_visibility,
     resolve,
     visible,
 )
@@ -369,17 +371,18 @@ class ReportService:
         permissions: frozenset[Permission],
         reports: ReportRepository,
         tenants: TenantRepository,
+        *,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self._ctx = ctx
         self._permissions = permissions
+        self._policy = policy if policy is not None else AccessPolicy.build(permissions)
         self._reports = reports
         self._tenants = tenants
 
-    def visibility(self) -> Visibility:
-        return Visibility(
-            costs=can_see_costs(self._permissions),
-            amounts=Permission.FINANCE_READ in self._permissions,
-        )
+    def visibility(self, report: Report) -> Visibility:
+        """What this caller sees of `report` (ADR 0145): per class, on the report's record."""
+        return report_visibility(self._policy, report)
 
     async def _tenant(self) -> Tenant | None:
         return await self._tenants.get(self._ctx.tenant_id)
@@ -391,10 +394,9 @@ class ReportService:
     async def catalogue(self) -> ReportCatalogue:
         tenant = await self._tenant()
         terms = pack_terms(pack_for(tenant))
-        vis = self.visibility()
         base = self._base(tenant)
         items = [
-            definition_read(visible(resolve(r, terms), vis), base)
+            definition_read(visible(resolve(r, terms), self.visibility(r)), base)
             for r in CATALOGUE.values()
             if may_open(r, self._permissions) and available(r, terms)
         ]
@@ -430,7 +432,7 @@ class ReportService:
         terms = pack_terms(pack)
         if not available(report, terms):
             raise NotFoundError(copy.REPORTS["not_available"], context={"report": key})
-        vis = self.visibility()
+        vis = self.visibility(report)
         shown = visible(resolve(report, terms), vis)
         request = parse_request(shown, filters, group_by, sort)
         today = tenant_today(tenant)
@@ -472,7 +474,7 @@ class ReportService:
         terms = pack_terms(pack_for(await self._tenant()))
         if not available(report, terms):
             raise NotFoundError(copy.REPORTS["not_available"], context={"report": key.value})
-        vis = Visibility(costs=False, amounts=False) if shared else self.visibility()
+        vis = Visibility(costs=False, amounts=False) if shared else self.visibility(report)
         parse_request(visible(resolve(report, terms), vis), filters, group_by, None)
 
     async def _rates(self, request: ReportRequest, base: str, today: date) -> dict[str, ReportRate]:

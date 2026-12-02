@@ -33,6 +33,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.membership import MembershipRepository
+from app.repositories.platform_access import CustomRoleRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.reports import ReportRepository
 
@@ -230,6 +231,8 @@ class ExportUnit:
         self.reports = ReportRepository(session)
         self.tenants = TenantRepository(session)
         self.memberships = MembershipRepository(session)
+        # Custom roles: the requester's field policy (ADR 0145).
+        self.custom_roles = CustomRoleRepository(session)
 
 
 type ExportScope = Callable[[TenantContext], AbstractAsyncContextManager[ExportUnit]]

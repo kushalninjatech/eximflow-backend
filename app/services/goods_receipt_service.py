@@ -99,9 +99,12 @@ class GoodsReceiptService(BuyingBase):
         numbering: NumberingService,
         *,
         bills: VendorBillService,
+        suppliers_visible: bool = True,
     ) -> None:
         # Receipts carry quantities, not prices; lot costs are not read here.
-        super().__init__(ctx, repos, numbering, costs_visible=False)
+        super().__init__(
+            ctx, repos, numbering, costs_visible=False, suppliers_visible=suppliers_visible
+        )
         self._bills = bills
 
     # ------------------------------------------------------------ reads
@@ -633,6 +636,11 @@ class GoodsReceiptService(BuyingBase):
                         "supplier_name": names.get(r.supplier_id),
                         "container_number": container.number if container else None,
                     }
+                    | (
+                        {}
+                        if self._suppliers_visible
+                        else {"supplier_id": None, "supplier_name": None}
+                    )
                 )
             )
         return out

@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from app.core.constants import Role
+from tests.integration.buying.support import opening_lot
 from tests.integration.conftest import Workspace
 from tests.integration.quality.support import (
     INSPECTIONS,
@@ -43,7 +44,7 @@ async def test_record_against_a_po_line_with_results_judged_per_parameter(
     lab = await party(client, ws, ["inspection_agency"], legal_name="Synthetic Labs")
     po = await purchase_order(client, ws, str(supplier["id"]), p["id"])
     line_id = po["lines"][0]["id"]
-    lot = str(uuid.uuid4())
+    lot = (await opening_lot(client, ws, p["id"], "16000"))["id"]  # inspections reference real lots
     r = await client.post(
         INSPECTIONS,
         json={
@@ -390,7 +391,7 @@ async def test_a_lots_quality_status_is_its_latest_completed_check(
 
     p = await product(client, ws)
     s = await spec(client, ws, p["id"])
-    lot = str(uuid.uuid4())
+    lot = (await opening_lot(client, ws, p["id"], "100"))["id"]
     older = await inspection(client, ws, p["id"], lot_id=lot, inspected_on="2026-10-01")
     await patch_inspection(client, ws, older, {"results": passing(s), "status": "completed"})
     await inspection(client, ws, p["id"], lot_id=lot, inspected_on="2026-11-01")  # still open

@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
 
+import structlog
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
@@ -49,7 +50,15 @@ from app.clients.storage.factory import get_storage
 from app.clients.stream.factory import get_stream_bus
 from app.clients.tracking.factory import TrackingProviders, get_tracking_providers
 from app.clients.vectors.factory import get_vector_store
+from app.clients.webhooks.factory import allow_private_targets
 from app.core import copy, tenancy
+from app.core.access_policy import (
+    FieldClass,
+    SensitiveResource,
+    cost_documents_visible,
+    field_visible,
+    payables_visible,
+)
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
 from app.core.config import Settings, get_settings
@@ -61,7 +70,7 @@ from app.core.exceptions import (
     PermissionDeniedError,
     UnauthorizedError,
 )
-from app.core.permissions import Permission, can_reveal_bank_details, can_see_costs
+from app.core.permissions import Permission
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, SessionMaker, engine, system_session, tenant_session
@@ -189,6 +198,13 @@ from app.repositories.payments import (
     PaymentRepositories,
     ShippingBillLookupRepository,
 )
+from app.repositories.platform_access import (
+    ApiKeyRepository,
+    ApiKeyRequestRepository,
+    CustomRoleRepository,
+    WebhookDeliveryRepository,
+    WebhookSubscriptionRepository,
+)
 from app.repositories.price_history import PriceHistoryRepository
 from app.repositories.price_list import PriceListRepository
 from app.repositories.product import ProductDGRepository, ProductRepository
@@ -250,6 +266,8 @@ from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
 from app.services.ai_usage_service import AIUsageService
+from app.services.api_key_auth import ApiKeyAuthenticator, KeyRequest, RateSettings, is_api_key
+from app.services.api_key_service import ApiKeyService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
@@ -272,6 +290,7 @@ from app.services.consistency_service import ConsistencyService
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
 from app.services.credit_service import CreditService
+from app.services.custom_role_service import CustomRoleService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
@@ -405,6 +424,7 @@ from app.services.vendor_bill_service import VendorBillService
 from app.services.vgm_service import VgmService
 from app.services.view_service import ViewService
 from app.services.webhook_service import WebhookService
+from app.services.webhooks.service import WebhookService as OutboundWebhookService
 
 _bearer = HTTPBearer(auto_error=False)
 # The Tally bridge's own key (ADR 0115): a separate scheme, accepted only on `/bridge/tally/*`.
@@ -464,9 +484,12 @@ async def get_current_user(
     limiter: RateLimiter = Depends(get_request_rate_limiter),
 ) -> CurrentUser:
     """Verify the bearer token and resolve it to our tenant, user and role. Refused tokens count
-    towards a per-IP limit (ADR 0066)."""
+    towards a per-IP limit (ADR 0066). A workspace API key (`efk_…`, ADR 0146) resolves to the
+    member it acts for, narrowed to its scopes, on public operations only."""
     if credentials is None:
         raise UnauthorizedError("Sign in to continue.")
+    if is_api_key(credentials.credentials):
+        return await _api_key_principal(request, credentials.credentials, sessions, limiter)
     try:
         principal = await auth.verify(credentials.credentials)
         current = await AuthService(sessions).resolve(principal, entity_id=_entity_header(request))
@@ -486,6 +509,39 @@ def _entity_header(request: Request) -> uuid.UUID | None:
         return uuid.UUID(raw.strip())
     except ValueError as exc:
         raise BadRequestError(copy.ENTITIES["header_invalid"]) from exc
+
+
+async def _api_key_principal(
+    request: Request, token: str, sessions: SessionMaker, limiter: RateLimiter
+) -> CurrentUser:
+    settings = get_settings()
+    route = request.scope.get("route")
+    rid = getattr(request.state, "request_id", None)
+    authenticator = ApiKeyAuthenticator(
+        sessions,
+        limiter,
+        RateSettings(
+            enabled=settings.http_rate_limits,
+            default_per_minute=settings.api_key_requests_per_minute,
+        ),
+    )
+    try:
+        current = await authenticator.authenticate(
+            token,
+            KeyRequest(
+                method=request.method,
+                path=request.url.path,
+                operation=getattr(route, "name", None),
+                ip=client_ip(request),
+                request_id=rid if isinstance(rid, str) else None,
+            ),
+        )
+    except UnauthorizedError:
+        await record_auth_failure(request, limiter)
+        raise
+    structlog.contextvars.bind_contextvars(api_key_id=str(current.api_key_id))
+    request.state.current_user = current
+    return current
 
 
 def get_tenant_context(
@@ -590,10 +646,19 @@ def get_accuracy_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     features: AIFeatureService = Depends(get_ai_feature_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> AccuracyService:
     """The accuracy dashboard (ADR 0212): shadow runs, matches and daily metrics. Reads history
-    only, so it works with AI switched off."""
-    return AccuracyService(ctx, ShadowRepositories.for_session(db), features)
+    only, so it works with AI switched off. Samples from supplier-cost documents follow the
+    reader's field policy (ADR 0145)."""
+    return AccuracyService(
+        ctx,
+        ShadowRepositories.for_session(db),
+        features,
+        cost_documents=(
+            None if cost_documents_visible(current.policy) else CostDocumentRepository(db)
+        ),
+    )
 
 
 # ---------------------------------------------------------------- services
@@ -685,7 +750,7 @@ def get_price_history_service(db: AsyncSession = DB) -> PriceHistoryService:
 def get_subject_access(
     db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
 ) -> SubjectAccess:
-    return SubjectAccess(current.permissions, SubjectRepository(db))
+    return SubjectAccess(current.permissions, SubjectRepository(db), policy=current.policy)
 
 
 def get_task_service(
@@ -787,7 +852,7 @@ def get_document_service(
         shipment_facts=TrackSignals(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=cost_documents_visible(current.policy),
     )
 
 
@@ -807,7 +872,13 @@ def get_report_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> ReportService:
-    return ReportService(ctx, current.permissions, ReportRepository(db), TenantRepository(db))
+    return ReportService(
+        ctx,
+        current.permissions,
+        ReportRepository(db),
+        TenantRepository(db),
+        policy=current.policy,
+    )
 
 
 def get_export_service(
@@ -828,6 +899,7 @@ def get_export_service(
         storage,
         export_settings(get_settings()),
         reports,
+        policy=current.policy,
     )
 
 
@@ -836,12 +908,13 @@ def get_document_field_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> DocumentFieldService:
-    # Bank details on documents are shown in full only to people with finance access.
+    # Bank details on documents are shown in full only to people with finance access, unless
+    # their role hides them (ADR 0145).
     return DocumentFieldService(
         ctx,
         repos,
-        reveal_sensitive=Permission.FINANCE_READ in current.permissions,
-        costs_visible=can_see_costs(current.permissions),
+        reveal_sensitive=field_visible(current.policy, FieldClass.BANK, SensitiveResource.DOCUMENT),
+        costs_visible=cost_documents_visible(current.policy),
     )
 
 
@@ -857,7 +930,8 @@ def get_extraction_service(
         repos,
         ExtractionRepositories.for_session(db),
         queue,
-        reveal_sensitive=Permission.FINANCE_READ in current.permissions,
+        reveal_sensitive=field_visible(current.policy, FieldClass.BANK, SensitiveResource.DOCUMENT),
+        costs_visible=cost_documents_visible(current.policy),
     )
 
 
@@ -890,10 +964,48 @@ def get_data_rights_service(
     )
 
 
+def get_custom_role_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CustomRoleService:
+    return CustomRoleService(
+        ctx, CustomRoleRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_api_key_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ApiKeyService:
+    return ApiKeyService(
+        ctx,
+        ApiKeyRepository(db),
+        ApiKeyRequestRepository(db),
+        CustomRoleRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        default_rate_per_minute=get_settings().api_key_requests_per_minute,
+    )
+
+
+def get_outbound_webhook_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OutboundWebhookService:
+    return OutboundWebhookService(
+        ctx,
+        WebhookSubscriptionRepository(db),
+        WebhookDeliveryRepository(db),
+        CustomRoleRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        allow_private_targets=allow_private_targets(get_settings()),
+    )
+
+
 def get_tenant_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     sessions: SessionMaker = Depends(get_session_factory),
+    roles: CustomRoleService = Depends(get_custom_role_service),
 ) -> TenantService:
     return TenantService(
         ctx,
@@ -904,6 +1016,8 @@ def get_tenant_service(
         EventRepository(db),
         screening=ScreeningService(sessions),
         entities=LegalEntityRepository(db),
+        roles=roles,
+        role_repo=CustomRoleRepository(db),
     )
 
 
@@ -975,6 +1089,7 @@ def get_access_service(
         auth_provider=settings.auth_provider,
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
         redirect_url=settings.invitation_redirect_url,
+        api_keys=ApiKeyRepository(db),
     )
 
 
@@ -1202,7 +1317,8 @@ async def get_requirement_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.QUOTATION),
+        policy=current.policy,
     )
 
 
@@ -1215,9 +1331,10 @@ async def get_cost_sheet_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.COST_SHEET),
         # Export incentive rates from country-pack data (ADR 0138).
         tariff_codes=TariffCodeRepository(db),
+        policy=current.policy,
     )
 
 
@@ -1230,7 +1347,8 @@ async def get_pipeline_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.QUOTATION),
+        policy=current.policy,
     )
 
 
@@ -1263,8 +1381,11 @@ async def get_purchase_order_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(
+            current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER
+        ),
         rule_packs=rule_packs,
+        policy=current.policy,
     )
 
 
@@ -1311,8 +1432,11 @@ async def get_entity_service(
             ctx,
             _order_repositories(db),
             numbering,
-            costs_visible=can_see_costs(current.permissions),
+            costs_visible=field_visible(
+                current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER
+            ),
             rule_packs=rule_packs,
+            policy=current.policy,
         ),
         permissions=current.permissions,
     )
@@ -1326,25 +1450,36 @@ async def get_vendor_bill_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> VendorBillService:
-    """Supplier bills are costs: roles that may not see costs get 403 `costs_hidden`."""
+    """Supplier bills are costs and a supplier: roles that may not see both get 403
+    `costs_hidden` (ADR 0145)."""
     return VendorBillService(
         ctx,
         BuyingRepositories.on(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=payables_visible(current.policy, SensitiveResource.VENDOR_BILL),
     )
 
 
 async def get_goods_receipt_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> GoodsReceiptService:
     """Receipts match their purchase order's draft bills again; that matching is internal and
-    shows nothing to the caller, so it runs with costs visible."""
+    shows nothing to the caller, so it runs with costs visible. Who supplied a receipt follows
+    the caller's field policy (ADR 0145)."""
     repos = BuyingRepositories.on(db)
     numbering = await get_numbering_service(db, ctx)
     bills = VendorBillService(ctx, repos, numbering, costs_visible=True)
-    return GoodsReceiptService(ctx, repos, numbering, bills=bills)
+    return GoodsReceiptService(
+        ctx,
+        repos,
+        numbering,
+        bills=bills,
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.STOCK
+        ),
+    )
 
 
 async def get_stock_service(
@@ -1356,7 +1491,10 @@ async def get_stock_service(
         ctx,
         BuyingRepositories.on(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.STOCK),
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.STOCK
+        ),
     )
 
 
@@ -1440,6 +1578,7 @@ def get_approval_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     index: MemoryIndex | None = Depends(get_memory_index),
+    current: CurrentUser = Depends(get_current_user),
 ) -> ApprovalService:
     # Internal actions (ADR 0058) are applied in the approval's own transaction.
     appliers: dict[ActionType, ApprovalApplier] = {
@@ -1459,7 +1598,11 @@ def get_approval_service(
         ),
     }
     return ApprovalService(
-        ctx, ApprovalRepositories.on(db), settings=approval_settings(), appliers=appliers
+        ctx,
+        ApprovalRepositories.on(db),
+        settings=approval_settings(),
+        appliers=appliers,
+        policy=current.policy,
     )
 
 
@@ -1473,7 +1616,7 @@ def get_bank_account_service(
     return bank_account_service(
         db,
         ctx,
-        reveal=can_reveal_bank_details(current.permissions),
+        reveal=field_visible(current.policy, FieldClass.BANK, SensitiveResource.BANK_ACCOUNT),
         settler=approvals,
         permissions=current.permissions,
     )
@@ -1599,7 +1742,7 @@ async def get_compose_service(
         settings=ComposeSettings(
             ai_assist_enabled=assist is not None,
             logo_max_bytes=settings.compose_logo_max_bytes,
-            costs_visible=can_see_costs(current.permissions),
+            costs_visible=cost_documents_visible(current.policy),
         ),
     )
 
@@ -1616,7 +1759,7 @@ def get_consistency_service(
         CustomsDeclarationRepository(db),
         CustomsDeclarationLineRepository(db),
         CostDocumentRepository(db),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=cost_documents_visible(current.policy),
     )
 
 
@@ -1660,9 +1803,10 @@ async def get_quotation_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.QUOTATION),
         actor=_actor(current),
         drafter=compose,
+        policy=current.policy,
     )
 
 
@@ -1681,7 +1825,7 @@ async def get_sales_order_service(
         ctx,
         _order_repositories(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.SALES_ORDER),
         drafter=compose,
         rule_packs=rule_packs,
         # Hard checks before confirming, in order: the buyer PO's differences are decided
@@ -1692,6 +1836,7 @@ async def get_sales_order_service(
             SanctionsConfirmGuard(screening),
         ),
         credit=credit_service(db, ctx, current),
+        policy=current.policy,
     )
 
 
@@ -1869,9 +2014,28 @@ def get_exception_planner_service(
     )
 
 
+def require_field(
+    field_class: FieldClass, resource: SensitiveResource
+) -> Callable[..., Awaitable[CurrentUser]]:
+    """Endpoint dependency: the caller's field policy must show `field_class` on `resource`
+    (ADR 0145); 403 `costs_hidden` otherwise."""
+
+    async def _check(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not field_visible(current.policy, field_class, resource):
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"],
+                details={"code": "costs_hidden"},
+                context={"field_class": field_class.value, "resource": resource.value},
+            )
+        return current
+
+    return _check
+
+
 async def require_cost_access(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Freight quotes are what we pay: visible to people who may see costs (ADR 0025)."""
-    if not can_see_costs(current.permissions):
+    """Freight quotes, landed cost and exception plans are what we pay: visible to people who
+    may see costs on freight (ADR 0025, 0145)."""
+    if not field_visible(current.policy, FieldClass.COST, SensitiveResource.FREIGHT):
         raise PermissionDeniedError(
             "You don't have permission to do that.",
             context={"permission": "costs", "role": current.role.value},
@@ -1961,6 +2125,7 @@ def get_inbox_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     storage: ObjectStorage = Depends(get_object_storage),
+    current: CurrentUser = Depends(get_current_user),
 ) -> InboxService:
     return InboxService(
         ctx,
@@ -1970,6 +2135,9 @@ def get_inbox_service(
         AuditRepository(db),
         EventRepository(db),
         storage,
+        cost_documents=(
+            None if cost_documents_visible(current.policy) else CostDocumentRepository(db)
+        ),
     )
 
 
@@ -2126,7 +2294,10 @@ def _opening_kit(
             ctx,
             _order_repositories(db),
             numbering,
-            costs_visible=can_see_costs(current.permissions),
+            costs_visible=field_visible(
+                current.policy, FieldClass.COST, SensitiveResource.SALES_ORDER
+            ),
+            policy=current.policy,
         ),
         shipments=ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db), numbering),
         invoices=ReceivablesService(
@@ -2503,6 +2674,7 @@ def get_customs_job_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     documents: DocumentService = Depends(get_document_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> CustomsJobService:
     return CustomsJobService(
         ctx,
@@ -2514,6 +2686,7 @@ def get_customs_job_service(
         documents,
         AuditRepository(db),
         EventRepository(db),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.CUSTOMS_JOB),
     )
 
 
@@ -2615,7 +2788,7 @@ async def get_document_editor_service(
         settings=ComposeSettings(
             ai_assist_enabled=False,
             logo_max_bytes=settings.compose_logo_max_bytes,
-            costs_visible=can_see_costs(current.permissions),
+            costs_visible=cost_documents_visible(current.policy),
         ),
     ).with_records(DocumentRecordRepository(db), DocumentDataOverrideRepository(db))
 
@@ -2737,7 +2910,7 @@ async def get_outgoing_payment_service(
         PurchaseOrderRepository(db),
         PaymentLookups.on(db),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=payables_visible(current.policy, SensitiveResource.OUTGOING_PAYMENT),
     )
 
 
@@ -2774,7 +2947,7 @@ async def get_sample_service(
             events=EventRepository(db),
         ),
         await get_numbering_service(db, ctx),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.SAMPLE),
         permissions=current.permissions,
         quotations=quotations,
     )
@@ -2872,8 +3045,13 @@ def get_product_supplier_service(
         QualityRepositories.on(db),
         ProductUnitRepository(db),
         CatalogReferenceRepository(db),
-        costs_visible=can_see_costs(current.permissions),
+        costs_visible=field_visible(
+            current.policy, FieldClass.COST, SensitiveResource.PRODUCT_SUPPLIER
+        ),
         permissions=current.permissions,
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.PRODUCT_SUPPLIER
+        ),
     )
 
 
