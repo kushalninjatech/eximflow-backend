@@ -21,10 +21,17 @@ from app.schemas.lc_terms_sheet import LcTermsSheetUpdate
 from app.schemas.sales import IncentiveRateIn
 from app.schemas.sample import SampleCreate, SampleFeedbackIn, SampleTransition
 from app.services import buyer_po_service as bpo
+from app.services.confirm_guards import OrderToConfirm
 from app.services.lc_terms_check import country_name, deviation_read
 from app.services.sample_service import feedback_due, feedback_key
 
 # ---------------------------------------------------------------- request validation
+
+
+def _order() -> OrderToConfirm:
+    return OrderToConfirm(
+        sales_order_id=uuid.uuid4(), ref="SO-1", customer_id=uuid.uuid4(), entity_id=uuid.uuid4()
+    )
 
 
 def test_incentive_rates_by_source() -> None:
@@ -153,12 +160,12 @@ def gate(po: _Po | None, rows: list[_Diff]) -> bpo.BuyerPoGate:
 
 
 async def test_no_po_or_only_information_never_blocks() -> None:
-    await gate(None, []).ensure_can_confirm(uuid.uuid4())
-    await gate(_Po(), [_Diff("info")]).ensure_can_confirm(uuid.uuid4())
-    await gate(_Po(), [_Diff("blocking", status="resolved")]).ensure_can_confirm(uuid.uuid4())
+    await gate(None, []).ensure_can_confirm(_order())
+    await gate(_Po(), [_Diff("info")]).ensure_can_confirm(_order())
+    await gate(_Po(), [_Diff("blocking", status="resolved")]).ensure_can_confirm(_order())
     await gate(
         _Po(), [_Diff("blocking", "accepted"), _Diff("warning", "accepted")]
-    ).ensure_can_confirm(uuid.uuid4())
+    ).ensure_can_confirm(_order())
 
 
 @pytest.mark.parametrize(
@@ -173,7 +180,7 @@ async def test_undecided_rejected_or_unreviewed_blocks(
     po: _Po, rows: list[_Diff], code: str
 ) -> None:
     with pytest.raises(ConflictError) as exc:
-        await gate(po, rows).ensure_can_confirm(uuid.uuid4())
+        await gate(po, rows).ensure_can_confirm(_order())
     assert exc.value.details["code"] == code
 
 

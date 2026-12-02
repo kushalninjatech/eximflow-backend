@@ -75,6 +75,7 @@ from app.schemas.buyer_po import (
 )
 from app.schemas.sales import OrderRequirements
 from app.services import buyer_po_compare as cmp
+from app.services.confirm_guards import OrderToConfirm
 from app.services.document_render_service import words_from_json
 from app.validators.iso import minor_units, validate_currency
 from app.validators.units import normalize_unit
@@ -166,8 +167,8 @@ class BuyerPoGate:
         self._pos = pos
         self._diffs = differences
 
-    async def ensure_can_confirm(self, sales_order_id: uuid.UUID) -> None:
-        po = await self._pos.current(sales_order_id)
+    async def ensure_can_confirm(self, order: OrderToConfirm) -> None:
+        po = await self._pos.current(order.sales_order_id)
         if po is None:
             return
         summary = summarise(po, (await self._diffs.for_pos([po.id])).get(po.id, []))

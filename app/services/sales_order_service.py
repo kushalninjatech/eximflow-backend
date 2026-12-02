@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
@@ -64,6 +64,7 @@ from app.schemas.sales import (
     SalesOrderVersionRead,
     SalesOrderVersions,
 )
+from app.services.confirm_guards import ConfirmGuard, OrderToConfirm
 from app.services.credit_service import CreditService
 from app.services.numbering_service import NumberingService
 from app.services.order_states import (
@@ -152,12 +153,6 @@ COST_KEYS = frozenset(
 )
 _PAYMENT = {"cad": RulePaymentMethod.DP}
 UNKNOWN_COUNTRY = "ZZ"
-
-
-class ConfirmGuard(Protocol):
-    """Raises (409) when the order may not be confirmed yet."""
-
-    async def ensure_can_confirm(self, sales_order_id: uuid.UUID) -> None: ...
 
 
 def build_lines(
@@ -466,8 +461,11 @@ class SalesOrderService(OrderBase):
     async def _ensure_can_confirm(self, so: SalesOrder) -> None:
         """The checks that refuse a confirmation outright (409), in order, before any credit
         hold: the first that fails answers."""
+        order = OrderToConfirm(
+            sales_order_id=so.id, ref=so.ref, customer_id=so.customer_id, entity_id=so.entity_id
+        )
         for guard in self._confirm_guards:
-            await guard.ensure_can_confirm(so.id)
+            await guard.ensure_can_confirm(order)
 
     async def _move(
         self,
