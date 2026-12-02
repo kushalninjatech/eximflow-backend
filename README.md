@@ -472,6 +472,23 @@ AI steps skipped).
   another currency, and `GET /price-lists/lookup` (buyer list > country list > general; validity,
   MOQ, breaks, units; explains every candidate).
 
+## Product quality (P1, ADRs 0133–0135)
+
+- Specifications per grade (`/products/{id}/specs`): versions with effective dates, draft → in
+  force → superseded (frozen once in force). Pass/fail is pure and deterministic
+  (`app/services/quality/evaluation.py`: results as ranges, detection limits, inclusive/exclusive
+  limits, rounding rule, exact unit conversion in `measures.py`).
+- Certificates and SDS (`/products/{id}/certificates`): status per type, expiry reminders on
+  timers (`product_certificate.expiry`), and valid certificates count on shipment checklists that
+  ask for them (Halal, GMP, REACH, SDS...).
+- Approved suppliers (`/products/{id}/suppliers`): approval, one preferred, last price hidden
+  without cost visibility (a newer purchase order wins), lead time, MOQ.
+- Quality checks (`/inspections`): against a spec version, linked to a PO line, a shipment line and
+  a lot / goods-receipt reference; the certificate of analysis is generated with
+  `POST /documents/generate {type: COA, inspection_id}`; a supplier's CoA is read by AI with
+  `POST /inspections/{id}/read-coa` (Document reading switch; results wait for a person) or typed
+  by hand.
+
 ## Record framework: files, tasks, comments, history, notifications, exports, search (ADR 0074–0076)
 
 Every record page gets the same sub-resources, addressed by `subject_type` + `subject_id`

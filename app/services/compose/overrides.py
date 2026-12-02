@@ -51,6 +51,11 @@ DENIED_PREFIXES: tuple[str, ...] = (
     "master.declarations",
     "master.invoice_number",
     "master.invoice_date",
+    # A certificate of analysis prints the quality check's results and verdict: fix the check.
+    "master.analysis.rows",
+    "master.analysis.outcome",
+    "master.analysis.concession",
+    "master.analysis.inspection_ref",
 )
 # Last segments that are never changed, wherever they appear.
 # `clause`: the letter of credit's own words a certificate statement answers.

@@ -76,6 +76,9 @@ async def list_generated_documents(
     sales_order_id: uuid.UUID | None = None,
     quotation_id: uuid.UUID | None = None,
     purchase_order_id: uuid.UUID | None = None,
+    inspection_id: Annotated[
+        uuid.UUID | None, Query(description="Certificates of analysis of one quality check.")
+    ] = None,
     type: ComposeDocType | None = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
@@ -86,6 +89,7 @@ async def list_generated_documents(
         sales_order_id=sales_order_id,
         quotation_id=quotation_id,
         purchase_order_id=purchase_order_id,
+        inspection_id=inspection_id,
         document_type_code=type,
         cursor=cursor,
         limit=limit,

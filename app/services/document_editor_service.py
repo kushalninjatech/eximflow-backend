@@ -396,6 +396,9 @@ class DocumentEditorService(ComposeService):
             sales_order_id=None if gen.shipment_id else gen.sales_order_id,
             letterhead_lines=template.letterhead_lines,
             language=template.locale,
+            quotation_id=gen.quotation_id,
+            purchase_order_id=gen.purchase_order_id,
+            inspection_id=gen.inspection_id,
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:
@@ -428,6 +431,8 @@ class DocumentEditorService(ComposeService):
                 doc_number=gen.doc_number,
                 shipment_id=gen.shipment_id,
                 sales_order_id=gen.sales_order_id,
+                quotation_id=gen.quotation_id,
+                purchase_order_id=gen.purchase_order_id,
             ),
             reason=reason,
         )
@@ -441,6 +446,9 @@ class DocumentEditorService(ComposeService):
                 document_type_code=doc_type.value,
                 shipment_id=gen.shipment_id,
                 sales_order_id=gen.sales_order_id,
+                quotation_id=gen.quotation_id,
+                purchase_order_id=gen.purchase_order_id,
+                inspection_id=gen.inspection_id,
                 doc_number=gen.doc_number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,

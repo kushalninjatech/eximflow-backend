@@ -111,6 +111,7 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.SHIPPING_ADVICE: "shipment_advice",
     # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
     ComposeDocType.LC_TERMS: "lc_terms_sheet",
+    ComposeDocType.COA: "certificate_of_analysis",
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -266,6 +267,11 @@ class ComposeService:
             loaded = await self._load(req, template)
             loaded = await self._scoped(doc_type, loaded, container)
         shipment = loaded.shipment
+        if loaded.inspection is not None:
+            # One drafting at a time per inspection: its certificate keeps one lineage and number.
+            await self._r.documents.documents.lock_key(
+                f"{self._ctx.tenant_id}:inspection-coa:{loaded.inspection.id}"
+            )
         if container is not None:
             number = container.doc_number or await self._numbering.next(SERIES[doc_type])
         else:
@@ -284,6 +290,17 @@ class ComposeService:
         html = await self._render(template, ctx)
 
         rendered = await self._to_file(html)
+        inspection = loaded.inspection
+        # A certificate of analysis is its inspection's own lineage; its file sits on the
+        # inspection's shipment so a required CoA counts once it is finalised (ADR 0135).
+        doc_shipment_id = shipment.id if shipment else None
+        lineage_document_id = container.previous_document_id if container else None
+        if inspection is not None:
+            doc_shipment_id = inspection.shipment_id
+            previous = await self._r.quality.inspections.coa_documents([inspection.id])
+            lineage_document_id = (
+                previous[inspection.id].document_id if inspection.id in previous else None
+            )
         stored = await self._documents.store_generated(
             GeneratedFile(
                 document_type_code=doc_type.value,
@@ -291,10 +308,10 @@ class ComposeService:
                 mime_type=rendered.mime_type,
                 filename=safe_name(doc_type, number, rendered.extension),
                 doc_number=number,
-                shipment_id=shipment.id if shipment else None,
+                shipment_id=doc_shipment_id,
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
-                own_lineage=container is not None,
-                lineage_document_id=container.previous_document_id if container else None,
+                own_lineage=container is not None or inspection is not None,
+                lineage_document_id=lineage_document_id,
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
             )
@@ -317,6 +334,7 @@ class ComposeService:
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
+                inspection_id=inspection.id if inspection is not None else None,
                 doc_number=number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -362,6 +380,7 @@ class ComposeService:
                 "sales_order_id": str(gen.sales_order_id) if gen.sales_order_id else None,
                 "quotation_id": str(gen.quotation_id) if gen.quotation_id else None,
                 "purchase_order_id": str(gen.purchase_order_id) if gen.purchase_order_id else None,
+                "inspection_id": str(gen.inspection_id) if gen.inspection_id else None,
             },
         )
         return await self._read(gen)
@@ -436,6 +455,7 @@ class ComposeService:
         limit: int | None = None,
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
+        inspection_id: uuid.UUID | None = None,
     ) -> GeneratedDocumentPage:
         if document_type_code is not None:
             self._ensure_cost_access(document_type_code)
@@ -447,6 +467,7 @@ class ComposeService:
             limit=limit,
             quotation_id=quotation_id,
             purchase_order_id=purchase_order_id,
+            inspection_id=inspection_id,
             exclude_types=(
                 () if self._settings.costs_visible else tuple(t.value for t in COST_DOC_TYPES)
             ),
@@ -483,6 +504,7 @@ class ComposeService:
             letterhead_lines=template.letterhead_lines if template else (),
             quotation_id=req.quotation_id,
             purchase_order_id=req.purchase_order_id,
+            inspection_id=req.inspection_id,
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
         )
 
@@ -611,6 +633,11 @@ class ComposeService:
             return loaded.purchase_order.ref
         if doc_type is ComposeDocType.LC_TERMS and loaded.master.lc_terms is not None:
             return loaded.master.lc_terms.ref
+        if loaded.inspection is not None:
+            # A new version of an inspection's certificate keeps its number.
+            previous = await self._r.quality.inspections.coa_documents([loaded.inspection.id])
+            gen = previous.get(loaded.inspection.id)
+            return gen.doc_number if gen is not None else None
         if loaded.shipment is None:
             return None
         current = await self._r.documents.documents.current_for_subject(
@@ -883,6 +910,7 @@ class ComposeService:
             sales_order_id=gen.sales_order_id,
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
+            inspection_id=gen.inspection_id,
             doc_number=gen.doc_number,
             doc_date=gen.doc_date,
             status=GeneratedStatus(gen.status),

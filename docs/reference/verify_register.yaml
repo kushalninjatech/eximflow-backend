@@ -433,6 +433,26 @@ items:
     anchors:
       - {path: docs/adr/0137-*.md, text: "the 46A wordings and default 47A conditions"}
   # ------------------------------------------------------------------------- engineering
+  - id: ENG-REC20-ANALYSIS-UNITS
+    country: global
+    topic: UN/ECE Rec 20 codes for analytical units
+    assumed: P1 is percent, 59 ppm, 61 ppb, J33 microgram per kilogram, GK gram per kilogram, M1 milligram per litre, H29 microgram per litre, CEL/FAH/KEL the temperature scales.
+    used_in: Product specifications and quality checks (ADR 0133), where result units are read and converted before pass/fail.
+    why: A code read as the wrong unit converts a result by the wrong factor, so a batch passes or fails wrongly.
+    source: The current UN/ECE Recommendation 20 code list (Annex II/III).
+    expert: engineer
+    anchors:
+      - {path: app/services/quality/measures.py, text: "the UN/ECE Rec 20 common codes used as aliases"}
+  - id: ENG-SDS-MSDS-CODES
+    country: global
+    topic: One document code for safety data sheets
+    assumed: The starter rule packs ask for `SDS` while the document registry types the file `MSDS`, so a product's SDS certificate covers both codes.
+    used_in: Required documents on shipment checklists and product certificates (ADR 0134).
+    why: An SDS uploaded to a shipment as `MSDS` doesn't satisfy a rule that asks for `SDS` until the codes are aligned.
+    source: The document registry (migration 0013) and the starter packs (app/rules/starter/packs); decide one code and migrate.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0134-*.md, text: "align the SDS and MSDS codes"}
   - id: ENG-COMPOSIO-ARGUMENTS
     country: global
     topic: Composio tool argument shapes

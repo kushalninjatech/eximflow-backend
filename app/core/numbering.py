@@ -108,6 +108,9 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "goods_receipt": ("GRN/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "lot": ("LOT-{yy}-{seq:5}", NumberingReset.CALENDAR_YEAR),
     "vendor_bill": ("VB/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Product quality (ADR 0135): quality checks and the certificates of analysis drafted from them.
+    "inspection": ("QC/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    "certificate_of_analysis": ("COA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }
 
 

@@ -39,6 +39,7 @@ AI_ONLY: list[tuple[AIFeature, str, str, dict[str, Any] | None]] = [
         f"/orders/sales-orders/{ID}/buyer-pos/extract",
         {"document_id": str(ID)},
     ),
+    (AIFeature.DOCUMENT_READING, "POST", f"/inspections/{ID}/read-coa", None),
 ]
 
 

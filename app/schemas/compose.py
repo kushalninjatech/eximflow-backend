@@ -101,6 +101,8 @@ class GenerateRequest(StrictModel):
     # A quotation (type QUOTATION) or a supplier purchase order (type SUPPLIER_PO), ADR 0089.
     quotation_id: uuid.UUID | None = None
     purchase_order_id: uuid.UUID | None = None
+    # A certificate of analysis is drafted from a completed quality check (ADR 0135).
+    inspection_id: uuid.UUID | None = None
     template_id: uuid.UUID | None = None
     # The document date; today (UTC) when omitted.
     doc_date: date | None = None
@@ -121,13 +123,14 @@ class GenerateRequest(StrictModel):
                 self.sales_order_id,
                 self.quotation_id,
                 self.purchase_order_id,
+                self.inspection_id,
             )
             if s is not None
         ]
         if len(given) != 1:
             raise ValueError(
-                "Give exactly one of shipment_id, sales_order_id, quotation_id or "
-                "purchase_order_id."
+                "Give exactly one of shipment_id, sales_order_id, quotation_id, "
+                "purchase_order_id or inspection_id."
             )
         return self
 
@@ -153,6 +156,7 @@ class GeneratedDocumentRead(BaseModel):
     sales_order_id: uuid.UUID | None
     quotation_id: uuid.UUID | None = None
     purchase_order_id: uuid.UUID | None = None
+    inspection_id: uuid.UUID | None = None
     doc_number: str
     doc_date: date
     status: GeneratedStatus

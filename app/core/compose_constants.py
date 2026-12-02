@@ -36,6 +36,8 @@ class ComposeDocType(StrEnum):
     SHIPPING_ADVICE = "SHIPPING_ADVICE"
     # The LC terms we ask the buyer to open, from a sales order (migration 0072, ADR 0137).
     LC_TERMS = "LC_TERMS"
+    # Certificate of analysis: an inspection's results against its spec (migration 0071, ADR 0135).
+    COA = "COA"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
@@ -43,6 +45,8 @@ SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})
+# Documents drafted from an inspection (ADR 0135).
+INSPECTION_TYPES: Final = frozenset({ComposeDocType.COA})
 # Documents whose shared fields must agree with master data byte for byte (BUILD_PROMPT §16 M5).
 AGREEMENT_TYPES: Final = frozenset(
     {
@@ -51,6 +55,7 @@ AGREEMENT_TYPES: Final = frozenset(
         ComposeDocType.PL,
         ComposeDocType.QUOTATION,
         ComposeDocType.SUPPLIER_PO,
+        ComposeDocType.COA,
     }
 )
 # Documents that print what we pay suppliers: only roles that may see costs read them (ADR 0025).

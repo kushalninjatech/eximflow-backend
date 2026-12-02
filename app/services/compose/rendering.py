@@ -72,6 +72,7 @@ _NAMES = {
     ComposeDocType.BC: "Beneficiary certificate",
     ComposeDocType.SHIPPING_ADVICE: "Shipment advice",
     ComposeDocType.LC_TERMS: "LC terms sheet",
+    ComposeDocType.COA: "Certificate of analysis",
 }
 
 

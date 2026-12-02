@@ -56,6 +56,10 @@ class SubjectType(StrEnum):
     GOODS_RECEIPT = "goods_receipt"
     LOT = "lot"
     VENDOR_BILL = "vendor_bill"
+    # Product quality (ADRs 0134, 0135): a certificate's renewal tasks and notes; an inspection's
+    # reports, photos and comments.
+    PRODUCT_CERTIFICATE = "product_certificate"
+    INSPECTION = "inspection"
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +109,10 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(SubjectType.GOODS_RECEIPT, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.LOT, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.VENDOR_BILL, Permission.FINANCE_READ, Permission.FINANCE_WRITE),
+        SubjectSpec(
+            SubjectType.PRODUCT_CERTIFICATE, Permission.MASTER_READ, Permission.MASTER_WRITE
+        ),
+        SubjectSpec(SubjectType.INSPECTION, Permission.TRADE_READ, Permission.TRADE_WRITE),
     )
 }
 
