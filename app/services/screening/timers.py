@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.core.screening_constants import RESCREEN_TIMER
 from app.core.tenancy import TenantContext
-from app.services.screening.service import ScreeningRepositories, ScreeningService
+from app.services.screening.service import PartyScreeningRepositories, PartyScreeningService
 
 if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
@@ -24,7 +24,7 @@ log = get_logger("screening")
 
 async def handle_rescreen(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     batch = get_settings().screening_rescreen_batch
-    service = ScreeningService(ctx, uow.repo(ScreeningRepositories.on))
+    service = PartyScreeningService(ctx, uow.repo(PartyScreeningRepositories.on))
     screened = await service.rescreen_stale(limit=batch)
     log.info("screening_rescreen", screened=screened, timer_id=str(job.id))
     if screened < batch:

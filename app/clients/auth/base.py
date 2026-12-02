@@ -20,6 +20,10 @@ class Principal(BaseModel):
     subject: str
     org_external_id: str | None
     email: str | None = None
+    # A second factor was verified in this session (ADR 0119 §3): Clerk's `fva` claim, or `mfa`
+    # in the standard `amr` claim. Its age in minutes when the provider reports one.
+    second_factor_verified: bool = False
+    second_factor_age_minutes: int | None = None
 
 
 class AuthProvider(Protocol):

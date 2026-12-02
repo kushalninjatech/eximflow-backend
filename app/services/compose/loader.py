@@ -10,11 +10,14 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
+from app.core.constants import TradeDirection
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.execution_constants import InsuranceResponsibility
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -24,17 +27,28 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party, PartyAddress
+from app.models.product import Product
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
+from app.packs.base import DeclarationFacts
+from app.packs.document_wording import declarations_for
 from app.repositories.compose import ComposeRepositories
+from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
+from app.services.compose import certificates
+from app.services.compose import labels as catalog
 from app.services.compose.context import (
     AddressSnap,
+    AdviceSnap,
     BankSnap,
     BillSnap,
     BookingSnap,
     ContainerSnap,
+    DeclarationSnap,
     DGSnap,
     EnclosureSnap,
     LCSnap,
+    LcTermsClauseSnap,
+    LcTermsDocumentSnap,
+    LcTermsSnap,
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
@@ -43,6 +57,7 @@ from app.services.compose.context import (
     PartySnap,
     SignatorySnap,
     TaxIdSnap,
+    TransportDocSnap,
     kg,
 )
 from app.services.shipments import packing
@@ -51,7 +66,14 @@ from app.services.shipments.execution import row_facts
 # Documents that tell the buyer where to pay (ADR 0078), and the bill of exchange and covering
 # letter that name our bank (ADR 0095).
 BANK_DOC_TYPES = frozenset(
-    {ComposeDocType.PI, ComposeDocType.CI, ComposeDocType.DRAFT, ComposeDocType.LC_COVER}
+    {
+        ComposeDocType.PI,
+        ComposeDocType.CI,
+        ComposeDocType.DRAFT,
+        ComposeDocType.LC_COVER,
+        # The terms sheet names our bank as the advising bank (ADR 0137).
+        ComposeDocType.LC_TERMS,
+    }
 )
 # Documents drawn on the buyer or its bank for the invoice value (ADR 0095).
 BILL_DOC_TYPES = frozenset({ComposeDocType.DRAFT, ComposeDocType.LC_COVER})
@@ -192,11 +214,41 @@ class SnapshotLoader:
                 designation=str(chosen.get("designation", "")),
                 membership_id=uuid.UUID(str(member)) if member else None,
             )
-        if bank is None and signatory is None:
-            return loaded
+        declarations = await self.declarations(doc_type, loaded)
         return replace(
-            loaded, master=master.model_copy(update={"bank": bank, "signatory": signatory})
+            loaded,
+            master=master.model_copy(
+                update={"bank": bank, "signatory": signatory, "declarations": declarations}
+            ),
         )
+
+    async def declarations(self, doc_type: ComposeDocType, loaded: Loaded) -> list[DeclarationSnap]:
+        """What the issuing company's country pack says this document must declare (ADR 0124).
+        The company's registrations count only when it issues the document itself (not a
+        third-party shipper's goods)."""
+        master = loaded.master
+        own = loaded.shipment is None or loaded.shipment.shipper_id is None
+        registrations: dict[str, str] = {}
+        if own:
+            for row in await self._r.registrations.live_on(
+                master.seller.country, clock.now().date()
+            ):
+                registrations.setdefault(row.type_code, row.number)
+        try:
+            direction = TradeDirection(master.trade_direction)
+        except ValueError:
+            direction = TradeDirection.EXPORT
+        facts = DeclarationFacts(
+            document_type=doc_type.value,
+            trade_direction=direction,
+            registrations=registrations,
+            payment_method=master.payment_method,
+            has_lc=master.lc is not None,
+        )
+        return [
+            DeclarationSnap(code=d.code, text=d.text, label=d.label)
+            for d in declarations_for(master.seller.country, facts)
+        ]
 
     # ---------------------------------------------------------------- entry points
 
@@ -209,7 +261,10 @@ class SnapshotLoader:
         letterhead_lines: Sequence[str],
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
+        language: str = catalog.DEFAULT_LANGUAGE,
     ) -> Loaded:
+        """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
+        statements) is in `language`."""
         offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
         if offer or quotation_id is not None or purchase_order_id is not None:
             loaded = await self._offer(doc_type, quotation_id, purchase_order_id, letterhead_lines)
@@ -221,28 +276,112 @@ class SnapshotLoader:
                 letterhead_lines=letterhead_lines,
             )
         loaded = await self.company_extras(doc_type, loaded)
-        return await self.bill_extras(doc_type, loaded)
+        loaded = await self.bill_extras(doc_type, loaded, language)
+        return await self.document_extras(doc_type, loaded, language)
 
-    async def bill_extras(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+    async def bill_extras(
+        self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
+    ) -> Loaded:
         """The drawing of a bill of exchange / bank covering letter (ADR 0095): tenor and drawee
         from the LC (42C, 42a) when there is one, else from the payment terms and the buyer; the
         payee is our bank; the covering letter lists the shipment's current documents."""
         if doc_type not in BILL_DOC_TYPES or loaded.shipment is None:
             return loaded
-        bill = bill_snapshot(loaded.master, await self._invoice_number(loaded.shipment.id))
+        invoice_number, _ = await self._invoice(loaded.shipment.id)
+        bill = bill_snapshot(loaded.master, invoice_number, language)
         enclosures: list[EnclosureSnap] = []
         if doc_type is ComposeDocType.LC_COVER:
-            enclosures = enclosure_list(await self._r.lookups.current_documents(loaded.shipment.id))
+            enclosures = enclosure_list(
+                await self._r.lookups.current_documents(loaded.shipment.id), language
+            )
         return replace(
             loaded,
             master=loaded.master.model_copy(update={"bill": bill, "enclosures": enclosures}),
         )
 
-    async def _invoice_number(self, shipment_id: uuid.UUID) -> str | None:
+    async def _invoice(self, shipment_id: uuid.UUID) -> tuple[str | None, date | None]:
+        """The number and date of the shipment's current commercial invoice."""
         for doc in await self._r.lookups.current_documents(shipment_id):
             if doc.document_type_code == ComposeDocType.CI.value and doc.doc_number:
-                return doc.doc_number
-        return None
+                on = doc.issued_on
+                if on is None:
+                    generated = await self._r.generated.by_document(doc.id)
+                    on = generated.doc_date if generated is not None else None
+                return doc.doc_number, on
+        return None, None
+
+    async def document_extras(
+        self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
+    ) -> Loaded:
+        """A beneficiary certificate's statements and a shipment advice's transport document
+        (ADR 0124), both from master data only."""
+        shipment = loaded.shipment
+        if doc_type not in (ComposeDocType.BC, ComposeDocType.SHIPPING_ADVICE) or shipment is None:
+            return loaded
+        number, on = await self._invoice(shipment.id)
+        update: dict[str, object] = {"invoice_number": number, "invoice_date": on}
+        clauses, conditions = await self._lc_clauses(shipment.lc_id)
+        if doc_type is ComposeDocType.BC:
+            wording = [
+                rule.wording
+                for rule in await self._r.shipments.buyer_rules.live_for_party(shipment.customer_id)
+                if rule.document_type_code == ComposeDocType.BC.value
+                and rule.is_active
+                and rule.wording
+            ]
+            cert = certificates.certificate(
+                document_clauses=clauses,
+                conditions=conditions,
+                buyer_wording=wording,
+                language=language,
+            )
+            if cert is None:
+                raise ConflictError(
+                    copy.COMPOSE["no_certificate_statements"],
+                    details={"code": "no_certificate_statements"},
+                )
+            update["certificate"] = cert
+        else:
+            code = ComposeDocType.SHIPPING_ADVICE.value
+            update["advice"] = AdviceSnap(
+                transport_document=await self._transport_document(shipment.id),
+                buyer_insures=_buyer_insures(shipment),
+                lc_clauses=[c.text for c in (*clauses, *conditions) if code in c.types],
+            )
+        return replace(loaded, master=loaded.master.model_copy(update=update))
+
+    async def _lc_clauses(
+        self, lc_id: uuid.UUID | None
+    ) -> tuple[list[certificates.Clause], list[certificates.Clause]]:
+        if lc_id is None:
+            return [], []
+        documents = [
+            certificates.Clause(d.position, d.raw_clause, (d.document_type_code,))
+            for d in await self._r.lc_documents.for_lc(lc_id)
+        ]
+        conditions = [
+            certificates.Clause(c.position, c.raw_clause, tuple(c.applies_to))
+            for c in await self._r.lc_conditions.for_lc(lc_id)
+        ]
+        return documents, conditions
+
+    async def _transport_document(self, shipment_id: uuid.UUID) -> TransportDocSnap | None:
+        """The carrier's (master) transport document, the most advanced one first."""
+        rows = await self._r.shipments.transport_documents.for_shipment(shipment_id)
+        if not rows:
+            return None
+        rank = {"released": 0, "issued": 1, "draft_approved": 2, "draft": 3}
+        row = sorted(
+            rows,
+            key=lambda r: (r.level != "master", rank.get(r.status, 9), -r.created_at.timestamp()),
+        )[0]
+        return TransportDocSnap(
+            type_code=row.document_type_code,
+            number=row.number,
+            issue_date=row.issue_date,
+            on_board_date=row.on_board_date,
+            status=row.status,
+        )
 
     async def _offer(
         self,
@@ -397,6 +536,8 @@ class SnapshotLoader:
                 )
             return await self.shipment(shipment, doc_type, letterhead_lines)
         assert sales_order_id is not None
+        if doc_type is ComposeDocType.LC_TERMS:
+            return await self.lc_terms(sales_order_id, letterhead_lines)
         if doc_type is not ComposeDocType.PI:
             raise ConflictError(
                 copy.COMPOSE["shipment_required"].format(
@@ -407,17 +548,46 @@ class SnapshotLoader:
 
     # ---------------------------------------------------------------- sales order / PI
 
+    async def lc_terms(self, sales_order_id: uuid.UUID, letterhead_lines: Sequence[str]) -> Loaded:
+        """The LC terms sheet of a sales order (ADR 0137): the order, and the sheet's clauses."""
+        sheet = await self._r.lookups.live_lc_terms_sheet(sales_order_id)
+        if sheet is None:
+            raise ConflictError(copy.LC_TERMS["not_found"], details={"code": "no_terms_sheet"})
+        loaded = await self.sales_order(sales_order_id, letterhead_lines, require_pi=False)
+        terms = LcTermsSheetTerms.model_validate(sheet.terms)
+        snap = LcTermsSnap(
+            ref=sheet.ref,
+            revision=sheet.revision_no,
+            clauses=[
+                LcTermsClauseSnap(tag=c.tag, label=c.label, text=c.text)
+                for c in printed_clauses(terms, copy.LC_TERMS_FIELD_LABELS)
+            ],
+            documents=[
+                LcTermsDocumentSnap(
+                    code=d.code,
+                    name=d.name,
+                    wording=d.wording,
+                    originals=d.originals,
+                    copies=d.copies,
+                )
+                for d in terms.documents
+            ],
+            conditions=list(terms.additional_conditions),
+        )
+        return replace(loaded, master=loaded.master.model_copy(update={"lc_terms": snap}))
+
     async def sales_order(
         self,
         sales_order_id: uuid.UUID,
         letterhead_lines: Sequence[str],
         *,
         shipment: Shipment | None = None,
+        require_pi: bool = True,
     ) -> Loaded:
         so = await self._r.lookups.sales_order(sales_order_id)
         if so is None:
             raise NotFoundError(copy.COMPOSE["sales_order_not_found"])
-        if so.pi_number is None:
+        if require_pi and so.pi_number is None:
             raise ConflictError(copy.COMPOSE["no_pi_number"])
         if so.pricing_status != "complete" or so.total_amount is None:
             raise ConflictError(
@@ -536,7 +706,8 @@ class SnapshotLoader:
         currency = (
             next(iter(currencies), None) or shipment.value_currency or (so.currency if so else None)
         )
-        lines = [await self._shipment_line(row, so_lines) for row in rows]
+        products = await r.lookups.products([row.product_id for row in rows if row.product_id])
+        lines = [await self._shipment_line(row, so_lines, products) for row in rows]
         containers = await self._containers(await r.shipments.containers.for_shipment(shipment.id))
         booking_row = await r.shipments.bookings.current_for(shipment.id)
         booking = (
@@ -605,6 +776,15 @@ class SnapshotLoader:
         )
         return Loaded(master, shipment, so, buyer_party, buyer_party.language)
 
+    async def matrix_master(self, shipment: Shipment) -> MasterSnapshot | None:
+        """The shipment's master data as documents print it, for comparing documents with it
+        (the consistency view, ADR 0125); None while it can't be drafted from (no goods yet,
+        goods in several currencies)."""
+        try:
+            return (await self.shipment(shipment, ComposeDocType.COO, ())).master
+        except ConflictError:
+            return None
+
     @staticmethod
     def _require(
         doc_type: ComposeDocType,
@@ -614,7 +794,10 @@ class SnapshotLoader:
         lc: LCSnap | None,
         payment_method: str | None = None,
     ) -> None:
-        if doc_type in (ComposeDocType.SI, ComposeDocType.VGM) and booking is None:
+        if (
+            doc_type in (ComposeDocType.SI, ComposeDocType.VGM, ComposeDocType.SHIPPING_ADVICE)
+            and booking is None
+        ):
             raise ConflictError(copy.COMPOSE["no_booking"])
         if doc_type is ComposeDocType.VGM and not containers:
             raise ConflictError(copy.COMPOSE["no_containers"])
@@ -635,11 +818,12 @@ class SnapshotLoader:
             raise ConflictError(copy.COMPOSE["unvalued_lines"])
 
     async def _shipment_line(
-        self, row: ShipmentLine, so_lines: dict[uuid.UUID, SalesOrderLine]
+        self,
+        row: ShipmentLine,
+        so_lines: dict[uuid.UUID, SalesOrderLine],
+        products: dict[uuid.UUID, Product],
     ) -> LineSnap:
-        product = (
-            await self._r.shipments.products.get_live(row.product_id) if row.product_id else None
-        )
+        product = products.get(row.product_id) if row.product_id else None
         dg = None
         if product is not None and product.is_dg:
             info = await self._r.product_dg.for_product(product.id)
@@ -824,53 +1008,77 @@ _COLLECTION_TERMS = {
     "lc_usance": "LC",
 }
 # Order and default counts of documents sent to the bank (a person may change them).
-_ENCLOSURE_ORDER = ("DRAFT", "CI", "PL", "BL", "SWB", "AWB", "COO", "COO_PREF", "INS", "BC")
-_ENCLOSURE_COUNTS: dict[str, tuple[int, int]] = {"DRAFT": (2, 0), "BL": (3, 3)}
+_ENCLOSURE_ORDER = (
+    "DRAFT",
+    "CI",
+    "PL",
+    "BL",
+    "SWB",
+    "AWB",
+    "COO",
+    "COO_PREF",
+    "INS",
+    "BC",
+    "SHIPPING_ADVICE",
+)
+# A shipment advice goes to the bank as a copy (the original went to the buyer).
+_ENCLOSURE_COUNTS: dict[str, tuple[int, int]] = {
+    "DRAFT": (2, 0),
+    "BL": (3, 3),
+    "SHIPPING_ADVICE": (0, 1),
+}
 _NOT_ENCLOSED = frozenset({"LC_COVER", "OTHER", "SI", "VGM", "BKG", "BL_DRAFT"})
+
+
+def _buyer_insures(shipment: Shipment) -> bool:
+    return shipment.insurance_responsibility == InsuranceResponsibility.BUYER.value
 
 
 def _lines(text: str | None) -> list[str]:
     return [line.strip() for line in (text or "").splitlines() if line.strip()]
 
 
-def bill_snapshot(master: MasterSnapshot, invoice_number: str | None) -> BillSnap:
-    """Tenor, drawee, payee and instructions from master data only."""
+def bill_snapshot(
+    master: MasterSnapshot,
+    invoice_number: str | None,
+    language: str = catalog.DEFAULT_LANGUAGE,
+) -> BillSnap:
+    """Tenor, drawee, payee and instructions from master data only, worded in `language`."""
+
+    def t(key: str, **values: object) -> str:
+        return catalog.text(language, f"bill.{key}", **values)
+
     lc = master.lc
     method = master.payment_method
+    at_sight = t("at_sight")
     drawn_under: str | None
     if lc is not None:
-        tenor = (lc.draft_terms or "AT SIGHT").upper()
+        tenor = (lc.draft_terms or at_sight).upper()
         drawee = _lines(lc.drawee) or _lines(lc.issuing_bank) or master.buyer.block()
-        issued = f" DATED {lc.issue_date.isoformat()}" if lc.issue_date else ""
-        bank = f" ISSUED BY {_lines(lc.issuing_bank)[0]}" if _lines(lc.issuing_bank) else ""
-        drawn_under = f"DRAWN UNDER DOCUMENTARY CREDIT NO. {lc.lc_number}{issued}{bank}"
+        issued = t("dated", date=lc.issue_date.isoformat()) if lc.issue_date else ""
+        issuer = _lines(lc.issuing_bank)
+        bank = t("issued_by", bank=issuer[0]) if issuer else ""
+        drawn_under = f"{t('drawn_under_lc', number=lc.lc_number)}{issued}{bank}"
     else:
-        tenor = "AT SIGHT" if method in _SIGHT_METHODS else (master.payment_terms or "").upper()
+        tenor = at_sight if method in _SIGHT_METHODS else (master.payment_terms or "").upper()
         drawee = master.buyer.block()
-        drawn_under = f"AGAINST INVOICE NO. {invoice_number}" if invoice_number else None
-    payee = f"THE ORDER OF {master.bank.bank_name.upper()}" if master.bank else "OURSELVES"
+        drawn_under = t("against_invoice", number=invoice_number) if invoice_number else None
+    payee = t("to_order_of", bank=master.bank.bank_name.upper()) if master.bank else t("ourselves")
     terms = _COLLECTION_TERMS.get(method or "")
     instructions: list[str] = []
     if terms == "D/P":
-        instructions.append("Deliver the documents against payment (D/P).")
+        instructions.append(t("deliver_dp"))
     elif terms == "D/A":
-        instructions.append("Deliver the documents against acceptance of the bill (D/A).")
+        instructions.append(t("deliver_da"))
     elif terms == "CAD":
-        instructions.append("Deliver the documents against payment (cash against documents).")
+        instructions.append(t("deliver_cad"))
     if terms in ("D/P", "D/A", "CAD"):
-        instructions += [
-            "This collection is subject to the ICC Uniform Rules for Collections (URC 522).",
-            "Charges outside our country are for the drawee's account.",
-            "Advise payment, acceptance or any refusal to us without delay.",
-        ]
+        instructions += [t("urc"), t("charges"), t("advise")]
     elif terms == "LC":
-        instructions.append(
-            "Please examine the documents and pay, accept or negotiate under the credit "
-            "and UCP 600."
-        )
-    instructions.append("Please credit the proceeds to our account with you.")
+        instructions.append(t("examine_lc"))
+    instructions.append(t("credit_proceeds"))
     return BillSnap(
-        tenor=tenor or "AT SIGHT",
+        tenor=tenor or at_sight,
         drawee_lines=drawee,
         payee=payee,
         drawn_under=drawn_under,
@@ -879,7 +1087,16 @@ def bill_snapshot(master: MasterSnapshot, invoice_number: str | None) -> BillSna
     )
 
 
-def enclosure_list(documents: Sequence[object]) -> list[EnclosureSnap]:
+def document_name(code: str, language: str = catalog.DEFAULT_LANGUAGE) -> str:
+    """A document type's printed name in `language` (the catalog), else the registry's."""
+    names = catalog.labels(language).get("document_types", {})
+    name = names.get(code)
+    return str(name) if name else copy.DOCUMENT_TYPES.get(code, code)
+
+
+def enclosure_list(
+    documents: Sequence[object], language: str = catalog.DEFAULT_LANGUAGE
+) -> list[EnclosureSnap]:
     """The shipment's current documents, bill first, in the order banks expect them."""
     out: list[EnclosureSnap] = []
     for doc in documents:
@@ -891,7 +1108,7 @@ def enclosure_list(documents: Sequence[object]) -> list[EnclosureSnap]:
         out.append(
             EnclosureSnap(
                 type_code=code,
-                name=copy.DOCUMENT_TYPES.get(code, code),
+                name=document_name(code, language),
                 number=str(number) if number else None,
                 originals=originals,
                 copies=copies,

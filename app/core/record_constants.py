@@ -24,6 +24,8 @@ class NotificationKind(StrEnum):
     PAYMENT_OVERDUE = "payment_overdue"
     SHIPMENT_ALERT = "shipment_alert"
     EXPORT_READY = "export_ready"
+    # An AI allowance reached 80% or 100% this month (ADR 0214); owners and admins.
+    AI_ALLOWANCE = "ai_allowance"
 
 
 class NotificationChannel(StrEnum):

@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -50,10 +51,16 @@ PACK = CountryPack(
         DeclarationType("EXPORT_DECLARATION", "Export customs declaration", EXPORT, "NAFEZA"),
     ),
     incentive_programs=(
-        IncentiveProgram("EXPORT_REBATE", "Export Rebate Programme (Export Development Fund)"),
-        IncentiveProgram("TEMPORARY_ADMISSION", "Temporary admission", IMPORT),
-        IncentiveProgram("DRAWBACK", "Duty drawback"),
-        IncentiveProgram("FREE_ZONE", "Free zones and SCZone", IMPORT),
+        IncentiveProgram(
+            "EXPORT_REBATE",
+            "Export Rebate Programme (Export Development Fund)",
+            kind=ProgrammeKind.INCENTIVE,
+        ),
+        IncentiveProgram(
+            "TEMPORARY_ADMISSION", "Temporary admission", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram("DRAWBACK", "Duty drawback", kind=ProgrammeKind.DRAWBACK),
+        IncentiveProgram("FREE_ZONE", "Free zones and SCZone", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
     customs_systems=("NAFEZA", "ACI"),
     notes=(

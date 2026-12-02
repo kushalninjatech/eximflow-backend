@@ -11,10 +11,12 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
 )
+from app.packs.cn.rebate import PARAMETERS, VAT_REBATE
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -78,15 +80,24 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram("VAT_REBATE", "Export VAT rebate (出口退税)"),
-        IncentiveProgram("PROCESSING_TRADE", "Processing trade (bonded materials)", IMPORT),
-        IncentiveProgram("BONDED_ZONE", "Comprehensive bonded zones", IMPORT),
-        IncentiveProgram("FTZ", "Pilot free trade zones", IMPORT),
+        VAT_REBATE,
+        IncentiveProgram(
+            "PROCESSING_TRADE",
+            "Processing trade (bonded materials)",
+            IMPORT,
+            kind=ProgrammeKind.RELIEF,
+        ),
+        IncentiveProgram(
+            "BONDED_ZONE", "Comprehensive bonded zones", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram("FTZ", "Pilot free trade zones", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
+    parameters=PARAMETERS,
     customs_systems=("China International Trade Single Window", "GACC H2018"),
     notes=("Fiscal year is the calendar year.",),
     sources=(
         "https://zh.wikipedia.org/wiki/统一社会信用代码",
         "https://www.china-briefing.com/news/hs-codes-in-china-guide/",
+        "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5247437/content.html",
     ),
 )

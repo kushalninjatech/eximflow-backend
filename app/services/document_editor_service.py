@@ -52,6 +52,7 @@ from app.schemas.document_editor import (
     OverrideRead,
     RevisionRead,
 )
+from app.services.compose import labels as catalog
 from app.services.compose import overrides as ov
 from app.services.compose.agreement import extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap
@@ -69,7 +70,7 @@ from app.services.compose_service import (
 )
 from app.services.cost_visibility import ensure_document_visible
 from app.services.document_guards import ensure_writable
-from app.services.screening.service import ScreeningService
+from app.services.screening.service import PartyScreeningService
 from app.services.subject_access import ensure_not_archived
 
 SUBJECT = "document"
@@ -236,7 +237,8 @@ class DocumentEditorService(ComposeService):
             row = await self._r.templates.get(gen.template_id)
             if row is not None:
                 return _tenant_resolved(row)
-        return _builtin_resolved(builtin(ComposeDocType(gen.document_type_code)))
+        language = catalog.supported(gen.locale) or catalog.DEFAULT_LANGUAGE
+        return _builtin_resolved(builtin(ComposeDocType(gen.document_type_code)), language)
 
     async def _data_read(self, doc: Document, gen: GeneratedDocument) -> DocumentDataRead:
         base = dict(gen.base_context or gen.context)
@@ -297,7 +299,7 @@ class DocumentEditorService(ComposeService):
                 copy.DOCUMENT_RECORDS["not_current"], details={"code": "not_current"}
             )
         # Sanctions holds (ADR 0235): not while a party of the trade has an undecided match.
-        await ScreeningService.on(self._ctx, self._r.approvals.session).ensure_document_clear(
+        await PartyScreeningService.on(self._ctx, self._r.approvals.session).ensure_document_clear(
             doc.id
         )
         now = clock.now()
@@ -398,6 +400,7 @@ class DocumentEditorService(ComposeService):
             shipment_id=gen.shipment_id,
             sales_order_id=None if gen.shipment_id else gen.sales_order_id,
             letterhead_lines=template.letterhead_lines,
+            language=template.locale,
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:

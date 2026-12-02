@@ -9,6 +9,7 @@ settings need `finance:read`; every write needs `finance:write`.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import (
@@ -33,6 +34,7 @@ from app.api.deps import (
     get_invoice_lifecycle_service,
     get_payment_service,
     get_realisation_service,
+    get_realised_fx_service,
     get_receivables_service,
     require,
     require_any,
@@ -42,6 +44,7 @@ from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
+from app.core.money_constants import RealisedFxGroupBy
 from app.core.payment_constants import (
     AgeingBucket,
     AgeingGroupBy,
@@ -56,6 +59,7 @@ from app.core.payment_constants import (
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser
 from app.schemas.common import CurrencyCode
+from app.schemas.money import RealisedFxReport
 from app.schemas.pagination import Page
 from app.schemas.payments import (
     AgeingReport,
@@ -97,6 +101,7 @@ from app.services.incentive_service import IncentiveService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
 from app.services.payment_service import PaymentService
 from app.services.realisation_service import RealisationService
+from app.services.realised_fx_service import RealisedFxService
 from app.services.receivables_service import BOARD_PER_GROUP, ReceivablesService
 from app.services.record_support import ensure_can_see_archived
 
@@ -183,6 +188,36 @@ async def payments_ageing(
         raise BadRequestError("Use cursor with group_by=buyer.")
     return await service.report(
         group_by=group_by, currency=currency, rate_source=rate_source, cursor=cursor, limit=limit
+    )
+
+
+@payments_router.get(
+    "/realised-fx",
+    response_model=RealisedFxReport,
+    dependencies=FINANCE_READ,
+    # RCP-01/02 too: the plan's `GET /payments/{id}` row matches this path (as with /summary).
+    openapi_extra=screens("FX-01", "INV-02", "PAY-01", "RCP-01", "RCP-02"),
+)
+async def payments_realised_fx(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    group_by: RealisedFxGroupBy | None = None,
+    customer_id: uuid.UUID | None = None,
+    shipment_id: uuid.UUID | None = None,
+    currency: CurrencyCode | None = None,
+    lines: bool = False,
+    service: RealisedFxService = Depends(get_realised_fx_service),
+) -> RealisedFxReport:
+    """Realised FX gain or loss by the receipts' value dates, in the base currency, with every
+    rate used (ADR 0123). `currency` is the invoices' currency; `lines=true` adds each line."""
+    return await service.report(
+        date_from=date_from,
+        date_to=date_to,
+        group_by=group_by,
+        customer_id=customer_id,
+        shipment_id=shipment_id,
+        currency=currency,
+        lines=lines,
     )
 
 
@@ -712,12 +747,20 @@ async def list_incentives(
     status_: Annotated[list[IncentiveStatus] | None, Query(alias="status")] = None,
     programme: Annotated[str | None, Query(max_length=48)] = None,
     shipment_id: uuid.UUID | None = None,
+    due_before: Annotated[
+        date | None, Query(description="Claims whose deadline is on or before this date.")
+    ] = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: IncentiveService = Depends(get_incentive_service),
 ) -> Page[IncentiveRead]:
     return await service.list(
-        statuses=status_, programme=programme, shipment_id=shipment_id, cursor=cursor, limit=limit
+        statuses=status_,
+        programme=programme,
+        shipment_id=shipment_id,
+        due_before=due_before,
+        cursor=cursor,
+        limit=limit,
     )
 
 

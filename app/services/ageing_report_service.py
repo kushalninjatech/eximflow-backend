@@ -13,6 +13,7 @@ from decimal import Decimal
 from app.core import copy
 from app.core.payment_constants import BUCKET_ORDER, AgeingGroupBy, FxRateSource
 from app.core.tenancy import TenantContext
+from app.repositories.money import HeldTotal
 from app.repositories.payments import AgeingCell, PaymentLookups, PaymentRepositories
 from app.schemas.payments import (
     AgeingAmount,
@@ -61,7 +62,9 @@ class AgeingReportService:
         base = tenant.base_currency if tenant is not None else "USD"
         zone = tenant.timezone if tenant is not None else "UTC"
         totals = await self._r.invoices.ageing_totals(today, currency)
-        currencies = sorted({c.currency for c in totals})
+        # Advances held for buyers' orders and not yet applied (ADR 0121 §7).
+        held = _held(await self._r.advances.held_totals(currency=currency))
+        currencies = sorted({c.currency for c in totals} | set(held))
         rates: dict[str, ReportRate] = {}
         missing: list[str] = []
         foreign = [c for c in currencies if c != base]
@@ -84,18 +87,25 @@ class AgeingReportService:
             buyers, next_cursor = await self._r.invoices.ageing_buyers(
                 currency, cursor=cursor, limit=limit
             )
-            cells = await self._r.invoices.ageing_by_buyer(today, currency, [b for b, _ in buyers])
+            ids = [b for b, _ in buyers]
+            cells = await self._r.invoices.ageing_by_buyer(today, currency, ids)
             by_buyer: dict[uuid.UUID | None, builtins.list[AgeingCell]] = defaultdict(list)
             for cell in cells:
                 by_buyer[cell.customer_id].append(cell)
+            held_by: dict[uuid.UUID | None, builtins.list[HeldTotal]] = defaultdict(list)
+            for h in await self._r.advances.held_totals(
+                currency=currency, customer_ids=ids, by_customer=True
+            ):
+                held_by[h.customer_id].append(h)
             for buyer_id, name in buyers:
                 mine = by_buyer.get(buyer_id, [])
+                mine_held = _held(held_by.get(buyer_id, []))
                 groups.append(
                     AgeingGroup(
                         key=str(buyer_id),
                         label=name,
-                        currencies=self._blocks(mine),
-                        base=self._base(mine, base, rates, missing),
+                        currencies=self._blocks(mine, mine_held),
+                        base=self._base(mine, base, rates, missing, mine_held),
                     )
                 )
         return AgeingReport(
@@ -107,8 +117,8 @@ class AgeingReportService:
             buckets=[
                 LabelledCode(code=b.value, label=copy.BUCKET_LABELS[b.value]) for b in BUCKET_ORDER
             ],
-            totals=self._blocks(totals),
-            base=self._base(totals, base, rates, missing),
+            totals=self._blocks(totals, held),
+            base=self._base(totals, base, rates, missing, held),
             rates=[
                 AgeingRateUsed(
                     currency=r.currency,
@@ -141,16 +151,19 @@ class AgeingReportService:
             for b in BUCKET_ORDER
         ]
 
-    def _blocks(self, cells: Iterable[AgeingCell]) -> builtins.list[AgeingCurrency]:
+    def _blocks(
+        self, cells: Iterable[AgeingCell], held: dict[str, Decimal]
+    ) -> builtins.list[AgeingCurrency]:
         by_currency: dict[str, builtins.list[AgeingCell]] = defaultdict(list)
         for cell in cells:
             by_currency[cell.currency].append(cell)
         out = []
-        for code in sorted(by_currency):
-            mine = by_currency[code]
+        for code in sorted({*by_currency, *held}):
+            mine = by_currency.get(code, [])
             sums = {c.bucket: (c.outstanding, c.count) for c in mine}
             total = sum((c.outstanding for c in mine), Decimal(0))
             secured = sum((c.secured for c in mine), Decimal(0))
+            advances = held.get(code, Decimal(0))
             out.append(
                 AgeingCurrency(
                     currency=code,
@@ -159,6 +172,8 @@ class AgeingReportService:
                     count=sum(c.count for c in mine),
                     secured=self._amount(secured),
                     unsecured=self._amount(total - secured),
+                    advances_held=self._amount(advances),
+                    net=self._amount(total - advances),
                 )
             )
         return out
@@ -169,11 +184,20 @@ class AgeingReportService:
         base: str,
         rates: dict[str, ReportRate],
         missing: Sequence[str],
+        held: dict[str, Decimal],
     ) -> AgeingBase | None:
         """Every figure in the base currency, rounded once per currency and bucket. None while
-        a rate the cells need is missing (never a partial total) or amounts are hidden."""
+        a rate the cells (or the advances held) need is missing (never a partial total) or
+        amounts are hidden."""
         if not self._visible or any(c.currency in missing for c in cells):
             return None
+        if any(code in missing for code in held):
+            return None
+        advances = Decimal(0)
+        for code, amount in held.items():
+            converted_held = to_base(amount, code, base, rates.get(code))
+            assert converted_held is not None
+            advances += converted_held
         sums: dict[str, tuple[Decimal, int]] = {}
         secured = Decimal(0)
         for cell in cells:
@@ -191,4 +215,14 @@ class AgeingReportService:
             total=total,
             secured=secured,
             unsecured=total - secured,
+            advances_held=advances,
+            net=total - advances,
         )
+
+
+def _held(rows: Iterable[HeldTotal]) -> dict[str, Decimal]:
+    """Unapplied advances per currency (zero totals dropped)."""
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    for h in rows:
+        out[h.currency] += h.remaining
+    return {c: v for c, v in out.items() if v}

@@ -22,10 +22,16 @@ class FakeRepo:
     def __init__(self) -> None:
         self.rows: dict[str, AIFeatureSetting] = {}
         self.queries = 0
+        # Feature keys a used-up `pause` allowance stops (ADR 0214).
+        self.paused: frozenset[str] = frozenset()
 
     async def switches(self) -> dict[str, bool]:
         self.queries += 1
         return {k: r.enabled for k, r in self.rows.items()}
+
+    async def paused_features(self, at: datetime) -> frozenset[str]:
+        self.queries += 1
+        return self.paused
 
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         return self.rows.get(key)

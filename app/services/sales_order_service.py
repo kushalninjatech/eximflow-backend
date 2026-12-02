@@ -7,7 +7,7 @@ import builtins
 import re
 import uuid
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
@@ -76,7 +76,7 @@ from app.services.order_support import (
     today,
 )
 from app.services.rule_pack_service import RulePackService
-from app.services.screening.service import ScreeningService
+from app.services.screening.service import PartyScreeningService
 from app.validators.units import IncompatibleUnitsError, convert
 
 SUBJECT = "sales_order"
@@ -150,6 +150,12 @@ _PAYMENT = {"cad": RulePaymentMethod.DP}
 UNKNOWN_COUNTRY = "ZZ"
 
 
+class ConfirmGuard(Protocol):
+    """Raises (409) when the order may not be confirmed yet."""
+
+    async def ensure_can_confirm(self, sales_order_id: uuid.UUID) -> None: ...
+
+
 def build_lines(
     data: builtins.list[SalesOrderLineIn],
     tenant_id: uuid.UUID,
@@ -200,12 +206,15 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
-        screening: ScreeningService | None = None,
+        screening: PartyScreeningService | None = None,
+        confirm_guard: ConfirmGuard | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
         # Sanctions holds (ADR 0235): confirming waits while a party has an undecided match.
         self._screening = screening
+        # Checks before the buyer's commitment is recorded (the buyer PO's differences, ADR 0136).
+        self._confirm_guard = confirm_guard
 
     # ------------------------------------------------------------ reads
 
@@ -354,6 +363,8 @@ class SalesOrderService(OrderBase):
         ensure_transition(
             "sales order", SALES_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
+        if data.to is SalesOrderStatus.CONFIRMED and self._confirm_guard is not None:
+            await self._confirm_guard.ensure_can_confirm(so.id)
         if data.to is SalesOrderStatus.CONFIRMED and self._screening is not None:
             await self._screening.ensure_sales_order_clear(so.id)
         so.status = data.to.value

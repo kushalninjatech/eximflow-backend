@@ -19,10 +19,13 @@ from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
+from app.core.money_constants import AdvanceStatus
+from app.core.order_constants import SalesOrderStatus
 from app.core.payment_constants import (
     OPEN_INVOICE_STATUSES,
     AllocationMethod,
     FxRateSource,
+    InvoiceKind,
     InvoiceStatus,
     MatchKind,
     PaymentSource,
@@ -31,10 +34,13 @@ from app.core.payment_constants import (
 )
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
+from app.models.money import OrderAdvance
 from app.models.payments import FxRateRecord, Invoice, PaymentAllocation, PaymentReceived
 from app.models.tenant import Tenant
 from app.repositories.archive import Dependents
+from app.repositories.money import FxFilters
 from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
+from app.schemas.money import AdvanceHold, AdvanceRead
 from app.schemas.pagination import Page
 from app.schemas.payments import (
     AllocateLine,
@@ -55,6 +61,7 @@ from app.schemas.payments import (
     SuggestionList,
     SuggestionRead,
 )
+from app.services.money_support import advance_read, advance_status, payment_status
 from app.services.payments.matching import (
     FxRate,
     IncomingPayment,
@@ -85,11 +92,27 @@ from app.services.payments_support import (
     tenant_today,
 )
 from app.services.realisation_service import RealisationService
+from app.services.realised_fx_service import RealisedFxCalculator
 from app.services.record_support import ensure_no_dependents
 from app.validators.iso import validate_currency
 
 MAX_STATEMENT_LINES = 2000
 FX_MAX_AGE_DAYS = MatchSettings().fx_max_age_days
+# Orders an advance can be held for (ADR 0121 §1): agreed and not finished.
+ADVANCE_ORDER_STATUSES = frozenset(
+    {
+        SalesOrderStatus.PI_ISSUED,
+        SalesOrderStatus.CONFIRMED,
+        SalesOrderStatus.PARTIALLY_SHIPPED,
+        SalesOrderStatus.SHIPPED,
+    }
+)
+
+
+def _money_error(
+    key: str, error: type[ConflictError | UnprocessableError], **params: str
+) -> Exception:
+    return error(copy.MONEY[key].format(**params), details={"code": key})
 
 
 def _unprocessable(key: str, **params: str) -> UnprocessableError:
@@ -189,7 +212,18 @@ class PaymentService:
             dedupe_key=key,
             bank_account_id=await self._receiving_account(data.bank_account_id, data.currency),
         )
-        await self._auto_apply(payment)
+        if data.sales_order_id is not None:
+            # The whole receipt is an advance for the order (ADR 0121): never auto-applied.
+            await self._hold(
+                payment,
+                AdvanceHold(
+                    sales_order_id=data.sales_order_id,
+                    amount=data.amount,
+                    proforma_invoice_id=data.proforma_invoice_id,
+                ),
+            )
+        else:
+            await self._auto_apply(payment)
         return await self.get(payment.id)
 
     async def _receiving_account(self, chosen: uuid.UUID | None, currency: str) -> uuid.UUID | None:
@@ -315,7 +349,18 @@ class PaymentService:
         await self._r.payments.refresh(payment)
         allocations = await self._r.allocations.for_payment(payment.id)
         reversed_ = await self._r.allocations.for_payment(payment.id, reversed_=True)
-        refs = await self._r.invoices.refs([a.invoice_id for a in (*allocations, *reversed_)])
+        advances = await self._r.advances.for_payment(payment.id)
+        refs = await self._r.invoices.refs(
+            [
+                *(a.invoice_id for a in (*allocations, *reversed_)),
+                *(a.proforma_invoice_id for a in advances if a.proforma_invoice_id is not None),
+            ]
+        )
+        tenant = await self._tenant()
+        base = tenant.base_currency if tenant is not None else payment.currency
+        realised = await RealisedFxCalculator(self._r.realised_fx, self._r.fx_rates).detail(
+            base, FxFilters(payment_id=payment.id)
+        )
         return PaymentDetail(
             **payment_read(payment).model_dump(),
             allocations=[
@@ -326,7 +371,27 @@ class PaymentService:
                 allocation_read(a, payment_currency=payment.currency, invoices=refs)
                 for a in reversed_
             ],
+            advances=await self._advance_reads(advances, refs),
+            realised_fx=realised,
         )
+
+    async def _advance_reads(
+        self,
+        advances: Sequence[OrderAdvance],
+        invoice_refs: dict[uuid.UUID, tuple[str | None, str]] | None = None,
+    ) -> builtins.list[AdvanceRead]:
+        if not advances:
+            return []
+        orders = await self._r.advances.order_refs(list({a.sales_order_id for a in advances}))
+        names = await self._r.invoices.party_names(list({a.customer_id for a in advances}))
+        if invoice_refs is None:
+            invoice_refs = await self._r.invoices.refs(
+                [a.proforma_invoice_id for a in advances if a.proforma_invoice_id is not None]
+            )
+        return [
+            advance_read(a, order_refs=orders, names=names, invoice_refs=invoice_refs, visible=True)
+            for a in advances
+        ]
 
     async def list(
         self,
@@ -574,6 +639,10 @@ class PaymentService:
         settings: MatchSettings,
     ) -> tuple[Decimal, FxRate | None]:
         """(invoice amount, FX rate used) for one line; refuses what can't be right."""
+        if invoice.kind == InvoiceKind.PROFORMA.value:
+            # A proforma is the request for an advance: money answering it is held for the
+            # order, not stranded on the request (ADR 0121 §3).
+            raise _money_error("proforma_takes_advance", ConflictError, invoice=invoice.ref or "")
         if InvoiceStatus(invoice.status) not in OPEN_INVOICE_STATUSES:
             raise ConflictError(
                 copy.PAYMENTS["allocation_invoice_closed"].format(invoice=invoice.ref),
@@ -654,6 +723,155 @@ class PaymentService:
         invoice.updated_by = self._ctx.actor_id
         await self._r.invoices.flush()
 
+    # ================================================================ advances (ADR 0121)
+
+    async def hold_advance(
+        self, payment_id: uuid.UUID, data: AdvanceHold, *, expected_version: int | None
+    ) -> PaymentDetail:
+        """Hold part of a receipt as an advance for a sales order (RCP-03)."""
+        payment = await self._r.payments.get_one(payment_id, lock=True)
+        if payment is None:
+            raise NotFoundError(copy.PAYMENTS["payment_not_found"])
+        if expected_version is not None:
+            ensure_version(expected_version, payment.version)
+        await self._hold(payment, data)
+        return await self.get(payment.id)
+
+    async def _hold(self, payment: PaymentReceived, data: AdvanceHold) -> OrderAdvance:
+        self._check_precision(data.amount, payment.currency)
+        left = payment.amount - payment.allocated_amount
+        if data.amount > left:
+            raise _money_error(
+                "advance_exceeds_payment", UnprocessableError, left=fmt(left, payment.currency)
+            )
+        so = await self._l.sales_orders.get_one(data.sales_order_id)
+        if so is None or so.archived_at is not None:
+            raise NotFoundError(copy.PAYMENTS["sales_order_not_found"])
+        if SalesOrderStatus(so.status) not in ADVANCE_ORDER_STATUSES:
+            raise _money_error("advance_order_not_agreed", ConflictError)
+        if payment.payer_party_id is not None and payment.payer_party_id != so.customer_id:
+            raise _money_error("advance_other_customer", ConflictError)
+        proforma = await self._answered_proforma(payment, data, so.id)
+        tenant = await self._tenant()
+        payer_before = payment.payer_party_id
+        advance = await self._r.advances.add(
+            OrderAdvance(
+                tenant_id=self._ctx.tenant_id,
+                payment_id=payment.id,
+                sales_order_id=so.id,
+                customer_id=so.customer_id,
+                proforma_invoice_id=proforma.id if proforma is not None else None,
+                currency=payment.currency,
+                amount=data.amount,
+                applied_amount=Decimal(0),
+                received_on=payment.value_date,
+                status=AdvanceStatus.HELD.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        allocated_before = payment.allocated_amount
+        payment.payer_party_id = so.customer_id
+        payment.allocated_amount += data.amount
+        payment.status = payment_status(payment).value
+        payment.version += 1
+        payment.updated_by = self._ctx.actor_id
+        await self._r.payments.flush()
+        amount = fmt(data.amount, payment.currency)
+        if proforma is not None:
+            await self._settle(proforma, data.amount, payment, tenant)
+            await self._signals.refresh(proforma.shipment_id, tenant_today(tenant))
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=INVOICE,
+                subject_id=proforma.id,
+                summary=f"Advance of {amount} received for proforma {proforma.ref}",
+                changes={"advances": [str(advance.id)]},
+            )
+        changes: dict[str, Any] = {
+            "advances": [str(advance.id)],
+            "allocated_amount": {
+                "from": f"{allocated_before:f}",
+                "to": f"{payment.allocated_amount:f}",
+            },
+        }
+        if payer_before != payment.payer_party_id:
+            changes["payer_party_id"] = {"from": None, "to": str(payment.payer_party_id)}
+        await self._l.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            summary=f"{amount} held as an advance for {so.ref}"
+            + (f", answering {proforma.ref}" if proforma is not None else ""),
+            changes=changes,
+        )
+        await self._l.events.append(
+            self._ctx,
+            type="advance.held",
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            payload={
+                "label": copy.PAYMENT_EVENTS["advance.held"],
+                "advance_id": str(advance.id),
+                "order": so.ref,
+                "proforma": proforma.ref if proforma is not None else None,
+            },
+        )
+        return advance
+
+    async def _answered_proforma(
+        self, payment: PaymentReceived, data: AdvanceHold, sales_order_id: uuid.UUID
+    ) -> Invoice | None:
+        if data.proforma_invoice_id is None:
+            return None
+        proforma = await self._r.invoices.get_one(data.proforma_invoice_id, lock=True)
+        if proforma is None:
+            raise NotFoundError(copy.PAYMENTS["invoice_not_found"])
+        if (
+            proforma.kind != InvoiceKind.PROFORMA.value
+            or proforma.sales_order_id != sales_order_id
+            or InvoiceStatus(proforma.status) not in OPEN_INVOICE_STATUSES
+        ):
+            raise _money_error("advance_proforma_invalid", ConflictError)
+        if proforma.currency != payment.currency:
+            raise _money_error(
+                "advance_proforma_currency",
+                UnprocessableError,
+                invoice=proforma.ref or "",
+                currency=proforma.currency,
+            )
+        if data.amount > proforma.outstanding_amount:
+            raise _money_error(
+                "advance_proforma_exceeds", UnprocessableError, invoice=proforma.ref or ""
+            )
+        return proforma
+
+    # Shared with the advances service (ADR 0121): plan a line, settle an invoice.
+
+    async def plan_line(
+        self, payment: PaymentReceived, invoice: Invoice, line: AllocateLine
+    ) -> tuple[Decimal, FxRate | None]:
+        settings = match_settings(await current_settings(self._ctx, self._r.settings))
+        return await self._plan_line(payment, invoice, line, settings)
+
+    async def settle(
+        self, invoice: Invoice, settled: Decimal, payment: PaymentReceived, tenant: Tenant | None
+    ) -> None:
+        await self._settle(invoice, settled, payment, tenant)
+
+    async def tenant(self) -> Tenant | None:
+        return await self._tenant()
+
+    @property
+    def realisation(self) -> RealisationService:
+        return self._realisation
+
+    @property
+    def signals(self) -> ShipmentSignals:
+        return self._signals
+
     # ================================================================ undo (ADR 0102)
 
     async def undo_allocation(
@@ -664,9 +882,10 @@ class PaymentService:
         expected_version: int,
         reason: str | None,
     ) -> PaymentDetail:
-        """Undo a match: the allocation is kept as reversed, the invoice and the payment get back
-        exactly what it applied, and the realisation it started is cancelled (refused once a
-        later realisation step or a certificate is recorded)."""
+        """Undo a match: the allocation is kept as reversed, the invoice and the payment (or the
+        advance it was drawn from) get back exactly what it applied, and the realisation it
+        started is cancelled (refused once a later realisation step or a certificate is
+        recorded)."""
         payment = await self._r.payments.get_one(payment_id, lock=True)
         if payment is None:
             raise NotFoundError(copy.PAYMENTS["payment_not_found"])
@@ -674,6 +893,22 @@ class PaymentService:
         allocation = await self._r.allocations.get_one(payment.id, allocation_id, lock=True)
         if allocation is None:
             raise NotFoundError(copy.PAYMENTS["allocation_not_found"])
+        advance = None
+        if allocation.advance_id is not None:
+            advance = await self._r.advances.get_one(allocation.advance_id, lock=True)
+        await self.reverse(payment, allocation, advance=advance, reason=reason)
+        return await self.get(payment.id)
+
+    async def reverse(
+        self,
+        payment: PaymentReceived,
+        allocation: PaymentAllocation,
+        *,
+        advance: OrderAdvance | None,
+        reason: str | None,
+    ) -> None:
+        """Reverse one live allocation. The caller holds the payment's (and the advance's) row
+        lock, in that order."""
         if allocation.reversed_at is not None:
             raise ConflictError(
                 copy.PAYMENTS["allocation_reversed"], details={"code": "allocation_reversed"}
@@ -695,12 +930,16 @@ class PaymentService:
         await self._settle(
             invoice, -(allocation.invoice_amount + allocation.bank_charges), payment, tenant
         )
-        payment.allocated_amount -= allocation.amount
-        payment.status = (
-            PaymentStatus.UNALLOCATED.value
-            if payment.allocated_amount == 0
-            else PaymentStatus.PARTIALLY_ALLOCATED.value
-        )
+        allocated_before = payment.allocated_amount
+        if advance is not None:
+            # An application gives back to its advance, not to the receipt's free part.
+            advance.applied_amount -= allocation.amount
+            advance.status = advance_status(advance).value
+            advance.version += 1
+            advance.updated_by = self._ctx.actor_id
+        else:
+            payment.allocated_amount -= allocation.amount
+            payment.status = payment_status(payment).value
         payment.version += 1
         payment.updated_by = self._ctx.actor_id
         allocation.reversed_at = now
@@ -730,20 +969,26 @@ class PaymentService:
             )
         await self._signals.refresh(invoice.shipment_id, today)
         amount = fmt(allocation.amount, payment.currency)
+        changes: dict[str, Any] = {"allocations": {"from": str(allocation.id), "to": None}}
+        if advance is not None:
+            changes["advance_applied_amount"] = {
+                "from": f"{advance.applied_amount + allocation.amount:f}",
+                "to": f"{advance.applied_amount:f}",
+            }
+        else:
+            changes["allocated_amount"] = {
+                "from": f"{allocated_before:f}",
+                "to": f"{payment.allocated_amount:f}",
+            }
+        what = "Advance application" if advance is not None else "Match"
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
             subject_type=PAYMENT,
             subject_id=payment.id,
-            summary=f"Match of {amount} to {invoice.ref} undone"
+            summary=f"{what} of {amount} to {invoice.ref} undone"
             + (f": {reason}" if reason else ""),
-            changes={
-                "allocations": {"from": str(allocation.id), "to": None},
-                "allocated_amount": {
-                    "from": f"{payment.allocated_amount + allocation.amount:f}",
-                    "to": f"{payment.allocated_amount:f}",
-                },
-            },
+            changes=changes,
         )
         await self._l.audit.record(
             self._ctx,
@@ -755,18 +1000,20 @@ class PaymentService:
             if before_invoice != invoice.status
             else {},
         )
+        event = (
+            "advance.application_reversed" if advance is not None else "payment.allocation_reversed"
+        )
         await self._l.events.append(
             self._ctx,
-            type="payment.allocation_reversed",
+            type=event,
             subject_type=PAYMENT,
             subject_id=payment.id,
             payload={
-                "label": copy.PAYMENT_EVENTS["payment.allocation_reversed"],
+                "label": copy.PAYMENT_EVENTS[event],
                 "allocation_id": str(allocation.id),
                 "invoice": invoice.ref,
             },
         )
-        return await self.get(payment.id)
 
     # ================================================================ FX rates
 

@@ -6,7 +6,7 @@ Turn any failure into a structured, client-safe payload carrying a trace id — 
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -41,6 +41,16 @@ _TITLES: dict[ErrorClass, str] = {
 }
 
 
+class FieldError(TypedDict):
+    """One field a business rule refused, shaped like a request-validation error (ADR 0119):
+    `loc` from the request root (`["body", "tax_ids", 0, "value"]`), display copy in `msg`, a
+    stable `type` code."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
 class AppError(Exception):
     """Base application error. Carries a client-safe message + a machine class."""
 
@@ -53,11 +63,14 @@ class AppError(Exception):
         *,
         context: dict[str, Any] | None = None,
         details: dict[str, Any] | None = None,
+        errors: list[FieldError] | None = None,
     ) -> None:
         super().__init__(message or self.__class__.__name__)
         self.message = message or "Something went wrong."
         self.context = context or {}
         self.details = details
+        # Rendered as the problem's top-level `errors`, like request validation (422).
+        self.field_errors = errors
 
     @property
     def safe_message(self) -> str:
@@ -94,6 +107,24 @@ class UnauthorizedError(AppError):
 class PermissionDeniedError(AppError):
     http_status = status.HTTP_403_FORBIDDEN
     error_class = ErrorClass.PERMISSION
+
+
+class JurisdictionRestrictedError(PermissionDeniedError):
+    """The workspace's jurisdiction is one EximFlow can't serve (ADR 0120): sign-up screening
+    refused it. `details.code` is `jurisdiction_restricted` with the matched jurisdiction and the
+    dated list it was checked against."""
+
+    def __init__(self, message: str, *, jurisdiction: str, list_version: str) -> None:
+        super().__init__(
+            message,
+            context={"jurisdiction": jurisdiction},
+            details={
+                "code": "jurisdiction_restricted",
+                "jurisdiction": jurisdiction,
+                "list_version": list_version,
+            },
+        )
+        self.jurisdiction = jurisdiction
 
 
 class ConflictError(AppError):
@@ -224,8 +255,12 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
         error_message=exc.message,
         **exc.context,
     )
-    extra = {"details": exc.details} if exc.details else None
-    response = problem(exc.error_class, exc.http_status, exc.safe_message, request, extra)
+    extra: dict[str, Any] = {}
+    if exc.details:
+        extra["details"] = exc.details
+    if exc.field_errors:
+        extra["errors"] = exc.field_errors
+    response = problem(exc.error_class, exc.http_status, exc.safe_message, request, extra or None)
     if isinstance(exc, TooManyRequestsError):
         response.headers["retry-after"] = str(exc.retry_after_s)
     return response

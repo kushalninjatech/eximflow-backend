@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.purser.planner import PlannerSettings
+from app.ai.readers.buyer_po import BuyerPoReader
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -50,9 +51,14 @@ from app.clients.vectors.factory import get_vector_store
 from app.core import tenancy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import ActionType
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.constants import ActorType, DependencyName
-from app.core.exceptions import ConfigError, PermissionDeniedError, UnauthorizedError
+from app.core.exceptions import (
+    ConfigError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnauthorizedError,
+)
 from app.core.permissions import Permission, can_reveal_bank_details, can_see_costs
 from app.core.redis import get_redis
 from app.core.tenancy import TenantContext
@@ -61,6 +67,7 @@ from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
+from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.archive import DependentsRepository
 from app.repositories.bank_submission import (
@@ -70,6 +77,12 @@ from app.repositories.bank_submission import (
     BankSubmissionRepository,
     BankSubmissionShipmentRepository,
 )
+from app.repositories.buyer_po import (
+    BuyerPoDifferenceRepository,
+    BuyerPoLineRepository,
+    BuyerPoLookupRepository,
+    BuyerPoRepository,
+)
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -78,6 +91,7 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.customs import (
     CustomsChecklistRepository,
@@ -88,7 +102,9 @@ from app.repositories.customs import (
     CustomsJobRepository,
     CustomsLookupRepository,
 )
+from app.repositories.dashboard import DashboardRepository
 from app.repositories.data_rights import DataRightsRepositories
+from app.repositories.desk import DeskRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.document_records import (
     DocumentDataOverrideRepository,
@@ -106,6 +122,7 @@ from app.repositories.imports import (
 from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
 from app.repositories.invitation import InvitationRepository
+from app.repositories.lc_terms_sheet import LcTermsLookupRepository, LcTermsSheetRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
@@ -127,8 +144,10 @@ from app.repositories.messaging import (
     MessageTemplateRepository,
     OutboundMessageRepository,
 )
+from app.repositories.money import OutgoingPaymentRepository, StatementRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.onboarding import OnboardingRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -188,23 +207,37 @@ from app.repositories.rule_pack import (
     RulePackVersionRepository,
     RuleSuggestionRepository,
 )
-from app.repositories.sales import SalesRepositories
+from app.repositories.sales import SalesQueryRepository, SalesRepositories
+from app.repositories.samples import (
+    SampleLineRepository,
+    SampleLookupRepository,
+    SampleRepository,
+)
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
+from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
 from app.services.activity_service import ActivityService
+from app.services.advance_service import AdvanceService
 from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
+from app.services.ai_usage_service import AIUsageService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
 from app.services.bank_submission_service import BankSubmissionService
+from app.services.buyer_po_service import (
+    BuyerPoGate,
+    BuyerPoRepositories,
+    BuyerPoService,
+    RulePackDocuments,
+)
 from app.services.certificate_service import CertificateService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
@@ -212,12 +245,15 @@ from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.consistency_service import ConsistencyService
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
 from app.services.data_rights_service import DataRightsService, data_rights_settings
+from app.services.desk_case_service import DeskCaseService
+from app.services.dev_workspace_service import DevWorkspaceService, dev_workspaces_enabled
 from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
 from app.services.document_record_service import DocumentRecordService
@@ -245,6 +281,8 @@ from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
+from app.services.lc_terms_check import TermsSheetChecker
+from app.services.lc_terms_sheet_service import LcTermsRepositories, LcTermsSheetService
 from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -252,8 +290,11 @@ from app.services.message_service import MessageService
 from app.services.message_template_service import MessageTemplateService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
+from app.services.onboarding_service import OnboardingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
+from app.services.outgoing_payment_service import OutgoingPaymentService
+from app.services.owner_dashboard_service import OwnerDashboardService
 from app.services.packing_list_service import PackingListService
 from app.services.party_document_requirement_service import PartyDocumentRequirementService
 from app.services.party_service import PartyService
@@ -276,7 +317,9 @@ from app.services.purser.sources import ModuleSources
 from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
+from app.services.realised_fx_service import RealisedFxService
 from app.services.receivables_service import ReceivablesService
+from app.services.record_changes import RecordChangeApplier, ShipmentRecordChanges
 from app.services.recovery_wording import (
     ReaderRecoveryWriter,
     RecoveryWriter,
@@ -289,7 +332,9 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
-from app.services.screening.service import ScreeningRepositories, ScreeningService
+from app.services.sample_service import SampleRepositories, SampleService
+from app.services.screening.service import PartyScreeningRepositories, PartyScreeningService
+from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
 from app.services.shipment_order_service import ShipmentFromOrderService
@@ -299,6 +344,7 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.signals import TrackSignals
 from app.services.shipping_instructions_service import ShippingInstructionsService
 from app.services.skill_service import SkillService
+from app.services.statement_service import StatementService
 from app.services.stream_service import StreamService, StreamSettings
 from app.services.subject_access import SubjectAccess
 from app.services.task_service import TaskService
@@ -440,6 +486,12 @@ def get_ai_feature_service(
     )
 
 
+def get_ai_usage_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AIUsageService:
+    return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
+
+
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
     """Endpoint dependency for a route that only makes sense with AI: 409 `ai_feature_disabled`
     when the feature is off for the deployment or the workspace."""
@@ -448,6 +500,15 @@ def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
         await features.require(feature)
 
     return _check
+
+
+def get_desk_case_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> DeskCaseService:
+    """Desk cases (ADR 0211): reads, pause/resume and wake, on the request's transaction."""
+    return DeskCaseService(ctx, DeskRepositories.on(db), features)
 
 
 def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
@@ -476,16 +537,16 @@ def get_party_service(
     )
 
 
-def get_screening_service(
+def get_party_screening_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
     sessions: SessionMaker = Depends(get_session_factory),
-) -> ScreeningService:
+) -> PartyScreeningService:
     """Sanctions and denied-party screening, holds and decisions (ADRs 0234, 0235). A hold
     records an on-the-spot screening in a transaction of its own (`sessions`)."""
-    return ScreeningService(
-        ctx, ScreeningRepositories.on(db), permissions=current.permissions, sessions=sessions
+    return PartyScreeningService(
+        ctx, PartyScreeningRepositories.on(db), permissions=current.permissions, sessions=sessions
     )
 
 
@@ -740,13 +801,43 @@ def get_data_rights_service(
 
 
 def get_tenant_service(
-    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    sessions: SessionMaker = Depends(get_session_factory),
 ) -> TenantService:
     return TenantService(
         ctx,
         TenantRepository(db),
         UserRepository(db),
         MembershipRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        screening=ScreeningService(sessions),
+    )
+
+
+def get_app_settings() -> Settings:
+    """The deployment's settings, as a dependency (tests override it)."""
+    return get_settings()
+
+
+def get_dev_workspace_service(
+    settings: Settings = Depends(get_app_settings),
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> DevWorkspaceService:
+    """404 (not 403) outside development and test: the route must look absent (ADR 0120 §5)."""
+    if not dev_workspaces_enabled(settings):
+        raise NotFoundError("Not found.")
+    return DevWorkspaceService(sessions, settings)
+
+
+def get_onboarding_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OnboardingService:
+    return OnboardingService(
+        ctx,
+        OnboardingRepository(db),
+        TenantRepository(db),
         AuditRepository(db),
         EventRepository(db),
     )
@@ -1027,6 +1118,8 @@ async def get_cost_sheet_service(
         _order_repositories(db),
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
+        # Export incentive rates from country-pack data (ADR 0138).
+        tariff_codes=TariffCodeRepository(db),
     )
 
 
@@ -1092,6 +1185,8 @@ def get_letter_of_credit_service(
         shipments=CoordinatorShipmentLC(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+        # Deviations from the LC terms sheet the buyer was sent (ADR 0137).
+        terms_sheets=TermsSheetChecker(LcTermsSheetRepository(db), LcTermsLookupRepository(db)),
     )
 
 
@@ -1152,6 +1247,14 @@ def get_approval_service(
         # Approving "change bank details" is the second person's verification (ADR 0079).
         ActionType.CHANGE_BANK_DETAILS: BankVerificationApplier(
             bank_account_service(db, ctx, reveal=False), PartyBankAccountRepository(db)
+        ),
+        # A record change AI proposed, applied by the approving person (ADR 0211).
+        ActionType.APPLY_RECORD_CHANGE: RecordChangeApplier(
+            {
+                "shipment": ShipmentRecordChanges(
+                    ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+                )
+            }
         ),
     }
     return ApprovalService(
@@ -1300,6 +1403,22 @@ async def get_compose_service(
     )
 
 
+def get_consistency_service(
+    db: AsyncSession = DB,
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ConsistencyService:
+    return ConsistencyService(
+        ctx,
+        repos,
+        CustomsDeclarationRepository(db),
+        CustomsDeclarationLineRepository(db),
+        CostDocumentRepository(db),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
 def get_packing_list_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -1352,7 +1471,7 @@ async def get_sales_order_service(
     current: CurrentUser = Depends(get_current_user),
     compose: ComposeService = Depends(get_compose_service),
     rule_packs: RulePackService = Depends(get_rule_pack_service),
-    screening: ScreeningService = Depends(get_screening_service),
+    screening: PartyScreeningService = Depends(get_party_screening_service),
 ) -> SalesOrderService:
     """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089);
     confirming waits for undecided sanctions matches (ADR 0235)."""
@@ -1364,6 +1483,8 @@ async def get_sales_order_service(
         drafter=compose,
         rule_packs=rule_packs,
         screening=screening,
+        # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
+        confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
     )
 
 
@@ -1959,6 +2080,7 @@ def get_shipment_check_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     checks: CheckService = Depends(get_check_service),
+    consistency: ConsistencyService = Depends(get_consistency_service),
 ) -> ShipmentCheckService:
     repos = ShipmentRepositories.from_session(db)
     return ShipmentCheckService(
@@ -1969,6 +2091,7 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        consistency,
     )
 
 
@@ -2171,4 +2294,137 @@ def get_inbox_actions_service(
         EventRepository(db),
         sender=sender,
         documents=documents,
+    )
+
+
+# ---------------------------------------------------------------- money gaps (ADR 0121-0123)
+
+
+def get_advance_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    payments: PaymentService = Depends(get_payment_service),
+) -> AdvanceService:
+    """Advances against orders (ADR 0121): writes need finance, reads hide amounts otherwise."""
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return AdvanceService(ctx, repos, lookups, payments, amounts_visible=_amounts_visible(current))
+
+
+def get_statement_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> StatementService:
+    return StatementService(ctx, StatementRepository(db), PaymentLookups.on(db))
+
+
+def get_realised_fx_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> RealisedFxService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return RealisedFxService(ctx, repos, lookups, repos.realised_fx)
+
+
+async def get_outgoing_payment_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> OutgoingPaymentService:
+    """Payments out (ADR 0122): what we pay suppliers is a cost (ADR 0025)."""
+    return OutgoingPaymentService(
+        ctx,
+        OutgoingPaymentRepository(db),
+        PurchaseOrderRepository(db),
+        PaymentLookups.on(db),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
+def get_owner_dashboard_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> OwnerDashboardService:
+    repos, lookups, _ = _payment_parts(db, ctx)
+    return OwnerDashboardService(
+        ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
+    )
+
+
+# ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
+
+
+async def get_sample_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    quotations: QuotationService = Depends(get_quotation_service),
+) -> SampleService:
+    """Converting an approved sample drafts a quotation through the quotation service."""
+    return SampleService(
+        ctx,
+        SampleRepositories(
+            samples=SampleRepository(db),
+            lines=SampleLineRepository(db),
+            lookups=SampleLookupRepository(db),
+            orders=OrderLookupRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        permissions=current.permissions,
+        quotations=quotations,
+    )
+
+
+def get_buyer_po_reader(router: ModelRouter = Depends(get_model_router)) -> BuyerPoReader:
+    return BuyerPoReader(router)
+
+
+async def get_buyer_po_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+    reader: BuyerPoReader = Depends(get_buyer_po_reader),
+) -> BuyerPoService:
+    """Planned documents come from the rule-pack engine through the sales-order service."""
+    return BuyerPoService(
+        ctx,
+        BuyerPoRepositories(
+            pos=BuyerPoRepository(db),
+            lines=BuyerPoLineRepository(db),
+            differences=BuyerPoDifferenceRepository(db),
+            lookups=BuyerPoLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        planned=RulePackDocuments(orders),
+        reader=reader,
+    )
+
+
+async def get_lc_terms_sheet_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    compose: ComposeService = Depends(get_compose_service),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+) -> LcTermsSheetService:
+    """The terms sheet is generated through compose; its documents come from the rule packs."""
+    return LcTermsSheetService(
+        ctx,
+        LcTermsRepositories(
+            sheets=LcTermsSheetRepository(db),
+            lookups=LcTermsLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            sales_order_lines=SalesOrderLineRepository(db),
+            queries=SalesQueryRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        drafter=compose,
+        planned=RulePackDocuments(orders),
     )

@@ -13,7 +13,7 @@ from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
 from app.repositories import event_hooks
 from app.repositories.event_hooks import HookScope
-from app.services.screening.service import ScreeningRepositories, ScreeningService
+from app.services.screening.service import PartyScreeningRepositories, PartyScreeningService
 
 HOOK_NAME: Final = "screening.parties"
 TRIGGERS: Final = {
@@ -33,7 +33,7 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
         fields = (event.payload or {}).get("fields") or []
         if not SCREENED_FIELDS.intersection(fields):
             return
-    service = ScreeningService(ctx, scope.repo(ScreeningRepositories.on))
+    service = PartyScreeningService(ctx, scope.repo(PartyScreeningRepositories.on))
     await service.screen_party(event.subject_id, trigger=trigger)
 
 

@@ -10,8 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 from app.core.screening_constants import MatchType, ScreeningListCode
-from app.models.screening import ScreeningListVersion
-from app.repositories.screening import CandidateName
+from app.models.sanctions import ScreeningListVersion
+from app.repositories.sanctions import CandidateName
 from app.services.screening.engine import NameScreener, versions_key
 
 VERSION = ScreeningListVersion(

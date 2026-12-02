@@ -48,10 +48,10 @@ from app.core.screening_constants import (
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.party import Party
-from app.models.screening import Screening, ScreeningListVersion, ScreeningMatch
+from app.models.sanctions import Screening, ScreeningListVersion, ScreeningMatch
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.party import PartyRepository
-from app.repositories.screening import (
+from app.repositories.sanctions import (
     ScreeningContextRepository,
     ScreeningListRepository,
     ScreeningMatchRepository,
@@ -83,7 +83,7 @@ INVOICE: Final = "invoice"
 
 
 @dataclass(frozen=True)
-class ScreeningRepositories:
+class PartyScreeningRepositories:
     lists: ScreeningListRepository
     screenings: ScreeningRepository
     matches: ScreeningMatchRepository
@@ -93,7 +93,7 @@ class ScreeningRepositories:
     events: EventRepository
 
     @classmethod
-    def on(cls, db: DbSession) -> ScreeningRepositories:
+    def on(cls, db: DbSession) -> PartyScreeningRepositories:
         return cls(
             lists=ScreeningListRepository(db),
             screenings=ScreeningRepository(db),
@@ -156,11 +156,11 @@ def _screening_read(screening: Screening) -> ScreeningRead:
     return ScreeningRead.model_validate(data)
 
 
-class ScreeningService:
+class PartyScreeningService:
     def __init__(
         self,
         ctx: TenantContext,
-        repos: ScreeningRepositories,
+        repos: PartyScreeningRepositories,
         *,
         permissions: frozenset[Permission] = frozenset(),
         sessions: SessionMaker | None = None,
@@ -188,11 +188,11 @@ class ScreeningService:
         db: DbSession,
         *,
         permissions: frozenset[Permission] = frozenset(),
-    ) -> ScreeningService:
+    ) -> PartyScreeningService:
         """On a caller's session; holds record their screenings on the same engine apart."""
         return cls(
             ctx,
-            ScreeningRepositories.on(db),
+            PartyScreeningRepositories.on(db),
             permissions=permissions,
             sessions=sibling_sessions(db),
         )
@@ -487,7 +487,7 @@ class ScreeningService:
                 )
             return
         async with tenant_session(self._ctx, self._sessions) as session:
-            apart = ScreeningService(self._ctx, ScreeningRepositories.on(session))
+            apart = PartyScreeningService(self._ctx, PartyScreeningRepositories.on(session))
             for party_id in party_ids:
                 await apart.screen_party(
                     party_id, trigger=trigger, context_type=context_type, context_id=context_id

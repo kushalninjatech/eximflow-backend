@@ -17,6 +17,7 @@ from app.core.constants import PartyRole
 from app.core.exceptions import BadRequestError
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
+from app.core.setup_constants import TaxIdStatus
 from app.schemas.common import CountryCode
 from app.schemas.pagination import Page
 from app.schemas.party import (
@@ -57,6 +58,10 @@ async def list_parties(
     include_archived: Annotated[
         bool, Query(description="Also list archived parties (workspace admins).")
     ] = False,
+    tax_id_status: Annotated[
+        TaxIdStatus | None,
+        Query(description="Parties holding a tax id with this status (e.g. `invalid` to review)."),
+    ] = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: PartyService = Depends(get_party_service),
@@ -81,6 +86,7 @@ async def list_parties(
         q=q,
         include_inactive=include_inactive,
         include_archived=include_archived,
+        tax_id_status=tax_id_status,
         cursor=cursor,
         limit=limit,
     )

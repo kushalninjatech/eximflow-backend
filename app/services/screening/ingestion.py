@@ -33,9 +33,9 @@ from app.core.screening_constants import (
 )
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
-from app.models.screening import ScreeningListVersion
+from app.models.sanctions import ScreeningListVersion
 from app.repositories.reliability import TimerRepository
-from app.repositories.screening import ScreeningListRepository, ScreeningTenantDirectory
+from app.repositories.sanctions import ScreeningListRepository, ScreeningTenantDirectory
 from app.services.screening.names import normalise
 
 log = get_logger("screening_lists")

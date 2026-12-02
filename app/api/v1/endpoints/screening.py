@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
-from app.api.deps import get_screening_service, require
+from app.api.deps import get_party_screening_service, require
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -24,7 +24,7 @@ from app.schemas.screening import (
     ScreeningMatchRead,
     ScreeningRead,
 )
-from app.services.screening.service import ScreeningService
+from app.services.screening.service import PartyScreeningService
 
 router = APIRouter(tags=["screening"])
 
@@ -41,7 +41,7 @@ Limit = Annotated[int | None, Query(ge=1, le=200)]
     openapi_extra=screens("SCR-01"),
 )
 async def list_screening_lists(
-    service: ScreeningService = Depends(get_screening_service),
+    service: PartyScreeningService = Depends(get_party_screening_service),
 ) -> ScreeningListsRead:
     """The official lists screened against: publisher, licence, whether this deployment
     refreshes it, and the current version."""
@@ -67,7 +67,7 @@ async def list_screenings(
     latest_only: Annotated[bool, Query(description="Only each party's latest screening.")] = False,
     cursor: str | None = None,
     limit: Limit = None,
-    service: ScreeningService = Depends(get_screening_service),
+    service: PartyScreeningService = Depends(get_party_screening_service),
 ) -> Page[ScreeningRead]:
     """The screening log across parties, newest first."""
     return await service.list(
@@ -87,7 +87,7 @@ async def list_screenings(
     openapi_extra=screens("PTY-10", "SCR-01"),
 )
 async def get_screening(
-    screening_id: uuid.UUID, service: ScreeningService = Depends(get_screening_service)
+    screening_id: uuid.UUID, service: PartyScreeningService = Depends(get_party_screening_service)
 ) -> ScreeningDetail:
     """One screening with its matches; each names its list and version."""
     return await service.get(screening_id)
@@ -103,7 +103,7 @@ async def list_party_screenings(
     party_id: uuid.UUID,
     cursor: str | None = None,
     limit: Limit = None,
-    service: ScreeningService = Depends(get_screening_service),
+    service: PartyScreeningService = Depends(get_party_screening_service),
 ) -> Page[ScreeningRead]:
     """A party's screening log, newest first."""
     return await service.party_screenings(party_id, cursor=cursor, limit=limit)
@@ -117,7 +117,7 @@ async def list_party_screenings(
     openapi_extra=screens("PTY-10", "SCR-01"),
 )
 async def screen_party(
-    party_id: uuid.UUID, service: ScreeningService = Depends(get_screening_service)
+    party_id: uuid.UUID, service: PartyScreeningService = Depends(get_party_screening_service)
 ) -> ScreeningDetail:
     """Screen the party now against the current version of every loaded list; 409 `no_lists`
     when none is loaded."""
@@ -135,7 +135,7 @@ async def decide_screening_match(
     body: MatchDecisionRequest,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
-    service: ScreeningService = Depends(get_screening_service),
+    service: PartyScreeningService = Depends(get_party_screening_service),
 ) -> ScreeningMatchRead:
     """Clear (not the listed party: releases the hold), confirm (it is: the hold stays) or, for
     owners, authorise (it is, but the trade is permitted under `authorisation_reference`:

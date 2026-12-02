@@ -340,6 +340,7 @@ class ProductCatalogService:
                         valid_from=r.valid_from,
                         valid_to=r.valid_to,
                         verified=r.verified,
+                        used_in_costing=r.verified,
                         sources=list(r.sources),
                         notes=list(r.notes),
                     )

@@ -1,21 +1,21 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}INSURANCE DECLARATION{% endblock %}
+{% block heading %}{{ t.ins.heading }}{% endblock %}
 {% block body %}
-<p>Declaration under our open cover. The insurer issues the certificate.</p>
+<p>{{ t.ins.intro }}</p>
 <table class="meta">
-  <tr><th>Reference</th><td>{{ m.f("doc.number", doc.number) }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
-  <tr><th>Assured</th><td>{{ seller.name }}</td><th>Invoice</th><td>{{ refs.pi_number }}</td></tr>
-  <tr><th>Consignee</th><td colspan="3">{{ m.block("consignee.text", consignee.lines) }}</td></tr>
-  <tr><th>Conveyance</th><td>{{ transport.mode }} {{ transport.vessel }} {{ transport.voyage }}</td><th>Sailing on or about</th><td>{{ transport.etd }}</td></tr>
-  <tr><th>From</th><td>{% if transport.pol %}{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}{% endif %}</td><th>To</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}{% endif %}</td></tr>
-  <tr><th>Delivery terms</th><td>{{ terms.incoterm }} {{ terms.incoterm_place }}</td><th>Currency</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
-  <tr><th>Invoice value</th><td>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td><th>Insured value</th><td>{% if totals.insurance %}{{ totals.insurance }}{% else %}110% of invoice value{% endif %}</td></tr>
-  {% if lc %}<tr><th>Documentary credit</th><td>{{ m.f("lc.number", lc.number) }}</td><th></th><td></td></tr>{% endif %}
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.parties.assured }}</th><td>{{ seller.name }}</td><th>{{ t.refs.invoice }}</th><td>{{ refs.pi_number }}</td></tr>
+  <tr><th>{{ t.parties.consignee }}</th><td colspan="3">{{ m.block("consignee.text", consignee.lines) }}</td></tr>
+  <tr><th>{{ t.transport.conveyance }}</th><td>{{ transport.mode }} {{ transport.vessel }} {{ transport.voyage }}</td><th>{{ t.transport.sailing }}</th><td>{{ transport.etd }}</td></tr>
+  <tr><th>{{ t.transport.from_place }}</th><td>{% if transport.pol %}{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}{% endif %}</td><th>{{ t.transport.to_place }}</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}{% endif %}</td></tr>
+  <tr><th>{{ t.terms.delivery_terms }}</th><td>{{ terms.incoterm }} {{ terms.incoterm_place }}</td><th>{{ t.terms.currency }}</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
+  <tr><th>{{ t.ins.invoice_value }}</th><td>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td><th>{{ t.ins.insured_value }}</th><td>{% if totals.insurance %}{{ totals.insurance }}{% else %}{{ t.ins.default_insured_value }}{% endif %}</td></tr>
+  {% if lc %}<tr><th>{{ t.refs.documentary_credit }}</th><td>{{ m.f("lc.number", lc.number) }}</td><th></th><td></td></tr>{% endif %}
 </table>
-<p><strong>Goods:</strong> {{ m.f("goods.description", goods.description) }}</p>
+<p><strong>{{ t.goods.goods_label }}</strong> {{ m.f("goods.description", goods.description) }}</p>
 <table class="totals grid">
-  {% if totals.packages %}<tr><th>Packages</th><td class="num">{{ totals.packages }}</td></tr>{% endif %}
-  {% if totals.gross_weight_kg %}<tr><th>Gross weight (kg)</th><td class="num">{{ totals.gross_weight_kg }}</td></tr>{% endif %}
+  {% if totals.packages %}<tr><th>{{ t.totals.packages }}</th><td class="num">{{ totals.packages }}</td></tr>{% endif %}
+  {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.gross_weight_kg }}</th><td class="num">{{ totals.gross_weight_kg }}</td></tr>{% endif %}
 </table>
 {% endblock %}

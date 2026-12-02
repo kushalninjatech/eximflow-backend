@@ -58,8 +58,8 @@ class FakeUow:
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> FakeService:
     fake = FakeService()
-    monkeypatch.setattr(hooks, "ScreeningService", lambda ctx, repos: fake)
-    monkeypatch.setattr(timers, "ScreeningService", lambda ctx, repos: fake)
+    monkeypatch.setattr(hooks, "PartyScreeningService", lambda ctx, repos: fake)
+    monkeypatch.setattr(timers, "PartyScreeningService", lambda ctx, repos: fake)
     return fake
 
 

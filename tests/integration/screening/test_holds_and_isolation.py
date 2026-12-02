@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
-from app.models.screening import Screening, ScreeningMatch
+from app.models.sanctions import Screening, ScreeningMatch
 from app.services.screening.ingestion import ScreeningListIngestion
 from tests.integration.compose.support import generate, world
 from tests.integration.conftest import Workspace

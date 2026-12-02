@@ -12,10 +12,12 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.eu.relief import INWARD_PROCESSING, PARAMETERS
 from app.packs.eu.vat import (
     MEMBER_STATES,
     NON_EURO_CURRENCIES,
@@ -26,6 +28,7 @@ from app.packs.eu.vat import (
 )
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+RELIEF = ProgrammeKind.RELIEF
 
 PACK = CountryPack(
     code="EU",
@@ -61,14 +64,20 @@ PACK = CountryPack(
         DeclarationType("TRANSIT", "Transit declaration", IMPORT, "NCTS"),
     ),
     incentive_programs=(
-        IncentiveProgram("INWARD_PROCESSING", "Inward processing", IMPORT),
-        IncentiveProgram("OUTWARD_PROCESSING", "Outward processing", EXPORT),
-        IncentiveProgram("CUSTOMS_WAREHOUSING", "Customs warehousing", IMPORT),
-        IncentiveProgram("END_USE", "End-use relief", IMPORT),
-        IncentiveProgram("TEMPORARY_ADMISSION", "Temporary admission", IMPORT),
-        IncentiveProgram("FREE_ZONE", "Free zones", IMPORT),
-        IncentiveProgram("REPAYMENT_REMISSION", "Repayment and remission of duty", IMPORT),
+        INWARD_PROCESSING,
+        IncentiveProgram("OUTWARD_PROCESSING", "Outward processing", EXPORT, kind=RELIEF),
+        IncentiveProgram("CUSTOMS_WAREHOUSING", "Customs warehousing", IMPORT, kind=RELIEF),
+        IncentiveProgram("END_USE", "End-use relief", IMPORT, kind=RELIEF),
+        IncentiveProgram("TEMPORARY_ADMISSION", "Temporary admission", IMPORT, kind=RELIEF),
+        IncentiveProgram("FREE_ZONE", "Free zones", IMPORT, kind=RELIEF),
+        IncentiveProgram(
+            "REPAYMENT_REMISSION",
+            "Repayment and remission of duty",
+            IMPORT,
+            kind=ProgrammeKind.REFUND,
+        ),
     ),
+    parameters=PARAMETERS,
     customs_systems=(
         "AES",
         "ICS2",
@@ -87,6 +96,7 @@ PACK = CountryPack(
         "https://ec.europa.eu/taxation_customs/vies/",
         "https://taxation-customs.ec.europa.eu/customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en",
         "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
+        "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02013R0952-20221212",
     ),
 )
 

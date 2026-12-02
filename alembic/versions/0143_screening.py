@@ -1,7 +1,7 @@
 """screening: sanctions lists (global) and screening results (tenant)
 
 Revision ID: 0143
-Revises: 0057
+Revises: 0072
 Create Date: 2026-12-02
 
 ADRs 0234, 0235.
@@ -25,7 +25,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import SCREENING_LISTS_ROLE, reference_table_sql, tenant_rls_sql
 
 revision: str = "0143"
-down_revision: str | None = "0057"
+down_revision: str | None = "0072"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

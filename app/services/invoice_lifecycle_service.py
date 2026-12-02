@@ -42,6 +42,7 @@ from app.schemas.payments import (
     InvoiceTransitionRequest,
     InvoiceUpdate,
 )
+from app.services.money_support import stamp_booked_rate
 from app.services.numbering_service import NumberingService
 from app.services.payments.balance import Balance
 from app.services.payments.money import fits_minor_unit, fmt
@@ -57,7 +58,7 @@ from app.services.payments_support import (
 )
 from app.services.receivables_service import ReceivablesService
 from app.services.record_support import jsonable
-from app.services.screening.service import ScreeningService
+from app.services.screening.service import PartyScreeningService
 
 NOTE = SubjectType.INVOICE_NOTE.value
 _NOTE_SERIES = {InvoiceNoteKind.CREDIT: "credit_note", InvoiceNoteKind.DEBIT: "debit_note"}
@@ -196,7 +197,7 @@ class InvoiceLifecycleService:
         if invoice.shipment_id is not None:
             await self._receivables.check_shipment(invoice.shipment_id, so)
         # Sanctions holds (ADR 0235): not while a party of the trade has an undecided match.
-        await ScreeningService.on(self._ctx, self._r.invoices.db).ensure_invoice_clear(
+        await PartyScreeningService.on(self._ctx, self._r.invoices.db).ensure_invoice_clear(
             invoice.id,
             sales_order_id=invoice.sales_order_id,
             shipment_id=invoice.shipment_id,
@@ -211,9 +212,11 @@ class InvoiceLifecycleService:
         invoice.ref = await self._receivables.next_ref(kind, so, exclude=invoice.id)
         invoice.status = InvoiceStatus.OPEN.value
         invoice.finalized_at = clock.now()
+        tenant = await self._tenant()
+        # The rate it is booked at in the base currency (ADR 0123 §1).
+        await stamp_booked_rate(invoice, tenant, self._r.fx_rates)
         self._touch(invoice)
         await self._r.invoices.flush()
-        tenant = await self._tenant()
         await schedule_collection(self._ctx, self._l, invoice, tenant)
         await self._l.audit.record(
             self._ctx,

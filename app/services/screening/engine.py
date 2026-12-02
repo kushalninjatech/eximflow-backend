@@ -23,8 +23,8 @@ from app.core.screening_constants import (
     ScreeningListCode,
 )
 from app.db.session import DbSession
-from app.models.screening import ScreeningListVersion
-from app.repositories.screening import CandidateName, ScreeningListRepository
+from app.models.sanctions import ScreeningListVersion
+from app.repositories.sanctions import CandidateName, ScreeningListRepository
 from app.schemas.screening import NameHit, NameScreeningResult, ScreenedList
 from app.services.screening.matcher import compare
 from app.services.screening.names import NormalisedName, normalise

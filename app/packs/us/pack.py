@@ -11,10 +11,12 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdType,
     check_tax_id,
 )
+from app.packs.us.drawback import DRAWBACK, PARAMETERS
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -71,11 +73,16 @@ PACK = CountryPack(
         DeclarationType("ISF", "Importer Security Filing (10+2)", IMPORT, "ACE"),
     ),
     incentive_programs=(
-        IncentiveProgram("DRAWBACK", "Duty drawback (19 USC 1313)"),
-        IncentiveProgram("FTZ", "Foreign-Trade Zones", IMPORT),
-        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouses", IMPORT),
-        IncentiveProgram("TIB", "Temporary importation under bond", IMPORT),
+        DRAWBACK,
+        IncentiveProgram("FTZ", "Foreign-Trade Zones", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "BONDED_WAREHOUSE", "Bonded warehouses", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "TIB", "Temporary importation under bond", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
+    parameters=PARAMETERS,
     customs_systems=("CBP ACE", "AESDirect"),
     notes=(
         "Corporations may choose their tax year; calendar year is the default. "
@@ -84,5 +91,6 @@ PACK = CountryPack(
     sources=(
         "https://www.irs.gov/businesses/small-businesses-self-employed/how-eins-are-assigned-and-valid-ein-prefixes",
         "https://hts.usitc.gov/",
+        "https://www.law.cornell.edu/uscode/text/19/1313",
     ),
 )

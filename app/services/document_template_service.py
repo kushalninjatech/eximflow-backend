@@ -25,6 +25,7 @@ from app.schemas.compose import (
     DocumentTemplateUpdate,
     TemplatePreviewRequest,
 )
+from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement
 from app.services.compose.context import build_view, shared_fields
 from app.services.compose.rendering import TemplateRenderError, builtin_templates, render
@@ -41,15 +42,21 @@ _TRACKED = (
 )
 
 
-def validate_source(doc_type: ComposeDocType, source: str, letterhead: list[str]) -> str:
-    """Render against synthetic data; returns the HTML or raises 422 with the reason."""
+def validate_source(
+    doc_type: ComposeDocType,
+    source: str,
+    letterhead: list[str],
+    language: str = catalog.DEFAULT_LANGUAGE,
+) -> str:
+    """Render against synthetic data in the template's language (its labels, ADR 0124); returns
+    the HTML or raises 422 with the reason."""
     ctx = sample_context(doc_type)
     ctx = ctx.model_copy(
         update={"master": ctx.master.model_copy(update={"letterhead_lines": letterhead})}
     )
-    view = build_view(ctx)
+    view = build_view(ctx, language=language)
     try:
-        html = render(source, view)
+        html = render(source, view, language=language)
     except TemplateRenderError as exc:
         raise UnprocessableError(
             copy.COMPOSE["template_invalid"].format(reason=exc.message),
@@ -103,16 +110,21 @@ class DocumentTemplateService:
                 name=t.name,
                 ref=t.ref,
                 source=t.source,
+                languages=list(catalog.available_languages()),
             )
             for t in builtin_templates().values()
         ]
 
     @staticmethod
     def preview(data: TemplatePreviewRequest) -> str:
-        return validate_source(data.document_type_code, data.source, list(data.letterhead_lines))
+        return validate_source(
+            data.document_type_code, data.source, list(data.letterhead_lines), data.locale
+        )
 
     async def create(self, data: DocumentTemplateCreate) -> DocumentTemplateRead:
-        validate_source(data.document_type_code, data.source, list(data.letterhead_lines))
+        validate_source(
+            data.document_type_code, data.source, list(data.letterhead_lines), data.locale
+        )
         await self._check_logo(data.logo_document_id)
         code = data.document_type_code.value
         if await self._r.templates.find_key(code, data.variant, data.locale) is not None:
@@ -158,6 +170,7 @@ class DocumentTemplateService:
                 ComposeDocType(row.document_type_code),
                 changes.get("source") or row.source,
                 list(changes.get("letterhead_lines") or row.letterhead_lines),
+                row.locale,
             )
         if "logo_document_id" in changes:
             await self._check_logo(changes["logo_document_id"])

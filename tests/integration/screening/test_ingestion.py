@@ -15,8 +15,8 @@ from app.clients.screening_lists.base import ListName
 from app.core.screening_constants import RESCREEN_TIMER, ListNameKind, ScreeningListCode
 from app.db.session import system_session, tenant_session
 from app.models.outbox import Timer
-from app.models.screening import ScreeningListEntry, ScreeningListName, ScreeningListVersion
-from app.repositories.screening import ScreeningListRepository, ScreeningTenantDirectory
+from app.models.sanctions import ScreeningListEntry, ScreeningListName, ScreeningListVersion
+from app.repositories.sanctions import ScreeningListRepository, ScreeningTenantDirectory
 from app.services.screening.engine import NameScreener
 from app.services.screening.ingestion import ScreeningListIngestion
 from tests.clients.screening_lists.helpers import REAL_LISTS, fetched, fixture_bytes, source

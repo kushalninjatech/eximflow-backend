@@ -9,7 +9,9 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from app.ai.router.selector import schema_root
+from app.ai.schemas.buyer_po import BuyerPoExtraction
 from app.ai.schemas.compose_assist import ComposeAssist
+from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
@@ -39,6 +41,8 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "recovery_wording.v1": RecoveryWording,
     "payment_advice_extraction.v1": PaymentAdviceExtraction,
     "transcript.v1": Transcript,
+    "desk_selection.v1": DeskSelection,
+    "buyer_po_extraction.v1": BuyerPoExtraction,
 }
 
 

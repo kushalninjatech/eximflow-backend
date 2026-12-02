@@ -2,6 +2,7 @@
 
 from app.models.ai_feature import AIFeatureSetting
 from app.models.ai_run import AIRun, LLMCall
+from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.audit import AuditLog, DomainEvent
 from app.models.bank_submission import (
@@ -10,6 +11,7 @@ from app.models.bank_submission import (
     BankSubmissionDocument,
     BankSubmissionShipment,
 )
+from app.models.buyer_po import BuyerPoDifference, BuyerPoLine, BuyerPurchaseOrder
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.models.comment import Comment, CommentRevision
 from app.models.company import (
@@ -30,6 +32,7 @@ from app.models.customs import (
 )
 from app.models.data_rights import TenantDataRequest
 from app.models.delivery import OutboundSend
+from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.models.document import (
     CanonicalField,
     Document,
@@ -49,6 +52,7 @@ from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.integration import IntegrationConnection, WebhookEvent
 from app.models.interaction import Interaction
 from app.models.invitation import Invitation
+from app.models.lc_terms_sheet import LcTermsSheet
 from app.models.letter_of_credit import (
     LCAmendment,
     LCCondition,
@@ -61,8 +65,10 @@ from app.models.membership import Membership
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.models.messaging import MessageTemplate, OutboundMessage
+from app.models.money import OrderAdvance, OutgoingPayment
 from app.models.notification import Notification, NotificationPreference
 from app.models.numbering import NumberingSeries
+from app.models.onboarding import OnboardingStepMark
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -123,13 +129,15 @@ from app.models.sales import (
     SalesOrderLineCancellation,
     SalesOrderVersion,
 )
-from app.models.screening import (
+from app.models.sample import Sample, SampleLine
+from app.models.sanctions import (
     Screening,
     ScreeningListEntry,
     ScreeningListName,
     ScreeningListVersion,
     ScreeningMatch,
 )
+from app.models.screening import SignupScreening
 from app.models.shipment import (
     Booking,
     Container,
@@ -163,6 +171,9 @@ from app.models.view import SavedView, ViewPreference
 __all__ = [
     "AIFeatureSetting",
     "AIRun",
+    "AIUsageAllowance",
+    "AIUsageEvent",
+    "AIUsageMonthly",
     "Approval",
     "ApprovalLimitSettings",
     "AuditLog",
@@ -174,6 +185,9 @@ __all__ = [
     "BankSubmissionShipment",
     "Booking",
     "BookingRollover",
+    "BuyerPoDifference",
+    "BuyerPoLine",
+    "BuyerPurchaseOrder",
     "CanonicalField",
     "CheckRule",
     "CheckRun",
@@ -194,6 +208,9 @@ __all__ = [
     "CustomsDeclarationLine",
     "CustomsJob",
     "CustomsJobCharge",
+    "DeskCase",
+    "DeskCaseLink",
+    "DeskTurn",
     "Discrepancy",
     "DiscrepancyAIReview",
     "DocRequirementRule",
@@ -239,6 +256,7 @@ __all__ = [
     "LCRequiredDocument",
     "LCScrutinyItem",
     "LLMCall",
+    "LcTermsSheet",
     "LetterOfCredit",
     "Membership",
     "MemoryItem",
@@ -253,9 +271,12 @@ __all__ = [
     "Notification",
     "NotificationPreference",
     "NumberingSeries",
+    "OnboardingStepMark",
+    "OrderAdvance",
     "OutboundMessage",
     "OutboundSend",
     "OutboxItem",
+    "OutgoingPayment",
     "PackageType",
     "PackingList",
     "PackingListPackage",
@@ -300,6 +321,8 @@ __all__ = [
     "SalesOrderLine",
     "SalesOrderLineCancellation",
     "SalesOrderVersion",
+    "Sample",
+    "SampleLine",
     "SavedView",
     "Screening",
     "ScreeningListEntry",
@@ -311,6 +334,7 @@ __all__ = [
     "ShipmentException",
     "ShipmentLine",
     "ShipmentTrackChange",
+    "SignupScreening",
     "Skill",
     "SkillVersion",
     "TariffLine",

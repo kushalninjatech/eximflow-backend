@@ -7,8 +7,24 @@ from app.packs.base import (
     TRADE_RECORD_TYPES,
     CountryPack,
     DeclarationType,
+    DocumentDeclaration,
     RecordRetention,
     TariffSchedule,
+)
+
+# Printed on every commercial invoice unless a country pack replaces it (ADR 0124). Generic
+# wording, so it is translated through the label catalog (`declarations.ci_true_and_correct`).
+DOCUMENT_DECLARATIONS = (
+    DocumentDeclaration(
+        code="global.ci.true_and_correct",
+        document_types=frozenset({"CI"}),
+        text=(
+            "We declare that this invoice shows the actual price of the goods described and that"
+            " all particulars are true and correct."
+        ),
+        directions=(TradeDirection.EXPORT, TradeDirection.IMPORT),
+        label="declarations.ci_true_and_correct",
+    ),
 )
 
 PACK = CountryPack(
@@ -35,4 +51,5 @@ PACK = CountryPack(
         document_types=TRADE_RECORD_TYPES,
         basis="Commercial invoices, customs, transport and payment records: 7 years (default).",
     ),
+    document_declarations=DOCUMENT_DECLARATIONS,
 )
