@@ -52,11 +52,15 @@ class CurrentUser(BaseModel):
 
     @property
     def policy(self) -> AccessPolicy:
-        """The caller's access, for `field_visible` and permission checks (ADR 0145)."""
-        hidden = (
-            self.hidden_fields if self.hidden_fields is not None else base_hidden(self.permissions)
-        )
-        return AccessPolicy(self.permissions, hidden)
+        """The caller's access, for `field_visible` and permission checks (ADR 0145).
+
+        A member's hidden fields always include what their permissions hide (so a copy with
+        fewer permissions never sees more). An API key's are its member's as they are: its
+        scopes narrow what it may do, never how it sees fields (ADR 0146)."""
+        explicit = self.hidden_fields or frozenset()
+        if self.api_key_id is not None and self.hidden_fields is not None:
+            return AccessPolicy(self.permissions, explicit)
+        return AccessPolicy(self.permissions, explicit | base_hidden(self.permissions))
 
 
 class HiddenFieldRead(BaseModel):

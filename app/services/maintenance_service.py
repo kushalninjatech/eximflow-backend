@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from app.clients.queue.base import TaskQueue
+from app.core.config import get_settings
 from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
@@ -39,9 +40,14 @@ class MaintenanceSettings:
     # Providers retry webhooks for days (Svix ~3 days); keep the replay log well past that.
     webhook_retention: timedelta = timedelta(days=30)
     webhook_purge_batch: int = 10_000
-    # The audit of API key use and the outbound webhook delivery log (ADR 0146-0147).
-    api_key_log_retention: timedelta = timedelta(days=90)
-    webhook_delivery_retention: timedelta = timedelta(days=30)
+    # The audit of API key use and the outbound webhook delivery log (ADR 0146-0147); by
+    # default from API_KEY_LOG_RETENTION_DAYS and WEBHOOK_DELIVERY_RETENTION_DAYS.
+    api_key_log_retention: timedelta = field(
+        default_factory=lambda: timedelta(days=get_settings().api_key_log_retention_days)
+    )
+    webhook_delivery_retention: timedelta = field(
+        default_factory=lambda: timedelta(days=get_settings().webhook_delivery_retention_days)
+    )
     max_tenants: int = 5_000
     # A document still `pending` this long after its last update lost its render task.
     render_stuck_after: timedelta = timedelta(minutes=15)

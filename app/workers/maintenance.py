@@ -2,18 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 from celery.schedules import crontab
 
 from app.clients.queue.factory import get_task_queue
 from app.core import clock, tenancy
-from app.core.config import get_settings
-from app.services.maintenance_service import (
-    TENANT_SWEEP_TASK,
-    MaintenanceService,
-    MaintenanceSettings,
-)
+from app.services.maintenance_service import TENANT_SWEEP_TASK, MaintenanceService
 from app.workers.base import SystemTask, TenantTask
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
@@ -39,14 +32,7 @@ celery_app.conf.beat_schedule.update(
 
 
 def _service() -> MaintenanceService:
-    settings = get_settings()
-    return MaintenanceService(
-        session_factory(),
-        MaintenanceSettings(
-            api_key_log_retention=timedelta(days=settings.api_key_log_retention_days),
-            webhook_delivery_retention=timedelta(days=settings.webhook_delivery_retention_days),
-        ),
-    )
+    return MaintenanceService(session_factory())
 
 
 @celery_app.task(base=SystemTask, name=PARTITIONS_TASK)
