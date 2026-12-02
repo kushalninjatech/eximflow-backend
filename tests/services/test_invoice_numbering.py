@@ -43,7 +43,7 @@ class Invoices:
 class Series:
     taken: list[str] = field(default_factory=list)
 
-    async def next(self, key: str) -> str:
+    async def next(self, key: str, *, entity_id: uuid.UUID | None = None) -> str:
         number = f"{key.upper()}/{len(self.taken) + 1:04d}"
         self.taken.append(number)
         return number
