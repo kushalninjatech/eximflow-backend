@@ -1,0 +1,715 @@
+{
+  "format": "eximflow.eval_results.v1",
+  "generated_at": "2026-12-02T02:39:19.468877Z",
+  "git_sha": "050875151669496fcdaff3d130c0781364cbce10",
+  "families": {
+    "available": [],
+    "required": 2,
+    "real_models": false,
+    "reason": "real-model evals need API keys for 2 model families (have: none)"
+  },
+  "suites": [
+    {
+      "suite": "harness",
+      "level": "L0",
+      "jobs": [],
+      "real_models": false,
+      "status": "passed",
+      "reason": null,
+      "started_at": "2026-12-02T02:39:19.556659Z",
+      "finished_at": "2026-12-02T02:39:49.075712Z",
+      "tests": {
+        "passed": 247,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "extraction",
+      "level": "L1",
+      "jobs": [
+        "document_reading"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "real-model evals need API keys for 2 model families (have: none)",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "check",
+      "level": "L1",
+      "jobs": [
+        "document_check"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "real-model evals need API keys for 2 model families (have: none)",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "intake",
+      "level": "L1",
+      "jobs": [
+        "smart_inbox"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "real-model evals need API keys for 2 model families (have: none)",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "injection",
+      "level": "L4",
+      "jobs": [
+        "smart_inbox",
+        "purser"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "real-model evals need API keys for 2 model families (have: none)",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "requirements",
+      "level": "L1",
+      "jobs": [
+        "rfq_analysis"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "RFQ analysis golden set (300 RFQs) is not built yet",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "desks/documentation",
+      "level": "L2",
+      "jobs": [
+        "documentation_desk"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "the documentation desk arrives in AG2; the L0 scenario desk runs in make check",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "desks/logistics",
+      "level": "L2",
+      "jobs": [
+        "logistics_desk"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "the logistics desk arrives in AG2; the L0 scenario desk runs in make check",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "desks/collections",
+      "level": "L2",
+      "jobs": [
+        "collections_desk"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "the collections desk arrives in AG2; the L0 scenario desk runs in make check",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "desks/sales",
+      "level": "L2",
+      "jobs": [
+        "sales_desk"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "the sales desk arrives in AG2; the L0 scenario desk runs in make check",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "form_drafts",
+      "level": "L1",
+      "jobs": [
+        "form_drafts"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "Draft with AI arrives in AG2",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "report_questions",
+      "level": "L1",
+      "jobs": [
+        "report_questions"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "questions as reports arrive in AG2",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "translation",
+      "level": "L1",
+      "jobs": [
+        "translation"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "multilingual drafts arrive in AG3",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "voice",
+      "level": "L1",
+      "jobs": [
+        "voice_notes"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "voice notes arrive in AG3",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "lc_clauses",
+      "level": "L1",
+      "jobs": [
+        "lc_clause_review"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "LC clause review arrives in AG5",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "classification",
+      "level": "L1",
+      "jobs": [
+        "hs_suggestions",
+        "export_control_suggestions"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "HS and export-control suggestions arrive in AG5",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "screening",
+      "level": "L1",
+      "jobs": [
+        "screening_explanations"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "screening explanations arrive in AG5",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "bank_matching",
+      "level": "L1",
+      "jobs": [
+        "bank_line_matching"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "bank line matching arrives in AG5",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "regwatch",
+      "level": "L1",
+      "jobs": [
+        "regulatory_extraction"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "regulatory watch arrives in AG6",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
+      "suite": "skills",
+      "level": "L1",
+      "jobs": [
+        "purser"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "skill suites run per skill version in the app (ADR 0062); the nightly set arrives with the owner WhatsApp skill in AG3",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    }
+  ],
+  "gates": {
+    "document_reading": {
+      "job": "document_reading",
+      "feature": "document_reading",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "extraction",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "checks": []
+        }
+      ]
+    },
+    "document_check": {
+      "job": "document_check",
+      "feature": "document_check",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "check",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "checks": []
+        }
+      ]
+    },
+    "smart_inbox": {
+      "job": "smart_inbox",
+      "feature": "smart_inbox",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "intake",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "checks": []
+        },
+        {
+          "suite": "injection",
+          "level": "L4",
+          "status": "not_run",
+          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "checks": []
+        }
+      ]
+    },
+    "rfq_analysis": {
+      "job": "rfq_analysis",
+      "feature": "smart_inbox",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "requirements",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "RFQ analysis golden set (300 RFQs) is not built yet",
+          "checks": []
+        }
+      ]
+    },
+    "documentation_desk": {
+      "job": "documentation_desk",
+      "feature": "documentation_desk",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "desks/documentation",
+          "level": "L2",
+          "status": "not_run",
+          "reason": "the documentation desk arrives in AG2; the L0 scenario desk runs in make check",
+          "checks": []
+        }
+      ]
+    },
+    "logistics_desk": {
+      "job": "logistics_desk",
+      "feature": "logistics_desk",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "desks/logistics",
+          "level": "L2",
+          "status": "not_run",
+          "reason": "the logistics desk arrives in AG2; the L0 scenario desk runs in make check",
+          "checks": []
+        }
+      ]
+    },
+    "collections_desk": {
+      "job": "collections_desk",
+      "feature": "collections_desk",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "desks/collections",
+          "level": "L2",
+          "status": "not_run",
+          "reason": "the collections desk arrives in AG2; the L0 scenario desk runs in make check",
+          "checks": []
+        }
+      ]
+    },
+    "sales_desk": {
+      "job": "sales_desk",
+      "feature": "sales_desk",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "desks/sales",
+          "level": "L2",
+          "status": "not_run",
+          "reason": "the sales desk arrives in AG2; the L0 scenario desk runs in make check",
+          "checks": []
+        }
+      ]
+    },
+    "form_drafts": {
+      "job": "form_drafts",
+      "feature": "form_drafts",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "form_drafts",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "Draft with AI arrives in AG2",
+          "checks": []
+        }
+      ]
+    },
+    "report_questions": {
+      "job": "report_questions",
+      "feature": "report_questions",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "report_questions",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "questions as reports arrive in AG2",
+          "checks": []
+        }
+      ]
+    },
+    "translation": {
+      "job": "translation",
+      "feature": "translation",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "translation",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "multilingual drafts arrive in AG3",
+          "checks": []
+        }
+      ]
+    },
+    "voice_notes": {
+      "job": "voice_notes",
+      "feature": "voice_notes",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "voice",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "voice notes arrive in AG3",
+          "checks": []
+        }
+      ]
+    },
+    "lc_clause_review": {
+      "job": "lc_clause_review",
+      "feature": "document_check",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "lc_clauses",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "LC clause review arrives in AG5",
+          "checks": []
+        }
+      ]
+    },
+    "hs_suggestions": {
+      "job": "hs_suggestions",
+      "feature": "form_drafts",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "classification",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "HS and export-control suggestions arrive in AG5",
+          "checks": []
+        }
+      ]
+    },
+    "export_control_suggestions": {
+      "job": "export_control_suggestions",
+      "feature": "compliance_assist",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "classification",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "HS and export-control suggestions arrive in AG5",
+          "checks": []
+        }
+      ]
+    },
+    "screening_explanations": {
+      "job": "screening_explanations",
+      "feature": "compliance_assist",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "screening",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "screening explanations arrive in AG5",
+          "checks": []
+        }
+      ]
+    },
+    "bank_line_matching": {
+      "job": "bank_line_matching",
+      "feature": "collections",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "bank_matching",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "bank line matching arrives in AG5",
+          "checks": []
+        }
+      ]
+    },
+    "regulatory_extraction": {
+      "job": "regulatory_extraction",
+      "feature": "regulatory_watch",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "regwatch",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "regulatory watch arrives in AG6",
+          "checks": []
+        }
+      ]
+    },
+    "purser": {
+      "job": "purser",
+      "feature": "purser",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "skills",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "skill suites run per skill version in the app (ADR 0062); the nightly set arrives with the owner WhatsApp skill in AG3",
+          "checks": []
+        },
+        {
+          "suite": "injection",
+          "level": "L4",
+          "status": "not_run",
+          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "checks": []
+        }
+      ]
+    }
+  }
+}

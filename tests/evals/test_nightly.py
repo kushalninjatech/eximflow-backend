@@ -18,6 +18,7 @@ from app.ai.evals.results import EvalResults, SuiteStatus, Tally, load_results
 from evals.nightly import (
     GATES_FILE,
     HARNESS,
+    RESULTS_FILE,
     SUITES,
     RunOutcome,
     SuiteSpec,
@@ -269,3 +270,14 @@ def test_the_tally_plugin_counts_a_real_pytest_session(tmp_path: Path) -> None:
         "errors": 1,
         "exit_status": 1,
     }
+
+
+def test_the_committed_results_file_is_valid_and_complete(gates: GatesFile) -> None:
+    """`evals/results/latest.json` (written by the nightly; the baseline had no keys)."""
+    results = load_results(RESULTS_FILE)
+    assert results is not None
+    assert set(gates.suite_names()) <= {r.suite for r in results.suites}
+    for r in results.suites:
+        if r.real_models and r.status in (SuiteStatus.PASSED, SuiteStatus.FAILED):
+            assert len(set(r.families)) >= 2
+    assert set(results.gates) == set(gates.jobs)
