@@ -32,12 +32,19 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 Pct = Numeric(5, 2)
 
 
 class LetterOfCredit(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     __tablename__ = "letters_of_credit"
     __table_args__ = (

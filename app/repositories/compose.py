@@ -33,6 +33,7 @@ from app.repositories.base import BaseRepository
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import CompanyBankAccountRepository, CompanyRegistrationRepository
 from app.repositories.document import DocumentRepositories
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
@@ -350,6 +351,8 @@ class ComposeRepositories:
     memberships: MembershipRepository
     # Certificates of analysis (ADR 0135): the inspection, its spec version and results.
     quality: QualityRepositories
+    # Legal entities (ADR 0130): the seller printed for a non-default entity's records.
+    entities: LegalEntityRepository | None = None
 
     @classmethod
     def on(cls, db: AsyncSession) -> ComposeRepositories:
@@ -378,4 +381,5 @@ class ComposeRepositories:
             bank_accounts=CompanyBankAccountRepository(db),
             memberships=MembershipRepository(db),
             quality=QualityRepositories.on(db),
+            entities=LegalEntityRepository(db),
         )

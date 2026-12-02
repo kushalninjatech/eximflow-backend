@@ -28,12 +28,19 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 Rate = Numeric(18, 8)
 
 
 class OrderAdvance(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """Part of a receipt held for a sales order until a person applies it to the order's invoices
     (ADR 0121). Applications are `payment_allocations` rows with `advance_id` set; their sum in the
@@ -83,7 +90,13 @@ class OrderAdvance(
 
 
 class OutgoingPayment(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """Money paid out to a supplier or service provider, as the company's bank shows it. Recorded,
     never made by EximFlow (ADR 0122; hard rule 2)."""

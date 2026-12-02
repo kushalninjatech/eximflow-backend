@@ -43,6 +43,7 @@ from app.models.company import CompanyBankAccount
 from app.models.party_bank import PartyBankAccount
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.company import CompanyBankAccountRepository
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.party import PartyRepository
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.schemas.auth import CurrentUser
@@ -56,6 +57,7 @@ from app.schemas.company import (
     PartyBankAccountUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.entity_support import resolve_entity
 from app.services.record_support import ensure_can_see_archived
 from app.services.subject_access import ensure_not_archived
 from app.validators.banking import validate_bic, validate_iban
@@ -183,8 +185,10 @@ class BankAccountService:
         settler: ApprovalSettler | None = None,
         settings: BankSettings | None = None,
         permissions: frozenset[Permission] = frozenset(),
+        entities: LegalEntityRepository | None = None,
     ) -> None:
         self._ctx = ctx
+        self._entities = entities
         self._company = company
         self._party_accounts = party_accounts
         self._parties = parties
@@ -204,10 +208,15 @@ class BankAccountService:
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
+        entity_id: uuid.UUID | None = None,
     ) -> Page[CompanyBankAccountRead]:
         ensure_can_see_archived(self._permissions, include_archived)
         rows, next_cursor = await self._company.search(
-            currency=currency, include_archived=include_archived, cursor=cursor, limit=limit
+            currency=currency,
+            include_archived=include_archived,
+            cursor=cursor,
+            limit=limit,
+            entity_id=entity_id,
         )
         return Page(items=[self._company_read(r) for r in rows], next_cursor=next_cursor)
 
@@ -217,14 +226,20 @@ class BankAccountService:
     async def create_company(self, data: CompanyBankAccountCreate) -> CompanyBankAccountRead:
         values = normalise_bank_values(data.model_dump(), country=data.country)
         self._require_number(values)
+        # The account belongs to a legal entity; one default per entity and currency (ADR 0130).
+        requested = values.pop("entity_id", None)
+        entity_id = (
+            await resolve_entity(self._entities, requested) if self._entities is not None else None
+        )
         make_default = values.pop("is_default") or (
-            await self._company.default_for(data.currency) is None
+            await self._company.default_for(data.currency, entity_id=entity_id) is None
         )
         if make_default:
-            await self._company.clear_default(data.currency)
+            await self._company.clear_default(data.currency, entity_id=entity_id)
         row = await self._company.add(
             CompanyBankAccount(
                 tenant_id=self._ctx.tenant_id,
+                entity_id=entity_id,
                 is_default=make_default,
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
@@ -248,7 +263,7 @@ class BankAccountService:
             setattr(row, field, value)
         self._require_number({"account_number": row.account_number, "iban": row.iban})
         if changes.get("is_default") or ("currency" in changes and row.is_default):
-            await self._company.clear_default(row.currency, keep=row.id)
+            await self._company.clear_default(row.currency, keep=row.id, entity_id=row.entity_id)
         row.version += 1
         row.updated_by = self._ctx.actor_id
         await self._company.flush()
@@ -277,7 +292,9 @@ class BankAccountService:
         return row
 
     def _company_read(self, row: CompanyBankAccount) -> CompanyBankAccountRead:
-        return CompanyBankAccountRead(**self._base_read(row), kind=row.kind)
+        return CompanyBankAccountRead(
+            **self._base_read(row), kind=row.kind, entity_id=row.entity_id
+        )
 
     async def _log_company(
         self,

@@ -20,10 +20,17 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 
 class BankSubmission(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     __tablename__ = "bank_submissions"
     __table_args__ = (

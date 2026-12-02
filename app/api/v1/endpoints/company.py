@@ -140,10 +140,14 @@ async def list_registrations(
     country: CountryCode | None = None,
     expiring_within_days: Annotated[int | None, Query(ge=0, le=3650)] = None,
     include_archived: bool = False,
+    entity_id: uuid.UUID | None = None,
+    location_id: uuid.UUID | None = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: CompanyService = Depends(get_company_service),
 ) -> Page[RegistrationRead]:
+    """A page of registrations; `entity_id` / `location_id` narrow it to one legal entity or
+    one branch, plant or warehouse (ADR 0130)."""
     return await service.list_registrations(
         type_code=type_code,
         country=country,
@@ -151,6 +155,8 @@ async def list_registrations(
         include_archived=include_archived,
         cursor=cursor,
         limit=limit,
+        entity_id=entity_id,
+        location_id=location_id,
     )
 
 
@@ -258,11 +264,17 @@ async def list_bank_accounts(
     include_archived: bool = False,
     cursor: str | None = None,
     limit: Limit = None,
+    entity_id: uuid.UUID | None = None,
     service: BankAccountService = Depends(get_bank_account_service),
 ) -> Page[CompanyBankAccountRead]:
-    """Numbers are masked unless you are an owner or in finance."""
+    """Numbers are masked unless you are an owner or in finance. `entity_id` narrows the list to
+    one legal entity's accounts (ADR 0130)."""
     return await service.list_company(
-        currency=currency, include_archived=include_archived, cursor=cursor, limit=limit
+        currency=currency,
+        include_archived=include_archived,
+        cursor=cursor,
+        limit=limit,
+        entity_id=entity_id,
     )
 
 

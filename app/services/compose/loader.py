@@ -101,6 +101,14 @@ def pick_address(addresses: Sequence[PartyAddress]) -> PartyAddress | None:
     )[0]
 
 
+def loaded_entity(loaded: Loaded) -> uuid.UUID | None:
+    """The legal entity of the record a document is generated from (ADR 0130)."""
+    for record in (loaded.shipment, loaded.sales_order, loaded.quotation, loaded.purchase_order):
+        if record is not None:
+            return record.entity_id
+    return None
+
+
 def _text_lines(text: str) -> list[str]:
     return [line.rstrip() for line in text.splitlines() if line.strip()]
 
@@ -159,15 +167,26 @@ class SnapshotLoader:
             ],
         )
 
-    async def seller(self, shipper_id: uuid.UUID | None) -> PartySnap:
-        """The shipper party when someone else ships (drop-ship), else the workspace itself."""
+    async def seller(
+        self, shipper_id: uuid.UUID | None, entity_id: uuid.UUID | None = None
+    ) -> PartySnap:
+        """The shipper party when someone else ships (drop-ship), else the legal entity the
+        record belongs to (ADR 0130): the workspace's company profile for the default entity,
+        the entity's own profile for the others, with that entity's printable registrations."""
         snap = await self.party(shipper_id)
         if snap is not None:
             return snap
         tenant = await self._r.tenants.get(self._tenant_id)
         assert tenant is not None
+        entity = (
+            await self._r.entities.get(entity_id)
+            if entity_id is not None and self._r.entities is not None
+            else None
+        )
+        own = entity is not None and not entity.is_default
         # The company profile (ADR 0078): legal name, registered address, printable registrations.
-        raw = tenant.registered_address or {}
+        raw = (entity.registered_address if own and entity else tenant.registered_address) or {}
+        country = entity.country if own and entity else tenant.country
         address = (
             AddressSnap(
                 line1=str(raw["line1"]),
@@ -175,18 +194,18 @@ class SnapshotLoader:
                 city=str(raw.get("city") or ""),
                 region=raw.get("region"),
                 postal_code=raw.get("postal_code"),
-                country=str(raw.get("country") or tenant.country),
+                country=str(raw.get("country") or country),
             )
             if raw.get("line1")
             else None
         )
         return PartySnap(
-            name=tenant.legal_name or tenant.name,
-            country=tenant.country,
+            name=entity.legal_name if own and entity else (tenant.legal_name or tenant.name),
+            country=country,
             address=address,
             tax_ids=[
                 TaxIdSnap(type=r.type_code, value=r.number)
-                for r in await self._r.registrations.printable()
+                for r in await self._r.registrations.printable(entity_id=entity_id)
             ],
         )
 
@@ -196,7 +215,10 @@ class SnapshotLoader:
         master = loaded.master
         bank = None
         if doc_type in BANK_DOC_TYPES and master.currency:
-            account = await self._r.bank_accounts.default_for(master.currency)
+            # The default account of the record's entity (ADR 0130).
+            account = await self._r.bank_accounts.default_for(
+                master.currency, entity_id=loaded_entity(loaded)
+            )
             if account is not None:
                 bank = BankSnap(
                     currency=account.currency,
@@ -240,7 +262,7 @@ class SnapshotLoader:
         registrations: dict[str, str] = {}
         if own:
             for row in await self._r.registrations.live_on(
-                master.seller.country, clock.now().date()
+                master.seller.country, clock.now().date(), entity_id=loaded_entity(loaded)
             ):
                 registrations.setdefault(row.type_code, row.number)
         try:
@@ -570,7 +592,7 @@ class SnapshotLoader:
         master = MasterSnapshot(
             subject="quotation",
             trade_direction=q.trade_direction,
-            seller=await self.seller(None),
+            seller=await self.seller(None, q.entity_id),
             letterhead_lines=list(letterhead_lines),
             buyer=buyer,
             consignee_lines=buyer.block(),
@@ -605,7 +627,7 @@ class SnapshotLoader:
             subject="purchase_order",
             trade_direction=po.trade_direction,
             # The issuer (us, buying) prints as `seller`; the supplier as `buyer` (ADR 0089).
-            seller=await self.seller(None),
+            seller=await self.seller(None, po.entity_id),
             letterhead_lines=list(letterhead_lines),
             buyer=await self.party_snap(supplier),
             consignee_lines=[],
@@ -716,7 +738,10 @@ class SnapshotLoader:
         master = MasterSnapshot(
             subject="sales_order" if shipment is None else "shipment",
             trade_direction=so.trade_direction,
-            seller=await self.seller(shipment.shipper_id if shipment else None),
+            seller=await self.seller(
+                shipment.shipper_id if shipment else None,
+                shipment.entity_id if shipment else so.entity_id,
+            ),
             letterhead_lines=list(letterhead_lines),
             buyer=buyer,
             consignee_lines=consignee_lines,
@@ -843,7 +868,7 @@ class SnapshotLoader:
         master = MasterSnapshot(
             subject="shipment",
             trade_direction=shipment.trade_direction,
-            seller=await self.seller(shipment.shipper_id),
+            seller=await self.seller(shipment.shipper_id, shipment.entity_id),
             letterhead_lines=list(letterhead_lines),
             buyer=buyer,
             consignee_lines=consignee,

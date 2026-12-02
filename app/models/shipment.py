@@ -48,6 +48,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 UNLOCODE_CHECK = "~ '^[A-Z]{2}[A-Z2-9]{3}$'"
 
@@ -63,6 +64,7 @@ def _money_pair(amount: str, currency: str, name: str) -> CheckConstraint:
 
 
 class Shipment(
+    EntityScopedMixin,
     UUIDPrimaryKeyMixin,
     TenantMixin,
     TimestampMixin,

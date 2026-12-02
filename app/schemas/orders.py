@@ -52,6 +52,7 @@ from app.schemas.common import (
     UnitCode,
 )
 from app.schemas.company import PaymentTermSnapshot
+from app.schemas.credit import CreditHoldRead
 from app.schemas.sales import GeneratedDocumentRef, MarginApprovalRead, QuotationResponseRead
 from app.validators.iso import validate_currency
 
@@ -153,6 +154,8 @@ class _DeliveryWindow(StrictModel):
 
 class RequirementCreate(_DeliveryWindow):
     customer_id: uuid.UUID | None = None
+    # The legal entity that receives the enquiry (default: the caller's entity, ADR 0130).
+    entity_id: uuid.UUID | None = None
     source_channel: RequirementSource = RequirementSource.MANUAL
     source_message_id: uuid.UUID | None = None
     received_at: AwareDatetime | None = None
@@ -213,6 +216,7 @@ class RequirementLineRead(_ReadModel):
 class RequirementRead(_ReadModel):
     id: uuid.UUID
     ref: str
+    entity_id: uuid.UUID | None = None
     status: RequirementStatus
     customer_id: uuid.UUID | None
     customer_name: str | None = None
@@ -272,6 +276,8 @@ class CurrencyTotal(BaseModel):
 class _PricedRead(_ReadModel):
     id: uuid.UUID
     ref: str
+    # The legal entity the record belongs to (ADR 0130).
+    entity_id: uuid.UUID | None = None
     trade_direction: TradeDirection
     currency: str
     minor_units: int
@@ -350,6 +356,8 @@ class QuotationLineIn(_CostedLineIn):
 class QuotationCreate(_Charges):
     customer_id: uuid.UUID
     requirement_id: uuid.UUID | None = None
+    # The selling entity (default: the enquiry's, else the caller's entity, ADR 0130).
+    entity_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
     currency: Currency
     incoterm: IncotermCode
@@ -499,6 +507,11 @@ class _SalesOrderTerms(StrictModel):
 
 class SalesOrderCreate(_Charges, _SalesOrderTerms):
     customer_id: uuid.UUID
+    # The selling entity (default: the caller's entity) and where the goods leave from and
+    # which branch bills them: live locations of that entity (ADR 0130).
+    entity_id: uuid.UUID | None = None
+    ship_from_location_id: uuid.UUID | None = None
+    bill_from_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
     currency: Currency
     incoterm: IncotermCode
@@ -521,6 +534,9 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
     payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=200)] | None = None
+    # Live locations of the order's entity (ADR 0130 §6).
+    ship_from_location_id: uuid.UUID | None = None
+    bill_from_location_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> SalesOrderUpdate:
@@ -563,6 +579,8 @@ class SalesOrderOpening(StrictModel):
 
 
 class SalesOrderRead(_PricedRead):
+    ship_from_location_id: uuid.UUID | None = None
+    bill_from_location_id: uuid.UUID | None = None
     payment_term_id: uuid.UUID | None = None
     payment_term_snapshot: PaymentTermSnapshot | None = None
     status: SalesOrderStatus
@@ -599,6 +617,8 @@ class SalesOrderDetail(SalesOrderRead):
     purchase_orders: list[PurchaseOrderRef]
     # The latest generated proforma invoice (PI-01/02).
     proforma_document: GeneratedDocumentRef | None = None
+    # The latest credit check that held the order for a credit approval (SO-08, ADR 0132).
+    credit_hold: CreditHoldRead | None = None
 
 
 class SalesOrderAmendLine(_CostedLineIn):
@@ -681,6 +701,10 @@ class _ImportFields(StrictModel):
 class PurchaseOrderCreate(_Charges, _ImportFields):
     supplier_id: uuid.UUID
     sales_order_id: uuid.UUID | None = None
+    # The buying entity (default: the sales order's, else the caller's entity) and our location
+    # the supplier delivers to (ADR 0130).
+    entity_id: uuid.UUID | None = None
+    ship_to_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
     currency: Currency
     incoterm: IncotermCode | None = None
@@ -702,6 +726,7 @@ class PurchaseOrderUpdate(_Charges, _ImportFields):
     cargo_ready_date: date | None = None
     # PO-04: the date the supplier confirmed the order (moves an issued order to acknowledged).
     acknowledged_on: date | None = None
+    ship_to_location_id: uuid.UUID | None = None
     payment_terms: Terms | None = None
     notes: Notes | None = None
     lines: Annotated[list[PurchaseOrderLineIn], Field(min_length=1, max_length=200)] | None = None
@@ -726,6 +751,7 @@ class PurchaseOrderLineRead(_PricedLineRead):
 
 class PurchaseOrderRead(_PricedRead):
     status: PurchaseOrderStatus
+    ship_to_location_id: uuid.UUID | None = None
     supplier_id: uuid.UUID
     supplier_name: str | None = None
     sales_order_id: uuid.UUID | None

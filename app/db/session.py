@@ -23,10 +23,12 @@ from sqlalchemy.ext.asyncio import (
 from app.core.config import Settings, get_settings
 from app.core.tenancy import TenantContext
 from app.db.after_commit import discard, run_after_commit
+from app.db.entities import set_entity_scope
 
 _SET_CONTEXT = text(
     "SELECT set_config('app.tenant_id', :tenant_id, true),"
-    " set_config('app.actor_id', :actor_id, true)"
+    " set_config('app.actor_id', :actor_id, true),"
+    " set_config('app.entity_id', :entity_id, true)"
 )
 
 
@@ -70,6 +72,9 @@ async def tenant_session(
 ) -> AsyncIterator[AsyncSession]:
     """One transaction for one tenant. Commits on success, rolls back on error.
 
+    `app.entity_id` is the entity new records default to; a restricted member's entities limit
+    every ORM read and write of entity-scoped records (`app.db.entities`).
+
     After a successful commit it runs the session's after-commit callbacks (`app.db.after_commit`).
     """
     async with factory() as session:
@@ -80,8 +85,11 @@ async def tenant_session(
                     {
                         "tenant_id": str(ctx.tenant_id),
                         "actor_id": str(ctx.actor_id) if ctx.actor_id else "",
+                        "entity_id": str(ctx.entity_id) if ctx.entity_id else "",
                     },
                 )
+                # Members limited to some legal entities (ADR 0130 §3).
+                set_entity_scope(session.sync_session, ctx.entity_scope)
                 yield session
         except BaseException:
             discard(session)
