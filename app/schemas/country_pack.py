@@ -1,14 +1,31 @@
 """Country packs as the settings screen shows them (SET-11, ADR 0105): which packs a workspace
-uses and each pack's effective-dated parameters."""
+uses and each pack's effective-dated parameters, plus the pack framework v2 facts with their
+provenance (ADR 0230)."""
 
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
-from app.schemas.common import StrictModel
+from app.core.constants import TradeDirection
+from app.packs.facts import (
+    DayCount,
+    DeadlineEvent,
+    Destination,
+    FactStatus,
+    FilingParty,
+    HolidaySource,
+    StartEvent,
+    TaxEffect,
+    TransportMode,
+    TreatmentKind,
+    ValueBasis,
+    Weekday,
+)
+from app.schemas.common import Decimal4, StrictModel
 
 PackCode = Annotated[
     str,
@@ -170,7 +187,189 @@ class NamedCode(BaseModel):
     name: str
 
 
-class CountryPackDetail(CountryPackSummary):
+# ---------------------------------------------------------------------------------------------
+# Pack framework v2 facts (ADR 0230). Every fact says where it comes from and whether it has been
+# read on a primary source; "to_verify" facts are shown with what still needs checking.
+
+
+class FactRead(BaseModel):
+    status: FactStatus
+    sources: list[str]
+    # What still needs a primary source (to_verify facts only).
+    verify: str | None
+    effective_from: date | None
+    effective_to: date | None
+    # In force today (the workspace's date).
+    current: bool
+    # EU pack: the member state the fact applies to (None: the whole union).
+    member_state: str | None
+
+
+class DeadlineRead(BaseModel):
+    start: StartEvent
+    days: int | None
+    months: int | None
+    day_count: DayCount
+    end_of_month: bool
+    rule: str
+
+
+class EvidenceRead(FactRead):
+    documents: list[str]
+    deadline: DeadlineRead | None
+    consequence: str | None
+
+
+class TaxTreatmentRead(FactRead):
+    code: str
+    name: str
+    kind: TreatmentKind
+    effect: TaxEffect | None
+    direction: TradeDirection
+    destinations: list[Destination]
+    buyer_registered: bool | None
+    applies_when: str
+    legal_basis: str
+    legend: str | None
+    legend_required: bool
+    # The statute's own wording, printed exactly (else EximFlow's wording citing the provision).
+    legend_verbatim: bool
+    required_registrations: list[str]
+    buyer_ids: list[str]
+    invoice_fields: list[str]
+    e_invoice: str | None
+    evidence: EvidenceRead | None
+    notes: list[str]
+
+
+class EInvoicePhaseRead(BaseModel):
+    starts: date
+    scope: str
+    threshold: Decimal4 | None
+    currency: str | None
+
+
+class EInvoiceSchemeRead(FactRead):
+    code: str
+    name: str
+    issued_through: str
+    destinations: list[Destination]
+    covers_exports: bool
+    reference_label: str | None
+    reference_pattern: str | None
+    phases: list[EInvoicePhaseRead]
+    issue_deadline: DeadlineRead | None
+    foreign_buyer_id: str | None
+    self_billed_imports: bool
+    foreign_supplier_id: str | None
+    notes: list[str]
+
+
+class RetentionRuleRead(FactRead):
+    code: str
+    name: str
+    years: int
+    start: StartEvent
+    legal_basis: str
+    document_types: list[str]
+    direction: TradeDirection | None
+    notes: list[str]
+
+
+class ImportLevyRead(FactRead):
+    code: str
+    name: str
+    # Components summed into the base: "VALUE" (the customs value) or earlier levies' codes.
+    base: list[str]
+    # Percentage of the base; None: the tariff line's rate.
+    rate: Decimal | None
+    recoverable: bool | None
+
+
+class CustomsValueRead(FactRead):
+    basis: ValueBasis
+    description: str
+    legal_basis: str
+    levies: list[ImportLevyRead]
+    specific_duty_basis: str | None
+    notes: list[str]
+
+
+class FilingDeadlineRead(BaseModel):
+    mode: TransportMode
+    variant: str
+    condition: str | None
+    event: DeadlineEvent
+    hours_before: int | None
+    end_of_day_offset: int | None
+    origins: list[str]
+    rule: str
+
+
+class AdvanceFilingRead(FactRead):
+    code: str
+    name: str
+    direction: TradeDirection
+    filed_by: list[FilingParty]
+    system: str | None
+    applies_to: str | None
+    deadlines: list[FilingDeadlineRead]
+    notes: list[str]
+
+
+class CalendarRead(FactRead):
+    weekend: list[Weekday]
+    holiday_source: HolidaySource
+    holiday_country: str | None
+    holiday_subdivision: str | None
+    notes: list[str]
+
+
+class ResidencyRuleRead(FactRead):
+    code: str
+    summary: str
+    legal_basis: str
+    records_in_country: bool
+    authorisation: str | None
+    tenant_duty: str | None
+
+
+class ResidencyRead(BaseModel):
+    suggested_cells: list[str]
+    rules: list[ResidencyRuleRead]
+
+
+class DocumentLanguageRead(FactRead):
+    document: str
+    languages: list[str]
+    rule: str
+    conclusive: str | None
+    translations_allowed: bool
+
+
+class NumberingRuleRead(FactRead):
+    document: str
+    rule: str
+    pattern: str | None
+    max_length: int | None
+    example: str | None
+
+
+class PackFactsRead(BaseModel):
+    """The nine v2 fields; an empty list means the pack states nothing yet."""
+
+    tax_treatments: list[TaxTreatmentRead]
+    e_invoice: list[EInvoiceSchemeRead]
+    retention: list[RetentionRuleRead]
+    customs_value: list[CustomsValueRead]
+    advance_filings: list[AdvanceFilingRead]
+    calendar: list[CalendarRead]
+    residency: ResidencyRead | None
+    document_languages: list[DocumentLanguageRead]
+    numbering: list[NumberingRuleRead]
+
+
+class CountryPackDetail(PackFactsRead, CountryPackSummary):
     fiscal_year_start_month: int
     tariff: str
     tax_ids: list[NamedCode]

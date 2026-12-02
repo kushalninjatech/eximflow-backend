@@ -16,6 +16,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.cn.facts import (
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.packs.cn.rebate import PARAMETERS, VAT_REBATE
 from app.validators.result import Result
 
@@ -100,4 +105,7 @@ PACK = CountryPack(
         "https://www.china-briefing.com/news/hs-codes-in-china-guide/",
         "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5247437/content.html",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    residency=RESIDENCY,
 )

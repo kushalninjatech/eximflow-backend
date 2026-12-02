@@ -17,6 +17,14 @@ from app.packs.base import (
     check_tax_id,
 )
 from app.packs.us.drawback import DRAWBACK, PARAMETERS
+from app.packs.us.facts import (
+    ADVANCE_FILINGS,
+    CALENDAR,
+    CUSTOMS_VALUE_RULES,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -93,4 +101,10 @@ PACK = CountryPack(
         "https://hts.usitc.gov/",
         "https://www.law.cornell.edu/uscode/text/19/1313",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
+    advance_filings=ADVANCE_FILINGS,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
 )

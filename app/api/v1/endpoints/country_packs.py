@@ -42,7 +42,11 @@ async def get_country_pack(
     code: Annotated[str, Path(pattern=r"^([A-Za-z]{2}|_global)$")],
     service: CountryPackService = Depends(get_country_pack_service),
 ) -> CountryPackDetail:
-    """A pack's effective-dated parameters (realisation periods, ...), schemes and programmes."""
+    """A pack's effective-dated parameters (realisation periods, ...), schemes and programmes, and
+    its facts with their sources and verification status (ADR 0230): tax treatments and invoice
+    legends, e-invoice schemes, record retention, customs value, advance filings, calendar,
+    residency, document languages and numbering. EU member states return the union-wide facts
+    plus their own."""
     return await service.get(code)
 
 

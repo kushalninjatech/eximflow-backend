@@ -16,6 +16,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.za.facts import (
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
@@ -103,4 +108,7 @@ PACK = CountryPack(
         "https://www.sars.gov.za/wp-content/uploads/Docs/3rdParty/SARS_External-BRS-Insurance-Payments-INS_v1.0.3.pdf",
         "https://www.sars.gov.za/legal-lprim-ce-sch1p1chpt1-to-99-schedule-no-1-part-1-chapters-1-to-99",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    residency=RESIDENCY,
 )

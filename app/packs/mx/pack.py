@@ -19,6 +19,7 @@ from app.packs.base import (
     check_tax_id,
     normalize_tax_id,
 )
+from app.packs.facts import Residency
 from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
@@ -116,4 +117,5 @@ PACK = CountryPack(
         "https://www.pwc.com/mx/es/impuestos/novedades-fiscales/decreto-reforma-diversas-disposiciones-ley-aduanera.html",
         "https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf",
     ),
+    residency=Residency(suggested_cells=("us-1",)),
 )

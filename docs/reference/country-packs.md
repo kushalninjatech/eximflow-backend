@@ -34,6 +34,34 @@ widely used but unpublished, mismatch is a warning; **none** = no public check d
 | `EG` Egypt | EGP | Jan | Egyptian Customs Tariff 8/10 | same | Tax registration number 9 (none; Arabic-Indic digits accepted) |
 | `MA` Morocco | MAD | Jan | Moroccan nomenclature 10 | same | ICE 15 (verified, divisible by 97) |
 
+## Pack framework v2 facts (ADR 0230)
+
+Nine optional fields (`app/packs/facts.py`), each fact with its sources and a status: `verified`
+(read on a primary source) or `to_verify` (with what to check). Data per pack lives in
+`app/packs/<pack>/facts.py`; `tests/packs/test_pack_facts.py` checks every pack. Counts on
+2026-12-02 (verified / to verify):
+
+| Pack | Treatments | E-invoice | Retention | Customs value | Advance filings | Calendar | Residency rules | Numbering | Facts |
+|---|---|---|---|---|---|---|---|---|---|
+| `IN` | LUT, IGST paid (Rule 46 legends) | IRN | GST 6 y, customs 5 y, books 8 y | CIF + BCD/SWS/IGST | Bill of entry before arrival | Sat–Sun, IN | DPDP | invoice serial ≤ 16 | 10 / 6 |
+| `EU` | export (art. 146), intra-EU (art. 138), reverse charge | ViDA; FR e-reporting | customs 3 y; DE 10/8/6; FR 10/6; NL 7 | CIF | ICS2 ENS by mode | Sat–Sun, member state's holidays | GDPR; DE AO §146 | — | 12 / 6 |
+| `US` | Destination Control Statement | — | entry 5 y, drawback 3 y, EEI 5 y, EAR 5 y | FOB | ISF, EEI, FDA prior notice | Sat–Sun, US | data transfers | — | 9 / 2 |
+| `CA` | export zero-rated | — | import 6 y, tax 6 y | — | ACI eManifest, CERS | — | CBSA, CRA records in Canada | — | 7 / 0 |
+| `KR` | export, local L/C | — | tax 5/7 y, customs 5/3 y | CIF | — | — | PIPA | — | 8 / 0 |
+| `JP` | export exempt | — | tax evidence 7 y, customs 7/5/5 y | CIF | AFR | — | APPI | — | 8 / 1 |
+| `VN` | export 0% | e-commercial invoice | accounting 10/5 y, customs 5 y | — | — | — | transfer dossier | — | 5 / 2 |
+| `CN` | export zero-rated | — | rebate documents 10 y | — | — | — | cross-border data | — | 2 / 1 |
+| `ZA` | export zero-rated, 90-day proof | — | export proof 5 y | — | — | — | — | — | 2 / 1 |
+| `EG` | export zero-rated | ETA "ei" | — | — | — | — | — | — | 2 / 0 |
+| `BD` | export zero-rated | — | VAT records 5 y | — | — | — | — | — | 1 / 1 |
+| `AE` | — | UAE e-invoicing (2027) | — | — | — | — | — | — | 1 / 0 |
+| `TH` | export zero-rated | — | — | — | — | — | — | — | 1 / 0 |
+| `KE` | — | eTIMS | — | — | — | — | — | — | 1 / 0 |
+| `NG` | — | — | — | CFR (Form M) | — | — | — | — | 1 / 0 |
+
+Every pack except `_global` suggests a home cell (GLOBAL_PLAN §5.8); `MX`, `ID` and `MA` state
+only that. Document languages are empty until SA (G4).
+
 ## Party tax ids (ADR 0119)
 
 Each party's ids are checked by its country's pack and carry a status: `verified` (check digit

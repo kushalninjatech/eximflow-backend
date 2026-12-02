@@ -15,6 +15,7 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.facts import Residency
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -87,4 +88,5 @@ PACK = CountryPack(
         "https://www.ice.gov.ma/ICE/Guide_ICE.pdf",
         "https://mag.wcoomd.org/magazine/wco-news-94/dematerialization-of-customs-procedures-morocco/",
     ),
+    residency=Residency(suggested_cells=("me-1",)),
 )

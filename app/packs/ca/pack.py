@@ -15,6 +15,12 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.ca.facts import (
+    ADVANCE_FILINGS,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
@@ -86,4 +92,8 @@ PACK = CountryPack(
         "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/registering-your-business/you-need-a-business-number-a-program-account.html",
         "https://www.cbsa-asfc.gc.ca/services/carm-gcra/schedule-calendrier-eng.html",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    advance_filings=ADVANCE_FILINGS,
+    residency=RESIDENCY,
 )

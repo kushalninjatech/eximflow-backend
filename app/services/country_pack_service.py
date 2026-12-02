@@ -1,7 +1,8 @@
 """Country packs on the settings screen (SET-11; ADR 0105): which packs a workspace uses (its home
 country's, always on, plus destination packs it enables) and each pack's effective-dated
-parameters, realisation and remittance schemes and incentive programmes. Packs are code (ADR
-0012); only the workspace's choice of destination packs is stored."""
+parameters, realisation and remittance schemes, incentive programmes and v2 facts with their
+provenance (ADR 0230). Packs are code (ADR 0012); only the workspace's choice of destination packs
+is stored."""
 
 from __future__ import annotations
 
@@ -46,6 +47,7 @@ from app.schemas.country_pack import (
     StageInfo,
     WorkspacePacksUpdate,
 )
+from app.services.pack_facts import pack_facts
 from app.services.payments_support import tenant_today
 
 SUBJECT = "tenant"
@@ -221,8 +223,18 @@ class CountryPackService:
             *(_period_parameter(p, today) for p in (realisation.periods if realisation else ())),
             *(_parameter(p, today) for p in pack.parameters),
         ]
+        facts = pack_facts(pack, today)
         return CountryPackDetail(
             **summary.model_dump(),
+            tax_treatments=facts.tax_treatments,
+            e_invoice=facts.e_invoice,
+            retention=facts.retention,
+            customs_value=facts.customs_value,
+            advance_filings=facts.advance_filings,
+            calendar=facts.calendar,
+            residency=facts.residency,
+            document_languages=facts.document_languages,
+            numbering=facts.numbering,
             fiscal_year_start_month=pack.fiscal_year_start_month,
             tariff=pack.tariff.name,
             tax_ids=[NamedCode(code=t.code, name=t.name) for t in pack.tax_ids],

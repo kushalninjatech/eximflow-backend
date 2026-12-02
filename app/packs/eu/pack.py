@@ -17,6 +17,15 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.eu.facts import (
+    ADVANCE_FILINGS,
+    CALENDAR,
+    CUSTOMS_VALUE_RULES,
+    E_INVOICE,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.packs.eu.relief import INWARD_PROCESSING, PARAMETERS
 from app.packs.eu.vat import (
     MEMBER_STATES,
@@ -98,12 +107,25 @@ PACK = CountryPack(
         "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
         "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02013R0952-20221212",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
+    advance_filings=ADVANCE_FILINGS,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
 )
+
+
+def _holidays_of(code: str) -> tuple[str, str | None]:
+    """Whose public holidays a member state (or XI) observes: ISO country and subdivision."""
+    return ("GB", "GB-NIR") if code == "XI" else (code, None)
 
 
 @cache
 def for_member_state(iso2: str) -> CountryPack:
-    """The EU pack specialised for one member state (or XI, Northern Ireland)."""
+    """The EU pack specialised for one member state (or XI, Northern Ireland): its currency,
+    VAT and EORI formats, the union-wide facts plus its own (ADR 0230), and its holidays."""
     code = iso2.upper()
     if code not in MEMBER_STATES and code != "XI":
         raise KeyError(code)
@@ -113,10 +135,18 @@ def for_member_state(iso2: str) -> CountryPack:
         PACK.tax_ids[0], validator=partial(validate_vat, member_state=code), hint=rule.hint
     )
     eori = dataclasses.replace(PACK.tax_ids[1], validator=partial(validate_eori, member_state=code))
+    country, subdivision = _holidays_of(code)
+    pack = PACK.narrowed_to(code)
     return dataclasses.replace(
-        PACK,
+        pack,
         name=f"European Union ({name})",
         default_currency=NON_EURO_CURRENCIES.get(code, "GBP" if code == "XI" else "EUR"),
         tax_ids=(vat, eori),
         member_state=code,
+        calendar=tuple(
+            dataclasses.replace(c, holiday_country=country, holiday_subdivision=subdivision)
+            if c.holiday_country is None
+            else c
+            for c in pack.calendar
+        ),
     )

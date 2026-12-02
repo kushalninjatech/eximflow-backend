@@ -80,6 +80,24 @@ def test_unverified_data_keys_are_stable() -> None:
     }
 
 
+def test_pack_facts_to_verify_are_listed_with_their_notes() -> None:
+    """Pack framework v2 facts (ADR 0230) marked to verify are register data, keyed by
+    `CountryPack.keyed_facts`; verified facts are not."""
+    data = {d.key: d for d in vr.unverified_data()}
+    assert {
+        "pack:IN:tax_treatment:EXPORT_LUT:evidence",
+        "pack:IN:retention:CUSTOMS_RECORDS",
+        "pack:EU:tax_treatment:EXPORT_EXEMPT",
+        "pack:EU:retention:BUSINESS_RECORDS:NL",
+        "pack:EU:customs_value",
+        "pack:US:calendar",
+    } <= set(data)
+    assert "Rule 96A" in data["pack:IN:tax_treatment:EXPORT_LUT:evidence"].note
+    assert data["pack:EU:retention:BUSINESS_RECORDS:NL"].country == "EU"
+    assert "pack:IN:tax_treatment:EXPORT_LUT" not in data  # the legend is verified
+    assert "pack:EU:retention:BOOKS_AND_CUSTOMS_DOCUMENTS:DE" not in data
+
+
 # ------------------------------------------------------------------ matching, on synthetic input
 
 ITEM = vr.Item(
