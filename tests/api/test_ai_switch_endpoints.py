@@ -32,6 +32,13 @@ AI_ONLY: list[tuple[AIFeature, str, str, dict[str, Any] | None]] = [
     (AIFeature.PURSER, "POST", "/purser/conversations", {}),
     (AIFeature.PURSER, "POST", f"/purser/conversations/{ID}/messages", {"content": "Hi"}),
     (AIFeature.SKILLS, "POST", f"/skills/{ID}/versions/1/evaluate", None),
+    # Reading a buyer's PO (ADR 0136); typing it stays open.
+    (
+        AIFeature.DOCUMENT_READING,
+        "POST",
+        f"/orders/sales-orders/{ID}/buyer-pos/extract",
+        {"document_id": str(ID)},
+    ),
 ]
 
 

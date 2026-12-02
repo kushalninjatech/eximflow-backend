@@ -71,6 +71,7 @@ _NAMES = {
     ComposeDocType.SUPPLIER_PO: "Purchase order to supplier",
     ComposeDocType.BC: "Beneficiary certificate",
     ComposeDocType.SHIPPING_ADVICE: "Shipment advice",
+    ComposeDocType.LC_TERMS: "LC terms sheet",
 }
 
 

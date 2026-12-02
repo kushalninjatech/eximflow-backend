@@ -18,6 +18,7 @@ from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.rules_constants import LC_ENDED_STATUSES, LCAmendmentStatus, LCStatus, ShipmentTerm
+from app.core.sell_constants import TermsSheetStatus
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.letter_of_credit import (
@@ -53,6 +54,7 @@ from app.rules.lc.mt700 import (
 )
 from app.rules.lc.terms import LCTerms
 from app.rules.lc.utilisation import Utilisation, days_until, utilisation
+from app.schemas.lc_terms_sheet import DeviationRead, TermsSheetRef
 from app.schemas.letter_of_credit import (
     TERM_FIELDS,
     DrawingRead,
@@ -74,6 +76,7 @@ from app.schemas.letter_of_credit import (
 )
 from app.schemas.pagination import Page
 from app.schemas.shipment import ShipmentUpdate
+from app.services.lc_terms_check import TermsSheetChecker
 from app.services.record_support import ensure_no_dependents, jsonable
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import DetailsUpdated
@@ -179,6 +182,7 @@ class LetterOfCreditService:
         scrutiny: LCScrutinyRepository | None = None,
         trade: LCTradeRepository | None = None,
         shipments: ShipmentLCLink | None = None,
+        terms_sheets: TermsSheetChecker | None = None,
     ) -> None:
         self._ctx = ctx
         self._lcs = lcs
@@ -192,6 +196,8 @@ class LetterOfCreditService:
         self._scrutiny = scrutiny
         self._trade = trade
         self._shipments = shipments
+        # Deviations from the terms sheet we sent the buyer, flagged in scrutiny (ADR 0137).
+        self._terms_sheets = terms_sheets
 
     async def list_lcs(
         self,
@@ -948,6 +954,7 @@ class LetterOfCreditService:
                     stale=stale,
                 )
             )
+        terms_sheet, other = await self._flag_deviations(lc, items)
         counted = [i for i in items if i.decision is not None and not i.stale]
         summary = ScrutinySummary(
             total=len(items),
@@ -956,6 +963,7 @@ class LetterOfCreditService:
             accept_risk=sum(1 for i in counted if i.decision == "accept_risk"),
             pending=len(items) - len(counted),
             stale=sum(1 for i in items if i.stale),
+            deviations=sum(len(i.deviations) for i in items) + len(other),
         )
         return ScrutinyRead(
             lc_id=lc.id,
@@ -963,6 +971,46 @@ class LetterOfCreditService:
             complete=bool(items) and summary.pending == 0,
             summary=summary,
             items=items,
+            terms_sheet=terms_sheet,
+            other_deviations=other,
+        )
+
+    async def _flag_deviations(
+        self, lc: LetterOfCredit, items: list[ScrutinyItemRead]
+    ) -> tuple[TermsSheetRef | None, list[DeviationRead]]:
+        """Flag each clause that grants less than the terms sheet asked for (ADR 0137)."""
+        if self._terms_sheets is None:
+            return None, []
+        check = await self._terms_sheets.check(lc)
+        if check is None:
+            return None, []
+        by_key = {i.clause_key: i for i in items}
+        other: list[DeviationRead] = []
+        for deviation in check.deviations:
+            item = by_key.get(deviation.clause_key)
+            if item is None:
+                other.append(deviation)
+                continue
+            flag = (
+                "not_in_terms_sheet"
+                if deviation.field == "document_not_in_sheet"
+                else "terms_sheet_deviation"
+            )
+            if flag not in item.flags:
+                item.flags.append(flag)
+                item.flag_labels.append(copy.LC_SCRUTINY_FLAGS.get(flag, flag))
+            item.deviations.append(deviation)
+        sheet = check.sheet
+        return (
+            TermsSheetRef(
+                id=sheet.id,
+                ref=sheet.ref,
+                revision_no=sheet.revision_no,
+                status=TermsSheetStatus(sheet.status),
+                sales_order_id=sheet.sales_order_id,
+                sales_order_ref=None,
+            ),
+            other,
         )
 
     @staticmethod

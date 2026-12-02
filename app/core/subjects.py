@@ -49,6 +49,8 @@ class SubjectType(StrEnum):
     PRICE_LIST = "price_list"
     # Money paid out to a supplier (ADR 0122): the bank's debit advice and notes live on it.
     OUTGOING_PAYMENT = "outgoing_payment"
+    # A sample sent to a buyer (ADR 0137): courier receipts, feedback notes, reminder tasks.
+    SAMPLE = "sample"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +96,7 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(
             SubjectType.OUTGOING_PAYMENT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
         ),
+        SubjectSpec(SubjectType.SAMPLE, Permission.TRADE_READ, Permission.TRADE_WRITE),
     )
 }
 

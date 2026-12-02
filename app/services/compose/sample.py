@@ -18,6 +18,9 @@ from app.services.compose.context import (
     DGSnap,
     EnclosureSnap,
     LCSnap,
+    LcTermsClauseSnap,
+    LcTermsDocumentSnap,
+    LcTermsSnap,
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
@@ -177,7 +180,12 @@ def sample_master(*, with_lc: bool = True, with_totals: bool = False) -> MasterS
 
 
 def sample_context(doc_type: ComposeDocType) -> ComposeContext:
-    priced = doc_type in (ComposeDocType.PI, ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
+    priced = doc_type in (
+        ComposeDocType.PI,
+        ComposeDocType.QUOTATION,
+        ComposeDocType.SUPPLIER_PO,
+        ComposeDocType.LC_TERMS,
+    )
     master = sample_master(with_totals=priced)
     if doc_type is ComposeDocType.QUOTATION:
         master = master.model_copy(
@@ -197,6 +205,31 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 "cargo_ready_date": date(2026, 12, 20),
                 "incoterm": "FCA",
                 "incoterm_place": "Vapi",
+            }
+        )
+    elif doc_type is ComposeDocType.LC_TERMS:
+        master = master.model_copy(
+            update={
+                "subject": "sales_order",
+                "lc_terms": LcTermsSnap(
+                    ref="LTS-SAMPLE-0001",
+                    revision=1,
+                    clauses=[
+                        LcTermsClauseSnap(tag="32B", label="Currency and amount", text="USD 22450"),
+                        LcTermsClauseSnap(
+                            tag="48", label="Presentation period", text="21 days after shipment"
+                        ),
+                    ],
+                    documents=[
+                        LcTermsDocumentSnap(
+                            code="CI",
+                            name="Commercial invoice",
+                            wording="Signed commercial invoice in 3 originals.",
+                            originals=3,
+                        )
+                    ],
+                    conditions=["Third-party documents acceptable, except drafts and invoices."],
+                ),
             }
         )
     elif doc_type in (ComposeDocType.DRAFT, ComposeDocType.LC_COVER):

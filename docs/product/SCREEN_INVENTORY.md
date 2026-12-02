@@ -164,6 +164,12 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SO-06 | Create shipment from order | Dialog | — | Pick lines and quantities, or combine with other orders for the same buyer | C2 | New |
 | SO-07 | Create purchase orders | Dialog | — | Split lines by supplier, set costs and dates | C1 | New |
 | SO-08 | Credit check | Panel | — | Exposure vs limit when confirming an order | P1 | New |
+| SO-02h | Buyer PO | Tab | /sales/orders/[id]/buyer-po | The buyer's PO as captured (typed, or read by AI with the quote and box of every value), its differences from the quotation by severity, a decision on each (accept, or ask the buyer to amend), revisions; confirming waits for every decision | P1 | New |
+| SMP-01 | Samples | Page | /sales/samples | Samples by status, buyer and enquiry; courier and tracking number; feedback due | P1 | New |
+| SMP-02 | Sample record | Page | /sales/samples/[id] | Lines, dispatch, feedback, cost (roles that see costs), enquiry and quotation links, files, notes, history; actions: prepare, dispatch, record feedback, convert to quotation, cancel | P1 | New |
+| SMP-03 | Request a sample | Dialog | — | Buyer, enquiry, products and quantities, required by, ship-to address, cost | P1 | New |
+| SMP-04 | Dispatch sample | Dialog | — | Courier, tracking number, date, courier cost, when to ask for feedback | P1 | New |
+| SMP-05 | Record sample feedback | Dialog | — | Approved or rejected, notes, date received | P1 | New |
 | PI-01 | Proforma editor | Page | /sales/orders/[id]/proforma | Generated from the order; bank details, advance %, beneficiary details for LC; draft or final | C1 | New |
 | PI-02 | Proforma preview | Focus | — | PDF; download; send | C1 | New |
 
@@ -275,6 +281,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | LC-04 | Request amendment | Dialog | — | Choose clauses and wording; opens the composer to the buyer | C4 | New |
 | LC-05 | Record amendment | Dialog | — | Amendment no., changed fields, accept or reject | C4 | New |
 | LC-06 | Link LC | Dialog | — | Link to sales orders and shipments | C4 | New |
+| LC-07 | LC terms sheet | Page | /sales/orders/[id]/lc-terms | Before the LC is opened: amount and tolerance, dates and expiry place, shipment terms, ports, documents and conditions we can comply with, each with its source; edit, generate, mark sent, revise; deviations of the received LC are flagged in scrutiny (LC-03c) | P1 | New |
 | BNK-01 | Bank submissions | Page | /bank-submissions | Bills under LC, D/P, D/A and direct; FBN; submitted, accepted, maturity, overdue | C4 | New |
 | BNK-02 | New bank submission | Dialog | — | Route, bank, shipments, documents, amount, tenor; generates the covering letter | C4 | New |
 | BNK-03 | Discrepancy | Dialog | — | Record a bank discrepancy and its resolution (corrected, waiver sought, waived, refused) | C4 | New |

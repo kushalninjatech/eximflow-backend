@@ -32,6 +32,7 @@ from app.models.shipment import Container, ContainerContent, Shipment, ShipmentL
 from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
 from app.repositories.compose import ComposeRepositories
+from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.services.compose import certificates
 from app.services.compose import labels as catalog
 from app.services.compose.context import (
@@ -45,6 +46,9 @@ from app.services.compose.context import (
     DGSnap,
     EnclosureSnap,
     LCSnap,
+    LcTermsClauseSnap,
+    LcTermsDocumentSnap,
+    LcTermsSnap,
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
@@ -62,7 +66,14 @@ from app.services.shipments.execution import row_facts
 # Documents that tell the buyer where to pay (ADR 0078), and the bill of exchange and covering
 # letter that name our bank (ADR 0095).
 BANK_DOC_TYPES = frozenset(
-    {ComposeDocType.PI, ComposeDocType.CI, ComposeDocType.DRAFT, ComposeDocType.LC_COVER}
+    {
+        ComposeDocType.PI,
+        ComposeDocType.CI,
+        ComposeDocType.DRAFT,
+        ComposeDocType.LC_COVER,
+        # The terms sheet names our bank as the advising bank (ADR 0137).
+        ComposeDocType.LC_TERMS,
+    }
 )
 # Documents drawn on the buyer or its bank for the invoice value (ADR 0095).
 BILL_DOC_TYPES = frozenset({ComposeDocType.DRAFT, ComposeDocType.LC_COVER})
@@ -525,6 +536,8 @@ class SnapshotLoader:
                 )
             return await self.shipment(shipment, doc_type, letterhead_lines)
         assert sales_order_id is not None
+        if doc_type is ComposeDocType.LC_TERMS:
+            return await self.lc_terms(sales_order_id, letterhead_lines)
         if doc_type is not ComposeDocType.PI:
             raise ConflictError(
                 copy.COMPOSE["shipment_required"].format(
@@ -535,17 +548,46 @@ class SnapshotLoader:
 
     # ---------------------------------------------------------------- sales order / PI
 
+    async def lc_terms(self, sales_order_id: uuid.UUID, letterhead_lines: Sequence[str]) -> Loaded:
+        """The LC terms sheet of a sales order (ADR 0137): the order, and the sheet's clauses."""
+        sheet = await self._r.lookups.live_lc_terms_sheet(sales_order_id)
+        if sheet is None:
+            raise ConflictError(copy.LC_TERMS["not_found"], details={"code": "no_terms_sheet"})
+        loaded = await self.sales_order(sales_order_id, letterhead_lines, require_pi=False)
+        terms = LcTermsSheetTerms.model_validate(sheet.terms)
+        snap = LcTermsSnap(
+            ref=sheet.ref,
+            revision=sheet.revision_no,
+            clauses=[
+                LcTermsClauseSnap(tag=c.tag, label=c.label, text=c.text)
+                for c in printed_clauses(terms, copy.LC_TERMS_FIELD_LABELS)
+            ],
+            documents=[
+                LcTermsDocumentSnap(
+                    code=d.code,
+                    name=d.name,
+                    wording=d.wording,
+                    originals=d.originals,
+                    copies=d.copies,
+                )
+                for d in terms.documents
+            ],
+            conditions=list(terms.additional_conditions),
+        )
+        return replace(loaded, master=loaded.master.model_copy(update={"lc_terms": snap}))
+
     async def sales_order(
         self,
         sales_order_id: uuid.UUID,
         letterhead_lines: Sequence[str],
         *,
         shipment: Shipment | None = None,
+        require_pi: bool = True,
     ) -> Loaded:
         so = await self._r.lookups.sales_order(sales_order_id)
         if so is None:
             raise NotFoundError(copy.COMPOSE["sales_order_not_found"])
-        if so.pi_number is None:
+        if require_pi and so.pi_number is None:
             raise ConflictError(copy.COMPOSE["no_pi_number"])
         if so.pricing_status != "complete" or so.total_amount is None:
             raise ConflictError(

@@ -422,6 +422,16 @@ items:
     expert: banker
     anchors:
       - {path: app/services/compose/certificates.py, text: "the ISBP 821 paragraph"}
+  - id: GLOBAL-LC-TERMS-WORDING
+    country: global
+    topic: LC terms sheet document wordings (46A) and default conditions (47A)
+    assumed: The terms sheet's 46A document wordings and default 47A additional conditions follow common practice; they are not any bank's standard text.
+    used_in: LC terms sheets sent to buyers before the LC is opened, and the comparison with the issued LC (ADR 0137).
+    why: Wording a bank won't accept leads to discrepancies at presentation.
+    source: UCP 600, ISBP 821 and a trade-finance banker's review of the defaults.
+    expert: banker
+    anchors:
+      - {path: docs/adr/0137-*.md, text: "the 46A wordings and default 47A conditions"}
   # ------------------------------------------------------------------------- engineering
   - id: ENG-COMPOSIO-ARGUMENTS
     country: global

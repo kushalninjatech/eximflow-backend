@@ -100,4 +100,7 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "price_list": ("PRL-{seq:4}", NumberingReset.NEVER),
     # Money paid out to suppliers (ADR 0122).
     "outgoing_payment": ("OP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
+    # Samples sent to buyers and LC terms sheets (ADR 0137).
+    "sample": ("SMP-{seq:4}", NumberingReset.NEVER),
+    "lc_terms_sheet": ("LTS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }

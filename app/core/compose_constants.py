@@ -34,10 +34,12 @@ class ComposeDocType(StrEnum):
     # Shipment advice to the buyer: vessel, transport document, containers, dates, values
     # (migration 0063, ADR 0124; the registry code the LC parser already uses).
     SHIPPING_ADVICE = "SHIPPING_ADVICE"
+    # The LC terms we ask the buyer to open, from a sales order (migration 0072, ADR 0137).
+    LC_TERMS = "LC_TERMS"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
-SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI})
+SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS})
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})

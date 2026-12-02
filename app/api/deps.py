@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.purser.planner import PlannerSettings
+from app.ai.readers.buyer_po import BuyerPoReader
 from app.ai.readers.compose_assist import ComposeAssistReader
 from app.ai.readers.documents import NameEquivalenceReader
 from app.ai.readers.freight_quote import FreightQuoteReader
@@ -76,6 +77,12 @@ from app.repositories.bank_submission import (
     BankSubmissionRepository,
     BankSubmissionShipmentRepository,
 )
+from app.repositories.buyer_po import (
+    BuyerPoDifferenceRepository,
+    BuyerPoLineRepository,
+    BuyerPoLookupRepository,
+    BuyerPoRepository,
+)
 from app.repositories.check import CheckRuleRepository, CheckRunRepository, DiscrepancyRepository
 from app.repositories.company import (
     ApprovalLimitSettingsRepository,
@@ -115,6 +122,7 @@ from app.repositories.imports import (
 from app.repositories.intake import IntakeLookupRepository
 from app.repositories.integration import IntegrationConnectionRepository
 from app.repositories.invitation import InvitationRepository
+from app.repositories.lc_terms_sheet import LcTermsLookupRepository, LcTermsSheetRepository
 from app.repositories.letter_of_credit import (
     LCAmendmentRepository,
     LCConditionRepository,
@@ -199,10 +207,16 @@ from app.repositories.rule_pack import (
     RulePackVersionRepository,
     RuleSuggestionRepository,
 )
-from app.repositories.sales import SalesRepositories
+from app.repositories.sales import SalesQueryRepository, SalesRepositories
+from app.repositories.samples import (
+    SampleLineRepository,
+    SampleLookupRepository,
+    SampleRepository,
+)
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_summary import ShipmentSummaryRepository
 from app.repositories.subjects import SubjectRepository
+from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
@@ -218,6 +232,12 @@ from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
 from app.services.bank_submission_service import BankSubmissionService
+from app.services.buyer_po_service import (
+    BuyerPoGate,
+    BuyerPoRepositories,
+    BuyerPoService,
+    RulePackDocuments,
+)
 from app.services.certificate_service import CertificateService
 from app.services.check_service import CheckService
 from app.services.check_workflow_service import CheckWorkflowService
@@ -261,6 +281,8 @@ from app.services.incentive_service import IncentiveService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
 from app.services.invoice_lifecycle_service import InvoiceLifecycleService
+from app.services.lc_terms_check import TermsSheetChecker
+from app.services.lc_terms_sheet_service import LcTermsRepositories, LcTermsSheetService
 from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -310,6 +332,7 @@ from app.services.requirement_service import RequirementService
 from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
+from app.services.sample_service import SampleRepositories, SampleService
 from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
 from app.services.shipment_check_service import ShipmentCheckService
@@ -1081,6 +1104,8 @@ async def get_cost_sheet_service(
         _order_repositories(db),
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
+        # Export incentive rates from country-pack data (ADR 0138).
+        tariff_codes=TariffCodeRepository(db),
     )
 
 
@@ -1146,6 +1171,8 @@ def get_letter_of_credit_service(
         shipments=CoordinatorShipmentLC(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+        # Deviations from the LC terms sheet the buyer was sent (ADR 0137).
+        terms_sheets=TermsSheetChecker(LcTermsSheetRepository(db), LcTermsLookupRepository(db)),
     )
 
 
@@ -1439,6 +1466,8 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
+        # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
+        confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
     )
 
 
@@ -2302,4 +2331,83 @@ def get_owner_dashboard_service(
     repos, lookups, _ = _payment_parts(db, ctx)
     return OwnerDashboardService(
         ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
+    )
+
+
+# ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
+
+
+async def get_sample_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    quotations: QuotationService = Depends(get_quotation_service),
+) -> SampleService:
+    """Converting an approved sample drafts a quotation through the quotation service."""
+    return SampleService(
+        ctx,
+        SampleRepositories(
+            samples=SampleRepository(db),
+            lines=SampleLineRepository(db),
+            lookups=SampleLookupRepository(db),
+            orders=OrderLookupRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        costs_visible=can_see_costs(current.permissions),
+        permissions=current.permissions,
+        quotations=quotations,
+    )
+
+
+def get_buyer_po_reader(router: ModelRouter = Depends(get_model_router)) -> BuyerPoReader:
+    return BuyerPoReader(router)
+
+
+async def get_buyer_po_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+    reader: BuyerPoReader = Depends(get_buyer_po_reader),
+) -> BuyerPoService:
+    """Planned documents come from the rule-pack engine through the sales-order service."""
+    return BuyerPoService(
+        ctx,
+        BuyerPoRepositories(
+            pos=BuyerPoRepository(db),
+            lines=BuyerPoLineRepository(db),
+            differences=BuyerPoDifferenceRepository(db),
+            lookups=BuyerPoLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        planned=RulePackDocuments(orders),
+        reader=reader,
+    )
+
+
+async def get_lc_terms_sheet_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    compose: ComposeService = Depends(get_compose_service),
+    orders: SalesOrderService = Depends(get_sales_order_service),
+) -> LcTermsSheetService:
+    """The terms sheet is generated through compose; its documents come from the rule packs."""
+    return LcTermsSheetService(
+        ctx,
+        LcTermsRepositories(
+            sheets=LcTermsSheetRepository(db),
+            lookups=LcTermsLookupRepository(db),
+            sales_orders=SalesOrderRepository(db),
+            sales_order_lines=SalesOrderLineRepository(db),
+            queries=SalesQueryRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        drafter=compose,
+        planned=RulePackDocuments(orders),
     )
