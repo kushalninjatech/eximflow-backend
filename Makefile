@@ -36,6 +36,9 @@ boundaries:  ## api -> services -> repositories -> models; no vendor SDKs outsid
 test:  ## integration tests (tests/integration) skip without Docker; CI requires it
 	$(PANGO) uv run pytest -q
 
+evals-nightly:  ## eval suites -> evals/results/latest.json; real-model ones only with keys for 2 model families (costs money), else "not run"
+	$(PANGO) uv run python -m evals.nightly $(ARGS)
+
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
@@ -86,4 +89,4 @@ bridge-test:  ## the Tally bridge package: ruff + mypy --strict + pytest (fast, 
 
 check: lint typecheck boundaries test bridge-test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test bridge-test openapi api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test bridge-test evals-nightly openapi api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest
