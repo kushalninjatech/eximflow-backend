@@ -15,6 +15,7 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.facts import Residency
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
@@ -85,4 +86,5 @@ PACK = CountryPack(
         "https://www.oecd.org/content/dam/oecd/en/topics/policy-issue-focus/aeoi/indonesia-tin.pdf",
         "https://pajak.go.id/en/node/114311",
     ),
+    residency=Residency(suggested_cells=("ap-1",)),
 )

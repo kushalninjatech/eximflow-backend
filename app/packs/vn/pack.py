@@ -16,6 +16,12 @@ from app.packs.base import (
     check_tax_id,
     first_valid,
 )
+from app.packs.vn.facts import (
+    E_INVOICE,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.checksums import weighted_sum
 from app.validators.result import Result
 
@@ -100,4 +106,8 @@ PACK = CountryPack(
         "https://thuvienphapluat.vn/van-ban/Thue-Phi-Le-Phi/Circular-86-2024-TT-BTC-taxpayer-registration-648715.aspx",
         "https://www.pwc.com/vn/en/publications/news-brief/250224-new-rules-on-tax-code.html",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    retention=RETENTION,
+    residency=RESIDENCY,
 )

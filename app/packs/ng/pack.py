@@ -15,6 +15,10 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.ng.facts import (
+    CUSTOMS_VALUE_RULES,
+    RESIDENCY,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -65,4 +69,6 @@ PACK = CountryPack(
         "https://www.oecd.org/content/dam/oecd/en/topics/policy-issue-focus/aeoi/nigeria-tin.pdf",
         "https://nairametrics.com/2026/05/18/nrs-introduces-unified-tax-id-system-for-all-taxable-persons-in-nigeria/",
     ),
+    customs_value=CUSTOMS_VALUE_RULES,
+    residency=RESIDENCY,
 )

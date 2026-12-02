@@ -3,15 +3,18 @@
 A `CountryPack` is immutable data plus validators: the jurisdiction's tax-id types, national tariff
 schedule (digits over HS-6), fiscal-year start, customs declaration types per trade direction,
 incentive programmes, default currency and the sources it was built from. The core asks the pack;
-it never hard-codes a jurisdiction (CLAUDE.md hard rule 9).
+it never hard-codes a jurisdiction (CLAUDE.md hard rule 9). Pack framework v2 (ADR 0230) adds facts
+with provenance: tax treatments, e-invoicing, retention, customs value, advance filings, calendar,
+residency, document languages and numbering (`app/packs/facts.py`).
 
 Packs import only `app.core` and `app.validators`. No database, no vendor SDKs.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -20,6 +23,18 @@ from typing import TYPE_CHECKING
 
 from app.core.constants import TradeDirection
 from app.core.payment_constants import CertificateStatus
+from app.packs.facts import (
+    AdvanceFiling,
+    CustomsValueRule,
+    DocumentLanguageRule,
+    EInvoiceScheme,
+    NumberingRule,
+    PackCalendar,
+    PackFact,
+    Residency,
+    RetentionRule,
+    TaxTreatment,
+)
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -473,10 +488,84 @@ class CountryPack:
     remittance: RemittanceScheme | None = None
     # Effective-dated parameters shown on SET-11 (ADR 0105).
     parameters: tuple[PackParameter, ...] = ()
+    # Pack framework v2 (ADR 0230, `app/packs/facts.py`): facts with provenance. Empty means the
+    # pack states nothing yet, never "no such rule".
+    tax_treatments: tuple[TaxTreatment, ...] = ()
+    e_invoice: tuple[EInvoiceScheme, ...] = ()
+    retention: tuple[RetentionRule, ...] = ()
+    customs_value: tuple[CustomsValueRule, ...] = ()
+    advance_filings: tuple[AdvanceFiling, ...] = ()
+    calendar: tuple[PackCalendar, ...] = ()
+    residency: Residency | None = None
+    document_languages: tuple[DocumentLanguageRule, ...] = ()
+    numbering: tuple[NumberingRule, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
             raise ValueError("fiscal_year_start_month must be 1-12")
+
+    def facts(self) -> Iterator[PackFact]:
+        """Every v2 fact the pack states, nested ones (evidence, levies) after their parent."""
+        for treatment in self.tax_treatments:
+            yield treatment
+            if treatment.evidence is not None:
+                yield treatment.evidence
+        yield from self.e_invoice
+        yield from self.retention
+        for rule in self.customs_value:
+            yield rule
+            yield from rule.levies
+        yield from self.advance_filings
+        yield from self.calendar
+        if self.residency is not None:
+            yield from self.residency.rules
+        yield from self.document_languages
+        yield from self.numbering
+
+    def narrowed_to(self, member_state: str) -> CountryPack:
+        """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
+
+        def keep[F: PackFact](facts: tuple[F, ...]) -> tuple[F, ...]:
+            return tuple(f for f in facts if f.member_state in (None, member_state))
+
+        residency = self.residency
+        return dataclasses.replace(
+            self,
+            tax_treatments=keep(self.tax_treatments),
+            e_invoice=keep(self.e_invoice),
+            retention=keep(self.retention),
+            customs_value=tuple(
+                dataclasses.replace(rule, levies=keep(rule.levies))
+                for rule in keep(self.customs_value)
+            ),
+            advance_filings=keep(self.advance_filings),
+            calendar=keep(self.calendar),
+            residency=dataclasses.replace(residency, rules=keep(residency.rules))
+            if residency is not None
+            else None,
+            document_languages=keep(self.document_languages),
+            numbering=keep(self.numbering),
+        )
+
+    def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
+        """The treatment with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (t for t in self.tax_treatments if t.code == key and (on is None or t.in_force(on))),
+            None,
+        )
+
+    def e_invoice_scheme(self, code: str, on: date | None = None) -> EInvoiceScheme | None:
+        key = code.strip().upper()
+        return next(
+            (s for s in self.e_invoice if s.code == key and (on is None or s.in_force(on))), None
+        )
+
+    def calendar_on(self, on: date) -> PackCalendar | None:
+        return next((c for c in self.calendar if c.in_force(on)), None)
+
+    def customs_value_on(self, on: date) -> CustomsValueRule | None:
+        return next((r for r in self.customs_value if r.in_force(on)), None)
 
     @property
     def country(self) -> str | None:

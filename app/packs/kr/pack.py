@@ -14,6 +14,12 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.kr.facts import (
+    CUSTOMS_VALUE_RULES,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.checksums import weighted_sum
 from app.validators.result import Result
 
@@ -71,4 +77,8 @@ PACK = CountryPack(
         "Importers also hold a customs clearance unique code (통관고유부호).",
     ),
     sources=("https://unipass.customs.go.kr/",),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
+    residency=RESIDENCY,
 )

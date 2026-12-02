@@ -15,6 +15,10 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.th.facts import (
+    RESIDENCY,
+    TAX_TREATMENTS,
+)
 from app.validators.checksums import weighted_sum
 from app.validators.result import Result
 
@@ -82,4 +86,6 @@ PACK = CountryPack(
         "https://www.dhl.com/discover/en-th/logistics-advice/import-export-advice/understanding-hs-codes-clearance",
         "https://www.dbd.go.th/",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    residency=RESIDENCY,
 )

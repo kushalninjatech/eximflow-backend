@@ -15,6 +15,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.eg.facts import (
+    E_INVOICE,
+    RESIDENCY,
+    TAX_TREATMENTS,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -65,4 +70,7 @@ PACK = CountryPack(
         "https://www.nafeza.gov.eg/en/faq/list/ACI/150",
         "https://www.dailynewsegypt.com/2025/06/03/egypt-unveils-comprehensive-new-export-rebate-programme/",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    residency=RESIDENCY,
 )

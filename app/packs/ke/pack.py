@@ -15,6 +15,10 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.ke.facts import (
+    E_INVOICE,
+    RESIDENCY,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -61,4 +65,6 @@ PACK = CountryPack(
         "https://www.oecd.org/content/dam/oecd/en/topics/policy-issue-focus/aeoi/kenya-tin.pdf",
         "https://taxsummaries.pwc.com/kenya/corporate/tax-administration",
     ),
+    e_invoice=E_INVOICE,
+    residency=RESIDENCY,
 )

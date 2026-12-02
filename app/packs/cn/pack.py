@@ -15,6 +15,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.cn.facts import (
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -89,4 +94,7 @@ PACK = CountryPack(
         "https://zh.wikipedia.org/wiki/统一社会信用代码",
         "https://www.china-briefing.com/news/hs-codes-in-china-guide/",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    residency=RESIDENCY,
 )

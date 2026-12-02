@@ -15,6 +15,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.bd.facts import (
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -76,4 +81,7 @@ PACK = CountryPack(
         "https://taxsummaries.pwc.com/bangladesh/corporate/tax-administration",
         "https://nbr.gov.bd/information-library/itbd/920/bangladesh-customs",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    residency=RESIDENCY,
 )

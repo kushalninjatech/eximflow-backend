@@ -14,6 +14,13 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.jp.facts import (
+    ADVANCE_FILINGS,
+    CUSTOMS_VALUE_RULES,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -75,4 +82,9 @@ PACK = CountryPack(
         "https://www.houjin-bangou.nta.go.jp/documents/checkdigit.pdf",
         "https://www.customs.go.jp/toukei/sankou/code/code_e.htm",
     ),
+    tax_treatments=TAX_TREATMENTS,
+    retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
+    advance_filings=ADVANCE_FILINGS,
+    residency=RESIDENCY,
 )

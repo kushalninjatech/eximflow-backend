@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 
 from app.core.constants import TradeDirection
+from app.packs.ae.facts import (
+    E_INVOICE,
+    RESIDENCY,
+)
 from app.packs.base import (
     ChecksumStatus,
     CountryPack,
@@ -62,4 +66,6 @@ PACK = CountryPack(
         "https://taxsummaries.pwc.com/united-arab-emirates/corporate/tax-administration",
         "https://www.oecd.org/content/dam/oecd/en/topics/policy-issue-focus/aeoi/uae-tin.pdf",
     ),
+    e_invoice=E_INVOICE,
+    residency=RESIDENCY,
 )

@@ -15,6 +15,16 @@ from app.packs.base import (
     TaxIdType,
 )
 from app.packs.in_.customs import BILL_OF_ENTRY, SHIPPING_BILL
+from app.packs.in_.facts import (
+    ADVANCE_FILINGS,
+    CALENDAR,
+    CUSTOMS_VALUE_RULES,
+    E_INVOICE,
+    NUMBERING,
+    RESIDENCY,
+    RETENTION,
+    TAX_TREATMENTS,
+)
 from app.packs.in_.payments import (
     DECLARATION_FIELDS,
     DECLARATION_ONLY,
@@ -122,4 +132,12 @@ PACK = CountryPack(
     registrations=REGISTRATIONS,
     remittance=REMITTANCE,
     parameters=PARAMETERS,
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
+    advance_filings=ADVANCE_FILINGS,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
+    numbering=NUMBERING,
 )
