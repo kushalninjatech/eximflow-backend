@@ -48,8 +48,10 @@ entity when another entity trades with it) and the usual archive/version/audit c
 `entity_id` (NOT NULL, FK) is added to the transactional headers: requirements, quotations, sales
 orders, purchase orders, shipments, invoices, invoice notes, payments received, inward
 remittances, letters of credit, customs jobs, customs declarations, bank submissions, incentive
-claims; and to registrations, company bank accounts and locations. Lines and other children
-belong to their header.
+claims, order advances, outgoing payments, samples, buyer purchase orders and LC terms sheets;
+and to registrations, company bank accounts and locations. Lines and other children belong to
+their header. (Buyer POs and LC terms sheets belong to a sales order; they carry the column so a
+member limited to some entities can't open another entity's by id.)
 
 A `BEFORE INSERT` trigger (`set_entity_id(parent_table, fk_column, …)`) fills a missing
 `entity_id`, in this order:

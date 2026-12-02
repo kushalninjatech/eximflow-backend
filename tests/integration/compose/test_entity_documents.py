@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from tests.access_support import IEC, IN_ACCOUNT, IN_SWIFT
-from tests.integration.compose.support import GENERATED
+from tests.integration.compose.support import GENERATED, generate, world
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import SO, line, party, product
 
@@ -128,3 +128,52 @@ async def test_a_dubai_order_prints_the_dubai_entity(
     assert f"IEC: {IEC}" in india_pi
     assert "EBILAEADXXX" not in india_pi
     assert "Synthetic Gulf Bank" not in india_pi
+
+
+async def test_declarations_use_the_issuing_entitys_registrations(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Two Indian entities: the first holds an LUT, the second doesn't. The second's export
+    invoice declares IGST paid; it never borrows the first's LUT (ADR 0124, 0130)."""
+    first = (await ok(await client.get(f"{API}/entities", headers=ws.headers())))["items"][0]
+    await ok(
+        await client.post(
+            f"{API}/registrations",
+            json={
+                "type_code": "LUT",
+                "number": "AD270426001234X",
+                "valid_to": "2099-03-31",
+                "entity_id": first["id"],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    second = await ok(
+        await client.post(
+            f"{API}/entities",
+            json={
+                "code": "IN2",
+                "legal_name": "Synthetic Second Exports Pvt Ltd",
+                "country": "IN",
+                "base_currency": "INR",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    # New records without a parent land in the default entity: make the second one the default.
+    await ok(
+        await client.patch(
+            f"{API}/entities/{second['id']}",
+            json={"is_default": True},
+            headers={**ws.headers(), "If-Match": f'W/"{second["version"]}"'},
+        )
+    )
+    w = await world(client, ws)
+    ci = await generate(client, ws, "CI", shipment_id=w.shipment["id"])
+    r = await client.get(f"{GENERATED}/{ci['id']}/html", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    assert "SUPPLY MEANT FOR EXPORT ON PAYMENT OF INTEGRATED TAX" in r.text
+    assert "AD270426001234X" not in r.text
+    assert "LETTER OF UNDERTAKING" not in r.text

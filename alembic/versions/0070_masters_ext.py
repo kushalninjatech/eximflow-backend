@@ -10,7 +10,8 @@ ADRs 0130-0132 (P1-W1).
   company profile, by provisioning for new workspaces, and on demand by
   `default_legal_entity(tenant)`. `membership_entities` limits members to entities;
   `intercompany_links` pairs a sale by one entity with the purchase by another.
-- `entity_id` (NOT NULL) on every transactional header, backfilled to the default entity; a
+- `entity_id` (NOT NULL) on every transactional header (order advances, outgoing payments,
+  samples, buyer POs and LC terms sheets included), backfilled to the default entity; a
   `BEFORE INSERT` trigger (`set_entity_id`) fills it from the row's parent, else the caller's
   chosen entity (`app.entity_id`), else the default entity.
 - `locations` (tenant); registrations gain `location_id`; sales orders reference ship-from and
@@ -73,6 +74,15 @@ SCOPED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "incentive_claims": (("shipments", "shipment_id"), ("invoices", "invoice_id")),
     "company_registrations": (("locations", "location_id"),),
+    # Created before 0070 in the chain (money-gaps, sell-extras).
+    "order_advances": (("sales_orders", "sales_order_id"), ("payments_received", "payment_id")),
+    "outgoing_payments": (
+        ("purchase_orders", "purchase_order_id"),
+        ("company_bank_accounts", "bank_account_id"),
+    ),
+    "samples": (("quotations", "quotation_id"), ("requirements", "requirement_id")),
+    "buyer_purchase_orders": (("sales_orders", "sales_order_id"),),
+    "lc_terms_sheets": (("sales_orders", "sales_order_id"),),
 }
 TRIGGER_ONLY: dict[str, tuple[tuple[str, str], ...]] = {"locations": ()}
 

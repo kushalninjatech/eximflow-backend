@@ -1554,8 +1554,9 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
-        # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
-        confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
+        # Hard checks before confirming, in order: the buyer PO's differences are decided
+        # (ADR 0136). The credit check (ADR 0132) runs after them.
+        confirm_guards=(BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),),
         credit=credit_service(db, ctx, current),
     )
 

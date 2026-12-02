@@ -23,12 +23,20 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 _SHIPPED = "'dispatched', 'approved', 'rejected', 'converted'"
 
 
 class Sample(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, ArchiveMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    ArchiveMixin,
+    Base,
 ):
     __tablename__ = "samples"
     __table_args__ = (

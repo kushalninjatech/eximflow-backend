@@ -6,6 +6,7 @@ from __future__ import annotations
 import builtins
 import re
 import uuid
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -208,13 +209,14 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
-        confirm_guard: ConfirmGuard | None = None,
+        confirm_guards: Sequence[ConfirmGuard] = (),
         credit: CreditService | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
-        # Checks before the buyer's commitment is recorded (the buyer PO's differences, ADR 0136).
-        self._confirm_guard = confirm_guard
+        # Checks that refuse a confirmation outright (409), run in order before the credit check:
+        # the buyer PO's differences must be decided (ADR 0136); sanctions screening joins here.
+        self._confirm_guards = tuple(confirm_guards)
         # The credit check at confirmation (ADR 0132); None where no person confirms orders.
         self._credit = credit
 
@@ -387,9 +389,10 @@ class SalesOrderService(OrderBase):
         return await self.sales_order_detail(so)
 
     async def _ensure_can_confirm(self, so: SalesOrder) -> None:
-        """The checks that refuse a confirmation outright (409), before any credit hold."""
-        if self._confirm_guard is not None:
-            await self._confirm_guard.ensure_can_confirm(so.id)
+        """The checks that refuse a confirmation outright (409), in order, before any credit
+        hold: the first that fails answers."""
+        for guard in self._confirm_guards:
+            await guard.ensure_can_confirm(so.id)
 
     async def _move(
         self,
