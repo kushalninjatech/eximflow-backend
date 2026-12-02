@@ -1,0 +1,636 @@
+"""The SQL behind each report (ADR 0109): one set-based SELECT per report whose labelled columns
+are the catalogue's column keys (`app/core/reports.py`), plus `row_id`, the record ids that
+reference columns link to, and the helper columns filters and groups use.
+
+Every source runs in the request's tenant transaction (RLS), reads only live records and computes
+derived values in SQL (exact NUMERIC), so the engine can filter, sort, page and total them without
+a query per row. Per-row subqueries are LATERAL joins evaluated inside the one statement.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any, Final
+
+from sqlalchemy import (
+    Integer,
+    Numeric,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    column,
+    distinct,
+    false,
+    func,
+    literal,
+    literal_column,
+    null,
+    or_,
+    select,
+    true,
+    values,
+)
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.core.constants import TradeDirection
+from app.core.customs_constants import DeclarationStatus
+from app.core.payment_constants import (
+    ISSUED_INVOICE_STATUSES,
+    OPEN_INVOICE_STATUSES,
+    InvoiceKind,
+    RealisationStatus,
+)
+from app.core.report_constants import RealisationProgress, ReportKey
+from app.core.shipment_constants import (
+    ACTIVE_STATUSES,
+    OpsState,
+    RequiredDocStatus,
+    ShipmentStatus,
+)
+from app.models.customs import CustomsDeclaration
+from app.models.orders import SalesOrder, SalesOrderLine
+from app.models.party import Party
+from app.models.payments import IncentiveClaim, Invoice, RealisationCertificate, RealisationRecord
+from app.models.product import Product
+from app.models.reference import Currency
+from app.models.shipment import Booking, Container, Shipment, ShipmentLine
+from app.models.shipment_execution import TransportDocument
+from app.models.shipment_requirement import ShipmentDocRequirement
+from app.models.user import User
+from app.repositories.payments import bucket_expr
+from app.repositories.reports.context import (
+    ReportSqlContext,
+    add_months,
+    base_exact,
+    days_between,
+    deadline_months,
+    local_date,
+    local_month,
+    money_round,
+    month_of,
+    rate_date_of,
+    rate_of,
+    to_base,
+)
+from app.validators.units import UNITS
+
+type Source = Select[*tuple[Any, ...]]
+
+_OPEN_ORDERS: Final = ("confirmed", "partially_shipped")
+_SHIPPED: Final = (OpsState.SAILED.value, OpsState.ARRIVED.value, OpsState.DELIVERED.value)
+_LIVE_DECLARATION: Final = (
+    DeclarationStatus.FILED.value,
+    DeclarationStatus.CLEARED.value,
+    DeclarationStatus.COMPLETED.value,
+)
+_PENDING_DOCS: Final = (
+    RequiredDocStatus.MISSING.value,
+    RequiredDocStatus.RECEIVED.value,
+    RequiredDocStatus.IN_REVIEW.value,
+)
+_OPEN_CLAIMS: Final = ("eligible", "blocked", "claimed", "sanctioned")
+_QTY_SCALE: Final = 4
+
+
+def _units(name: str) -> Any:
+    """UN/ECE Rec 20 units with their exact factors (`app.validators.units`). Stored units are
+    Rec 20 codes (validated on write), so aliases aren't needed here."""
+    rows = [(u.code, u.dimension.value, u.factor) for u in UNITS.values()]
+    return values(
+        column("code", String),
+        column("dimension", String),
+        column("factor", Numeric(38, 20)),
+        name=name,
+    ).data(rows)
+
+
+def _name(party: Any) -> Any:
+    return party.legal_name
+
+
+def _digits(cur: Any) -> ColumnElement[Any]:
+    return func.coalesce(cur.minor_units, 2)
+
+
+def _live_shipment(s: Any) -> list[ColumnElement[bool]]:
+    return [s.archived_at.is_(None), s.status != ShipmentStatus.CANCELLED.value]
+
+
+# ---------------------------------------------------------------- order book (RPT-03)
+
+
+def order_book(ctx: ReportSqlContext) -> Source:
+    so, ln = SalesOrder, SalesOrderLine
+    cust, sup = aliased(Party, name="cust"), aliased(Party, name="sup")
+    cur = aliased(Currency, name="cur")
+    sl, s = aliased(ShipmentLine, name="sl"), aliased(Shipment, name="s")
+    src, dst = _units("unit_from"), _units("unit_to")
+    same = func.upper(sl.quantity_unit) == func.upper(ln.unit)
+    converted = case(
+        (same, sl.quantity),
+        (
+            src.c.dimension == dst.c.dimension,
+            func.round(sl.quantity * src.c.factor / dst.c.factor, _QTY_SCALE),
+        ),
+        else_=null(),
+    )
+    shipped_flag = or_(s.ops_state.in_(_SHIPPED), s.status == ShipmentStatus.CLOSED.value)
+    moved = (
+        select(
+            func.coalesce(func.sum(case((shipped_flag, converted), else_=null())), 0).label(
+                "shipped"
+            ),
+            func.nullif(
+                func.array_to_string(
+                    func.array_agg(distinct(case((converted.is_(None), sl.quantity_unit)))),
+                    ", ",
+                ),
+                "",
+            ).label("unconverted"),
+        )
+        .select_from(sl)
+        .join(s, s.id == sl.shipment_id)
+        .outerjoin(src, src.c.code == func.upper(sl.quantity_unit))
+        .outerjoin(dst, dst.c.code == func.upper(ln.unit))
+        .where(sl.sales_order_line_id == ln.id, *_live_shipment(s))
+        .lateral("moved")
+    )
+    balance = ln.quantity - ln.cancelled_qty - moved.c.shipped
+    # The unrounded share of the line total: rows round it once, totals add it up first.
+    balance_exact = case(
+        (ln.quantity > 0, cast(ln.line_total, Numeric) * balance / ln.quantity), else_=null()
+    )
+    balance_value = money_round(balance_exact, _digits(cur))
+    cost_exact = cast(ln.unit_cost, Numeric) * balance
+    late = and_(so.latest_ship_date.is_not(None), so.latest_ship_date < ctx.today)
+    return (
+        select(
+            ln.id.label("row_id"),
+            so.id.label("order_id"),
+            so.ref.label("order_ref"),
+            so.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            so.customer_po_number.label("customer_po"),
+            so.status.label("order_status"),
+            ln.line_no.label("line_no"),
+            ln.product_id.label("product_id"),
+            Product.name.label("product"),
+            Product.sku.label("sku"),
+            ln.unit.label("unit"),
+            ln.quantity.label("ordered_qty"),
+            ln.cancelled_qty.label("cancelled_qty"),
+            moved.c.shipped.label("shipped_qty"),
+            balance.label("balance_qty"),
+            moved.c.unconverted.label("unconverted_units"),
+            so.currency.label("currency"),
+            ln.unit_price.label("unit_price"),
+            balance_value.label("balance_value"),
+            balance_exact.label("balance_value_exact"),
+            to_base(ctx, balance_exact, so.currency).label("balance_value_base"),
+            base_exact(ctx, balance_exact, so.currency).label("balance_value_base_exact"),
+            so.latest_ship_date.label("latest_ship_date"),
+            case((late, days_between(literal(ctx.today), so.latest_ship_date)), else_=0).label(
+                "days_late"
+            ),
+            late.label("is_late"),
+            month_of(so.latest_ship_date).label("ship_month"),
+            ln.supplier_id.label("supplier_id"),
+            _name(sup).label("supplier"),
+            ln.unit_cost.label("unit_cost"),
+            money_round(cost_exact, _digits(cur)).label("balance_cost"),
+            cost_exact.label("balance_cost_exact"),
+            so.margin_pct.label("margin_pct"),
+        )
+        .select_from(ln)
+        .join(so, so.id == ln.sales_order_id)
+        .join(cust, cust.id == so.customer_id)
+        .join(Product, Product.id == ln.product_id)
+        .outerjoin(sup, sup.id == ln.supplier_id)
+        .outerjoin(cur, cur.code == so.currency)
+        .join(moved, true())
+        .where(
+            so.status.in_(_OPEN_ORDERS),
+            so.archived_at.is_(None),
+            balance > 0,
+        )
+    )
+
+
+# ---------------------------------------------------------------- shipment register (RPT-04)
+
+
+def _bl_numbers(s: Any) -> Any:
+    td = aliased(TransportDocument, name="td")
+    return (
+        select(
+            func.string_agg(
+                td.number, aggregate_order_by(literal_column("', '"), td.level, td.created_at)
+            ).label("numbers"),
+            func.max(func.coalesce(td.on_board_date, td.issue_date)).label("dated"),
+        )
+        .where(td.shipment_id == s.id, td.number.is_not(None))
+        .lateral("bls")
+    )
+
+
+def shipment_register(ctx: ReportSqlContext) -> Source:
+    s = Shipment
+    cust, cons = aliased(Party, name="cust"), aliased(Party, name="cons")
+    fwd, carrier, cha = (
+        aliased(Party, name="fwd"),
+        aliased(Party, name="carrier"),
+        aliased(Party, name="cha"),
+    )
+    b = aliased(Booking, name="b")
+    owner = aliased(User, name="owner")
+    bls = _bl_numbers(s)
+    containers = (
+        select(func.count().label("n"))
+        .where(Container.shipment_id == s.id, Container.archived_at.is_(None))
+        .lateral("ctr")
+    )
+    forwarder_id = func.coalesce(s.forwarder_id, b.forwarder_id)
+    return (
+        select(
+            s.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            s.trade_direction.label("trade_direction"),
+            s.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            func.coalesce(_name(cons), s.consignee_text).label("consignee"),
+            s.sales_order_id.label("order_id"),
+            SalesOrder.ref.label("order_ref"),
+            s.status.label("status"),
+            s.phase.label("phase"),
+            s.ops_state.label("ops_state"),
+            s.documents_state.label("documents_state"),
+            s.money_state.label("money_state"),
+            s.regulatory_state.label("regulatory_state"),
+            s.mode.label("mode"),
+            s.pol.label("pol"),
+            s.pod.label("pod"),
+            s.destination_country.label("destination_country"),
+            s.incoterm.label("incoterm"),
+            s.etd.label("etd"),
+            s.eta.label("eta"),
+            local_month(ctx, s.etd).label("etd_month"),
+            forwarder_id.label("forwarder_id"),
+            _name(fwd).label("forwarder"),
+            b.carrier_id.label("carrier_id"),
+            _name(carrier).label("carrier"),
+            _name(cha).label("customs_broker"),
+            b.booking_number.label("booking_number"),
+            b.vessel_name.label("vessel"),
+            b.voyage_no.label("voyage"),
+            bls.c.numbers.label("bl_number"),
+            containers.c.n.label("containers"),
+            s.risk_level.label("risk_level"),
+            s.tracking_delay_hours.label("delay_hours"),
+            s.value_currency.label("value_currency"),
+            s.value_amount.label("value"),
+            s.owner_user_id.label("owner_id"),
+            owner.full_name.label("owner"),
+        )
+        .select_from(s)
+        .join(cust, cust.id == s.customer_id)
+        .outerjoin(cons, cons.id == s.consignee_id)
+        .outerjoin(b, and_(b.shipment_id == s.id, b.is_current.is_(True)))
+        .outerjoin(fwd, fwd.id == forwarder_id)
+        .outerjoin(carrier, carrier.id == b.carrier_id)
+        .outerjoin(cha, cha.id == s.cha_id)
+        .outerjoin(SalesOrder, SalesOrder.id == s.sales_order_id)
+        .outerjoin(owner, owner.id == s.owner_user_id)
+        .join(bls, true())
+        .join(containers, true())
+        .where(s.archived_at.is_(None))
+    )
+
+
+# ---------------------------------------------------------------- pending documents (RPT-05)
+
+
+def pending_documents(ctx: ReportSqlContext) -> Source:
+    r, s = ShipmentDocRequirement, Shipment
+    cust = aliased(Party, name="cust")
+    b = aliased(Booking, name="b")
+    owner = aliased(User, name="owner")
+    overdue = and_(r.due_at.is_not(None), r.due_at < ctx.now)
+    return (
+        select(
+            r.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            s.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            r.name.label("document"),
+            r.document_type_code.label("document_type"),
+            r.provider.label("provider"),
+            r.needed_by_stage.label("stage"),
+            r.level.label("level"),
+            r.status.label("status"),
+            r.owner_user_id.label("owner_id"),
+            owner.full_name.label("owner"),
+            r.due_at.label("due_at"),
+            overdue.label("overdue"),
+            days_between(local_date(ctx, r.due_at), literal(ctx.today)).label("days_to_due"),
+            s.etd.label("etd"),
+            func.coalesce(b.doc_cutoff, b.si_cutoff).label("doc_cutoff"),
+            s.phase.label("phase"),
+            r.note.label("note"),
+        )
+        .select_from(r)
+        .join(s, s.id == r.shipment_id)
+        .join(cust, cust.id == s.customer_id)
+        .outerjoin(b, and_(b.shipment_id == s.id, b.is_current.is_(True)))
+        .outerjoin(owner, owner.id == r.owner_user_id)
+        .where(
+            r.is_required.is_(True),
+            r.status.in_(_PENDING_DOCS),
+            s.archived_at.is_(None),
+            s.status.in_([v.value for v in ACTIVE_STATUSES]),
+        )
+    )
+
+
+# ---------------------------------------------------------------- receivables ageing (RPT-06)
+
+
+def receivables_ageing(ctx: ReportSqlContext) -> Source:
+    i = Invoice
+    cust = aliased(Party, name="cust")
+    s = aliased(Shipment, name="s")
+    bucket = bucket_expr(ctx.today)
+    late = days_between(literal(ctx.today), i.due_date)
+
+    def in_bucket(code: str) -> ColumnElement[Any]:
+        return case((bucket == code, i.outstanding_amount), else_=null())
+
+    return (
+        select(
+            i.id.label("row_id"),
+            i.id.label("invoice_id"),
+            i.ref.label("invoice_ref"),
+            i.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            cust.country.label("customer_country"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            i.currency.label("currency"),
+            i.issue_date.label("issue_date"),
+            i.due_date.label("due_date"),
+            month_of(i.due_date).label("due_month"),
+            case((late > 0, late), else_=0).label("days_overdue"),
+            (i.due_date < ctx.today).label("is_overdue"),
+            bucket.label("bucket"),
+            i.outstanding_amount.label("outstanding"),
+            in_bucket("current").label("bucket_current"),
+            in_bucket("1_30").label("bucket_1_30"),
+            in_bucket("31_60").label("bucket_31_60"),
+            in_bucket("61_90").label("bucket_61_90"),
+            in_bucket("90_plus").label("bucket_90_plus"),
+            func.coalesce(s.lc_id.is_not(None), false()).label("lc_secured"),
+            to_base(ctx, i.outstanding_amount, i.currency).label("outstanding_base"),
+            base_exact(ctx, i.outstanding_amount, i.currency).label("outstanding_base_exact"),
+            rate_of(ctx, i.currency).label("base_rate"),
+            rate_date_of(ctx, i.currency).label("base_rate_date"),
+        )
+        .select_from(i)
+        .join(cust, cust.id == i.customer_id)
+        .outerjoin(s, s.id == i.shipment_id)
+        .where(i.status.in_([v.value for v in OPEN_INVOICE_STATUSES]))
+    )
+
+
+# ---------------------------------------------------------------- realisation (RPT-07, RPT-09)
+
+
+def _declaration(s_id: Any) -> Any:
+    """The shipment's first live export declaration (shipping bill in India)."""
+    d = aliased(CustomsDeclaration, name="d")
+    return (
+        select(
+            d.id.label("id"),
+            d.number.label("number"),
+            d.declaration_date.label("declaration_date"),
+            d.customs_office.label("office"),
+            d.cleared_on.label("cleared_on"),
+            d.currency.label("currency"),
+            d.value.label("value"),
+            d.base_currency.label("base_currency"),
+            d.base_value.label("base_value"),
+            d.exchange_rate.label("exchange_rate"),
+        )
+        .where(
+            d.shipment_id == s_id,
+            d.trade_direction == TradeDirection.EXPORT.value,
+            d.status.in_(_LIVE_DECLARATION),
+        )
+        .order_by(d.declaration_date, d.created_at, d.id)
+        .limit(1)
+        .lateral("decl")
+    )
+
+
+def _realised(i: Any) -> Any:
+    rr = aliased(RealisationRecord, name="rr")
+    cert = aliased(RealisationCertificate, name="cert")
+    live = rr.status != RealisationStatus.CANCELLED.value
+    open_ = rr.status == RealisationStatus.OPEN.value
+    return (
+        select(
+            func.coalesce(func.sum(rr.amount).filter(live), 0).label("received"),
+            func.coalesce(func.sum(rr.amount).filter(open_), 0).label("awaiting"),
+            func.count().filter(open_).label("open_count"),
+            func.string_agg(
+                distinct(cert.number), aggregate_order_by(literal_column("', '"), cert.number)
+            ).label("certificates"),
+            func.max(cert.issued_on).label("certificate_date"),
+        )
+        .select_from(rr)
+        .outerjoin(cert, cert.id == rr.certificate_id)
+        .where(rr.invoice_id == i.id)
+        .lateral("rlz")
+    )
+
+
+def _progress(received: Any, outstanding: Any, open_count: Any) -> ColumnElement[Any]:
+    return case(
+        (received <= 0, RealisationProgress.NOT_RECEIVED.value),
+        (outstanding > 0, RealisationProgress.PART_RECEIVED.value),
+        (open_count > 0, RealisationProgress.AWAITING_CERTIFICATE.value),
+        else_=RealisationProgress.COMPLETE.value,
+    )
+
+
+def _export_invoices(i: Any) -> list[ColumnElement[bool]]:
+    return [
+        i.kind == InvoiceKind.COMMERCIAL.value,
+        i.trade_direction == TradeDirection.EXPORT.value,
+        i.status.in_([v.value for v in ISSUED_INVOICE_STATUSES]),
+    ]
+
+
+def realisation_pending(ctx: ReportSqlContext) -> Source:
+    i = Invoice
+    cust = aliased(Party, name="cust")
+    s = aliased(Shipment, name="s")
+    decl = _declaration(i.shipment_id)
+    rlz = _realised(i)
+    deadline = add_months(i.issue_date, deadline_months(ctx, i.issue_date, i.currency))
+    # A fully credited invoice with nothing realised has nothing to realise.
+    pending = or_(i.outstanding_amount > 0, rlz.c.open_count > 0)
+    return (
+        select(
+            i.id.label("row_id"),
+            i.id.label("invoice_id"),
+            i.ref.label("invoice_ref"),
+            i.issue_date.label("invoice_date"),
+            i.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            decl.c.number.label("declaration_number"),
+            decl.c.declaration_date.label("declaration_date"),
+            decl.c.office.label("port"),
+            i.currency.label("currency"),
+            (i.total_amount + i.debited_amount - i.credited_amount).label("invoice_value"),
+            rlz.c.received.label("received"),
+            i.outstanding_amount.label("outstanding"),
+            rlz.c.awaiting.label("awaiting_certificate"),
+            to_base(ctx, i.outstanding_amount, i.currency).label("outstanding_base"),
+            base_exact(ctx, i.outstanding_amount, i.currency).label("outstanding_base_exact"),
+            deadline.label("deadline"),
+            month_of(deadline).label("deadline_month"),
+            days_between(deadline, literal(ctx.today)).label("days_left"),
+            func.coalesce(deadline < ctx.today, false()).label("overdue"),
+            _progress(rlz.c.received, i.outstanding_amount, rlz.c.open_count).label("progress"),
+        )
+        .select_from(i)
+        .join(cust, cust.id == i.customer_id)
+        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(decl, true())
+        .join(rlz, true())
+        .where(*_export_invoices(i), pending)
+    )
+
+
+# ---------------------------------------------------------------- incentives (RPT-08)
+
+
+def incentives_pending(ctx: ReportSqlContext) -> Source:
+    c, s = IncentiveClaim, Shipment
+    cust, broker = aliased(Party, name="cust"), aliased(Party, name="broker")
+    blockers = func.coalesce(func.jsonb_array_length(c.blockers), 0)
+    return (
+        select(
+            c.id.label("row_id"),
+            c.programme_code.label("programme"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            s.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            c.declaration_ref.label("declaration_number"),
+            c.declaration_date.label("declaration_date"),
+            c.status.label("status"),
+            (c.status == "blocked").label("is_blocked"),
+            cast(blockers, Integer).label("blockers"),
+            c.blockers[0]["message"].astext.label("blocker"),
+            c.currency.label("currency"),
+            c.expected_amount.label("expected"),
+            c.claimed_amount.label("claimed"),
+            c.received_amount.label("received"),
+            (c.expected_amount - func.coalesce(c.received_amount, Decimal(0))).label("pending"),
+            c.claim_deadline.label("claim_deadline"),
+            month_of(c.claim_deadline).label("deadline_month"),
+            days_between(c.claim_deadline, literal(ctx.today)).label("days_left"),
+            func.coalesce(c.claim_deadline < ctx.today, false()).label("overdue"),
+            c.scrip_ref.label("scrip_ref"),
+            _name(broker).label("broker"),
+        )
+        .select_from(c)
+        .join(s, s.id == c.shipment_id)
+        .join(cust, cust.id == s.customer_id)
+        .outerjoin(broker, broker.id == c.broker_party_id)
+        .where(c.status.in_(_OPEN_CLAIMS))
+    )
+
+
+# ---------------------------------------------------------------- export register (RPT-09)
+
+
+def export_register(ctx: ReportSqlContext) -> Source:
+    i = Invoice
+    cust = aliased(Party, name="cust")
+    s = aliased(Shipment, name="s")
+    decl = _declaration(i.shipment_id)
+    rlz = _realised(i)
+    bls = _bl_numbers(s)
+    line, prod = aliased(ShipmentLine, name="hl"), aliased(Product, name="hp")
+    hs = func.coalesce(line.hs_code, prod.hs_code)
+    hs_codes = (
+        select(func.string_agg(distinct(hs), aggregate_order_by(literal_column("', '"), hs)))
+        .select_from(line)
+        .outerjoin(prod, prod.id == line.product_id)
+        .where(line.shipment_id == i.shipment_id, hs.is_not(None))
+        .scalar_subquery()
+    )
+    return (
+        select(
+            i.id.label("row_id"),
+            i.id.label("invoice_id"),
+            i.ref.label("invoice_ref"),
+            i.issue_date.label("invoice_date"),
+            month_of(i.issue_date).label("invoice_month"),
+            i.customer_id.label("customer_id"),
+            _name(cust).label("customer"),
+            cust.country.label("buyer_country"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment_ref"),
+            decl.c.number.label("declaration_number"),
+            decl.c.declaration_date.label("declaration_date"),
+            decl.c.office.label("port"),
+            decl.c.cleared_on.label("cleared_on"),
+            decl.c.id.is_(None).label("missing_declaration"),
+            s.pol.label("pol"),
+            s.pod.label("pod"),
+            s.destination_country.label("destination_country"),
+            hs_codes.label("hs_codes"),
+            i.currency.label("currency"),
+            (i.total_amount + i.debited_amount - i.credited_amount).label("invoice_value"),
+            decl.c.currency.label("fob_currency"),
+            decl.c.value.label("fob_value"),
+            decl.c.base_currency.label("fob_base_currency"),
+            decl.c.base_value.label("fob_base"),
+            decl.c.exchange_rate.label("fob_rate"),
+            bls.c.numbers.label("bl_number"),
+            bls.c.dated.label("bl_date"),
+            rlz.c.received.label("realised"),
+            _progress(rlz.c.received, i.outstanding_amount, rlz.c.open_count).label("realisation"),
+            rlz.c.certificates.label("certificate_number"),
+            rlz.c.certificate_date.label("certificate_date"),
+        )
+        .select_from(i)
+        .join(cust, cust.id == i.customer_id)
+        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(decl, true())
+        .outerjoin(bls, true())
+        .join(rlz, true())
+        .where(*_export_invoices(i))
+    )
+
+
+SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
+    ReportKey.ORDER_BOOK: order_book,
+    ReportKey.SHIPMENT_REGISTER: shipment_register,
+    ReportKey.PENDING_DOCUMENTS: pending_documents,
+    ReportKey.RECEIVABLES_AGEING: receivables_ageing,
+    ReportKey.REALISATION_PENDING: realisation_pending,
+    ReportKey.INCENTIVES_PENDING: incentives_pending,
+    ReportKey.EXPORT_REGISTER: export_register,
+}

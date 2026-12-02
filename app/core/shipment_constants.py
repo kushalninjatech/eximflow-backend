@@ -323,6 +323,14 @@ class ViewPage(StrEnum):
     PARTIES = "parties"
     INBOX = "inbox"
     APPROVALS = "approvals"
+    # Reports (RPT-02, ADR 0111): `report:<key>`, one per report in the catalogue.
+    REPORT_ORDER_BOOK = "report:order-book"
+    REPORT_SHIPMENT_REGISTER = "report:shipment-register"
+    REPORT_PENDING_DOCUMENTS = "report:pending-documents"
+    REPORT_RECEIVABLES_AGEING = "report:receivables-ageing"
+    REPORT_REALISATION_PENDING = "report:realisation-pending"
+    REPORT_INCENTIVES_PENDING = "report:incentives-pending"
+    REPORT_EXPORT_REGISTER = "report:export-register"
 
 
 class ViewLayout(StrEnum):

@@ -432,6 +432,17 @@ items:
     expert: banker
     anchors:
       - {path: docs/adr/0137-*.md, text: "the 46A wordings and default 47A conditions"}
+  - id: ENG-REPORT-P95-STAGING
+    country: global
+    topic: Report latency at production scale
+    assumed: The one-SQL report engine keeps p95 under 300 ms at 500 tenants; measured only on demo-sized data in the test Postgres.
+    used_in: Report catalogue and every P0 report (ADR 0109, C7).
+    why: Slow reports at scale would need indexes or rollups before customers rely on them.
+    source: A load test on staging (ADR 0069) with 500 synthetic tenants.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0109-*.md, text: "p95 at full scale (500 tenants)"}
+      - {path: docs/plans/C7-reports.md, text: "p95 < 300 ms on demo-sized data"}
   # ------------------------------------------------------------------------- engineering
   - id: ENG-REC20-ANALYSIS-UNITS
     country: global
@@ -624,6 +635,7 @@ items:
     source: S3 multipart upload API (RustFS / AWS S3).
     expert: engineer
     anchors:
+      - {path: docs/adr/0111-*.md, text: "multipart upload through the storage port"}
       - {path: app/services/data_rights_service.py, text: "multipart upload"}
       - {path: app/services/export_service.py, text: "multipart upload"}
       - {path: docs/adr/0068-*.md, text: "multipart upload"}

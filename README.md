@@ -573,6 +573,27 @@ then the `If-Match` version (412).
   tolerances of `GET/PUT /settings/purchasing`; a mismatch is approved only with a reason. Bills are
   costs: 403 `costs_hidden` for roles that may not see them; writes need `finance:write`.
 
+## Reports (C7, ADRs 0109–0111)
+
+- `GET /reports`: the catalogue for the caller — each report's columns (type, currency or unit
+  column, sortable, summable, `restricted` when it needs cost or amount rights), filters, group-by
+  options and default sort. Labels follow the workspace's country pack (India: shipping bill,
+  port code, FOB value, e-BRC, RoDTEP); a report the pack has no use for isn't listed.
+- `GET /reports/{key}?filters={JSON}&group_by=&sort=[-]col&cursor=&limit=` for `order-book`,
+  `shipment-register`, `pending-documents`, `receivables-ageing`, `realisation-pending`,
+  `incentives-pending`, `export-register`: rows (cells typed; times in the workspace's zone;
+  `links` to the records), subtotals of the groups on the page, totals per currency/unit, base
+  currency at the listed report rates (`missing_rates` named, never a partial total; every
+  total rounded once from exact values, equal to `/payments/ageing` to the minor unit), keyset
+  cursor bound to the query. One SQL engine (`app/repositories/reports/`), one source per report.
+- Who sees what: cost columns need `can_see_costs`, receivable amounts `finance:read`; hidden
+  columns are absent from JSON, sorting, filters, grouping and files.
+- Export: `POST /exports {report, filters, group_by, sort, columns?, format: xlsx|csv|pdf}` → the
+  export job (typed XLSX with subtotals and an About sheet, CSV rows, PDF through the document
+  renderer; PDF ≤ 2,000 rows), `GET /exports/{id}` for the signed link.
+- Saved views: `/saved-views` and `/me/view-preferences/report:<key>`; filters and grouping are
+  checked against the catalogue (team views as every member sees the report).
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.
