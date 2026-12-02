@@ -11,15 +11,21 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.integration.test_migrations import empty_db
+from tests.integration.test_migrations import ROOT, empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0057"
+# 0072's parent wherever the chain puts it (it was re-chained at integration).
+PARENT = (
+    ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
+    .get_revision("0072")
+    .down_revision
+)
 SUBJECT_CHECKS = (
     "comments",
     "file_links",
