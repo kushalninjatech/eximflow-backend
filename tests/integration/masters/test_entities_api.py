@@ -422,3 +422,47 @@ async def test_group_summary_counts_intercompany_once(
     # 1,000 USD external only: the 500 USD inter-company sale and purchase are left out.
     assert consolidated["open_sales_orders"]["amount"] == "83500.0000"
     assert consolidated["open_purchase_orders"]["amount"] == "0.0000"
+
+
+async def test_an_intercompany_sale_within_one_country_is_a_local_purchase(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    default = await default_entity(client, ws)
+    seller_party = await ok(
+        await client.post(
+            f"{API}/parties",
+            json={"legal_name": "Synthetic Mills Pvt Ltd", "roles": ["supplier"], "country": "IN"},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    await ok(
+        await client.patch(
+            f"{ENTITIES}/{default['id']}",
+            json={"party_id": seller_party["id"]},
+            headers=with_etag(ws.headers(), default["version"]),
+        )
+    )
+    sister = await ok(
+        await client.post(
+            ENTITIES,
+            json={
+                "code": "IN2",
+                "legal_name": "Synthetic Trading Pvt Ltd",
+                "country": "IN",
+                "base_currency": "INR",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    so = await sales_order(client, ws, sister["party_id"], await acetone(client, ws))
+    await ok(await transition(client, ws, f"{SO}/{so['id']}", "confirmed"))
+    po = await ok(
+        await client.post(
+            f"{SO}/{so['id']}/intercompany-purchase-order", json={}, headers=ws.headers()
+        ),
+        201,
+    )
+    assert po["entity_id"] == sister["id"]
+    assert po["trade_direction"] == "export"

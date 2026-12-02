@@ -392,7 +392,13 @@ class EntityService:
             PurchaseOrderCreate(
                 supplier_id=seller.party_id,
                 entity_id=buyer.id,
-                trade_direction=TradeDirection.IMPORT,
+                # Across borders the buyer imports (ADR 0139); two entities of one country trade
+                # like any local supply.
+                trade_direction=(
+                    TradeDirection.IMPORT
+                    if seller.country != buyer.country
+                    else TradeDirection.EXPORT
+                ),
                 currency=so.currency,
                 incoterm=so.incoterm,
                 incoterm_place=so.incoterm_place,

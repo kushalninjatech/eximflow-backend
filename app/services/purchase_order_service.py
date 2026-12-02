@@ -408,7 +408,7 @@ class PurchaseOrderService(OrderBase):
         lines = await self._r.purchase_order_lines.for_parent(po.id)
         products = await self._sales.queries.product_facts([ln.product_id for ln in lines])
         hs, categories, flags = product_rule_facts(products)
-        destination = po.destination_country or await self._home_country()
+        destination = po.destination_country or await self._home_country(po.entity_id)
         transport = mode or (TransportMode(po.transport_mode) if po.transport_mode else None)
         facts = RuleFacts(
             trade_direction=TradeDirection.IMPORT,
@@ -445,18 +445,24 @@ class PurchaseOrderService(OrderBase):
             ],
         )
 
-    async def _home_country(self) -> str:
+    async def _home_country(self, entity_id: uuid.UUID | None = None) -> str:
+        """The buying entity's country (ADR 0130), else the workspace's."""
+        if entity_id is not None and self._r.entities is not None:
+            entity = await self._r.entities.get(entity_id)
+            if entity is not None:
+                return entity.country
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         return (tenant.country if tenant is not None else None) or UNKNOWN_COUNTRY
 
     async def _check_import(self, po: PurchaseOrder, *, supplier_country: str | None) -> None:
         """An import comes from a supplier abroad: origin defaults to the supplier's country,
-        destination to the workspace's, and the two must differ (ADR 0139 §1)."""
+        destination to the buying entity's (ADR 0130; the workspace's for the default entity), and
+        the two must differ (ADR 0139 §1)."""
         if po.trade_direction != TradeDirection.IMPORT:
             return
         po.origin_country = po.origin_country or supplier_country
         if po.destination_country is None:
-            home = await self._home_country()
+            home = await self._home_country(po.entity_id)
             po.destination_country = None if home == UNKNOWN_COUNTRY else home
         if po.origin_country is None:
             raise UnprocessableError(

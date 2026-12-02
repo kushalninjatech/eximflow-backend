@@ -48,8 +48,10 @@ entity when another entity trades with it) and the usual archive/version/audit c
 `entity_id` (NOT NULL, FK) is added to the transactional headers: requirements, quotations, sales
 orders, purchase orders, shipments, invoices, invoice notes, payments received, inward
 remittances, letters of credit, customs jobs, customs declarations, bank submissions, incentive
-claims, order advances, outgoing payments, samples, buyer purchase orders and LC terms sheets;
-and to registrations, company bank accounts and locations. Lines and other children belong to
+claims, order advances, outgoing payments, samples, buyer purchase orders, LC terms sheets,
+goods receipts, lots and supplier bills; and to registrations, company bank accounts and
+locations. A goods receipt or supplier bill follows its purchase order, a lot its receipt (opening
+stock: its location); lot allocations and stock movements follow their lot. Lines and other children belong to
 their header. (Buyer POs and LC terms sheets belong to a sales order; they carry the column so a
 member limited to some entities can't open another entity's by id.)
 
@@ -126,7 +128,9 @@ it). Its registrations come from `GET /registrations?location_id=`; a registrati
 is validated by the location's country pack.
 
 Records reference locations: sales orders `ship_from_location_id` and `bill_from_location_id`,
-purchase orders `ship_to_location_id`. A location must be live and belong to the record's entity
+purchase orders `ship_to_location_id`, goods receipts and lots `location_id` (buy-stock's columns,
+foreign keys since 0070, `NOT VALID` because rows written before locations existed can't point at
+one). A location must be live and belong to the record's entity
 (422 `location_invalid`; a trigger backs this up for writers that skip the service).
 
 ## Consequences
