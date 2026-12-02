@@ -161,6 +161,14 @@ new cell needs `KNOWN_CELLS`. GB and SG (G2) get their own `facts.py` the same w
     documents and books are 10. The retention-residency acceptance line "customs documents and
     invoices 10 years" holds for France (10 years from the close of the financial year), not for
     Germany.
+  - IN invoices already print a Rule 46 endorsement through document declarations (ADR 0124,
+    `app/packs/in_/documents.py`, register item IN-RULE46-ENDORSEMENT) in a shortened form
+    ("SUPPLY MEANT FOR EXPORT UNDER BOND OR LETTER OF UNDERTAKING ... (LUT ARN ...)"). The
+    verified wording (Notification 17/2017-Central Tax), which the `EXPORT_LUT` and
+    `EXPORT_IGST_PAID` legends carry, begins "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ
+    DEVELOPER FOR AUTHORISED OPERATIONS". invoice-tax (0231) should print the treatment's legend
+    and retire the declaration or derive it from the treatment, so an invoice never carries two
+    endorsements.
   - CN's import-VAT base (customs value + duty + consumption tax, VAT Law art. 14) is verified, but
     the CIF basis is not, so CN has no customs-value row yet.
   - The EU export exemption (art. 146) is to verify only because EUR-Lex returned empty pages;
