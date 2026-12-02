@@ -294,6 +294,8 @@ class ApprovalService:
                 status=ApprovalStatus.PENDING.value,
                 ai_run_id=data.ai_run_id,
                 dedupe_key=data.dedupe_key,
+                desk_case_id=data.desk_case_id,
+                desk_turn_id=data.desk_turn_id,
             )
         )
         if decision.automatic:
@@ -1273,6 +1275,8 @@ def to_read(
         ai_run_id=approval.ai_run_id,
         outbox_item_id=approval.outbox_item_id,
         never_automatic=action_spec(action).never_automatic,
+        desk_case_id=approval.desk_case_id,
+        desk_turn_id=approval.desk_turn_id,
         created_at=approval.created_at,
         version=approval.version,
     )

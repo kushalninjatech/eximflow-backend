@@ -414,6 +414,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | AI-07 | Learned facts | Panel | /automations | Facts awaiting confirmation | AI | Exists |
 | AI-08 | Rule suggestions | Panel | /rule-packs | AI-suggested rules to accept, edit or reject | AI | Exists |
 | AI-09 | "Draft with AI" buttons | Panel | (record editors) | On quotation, PI, documents and composer: fills the same form a person would | AI | New |
+| AI-10 | Next steps | Panel | (shipment, invoice, enquiry) | The record's open items from its desk: deadlines, who it waits on, what AI does next; pause, resume, look now | AI | New |
+| AI-11 | Desk case | Page | /desk-cases/:id | One desk on one record: open items, turns, the candidates, what was chosen and why | AI | New |
 | AI-14 | AI usage and allowances | Page | /settings/ai-usage | This month's AI usage per meter against the plan's allowance, overage, which AI is paused, what happens at 100% (pause or continue), CSV export (ADR 0214) | AI | New |
 
 ## U — Print layouts (generated PDFs)

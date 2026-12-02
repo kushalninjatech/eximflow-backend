@@ -136,3 +136,4 @@ These lines mention `TODO(verify)` without being something to check:
 - `docs/product/GLOBAL_PLAN.md` ('no open `TODO(verify)` on a rule that blocks'): describes the sign-off convention
 - `docs/product/GLOBAL_PLAN.md` ('`verify-signoff`'): the plan row for G5 sign-off
 - `docs/product/GLOBAL_PLAN.md` ('290 facts unverified'): risk row; the facts are in research/global/UNVERIFIED.md
+- `docs/adr/0211-*.md` ('## TODO(verify)'): section heading; the ADR says there is nothing to verify

@@ -844,3 +844,4 @@ ignore:
   - {path: docs/product/GLOBAL_PLAN.md, text: "no open `TODO(verify)` on a rule that blocks", reason: "describes the sign-off convention"}
   - {path: docs/product/GLOBAL_PLAN.md, text: "`verify-signoff`", reason: "the plan row for G5 sign-off"}
   - {path: docs/product/GLOBAL_PLAN.md, text: "290 facts unverified", reason: "risk row; the facts are in research/global/UNVERIFIED.md"}
+  - {path: docs/adr/0211-*.md, text: "## TODO(verify)", reason: "section heading; the ADR says there is nothing to verify"}

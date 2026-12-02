@@ -1477,6 +1477,7 @@ ACTION_LABELS: Final[dict[str, str]] = {
     "delete_data": "Delete data",
     "confirm_memory": "Remember a fact learned by AI",
     "adopt_rule": "Add a suggested document rule",
+    "apply_record_change": "Update a record with what AI read",
 }
 
 RECIPIENT_CLASS_LABELS: Final[dict[str, str]] = {
@@ -1557,6 +1558,7 @@ ACTIVITY: Final[dict[str, str]] = {
 }
 
 TIMER_KIND_LABELS: Final[dict[str, str]] = {
+    "desk.wake": "a desk's next look at a record",
     "shipment.cutoff_reminder": "a cut-off reminder",
     "approval.expire": "an approval expiry",
     "quotation.expire": "a quotation expiry",
@@ -3730,3 +3732,103 @@ EVENT_LINES.update(
         "workspace.security_updated": "Sign-in security changed",
     }
 )
+# ---------------------------------------------------------------- desks (ADR 0210 §4, ADR 0211)
+
+DESK_NAMES: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+
+DESK_CASE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Working",
+    "paused": "Paused",
+    "closed": "Closed",
+}
+
+DESK_TURN_STATUS_LABELS: Final[dict[str, str]] = {
+    "completed": "Done",
+    "stale": "Record changed meanwhile: planned again",
+    "deferred": "Waiting to try again",
+    "failed": "Something went wrong",
+    "skipped": "Nothing done",
+    "needs_review": "Needs a person to look",
+}
+
+DESK_TRIGGER_LABELS: Final[dict[str, str]] = {
+    "opened": "Record created",
+    "event": "Something changed on the record",
+    "timer": "Planned check",
+    "person": "Asked by a person",
+    "replan": "Planned again after a change",
+    "handoff": "Handed over by another desk",
+}
+
+DESK_PROVENANCE_LABELS: Final[dict[str, str]] = {
+    "person": "Entered by a person",
+    "master_data": "From your master data",
+    "deterministic": "Worked out from your records",
+    "external_system": "From a carrier or bank system",
+    "ai_trusted_input": "Suggested by AI from your records",
+    "ai_untrusted_input": "Read by AI from an outside message or document",
+}
+
+DESK_OUTCOME_LABELS: Final[dict[str, str]] = {
+    "done": "Done",
+    "unchanged": "Already done",
+    "proposed": "Sent to Approvals",
+    "enqueued": "Started",
+    "waiting": "Waiting",
+    "deferred": "Later",
+    "not_selected": "Not now",
+    "refused": "Refused",
+    "failed": "Failed",
+    "rolled_back": "Undone: the record changed meanwhile",
+}
+
+DESK_REASONS: Final[dict[str, str]] = {
+    "daily_cap": "Reached today's limit of {limit} looks at this record; it continues tomorrow.",
+    "paused": "Paused by a person.",
+    "closed": "Nothing left to do on this record.",
+    "feature_off": "This desk is turned off.",
+    "desk_unavailable": "This desk isn't available here.",
+    "over_budget": "This record's AI budget for the month is used up; working in the default order.",
+    "snapshot_too_large": "Too much to weigh at once; working in the default order.",
+    "no_selector": "Working in the default order.",
+    "stale_record": "The record changed while AI was planning; it planned again.",
+    "unknown_candidate": "AI picked a step that wasn't offered; nothing was done.",
+    "duplicate_choice": "AI picked the same step twice; nothing was done.",
+    "two_for_one_item": "AI picked two steps for one item; nothing was done.",
+    "deferred_past_deadline": "AI tried to put a step off past its deadline; nothing was done.",
+    "no_valid_output": "AI's answer couldn't be used; nothing was done.",
+    "providers_unavailable": "AI couldn't be reached; it tries again shortly.",
+    "plan_failed": "Something went wrong while planning; it tries again on the next change.",
+}
+
+DESK_ERRORS: Final[dict[str, str]] = {
+    "not_found": "Nothing found for this desk and record.",
+    "command_not_allowed": "AI isn't allowed to make this change.",
+    "command_refused_line": "{actor} was refused: {command}",
+    "bad_command": "AI asked for a change that isn't valid.",
+    "version_unknown": "AI tried to change a record it hadn't read.",
+    "stale_record": "The record changed after AI read it. AI will look again.",
+    "record_changed": "The record changed after AI suggested this. Reject it; AI suggests again "
+    "if it's still needed.",
+    "record_change_not_allowed": "AI can't suggest this kind of change.",
+    "already_paused": "AI is already paused on this record.",
+    "not_paused": "AI isn't paused on this record.",
+    "closed": "Nothing is left for AI on this record.",
+    "desk_unavailable": "This desk isn't available in this workspace.",
+    "handoff_to_itself": "A desk can't hand work to itself.",
+}
+
+DESK_ACTIVITY: Final[dict[str, str]] = {
+    "opened": "{desk} started working on this record",
+    "paused": "{desk} paused",
+    "resumed": "{desk} resumed",
+    "woken": "{desk} asked to look now",
+    "closed": "{desk} finished: nothing left to do",
+    "turn": "{desk}: {status}",
+    "handoff": "{source} handed this to the {target}",
+}

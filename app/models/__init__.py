@@ -31,6 +31,7 @@ from app.models.customs import (
 )
 from app.models.data_rights import TenantDataRequest
 from app.models.delivery import OutboundSend
+from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.models.document import (
     CanonicalField,
     Document,
@@ -193,6 +194,9 @@ __all__ = [
     "CustomsDeclarationLine",
     "CustomsJob",
     "CustomsJobCharge",
+    "DeskCase",
+    "DeskCaseLink",
+    "DeskTurn",
     "Discrepancy",
     "DiscrepancyAIReview",
     "DocRequirementRule",

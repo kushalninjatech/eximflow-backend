@@ -41,6 +41,7 @@ from app.workers import (  # noqa: E402
     ai_usage_tasks,  # noqa: F401
     approval_tasks,  # noqa: F401
     data_rights,  # noqa: F401
+    desks,  # noqa: F401
     documents,  # noqa: F401
     exports,  # noqa: F401
     extraction,  # noqa: F401

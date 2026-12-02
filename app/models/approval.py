@@ -116,6 +116,14 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         Index("ix_approvals_queue", "tenant_id", "status", "created_at"),
         Index("ix_approvals_subject", "tenant_id", "subject_type", "subject_id"),
         Index("ix_approvals_automation", "tenant_id", "automation", "created_at"),
+        Index(
+            "ix_approvals_desk_case_id",
+            "desk_case_id",
+            postgresql_where=text("desk_case_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "desk_turn_id IS NULL OR desk_case_id IS NOT NULL", name="desk_turn_has_case"
+        ),
     )
 
     automation: Mapped[str] = mapped_column(String(32))
@@ -173,6 +181,12 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
     outbox_item_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Callers (workflow runs) pass one so a retried run never proposes twice.
     dedupe_key: Mapped[str | None] = mapped_column(String(200), default=None)
+    # Proposed by a desk (ADR 0211): its case, and the turn (`desk_turns` is partitioned, so the
+    # turn id carries no foreign key).
+    desk_case_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("desk_cases.id", ondelete="RESTRICT"), default=None
+    )
+    desk_turn_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
 class AutonomyPolicy(

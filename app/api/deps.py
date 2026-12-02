@@ -95,6 +95,7 @@ from app.repositories.customs import (
     CustomsLookupRepository,
 )
 from app.repositories.data_rights import DataRightsRepositories
+from app.repositories.desk import DeskRepositories
 from app.repositories.document import DocumentRepositories
 from app.repositories.document_records import (
     DocumentDataOverrideRepository,
@@ -226,6 +227,7 @@ from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
 from app.services.data_rights_service import DataRightsService, data_rights_settings
+from app.services.desk_case_service import DeskCaseService
 from app.services.dev_workspace_service import DevWorkspaceService, dev_workspaces_enabled
 from app.services.document_editor_service import DocumentEditorService
 from app.services.document_field_service import DocumentFieldService
@@ -287,6 +289,7 @@ from app.services.purser_service import PurserService, PurserSettings
 from app.services.quotation_service import QuotationService
 from app.services.realisation_service import RealisationService
 from app.services.receivables_service import ReceivablesService
+from app.services.record_changes import RecordChangeApplier, ShipmentRecordChanges
 from app.services.recovery_wording import (
     ReaderRecoveryWriter,
     RecoveryWriter,
@@ -464,6 +467,15 @@ def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
         await features.require(feature)
 
     return _check
+
+
+def get_desk_case_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> DeskCaseService:
+    """Desk cases (ADR 0211): reads, pause/resume and wake, on the request's transaction."""
+    return DeskCaseService(ctx, DeskRepositories.on(db), features)
 
 
 def get_ai_feature_gate(sessions: SessionMaker = Depends(get_session_factory)) -> AIFeatureGate:
@@ -1185,6 +1197,14 @@ def get_approval_service(
         # Approving "change bank details" is the second person's verification (ADR 0079).
         ActionType.CHANGE_BANK_DETAILS: BankVerificationApplier(
             bank_account_service(db, ctx, reveal=False), PartyBankAccountRepository(db)
+        ),
+        # A record change AI proposed, applied by the approving person (ADR 0211).
+        ActionType.APPLY_RECORD_CHANGE: RecordChangeApplier(
+            {
+                "shipment": ShipmentRecordChanges(
+                    ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+                )
+            }
         ),
     }
     return ApprovalService(
