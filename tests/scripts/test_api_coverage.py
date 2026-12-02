@@ -177,6 +177,32 @@ def test_rewrite_is_idempotent_and_keeps_the_generated_list_out_of_notes() -> No
     assert addresses.note == ""
 
 
+@pytest.mark.parametrize(
+    ("cell", "note"),
+    [
+        (
+            "main (validated by the pack (ADR 0119); board)",
+            "validated by the pack (ADR 0119); board",
+        ),
+        ("main ((validated (ADR 0119)))", "validated (ADR 0119)"),
+        ("main (a) and (b)", "(a) and (b)"),
+        ("change (plain note)", "plain note"),
+        ("main", ""),
+    ],
+)
+def test_notes_with_inner_parentheses_round_trip(cell: str, note: str) -> None:
+    """The note is unwrapped only when its outer parentheses match each other, so a note that
+    contains parentheses isn't wrapped once more on every run."""
+    status, parsed = cov.parse_status(cell)
+    assert parsed == note
+    assert status is not None
+    row = cov.Row(
+        line=0, cells=["`GET /x`"], endpoints=[], screens=[], phase="C0", status=status, note=parsed
+    )
+    rendered = cov.status_cell(row, cov.Assessment(status))
+    assert cov.parse_status(rendered) == (status, parsed)
+
+
 def test_totals_count_endpoints_by_status_and_phase() -> None:
     block = cov.totals(cov.parse_plan(PLAN), ROUTES)
     assert f"**{len(ROUTES)} routes**" in block
