@@ -7,10 +7,13 @@
 - The only loader is a fixed dictionary of our partials (`_base.html`, `_macros.html`), so
   `{% include %}` / `{% extends %}` can never reach the file system.
 - Output is capped; a template that tries to produce more fails.
+- Words around the data come from the label catalog of the document's language (`t`, ADR 0124),
+  an environment global so imported macros see it too; `lang` is the language code.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -22,6 +25,7 @@ from jinja2.exceptions import SecurityError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from app.core.compose_constants import ComposeDocType
+from app.services.compose import labels as catalog
 
 MAX_SOURCE_CHARS = 200_000
 MAX_OUTPUT_CHARS = 2_000_000
@@ -65,6 +69,8 @@ _NAMES = {
     ComposeDocType.DRAFT: "Bill of exchange",
     ComposeDocType.QUOTATION: "Quotation",
     ComposeDocType.SUPPLIER_PO: "Purchase order to supplier",
+    ComposeDocType.BC: "Beneficiary certificate",
+    ComposeDocType.SHIPPING_ADVICE: "Shipment advice",
 }
 
 
@@ -95,8 +101,30 @@ def builtin(doc_type: ComposeDocType) -> BuiltinTemplate:
     return builtin_templates()[doc_type]
 
 
+def environment(language: str = catalog.DEFAULT_LANGUAGE) -> ImmutableSandboxedEnvironment:
+    """The sandbox of a language: `t` (its labels) and `lang` are globals. A language without a
+    catalog renders in English."""
+    return _environment(catalog.supported(language) or catalog.DEFAULT_LANGUAGE)
+
+
+_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+
+
+def fill(label: object, **values: object) -> str:
+    """`{{ t.ci.total_value | fill(incoterm=..., currency=...) }}`: the label's `{name}`
+    placeholders replaced in one pass (a value that itself contains `{x}` is never re-filled).
+    A placeholder without a value is an error, never printed as is."""
+
+    def one(m: re.Match[str]) -> str:
+        if m.group(1) not in values:
+            raise TemplateRenderError(f"No value for {{{m.group(1)}}} in a label.", kind="label")
+        return str(values[m.group(1)])
+
+    return _PLACEHOLDER.sub(one, str(label))
+
+
 @cache
-def environment() -> ImmutableSandboxedEnvironment:
+def _environment(language: str) -> ImmutableSandboxedEnvironment:
     env = ImmutableSandboxedEnvironment(
         loader=DictLoader(partials()),
         autoescape=True,
@@ -109,6 +137,9 @@ def environment() -> ImmutableSandboxedEnvironment:
     # Nothing random or wall-clock dependent: the same context always renders the same bytes.
     env.globals.pop("lipsum", None)
     env.globals.pop("cycler", None)
+    env.filters["fill"] = fill
+    env.globals["t"] = catalog.labels(language)
+    env.globals["lang"] = language
     return env
 
 
@@ -124,9 +155,11 @@ def compile_source(source: str) -> None:
         ) from exc
 
 
-def render(source: str, view: Mapping[str, Any]) -> str:
+def render(
+    source: str, view: Mapping[str, Any], *, language: str = catalog.DEFAULT_LANGUAGE
+) -> str:
     compile_source(source)
-    env = environment()
+    env = environment(language)
     try:
         template = env.from_string(source)
         out: list[str] = []

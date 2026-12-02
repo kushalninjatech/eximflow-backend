@@ -48,7 +48,7 @@ from app.repositories.tracking_unit import tracking_unit
 from app.schemas.memory import MemoryProposal, ProvenanceEntry
 from app.schemas.tracking import TrackingSubscribe
 from app.seed.demo_ai import classification, requirement
-from app.seed.demo_data import BL_SHIPMENT, LANES, PARTIES, PRODUCTS, SHIPMENTS
+from app.seed.demo_data import BL_SHIPMENT, LANES, LC_SHIPMENT, PARTIES, PRODUCTS, SHIPMENTS
 from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.document_render_service import DocumentRenderService
 from app.services.document_service import DocumentService, DocumentSettings
@@ -121,6 +121,7 @@ class DemoFlows:
 
     async def run(self) -> None:
         await self.index_products()
+        await self.letter_of_credit()
         await self.generated_documents()
         await self.inbox()
         await self.document_reading()
@@ -214,6 +215,42 @@ class DemoFlows:
         registry = TimerHandlerRegistry()
         registry.register(PRODUCT_INDEX_TIMER, make_product_index(self.w.product_index))
         await TimerDispatchService(self.w.sessions, registry).fire_due(self.s.ctx, now=clock.now())
+
+    # ---------------------------------------------------------------- letter of credit
+
+    async def letter_of_credit(self) -> None:
+        """EXP-0406 (Antwerp, LC at sight) gets its documentary credit: synthetic MT700 text
+        whose 46A asks for a beneficiary's certificate and a shipment advice (ADR 0124)."""
+        ship = self.shipment(LC_SHIPMENT)
+        if ship.get("lc_id"):
+            return
+        lines = await self.s.api.get(f"shipments/{ship['id']}/lines")
+        currency = lines[0]["value_currency"]
+        value = sum(Decimal(str(ln["value_amount"])) for ln in lines)
+        amount = (value * Decimal("1.02")).quantize(Decimal("0.01"))
+        today = self.s.today
+        lane = LANES[SHIPMENTS[[s.number for s in SHIPMENTS].index(LC_SHIPMENT)].lane]
+
+        def yymmdd(days: int) -> str:
+            return (today + timedelta(days=days)).strftime("%y%m%d")
+
+        mt700 = (
+            f":20:SYN/BE/LC/{LC_SHIPMENT}\n:31C:{yymmdd(-12)}\n:31D:{yymmdd(75)}ANTWERP\n"
+            f":32B:{currency}{format(amount, 'f').replace('.', ',')}\n:39A:5/5\n"
+            f":44E:{lane.pol}\n:44F:{lane.pod}\n:44C:{yymmdd(30)}\n"
+            ":45A:ETHYL ACETATE 99.8 PCT MIN IN IBC TANKS AS PER PROFORMA INVOICE\n"
+            ":46A:+SIGNED COMMERCIAL INVOICE IN 3 ORIGINALS\n+PACKING LIST IN 3 COPIES\n"
+            "+FULL SET CLEAN ON BOARD OCEAN BILLS OF LADING MADE OUT TO ORDER\n"
+            "+CERTIFICATE OF ORIGIN ISSUED BY CHAMBER OF COMMERCE\n"
+            "+BENEFICIARY'S CERTIFICATE CERTIFYING THAT ONE SET OF NON-NEGOTIABLE DOCUMENTS"
+            " HAS BEEN SENT TO THE APPLICANT BY COURIER WITHIN 5 DAYS AFTER SHIPMENT.\n"
+            "+COPY OF SHIPMENT ADVICE SENT TO APPLICANT WITHIN 3 DAYS AFTER SHIPMENT\n"
+            ":47A:+ALL DOCUMENTS MUST SHOW THE CREDIT NUMBER.\n"
+        )
+        lc = await self.s.api.post("letters-of-credit", {"mt700": mt700})
+        await self.s.api.patch(f"shipments/{ship['id']}", {"lc_id": lc["id"]}, ship["version"])
+        self.s.shipments[LC_SHIPMENT] = await self.s.api.get(f"shipments/{ship['id']}")
+        self.s.bump("letters_of_credit")
 
     # ---------------------------------------------------------------- generated documents
 

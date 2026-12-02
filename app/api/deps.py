@@ -84,6 +84,7 @@ from app.repositories.company import (
     PaymentTermRepository,
 )
 from app.repositories.compose import ComposeRepositories
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.customs import (
     CustomsChecklistRepository,
@@ -224,6 +225,7 @@ from app.services.collections_service import CollectionsService
 from app.services.comment_service import CommentService
 from app.services.company_service import BrandSettings, CompanyService
 from app.services.compose_service import ComposeService, ComposeSettings
+from app.services.consistency_service import ConsistencyService
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
 from app.services.customs_declaration_service import CustomsDeclarationService
@@ -1360,6 +1362,22 @@ async def get_compose_service(
     )
 
 
+def get_consistency_service(
+    db: AsyncSession = DB,
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ConsistencyService:
+    return ConsistencyService(
+        ctx,
+        repos,
+        CustomsDeclarationRepository(db),
+        CustomsDeclarationLineRepository(db),
+        CostDocumentRepository(db),
+        costs_visible=can_see_costs(current.permissions),
+    )
+
+
 def get_packing_list_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -2016,6 +2034,7 @@ def get_shipment_check_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     checks: CheckService = Depends(get_check_service),
+    consistency: ConsistencyService = Depends(get_consistency_service),
 ) -> ShipmentCheckService:
     repos = ShipmentRepositories.from_session(db)
     return ShipmentCheckService(
@@ -2026,6 +2045,7 @@ def get_shipment_check_service(
         DiscrepancyRepository(db),
         checks,
         ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        consistency,
     )
 
 

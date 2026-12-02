@@ -22,7 +22,13 @@ from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
-from app.core.rules_constants import CheckRunTrigger, DiscrepancyStatus, RuleOrigin, Severity
+from app.core.rules_constants import (
+    CheckOperator,
+    CheckRunTrigger,
+    DiscrepancyStatus,
+    RuleOrigin,
+    Severity,
+)
 from app.core.tenancy import TenantContext
 from app.models.check import CheckRule, CheckRun, Discrepancy
 from app.repositories.activity import AuditRepository, EventRepository
@@ -61,6 +67,21 @@ def check_rule_spec(row: CheckRule) -> CheckRuleSpec:
             "is_active": row.is_active,
         }
     )
+
+
+def without_presence_on(
+    findings: Sequence[Finding], sources: frozenset[str] | set[str]
+) -> list[Finding]:
+    """Findings, less "missing" (presence) findings about `sources`: records kept without their
+    document (a BL number and dates typed in, no file yet) can't show a consignee, so their
+    absence there is no finding (ADR 0125)."""
+    if not sources:
+        return list(findings)
+    return [
+        f
+        for f in findings
+        if not (f.operator is CheckOperator.PRESENCE and f.subject_source in sources)
+    ]
 
 
 class CheckService:
@@ -155,13 +176,17 @@ class CheckService:
 
     # ------------------------------------------------------------ runs
 
-    async def run(self, request: CheckRunRequest) -> CheckRunRead:
+    async def run(
+        self, request: CheckRunRequest, *, record_only: frozenset[str] = frozenset()
+    ) -> CheckRunRead:
         started = clock.now()
         as_of = request.as_of or started.date()
         lc: LCTerms | None = await self._lcs.terms(request.lc_id) if request.lc_id else None
         source, specs, ids = await self.specs()
         check_input = CheckInput(fields=request.fields, documents=request.documents)
-        findings = run_checks(check_input, specs, lc=lc, as_of=as_of)
+        findings = without_presence_on(
+            run_checks(check_input, specs, lc=lc, as_of=as_of), record_only
+        )
         inputs = check_input.model_dump(mode="json")
         run = await self._runs.add(
             CheckRun(

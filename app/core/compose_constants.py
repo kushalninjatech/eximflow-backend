@@ -28,6 +28,12 @@ class ComposeDocType(StrEnum):
     DRAFT = "DRAFT"
     QUOTATION = "QUOTATION"  # our offer to a buyer (migration 0051, ADR 0089)
     SUPPLIER_PO = "SUPPLIER_PO"  # our purchase order to a supplier (migration 0051, ADR 0089)
+    # The statements a letter of credit (46A/47A) or the buyer asks the beneficiary to certify
+    # (migration 0063, ADR 0124).
+    BC = "BC"
+    # Shipment advice to the buyer: vessel, transport document, containers, dates, values
+    # (migration 0063, ADR 0124; the registry code the LC parser already uses).
+    SHIPPING_ADVICE = "SHIPPING_ADVICE"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
@@ -47,6 +53,18 @@ AGREEMENT_TYPES: Final = frozenset(
 )
 # Documents that print what we pay suppliers: only roles that may see costs read them (ADR 0025).
 COST_DOC_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})
+# Every document type a generated document of the core set prints (CORE_PRODUCT_CHECKLIST §4.7).
+CORE_SHIPMENT_TYPES: Final = (
+    ComposeDocType.CI,
+    ComposeDocType.PL,
+    ComposeDocType.SI,
+    ComposeDocType.VGM,
+    ComposeDocType.DRAFT,
+    ComposeDocType.LC_COVER,
+    ComposeDocType.BC,
+    ComposeDocType.SHIPPING_ADVICE,
+    ComposeDocType.COO,
+)
 # Exports besides the PDF (BUILD_PROMPT §8.5): Word and Excel for invoices and packing lists.
 OFFICE_EXPORT_TYPES: Final = frozenset({ComposeDocType.CI, ComposeDocType.PL})
 

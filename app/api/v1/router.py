@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     comments,
     company,
     compose,
+    consistency,
     country_packs,
     customs,
     dashboards,
@@ -105,6 +106,7 @@ api_router.include_router(sales.router)
 api_router.include_router(sales.costing_router)
 api_router.include_router(rule_packs.router)
 api_router.include_router(checks.router)
+api_router.include_router(consistency.router)
 api_router.include_router(customs.router)
 api_router.include_router(bank_submissions.router)
 api_router.include_router(letters_of_credit.router)

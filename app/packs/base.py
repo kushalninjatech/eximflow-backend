@@ -703,6 +703,63 @@ class RegistrationType:
 OTHER_REGISTRATION = RegistrationType("OTHER", "Other registration", hint="as issued", expires=True)
 
 
+# ---------------------------------------------------------------------------------------------
+# Declarations printed on documents we generate (ADR 0124): the wording a jurisdiction prescribes
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationFacts:
+    """What a document declaration's condition may look at. Master data only, never message
+    text: the document's type and direction, and the registrations the issuing company holds on
+    the document date (type code -> number)."""
+
+    document_type: str
+    trade_direction: TradeDirection
+    registrations: Mapping[str, str] = field(default_factory=dict)
+    payment_method: str | None = None
+    has_lc: bool = False
+
+
+type DeclarationCondition = Callable[[DeclarationFacts], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentDeclaration:
+    """A sentence a document of these types prints. `text` is the wording as the rule gives it;
+    `{TYPE}` placeholders take the number of the company's registration of that type (a
+    declaration whose registration is missing never applies). `label` names a translatable
+    version in the document label catalog (generic wording only: statutory wording prints as the
+    law words it). `replaces` drops `_global` declarations of those codes."""
+
+    code: str  # stable, lower_snake with dots ("in.ci.export_under_lut")
+    document_types: frozenset[str]
+    text: str
+    directions: tuple[TradeDirection, ...] = (TradeDirection.EXPORT,)
+    when: DeclarationCondition | None = None
+    label: str | None = None
+    replaces: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    verify: str | None = None
+
+    def placeholders(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(re.findall(r"\{([A-Z][A-Z0-9_]*)\}", self.text)))
+
+    def applies(self, facts: DeclarationFacts) -> bool:
+        if facts.document_type not in self.document_types:
+            return False
+        if facts.trade_direction not in self.directions:
+            return False
+        if any(not facts.registrations.get(p) for p in self.placeholders()):
+            return False
+        return self.when is None or self.when(facts)
+
+    def render(self, facts: DeclarationFacts) -> str:
+        """The text with each registration number filled in (call only when it applies)."""
+        return re.sub(
+            r"\{([A-Z][A-Z0-9_]*)\}", lambda m: facts.registrations[m.group(1)], self.text
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class CountryPack:
     code: str  # ISO alpha-2, "EU", or "_global"
@@ -727,6 +784,9 @@ class CountryPack:
     remittance: RemittanceScheme | None = None
     # Effective-dated parameters shown on SET-11 (ADR 0105).
     parameters: tuple[PackParameter, ...] = ()
+    # Declarations its documents must print (ADR 0124); `_global`'s print everywhere unless
+    # a country declaration replaces them.
+    document_declarations: tuple[DocumentDeclaration, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:

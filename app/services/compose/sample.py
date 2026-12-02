@@ -9,8 +9,10 @@ from decimal import Decimal
 from app.core.compose_constants import ComposeDocType
 from app.services.compose.context import (
     AddressSnap,
+    AdviceSnap,
     BillSnap,
     BookingSnap,
+    CertificateSnap,
     ComposeContext,
     ContainerSnap,
     DGSnap,
@@ -20,7 +22,9 @@ from app.services.compose.context import (
     MasterSnapshot,
     OrderTotalsSnap,
     PartySnap,
+    StatementSnap,
     TaxIdSnap,
+    TransportDocSnap,
 )
 
 
@@ -212,6 +216,48 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                     ),
                     EnclosureSnap(type_code="CI", name="Commercial invoice", number="INV-1"),
                 ],
+            }
+        )
+    elif doc_type is ComposeDocType.BC:
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "certificate": CertificateSnap(
+                    title="BENEFICIARY'S CERTIFICATE",
+                    statements=[
+                        StatementSnap(
+                            source="lc_46a",
+                            reference="46A 6",
+                            clause=(
+                                "BENEFICIARY'S CERTIFICATE CERTIFYING THAT ONE SET OF"
+                                " NON-NEGOTIABLE DOCUMENTS HAS BEEN SENT TO THE APPLICANT"
+                            ),
+                            text=(
+                                "WE HEREBY CERTIFY THAT ONE SET OF NON-NEGOTIABLE DOCUMENTS"
+                                " HAS BEEN SENT TO THE APPLICANT."
+                            ),
+                        )
+                    ],
+                ),
+            }
+        )
+    elif doc_type is ComposeDocType.SHIPPING_ADVICE:
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "advice": AdviceSnap(
+                    transport_document=TransportDocSnap(
+                        type_code="BL",
+                        number="SYNBL0000001",
+                        issue_date=date(2026, 12, 10),
+                        on_board_date=date(2026, 12, 10),
+                        status="issued",
+                    ),
+                    buyer_insures=False,
+                    lc_clauses=["COPY OF SHIPMENT ADVICE SENT TO APPLICANT WITHIN 3 DAYS"],
+                ),
             }
         )
     goods = master.lc.goods_description if master.lc else None

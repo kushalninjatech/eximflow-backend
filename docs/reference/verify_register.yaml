@@ -401,6 +401,27 @@ items:
     anchors:
       - {path: docs/adr/0069-*.md, text: "the residency implications for the India cell"}
 
+  - id: IN-RULE46-ENDORSEMENT
+    country: IN
+    topic: CGST rule 46 export endorsement on documents
+    assumed: Export documents print "SUPPLY MEANT FOR EXPORT ... UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX (LUT ARN ...)" with a live LUT, else "... ON PAYMENT OF INTEGRATED TAX"; quoting the LUT ARN is assumed required.
+    used_in: India pack document declarations on invoices and packing lists (ADR 0124); G1 invoice-tax reuses the legend (GLOBAL_PLAN §5.3 cites the verified rule text).
+    why: A wrong endorsement can cost the zero-rating or the IGST refund on the export.
+    source: CGST Rules, rule 46 (current text, CBIC); a GST practitioner.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/documents.py, text: "the current text of CGST rule 46"}
+      - {path: docs/adr/0124-*.md, text: "the wording"}
+  - id: GLOBAL-ISBP821-PARAGRAPHS
+    country: global
+    topic: ISBP 821 paragraph numbers for beneficiary's certificates
+    assumed: The Part P paragraphs of ISBP 821 say a beneficiary's certificate shows the data and certification the credit requires, need not mirror its wording and must not conflict with it.
+    used_in: Beneficiary certificate generation and its on-screen explanation (ADR 0124).
+    why: Quoting a wrong paragraph undermines the explanation a banker will check.
+    source: ICC ISBP 821 (2023), Part P.
+    expert: banker
+    anchors:
+      - {path: app/services/compose/certificates.py, text: "the ISBP 821 paragraph"}
   # ------------------------------------------------------------------------- engineering
   - id: ENG-COMPOSIO-ARGUMENTS
     country: global

@@ -1,24 +1,24 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}BILL OF EXCHANGE{% endblock %}
+{% block heading %}{{ t.draft.heading }}{% endblock %}
 {% block body %}
-{% for copy_no in ["FIRST", "SECOND"] %}
+{% for which in ["text_first", "text_second"] %}
 <div class="exchange"{% if not loop.first %} style="page-break-before: always; margin-top: 8mm"{% endif %}>
 <table class="meta">
-  <tr><th>No.</th><td>{{ m.f("doc.number", doc.number) if loop.first else doc.number }}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) if loop.first else doc.date }}</td></tr>
-  {% if lc %}<tr><th>Credit no.</th><td colspan="3">{{ m.f("lc.number", lc.number) if loop.first else lc.number }}</td></tr>{% endif %}
-  <tr><th>Place</th><td colspan="3">{{ seller.address[-1] if seller.address else seller.country_name }}</td></tr>
-  <tr><th>For</th><td colspan="3"><strong>{% if loop.first %}{{ m.f("invoice.currency", terms.currency) }} {% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}{% else %}{{ terms.currency }} {{ totals.amount }}{% endif %}</strong></td></tr>
+  <tr><th>{{ t.draft.number }}</th><td>{{ m.f("doc.number", doc.number) if loop.first else doc.number }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) if loop.first else doc.date }}</td></tr>
+  {% if lc %}<tr><th>{{ t.refs.credit_no_short }}</th><td colspan="3">{{ m.f("lc.number", lc.number) if loop.first else lc.number }}</td></tr>{% endif %}
+  <tr><th>{{ t.draft.place }}</th><td colspan="3">{{ seller.address[-1] if seller.address else seller.country_name }}</td></tr>
+  <tr><th>{{ t.draft.amount_for }}</th><td colspan="3"><strong>{% if loop.first %}{{ m.f("invoice.currency", terms.currency) }} {% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}{% else %}{{ terms.currency }} {{ totals.amount }}{% endif %}</strong></td></tr>
 </table>
 {% if bill %}
-<p>{{ bill.tenor }} of this {{ copy_no }} of Exchange ({% if copy_no == "FIRST" %}Second{% else %}First{% endif %} of the same tenor and date being unpaid) pay to {{ bill.payee }} the sum of {{ bill.amount_words }} for value received.</p>
+<p>{{ t.draft[which] | fill(tenor=bill.tenor, payee=bill.payee, amount=bill.amount_words) }}</p>
 {% if bill.drawn_under %}<p>{{ bill.drawn_under }}</p>{% endif %}
 <div class="parties">
-  <div class="party"><h3>To (drawee)</h3>{% for l in bill.drawee %}<div>{{ l }}</div>{% endfor %}</div>
-  <div class="party"><h3>Drawer</h3><div>{{ seller.name }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}</div>
+  <div class="party"><h3>{{ t.parties.to_drawee }}</h3>{% for l in bill.drawee %}<div>{{ l }}</div>{% endfor %}</div>
+  <div class="party"><h3>{{ t.parties.drawer }}</h3><div>{{ seller.name }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}</div>
 </div>
 {% endif %}
-{% if refs.shipment %}<p>Our reference: {{ refs.shipment }}</p>{% endif %}
+{% if refs.shipment %}<p>{{ t.draft.our_reference | fill(reference=refs.shipment) }}</p>{% endif %}
 {{ m.signature(seller, signatory) }}
 </div>
 {% endfor %}
