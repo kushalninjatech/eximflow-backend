@@ -5,9 +5,9 @@
 - Implements: GLOBAL_PLAN §5.1 (wave G1, `pack-framework`)
 - Extends: ADR 0012 (pack framework), 0018 (reference-data posture), 0105 (effective-dated pack
   data)
-- Related: 0068 (retention on deletion), 0069 (cells), 0081 (`x-screens`); consumers 0231
-  (invoice-tax), 0232 (calendars), 0233 (retention-residency), 0236 (import-core), 0243
-  (doc-languages)
+- Related: 0068 (retention on deletion), 0069 (cells), 0081 (`x-screens`), 0127 (VERIFY register,
+  pack coverage); consumers 0231 (invoice-tax), 0232 (calendars), 0233 (retention-residency),
+  0236 (import-core), 0243 (doc-languages)
 
 ## Context
 
@@ -120,7 +120,9 @@ May not:
   obtained (owner decision 3); declarations stay drafts.
 
 `CountryPack.record_retention` (ADR 0068) remains the rule a workspace deletion applies today;
-retention-residency (0233) derives it from `retention` and raises `_global`'s default.
+retention-residency (0233) derives it from `retention` and raises `_global`'s default. Until
+then the record-keeping depth in `app/packs/coverage.py` (ADR 0127) keeps describing
+`record_retention`, because that is what deletion does; the two move together.
 
 ### 7. The pack contents test, and how later waves add data
 
@@ -142,7 +144,10 @@ specialisations. It checks that:
 Facts also refuse inconsistent values when built (`__post_init__`), so a bad row fails at import.
 
 To add data (G2–G5): put the rows in `app/packs/<pack>/facts.py`, wire them into the pack's
-`CountryPack(...)`, cite the research URL, and run `pytest tests/packs`. A new pack also needs a
+`CountryPack(...)`, cite the research URL, and run `pytest tests/packs`. A fact added as
+`to_verify` also needs an entry (or a `data:` anchor on an existing one) in
+`docs/reference/verify_register.yaml` and a regenerated `VERIFY.md` (`make verify-report`);
+`tests/scripts/test_verify_report.py` names the missing key. A new pack also needs a
 registry line; a new document type needs its migration and a line in `KNOWN_DOCUMENT_TYPES`; a
 new cell needs `KNOWN_CELLS`. GB and SG (G2) get their own `facts.py` the same way.
 

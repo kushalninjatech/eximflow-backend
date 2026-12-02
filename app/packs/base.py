@@ -760,21 +760,50 @@ class CountryPack:
 
     def facts(self) -> Iterator[PackFact]:
         """Every v2 fact the pack states, nested ones (evidence, levies) after their parent."""
+        return (fact for _, fact in self.keyed_facts())
+
+    def keyed_facts(self) -> Iterator[tuple[str, PackFact]]:
+        """Every v2 fact with a stable key: its kind and code (`retention:CUSTOMS_RECORDS`,
+        `calendar`), then its member state and window when it has them
+        (`retention:BUSINESS_RECORDS:NL`, `tax_treatment:EXPORT:2025-07-01..`); a nested fact
+        extends its parent's key (`tax_treatment:EXPORT_LUT:evidence`). The VERIFY register
+        anchors facts to verify by these keys (ADR 0127, ADR 0230)."""
+
+        def key(fact: PackFact, *parts: str) -> str:
+            out = list(parts)
+            if fact.member_state is not None:
+                out.append(fact.member_state)
+            if fact.effective_from is not None or fact.effective_to is not None:
+                start, end = fact.effective_from, fact.effective_to
+                out.append(
+                    f"{start.isoformat() if start else ''}..{end.isoformat() if end else ''}"
+                )
+            return ":".join(out)
+
         for treatment in self.tax_treatments:
-            yield treatment
+            parent = key(treatment, "tax_treatment", treatment.code)
+            yield parent, treatment
             if treatment.evidence is not None:
-                yield treatment.evidence
-        yield from self.e_invoice
-        yield from self.retention
-        for rule in self.customs_value:
-            yield rule
-            yield from rule.levies
-        yield from self.advance_filings
-        yield from self.calendar
-        if self.residency is not None:
-            yield from self.residency.rules
-        yield from self.document_languages
-        yield from self.numbering
+                yield key(treatment.evidence, parent, "evidence"), treatment.evidence
+        for scheme in self.e_invoice:
+            yield key(scheme, "e_invoice", scheme.code), scheme
+        for rule in self.retention:
+            yield key(rule, "retention", rule.code), rule
+        for value in self.customs_value:
+            parent = key(value, "customs_value")
+            yield parent, value
+            for levy in value.levies:
+                yield key(levy, parent, "levy", levy.code), levy
+        for filing in self.advance_filings:
+            yield key(filing, "advance_filing", filing.code), filing
+        for calendar_row in self.calendar:
+            yield key(calendar_row, "calendar"), calendar_row
+        for residency_rule in self.residency.rules if self.residency is not None else ():
+            yield key(residency_rule, "residency", residency_rule.code), residency_rule
+        for language in self.document_languages:
+            yield key(language, "document_language", language.document), language
+        for numbering in self.numbering:
+            yield key(numbering, "numbering", numbering.document), numbering
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""

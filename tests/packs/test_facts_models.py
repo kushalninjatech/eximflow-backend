@@ -575,3 +575,22 @@ def test_narrowed_to_keeps_union_wide_and_own_rows() -> None:
     assert fr.residency is not None
     assert [r.code for r in fr.residency.rules] == ["GDPR_TRANSFERS"]
     assert dataclasses.replace(eu, residency=None).narrowed_to("DE").residency is None
+
+
+def test_keyed_facts_are_unique_and_carry_member_state_and_window() -> None:
+    from app.packs.registry import list_packs
+
+    for pack in list_packs():
+        keys = [k for k, _ in pack.keyed_facts()]
+        assert len(keys) == len(set(keys)), pack.code
+        assert [f for _, f in pack.keyed_facts()] == list(pack.facts())
+    eu = dict(get_pack("EU").keyed_facts())
+    assert "retention:BUSINESS_RECORDS:NL" in eu
+    assert "retention:CUSTOMS_DOCUMENTS" in eu
+    vn = dict(get_pack("VN").keyed_facts())
+    assert "tax_treatment:EXPORT_ZERO_RATED:2025-07-01.." in vn
+    assert "tax_treatment:EXPORT_ZERO_RATED:2025-07-01..:evidence:2025-07-01.." in vn
+    india = dict(get_pack("IN").keyed_facts())
+    assert {"customs_value:levy:BCD", "customs_value:levy:SWS", "calendar", "numbering:CI"} <= set(
+        india
+    )

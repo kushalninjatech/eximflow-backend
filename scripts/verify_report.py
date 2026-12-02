@@ -8,7 +8,7 @@ Two kinds of things need a person to check them before customers rely on them:
 - every `TODO(verify)` note in the repository (code, configuration, ADRs, docs, runbooks);
 - every pack datum marked unverified: programmes and claim windows with `verified=False`,
   realisation periods and parameters with a `verify` note, tariff rates and adjustments with
-  `verified=False`.
+  `verified=False`, and pack framework v2 facts with status `to_verify` (ADR 0230).
 
 `docs/reference/verify_register.yaml` holds one entry per thing to check: country, topic, what we
 assume, where it's used, why it matters, the primary source to check and who should check it
@@ -158,6 +158,7 @@ def occurrences(files: Iterable[str], root: Path = ROOT) -> list[Occurrence]:
 
 def unverified_data() -> list[Datum]:
     """Every pack datum marked unverified, keyed stably (see the register's `data` anchors)."""
+    from app.packs.facts import FactStatus
     from app.packs.registry import list_packs
     from app.packs.tariff_registry import TARIFF_DATA
 
@@ -188,6 +189,10 @@ def unverified_data() -> list[Datum]:
         for param in pack.parameters:
             if param.verify:
                 found.append(Datum(f"pack:{code}:parameter:{param.key}", code, param.verify))
+        # Pack framework v2 facts to verify (ADR 0230), keyed by `CountryPack.keyed_facts`.
+        for name, fact in pack.keyed_facts():
+            if fact.status is FactStatus.TO_VERIFY:
+                found.append(Datum(f"pack:{code}:{name}", code, fact.provenance.verify or ""))
     for country, data in TARIFF_DATA.items():
         for r in data.rates:
             if not r.verified:
