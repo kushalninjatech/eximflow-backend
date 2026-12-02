@@ -97,7 +97,13 @@ def test_registry_has_the_starting_resources_with_valid_defaults() -> None:
         assert all(spec.column(k) is not None for k in spec.defaults)
         keys = [c.key for c in spec.columns]
         assert len(keys) == len(set(keys))
-        assert not {"cost_total", "margin_amount", "margin_pct"} & set(keys)
+        # Cost and margin columns exist only as optional columns gated by the caller's field
+        # policy (ADR 0145): never a default, always naming their class and resource.
+        for column in spec.columns:
+            if column.key in {"cost_total", "margin_amount", "margin_pct"}:
+                assert not column.default
+                assert column.field_class is not None
+                assert column.resource is not None
     assert REGISTRY[ExportResource.INVOICES].permission is Permission.FINANCE_READ
 
 

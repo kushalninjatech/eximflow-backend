@@ -13,6 +13,7 @@ from app.core.integration_constants import LinkStatus, MessageDirection, RiskFla
 from app.core.tenancy import TenantContext
 from app.models.message import Message, MessageAttachment, MessageThread
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.message import (
     MessageAttachmentRepository,
     MessageRepository,
@@ -104,8 +105,13 @@ class InboxService:
         audit: AuditRepository,
         events: EventRepository,
         storage: ObjectStorage,
+        *,
+        cost_documents: CostDocumentRepository | None = None,
     ) -> None:
         self._ctx = ctx
+        # Set for callers who may not see supplier-cost documents (ADR 0145): an attachment saved
+        # as such a document doesn't link to it.
+        self._cost_documents = cost_documents
         self._threads = threads
         self._messages = messages
         self._attachments = attachments
@@ -137,8 +143,17 @@ class InboxService:
     async def get_thread(self, thread_id: uuid.UUID) -> ThreadDetail:
         thread = await self._require(thread_id)
         attachments: dict[uuid.UUID, list[AttachmentRead]] = {}
-        for a in await self._attachments.for_thread(thread_id):
-            attachments.setdefault(a.message_id, []).append(_attachment(a))
+        rows = await self._attachments.for_thread(thread_id)
+        hidden: set[uuid.UUID] = set()
+        if self._cost_documents is not None:
+            hidden = await self._cost_documents.cost_bearing(
+                [a.document_id for a in rows if a.document_id is not None]
+            )
+        for a in rows:
+            read = _attachment(a)
+            if a.document_id is not None and a.document_id in hidden:
+                read = read.model_copy(update={"document_id": None})
+            attachments.setdefault(a.message_id, []).append(read)
         messages = [
             _message(m, attachments.get(m.id, []))
             for m in await self._messages.for_thread(thread_id)

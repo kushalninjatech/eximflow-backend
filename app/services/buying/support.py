@@ -74,11 +74,14 @@ class BuyingBase:
         numbering: NumberingService,
         *,
         costs_visible: bool,
+        suppliers_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
         self._costs_visible = costs_visible
+        # Who supplied a lot or a receipt, for roles that hide suppliers (ADR 0145).
+        self._suppliers_visible = suppliers_visible
 
     async def _log(
         self,
@@ -191,6 +194,7 @@ class BuyingBase:
                 on=on,
                 alert_days=settings.expiry_alert_days,
                 costs_visible=self._costs_visible,
+                suppliers_visible=self._suppliers_visible,
             )
             for lot in lots
         ]
@@ -205,6 +209,7 @@ def lot_read(
     on: date,
     alert_days: int,
     costs_visible: bool,
+    suppliers_visible: bool = True,
 ) -> LotRead:
     state = expiry_state(lot.expires_on, on, alert_days)
     read = LotRead.model_validate(lot).model_copy(
@@ -220,6 +225,8 @@ def lot_read(
             "costs_visible": costs_visible,
         }
     )
+    if not suppliers_visible:
+        read = read.model_copy(update={"supplier_id": None, "supplier_name": None})
     if costs_visible:
         return read
     # The purchase price is a cost (ADR 0025).

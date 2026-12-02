@@ -562,6 +562,22 @@ Paths follow one scheme (ADR 0081): sales routes under `/orders/…`, plural keb
 maps carries `x-screens` (its screen ids). `make api-coverage` rewrites the statuses and totals of
 `docs/product/API_PLAN.md` from the live routes; CI (`make api-coverage-check`) fails when the plan
 claims a route that doesn't exist.
+
+## Custom roles, API keys and webhooks (P1, ADRs 0145-0147)
+
+- **One field policy.** `app/core/access_policy.py`: a caller's `AccessPolicy` (permissions plus
+  hidden fields) and `field_visible(policy, class, resource)` decide every cost, margin, supplier
+  and bank-detail field, everywhere (reads, boards, history, exports, search, documents, message
+  attachments, Purser, webhook payloads). Custom roles (`/roles`, assigned with
+  `PATCH /workspace/members/{id} {custom_role_id}`) can only hide more than their permissions do.
+- **Public API.** Workspace API keys (`/api-keys`, `Authorization: Bearer efk_…`) act for one
+  member, limited to their scopes, on the operations flagged `x-public` (`app/core/public_api.py`);
+  `make openapi-public` writes `openapi.public.json` with just those.
+- **Webhooks.** `/webhook-subscriptions`: domain events become signed deliveries (Standard
+  Webhooks headers) through the outbox, with a delivery log, redelivery, test events and automatic
+  disabling after repeated failures. Receivers verify like `verify_delivery` in
+  `app/core/webhook_delivery.py`.
+
 ## Production hardening (M12)
 
 - Security baseline (headers, body limits, JSON-only bodies, CORS per environment, rate limits,

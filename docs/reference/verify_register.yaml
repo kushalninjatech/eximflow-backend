@@ -468,6 +468,16 @@ items:
       - {path: app/services/intake/normalize.py, text: "the inbound message event"}
       - {path: docs/adr/0035-*.md, text: "Cloud API message shape"}
       - {path: docs/adr/0035-*.md, text: "WhatsApp inbound trigger"}
+  - id: ENG-WEBHOOK-ADDRESS-PINNING
+    country: global
+    topic: Outbound webhook address pinning (SSRF)
+    assumed: httpx sends to the checked IP address while httpcore's `sni_hostname` request extension keeps TLS verification against the subscriber's host name (read in httpcore 1.0.9's source); production cells also restrict outbound traffic at the network layer.
+    used_in: Delivering outbound webhooks to customers' endpoints (ADR 0147).
+    why: Without pinning, a second DNS answer could point a delivery at our own network; without egress rules, a bug there has no second line of defence.
+    source: httpcore/httpx documentation and a TLS test against a real endpoint on the pinned path; the cell's network design (ADR 0069).
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0147-*.md, text: "DNS-rebinding protection relies on httpcore"}
   - id: ENG-COMPOSIO-FILE-STORAGE
     country: global
     topic: Composio staged-file storage

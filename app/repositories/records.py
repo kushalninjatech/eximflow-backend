@@ -17,9 +17,11 @@ from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select, 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import copy
+from app.core.access_policy import AccessPolicy, member_policy
 from app.core.constants import MembershipStatus, Role
 from app.core.exceptions import BadRequestError
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
+from app.core.permissions import Permission
 from app.core.shipment_constants import OPEN_TASK_STATUSES
 from app.core.subjects import SubjectType
 from app.models.comment import Comment, CommentRevision
@@ -27,6 +29,7 @@ from app.models.document import Document
 from app.models.file_link import FileLink
 from app.models.interaction import Interaction
 from app.models.membership import Membership
+from app.models.platform_access import CustomRole
 from app.models.task import Task, TaskChecklistItem
 from app.models.user import User
 from app.repositories.base import BaseRepository, _check_cursor_types
@@ -303,6 +306,17 @@ class Member:
     email: str
     full_name: str
     timezone: str | None
+    # The member's access: their custom role's when one is assigned (ADR 0145), else the fixed
+    # role's. None (direct construction) means the fixed role's.
+    access: AccessPolicy | None = None
+
+    @property
+    def policy(self) -> AccessPolicy:
+        return self.access if self.access is not None else AccessPolicy.for_role(self.role)
+
+    @property
+    def permissions(self) -> frozenset[Permission]:
+        return self.policy.permissions
 
 
 class MemberDirectory:
@@ -312,28 +326,42 @@ class MemberDirectory:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    def _base(self) -> Select[Membership, User]:
+    def _base(self) -> Select[Membership, User, CustomRole]:
         return (
-            select(Membership, User)
+            select(Membership, User, CustomRole)
             .join(User, User.id == Membership.user_id)
+            .outerjoin(CustomRole, CustomRole.id == Membership.custom_role_id)
             .where(Membership.status == MembershipStatus.ACTIVE.value, User.is_active.is_(True))
         )
 
     @staticmethod
-    def _member(m: Membership, u: User) -> Member:
-        return Member(u.id, Role(m.role), u.email, u.full_name, u.timezone)
+    def _member(m: Membership, u: User, custom: CustomRole | None) -> Member:
+        role = Role(m.role)
+        live = custom if custom is not None and custom.archived_at is None else None
+        access = member_policy(
+            role,
+            (live.permissions, live.hidden_fields) if live is not None else None,
+            custom_assigned=m.custom_role_id is not None,
+        )
+        return Member(u.id, role, u.email, u.full_name, u.timezone, access)
 
     async def by_ids(self, user_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Member]:
         if not user_ids:
             return {}
         stmt = self._base().where(Membership.user_id.in_(list(user_ids)))
-        return {u.id: self._member(m, u) for m, u in (await self.db.execute(stmt)).all()}
+        return {u.id: self._member(m, u, c) for m, u, c in (await self.db.execute(stmt)).all()}
 
     async def with_roles(self, roles: Sequence[Role]) -> builtins.list[Member]:
         if not roles:
             return []
         stmt = self._base().where(Membership.role.in_([r.value for r in roles])).order_by(User.id)
-        return [self._member(m, u) for m, u in (await self.db.execute(stmt)).all()]
+        return [self._member(m, u, c) for m, u, c in (await self.db.execute(stmt)).all()]
+
+    async def with_permission(self, permission: Permission) -> builtins.list[Member]:
+        """Active members whose access (fixed or custom role) grants `permission`."""
+        stmt = self._base().order_by(User.id)
+        members = [self._member(m, u, c) for m, u, c in (await self.db.execute(stmt)).all()]
+        return [m for m in members if permission in m.permissions]
 
 
 async def bump_versions(db: AsyncSession, task_ids: Sequence[uuid.UUID]) -> None:

@@ -12,11 +12,11 @@ from __future__ import annotations
 import uuid
 
 from app.clients.auth.fake import fake_token
+from app.core.access_policy import AccessPolicy
 from app.core.config import Settings
 from app.core.constants import ActorType, Role
 from app.core.exceptions import ConfigError
 from app.core.ids import new_id
-from app.core.permissions import permissions_for
 from app.core.setup_constants import SeedProfile
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
@@ -121,7 +121,7 @@ class DevWorkspaceService:
         """Synthetic master data through the same services a person's requests use (audit and
         events included), as the owner."""
         ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.HUMAN, actor_id=owner_id)
-        owner = permissions_for(Role.OWNER)
+        owner = AccessPolicy.for_role(Role.OWNER).permissions
         async with tenant_session(ctx, self._sessions) as s:
             audit, events = AuditRepository(s), EventRepository(s)
             packs = await RulePackService(

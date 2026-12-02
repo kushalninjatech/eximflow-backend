@@ -13,6 +13,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.core import clock, copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource
 from app.core.constants import AuditAction, PartyRole, Role
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -158,8 +159,11 @@ class QuotationService(OrderBase):
         costs_visible: bool,
         actor: Actor | None = None,
         drafter: DocumentDrafter | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
+        super().__init__(
+            ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter, policy=policy
+        )
         self._actor = actor
 
     # ------------------------------------------------------------ reads
@@ -230,6 +234,7 @@ class QuotationService(OrderBase):
             if requirement is None:
                 raise NotFoundError(copy.ORDERS["requirement_not_found"])
             self._ensure_live(requirement)
+        self._ensure_may_write_costs(SensitiveResource.QUOTATION, data.lines)
         await self._products(ln.product_id for ln in data.lines)
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
@@ -272,6 +277,8 @@ class QuotationService(OrderBase):
             setattr(quotation, field, value)
         lines = await self._r.quotation_lines.for_parent(quotation.id)
         if data.lines is not None:
+            self._ensure_may_write_costs(SensitiveResource.QUOTATION, data.lines)
+            self._ensure_lines_replaceable(SensitiveResource.QUOTATION, lines)
             await self._products(ln.product_id for ln in data.lines)
             await self._suppliers(ln.supplier_id for ln in data.lines)
             self._check_line_currency(quotation.currency, data.lines)
@@ -593,7 +600,8 @@ class QuotationService(OrderBase):
         quotation = await self._require(quotation_id)
         rows = await self._r.quotations.revisions(quotation.ref)
         lines = await self._r.quotation_lines.for_parents([r.id for r in rows])
-        visible = self._costs_visible
+        visible = self._sees(FieldClass.COST, SensitiveResource.QUOTATION)
+        margin_visible = self._sees(FieldClass.MARGIN, SensitiveResource.QUOTATION)
         return QuotationVersions(
             ref=quotation.ref,
             versions=[
@@ -611,7 +619,7 @@ class QuotationService(OrderBase):
                     currency=r.currency,
                     total_amount=r.total_amount,
                     costs_visible=visible,
-                    margin_pct=r.margin_pct if visible else None,
+                    margin_pct=r.margin_pct if margin_visible else None,
                     line_count=len(lines.get(r.id, [])),
                     archived_at=r.archived_at,
                     created_at=r.created_at,
@@ -725,6 +733,11 @@ class QuotationService(OrderBase):
         person who prepared it or asked for the approval (ADR 0077, 0087)."""
         if actor.role is Role.OWNER:
             return
+        if not self._sees(FieldClass.MARGIN, SensitiveResource.QUOTATION):
+            # Nobody signs off a margin they can't see (ADR 0145).
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"], details={"code": "costs_hidden"}
+            )
         me = self._ctx.actor_id
         requester = (
             quotation.margin_approval_by

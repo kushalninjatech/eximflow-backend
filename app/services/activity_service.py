@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+from app.core.access_policy import redact_changes
 from app.core.exceptions import PermissionDeniedError
 from app.core.permissions import Permission
 from app.core.subjects import SubjectType
@@ -75,7 +76,21 @@ class ActivityService:
             cursor=cursor,
             limit=limit,
         )
-        return Page(items=[AuditEntryRead.model_validate(r) for r in rows], next_cursor=next_cursor)
+        items = [AuditEntryRead.model_validate(r) for r in rows]
+        if self._access is not None:
+            # Costs, margins and suppliers in old -> new values follow the caller's field policy
+            # (ADR 0145), in a record's history and in the workspace-wide log alike.
+            policy = self._access.policy
+            items = [
+                AuditEntryRead.model_validate(
+                    {
+                        **e.model_dump(exclude={"diffs"}),
+                        "changes": redact_changes(policy, e.subject_type, e.changes),
+                    }
+                )
+                for e in items
+            ]
+        return Page(items=items, next_cursor=next_cursor)
 
     async def feed(
         self,

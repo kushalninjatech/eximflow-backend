@@ -19,6 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.core import clock, copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource
 from app.core.constants import AuditAction, TradeDirection
 from app.core.exceptions import (
     ConflictError,
@@ -224,6 +225,8 @@ def _element(e: CostElementIn) -> costing.ElementIn:
 
 
 class CostSheetService(OrderBase):
+    RESOURCE = SensitiveResource.COST_SHEET
+
     def __init__(
         self,
         ctx: TenantContext,
@@ -232,16 +235,20 @@ class CostSheetService(OrderBase):
         *,
         costs_visible: bool,
         tariff_codes: TariffCodeRepository | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible)
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, policy=policy)
         # Product export codes for rates from pack data (ADR 0138); None: no pack rates.
         self._tariff_codes = tariff_codes
 
     # ------------------------------------------------------------ the calculator
 
     def _ensure_costs(self) -> None:
-        if not self._costs_visible:
-            raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
+        """A cost sheet is costs and the margin they leave (ADR 0025, 0145)."""
+        if not (self._sees(FieldClass.COST) and self._sees(FieldClass.MARGIN)):
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"], details={"code": "costs_hidden"}
+            )
 
     async def calculate(self, data: CostingRequest) -> CostingResultRead:
         self._ensure_costs()

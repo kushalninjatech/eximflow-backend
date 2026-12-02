@@ -36,6 +36,7 @@ from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
+from app.repositories.cost_documents import cost_bearing
 from app.repositories.identity import TenantRepository
 from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
@@ -216,8 +217,12 @@ class PurserLookupRepository:
         document_type: str | None,
         q: str | None,
         limit: int,
+        exclude_cost_bearing: bool = False,
     ) -> builtins.list[Document]:
         stmt = select(Document).where(Document.is_current.is_(True))
+        if exclude_cost_bearing:
+            # Supplier-cost documents stay out for roles that can't see them (ADR 0025, 0145).
+            stmt = stmt.where(~cost_bearing())
         if shipment_id is not None:
             stmt = stmt.where(Document.shipment_id == shipment_id)
         if document_type is not None:

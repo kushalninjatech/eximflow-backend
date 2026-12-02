@@ -21,6 +21,12 @@ from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
 from app.api.deps import get_current_user
 from app.core.exceptions import PROBLEM_MEDIA_TYPE
+from app.core.public_api import (
+    API_KEY_SCHEME,
+    PUBLIC_EXTENSION,
+    PUBLIC_OPERATIONS,
+    SCOPE_EXTENSION,
+)
 from app.schemas.problem import Problem, ValidationIssue
 
 REF_TEMPLATE = "#/components/schemas/{model}"
@@ -160,7 +166,30 @@ def build_openapi(app: FastAPI, base: Callable[[], dict[str, Any]]) -> dict[str,
                 op["summary"] = str(route.name or op["operationId"]).replace("_", " ").capitalize()
     for unused in ("HTTPValidationError", "ValidationError"):
         components.pop(unused, None)
+    flag_public(spec)
     return spec
+
+
+def flag_public(spec: dict[str, Any]) -> None:
+    """Mark the public API (ADR 0146): `x-public: true` and the `x-api-scope` a workspace API key
+    needs, plus the `ApiKey` bearer scheme as a way to call them."""
+    schemes = spec.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes[API_KEY_SCHEME] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "efk_<key_id>.<secret>",
+        "description": "A workspace API key (Settings → API keys). It acts for one member, "
+        "limited to its scopes, on the operations flagged `x-public`.",
+    }
+    for item in spec.get("paths", {}).values():
+        for op in item.values():
+            scope = PUBLIC_OPERATIONS.get(op.get("operationId", ""))
+            if scope is None:
+                continue
+            op[PUBLIC_EXTENSION] = True
+            op[SCOPE_EXTENSION] = scope.value
+            if op.get("security"):
+                op["security"] = [*op["security"], {API_KEY_SCHEME: []}]
 
 
 def install_openapi(app: FastAPI) -> None:

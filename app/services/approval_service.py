@@ -23,6 +23,12 @@ from urllib.parse import urlsplit
 
 from app.core import clock, copy, metrics
 from app.core.access_constants import RISK_LARGE_PAYMENT
+from app.core.access_policy import (
+    AccessPolicy,
+    FieldClass,
+    SensitiveResource,
+    field_visible,
+)
 from app.core.ai_usage import Meter
 from app.core.approval_constants import (
     LEVEL_LADDER,
@@ -201,9 +207,13 @@ class ApprovalService:
         prices: PriceFactsSource | None = None,
         guards: ApprovalGuards | None = None,
         appliers: Mapping[ActionType, ApprovalApplier] | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
+        # The reader's field policy (ADR 0145): amounts that are costs are hidden from roles
+        # that can't see them. None: system callers, which see everything.
+        self._policy = policy
         self._settings = settings or ApprovalSettings()
         self._prices: PriceFactsSource = prices or NoPriceFacts()
         # Module conditions checked before a person's approval is accepted (finalize document:
@@ -859,7 +869,9 @@ class ApprovalService:
         ids = final.get("attachments") or []
         if not ids:
             return
-        access = SubjectAccess(actor.permissions, SubjectRepository(self._r.session))
+        access = SubjectAccess(
+            actor.permissions, SubjectRepository(self._r.session), policy=actor.policy
+        )
         for raw in ids:
             await access.require(SubjectType.DOCUMENT, uuid.UUID(str(raw)))
 
@@ -1172,7 +1184,16 @@ class ApprovalService:
         party_ids = {a.recipient_party_id for a in approvals if a.recipient_party_id}
         contact_ids = {c for a in approvals for c in a.recipient_contact_ids}
         parties, contacts = await self._r.approvals.recipient_names(party_ids, contact_ids)
-        return [to_read(a, parties, contacts) for a in approvals]
+        return [self._visible(to_read(a, parties, contacts)) for a in approvals]
+
+    def _visible(self, read: ApprovalRead) -> ApprovalRead:
+        if (
+            self._policy is None
+            or read.action_type not in COST_ACTIONS
+            or field_visible(self._policy, FieldClass.COST, SensitiveResource.APPROVAL)
+        ):
+            return read
+        return read.model_copy(update={"money": None})
 
 
 def _policy_view(policy: AutonomyPolicy | None) -> PolicyView | None:
@@ -1201,6 +1222,12 @@ def _stats(policy: AutonomyPolicy) -> EarnedStats:
 
 def _findings_json(scan: ScanResult) -> builtins.list[dict[str, Any]]:
     return [{"code": f.code.value, "excerpt": f.excerpt} for f in scan.findings]
+
+
+# Approvals whose amount is what we pay: a freight quote's landed cost, money paid out.
+COST_ACTIONS: frozenset[ActionType] = frozenset(
+    {ActionType.SELECT_FREIGHT_QUOTE, ActionType.MOVE_MONEY}
+)
 
 
 def to_read(

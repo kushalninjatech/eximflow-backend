@@ -39,6 +39,9 @@ test:  ## integration tests (tests/integration) skip without Docker; CI requires
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
+openapi-public:  ## the public API subset (x-public) customers' integrations use (ADR 0146)
+	uv run python scripts/export_public_openapi.py openapi.public.json
+
 api-coverage:  ## refresh docs/product/API_PLAN.md statuses and totals from the live OpenAPI (ADR 0081)
 	uv run python scripts/api_coverage.py
 
@@ -76,4 +79,4 @@ up-app:  ## local stack + migrate + api/worker/beat from the image (compose prof
 
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi openapi-public api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest

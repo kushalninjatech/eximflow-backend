@@ -70,6 +70,9 @@ def _init_process(**_: Any) -> None:
     from app.services.desk_events import install as install_desk_events
 
     install_desk_events()  # desk cases open and wake on domain events (ADR 0211)
+    from app.services.webhooks.fanout import install as install_webhooks
+
+    install_webhooks()  # webhook deliveries from domain events (ADR 0147)
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

@@ -25,6 +25,7 @@ from collections import defaultdict
 from typing import Any, Protocol
 
 from app.core import clock, copy
+from app.core.access_policy import cost_documents_visible
 from app.core.approval_constants import ActionType
 from app.core.constants import AuditAction
 from app.core.document_constants import OTHER_DOCUMENT_TYPE, DocumentSource
@@ -35,7 +36,6 @@ from app.core.exceptions import (
     ValidationFailedError,
 )
 from app.core.http import ensure_version
-from app.core.permissions import can_see_costs
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.document import Document
@@ -142,7 +142,7 @@ class DocumentRecordService:
             include_archived=include_archived,
             cursor=cursor,
             limit=limit,
-            hide_cost=not can_see_costs(self._access.permissions),
+            hide_cost=not cost_documents_visible(self._access.policy),
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 

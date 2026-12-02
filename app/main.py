@@ -36,6 +36,7 @@ from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
 from app.services.notification_rules import install as install_notifications
+from app.services.webhooks.fanout import install as install_webhooks
 
 log = get_logger("startup")
 
@@ -113,6 +114,8 @@ def create_app() -> FastAPI:
     install_customs_links()
     # Desk cases open and wake on the events their desks name (ADR 0211).
     install_desk_events()
+    # Outbound webhook deliveries are written with the change that causes them (ADR 0147).
+    install_webhooks()
 
     app = FastAPI(
         title="EximFlow API",
