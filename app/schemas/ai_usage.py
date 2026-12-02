@@ -60,7 +60,8 @@ class AIUsageAllowanceUpdate(StrictModel):
 @dataclass(frozen=True, slots=True)
 class UsageRecorded:
     """What `UsageMeter.record` did. `duplicate` means the idempotency key was seen before and
-    nothing was added (a redelivered task)."""
+    nothing was added (a redelivered task): `period`, `quantity` and `overage` are then the
+    earlier event's, and `used` / `included` are not read (zero / None)."""
 
     meter: Meter
     idempotency_key: str
