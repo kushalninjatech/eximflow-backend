@@ -36,6 +36,9 @@ boundaries:  ## api -> services -> repositories -> models; no vendor SDKs outsid
 test:  ## integration tests (tests/integration) skip without Docker; CI requires it
 	$(PANGO) uv run pytest -q
 
+evals-nightly:  ## eval suites -> evals/results/latest.json; real-model ones only with keys for 2 model families (costs money), else "not run"
+	$(PANGO) uv run python -m evals.nightly $(ARGS)
+
 openapi:  ## the contract the frontend and app repos generate types from (ADR 0001)
 	uv run python scripts/export_openapi.py openapi.json
 
@@ -76,4 +79,4 @@ up-app:  ## local stack + migrate + api/worker/beat from the image (compose prof
 
 check: lint typecheck boundaries test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test openapi api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test evals-nightly openapi api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest

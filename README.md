@@ -171,6 +171,12 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`uv run python -m evals.synth.generate --out .scratch/golden`), and `evals/suites` score
   extraction and checks. The deterministic variant runs in `make check`;
   `uv run pytest evals -m eval` runs real models (costs money, needs keys).
+- Evals v2 (`docs/plans/AG1-evals-v2.md`): trade timelines (`evals/synth/timelines.py`) replayed
+  through the desk runtime and graded on end state, pass^k, the 400-case injection corpus, messages
+  in ten languages and the AI-off suite run in `make check`. `make evals-nightly` writes
+  `evals/results/latest.json`: real-model suites run only with keys for two model families,
+  otherwise they are recorded "not run"; `evals/gates.yaml` holds the bars a job must meet before it
+  is switched on.
 
 ## Approvals, outbox and live stream
 
