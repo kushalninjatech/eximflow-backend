@@ -56,7 +56,7 @@ class Sensitivity(StrEnum):
     """Who may see a column (ADR 0110). Hidden columns are absent everywhere, files included."""
 
     NONE = "none"
-    # Supplier costs, supplier identities, margins (ADR 0025): `can_see_costs`.
+    # Supplier costs, supplier identities, margins (ADR 0025): the field policy per class.
     COSTS = "costs"
     # Receivable, realisation and incentive amounts (ADR 0044 §6): `finance:read`.
     AMOUNTS = "amounts"

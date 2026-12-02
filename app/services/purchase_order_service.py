@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Sequence
 
 from app.core import copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource
 from app.core.buying_constants import LIVE_BILL_STATUSES, DutySource
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
@@ -50,6 +51,7 @@ from app.services.order_support import (
     DocumentDrafter,
     OrderBase,
     OrderRepositories,
+    costs_hidden_error,
     today,
 )
 from app.services.rule_pack_service import RulePackService
@@ -126,6 +128,8 @@ def product_rule_facts(
 
 
 class PurchaseOrderService(OrderBase):
+    RESOURCE = SensitiveResource.PURCHASE_ORDER
+
     def __init__(
         self,
         ctx: TenantContext,
@@ -135,8 +139,11 @@ class PurchaseOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
-        super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
+        super().__init__(
+            ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter, policy=policy
+        )
         self._rule_packs = rule_packs
 
     async def list(
@@ -171,6 +178,9 @@ class PurchaseOrderService(OrderBase):
         show_empty: bool = False,
         per_group: int = BOARD_PER_GROUP,
     ) -> Board[PurchaseOrderRead]:
+        if group_by is PurchaseOrderGroupBy.SUPPLIER and not self._sees(FieldClass.SUPPLIER):
+            # Grouping by supplier would show who they are (ADR 0145).
+            raise costs_hidden_error()
         filters = ListFilters(
             statuses=tuple(s.value for s in statuses) if statuses else None,
             party_id=supplier_id,
@@ -185,7 +195,7 @@ class PurchaseOrderService(OrderBase):
             show_empty=show_empty,
             per_group=per_group,
             empty_label=copy.ORDERS["no_supplier"],
-            totals_visible=self._costs_visible,
+            totals_visible=self._sees(FieldClass.COST),
             to_reads=self._reads,
         )
 
@@ -193,6 +203,7 @@ class PurchaseOrderService(OrderBase):
         return await self.purchase_order_detail(await self._require(purchase_order_id))
 
     async def create(self, data: PurchaseOrderCreate) -> PurchaseOrderDetail:
+        self._ensure_purchase_orders_writable()
         supplier = await self._party(data.supplier_id, PartyRole.SUPPLIER)
         if data.sales_order_id is not None:
             so = await self._r.sales_orders.get_one(data.sales_order_id)
@@ -230,6 +241,8 @@ class PurchaseOrderService(OrderBase):
         self._ensure_live(po)
         ensure_version(expected_version, po.version)
         if set(data.model_fields_set) - OPERATIONAL_FIELDS:
+            # Prices and the supplier are what a hidden-cost caller can't see: not theirs to set.
+            self._ensure_purchase_orders_writable()
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_PRICES_EDITABLE)
         else:
             self._ensure_not_terminal("purchase order", po.status, PURCHASE_ORDER_OPEN)

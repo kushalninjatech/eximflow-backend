@@ -10,6 +10,7 @@ Both read history only: they work with AI switched off (accuracy stays readable)
 
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from app.core.shadow import JOB_FEATURE, MetricKey, ShadowJob, ShadowRunStatus, 
 from app.core.stats import DEFAULT_CONFIDENCE, rate
 from app.core.tenancy import TenantContext
 from app.models.shadow import ShadowMatch, ShadowRun
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.shadow import MetricRow, SampleFilters, ShadowRepositories
 from app.schemas.shadow import (
     AccuracyJobRead,
@@ -90,11 +92,19 @@ class _Sums:
 
 class AccuracyService:
     def __init__(
-        self, ctx: TenantContext, repos: ShadowRepositories, features: AIFeatureService
+        self,
+        ctx: TenantContext,
+        repos: ShadowRepositories,
+        features: AIFeatureService,
+        *,
+        cost_documents: CostDocumentRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._features = features
+        # Set for readers who may not see supplier-cost documents (ADR 0145): what the AI read
+        # from such a document, and what the person did with it, stay out of the samples.
+        self._cost_documents = cost_documents
 
     async def overview(
         self,
@@ -210,9 +220,18 @@ class AccuracyService:
         )
         runs, next_cursor = await self._r.runs.samples(filters, cursor=cursor, limit=limit)
         matches = await self._r.matches.for_runs(r.id for r in runs)
-        return ShadowSamplePage(
-            items=[sample_read(r, matches.get(r.id)) for r in runs], next_cursor=next_cursor
-        )
+        hidden: set[uuid.UUID] = set()
+        if self._cost_documents is not None:
+            hidden = await self._cost_documents.cost_bearing(
+                r.subject_id for r in runs if r.subject_type == "document"
+            )
+        items = []
+        for r in runs:
+            read = sample_read(r, matches.get(r.id))
+            if r.subject_type == "document" and r.subject_id in hidden:
+                read = read.model_copy(update={"output": {}, "match": None})
+            items.append(read)
+        return ShadowSamplePage(items=items, next_cursor=next_cursor)
 
 
 def _masked(output: dict[str, Any]) -> dict[str, JsonValue]:

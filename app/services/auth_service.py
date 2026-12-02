@@ -10,15 +10,31 @@ import structlog
 
 from app.clients.auth.base import Principal
 from app.core import copy
+from app.core.access_policy import AccessPolicy, member_policy
 from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
-from app.core.permissions import permissions_for
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
+from app.models.membership import Membership
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
+from app.repositories.platform_access import CustomRoleRepository
 from app.repositories.screening import SignupScreeningRepository
 from app.schemas.auth import CurrentUser
+
+
+async def membership_access(
+    roles: CustomRoleRepository, membership: Membership
+) -> tuple[AccessPolicy, str | None]:
+    """A member's access and their custom role's name (ADR 0145). Call inside the tenant's
+    transaction: the custom role is read under RLS."""
+    role = Role(membership.role)
+    if membership.custom_role_id is None or role is Role.OWNER:
+        return member_policy(role, None), None
+    custom = await roles.get(membership.custom_role_id)
+    if custom is None or custom.archived_at is not None:
+        return member_policy(role, None, custom_assigned=True), None
+    return member_policy(role, (custom.permissions, custom.hidden_fields)), custom.name
 
 
 class AuthService:
@@ -64,6 +80,8 @@ class AuthService:
                 raise PermissionDeniedError("You don't have access to this workspace.")
             role = Role(membership.role)
             membership_id = membership.id
+            policy, custom_name = await membership_access(CustomRoleRepository(s), membership)
+            custom_role_id = membership.custom_role_id if custom_name is not None else None
 
         # ADR 0119 §3: checked on every request, after membership (non-members learn nothing).
         if require_two_factor and not principal.second_factor_verified:
@@ -80,6 +98,9 @@ class AuthService:
             membership_id=membership_id,
             role=role,
             email=email,
-            permissions=permissions_for(role),
+            permissions=policy.permissions,
             two_factor=principal.second_factor_verified,
+            custom_role_id=custom_role_id,
+            custom_role_name=custom_name,
+            hidden_fields=policy.hidden,
         )

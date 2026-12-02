@@ -8,9 +8,10 @@ write-only mode), uploads it under the tenant's storage prefix, and marks the jo
 signed link once ready.
 
 Resources are pluggable: `register(ExportSpec(...))` adds one; each names its permission, its
-columns (key, label, how to read the cell) and which filters it accepts. Cost and margin fields
-are never exportable from lists (ADR 0025). Text cells that a spreadsheet would run as a formula
-are neutralised.
+columns (key, label, how to read the cell) and which filters it accepts. A column that shows a
+cost, a margin or a supplier names its field class and resource: the caller's field policy decides
+whether it is offered and exportable (`field_visible`, ADR 0145); asking for a hidden one is 403
+`costs_hidden`. Text cells that a spreadsheet would run as a formula are neutralised.
 
 Reports (`{report, filters, group_by, sort, format}`, ADR 0111) use the same job: the request is
 validated by the report service as the requester sees the report (hidden cost or amount columns
@@ -41,11 +42,12 @@ from app.clients.pdf.base import PdfRenderer
 from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.config import Settings
-from app.core.constants import AuditAction, MembershipStatus, Role, TaskQueueName
+from app.core.constants import AuditAction, MembershipStatus, TaskQueueName
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
 from app.core.logging import get_logger
-from app.core.permissions import Permission, can_see_costs, permissions_for
+from app.core.permissions import Permission
 from app.core.record_constants import (
     EXPORT_TASK,
     ExportFormat,
@@ -54,7 +56,7 @@ from app.core.record_constants import (
     RecordTimer,
 )
 from app.core.report_constants import REPORT_EXPORT_BATCH, REPORT_PDF_MAX_ROWS, ReportKey
-from app.core.reports import CATALOGUE, Visibility
+from app.core.reports import CATALOGUE, report_visibility
 from app.core.tenancy import TenantContext
 from app.models.export import ExportJob
 from app.repositories.activity import AuditRepository, EventRepository
@@ -67,6 +69,7 @@ from app.schemas.export import (
     ExportResourceRead,
 )
 from app.schemas.pagination import Page
+from app.services.auth_service import membership_access
 from app.services.report_service import PreparedReport, ReportService
 from app.services.reports.files import ReportFileBuilder, ReportLayout
 
@@ -94,6 +97,14 @@ class Column:
     key: str
     read: Callable[[ExportRecord], object]
     default: bool = True
+    # A sensitive column: offered only to callers whose field policy shows this class here.
+    field_class: FieldClass | None = None
+    resource: SensitiveResource | None = None
+
+    def visible_to(self, policy: AccessPolicy) -> bool:
+        if self.field_class is None or self.resource is None:
+            return True
+        return field_visible(policy, self.field_class, self.resource)
 
     @property
     def label(self) -> str:
@@ -122,6 +133,12 @@ def register(spec: ExportSpec) -> None:
     REGISTRY[spec.resource] = spec
 
 
+def _column(spec: ExportSpec, key: str) -> Column:
+    column = spec.column(key)
+    assert column is not None
+    return column
+
+
 def _attr(name: str) -> Callable[[ExportRecord], object]:
     return lambda r: getattr(r.row, name)
 
@@ -129,6 +146,16 @@ def _attr(name: str) -> Callable[[ExportRecord], object]:
 def _cols(*keys: str, optional: Sequence[str] = ()) -> tuple[Column, ...]:
     return tuple(Column(k, _attr(k)) for k in keys) + tuple(
         Column(k, _attr(k), default=False) for k in optional
+    )
+
+
+def _sensitive(resource: SensitiveResource) -> tuple[Column, ...]:
+    """Cost total and margin of a sales-side record: optional, and only for callers who see
+    them (ADR 0145)."""
+    return (
+        Column("cost_total", _attr("cost_total"), False, FieldClass.COST, resource),
+        Column("margin_amount", _attr("margin_amount"), False, FieldClass.MARGIN, resource),
+        Column("margin_pct", _attr("margin_pct"), False, FieldClass.MARGIN, resource),
     )
 
 
@@ -232,6 +259,7 @@ register(
                 "valid_until",
                 optional=("id", "incoterm_place", "created_at"),
             ),
+            *_sensitive(SensitiveResource.QUOTATION),
         ),
         frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
     )
@@ -252,6 +280,7 @@ register(
                 "incoterm",
                 optional=("id", "incoterm_place", "created_at"),
             ),
+            *_sensitive(SensitiveResource.SALES_ORDER),
         ),
         frozenset({"q", "status", "customer_id", "created_from", "created_to"}),
     )
@@ -396,21 +425,20 @@ def _read(row: ExportJob, **extra: Any) -> ExportRead:
     return read.model_copy(update={"resource_label": _label(read.resource, row.report), **extra})
 
 
-def _hidden_columns(job: ExportJob, vis: Visibility) -> builtins.list[str]:
-    """Columns of a report export that `vis` may not see (sensitivity from the catalogue)."""
+def _hidden_columns(job: ExportJob, policy: AccessPolicy) -> builtins.list[str]:
+    """Columns of a report export the caller's field policy may not see (ADR 0145)."""
     if job.report is None:
         return []
     report = CATALOGUE[ReportKey(job.report)]
-    return [c.key for c in report.columns if c.key in job.columns and not vis.allows(c.sensitivity)]
+    vis = report_visibility(policy, report)
+    return [
+        c.key
+        for c in report.columns
+        if c.key in job.columns and not vis.allows(c.sensitivity, c.field_class)
+    ]
 
 
 # ---------------------------------------------------------------- API
-
-
-def _visibility(permissions: frozenset[Permission]) -> Visibility:
-    return Visibility(
-        costs=can_see_costs(permissions), amounts=Permission.FINANCE_READ in permissions
-    )
 
 
 @dataclass(frozen=True)
@@ -441,9 +469,11 @@ class ExportService:
         storage: ObjectStorage,
         settings: ExportSettings,
         reports: ReportService | None = None,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self._ctx = ctx
         self._permissions = permissions
+        self._policy = policy if policy is not None else AccessPolicy.build(permissions)
         self._exports = exports
         self._audit = audit
         self._events = events
@@ -460,6 +490,7 @@ class ExportService:
                 columns=[
                     ExportColumnRead(key=c.key, label=c.label, default=c.default)
                     for c in spec.columns
+                    if c.visible_to(self._policy)
                 ],
                 filters=sorted(spec.filters),
             )
@@ -482,6 +513,12 @@ class ExportService:
             raise ValidationFailedError(
                 copy.EXPORTS["unknown_column"].format(columns=", ".join(unknown)),
                 details={"field": "columns", "unknown": unknown},
+            )
+        hidden = [c for c in columns if not _column(spec, c).visible_to(self._policy)]
+        if hidden:
+            raise PermissionDeniedError(
+                copy.COMPOSE["costs_hidden"],
+                details={"code": "costs_hidden", "field": "columns", "hidden": hidden},
             )
         filters = data.list_filters().model_dump(mode="json", exclude_defaults=True)
         stray = sorted(set(filters) - spec.filters)
@@ -601,7 +638,7 @@ class ExportService:
         job = await self._visible(export_id)
         if job.status != ExportStatus.READY.value or job.storage_key is None:
             return _read(job)
-        hidden = _hidden_columns(job, _visibility(self._permissions))
+        hidden = _hidden_columns(job, self._policy)
         if hidden:
             raise PermissionDeniedError(
                 copy.REPORTS["export_hidden"],
@@ -671,15 +708,14 @@ class _ReportJob:
     requested_by: uuid.UUID | None
 
 
-async def _requester_permissions(
-    u: ExportUnit, requested_by: uuid.UUID | None
-) -> frozenset[Permission]:
-    """The requester's permissions now (not when they asked): a report file never holds what
-    their current role may not see (ADR 0111)."""
+async def _requester_policy(u: ExportUnit, requested_by: uuid.UUID | None) -> AccessPolicy:
+    """The requester's access now (not when they asked), custom role included: a report file
+    never holds what their current role may not see (ADR 0111, 0145)."""
     member = await u.memberships.get_by_user(requested_by) if requested_by else None
     if member is None or member.status != MembershipStatus.ACTIVE.value:
         raise ExportRefusedError("member_inactive")
-    return permissions_for(Role(member.role))
+    policy, _ = await membership_access(u.custom_roles, member)
+    return policy
 
 
 class ExportJobs:
@@ -831,8 +867,10 @@ class ExportJobs:
             limit = min(limit, REPORT_PDF_MAX_ROWS)
         with tempfile.SpooledTemporaryFile(max_size=8 * 2**20) as spool:
             async with self._scope(ctx) as u:
-                permissions = await _requester_permissions(u, job.requested_by)
-                service = ReportService(ctx, permissions, u.reports, u.tenants)
+                policy = await _requester_policy(u, job.requested_by)
+                service = ReportService(
+                    ctx, policy.permissions, u.reports, u.tenants, policy=policy
+                )
                 try:
                     prep = await service.prepare(
                         job.key.value, filters=job.filters, group_by=job.group_by, sort=job.sort

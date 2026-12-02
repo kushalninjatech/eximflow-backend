@@ -41,6 +41,11 @@ from app.repositories.reliability import TimerRepository
 PURGE_KEEPS = frozenset({TenantDataRequest.__tablename__})
 # Not exported: the export bookkeeping itself.
 EXPORT_SKIPS = frozenset({TenantDataRequest.__tablename__})
+# Credentials are never exported (ADR 0146-0147): the column is written as null.
+EXPORT_OMITS: dict[str, frozenset[str]] = {
+    "webhook_subscriptions": frozenset({"secret", "previous_secret"}),
+    "api_keys": frozenset({"secret_hash"}),
+}
 # Documents that are only placeholders, with no file of record.
 _NOT_RECORDS = (DocumentStatus.NOT_STARTED, DocumentStatus.REQUESTED, DocumentStatus.DRAFT)
 
@@ -130,6 +135,7 @@ class TenantExportReader:
             mapper = mappers.get(table.name)
             if mapper is None:
                 continue
+            omit = EXPORT_OMITS.get(table.name, frozenset())
             columns = [(attr.key, attr) for attr in mapper.column_attrs]
             entity = mapper.class_
             pk = list(mapper.primary_key)
@@ -142,7 +148,12 @@ class TenantExportReader:
             result = await self.db.stream_scalars(stmt)
             chunk: list[dict[str, Any]] = []
             async for row in result:
-                chunk.append({key: jsonable(getattr(row, key)) for key, _ in columns})
+                chunk.append(
+                    {
+                        key: None if key in omit else jsonable(getattr(row, key))
+                        for key, _ in columns
+                    }
+                )
                 if len(chunk) >= self.batch:
                     yield TableDump(table.name, chunk)
                     chunk = []

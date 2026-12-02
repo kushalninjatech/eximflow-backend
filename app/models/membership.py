@@ -39,5 +39,10 @@ class Membership(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, B
     # Max value of a money-related action this member may approve; NULL = no limit set (role rules).
     approval_limit_amount: Mapped[Decimal | None] = mapped_column(default=None)
     approval_limit_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # A custom role replaces the fixed role's permissions and hides fields (ADR 0145). Owners
+    # never have one: their access is fixed and complete.
+    custom_role_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("custom_roles.id", ondelete="RESTRICT"), default=None, index=True
+    )
     # The member's signature image (PUT /me/signature), stored in this workspace (ADR 0078).
     signature_key: Mapped[str | None] = mapped_column(String(300), default=None)

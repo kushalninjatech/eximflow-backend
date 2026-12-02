@@ -164,7 +164,8 @@ class GoodsReceiptRead(_ReadModel):
     status: GoodsReceiptStatus
     purchase_order_id: uuid.UUID
     purchase_order_ref: str | None = None
-    supplier_id: uuid.UUID
+    # Null when the caller's role hides suppliers (ADR 0145).
+    supplier_id: uuid.UUID | None
     supplier_name: str | None = None
     received_on: date
     destination: ReceiptDestination

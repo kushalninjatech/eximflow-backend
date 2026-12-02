@@ -71,6 +71,7 @@ from app.core.shadow import ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.models.document import CanonicalField, DocumentType
 from app.models.extraction import ExtractionRun, ExtractionThreshold
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.document import DocumentRepositories
 from app.repositories.extraction import ExtractionRepositories, WorkflowScope
 from app.repositories.shadow import ShadowRunRepository
@@ -85,6 +86,7 @@ from app.schemas.extraction import (
 )
 from app.services import ai_usage_emitters as emit
 from app.services.ai_usage_service import UsageMeter
+from app.services.cost_visibility import ensure_document_visible
 from app.services.document_field_service import DocumentFieldService, mask
 from app.services.document_render_service import words_from_json
 from app.services.shadow.sink import DbShadowSink
@@ -187,12 +189,22 @@ class ExtractionService:
         queue: TaskQueue,
         *,
         reveal_sensitive: bool = False,
+        costs_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._docs = documents
         self._r = extraction
         self._queue = queue
         self._reveal = reveal_sensitive
+        # Supplier-cost documents and what was read from them (ADR 0025, 0145).
+        self._costs_visible = costs_visible
+
+    async def _visible(self, document_id: uuid.UUID) -> None:
+        await ensure_document_visible(
+            CostDocumentRepository(self._docs.documents.db),
+            document_id,
+            costs_visible=self._costs_visible,
+        )
 
     # ------------------------------------------------------------ runs
 
@@ -205,6 +217,7 @@ class ExtractionService:
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )
+        await self._visible(doc.id)
         if doc.source == DocumentSource.GENERATED:
             raise ConflictError(copy.EXTRACTION["generated"])
         if doc.render_status != RenderStatus.READY:
@@ -245,6 +258,7 @@ class ExtractionService:
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )
+        await self._visible(doc.id)
         run = await self._r.runs.latest_for_document(doc.id)
         if run is None:
             raise NotFoundError(copy.EXTRACTION["run_not_found"])

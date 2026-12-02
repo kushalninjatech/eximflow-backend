@@ -37,6 +37,7 @@ from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
 from app.services.notification_rules import install as install_notifications
 from app.services.tally.hooks import install as install_tally_sync
+from app.services.webhooks.fanout import install as install_webhooks
 
 log = get_logger("startup")
 
@@ -118,6 +119,8 @@ def create_app() -> FastAPI:
     install_desk_events()
     # Tally sync work is queued from money and party events through a timer (ADR 0116).
     install_tally_sync()
+    # Outbound webhook deliveries are written with the change that causes them (ADR 0147).
+    install_webhooks()
 
     app = FastAPI(
         title="EximFlow API",

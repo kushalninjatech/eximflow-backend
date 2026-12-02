@@ -34,17 +34,25 @@ class HookScope:
 EventHook = Callable[[HookScope, TenantContext, DomainEvent], Awaitable[None]]
 
 _hooks: dict[str, tuple[frozenset[str], EventHook]] = {}
-# Events a hook appends are not fed back into hooks (no notification about a notification).
+_nested: set[str] = set()
+# Events a hook appends are not fed back into hooks (no notification about a notification),
+# except into hooks registered with `nested=True`: those append no events themselves, so they
+# can safely see what other hooks write (webhooks see a track change a customs hook caused).
 _running: ContextVar[bool] = ContextVar("event_hooks_running", default=False)
 
 
-def register(name: str, types: frozenset[str], hook: EventHook) -> None:
+def register(name: str, types: frozenset[str], hook: EventHook, *, nested: bool = False) -> None:
     """Idempotent by name, so installing twice is harmless."""
     _hooks[name] = (types, hook)
+    if nested:
+        _nested.add(name)
+    else:
+        _nested.discard(name)
 
 
 def unregister(name: str) -> None:
     _hooks.pop(name, None)
+    _nested.discard(name)
 
 
 def registered() -> frozenset[str]:
@@ -52,9 +60,12 @@ def registered() -> frozenset[str]:
 
 
 async def run(session: AsyncSession, ctx: TenantContext, event: DomainEvent) -> None:
-    if _running.get():
-        return
-    wanted = [(n, h) for n, (types, h) in _hooks.items() if event.type in types]
+    inside = _running.get()
+    wanted = [
+        (n, h)
+        for n, (types, h) in _hooks.items()
+        if event.type in types and (n in _nested or not inside)
+    ]
     if not wanted:
         return
     token = _running.set(True)

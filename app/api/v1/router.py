@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     ai_accuracy,
     ai_features,
     ai_usage,
+    api_keys,
     approvals,
     automations,
     bank_submissions,
@@ -21,6 +22,7 @@ from app.api.v1.endpoints import (
     compose,
     consistency,
     country_packs,
+    custom_roles,
     customs,
     dashboards,
     desk_cases,
@@ -77,6 +79,7 @@ from app.api.v1.endpoints import (
     tasks,
     tracking,
     views,
+    webhook_subscriptions,
     workspace,
 )
 from app.api.webhooks import clerk as clerk_webhooks
@@ -88,6 +91,9 @@ api_router.include_router(health.router)
 api_router.include_router(reference.router)
 api_router.include_router(workspace.router)
 api_router.include_router(access.router)
+api_router.include_router(custom_roles.router)
+api_router.include_router(api_keys.router)
+api_router.include_router(webhook_subscriptions.router)
 api_router.include_router(company.router)
 api_router.include_router(onboarding.router)
 api_router.include_router(parties.router)

@@ -19,9 +19,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.core import copy
+from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
-from app.core.constants import ActorType, Role
-from app.core.permissions import ROLE_PERMISSIONS, Permission
+from app.core.constants import ActorType
+from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
     NOTIFICATION_EMAIL_SUBJECT,
@@ -33,6 +34,7 @@ from app.models.audit import DomainEvent
 from app.models.notification import Notification
 from app.repositories import event_hooks
 from app.repositories.activity import EventRepository
+from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.event_hooks import HookScope
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.records import (
@@ -79,8 +81,8 @@ class RuleContext:
         return row.ref or row.title or copy.RECORDS["untitled"]
 
     async def roles_with(self, permission: Permission) -> list[Member]:
-        roles = [r for r in Role if permission in ROLE_PERMISSIONS[r]]
-        return await self.members.with_roles(roles)
+        """Members whose access grants `permission` (fixed or custom role, ADR 0145)."""
+        return await self.members.with_permission(permission)
 
 
 Rule = Callable[[RuleContext, DomainEvent], Awaitable[list[Draft]]]
@@ -359,6 +361,31 @@ async def ai_allowance(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     ]
 
 
+async def webhook_disabled(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A webhook subscription turned off after repeated failures (ADR 0147): the people who
+    manage integrations hear of it. One they turned off themselves needs no notice."""
+    if event.payload.get("reason") != "failing" or event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.INTEGRATIONS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.INTEGRATION_FAILED,
+            [m.user_id for m in managers],
+            "webhook_subscription",
+            event.subject_id,
+            key=f"webhook_disabled:{event.subject_id}:{event.id}",
+            params={
+                "integration": copy.WEBHOOK_INTEGRATION_NAME,
+                "detail": copy.WEBHOOK_DISABLED_DETAIL.format(
+                    url=str(event.payload.get("url") or "")[:200],
+                    failures=str(event.payload.get("failures") or ""),
+                ),
+            },
+            requires=Permission.INTEGRATIONS_MANAGE,
+        )
+    ]
+
+
 RULES: dict[str, Rule] = {
     "task.created": task_assigned,
     "task.updated": task_assigned,
@@ -376,6 +403,7 @@ RULES: dict[str, Rule] = {
     "export.completed": export_ready,
     "ai_usage.allowance_warning": ai_allowance,
     "ai_usage.allowance_exhausted": ai_allowance,
+    "webhook_subscription.disabled": webhook_disabled,
 }
 
 
@@ -396,7 +424,7 @@ def render(kind: NotificationKind, params: dict[str, str]) -> tuple[str, str | N
 
 
 def _may_read(member: Member, draft: Draft) -> bool:
-    permissions = ROLE_PERMISSIONS[member.role]
+    permissions = member.permissions
     if draft.requires is not None and draft.requires not in permissions:
         return False
     try:
@@ -412,6 +440,15 @@ def _actor_name(ctx_actor: Member | None, event: DomainEvent) -> str:
     if ctx_actor is not None:
         return ctx_actor.full_name
     return copy.NOTIFICATION_ACTOR_FALLBACK
+
+
+async def _cost_bearing(scope: HookScope, drafts: Sequence[Draft]) -> set[uuid.UUID]:
+    ids = [
+        d.subject_id
+        for d in drafts
+        if d.subject_id is not None and d.subject_type == SubjectType.DOCUMENT.value
+    ]
+    return await scope.repo(CostDocumentRepository).cost_bearing(ids) if ids else set()
 
 
 async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
@@ -433,12 +470,16 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
     email_on = get_settings().mailer_provider != "none"
     actor = members.get(event.actor_id) if event.actor_id else None
     created = 0
+    costly = await _cost_bearing(scope, drafts)
     for draft in drafts:
         params = {**draft.params, "actor": _actor_name(actor, event)}
         title, body = render(draft.kind, params)
         for recipient in dict.fromkeys(draft.recipients):
             member = members.get(recipient)
             if member is None or recipient == event.actor_id or not _may_read(member, draft):
+                continue
+            if draft.subject_id in costly and not cost_documents_visible(member.policy):
+                # A note on a supplier-cost document reaches only who may open it (ADR 0145).
                 continue
             in_app, email = channels_for(prefs.get(recipient), draft.kind)
             email = email and email_on
