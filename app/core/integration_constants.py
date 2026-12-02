@@ -106,6 +106,25 @@ class ImportKind(StrEnum):
     PARTIES = "parties"
     PRODUCTS = "products"
     CONTACTS = "contacts"  # people of existing parties (ADR 0107)
+    # Master data and open balances (ADR 0112): a new workspace starts with its open book.
+    PRICE_LISTS = "price_lists"  # rows are lines, grouped into lists by name
+    OPEN_ORDERS = "open_orders"  # rows are lines, grouped into sales orders by number
+    OPEN_SHIPMENTS = "open_shipments"  # rows are cargo lines, grouped by shipment number
+    OPEN_INVOICES = "open_invoices"
+    OPEN_REALISATIONS = "open_realisations"
+    OPEN_LCS = "open_lcs"
+
+
+class ImportedSubject(StrEnum):
+    """What an open-balance import creates (ADR 0112 §7): the record framework's subject type of
+    each (the value modules write to `audit_log`)."""
+
+    PRICE_LIST = "price_list"
+    SALES_ORDER = "sales_order"
+    SHIPMENT = "shipment"
+    INVOICE = "invoice"
+    REALISATION = "realisation_record"
+    LETTER_OF_CREDIT = "letter_of_credit"
 
 
 class ImportStatus(StrEnum):
@@ -172,6 +191,79 @@ class ImportField(StrEnum):
     # WHATSAPP and NOTES)
     TITLE = "title"
     IS_PRIMARY = "is_primary"
+    # open balances (ADR 0112); a buyer is named like a contact's company (ADR 0107)
+    BUYER = "buyer"
+    BUYER_TAX_ID = "buyer_tax_id"
+    CURRENCY = "currency"
+    INCOTERM = "incoterm"
+    INCOTERM_PLACE = "incoterm_place"
+    # price lists
+    PRICE_LIST_NAME = "price_list_name"
+    VALID_FROM = "valid_from"
+    VALID_TO = "valid_to"
+    COUNTRIES = "countries"
+    MOQ = "moq"
+    UNIT_PRICE = "unit_price"
+    PRICE_BREAKS = "price_breaks"
+    ACTIVE = "active"
+    # open orders
+    ORDER_NUMBER = "order_number"
+    CUSTOMER_PO_NUMBER = "customer_po_number"
+    CUSTOMER_PO_DATE = "customer_po_date"
+    PI_NUMBER = "pi_number"
+    PI_DATE = "pi_date"
+    PAYMENT_TERM = "payment_term"
+    PAYMENT_METHOD = "payment_method"
+    LATEST_SHIP_DATE = "latest_ship_date"
+    QUANTITY = "quantity"
+    SHIPPED_QUANTITY = "shipped_quantity"
+    # open shipments
+    SHIPMENT_NUMBER = "shipment_number"
+    TRADE_DIRECTION = "trade_direction"
+    MODE = "mode"
+    POL = "pol"
+    POD = "pod"
+    DESTINATION_COUNTRY = "destination_country"
+    ETD = "etd"
+    ETA = "eta"
+    CONTAINER_NUMBERS = "container_numbers"
+    BL_NUMBER = "bl_number"
+    OPS_STATE = "ops_state"
+    DOCUMENTS_STATE = "documents_state"
+    MONEY_STATE = "money_state"
+    REGULATORY_STATE = "regulatory_state"
+    # open invoices
+    INVOICE_NUMBER = "invoice_number"
+    INVOICE_DATE = "invoice_date"
+    DUE_DATE = "due_date"
+    INVOICE_AMOUNT = "invoice_amount"
+    OUTSTANDING_AMOUNT = "outstanding_amount"
+    FX_RATE = "fx_rate"
+    FX_RATE_DATE = "fx_rate_date"
+    # open realisation entries
+    REALISED_AMOUNT = "realised_amount"
+    REALISED_ON = "realised_on"
+    PAYMENT_REFERENCE = "payment_reference"
+    REALISATION_STAGE = "realisation_stage"
+    STAGE_REFERENCE = "stage_reference"
+    STAGE_DATE = "stage_date"
+    DECLARATION_NUMBER = "declaration_number"
+    DECLARATION_DATE = "declaration_date"
+    # open letters of credit
+    LC_NUMBER = "lc_number"
+    APPLICANT = "applicant"
+    ISSUING_BANK = "issuing_bank"
+    LC_AMOUNT = "lc_amount"
+    TOLERANCE_PLUS = "tolerance_plus"
+    TOLERANCE_MINUS = "tolerance_minus"
+    ISSUE_DATE = "issue_date"
+    EXPIRY_DATE = "expiry_date"
+    EXPIRY_PLACE = "expiry_place"
+    PRESENTATION_DAYS = "presentation_days"
+    PARTIAL_SHIPMENTS = "partial_shipments"
+    DRAWN_AMOUNT = "drawn_amount"
+    SETTLED_AMOUNT = "settled_amount"
+    LC_STATUS = "lc_status"
 
 
 PARTY_FIELDS: frozenset[ImportField] = frozenset(
@@ -228,24 +320,223 @@ CONTACT_FIELDS: frozenset[ImportField] = frozenset(
     }
 )
 
+PRICE_LIST_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.PRICE_LIST_NAME,
+        ImportField.CURRENCY,
+        ImportField.INCOTERM,
+        ImportField.INCOTERM_PLACE,
+        ImportField.VALID_FROM,
+        ImportField.VALID_TO,
+        ImportField.BUYER,
+        ImportField.BUYER_TAX_ID,
+        ImportField.COUNTRIES,
+        ImportField.SKU,
+        ImportField.UNIT,
+        ImportField.MOQ,
+        ImportField.UNIT_PRICE,
+        ImportField.PRICE_BREAKS,
+        ImportField.ACTIVE,
+        ImportField.NOTES,
+    }
+)
+
+OPEN_ORDER_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.ORDER_NUMBER,
+        ImportField.BUYER,
+        ImportField.BUYER_TAX_ID,
+        ImportField.CUSTOMER_PO_NUMBER,
+        ImportField.CUSTOMER_PO_DATE,
+        ImportField.PI_NUMBER,
+        ImportField.PI_DATE,
+        ImportField.CURRENCY,
+        ImportField.INCOTERM,
+        ImportField.INCOTERM_PLACE,
+        ImportField.PAYMENT_TERM,
+        ImportField.PAYMENT_METHOD,
+        ImportField.LATEST_SHIP_DATE,
+        ImportField.SKU,
+        ImportField.DESCRIPTION,
+        ImportField.QUANTITY,
+        ImportField.UNIT,
+        ImportField.UNIT_PRICE,
+        ImportField.SHIPPED_QUANTITY,
+        ImportField.NOTES,
+    }
+)
+
+OPEN_SHIPMENT_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.SHIPMENT_NUMBER,
+        ImportField.TRADE_DIRECTION,
+        ImportField.BUYER,
+        ImportField.BUYER_TAX_ID,
+        ImportField.ORDER_NUMBER,
+        ImportField.MODE,
+        ImportField.POL,
+        ImportField.POD,
+        ImportField.ORIGIN_COUNTRY,
+        ImportField.DESTINATION_COUNTRY,
+        ImportField.INCOTERM,
+        ImportField.INCOTERM_PLACE,
+        ImportField.PAYMENT_METHOD,
+        ImportField.ETD,
+        ImportField.ETA,
+        ImportField.CONTAINER_NUMBERS,
+        ImportField.BL_NUMBER,
+        ImportField.OPS_STATE,
+        ImportField.DOCUMENTS_STATE,
+        ImportField.MONEY_STATE,
+        ImportField.REGULATORY_STATE,
+        ImportField.SKU,
+        ImportField.QUANTITY,
+        ImportField.UNIT,
+        ImportField.NOTES,
+    }
+)
+
+OPEN_INVOICE_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.INVOICE_NUMBER,
+        ImportField.BUYER,
+        ImportField.BUYER_TAX_ID,
+        ImportField.ORDER_NUMBER,
+        ImportField.SHIPMENT_NUMBER,
+        ImportField.CURRENCY,
+        ImportField.INVOICE_DATE,
+        ImportField.DUE_DATE,
+        ImportField.PAYMENT_TERMS_DAYS,
+        ImportField.INVOICE_AMOUNT,
+        ImportField.OUTSTANDING_AMOUNT,
+        ImportField.CUSTOMER_PO_NUMBER,
+        ImportField.FX_RATE,
+        ImportField.FX_RATE_DATE,
+        ImportField.NOTES,
+    }
+)
+
+OPEN_REALISATION_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.INVOICE_NUMBER,
+        ImportField.REALISED_AMOUNT,
+        ImportField.REALISED_ON,
+        ImportField.PAYMENT_REFERENCE,
+        ImportField.REALISATION_STAGE,
+        ImportField.STAGE_REFERENCE,
+        ImportField.STAGE_DATE,
+        ImportField.DECLARATION_NUMBER,
+        ImportField.DECLARATION_DATE,
+    }
+)
+
+OPEN_LC_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.LC_NUMBER,
+        ImportField.APPLICANT,
+        ImportField.ISSUING_BANK,
+        ImportField.CURRENCY,
+        ImportField.LC_AMOUNT,
+        ImportField.TOLERANCE_PLUS,
+        ImportField.TOLERANCE_MINUS,
+        ImportField.ISSUE_DATE,
+        ImportField.EXPIRY_DATE,
+        ImportField.EXPIRY_PLACE,
+        ImportField.LATEST_SHIP_DATE,
+        ImportField.PRESENTATION_DAYS,
+        ImportField.PARTIAL_SHIPMENTS,
+        ImportField.DRAWN_AMOUNT,
+        ImportField.SETTLED_AMOUNT,
+        ImportField.LC_STATUS,
+        ImportField.ORDER_NUMBER,
+        ImportField.SHIPMENT_NUMBER,
+    }
+)
+
 # Columns the mapping must include (every one of them).
 REQUIRED_FIELDS: dict[ImportKind, frozenset[ImportField]] = {
     ImportKind.PARTIES: frozenset({ImportField.LEGAL_NAME}),
     ImportKind.PRODUCTS: frozenset({ImportField.SKU, ImportField.NAME}),
     ImportKind.CONTACTS: frozenset({ImportField.CONTACT_NAME}),
+    ImportKind.PRICE_LISTS: frozenset(
+        {
+            ImportField.PRICE_LIST_NAME,
+            ImportField.CURRENCY,
+            ImportField.SKU,
+            ImportField.UNIT_PRICE,
+        }
+    ),
+    ImportKind.OPEN_ORDERS: frozenset(
+        {
+            ImportField.ORDER_NUMBER,
+            ImportField.CURRENCY,
+            ImportField.INCOTERM,
+            ImportField.SKU,
+            ImportField.QUANTITY,
+            ImportField.UNIT_PRICE,
+        }
+    ),
+    ImportKind.OPEN_SHIPMENTS: frozenset(
+        {
+            ImportField.SHIPMENT_NUMBER,
+            ImportField.DESTINATION_COUNTRY,
+            ImportField.INCOTERM,
+            ImportField.PAYMENT_METHOD,
+            ImportField.OPS_STATE,
+        }
+    ),
+    ImportKind.OPEN_INVOICES: frozenset(
+        {
+            ImportField.INVOICE_NUMBER,
+            ImportField.CURRENCY,
+            ImportField.INVOICE_DATE,
+            ImportField.INVOICE_AMOUNT,
+            ImportField.OUTSTANDING_AMOUNT,
+        }
+    ),
+    ImportKind.OPEN_REALISATIONS: frozenset(
+        {
+            ImportField.INVOICE_NUMBER,
+            ImportField.REALISED_AMOUNT,
+            ImportField.REALISED_ON,
+            ImportField.REALISATION_STAGE,
+        }
+    ),
+    ImportKind.OPEN_LCS: frozenset(
+        {
+            ImportField.LC_NUMBER,
+            ImportField.CURRENCY,
+            ImportField.LC_AMOUNT,
+            ImportField.EXPIRY_DATE,
+        }
+    ),
 }
+
+_BUYER = frozenset({ImportField.BUYER, ImportField.BUYER_TAX_ID})
 
 # Groups of columns the mapping must include at least one of.
 REQUIRED_ONE_OF: dict[ImportKind, tuple[frozenset[ImportField], ...]] = {
     ImportKind.PARTIES: (),
     ImportKind.PRODUCTS: (),
     ImportKind.CONTACTS: (frozenset({ImportField.LEGAL_NAME, ImportField.TAX_ID}),),
+    ImportKind.PRICE_LISTS: (),
+    ImportKind.OPEN_ORDERS: (_BUYER,),
+    ImportKind.OPEN_SHIPMENTS: (_BUYER,),
+    ImportKind.OPEN_INVOICES: (_BUYER,),
+    ImportKind.OPEN_REALISATIONS: (),
+    ImportKind.OPEN_LCS: (),
 }
 
 _FIELDS: dict[ImportKind, frozenset[ImportField]] = {
     ImportKind.PARTIES: PARTY_FIELDS,
     ImportKind.PRODUCTS: PRODUCT_FIELDS,
     ImportKind.CONTACTS: CONTACT_FIELDS,
+    ImportKind.PRICE_LISTS: PRICE_LIST_FIELDS,
+    ImportKind.OPEN_ORDERS: OPEN_ORDER_FIELDS,
+    ImportKind.OPEN_SHIPMENTS: OPEN_SHIPMENT_FIELDS,
+    ImportKind.OPEN_INVOICES: OPEN_INVOICE_FIELDS,
+    ImportKind.OPEN_REALISATIONS: OPEN_REALISATION_FIELDS,
+    ImportKind.OPEN_LCS: OPEN_LC_FIELDS,
 }
 
 

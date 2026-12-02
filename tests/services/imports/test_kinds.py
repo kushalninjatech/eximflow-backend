@@ -3,6 +3,7 @@ mapper recognises and what the row checks require."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -19,6 +20,7 @@ from app.services.imports.kinds import EXAMPLE_COMPANY, SPECS, label, note, spec
 from app.services.imports.links import PartyDirectory, PartyRef
 from app.services.imports.mapping import EXACT_CONFIDENCE, match_header
 from app.services.imports.values import RowError, check_contact, check_party, check_product
+from tests.services.imports.opening_fakes import World
 
 F = ImportField
 KINDS = list(ImportKind)
@@ -32,7 +34,12 @@ def check(kind: ImportKind, values: dict[ImportField, str]) -> list[RowError]:
         return check_party(values).errors
     if kind is ImportKind.PRODUCTS:
         return check_product(values).errors
-    return check_contact(values, PartyDirectory([EXAMPLE_PARTY])).errors
+    if kind is ImportKind.CONTACTS:
+        return check_contact(values, PartyDirectory([EXAMPLE_PARTY])).errors
+    # Open balances: validated in a workspace where the examples' references exist (being the
+    # template's example is checked apart, as for the master-data kinds).
+    importer = asyncio.run(World().importer(kind))
+    return [e for e in importer.assess(values, 2).errors if e.code != "template_example"]
 
 
 def example_values(kind: ImportKind) -> dict[ImportField, str]:

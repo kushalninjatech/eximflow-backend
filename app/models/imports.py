@@ -6,11 +6,16 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.integration_constants import ImportKind, ImportRowStatus, ImportStatus
+from app.core.integration_constants import (
+    ImportedSubject,
+    ImportKind,
+    ImportRowStatus,
+    ImportStatus,
+)
 from app.db.base import (
     AuditMixin,
     Base,
@@ -26,7 +31,7 @@ class Import(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base)
     __tablename__ = "imports"
     __table_args__ = (enum_check("kind", ImportKind), enum_check("status", ImportStatus))
 
-    kind: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(24))
     status: Mapped[str] = mapped_column(String(24), default=ImportStatus.MAPPING_PROPOSED)
     filename: Mapped[str] = mapped_column(String(300))
     file_key: Mapped[str] = mapped_column(String(300))
@@ -69,3 +74,23 @@ class ImportRow(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, 
     # The record that one belongs to, for sub-records: a contact's party (ADR 0107).
     parent_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     duplicate_reason: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+class ImportedRecord(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """A record an open-balance import created (ADR 0112 §7): which import and which rows of it.
+    A record is created by at most one import; never updated."""
+
+    __tablename__ = "imported_records"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "subject_type", "subject_id"),
+        enum_check("kind", ImportKind),
+        enum_check("subject_type", ImportedSubject),
+        Index("ix_imported_records_import", "import_id", "subject_type"),
+    )
+
+    import_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("imports.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(24))
+    subject_type: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[uuid.UUID]
+    # Spreadsheet rows (the header is row 1) the record was built from.
+    row_numbers: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list)

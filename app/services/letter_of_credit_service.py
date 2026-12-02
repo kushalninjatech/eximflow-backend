@@ -64,6 +64,7 @@ from app.schemas.letter_of_credit import (
     LCCreate,
     LCLinkCreate,
     LCLinkRead,
+    LCOpening,
     LCRead,
     LCRequiredDocumentRead,
     LCTransitionIn,
@@ -218,7 +219,10 @@ class LetterOfCreditService:
     async def terms(self, lc_id: uuid.UUID) -> LCTerms:
         return terms_of(await self.require(lc_id))
 
-    async def create(self, data: LCCreate) -> LCRead:
+    async def create(self, data: LCCreate, *, opening: LCOpening | None = None) -> LCRead:
+        """`opening`: an LC that was in use before the workspace started (an open-balance
+        import, ADR 0114 §4): what was drawn and settled on it before, then the legal lifecycle
+        moves to its status, each audited."""
         fields, raw, tags, warnings, risky = (
             self._from_mt700(data.mt700) if data.mt700 is not None else self._from_terms(data)
         )
@@ -229,11 +233,33 @@ class LetterOfCreditService:
             )
         if raw is None:
             _check_dates(fields)
+        drawn = opening.drawn if opening is not None else Decimal(0)
+        settled = opening.settled if opening is not None else Decimal(0)
+        if opening is not None:
+            maximum = utilisation(
+                amount=fields["amount"],
+                currency=fields["currency"],
+                tolerance_plus_pct=fields.get("tolerance_plus_pct") or Decimal(0),
+                tolerance_minus_pct=fields.get("tolerance_minus_pct") or Decimal(0),
+                partial_shipments=None,
+                drawn=Decimal(0),
+                settled=Decimal(0),
+            ).maximum
+            if drawn > maximum:
+                raise UnprocessableError(
+                    copy.OPENING_BALANCES["lc_drawn_above_maximum"].format(
+                        drawn=f"{fields['currency']} {drawn:,f}",
+                        maximum=f"{fields['currency']} {maximum:,f}",
+                    ),
+                    details={"code": "lc_drawn_above_maximum"},
+                )
         lc = await self._lcs.add(
             LetterOfCredit(
                 tenant_id=self._ctx.tenant_id,
                 shipment_id=data.shipment_id,
                 sales_order_id=data.sales_order_id,
+                opening_drawn_amount=drawn,
+                opening_settled_amount=settled,
                 status=data.status,
                 raw_text=raw,
                 tags=tags,
@@ -256,7 +282,16 @@ class LetterOfCreditService:
             action=AuditAction.CREATE,
             subject_type=SUBJECT,
             subject_id=lc.id,
-            summary=f"Added LC {lc.lc_number} ({lc.currency} {lc.amount:f})",
+            summary=f"Added LC {lc.lc_number} ({lc.currency} {lc.amount:f})"
+            + (" as an opening balance" if opening is not None else ""),
+            changes=(
+                {
+                    "opening_drawn_amount": {"from": None, "to": format(drawn, "f")},
+                    "opening_settled_amount": {"from": None, "to": format(settled, "f")},
+                }
+                if opening is not None
+                else None
+            ),
         )
         await self._events.append(
             self._ctx,
@@ -277,6 +312,13 @@ class LetterOfCreditService:
             ):
                 if target is not None:
                     await self._link(lc, link_type, target)
+        if opening is not None and opening.status.value != lc.status:
+            await self._lcs.refresh(lc)
+            return await self.transition(
+                lc.id,
+                LCTransitionIn(to=opening.status, reason=opening.reason),
+                expected_version=lc.version,
+            )
         return await self._read(lc)
 
     def _from_mt700(
@@ -626,6 +668,8 @@ class LetterOfCreditService:
             minimum_full_drawing=u.minimum_full,
             drawn_amount=u.drawn,
             settled_amount=u.settled,
+            opening_drawn_amount=lc.opening_drawn_amount,
+            opening_settled_amount=lc.opening_settled_amount,
             balance=u.balance,
             utilised_pct=u.utilised_pct,
             partial_shipments=ShipmentTerm(lc.partial_shipments) if lc.partial_shipments else None,
@@ -1044,14 +1088,15 @@ def _check_dates(fields: dict[str, Any]) -> None:
 
 
 def _utilisation(lc: LetterOfCredit, totals: DrawnTotals) -> Utilisation:
+    """Drawings recorded here plus what was drawn before the workspace started (ADR 0114 §4)."""
     return utilisation(
         amount=lc.amount,
         currency=lc.currency,
         tolerance_plus_pct=lc.tolerance_plus_pct,
         tolerance_minus_pct=lc.tolerance_minus_pct,
         partial_shipments=ShipmentTerm(lc.partial_shipments) if lc.partial_shipments else None,
-        drawn=totals.drawn,
-        settled=totals.settled,
+        drawn=totals.drawn + lc.opening_drawn_amount,
+        settled=totals.settled + lc.opening_settled_amount,
     )
 
 

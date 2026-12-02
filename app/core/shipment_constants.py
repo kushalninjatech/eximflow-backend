@@ -133,6 +133,8 @@ class TrackChangeSource(StrEnum):
 
     MANUAL = "manual"
     DERIVED = "derived"
+    # Where an imported shipment stood when the workspace started (ADR 0113): set once, audited.
+    OPENING_BALANCE = "opening_balance"
 
 
 class ShipmentStage(StrEnum):

@@ -74,7 +74,7 @@ class StubImports:
 
     @staticmethod
     def template(kind: ImportKind, fmt: ImportTemplateFormat) -> Any:
-        return ImportService.template(kind, fmt)
+        return ImportService.render_template(kind, fmt)
 
     async def list_rows(self, import_id: uuid.UUID, **kw: Any) -> Page[ImportRowRead]:
         self.calls.append(("list_rows", (import_id, kw)))
@@ -210,8 +210,10 @@ async def test_confirm(client: httpx.AsyncClient, stub: StubImports) -> None:
     assert stub.calls == [("confirm", IMPORT_ID)]
 
 
-@pytest.mark.parametrize("role", [Role.VIEWER, Role.FINANCE])
-async def test_roles_without_master_write_are_refused(
+# Finance reaches the wizard (it imports invoices); which kinds a role may import is the
+# service's check (tests/services/imports/test_permissions.py).
+@pytest.mark.parametrize("role", [Role.VIEWER])
+async def test_roles_without_any_import_permission_are_refused(
     app: FastAPI, client: httpx.AsyncClient, stub: StubImports, role: Role
 ) -> None:
     app.dependency_overrides[get_current_user] = lambda: user(role)

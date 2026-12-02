@@ -52,6 +52,10 @@ class LetterOfCredit(
             name="tolerance_range",
         ),
         CheckConstraint("presentation_days BETWEEN 0 AND 365", name="presentation_days_range"),
+        CheckConstraint(
+            "opening_settled_amount >= 0 AND opening_settled_amount <= opening_drawn_amount",
+            name="opening_utilisation_range",
+        ),
     )
 
     # RESTRICT: an LC is a bank record; it is never cascaded away (ADR 0040).
@@ -112,6 +116,14 @@ class LetterOfCredit(
     # Lifecycle (ADR 0099): why it was cancelled or closed, and when the status last changed.
     status_reason: Mapped[str | None] = mapped_column(Text, default=None)
     status_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Drawn and settled before the workspace started, on presentations that aren't in EximFlow
+    # (an imported open LC, ADR 0114). Utilisation adds them to the drawings recorded here.
+    opening_drawn_amount: Mapped[Decimal] = mapped_column(
+        default=Decimal(0), server_default=text("0")
+    )
+    opening_settled_amount: Mapped[Decimal] = mapped_column(
+        default=Decimal(0), server_default=text("0")
+    )
     # The scrutiny's own ETag (`GET/PUT /letters-of-credit/{id}/scrutiny`).
     scrutiny_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 

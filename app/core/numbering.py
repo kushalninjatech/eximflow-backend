@@ -7,6 +7,7 @@ Template tokens: `{seq:N}` sequence zero-padded to N digits (required, once), `{
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date
 
 from app.core.constants import NumberingReset
@@ -104,3 +105,92 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "sample": ("SMP-{seq:4}", NumberingReset.NEVER),
     "lc_terms_sheet": ("LTS/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }
+
+
+# ---------------------------------------------------------------- numbers kept by an import
+
+
+@dataclass(frozen=True)
+class SeriesState:
+    """A numbering series as stored: its template, reset, next value and current period."""
+
+    template: str
+    reset: NumberingReset
+    next_value: int
+    period_label: str | None
+
+
+_TOKEN_PATTERNS = {
+    "fy": r"(?P<fy>\d{2}-\d{2}|\d{4})",
+    "fyyyy": r"(?P<fyyyy>\d{4}-\d{2}|\d{4})",
+    "yyyy": r"(?P<yyyy>\d{4})",
+    "yy": r"(?P<yy>\d{2})",
+}
+
+
+def _number_pattern(template: str) -> tuple[re.Pattern[str], int]:
+    parts: list[str] = []
+    width = 1
+    pos = 0
+    for m in _TOKEN.finditer(template):
+        parts.append(re.escape(template[pos : m.start()]))
+        name = m.group(1)
+        if name == "seq":
+            width = int(m.group(2) or 1)
+            parts.append(r"(?P<seq>\d+)")
+        else:
+            parts.append(_TOKEN_PATTERNS[name] if f"(?P<{name}>" not in "".join(parts) else r"\d+")
+        pos = m.end()
+    parts.append(re.escape(template[pos:]))
+    return re.compile("".join(parts), re.IGNORECASE), width
+
+
+def _number_year(m: re.Match[str], reset: NumberingReset) -> int | None:
+    """The period (its first calendar year) a matched number belongs to, as the reset counts
+    periods; None when the template doesn't say."""
+    groups = m.groupdict()
+    if reset is NumberingReset.FISCAL_YEAR:
+        for name in ("fy", "fyyyy"):
+            value = groups.get(name)
+            if value:
+                head = value.split("-", 1)[0]
+                return 2000 + int(head) if len(head) == 2 else int(head)
+        return None
+    if groups.get("yyyy"):
+        return int(groups["yyyy"])
+    if groups.get("yy"):
+        return 2000 + int(groups["yy"])
+    return None
+
+
+def could_issue(
+    series: SeriesState, number: str, *, today: date, fiscal_year_start_month: int
+) -> bool:
+    """Whether the series could still issue `number` (ADR 0112 §4): it matches the template and
+    is at or above the next value of the current period, or belongs to a later period. A number
+    an import keeps must not, or a later record would collide with it."""
+    pattern, width = _number_pattern(series.template)
+    m = pattern.fullmatch(number.strip())
+    if m is None:
+        return False
+    digits = m.group("seq")
+    # The series writes `str(seq).zfill(width)`: never fewer digits, never extra leading zeros.
+    if len(digits) < width or (len(digits) > width and digits.startswith("0")):
+        return False
+    seq = int(digits)
+    if series.reset is NumberingReset.NEVER:
+        return seq >= series.next_value
+    current_label = period_label(series.reset, today, fiscal_year_start_month)
+    current_year = (
+        fiscal_year_start(today, fiscal_year_start_month)
+        if series.reset is NumberingReset.FISCAL_YEAR
+        else today.year
+    )
+    year = _number_year(m, series.reset)
+    if year is None:
+        # The template doesn't name the period, so every period issues these numbers again.
+        return True
+    if year != current_year:
+        return year > current_year
+    next_value = series.next_value if series.period_label == current_label else 1
+    return seq >= next_value

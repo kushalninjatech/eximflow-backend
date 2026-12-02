@@ -276,6 +276,17 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`PATCH /imports/{import_id}/rows/{row_number}`), then `POST /imports/{import_id}/confirm`
   creates the valid ones, idempotently. Templates come from the same field specs the checks use
   (`GET /imports/templates/{kind}`; ADR 0106, 0107).
+- Open balances (ADR 0112-0114): the same wizard imports `price_lists`, `open_orders`,
+  `open_shipments` (rows are lines grouped by list name, order or shipment number; a group is
+  imported whole or not at all), `open_invoices`, `open_realisations` and `open_lcs`, in that
+  order after parties and products (rows link to earlier imports by number, exactly). Records are
+  created through their modules (an order confirmed by its transitions, a shipment's tracks set
+  once by the coordinator's `OpeningBalanceRecorded`, an invoice issued with what was settled
+  before, a realisation entry without a payment record, an LC with what was drawn before), keep
+  their own numbers unless a workspace series could still issue them, and are listed in
+  `imported_records` with an "Imported as an opening balance" entry in their history. Each kind
+  needs the permission that creating it by hand needs (finance imports invoices and realisation
+  entries; trade roles orders, shipments and LCs).
 - `uv run python scripts/make_parties_fixture.py` regenerates the synthetic
   `tests/fixtures/parties_2026.xlsx` used by the M1 import acceptance test.
 

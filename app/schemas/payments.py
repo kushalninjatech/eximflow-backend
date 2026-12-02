@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.constants import TradeDirection
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
@@ -119,6 +120,37 @@ class InvoiceCreate(StrictModel):
             raise ValueError("The due date can't be before the issue date.")
         if self.due_date is not None and self.payment_terms_days is not None:
             raise ValueError("Give a due date or payment terms, not both.")
+        return self
+
+
+class InvoiceOpening(StrictModel):
+    """An invoice issued before the workspace started (an open-balance import, ADR 0114 §2): its
+    own number, dates and total, and what is still outstanding (the rest was settled before)."""
+
+    ref: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    customer_id: uuid.UUID
+    trade_direction: TradeDirection = TradeDirection.EXPORT
+    currency: CurrencyCode
+    issue_date: date
+    due_date: date | None = None
+    payment_terms_days: Annotated[int, Field(ge=0, le=720)] | None = None
+    total_amount: Money
+    outstanding_amount: MoneyOrZero
+    sales_order_id: uuid.UUID | None = None
+    shipment_id: uuid.UUID | None = None
+    buyer_reference: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
+    ) = None
+    notes: Notes | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> InvoiceOpening:
+        if self.due_date is not None and self.due_date < self.issue_date:
+            raise ValueError("The due date can't be before the issue date.")
+        if self.due_date is not None and self.payment_terms_days is not None:
+            raise ValueError("Give a due date or payment terms, not both.")
+        if self.outstanding_amount > self.total_amount:
+            raise ValueError("The outstanding amount can't be more than the invoice amount.")
         return self
 
 
@@ -662,7 +694,8 @@ class RealisationRead(BaseModel):
     scheme: str | None
     invoice_id: uuid.UUID
     invoice_ref: str | None
-    payment_id: uuid.UUID
+    # None for an opening entry: realised before the workspace started (ADR 0114 §3).
+    payment_id: uuid.UUID | None
     shipment_id: uuid.UUID | None
     currency: str
     amounts_visible: bool
@@ -683,6 +716,28 @@ class RealisationRead(BaseModel):
     # Drafted data for a person to file; EximFlow never files it.
     filing_draft: dict[str, str | None] | None
     version: int
+
+
+class RealisationOpening(StrictModel):
+    """A realisation entry whose payment came before the workspace started (an open-balance
+    import, ADR 0114 §3): how much of the invoice was realised when, and the pack stage reached
+    (not the last: a complete entry isn't open)."""
+
+    invoice_id: uuid.UUID
+    amount: Money
+    realised_on: date
+    payment_reference: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None
+    ) = None
+    stage: StageCode
+    stage_reference: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None
+    ) = None
+    stage_date: date | None = None
+    declaration_ref: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None
+    ) = None
+    declaration_date: date | None = None
 
 
 class StageRecord(StrictModel):
