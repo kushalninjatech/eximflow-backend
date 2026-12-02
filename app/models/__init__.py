@@ -63,6 +63,7 @@ from app.models.membership import Membership
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.models.messaging import MessageTemplate, OutboundMessage
+from app.models.money import OrderAdvance, OutgoingPayment
 from app.models.notification import Notification, NotificationPreference
 from app.models.numbering import NumberingSeries
 from app.models.onboarding import OnboardingStepMark
@@ -257,9 +258,11 @@ __all__ = [
     "NotificationPreference",
     "NumberingSeries",
     "OnboardingStepMark",
+    "OrderAdvance",
     "OutboundMessage",
     "OutboundSend",
     "OutboxItem",
+    "OutgoingPayment",
     "PackageType",
     "PackingList",
     "PackingListPackage",

@@ -47,6 +47,8 @@ class SubjectType(StrEnum):
     BANK_SUBMISSION = "bank_submission"
     # A price list (PRL-02): its notes, files and review tasks live on it (ADR 0083).
     PRICE_LIST = "price_list"
+    # Money paid out to a supplier (ADR 0122): the bank's debit advice and notes live on it.
+    OUTGOING_PAYMENT = "outgoing_payment"
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +91,9 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(SubjectType.CUSTOMS_DECLARATION, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.BANK_SUBMISSION, Permission.TRADE_READ, Permission.TRADE_WRITE),
         SubjectSpec(SubjectType.PRICE_LIST, Permission.MASTER_READ, Permission.MASTER_WRITE),
+        SubjectSpec(
+            SubjectType.OUTGOING_PAYMENT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+        ),
     )
 }
 

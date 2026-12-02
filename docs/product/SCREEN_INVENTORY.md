@@ -71,6 +71,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | HOM-01 | Operations home | Page | / | Today's cut-offs, at-risk shipments with reasons, my tasks due, documents pending before ETD, LC and realisation deadlines, receivables summary, recent activity. All from real data | C2 | Rework |
 | HOM-02 | Phone operations | Page | / (390px) | The same content stacked for phones | C2 | Rework |
 | HOM-03 | Activity feed | Page | /activity | Everything that happened, filterable by record type, person, date | P1 | New |
+| HOM-04 | Owner dashboard | Page | /dashboard | Order book, cash received and expected, overdue by bucket, proceeds deadlines at risk, shipments at risk, approvals waiting, alerts with links; in base currency with the rates used | C7 | New |
 | TSK-01 | My tasks | Page | /tasks | My, team and overdue tasks; list and board by due date; bulk complete or reassign | C2 | New |
 | TSK-02 | Task | Drawer | — | Title, linked record, assignee, due date, priority, checklist, comments; complete or reopen | C2 | New |
 | TSK-03 | Playbooks | Page | /settings/playbooks | Task templates with relative due dates (e.g. ETD−7 days: VGM), applied to shipments | P1 | New |

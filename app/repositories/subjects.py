@@ -41,6 +41,7 @@ from app.models.customs import CustomsDeclaration
 from app.models.document import Document
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
+from app.models.money import OutgoingPayment
 from app.models.orders import PurchaseOrder, Quotation, Requirement, SalesOrder
 from app.models.party import Party
 from app.models.payments import (
@@ -164,6 +165,9 @@ def _kinds() -> dict[SubjectType, _Kind]:
         ),
         SubjectType.PRICE_LIST: _Kind(
             PriceList, PriceList.id, PriceList.ref, PriceList.name, PriceList.archived_at
+        ),
+        SubjectType.OUTGOING_PAYMENT: _Kind(
+            OutgoingPayment, OutgoingPayment.id, OutgoingPayment.ref, OutgoingPayment.bank_reference
         ),
     }
 

@@ -3832,3 +3832,162 @@ DESK_ACTIVITY: Final[dict[str, str]] = {
     "turn": "{desk}: {status}",
     "handoff": "{source} handed this to the {target}",
 }
+# ---------------------------------------------------------------- money gaps (ADR 0121-0123)
+
+MONEY: Final[dict[str, str]] = {
+    # Advances against orders (ADR 0121).
+    "advance_not_found": "We couldn't find that advance.",
+    "advance_order_not_agreed": (
+        "Hold an advance for an order once its proforma is issued or it is confirmed (not a "
+        "draft, closed or cancelled order)."
+    ),
+    "advance_other_customer": "This payment came from another customer than the order's.",
+    "advance_exceeds_payment": "That is more than is left on the payment ({left}).",
+    "advance_proforma_invalid": "Choose an issued proforma invoice of this order.",
+    "advance_proforma_currency": "Proforma {invoice} is in {currency}; answer it with a {currency} advance.",
+    "advance_proforma_exceeds": "That is more than is still due on proforma {invoice}.",
+    "proforma_takes_advance": (
+        "{invoice} is a proforma invoice: hold the payment as an advance for its order instead."
+    ),
+    "advance_released": "This advance was released.",
+    "advance_nothing_left": "Everything on this advance is already applied.",
+    "advance_exceeds_left": "These lines add up to more than is left on the advance ({left}).",
+    "advance_other_order": (
+        "{invoice} belongs to another order. Release the advance and hold it for that order "
+        "instead."
+    ),
+    "advance_needs_commercial": "Apply an advance to commercial invoices; {invoice} is a proforma.",
+    "advance_applied": "Undo the applications of this advance before releasing it.",
+    "application_not_found": "We couldn't find that application of the advance.",
+    "application_reversed": "This application is already undone.",
+    "use_advance_undo": "Undo this application from its advance.",
+    # Payments out (ADR 0122).
+    "outgoing_payment_not_found": "We couldn't find that payment.",
+    "payee_not_found": "Choose the payee from your parties.",
+    "payee_role": (
+        "Payments out go to suppliers and service providers; {party} is only on the buyer side."
+    ),
+    "purchase_order_not_found": "Choose a purchase order from this workspace.",
+    "purchase_order_not_issued": (
+        "Pay against a purchase order once it is issued (not a draft or cancelled order)."
+    ),
+    "payee_not_supplier": "That purchase order is with another supplier.",
+    "exceeds_purchase_order": (
+        "That would pay more than the purchase order total ({left} left to pay)."
+    ),
+    "outgoing_payment_locked": (
+        "This payment is recorded: only its notes and references can change. Cancel it and "
+        "record it again to change the rest."
+    ),
+    "outgoing_payment_cancelled": "This payment is cancelled.",
+    "outgoing_illegal_transition": "A {status} payment can't become {to}.",
+    "nothing_changed": "Nothing to change.",
+    "party_not_found": "We couldn't find that party.",
+    # Realised FX (ADR 0123).
+    "range_order": "The start date must be on or before the end date.",
+    "range_too_large": "Too many matches in that period; choose a shorter one.",
+}
+
+MONEY_LABELS: Final[dict[str, str]] = {
+    "no_shipment": "Not on a shipment",
+    "payment_of": "Payment of {date}",
+}
+
+ADVANCE_STATUS_LABELS: Final[dict[str, str]] = {
+    "held": "Held",
+    "partially_applied": "Partly applied",
+    "applied": "Applied",
+    "released": "Released",
+}
+
+OUTGOING_PAYMENT_STATUS_LABELS: Final[dict[str, str]] = {
+    "drafted": "Draft",
+    "recorded": "Recorded",
+    "cancelled": "Cancelled",
+}
+
+OUTGOING_PAYMENT_KIND_LABELS: Final[dict[str, str]] = {
+    "advance": "Advance",
+    "payment": "Payment",
+}
+
+OUTGOING_PAYMENT_METHOD_LABELS: Final[dict[str, str]] = {
+    "bank_transfer": "Bank transfer",
+    "cheque": "Cheque",
+    "card": "Card",
+    "cash": "Cash",
+    "other": "Other",
+}
+
+STATEMENT_LINE_LABELS: Final[dict[str, str]] = {
+    "invoice": "Invoice {ref}",
+    "debit_note": "Debit note {ref}",
+    "credit_note": "Credit note {ref}",
+    "receipt": "Payment received for {ref}",
+    "bank_charges": "Bank charges allowed on {ref}",
+    "advance_received": "Advance received for {ref}",
+    "advance_applied": "Advance applied to {ref}",
+    "unmatched_receipt": "Payment received, not yet matched",
+}
+
+FX_BASIS_LABELS: Final[dict[str, str]] = {
+    "base": "Base currency",
+    "stored": "Rate the invoice was booked at",
+    "rate_table": "Recorded exchange rate",
+    "bank_conversion": "The bank's conversion",
+}
+
+REALISED_FX_STATUS_LABELS: Final[dict[str, str]] = {
+    "computed": "Computed",
+    "booked_rate_missing": "Add the rate on the invoice date",
+    "realised_rate_missing": "Add the rate on the payment date",
+}
+
+REALISED_FX_KIND_LABELS: Final[dict[str, str]] = {
+    "receipt": "Payment",
+    "advance": "Advance applied (no gain or loss)",
+}
+
+DASHBOARD_PERIOD_LABELS: Final[dict[str, str]] = {
+    "month": "This month",
+    "quarter": "This quarter",
+    "year": "This financial year",
+}
+
+PROCEEDS_SOURCE_LABELS: Final[dict[str, str]] = {
+    "invoice": "Not paid yet",
+    "realisation": "Paid; realisation not complete",
+}
+
+ALERT_SEVERITY_LABELS: Final[dict[str, str]] = {
+    "critical": "Act now",
+    "warning": "Needs attention",
+    "info": "For information",
+}
+
+ALERTS: Final[dict[str, str]] = {
+    "overdue_90_plus": "{count} invoice(s) more than 90 days overdue",
+    "overdue": "{count} invoice(s) overdue",
+    "shipment_blocking": "{ref}: {reason}",
+    "shipment_blocking_no_reason": "{ref} is blocked",
+    "proceeds_deadline_passed": "{count} export(s) past the deadline to realise proceeds",
+    "proceeds_deadline_near": "{count} export(s) must realise proceeds within {days} days",
+    "approvals_waiting": "{count} approval(s) waiting more than a day",
+    "fx_rates_missing": "Add exchange rates to {base} for {currencies} to see totals in {base}",
+    "receipts_unmatched": "{count} payment(s) received but not matched to invoices",
+    "advance_on_closed_order": "{count} advance(s) held on closed or cancelled orders",
+}
+
+PAYMENT_EVENTS.update(
+    {
+        "advance.held": "Payment held as an advance for an order",
+        "advance.applied": "Advance applied to invoices",
+        "advance.application_reversed": "Advance application undone",
+        "advance.released": "Advance released",
+        "outgoing_payment.drafted": "Payment out drafted",
+        "outgoing_payment.updated": "Payment out changed",
+        "outgoing_payment.recorded": "Payment out recorded",
+        "outgoing_payment.cancelled": "Payment out cancelled",
+    }
+)
+SUBJECT_LABELS.update({"outgoing_payment": "Payment out"})

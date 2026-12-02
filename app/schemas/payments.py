@@ -46,6 +46,7 @@ from app.core.payment_constants import (
 )
 from app.packs.base import BlockerAction, StageRecorder
 from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
+from app.schemas.money import AdvanceRead, FxRateUsed, RealisedFx
 from app.schemas.pagination import Page
 
 _RATE_SCALE = Decimal("0.00000001")
@@ -270,6 +271,8 @@ class AllocationRead(BaseModel):
     reversed_at: datetime | None = None
     reversed_by: uuid.UUID | None = None
     reversal_reason: str | None = None
+    # Drawn from an advance held for the order (ADR 0121).
+    advance_id: uuid.UUID | None = None
 
 
 class ReminderRead(BaseModel):
@@ -290,6 +293,10 @@ class InvoiceDetail(InvoiceRead):
     reversed_allocations: list[AllocationRead] = Field(default_factory=list)
     # Credit and debit notes, oldest first (also `GET /invoices/{id}/notes`).
     adjustments: list[InvoiceNoteRead] = Field(default_factory=list)
+    # The rate it was booked at in the base currency, and the gain or loss its settlements
+    # realised (ADR 0123); null without finance access.
+    booked_rate: FxRateUsed | None = None
+    realised_fx: RealisedFx | None = None
 
 
 class InvoiceGroup(BaseModel):
@@ -334,6 +341,16 @@ class PaymentCreate(StrictModel):
     source_document_id: uuid.UUID | None = None
     # Our account it landed in; default: the default account of `currency` (ADR 0078).
     bank_account_id: uuid.UUID | None = None
+    # Hold the whole receipt as an advance for this order, optionally answering its proforma
+    # invoice (ADR 0121).
+    sales_order_id: uuid.UUID | None = None
+    proforma_invoice_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _advance(self) -> PaymentCreate:
+        if self.proforma_invoice_id is not None and self.sales_order_id is None:
+            raise ValueError("A proforma invoice goes with its sales order (sales_order_id).")
+        return self
 
     @field_validator("source")
     @classmethod
@@ -371,6 +388,10 @@ class PaymentRead(BaseModel):
 class PaymentDetail(PaymentRead):
     allocations: list[AllocationRead]
     reversed_allocations: list[AllocationRead] = Field(default_factory=list)
+    # Parts held as advances for orders (ADR 0121), released ones included.
+    advances: list[AdvanceRead] = Field(default_factory=list)
+    # Gain or loss on its allocations, applications of its advances included (ADR 0123).
+    realised_fx: RealisedFx | None = None
 
 
 class SuggestionLineRead(BaseModel):
@@ -528,6 +549,10 @@ class AgeingCurrency(BaseModel):
     count: int
     secured: Decimal4 | None
     unsecured: Decimal4 | None
+    # Advances held for the buyer's orders, not yet applied (ADR 0121 §7), and what is owed
+    # net of them (negative: we hold more than is owed).
+    advances_held: Decimal4 | None = None
+    net: Decimal4 | None = None
 
 
 class AgeingBase(BaseModel):
@@ -539,6 +564,8 @@ class AgeingBase(BaseModel):
     total: Decimal4 | None
     secured: Decimal4 | None
     unsecured: Decimal4 | None
+    advances_held: Decimal4 | None = None
+    net: Decimal4 | None = None
 
 
 class AgeingRateUsed(BaseModel):
@@ -612,6 +639,8 @@ class PaymentsSummary(BaseModel):
     incentives_blocked: int
     realisation_open: int
     reminders_waiting: int
+    # Advances held for orders and not yet applied, per currency (ADR 0121).
+    advances_held: list[CurrencyAmount] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- realisation

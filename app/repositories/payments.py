@@ -23,6 +23,7 @@ from sqlalchemy.orm import aliased
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
 from app.core.customs_constants import LIVE_DECLARATION_STATUSES
 from app.core.exceptions import BadRequestError
+from app.core.money_constants import UNAPPLIED_ADVANCE_STATUSES
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -39,6 +40,7 @@ from app.core.payment_constants import (
 )
 from app.models.approval import Approval
 from app.models.customs import CustomsDeclaration
+from app.models.money import OrderAdvance
 from app.models.orders import SalesOrder
 from app.models.party import Party
 from app.models.payments import (
@@ -60,6 +62,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.company import CompanyBankAccountRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.money import AdvanceRepository, RealisedFxRepository
 from app.repositories.orders import SalesOrderRepository
 from app.repositories.party import ContactRepository, PartyRepository
 from app.repositories.reliability import TimerRepository
@@ -245,7 +248,12 @@ class InvoiceRepository(BaseRepository[Invoice]):
             .join(Party, Party.id == Invoice.customer_id)
             .outerjoin(SalesOrder, SalesOrder.id == Invoice.sales_order_id)
             .outerjoin(Shipment, Shipment.id == Invoice.shipment_id)
-            .where(Invoice.status.in_(_OPEN), Invoice.outstanding_amount > 0)
+            .where(
+                Invoice.status.in_(_OPEN),
+                Invoice.outstanding_amount > 0,
+                # A proforma is answered by an advance, never settled by a match (ADR 0121).
+                Invoice.kind == InvoiceKind.COMMERCIAL.value,
+            )
             .order_by(Invoice.due_date, Invoice.id)
             .limit(limit)
         )
@@ -382,11 +390,20 @@ class InvoiceRepository(BaseRepository[Invoice]):
         """Buyers with open invoices, by name then id (keyset)."""
         size = clamp_limit(limit)
         name = func.coalesce(Party.display_name, Party.legal_name)
+        held = select(OrderAdvance.customer_id).where(
+            OrderAdvance.status.in_([s.value for s in UNAPPLIED_ADVANCE_STATUSES])
+        )
+        if currency is not None:
+            held = held.where(OrderAdvance.currency == currency)
         stmt = (
             select(Party.id, name.label("name"))
             .where(
-                Party.id.in_(
-                    select(Invoice.customer_id).where(*self._ageing_where(currency)).distinct()
+                or_(
+                    Party.id.in_(
+                        select(Invoice.customer_id).where(*self._ageing_where(currency)).distinct()
+                    ),
+                    # A buyer with only an advance held still has a line (ADR 0121 §7).
+                    Party.id.in_(held.distinct()),
                 )
             )
             .order_by(name, Party.id)
@@ -1174,6 +1191,9 @@ class PaymentRepositories:
     remittances: RemittanceRepository
     remittance_allocations: RemittanceAllocationRepository
     certificates: CertificateRepository
+    # Advances held for orders (ADR 0121) and the realised FX reads (ADR 0123).
+    advances: AdvanceRepository
+    realised_fx: RealisedFxRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PaymentRepositories:
@@ -1190,6 +1210,8 @@ class PaymentRepositories:
             remittances=RemittanceRepository(session),
             remittance_allocations=RemittanceAllocationRepository(session),
             certificates=CertificateRepository(session),
+            advances=AdvanceRepository(session),
+            realised_fx=RealisedFxRepository(session),
         )
 
 
