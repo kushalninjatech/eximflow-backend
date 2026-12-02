@@ -225,11 +225,13 @@ class QuotationService(OrderBase):
 
     async def create(self, data: QuotationCreate) -> QuotationDetail:
         await self._party(data.customer_id, PartyRole.CUSTOMER)
+        entity_id = data.entity_id
         if data.requirement_id is not None:
             requirement = await self._r.requirements.get_one(data.requirement_id)
             if requirement is None:
                 raise NotFoundError(copy.ORDERS["requirement_not_found"])
             self._ensure_live(requirement)
+            entity_id = entity_id or requirement.entity_id
         await self._products(ln.product_id for ln in data.lines)
         await self._suppliers(ln.supplier_id for ln in data.lines)
         self._check_line_currency(data.currency, data.lines)
@@ -237,9 +239,10 @@ class QuotationService(OrderBase):
         await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
         if header["valid_until"] is None:
             header["valid_until"] = today() + timedelta(days=DEFAULT_VALIDITY_DAYS)
+        header["entity_id"] = await self._entity_for(entity_id)
         quotation, _ = await self._insert_quotation(
             Quotation(
-                ref=await self._numbering.next("quotation"),
+                ref=await self._numbering.next("quotation", entity_id=header["entity_id"]),
                 revision=1,
                 status=QuotationStatus.DRAFT.value,
                 **header,

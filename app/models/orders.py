@@ -52,6 +52,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 from app.validators.iso import minor_units
 
 
@@ -193,7 +194,7 @@ def _priced_line_checks() -> tuple[CheckConstraint, ...]:
 # ---------------------------------------------------------------- requirements
 
 
-class Requirement(_Header, Base):
+class Requirement(EntityScopedMixin, _Header, Base):
     """A buyer's request for a price (RFQ), typed in or analysed from a message."""
 
     __tablename__ = "requirements"
@@ -261,7 +262,7 @@ class RequirementLine(_Line, Base):
 # ---------------------------------------------------------------- quotations
 
 
-class Quotation(_PricedHeader, Base):
+class Quotation(EntityScopedMixin, _PricedHeader, Base):
     """A priced offer. Revisions share `ref` and count up `revision`; the old one is superseded."""
 
     __tablename__ = "quotations"
@@ -335,7 +336,7 @@ class QuotationLine(_PricedLine, Base):
 # ---------------------------------------------------------------- sales orders / proforma
 
 
-class SalesOrder(_PricedHeader, Base):
+class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     """A confirmed (or about to be confirmed) order; carries the proforma invoice number."""
 
     __tablename__ = "sales_orders"
@@ -384,6 +385,13 @@ class SalesOrder(_PricedHeader, Base):
     payment_term_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     # Amendments after the order was drafted (SO-04, ADR 0088): 0 = as first agreed.
     amendment_no: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # Where the goods leave from and which branch bills them (ADR 0130 §6).
+    ship_from_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None
+    )
+    bill_from_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None
+    )
 
 
 class SalesOrderLine(_PricedLine, Base):
@@ -422,7 +430,7 @@ class SalesOrderLine(_PricedLine, Base):
 # ---------------------------------------------------------------- purchase orders
 
 
-class PurchaseOrder(_PricedHeader, Base):
+class PurchaseOrder(EntityScopedMixin, _PricedHeader, Base):
     """An order to a supplier, usually back-to-back with a sales order. An import purchase order
     (`trade_direction = import`) also carries where the goods come from and go to, and a manual
     expected-duty placeholder that import-core replaces from the declaration (ADR 0139)."""
@@ -471,6 +479,10 @@ class PurchaseOrder(_PricedHeader, Base):
     cargo_ready_date: Mapped[date | None] = mapped_column(Date, default=None)
     # The date the supplier confirmed the order (PO-04).
     acknowledged_on: Mapped[date | None] = mapped_column(Date, default=None)
+    # Our warehouse or plant the supplier delivers to (ADR 0130 §6).
+    ship_to_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None
+    )
     status_reason: Mapped[str | None] = mapped_column(String(500), default=None)
     # Import purchase orders (ADR 0139): where the goods come from and go to.
     origin_country: Mapped[str | None] = mapped_column(String(2), default=None)

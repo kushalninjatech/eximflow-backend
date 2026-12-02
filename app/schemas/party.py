@@ -167,6 +167,9 @@ class PartyRead(BaseModel):
     updated_at: datetime
     # Set while archived (ADR 0074); archived parties appear only with `include_archived`.
     archived_at: datetime | None = None
+    # Merged into another party (ADR 0131): open that one instead; this one is read-only.
+    merged_into_id: uuid.UUID | None = None
+    merged_at: datetime | None = None
 
     @model_validator(mode="after")
     def _assess_tax_ids(self) -> PartyRead:

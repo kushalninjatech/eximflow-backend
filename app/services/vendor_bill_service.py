@@ -135,7 +135,7 @@ class VendorBillService(BuyingBase):
         charges = self._charges(po.currency, data.model_dump(include=set(CHARGE_FIELDS)))
         bill = VendorBill(
             tenant_id=self._ctx.tenant_id,
-            ref=await self._numbering.next("vendor_bill"),
+            ref=await self._numbering.next("vendor_bill", entity_id=po.entity_id),
             status=VendorBillStatus.DRAFT.value,
             supplier_id=po.supplier_id,
             purchase_order_id=po.id,

@@ -148,6 +148,9 @@ class GoodsReceiptService(BuyingBase):
         if data.destination is ReceiptDestination.CONTAINER:
             assert data.container_id is not None
             await self._live_container(data.container_id)
+        if data.location_id is not None:
+            # The goods go to a live location of the purchase order's entity (ADR 0130).
+            await self._live_location(data.location_id, entity_id=po.entity_id)
 
         po_lines = {ln.id: ln for ln in await self._r.lookups.purchase_order_lines(po.id)}
         products = await self._r.lookups.products(ids(ln.product_id for ln in po_lines.values()))
@@ -161,7 +164,7 @@ class GoodsReceiptService(BuyingBase):
         receipt = await self._r.receipts.add(
             GoodsReceipt(
                 tenant_id=self._ctx.tenant_id,
-                ref=await self._numbering.next("goods_receipt"),
+                ref=await self._numbering.next("goods_receipt", entity_id=po.entity_id),
                 status=GoodsReceiptStatus.POSTED.value,
                 purchase_order_id=po.id,
                 supplier_id=po.supplier_id,
@@ -363,7 +366,7 @@ class GoodsReceiptService(BuyingBase):
         lot = await self._r.lots.add(
             Lot(
                 tenant_id=self._ctx.tenant_id,
-                ref=await self._numbering.next("lot"),
+                ref=await self._numbering.next("lot", entity_id=receipt.entity_id),
                 product_id=p.po_line.product_id,
                 unit=p.product.unit,
                 status=LotStatus.AVAILABLE.value,

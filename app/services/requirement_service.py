@@ -154,13 +154,15 @@ class RequirementService(OrderBase):
         if data.customer_id is not None:
             await self._party(data.customer_id, PartyRole.CUSTOMER)
         await self._products(ln.product_id for ln in data.lines)
-        values = data.model_dump(exclude={"lines", "analysis", "received_at"})
+        values = data.model_dump(exclude={"lines", "analysis", "received_at", "entity_id"})
+        entity_id = await self._entity_for(data.entity_id)
         requirement = await self._r.requirements.add(
             Requirement(
                 tenant_id=self._ctx.tenant_id,
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
-                ref=await self._numbering.next("rfq"),
+                entity_id=entity_id,
+                ref=await self._numbering.next("rfq", entity_id=entity_id),
                 status=RequirementStatus.NEW.value,
                 received_at=data.received_at or clock.now(),
                 analysis=_analysis(data.analysis),
@@ -334,7 +336,8 @@ class RequirementService(OrderBase):
 
         quotation, _ = await self._insert_quotation(
             Quotation(
-                ref=await self._numbering.next("quotation"),
+                ref=await self._numbering.next("quotation", entity_id=requirement.entity_id),
+                entity_id=requirement.entity_id,
                 revision=1,
                 status=QuotationStatus.DRAFT.value,
                 requirement_id=requirement.id,

@@ -4,7 +4,8 @@ and receipts, and the workspace's purchasing settings.
 
 Quantities are NUMERIC(18,4) with their UN/ECE Rec 20 unit next to them; lots count in the
 product's own unit. Money is NUMERIC(18,4) in the bill's currency (the purchase order's).
-`location_id` is a masters-ext `locations.id` (no foreign key until both branches are merged).
+`location_id` is a masters-ext `locations.id`; receipts, lots and bills belong to a legal entity
+(ADR 0130): a receipt and a bill follow their purchase order, a lot its receipt (else its location).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 
 def _trgm(table: str, column: str) -> Index:
@@ -80,7 +82,13 @@ def _place_checks() -> tuple[CheckConstraint, ...]:
 
 
 class GoodsReceipt(
-    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
 ):
     """Goods that arrived against a purchase order (GRN-01). Posted when recorded; reversed with a
     reason, never edited in quantity (ADR 0139)."""
@@ -108,8 +116,11 @@ class GoodsReceipt(
     )
     received_on: Mapped[date] = mapped_column(Date)
     destination: Mapped[str] = mapped_column(String(16))
-    # A masters-ext location (warehouse, plant); the bin or area is free text.
-    location_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), default=None, index=True)
+    # A live masters-ext location (warehouse, plant) of the receipt's entity; the bin or area is
+    # free text.
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None, index=True
+    )
     location_label: Mapped[str | None] = mapped_column(String(200), default=None)
     # Straight into a shipment's container (factory stuffing).
     container_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -170,7 +181,15 @@ class GoodsReceiptLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
 # ---------------------------------------------------------------- lots and the ledger
 
 
-class Lot(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
+class Lot(
+    EntityScopedMixin,
+    UUIDPrimaryKeyMixin,
+    TenantMixin,
+    TimestampMixin,
+    AuditMixin,
+    VersionMixin,
+    Base,
+):
     """One batch of one product in one place, in the product's own unit (ADR 0140)."""
 
     __tablename__ = "lots"
@@ -242,7 +261,9 @@ class Lot(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionM
         ForeignKey("purchase_order_lines.id", ondelete="RESTRICT"), default=None, index=True
     )
     destination: Mapped[str] = mapped_column(String(16))
-    location_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), default=None)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="RESTRICT"), default=None
+    )
     location_label: Mapped[str | None] = mapped_column(String(200), default=None)
     container_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("containers.id", ondelete="RESTRICT"), default=None
@@ -350,6 +371,7 @@ class StockMovement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
 
 
 class VendorBill(
+    EntityScopedMixin,
     UUIDPrimaryKeyMixin,
     TenantMixin,
     TimestampMixin,

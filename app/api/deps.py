@@ -55,6 +55,7 @@ from app.core.approval_constants import ActionType
 from app.core.config import Settings, get_settings
 from app.core.constants import ActorType, DependencyName
 from app.core.exceptions import (
+    BadRequestError,
     ConfigError,
     NotFoundError,
     PermissionDeniedError,
@@ -95,6 +96,11 @@ from app.repositories.company import (
 from app.repositories.compose import ComposeRepositories
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
+from app.repositories.credit import (
+    CreditHoldRepository,
+    ExposureRepository,
+    PartyCreditLimitRepository,
+)
 from app.repositories.customs import (
     CustomsChecklistRepository,
     CustomsDeclarationEventRepository,
@@ -111,6 +117,12 @@ from app.repositories.document import DocumentRepositories
 from app.repositories.document_records import (
     DocumentDataOverrideRepository,
     DocumentRecordRepository,
+)
+from app.repositories.entity import (
+    IntercompanyRepository,
+    LegalEntityRepository,
+    LocationRepository,
+    MembershipEntityRepository,
 )
 from app.repositories.export import ExportRepository
 from app.repositories.extraction import ExtractionRepositories, workflow_scope
@@ -167,8 +179,11 @@ from app.repositories.orders import (
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
 from app.repositories.party_bank import PartyBankAccountRepository
 from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
+from app.repositories.party_kyc import PartyKycRepository
+from app.repositories.party_merge import PartyMergeRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import (
+    FxRateRepository,
     InvoiceRepository,
     PaymentLookups,
     PaymentRepositories,
@@ -256,6 +271,7 @@ from app.services.compose_service import ComposeService, ComposeSettings
 from app.services.consistency_service import ConsistencyService
 from app.services.cost_sheet_service import CostSheetService
 from app.services.country_pack_service import CountryPackService
+from app.services.credit_service import CreditService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.customs_shipping_bills import CustomsShippingBills
@@ -267,6 +283,7 @@ from app.services.document_field_service import DocumentFieldService
 from app.services.document_record_service import DocumentRecordService
 from app.services.document_service import DocumentService, DocumentSettings
 from app.services.document_template_service import DocumentTemplateService
+from app.services.entity_service import EntityService
 from app.services.exception_planner_service import ExceptionPlannerService
 from app.services.export_service import ExportService, export_settings
 from app.services.extraction_service import ExtractionService
@@ -296,6 +313,7 @@ from app.services.invoice_lifecycle_service import InvoiceLifecycleService
 from app.services.lc_terms_check import TermsSheetChecker
 from app.services.lc_terms_sheet_service import LcTermsRepositories, LcTermsSheetService
 from app.services.letter_of_credit_service import CoordinatorShipmentLC, LetterOfCreditService
+from app.services.location_service import LocationService
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.message_service import MessageService
@@ -309,6 +327,8 @@ from app.services.outgoing_payment_service import OutgoingPaymentService
 from app.services.owner_dashboard_service import OwnerDashboardService
 from app.services.packing_list_service import PackingListService
 from app.services.party_document_requirement_service import PartyDocumentRequirementService
+from app.services.party_kyc_service import PartyKycService
+from app.services.party_merge_service import PartyMergeService
 from app.services.party_service import PartyService
 from app.services.party_summary_service import PartySummaryService
 from app.services.payee_checks import BankVerificationApplier
@@ -350,6 +370,7 @@ from app.services.rule_pack_service import RulePackService
 from app.services.rule_suggestion_applier import RuleSuggestionApplier
 from app.services.sales_order_service import SalesOrderService
 from app.services.sample_service import SampleRepositories, SampleService
+from app.services.screening.confirm_guard import SanctionsConfirmGuard
 from app.services.screening.service import PartyScreeningRepositories, PartyScreeningService
 from app.services.screening_service import ScreeningService
 from app.services.search_service import SearchService
@@ -392,6 +413,8 @@ _bridge_bearer = HTTPBearer(
     scheme_name="TallyBridgeKey",
     description="A Tally bridge key (`eftb_…`), created in Integrations → Tally.",
 )
+# The legal entity the caller works in (the entity switcher, ADR 0130 §3).
+ENTITY_HEADER = "X-Entity-Id"
 
 # ---------------------------------------------------------------- infrastructure
 
@@ -446,12 +469,23 @@ async def get_current_user(
         raise UnauthorizedError("Sign in to continue.")
     try:
         principal = await auth.verify(credentials.credentials)
-        current = await AuthService(sessions).resolve(principal)
+        current = await AuthService(sessions).resolve(principal, entity_id=_entity_header(request))
     except UnauthorizedError:
         await record_auth_failure(request, limiter)
         raise
     request.state.current_user = current
     return current
+
+
+def _entity_header(request: Request) -> uuid.UUID | None:
+    """`X-Entity-Id`: the legal entity the caller works in (the entity switcher, ADR 0130 §3)."""
+    raw = request.headers.get(ENTITY_HEADER)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        raise BadRequestError(copy.ENTITIES["header_invalid"]) from exc
 
 
 def get_tenant_context(
@@ -463,6 +497,8 @@ def get_tenant_context(
         actor_type=ActorType.HUMAN,
         actor_id=current.user_id,
         request_id=rid if isinstance(rid, str) else None,
+        entity_id=current.entity_id,
+        entity_scope=current.entity_ids,
     )
 
 
@@ -867,6 +903,7 @@ def get_tenant_service(
         AuditRepository(db),
         EventRepository(db),
         screening=ScreeningService(sessions),
+        entities=LegalEntityRepository(db),
     )
 
 
@@ -951,6 +988,8 @@ def get_company_service(
     settings = get_settings()
     return CompanyService(
         ctx,
+        entities=LegalEntityRepository(db),
+        locations=LocationRepository(db),
         tenants=TenantRepository(db),
         registrations=CompanyRegistrationRepository(db),
         timers=TimerRepository(db),
@@ -976,6 +1015,7 @@ def bank_account_service(
 ) -> BankAccountService:
     return BankAccountService(
         ctx,
+        entities=LegalEntityRepository(db),
         company=CompanyBankAccountRepository(db),
         party_accounts=PartyBankAccountRepository(db),
         parties=PartyRepository(db),
@@ -1142,6 +1182,8 @@ def _order_repositories(db: AsyncSession) -> OrderRepositories:
         timers=TimerRepository(db),
         payment_terms=PaymentTermRepository(db),
         sales=SalesRepositories.on(db),
+        entities=LegalEntityRepository(db),
+        locations=LocationRepository(db),
     )
 
 
@@ -1223,6 +1265,56 @@ async def get_purchase_order_service(
         await get_numbering_service(db, ctx),
         costs_visible=can_see_costs(current.permissions),
         rule_packs=rule_packs,
+    )
+
+
+# ---------------------------------------------------------------- entities and locations (ADR 0130)
+
+
+def get_location_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> LocationService:
+    return LocationService(
+        ctx,
+        locations=LocationRepository(db),
+        entities=LegalEntityRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+async def get_entity_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    rule_packs: RulePackService = Depends(get_rule_pack_service),
+) -> EntityService:
+    numbering = await get_numbering_service(db, ctx)
+    return EntityService(
+        ctx,
+        entities=LegalEntityRepository(db),
+        members=MembershipEntityRepository(db),
+        intercompany=IntercompanyRepository(db),
+        parties=PartyRepository(db),
+        tenants=TenantRepository(db),
+        sales_orders=SalesOrderRepository(db),
+        sales_order_lines=SalesOrderLineRepository(db),
+        fx_rates=FxRateRepository(db),
+        numbering=numbering,
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        # The inter-company purchase order is an import PO like any other (ADR 0139).
+        purchase_orders=PurchaseOrderService(
+            ctx,
+            _order_repositories(db),
+            numbering,
+            costs_visible=can_see_costs(current.permissions),
+            rule_packs=rule_packs,
+        ),
+        permissions=current.permissions,
     )
 
 
@@ -1583,7 +1675,8 @@ async def get_sales_order_service(
     screening: PartyScreeningService = Depends(get_party_screening_service),
 ) -> SalesOrderService:
     """Issuing a PI drafts its document through compose, in the same transaction (ADR 0089);
-    confirming waits for undecided sanctions matches (ADR 0235)."""
+    confirming runs the hard checks (buyer PO differences, ADR 0136; sanctions, ADR 0235), then
+    the customer's credit (ADR 0132)."""
     return SalesOrderService(
         ctx,
         _order_repositories(db),
@@ -1591,10 +1684,72 @@ async def get_sales_order_service(
         costs_visible=can_see_costs(current.permissions),
         drafter=compose,
         rule_packs=rule_packs,
-        screening=screening,
-        # Confirming waits for the buyer PO's differences to be decided (ADR 0136).
-        confirm_guard=BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
+        # Hard checks before confirming, in order: the buyer PO's differences are decided
+        # (ADR 0136), no party has an unresolved sanctions match (ADR 0235). The credit check
+        # (ADR 0132) runs after them.
+        confirm_guards=(
+            BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
+            SanctionsConfirmGuard(screening),
+        ),
+        credit=credit_service(db, ctx, current),
     )
+
+
+def credit_service(db: AsyncSession, ctx: TenantContext, current: CurrentUser) -> CreditService:
+    return CreditService(
+        ctx,
+        limits=PartyCreditLimitRepository(db),
+        holds=CreditHoldRepository(db),
+        exposure=ExposureRepository(db),
+        parties=PartyRepository(db),
+        entities=LegalEntityRepository(db),
+        tenants=TenantRepository(db),
+        fx_rates=FxRateRepository(db),
+        memberships=MembershipRepository(db),
+        approval_limits=ApprovalLimitSettingsRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        actor=_actor(current),
+    )
+
+
+def get_party_kyc_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PartyKycService:
+    return PartyKycService(
+        ctx,
+        documents=PartyKycRepository(db),
+        parties=PartyRepository(db),
+        tenants=TenantRepository(db),
+        timers=TimerRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_party_merge_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PartyMergeService:
+    return PartyMergeService(
+        ctx,
+        merges=PartyMergeRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_credit_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CreditService:
+    return credit_service(db, ctx, current)
 
 
 def get_document_template_service(

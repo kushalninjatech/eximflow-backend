@@ -266,6 +266,11 @@ class ShipmentRepository(BaseRepository[Shipment]):
         stmt = select(Port).where(Port.unlocode.in_(list(set(codes))))
         return {p.unlocode: p for p in (await self.db.execute(stmt)).scalars()}
 
+    async def sales_order_entity(self, sales_order_id: uuid.UUID) -> uuid.UUID | None:
+        """The legal entity of a sales order (a shipment from it belongs there, ADR 0130)."""
+        stmt = select(SalesOrder.entity_id).where(SalesOrder.id == sales_order_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def sales_order_exists(self, sales_order_id: uuid.UUID) -> bool:
         stmt = select(SalesOrder.id).where(SalesOrder.id == sales_order_id)
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None

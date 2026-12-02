@@ -337,6 +337,8 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         # Company registrations about to lapse (ADR 0078).
         "registration.expiry",
         "product_certificate.expiry",
+        # KYC files of parties about to lapse (ADR 0131).
+        "party_kyc.expiry",
         # Record framework: task reminders, the daily digest, list-export expiry (ADRs 0075-0076).
         "task.reminder",
         "notification.digest",

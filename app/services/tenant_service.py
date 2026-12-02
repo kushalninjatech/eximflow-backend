@@ -20,6 +20,7 @@ from app.models.membership import Membership
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.schemas.auth import (
@@ -32,6 +33,7 @@ from app.schemas.auth import (
     TenantRead,
     TenantUpdate,
 )
+from app.services.entity_service import mirror_tenant_to_entity
 from app.services.screening_service import ScreeningService
 
 
@@ -46,8 +48,10 @@ class TenantService:
         events: EventRepository | None = None,
         *,
         screening: ScreeningService | None = None,
+        entities: LegalEntityRepository | None = None,
     ) -> None:
         self._ctx = ctx
+        self._entities = entities
         self._tenants = tenants
         self._users = users
         self._memberships = memberships
@@ -95,6 +99,12 @@ class TenantService:
             setattr(tenant, field, value)
         await self._tenants.flush()
         await self._tenants.refresh(tenant)
+        if self._entities is not None:
+            # The default legal entity mirrors the company profile (ADR 0130 §1).
+            entity = await self._entities.default()
+            if mirror_tenant_to_entity(tenant, entity):
+                entity.version += 1
+                await self._entities.flush()
         read = await self._read(tenant)
         diff = changes_between(before, read.model_dump(mode="json"), fields=changes)
         if diff:

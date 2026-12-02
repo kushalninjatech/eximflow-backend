@@ -6,14 +6,16 @@ from __future__ import annotations
 import builtins
 import re
 import uuid
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
+from app.core.masters_constants import CreditDecision, CreditHoldStatus
 from app.core.order_constants import (
     CostSource,
     OrderGroupBy,
@@ -31,6 +33,7 @@ from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
 from app.repositories.sales import DocumentFact, ShipmentLineFact
 from app.rules.requirements import ShipmentFacts as RuleFacts
+from app.schemas.credit import CreditApprovalRequest
 from app.schemas.orders import (
     Board,
     ProformaIssue,
@@ -61,6 +64,8 @@ from app.schemas.sales import (
     SalesOrderVersionRead,
     SalesOrderVersions,
 )
+from app.services.confirm_guards import ConfirmGuard, OrderToConfirm
+from app.services.credit_service import CreditService
 from app.services.numbering_service import NumberingService
 from app.services.order_states import (
     SALES_ORDER_OPEN,
@@ -77,7 +82,6 @@ from app.services.order_support import (
     today,
 )
 from app.services.rule_pack_service import RulePackService
-from app.services.screening.service import PartyScreeningService
 from app.validators.units import IncompatibleUnitsError, convert
 
 SUBJECT = "sales_order"
@@ -151,12 +155,6 @@ _PAYMENT = {"cad": RulePaymentMethod.DP}
 UNKNOWN_COUNTRY = "ZZ"
 
 
-class ConfirmGuard(Protocol):
-    """Raises (409) when the order may not be confirmed yet."""
-
-    async def ensure_can_confirm(self, sales_order_id: uuid.UUID) -> None: ...
-
-
 def build_lines(
     data: builtins.list[SalesOrderLineIn],
     tenant_id: uuid.UUID,
@@ -207,15 +205,16 @@ class SalesOrderService(OrderBase):
         costs_visible: bool,
         drafter: DocumentDrafter | None = None,
         rule_packs: RulePackService | None = None,
-        screening: PartyScreeningService | None = None,
-        confirm_guard: ConfirmGuard | None = None,
+        confirm_guards: Sequence[ConfirmGuard] = (),
+        credit: CreditService | None = None,
     ) -> None:
         super().__init__(ctx, repos, numbering, costs_visible=costs_visible, drafter=drafter)
         self._rule_packs = rule_packs
-        # Sanctions holds (ADR 0235): confirming waits while a party has an undecided match.
-        self._screening = screening
-        # Checks before the buyer's commitment is recorded (the buyer PO's differences, ADR 0136).
-        self._confirm_guard = confirm_guard
+        # Checks that refuse a confirmation outright (409), run in order before the credit check:
+        # the buyer PO's differences must be decided (ADR 0136); sanctions screening joins here.
+        self._confirm_guards = tuple(confirm_guards)
+        # The credit check at confirmation (ADR 0132); None where no person confirms orders.
+        self._credit = credit
 
     # ------------------------------------------------------------ reads
 
@@ -275,8 +274,12 @@ class SalesOrderService(OrderBase):
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
         await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
+        header["entity_id"] = await self._entity_for(data.entity_id)
+        await self._check_locations(
+            header["entity_id"], data.ship_from_location_id, data.bill_from_location_id
+        )
         draft = SalesOrder(
-            ref=await self._numbering.next("sales_order"),
+            ref=await self._numbering.next("sales_order", entity_id=header["entity_id"]),
             status=SalesOrderStatus.DRAFT.value,
             **header,
         )
@@ -385,6 +388,11 @@ class SalesOrderService(OrderBase):
             exclude_unset=True, exclude={"lines", "advance_pct", "advance_amount"}
         )
         await self._payment_term(changes, customer_id=None, default_from_party=False)
+        await self._check_locations(
+            so.entity_id,
+            changes.get("ship_from_location_id"),
+            changes.get("bill_from_location_id"),
+        )
         for field, value in changes.items():
             setattr(so, field, value)
         lines = await self._r.sales_order_lines.for_parent(so.id)
@@ -438,33 +446,91 @@ class SalesOrderService(OrderBase):
         ensure_transition(
             "sales order", SALES_ORDER_TRANSITIONS, current, data.to, reason=data.reason
         )
-        if data.to is SalesOrderStatus.CONFIRMED and self._confirm_guard is not None:
-            await self._confirm_guard.ensure_can_confirm(so.id)
-        if data.to is SalesOrderStatus.CONFIRMED and self._screening is not None:
-            await self._screening.ensure_sales_order_clear(so.id)
-        so.status = data.to.value
         if data.to is SalesOrderStatus.CONFIRMED:
+            # Hard checks first (409): the buyer PO's differences must be decided (ADR 0136).
+            await self._ensure_can_confirm(so)
+            # Over the customer's credit limit: the order waits for a credit approval instead
+            # of confirming (ADR 0132 §3); the endpoint answers 202 with the hold.
+            if self._credit is not None:
+                hold = await self._credit.check_confirmation(so)
+                if hold is not None:
+                    return await self.sales_order_detail(so)
+        await self._move(so, current, data.to, reason=data.reason)
+        return await self.sales_order_detail(so)
+
+    async def _ensure_can_confirm(self, so: SalesOrder) -> None:
+        """The checks that refuse a confirmation outright (409), in order, before any credit
+        hold: the first that fails answers."""
+        order = OrderToConfirm(
+            sales_order_id=so.id, ref=so.ref, customer_id=so.customer_id, entity_id=so.entity_id
+        )
+        for guard in self._confirm_guards:
+            await guard.ensure_can_confirm(order)
+
+    async def _move(
+        self,
+        so: SalesOrder,
+        current: SalesOrderStatus,
+        target: SalesOrderStatus,
+        *,
+        reason: str | None,
+    ) -> None:
+        so.status = target.value
+        if target is SalesOrderStatus.CONFIRMED:
             so.confirmed_at = clock.now()
-        if data.reason:
-            so.status_reason = data.reason
+        if reason:
+            so.status_reason = reason
         self._touch(so)
         await self._log(
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=so.id,
-            summary=f"Sales order {so.ref}: {current.value} → {data.to.value}",
-            event=f"sales_order.{data.to.value}",
+            summary=f"Sales order {so.ref}: {current.value} → {target.value}",
+            event=f"sales_order.{target.value}",
             payload={
                 "ref": so.ref,
                 "from": current.value,
-                "to": data.to.value,
-                "reason": data.reason,
+                "to": target.value,
+                "reason": reason,
             },
-            changes={"status": {"from": current.value, "to": data.to.value}},
+            changes={"status": {"from": current.value, "to": target.value}},
         )
         await self._r.sales_orders.flush()
         await self._r.sales_orders.refresh(so)
+
+    async def decide_credit(
+        self,
+        sales_order_id: uuid.UUID,
+        data: CreditApprovalRequest,
+        *,
+        expected_version: int | None,
+    ) -> SalesOrderDetail:
+        """Approve (and so confirm) or refuse the credit of an order held over the customer's
+        limit (SO-08, ADR 0132 §4)."""
+        assert self._credit is not None, "credit decisions need the credit service"
+        so = await self._require(sales_order_id, lock=True)
+        self._ensure_live(so)
+        if expected_version is not None:
+            ensure_version(expected_version, so.version)
+        if data.decision is CreditDecision.APPROVE:
+            # Approving confirms the order: the hard checks still apply, before the hold is used.
+            await self._ensure_can_confirm(so)
+        hold = await self._credit.decide(so, data)
+        if hold.status == CreditHoldStatus.APPROVED.value:
+            current = SalesOrderStatus(so.status)
+            ensure_transition(
+                "sales order", SALES_ORDER_TRANSITIONS, current, SalesOrderStatus.CONFIRMED
+            )
+            await self._move(so, current, SalesOrderStatus.CONFIRMED, reason=None)
         return await self.sales_order_detail(so)
+
+    async def sales_order_detail(self, so: SalesOrder) -> SalesOrderDetail:
+        detail = await super().sales_order_detail(so)
+        if self._credit is not None:
+            hold = await self._credit.latest_hold(so.id)
+            if hold is not None:
+                detail.credit_hold = self._credit.hold_read(hold)
+        return detail
 
     async def issue_pi(
         self, sales_order_id: uuid.UUID, data: ProformaIssue, *, expected_version: int | None
@@ -519,7 +585,8 @@ class SalesOrderService(OrderBase):
             group = by_supplier[supplier_id]
             po, _ = await self._insert_purchase_order(
                 PurchaseOrder(
-                    ref=await self._numbering.next("purchase_order"),
+                    ref=await self._numbering.next("purchase_order", entity_id=so.entity_id),
+                    entity_id=so.entity_id,
                     status=PurchaseOrderStatus.DRAFT.value,
                     supplier_id=supplier_id,
                     sales_order_id=so.id,
