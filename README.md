@@ -40,7 +40,10 @@ make check       # ruff + mypy --strict + import boundaries + pytest
 
 Also: `make migrate-check` (upgrade/downgrade on an empty DB + `alembic check`), `make audit`
 (pip-audit), `make secrets` (gitleaks), `make restore-drill` (PITR drill), `make loadtest`
-(Locust, see `docs/plans/M12-hardening.md`).
+(Locust, see `docs/plans/M12-hardening.md`), `make verify-report` (regenerates
+`docs/reference/VERIFY.md`, the owner's list of facts still to check against a primary source,
+from `docs/reference/verify_register.yaml`; a test fails when a new note or unverified pack datum
+has no entry, ADR 0127).
 
 Tests in `tests/integration/` start real containers (testcontainers) and are skipped when Docker isn't reachable; CI sets `EXIMFLOW_REQUIRE_DOCKER=1` so they can't be skipped there.
 

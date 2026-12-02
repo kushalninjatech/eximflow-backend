@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -71,10 +72,14 @@ PACK = CountryPack(
         DeclarationType("PIB", "Import declaration (PIB, BC 2.0)", IMPORT, "CEISA 4.0"),
     ),
     incentive_programs=(
-        IncentiveProgram("KITE", "KITE (import facility for export purposes)", IMPORT),
-        IncentiveProgram("BONDED_ZONE", "Kawasan Berikat (bonded zones)", IMPORT),
-        IncentiveProgram("KEK", "Special economic zones (KEK)", IMPORT),
-        IncentiveProgram("FTZ", "Free trade zones", IMPORT),
+        IncentiveProgram(
+            "KITE", "KITE (import facility for export purposes)", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "BONDED_ZONE", "Kawasan Berikat (bonded zones)", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram("KEK", "Special economic zones (KEK)", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram("FTZ", "Free trade zones", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
     customs_systems=("CEISA 4.0", "INSW / LNSW"),
     notes=(

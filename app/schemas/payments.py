@@ -71,6 +71,11 @@ ProgrammeCode = Annotated[
     BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
     StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,47}$"),
 ]
+ClaimTypeCode = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,31}$"),
+]
 StageCode = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,47}$")]
 FactKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,47}$")]
 
@@ -700,6 +705,9 @@ class IncentiveCreate(_IncentiveAmounts):
     declaration_ref: Ref | None = None
     declaration_date: date | None = None
     declaration_data: Facts = Field(default_factory=dict)
+    # One of the programme's claim types (GET /country-packs/{code} lists them), if it has any.
+    claim_type: ClaimTypeCode | None = None
+    # Leave empty to have the pack compute it from the programme's claim window (ADR 0126).
     claim_deadline: date | None = None
     broker_party_id: uuid.UUID | None = None
     notes: Notes | None = None
@@ -720,6 +728,8 @@ class IncentiveUpdate(StrictModel):
     claimed_amount: MoneyOrZero | None = None
     received_amount: MoneyOrZero | None = None
     status: IncentiveStatus | None = None
+    claim_type: ClaimTypeCode | None = None
+    # A date sets it by hand; null hands it back to the pack's claim window.
     claim_deadline: date | None = None
     scrip_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = (
         None
@@ -741,6 +751,10 @@ class IncentiveRead(BaseModel):
     pack_code: str
     programme_code: str
     programme_name: str
+    # incentive / refund / drawback / relief (ADR 0126); a relief is discharged, not credited.
+    programme_kind: str
+    claim_type: str | None = None
+    claim_type_name: str | None = None
     shipment_id: uuid.UUID
     invoice_id: uuid.UUID | None
     declaration_ref: str | None
@@ -757,6 +771,12 @@ class IncentiveRead(BaseModel):
     status_label: str
     blockers: list[BlockerRead]
     claim_deadline: date | None
+    # `pack` (from the claim window, recomputed on every write) or `person`.
+    deadline_source: str | None = None
+    # The rule the pack counted from, when it computed the deadline.
+    deadline_basis: str | None = None
+    # False when the window awaits confirmation against a primary source (see docs VERIFY.md).
+    deadline_verified: bool | None = None
     scrip_ref: str | None
     broker_party_id: uuid.UUID | None
     amendment_approval_id: uuid.UUID | None

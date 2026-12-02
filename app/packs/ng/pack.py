@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -51,9 +52,13 @@ PACK = CountryPack(
         DeclarationType("SGD_IMPORT", "Single Goods Declaration (import)", IMPORT, "B'Odogwu"),
     ),
     incentive_programs=(
-        IncentiveProgram("EEG", "Export Expansion Grant"),
-        IncentiveProgram("EPZ", "Export processing zones / free zones (NEPZA)", IMPORT),
-        IncentiveProgram("DRAWBACK", "Duty drawback / manufacture-in-bond"),
+        IncentiveProgram("EEG", "Export Expansion Grant", kind=ProgrammeKind.INCENTIVE),
+        IncentiveProgram(
+            "EPZ", "Export processing zones / free zones (NEPZA)", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
+        IncentiveProgram(
+            "DRAWBACK", "Duty drawback / manufacture-in-bond", kind=ProgrammeKind.DRAWBACK
+        ),
     ),
     customs_systems=("B'Odogwu", "Nigeria National Single Window"),
     notes=(

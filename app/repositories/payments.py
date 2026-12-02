@@ -873,6 +873,7 @@ class IncentiveRepository(BaseRepository[IncentiveClaim]):
         shipment_id: uuid.UUID | None,
         cursor: str | None,
         limit: int | None,
+        due_before: date | None = None,
     ) -> tuple[builtins.list[IncentiveClaim], str | None]:
         stmt = select(IncentiveClaim)
         if statuses:
@@ -881,6 +882,8 @@ class IncentiveRepository(BaseRepository[IncentiveClaim]):
             stmt = stmt.where(IncentiveClaim.programme_code == programme)
         if shipment_id:
             stmt = stmt.where(IncentiveClaim.shipment_id == shipment_id)
+        if due_before is not None:
+            stmt = stmt.where(IncentiveClaim.claim_deadline <= due_before)
         return await self.page(
             stmt,
             sort=[IncentiveClaim.created_at, IncentiveClaim.id],

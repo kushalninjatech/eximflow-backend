@@ -25,6 +25,7 @@ from app.core.payment_constants import (
     CertificateMatch,
     CertificateSource,
     CertificateStatus,
+    DeadlineSource,
     FxRateSource,
     IncentiveStatus,
     InvoiceKind,
@@ -449,6 +450,15 @@ class IncentiveClaim(
         enum_check("status", IncentiveStatus),
         _currency("currency", nullable=True),
         CheckConstraint("programme_code ~ '^[A-Z][A-Z0-9_]{1,47}$'", name="programme_format"),
+        CheckConstraint(
+            "claim_type IS NULL OR claim_type ~ '^[A-Z][A-Z0-9_]{1,31}$'",
+            name="claim_type_format",
+        ),
+        enum_check("deadline_source", DeadlineSource, nullable=True),
+        CheckConstraint(
+            "(claim_deadline IS NULL) = (deadline_source IS NULL)", name="deadline_has_source"
+        ),
+        Index("ix_incentive_claims_deadline", "tenant_id", "claim_deadline"),
         _non_negative("expected_amount"),
         _non_negative("claimed_amount"),
         _non_negative("received_amount"),
@@ -483,7 +493,11 @@ class IncentiveClaim(
     status: Mapped[str] = mapped_column(String(16), default=IncentiveStatus.ELIGIBLE)
     # [{"code", "message", "action"}] from the pack's rules, re-evaluated on every write.
     blockers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # The programme's claim type (ADR 0126), when it has types.
+    claim_type: Mapped[str | None] = mapped_column(String(32), default=None)
     claim_deadline: Mapped[date | None] = mapped_column(Date, default=None)
+    # `pack`: computed from the programme's claim window on every write; `person`: entered.
+    deadline_source: Mapped[str | None] = mapped_column(String(8), default=None)
     scrip_ref: Mapped[str | None] = mapped_column(String(100), default=None)
     broker_party_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("parties.id", ondelete="RESTRICT"), default=None

@@ -1,0 +1,846 @@
+# Everything still to check against a primary source, one entry per thing (ADR 0127).
+#
+# `make verify-report` turns this into docs/reference/VERIFY.md. Each entry's anchors tie it to
+# the `TODO(verify)` lines (path glob + a piece of the line) and to the pack data marked
+# unverified (`data:` keys, see scripts/verify_report.py) it covers. A test fails when a note or
+# datum has no entry, or an anchor no longer matches anything: when you settle an item, remove
+# the note in the code, then the entry here.
+#
+# expert: customs broker | banker | tax adviser | lawyer | engineer
+# country: an ISO code with a pack (or EU), or "global"
+
+items:
+  # ------------------------------------------------------------------------- India
+  - id: IN-SB-NUMBER
+    country: IN
+    topic: Shipping bill number format
+    assumed: Shipping bill numbers are digits, usually seven on ICEGATE today; other lengths are a warning, not an error.
+    used_in: Customs declarations (shipping bill form), linking incentive claims and e-BRCs to shipping bills.
+    why: A wrong shape either rejects a real shipping bill or lets a typo through, and claims link to the wrong bill.
+    source: CBIC ICEGATE shipping bill format / ICES user manual.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "shipping bill numbers are digits"}
+  - id: IN-PORT-CODES
+    country: IN
+    topic: Customs port codes (ICD/CFS)
+    assumed: Port codes are 5 letters + 1 character; the full CBIC list isn't loaded.
+    used_in: Shipping bill and bill of entry forms, e-BRC matching by port.
+    why: ICDs outside the 5+1 shape would be refused on the declaration form.
+    source: CBIC list of customs locations (port codes) on ICEGATE.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "the full CBIC port code list"}
+  - id: IN-SCHEME-CODES
+    country: IN
+    topic: ICES item scheme codes
+    assumed: The scheme codes listed in the IN pack are the current ICES set.
+    used_in: Shipping bill items (RoDTEP, drawback, AA, EPCG flags) and incentive blockers.
+    why: A missing scheme code means a valid claim can't be recorded on the declaration.
+    source: ICES 1.5 user manual, scheme code table (CBIC).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "Item scheme codes (ICES)"}
+  - id: IN-SB-TYPES
+    country: IN
+    topic: Kinds of shipping bill
+    assumed: The shipping bill types offered match the Shipping Bill and Bill of Export (Forms) Regulations.
+    used_in: Shipping bill form (type field) and its checks.
+    why: The type decides which incentives can be claimed on the bill.
+    source: Shipping Bill and Bill of Export (Forms) Regulations, 2017 (CBIC).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "kinds of shipping bill"}
+  - id: IN-AD-CODE
+    country: IN
+    topic: AD code length
+    assumed: The customs AD code is 14 digits (some banks quote 7 + 7); IRMs carry a 7-character AD code. Both are accepted.
+    used_in: Company registrations (AD codes), inward remittance messages (IRMs).
+    why: A wrong length blocks registering the bank account with customs or mapping IRMs.
+    source: DGFT eBRC technical specification v1.3 (remittanceAdCode); ICEGATE AD code registration advisory.
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/registrations.py, text: "some banks quote it as 7 + 7 digits"}
+      - {path: docs/adr/0078-*.md, text: "marked `TODO(verify)`). Numbers are normalised"}
+      - {path: app/packs/in_/remittance.py, text: "the specification gives remittanceAdCode 7 characters"}
+  - id: IN-LUT-ARN
+    country: IN
+    topic: LUT ARN structure
+    assumed: The ARN of a Letter of Undertaking is kept as typed; its inner structure (state + date + serial) isn't checked.
+    used_in: Company registrations (LUT), export invoices without IGST.
+    why: Only format checks today; a stricter check could catch typos on invoices.
+    source: GST portal ARN format (CBIC / GSTN advisory).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/registrations.py, text: "the ARN's inner structure"}
+      - {path: docs/adr/0078-*.md, text: "marked `TODO(verify)`). Numbers are normalised"}
+  - id: IN-GSTIN-SPECIAL
+    country: IN
+    topic: Special GSTIN registrations
+    assumed: TDS/TCS (on TAN), UIN, NRTP and OIDAR registrations (entity codes 96/99) are not accepted as GSTINs.
+    used_in: Party and company tax ids.
+    why: Parties with these registrations can't be recorded with their GSTIN.
+    source: GSTN GSTIN structure (CBIC GST registration rules).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/tax_ids.py, text: "special registrations (TDS/TCS on TAN"}
+  - id: IN-RECORD-RETENTION
+    country: IN
+    topic: Record retention period
+    assumed: Trade records are kept 8 years after a workspace is deleted (CGST Act s.36 / r.56 and Companies Act s.128(5)).
+    used_in: Tenant deletion (ADR 0068), retention of invoices, shipping bills and bank records.
+    why: Deleting too early breaks a legal duty; keeping too long breaks data-protection promises.
+    source: CGST Act 2017 s.36, CGST Rules r.56, Companies Act 2013 s.128(5).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/in_/pack.py, text: "legal review. CGST Act s.36"}
+  - id: IN-EBRC-FILE
+    country: IN
+    topic: e-BRC bulk-download columns
+    assumed: The column names of DGFT's e-BRC bulk-download file match the header aliases in the IN pack.
+    used_in: e-BRC import (realisation certificates, ADR 0104).
+    why: A changed header makes the import refuse the whole file.
+    source: A real e-BRC export from the DGFT portal; DGFT eBRC technical specification.
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/ebrc.py, text: "DGFT doesn't publish the columns"}
+      - {path: docs/adr/0104-*.md, text: "publish the columns of its bulk-download file"}
+      - {path: docs/plans/C5-C6-money-india.md, text: "header aliases are"}
+      - {path: docs/reference/country-packs.md, text: "the columns of DGFT's e-BRC bulk-download file"}
+  - id: IN-EBRC-FIELDS
+    country: IN
+    topic: e-BRC draft fields
+    assumed: The fields drafted for an e-BRC (shipping bill, invoice, realised value, FIRA...) are the ones DGFT's upload asks for.
+    used_in: e-BRC draft on the realisation record (never filed automatically).
+    why: A missing field means the person retypes it at the bank or on the portal.
+    source: DGFT e-BRC upload schema / technical specification.
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "field list against the current DGFT e-BRC upload schema"}
+  - id: IN-EBRC-NET-VALUE
+    country: IN
+    topic: Which e-BRC amount to compare
+    assumed: The e-BRC's realised value compared with our invoice is the "Total", not the "Net realised value" (after bank charges).
+    used_in: Matching imported e-BRCs to realisation records.
+    why: Comparing the wrong figure flags every certificate with bank charges as a mismatch.
+    source: DGFT e-BRC field definitions; a sample certificate from the bank.
+    expert: banker
+    anchors:
+      - {path: docs/adr/0104-*.md, text: "Net realised value"}
+  - id: IN-REALISATION-SHIPMENT-DATE
+    country: IN
+    topic: "\"Date of shipment\" in the 2026 FEMA regulations"
+    assumed: The realisation period is counted from the invoice date, the earliest candidate (LEO, shipping bill or sailing date).
+    used_in: Realisation deadlines from 1 Oct 2026 (ADR 0105).
+    why: Counting from too late a date would show a deadline after the legal one.
+    source: FEMA 23(R)/2026-RB Reg 5 and RBI's Master Direction on export of goods.
+    expert: banker
+    anchors:
+      - {data: "pack:IN:period:2026-10-01..:all"}
+      - {path: docs/adr/0105-*.md, text: "what \"date of shipment\" means"}
+      - {path: docs/reference/country-packs.md, text: "\"date of shipment\" in the 2026"}
+  - id: IN-REALISATION-15-MONTHS
+    country: IN
+    topic: 15-month realisation window, 14-11-2025 to 04-06-2026
+    assumed: Exports made in that window have 15 months, applied by invoice date; no saving clause was found for them after 05-06-2026.
+    used_in: Realisation deadlines (ADR 0105).
+    why: If the 9-month rule applies to them retroactively, deadlines shown are 6 months too late.
+    source: FEMA 23(R)/(8)/2026-RB (RBI notification of 05-06-2026) and any RBI FAQ on it.
+    expert: banker
+    anchors:
+      - {data: "pack:IN:period:2025-11-14..2026-06-04:all"}
+  - id: IN-ITCHS-SCHEDULE-2
+    country: IN
+    topic: Export policy entries (ITC(HS) Schedule 2)
+    assumed: Exports are free unless listed; Schedule 2's restricted, prohibited and STE entries aren't loaded, so the screen asks to confirm.
+    used_in: Product classification (export policy per code).
+    why: A restricted item would show as free until loaded.
+    source: DGFT ITC(HS) 2022 Schedule 2 (Export Policy) with its notifications.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/tariff.py, text: "load ITC(HS) 2022 Schedule 2"}
+      - {path: docs/adr/0084-*.md, text: "load Schedule 2"}
+  - id: IN-RODTEP-SCHEDULE
+    country: IN
+    topic: RoDTEP schedule re-alignments
+    assumed: The sample RoDTEP rates are those of Appendix 4R w.e.f. 10.10.2024; the May 2025 and May 2026 re-alignments and drawback rates aren't loaded.
+    used_in: Product classification (incentive rates), cost sheets.
+    why: Codes renumbered in 2025-2026 may carry other rates.
+    source: DGFT Appendix 4R as amended (Notifications 10/2025-26 and 15/2026-27).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/tariff.py, text: "DGFT re-aligned the schedule"}
+      - {path: docs/adr/0084-*.md, text: "the May 2025 and May"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "DGFT re-aligned"}
+  - id: IN-RODTEP-50-PERCENT
+    country: IN
+    topic: RoDTEP limited to 50% outside chapters 1-24
+    assumed: From 23-02-2026 RoDTEP is 50% of the notified rate and cap outside chapters 1-24 (from EY's alert, not the notification).
+    used_in: Incentive rates (shown marked unverified, never used by automatic costing).
+    why: Costing would overstate the incentive by half if the limit is real, or understate it if not.
+    source: DGFT Notification 60/2025-26 dated 23.02.2026 and its corrigendum.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/tariff.py, text: "Notification No. 60/2025-26"}
+      - {data: "tariff:IN:adjustment:RODTEP:2026-02-23"}
+      - {path: docs/adr/0084-*.md, text: "against the notification)"}
+  - id: IN-ITCHS-LICENCE
+    country: IN
+    topic: Licence to redistribute the ITC-HS list
+    assumed: Only a verified sample of 35 ITC-HS lines is shipped; the full 8-digit list needs a licence or an openly licensed source.
+    used_in: National tariff search (GET /reference/tariff/IN).
+    why: Shipping the full list without rights is a licensing risk; without it, search is partial.
+    source: DGFT / CBIC terms of use; data.gov.in NDSAP licence for the ITC-HS dataset.
+    expert: lawyer
+    anchors:
+      - {path: docs/adr/0084-*.md, text: "a licence or source that allows redistributing"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "written permission or an openly licensed"}
+  - id: IN-ROSCTL-END
+    country: IN
+    topic: RoSCTL scheme end date
+    assumed: RoSCTL runs to 31 Dec 2026 (Ministry of Textiles notification of 30.09.2026, read from a copy on a secondary site).
+    used_in: Refund and incentive tracker (RoSCTL claims); the end date doesn't block claims until verified.
+    why: Claims for exports after the real end date would be tracked as claimable.
+    source: Ministry of Textiles notification F.No.12015/12/2026-TTP(Pt.1) dated 30.09.2026 (texmin.gov.in).
+    expert: customs broker
+    anchors:
+      - {data: "pack:IN:programme:ROSCTL"}
+  - id: IN-DRAWBACK-RULES
+    country: IN
+    topic: Drawback claim rules (Drawback Rules 2017)
+    assumed: The EDI shipping bill is the drawback claim from the LEO date (rule 14(1)); supplementary claims within 3 months (rule 16).
+    used_in: Refund and incentive tracker (drawback steps).
+    why: A missed supplementary-claim deadline loses money.
+    source: Customs and Central Excise Duties Drawback Rules 2017, gazette G.S.R. 1177(E) of 21.09.2017 (CBIC).
+    expert: customs broker
+    anchors:
+      - {data: "pack:IN:programme:DRAWBACK"}
+
+  # ------------------------------------------------------------------------- China
+  - id: CN-REBATE-BEFORE-2026
+    country: CN
+    topic: Export VAT rebate deadline for exports up to 2025
+    assumed: Exports up to 31 Dec 2025 must be declared by 30 April of the next year (SAT Announcement 2012 No. 24 art. 9, repealed from 2026).
+    used_in: Refund and incentive tracker (VAT rebate deadlines, shown marked "to verify").
+    why: Late 2025 exports may still be claimable; a wrong deadline means a claim is abandoned or chased too late.
+    source: SAT Announcement 2012 No. 24 art. 9 and the transition clause of MOF/SAT Announcement 2026 No. 11 (chinatax.gov.cn).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:CN:window:VAT_REBATE:..2025-12-31"}
+
+  # ------------------------------------------------------------------------- Mexico
+  - id: MX-IMMEX-LIVE-TEXTS
+    country: MX
+    topic: IMMEX texts read from archived copies
+    assumed: The Decreto IMMEX, Ley Aduanera art. 108 and Anexo 24 texts read from archived copies of the official URLs are current.
+    used_in: Refund and incentive tracker (IMMEX stays, annual report, records).
+    why: A reform after the archive date would change stays or deadlines.
+    source: DOF (dof.gob.mx), Cámara de Diputados (Ley Aduanera, LIVA), SAT (RGCE 2026 Anexo 24), live.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/immex.py, text: "the Mexican texts were read from archived copies"}
+  - id: MX-IMMEX-12-MONTHS
+    country: MX
+    topic: 12-month stay for goods in Annexes II and III
+    assumed: Inputs stay 18 months; the 12 months of Decreto IMMEX art. 4 for goods in its Annexes II and III isn't applied.
+    used_in: IMMEX claim deadlines (inputs).
+    why: For those goods the deadline shown would be 6 months late.
+    source: Decreto IMMEX art. 4 and Annexes II and III as amended (DOF).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/immex.py, text: "Decreto IMMEX art. 4 (2006 text)"}
+  - id: MX-RGCE-4-3-1
+    country: MX
+    topic: RGCE rule 4.3.1 (inventory control)
+    assumed: Rule 4.3.1 of the RGCE 2026 is the rule requiring the Anexo 24 automated inventory control.
+    used_in: IMMEX records list.
+    why: Cited as the legal basis on the programme's records.
+    source: Reglas Generales de Comercio Exterior 2026, rule 4.3.1 (SAT / DOF).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/immex.py, text: "the text of RGCE rule 4.3.1"}
+
+  # ------------------------------------------------------------------------- UAE
+  - id: AE-TRN-PREFIX
+    country: AE
+    topic: TRN prefix
+    assumed: TRNs are 15 digits; a leading "100" isn't required (secondary sources disagree).
+    used_in: Party and company tax ids.
+    why: Requiring "100" could refuse real TRNs; not requiring it misses typos.
+    source: UAE Federal Tax Authority TRN verification guidance.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/pack.py, text: "whether every TRN starts with"}
+  - id: AE-GCC-TARIFF-DIGITS
+    country: AE
+    topic: GCC tariff digits
+    assumed: Both 8- and 12-digit GCC Common Customs Tariff codes are accepted.
+    used_in: Product classification, customs declarations.
+    why: Declarations may need 12 digits since 2022.
+    source: GCC Unified Customs Tariff 2022 (UAE Federal Authority for Identity, Citizenship, Customs and Port Security).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/pack.py, text: "GCC Common Customs Tariff moved to 12-digit"}
+      - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
+
+  # ------------------------------------------------------------------------- others
+  - id: BD-STAT-SUFFIX
+    country: BD
+    topic: Statistical suffix on declarations
+    assumed: Declarations use the 8-digit H.S. code with no statistical suffix.
+    used_in: Product classification, customs declarations.
+    why: A suffix would make 8-digit codes incomplete on bills of entry.
+    source: Bangladesh Customs Tariff (NBR) and ASYCUDA World declaration guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/bd/pack.py, text: "whether a statistical suffix"}
+  - id: EG-TARIFF-LENGTH
+    country: EG
+    topic: Egyptian tariff line length
+    assumed: Both 8 and 10 digits are accepted.
+    used_in: Product classification, customs declarations.
+    why: ACI filings may need one length only.
+    source: Egyptian Customs Tariff (Egyptian Customs Authority) and NAFEZA ACI guidance.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eg/pack.py, text: "national tariff line length"}
+      - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
+  - id: NG-TAX-ID-LENGTH
+    country: NG
+    topic: Unified Tax ID length
+    assumed: The unified Tax ID is 10-13 digits (reported as 13, not confirmed).
+    used_in: Party and company tax ids.
+    why: A wrong length refuses real ids or accepts typos.
+    source: Nigeria Revenue Service unified Tax ID notice.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ng/pack.py, text: "the unified Tax ID length"}
+  - id: TH-STAT-DIGITS
+    country: TH
+    topic: Thai statistical code digits
+    assumed: Declarations use 8-digit AHTN codes plus a 3-digit statistical code (11 digits), from secondary sources.
+    used_in: Product classification, customs declarations.
+    why: A wrong length refuses or truncates codes on declarations.
+    source: Thai Customs Department tariff (e-Customs) guidance.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/th/pack.py, text: "8 + 3 statistical digits"}
+  - id: VN-MST-FORMAT
+    country: VN
+    topic: Tax code (MST) format changes
+    assumed: MST formats are unchanged by Circular 90/2026/TT-BTC.
+    used_in: Party and company tax ids.
+    why: New formats would be refused.
+    source: Circular 90/2026/TT-BTC (Ministry of Finance, Vietnam).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/vn/pack.py, text: "any change to MST formats"}
+  - id: ZA-TARIFF-CHECK-DIGIT
+    country: ZA
+    topic: Tariff check digit
+    assumed: Tariff lines are 8 digits plus a check digit ("CD"); its algorithm isn't checked.
+    used_in: Product classification, customs declarations.
+    why: Unchecked check digits let typos through.
+    source: SARS Schedule 1 Part 1 (tariff book) and its CD column.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/pack.py, text: "tariff lines carry a check digit"}
+      - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
+  - id: ZA-CLIENT-NUMBER
+    country: ZA
+    topic: Customs client number format
+    assumed: The SARS customs client number is free text (not validated).
+    used_in: Company registrations.
+    why: Typos aren't caught.
+    source: SARS customs registration and licensing guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/pack.py, text: "customs client number format"}
+  - id: GLOBAL-RECORD-RETENTION
+    country: global
+    topic: Default record retention per jurisdiction
+    assumed: Without a country rule, trade records are kept 7 years after a workspace is deleted (8 for India).
+    used_in: Tenant deletion and export (ADR 0068).
+    why: Each jurisdiction has its own statutory period; too short breaks the law, too long breaks privacy promises.
+    source: Statutory record-keeping rules per country (tax and company law).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/_global/pack.py, text: "legal review per"}
+      - {path: docs/adr/0068-*.md, text: "legal review of the periods per jurisdiction"}
+  - id: GLOBAL-UNLOCODE-ISO-LICENCE
+    country: global
+    topic: Redistributing UN/LOCODE and ISO code lists
+    assumed: UN/LOCODE, ISO 3166 and ISO 4217 tables may be served through our API.
+    used_in: Reference data endpoints (ports, countries, currencies).
+    why: Commercial redistribution without permission is a licensing risk; the fallback is serving them only behind sign-in.
+    source: Written confirmation from UNECE (UN/LOCODE) and ISO / SIX (ISO 3166, ISO 4217).
+    expert: lawyer
+    anchors:
+      - {path: docs/adr/0018-*.md, text: "written confirmation from UNECE"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "written confirmation from ISO/SIX"}
+      - {path: docs/reference/DATA_SOURCES.md, text: "written confirmation from UNECE"}
+  - id: GLOBAL-MT707-FIELDS
+    country: global
+    topic: MT707 (LC amendment) fields
+    assumed: The MT707 field list (e.g. 31E vs 31D) follows a recent SWIFT standards release.
+    used_in: LC amendments parsed from SWIFT messages.
+    why: A changed field tag loses or misreads an amendment.
+    source: SWIFT Standards MT November release (Category 7), from the bank.
+    expert: banker
+    anchors:
+      - {path: app/rules/lc/mt700.py, text: "MT707 field list"}
+      - {path: docs/adr/0034-*.md, text: "the MT707 field list"}
+  - id: GLOBAL-DATA-RESIDENCY-DR
+    country: global
+    topic: Disaster-recovery copies in a second region
+    assumed: Monthly database snapshots may be copied to a second AWS region.
+    used_in: Backups per cell (ADR 0069).
+    why: A copy outside the country may conflict with data-residency rules (India cell first).
+    source: DPDP Act 2023 and its rules (India); each customer contract's residency terms.
+    expert: lawyer
+    anchors:
+      - {path: docs/adr/0069-*.md, text: "the residency implications for the India cell"}
+
+  # ------------------------------------------------------------------------- engineering
+  - id: ENG-COMPOSIO-ARGUMENTS
+    country: global
+    topic: Composio tool argument shapes
+    assumed: Attachment items, file_to_upload, WhatsApp template components and list-of-files arguments have the shapes in our adapter.
+    used_in: Sending email and WhatsApp through Composio (outbox delivery).
+    why: A wrong shape fails sends with attachments.
+    source: A live Composio project (scripts/composio_smoke.py prints each tool's schema).
+    expert: engineer
+    anchors:
+      - {path: app/clients/composio/base.py, text: "exact item schema"}
+      - {path: app/clients/composio/base.py, text: "where GMAIL_GET_ATTACHMENT"}
+      - {path: app/clients/channels/composio.py, text: "OUTLOOK_SEND_EMAIL handles > 3 MB"}
+      - {path: app/clients/channels/composio.py, text: "`components` item schema"}
+      - {path: app/clients/channels/composio.py, text: "that a list is accepted"}
+      - {path: scripts/composio_smoke.py, text: "argument shapes"}
+      - {path: docs/adr/0040-*.md, text: "Composio's attachment arguments"}
+      - {path: docs/adr/0096-*.md, text: "Gmail `attachment` argument"}
+      - {path: docs/adr/0096-*.md, text: "the `components` shape"}
+      - {path: docs/adr/0108-*.md, text: "with a live account"}
+      - {path: docs/adr/0108-*.md, text: "settles the remaining"}
+  - id: ENG-COMPOSIO-EVENTS
+    country: global
+    topic: Composio triggers and inbound shapes
+    assumed: The WhatsApp inbound trigger, the connection-expiry event type and Gmail payload field names are as coded.
+    used_in: Inbox intake and connection health.
+    why: Inbound messages or expired connections could be missed.
+    source: A live Composio project's trigger payloads.
+    expert: engineer
+    anchors:
+      - {path: app/clients/composio/base.py, text: "WhatsApp toolkit documents only"}
+      - {path: app/services/webhook_service.py, text: "connection-expiry events"}
+      - {path: app/services/intake/normalize.py, text: "the field names inside"}
+      - {path: app/services/intake/normalize.py, text: "the inbound message event"}
+      - {path: docs/adr/0035-*.md, text: "Cloud API message shape"}
+      - {path: docs/adr/0035-*.md, text: "WhatsApp inbound trigger"}
+  - id: ENG-COMPOSIO-FILE-STORAGE
+    country: global
+    topic: Composio staged-file storage
+    assumed: Which backend (S3 or Azure) a live project uses for staged files and how long a staged file lives.
+    used_in: Attachments sent through Composio.
+    why: An expired staged file fails a retried send.
+    source: A live Composio project.
+    expert: engineer
+    anchors:
+      - {path: app/clients/composio/composio.py, text: "which backend a live project gets"}
+  - id: ENG-DELIVERY-RECEIPTS
+    country: global
+    topic: Delivery receipts and reconciling unconfirmed sends
+    assumed: Channels confirm a send with a receipt; an unconfirmed send goes to a person.
+    used_in: Outbox dispatch (ADR 0027, 0040).
+    why: Without reconciliation a message may be sent twice or reported unsent.
+    source: Gmail / Outlook sent-items APIs and WhatsApp status webhooks.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0027-*.md, text: "TODO(verify) the channel"}
+      - {path: docs/adr/0040-*.md, text: "reconcile against the provider"}
+  - id: ENG-LLM-TOOL-USE
+    country: global
+    topic: Tool use on OpenAI, Gemini and Jev
+    assumed: Only Claude runs the Purser planner with tools; other providers refuse tool calls.
+    used_in: Purser (ADR 0058), model routing.
+    why: Routing a tool task to another provider fails until verified.
+    source: Current OpenAI, Google Gemini and Jev API docs for tool calling.
+    expert: engineer
+    anchors:
+      - {path: app/clients/llm/openai.py, text: "tool use on this provider"}
+      - {path: app/clients/llm/google.py, text: "tool use on this provider"}
+      - {path: app/clients/llm/jev.py, text: "tool use on this provider"}
+      - {path: app/ai/router/tasks.yaml, text: "supports_tools: true"}
+      - {path: docs/adr/0058-*.md, text: "their tool-use APIs"}
+      - {path: docs/plans/M7-M11-purser-memory.md, text: "Tool use on OpenAI/Gemini"}
+  - id: ENG-ANTHROPIC-REPLAY
+    country: global
+    topic: Replaying earlier turns without thinking blocks
+    assumed: Replaying earlier Purser turns as plain text passes Anthropic's preserved-thinking checks.
+    used_in: Purser conversations.
+    why: A rejected history breaks multi-turn questions.
+    source: Anthropic Messages API docs (extended thinking with tool use).
+    expert: engineer
+    anchors:
+      - {path: app/clients/llm/anthropic.py, text: "replaying earlier turns as plain text"}
+      - {path: docs/adr/0058-*.md, text: "text-only replay"}
+  - id: ENG-OPENAI-USAGE-TEMPERATURE
+    country: global
+    topic: OpenAI usage fields and temperature
+    assumed: The SDK's usage model has cache_write_tokens; GPT-6.1 and GPT-6 Luna don't accept temperature.
+    used_in: Cost accounting and model calls.
+    why: Wrong usage fields misstate AI cost; a rejected parameter fails calls.
+    source: OpenAI API reference and SDK changelog.
+    expert: engineer
+    anchors:
+      - {path: app/clients/llm/openai.py, text: "cache_write_tokens"}
+      - {path: app/ai/router/tasks.yaml, text: "whether GPT-6.1 accepts temperature"}
+      - {path: app/ai/router/tasks.yaml, text: "whether GPT-6 Luna accepts temperature"}
+  - id: ENG-JEV
+    country: global
+    topic: Jev errors, headers and pricing
+    assumed: Jev's error body, rate-limit and request-id headers are handled generically; its price is unknown and marked unverified.
+    used_in: Fast decisions through the model router.
+    why: Retries and AI cost reports may be wrong.
+    source: TypeSafe AI's Jev documentation and price list.
+    expert: engineer
+    anchors:
+      - {path: app/clients/llm/jev.py, text: "error body format"}
+      - {path: app/clients/llm/jev.py, text: "Jev pricing is not public"}
+      - {path: app/ai/router/tasks.yaml, text: "Jev pricing is not published"}
+      - {path: docs/adr/0013-*.md, text: "header are `TODO(verify)`"}
+  - id: ENG-TERMINAL49
+    country: global
+    topic: Terminal49 API details
+    assumed: Event ids, content type, duplicate-request answers, include names, cancel endpoint and webhook signature header are as coded.
+    used_in: Container tracking (ADR 0055).
+    why: Tracking could duplicate or miss events.
+    source: Terminal49 API docs and a live account.
+    expert: engineer
+    anchors:
+      - {path: app/clients/tracking/terminal49.py, text: "Unverified details are marked"}
+      - {path: app/clients/tracking/terminal49.py, text: "estimated_event id"}
+      - {path: app/clients/tracking/terminal49.py, text: "application/vnd.api+json"}
+      - {path: app/clients/tracking/terminal49.py, text: "second request for a number already tracked"}
+      - {path: app/clients/tracking/terminal49.py, text: "accepted `include` names"}
+      - {path: app/clients/tracking/terminal49.py, text: "cancel a tracking request"}
+      - {path: docs/adr/0055-*.md, text: "Notification-Signature"}
+      - {path: docs/adr/0055-*.md, text: "duplicate tracking request"}
+  - id: ENG-DCSA
+    country: global
+    topic: DCSA track-and-trace details
+    assumed: Polling parameter names, event subscriptions and carrier authentication are as coded.
+    used_in: Carrier tracking through DCSA APIs.
+    why: Carriers differ; polling or subscriptions could fail.
+    source: DCSA Track & Trace 2.2 specification and each carrier's portal.
+    expert: engineer
+    anchors:
+      - {path: docs/plans/AI-agentic.md, text: "DCSA Booking and Track & Trace adapters"}
+      - {path: app/clients/tracking/dcsa.py, text: "polling query parameter names"}
+      - {path: app/clients/tracking/dcsa.py, text: "POST /event-subscriptions"}
+      - {path: app/clients/tracking/dcsa.py, text: "carriers differ"}
+  - id: ENG-KMS
+    country: global
+    topic: AWS KMS adapter for field encryption
+    assumed: Production cells will use an aws_kms adapter (GenerateDataKey/Decrypt with a cache); only the local keyring exists.
+    used_in: Field-level encryption of bank details (ADR 0067).
+    why: Production key management depends on it.
+    source: AWS KMS API reference.
+    expert: engineer
+    anchors:
+      - {path: app/clients/kms/factory.py, text: "an `aws_kms` adapter"}
+      - {path: docs/adr/0067-*.md, text: "an `aws_kms` adapter"}
+      - {path: docs/security/ASVS-L2.md, text: "AWS KMS adapter is"}
+      - {path: deploy/terraform/cells/ap-south-1/main.tf, text: "the setting name ADR 0067 uses"}
+  - id: ENG-MAILER
+    country: global
+    topic: Production mailer
+    assumed: A transactional mailer (Amazon SES v2) will be wired per cell; MAILER_PROVIDER=none until then.
+    used_in: Member notifications and export links (ADR 0076).
+    why: Notification emails aren't sent in production until wired.
+    source: Amazon SES v2 SendEmail API.
+    expert: engineer
+    anchors:
+      - {path: app/clients/mailer/factory.py, text: "the production transactional mailer"}
+      - {path: .env.example, text: "a production transactional mailer"}
+      - {path: docs/adr/0076-*.md, text: "the production mailer"}
+  - id: ENG-MULTIPART-UPLOAD
+    country: global
+    topic: Multipart uploads for large exports
+    assumed: Exports are uploaded in one PUT; very large ones need multipart through the storage port.
+    used_in: Tenant data export and report exports.
+    why: Very large workspaces could fail to export.
+    source: S3 multipart upload API (RustFS / AWS S3).
+    expert: engineer
+    anchors:
+      - {path: app/services/data_rights_service.py, text: "multipart upload"}
+      - {path: app/services/export_service.py, text: "multipart upload"}
+      - {path: docs/adr/0068-*.md, text: "multipart upload"}
+  - id: ENG-AWS-PROVIDER
+    country: global
+    topic: Terraform AWS provider and backend
+    assumed: The skeleton pins the AWS provider ~> 5.0 (v6 is current) and offers two backend lock options.
+    used_in: deploy/terraform (ADR 0069, proposed).
+    why: The first apply needs a current, validated provider.
+    source: Terraform AWS provider v6 upgrade guide; Terraform S3 backend docs.
+    expert: engineer
+    anchors:
+      - {path: deploy/terraform/*/main.tf, text: "bump to the current major"}
+      - {path: deploy/terraform/*/*/main.tf, text: "bump to the current major"}
+      - {path: deploy/README.md, text: "v6 is current"}
+      - {path: deploy/terraform/cells/ap-south-1/backend.tf.example, text: "which Terraform version CI pins"}
+      - {path: docs/adr/0069-*.md, text: "the skeleton pins"}
+      - {path: docs/adr/0069-*.md, text: "ephemeral values or write-only attributes"}
+  - id: ENG-AWS-DATABASE
+    country: global
+    topic: RDS settings and roles
+    assumed: rds_superuser may create a BYPASSRLS role; force_ssl, CA, minor version, Performance Insights and asyncpg TLS parameters are as planned.
+    used_in: Production database per cell (ADR 0069).
+    why: Tenant isolation roles and TLS depend on them.
+    source: Amazon RDS for PostgreSQL user guide; asyncpg docs.
+    expert: engineer
+    anchors:
+      - {path: deploy/README.md, text: "rds_superuser may create a BYPASSRLS role"}
+      - {path: deploy/terraform/modules/database/main.tf, text: "already defaults this to 1"}
+      - {path: deploy/terraform/modules/database/main.tf, text: "Performance Insights is being folded"}
+      - {path: deploy/terraform/modules/database/variables.tf, text: "the newest 16.x minor"}
+      - {path: deploy/terraform/modules/database/variables.tf, text: "the current default CA"}
+      - {path: deploy/terraform/cells/ap-south-1/main.tf, text: "asyncpg accepts ssl=require"}
+      - {path: docs/adr/0069-*.md, text: "asyncpg's URL parameters"}
+      - {path: docs/adr/0069-*.md, text: "may create a `BYPASSRLS` role"}
+      - {path: docs/adr/0069-*.md, text: "pinning behaviour with asyncpg"}
+      - {path: docs/security/ASVS-L2.md, text: "RDS/ElastiCache TLS settings"}
+  - id: ENG-AWS-REDIS
+    country: global
+    topic: ElastiCache TLS, version and AUTH rotation
+    assumed: ssl_cert_reqs=required works for redis-py and Celery; the 7.x version and two-token rotation are as planned.
+    used_in: Redis per cell (broker, cache, locks).
+    why: Workers can't connect if TLS parameters are wrong.
+    source: ElastiCache user guide; redis-py and Celery (kombu) docs.
+    expert: engineer
+    anchors:
+      - {path: deploy/terraform/cells/ap-south-1/main.tf, text: "the ssl_cert_reqs query parameter"}
+      - {path: deploy/terraform/modules/cache/variables.tf, text: "the newest 7.x"}
+      - {path: docs/adr/0069-*.md, text: "ssl_cert_reqs=required"}
+      - {path: docs/runbooks/rotating-secrets.md, text: "two AUTH tokens"}
+  - id: ENG-AWS-SCALING
+    country: global
+    topic: Load balancer policy and autoscaling
+    assumed: TLS policy ELBSecurityPolicy-TLS13-1-2-2021-06, 300 requests per target, metric-math queue tracking and task scale-in protection.
+    used_in: API and worker scaling per cell.
+    why: Wrong targets under- or over-scale; an old TLS policy weakens security.
+    source: Elastic Load Balancing and ECS docs; the M12 load test.
+    expert: engineer
+    anchors:
+      - {path: deploy/terraform/modules/alb/variables.tf, text: "TLS 1.3 policy name"}
+      - {path: deploy/terraform/cells/ap-south-1/main.tf, text: "after the M12 load test"}
+      - {path: docs/adr/0069-*.md, text: "still the newest recommended policy"}
+      - {path: docs/adr/0069-*.md, text: "after the M12 load test"}
+      - {path: docs/adr/0069-*.md, text: "target tracking on metric math"}
+      - {path: docs/adr/0069-*.md, text: "priority sub-lists"}
+      - {path: docs/adr/0069-*.md, text: "the agent endpoint"}
+  - id: ENG-AWS-OBSERVABILITY
+    country: global
+    topic: ADOT collector image
+    assumed: The ADOT collector sidecar image tag is to be chosen.
+    used_in: OpenTelemetry export per cell.
+    why: No metrics or traces leave the task without it.
+    source: public.ecr.aws/aws-observability/aws-otel-collector releases.
+    expert: engineer
+    anchors:
+      - {path: deploy/terraform/modules/ecs_service/variables.tf, text: "aws-otel-collector tag"}
+      - {path: deploy/terraform/cells/ap-south-1/variables.tf, text: "ADOT collector sidecar image"}
+      - {path: deploy/terraform/cells/ap-south-1/terraform.tfvars.example, text: "otel_collector_image"}
+      - {path: docs/adr/0069-*.md, text: "the image tag"}
+  - id: ENG-AWS-ACCOUNTS-COSTS
+    country: global
+    topic: AWS accounts, Qdrant hosting and cost estimates
+    assumed: One AWS account per cell; Qdrant Cloud in the cell's region; the monthly cost table is an estimate.
+    used_in: ADR 0069 (proposed) and the owner's approval.
+    why: Approval decisions rest on these figures and choices.
+    source: AWS Pricing Calculator; Qdrant Cloud regions and pricing.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0069-*.md, text: "with the owner (open question 1)"}
+      - {path: docs/adr/0069-*.md, text: "so per cell"}
+      - {path: docs/adr/0069-*.md, text: "Every line must be checked"}
+      - {path: docs/adr/0069-*.md, text: "pricing), or self-hosted"}
+      - {path: docs/adr/0069-*.md, text: "ap-south-1, eu-central-1 and us-east-1 are offered"}
+      - {path: deploy/terraform/modules/qdrant/main.tf, text: "its own Terraform provider"}
+      - {path: deploy/terraform/modules/qdrant/main.tf, text: "mount the data volume"}
+      - {path: deploy/terraform/modules/qdrant/variables.tf, text: "the URL format"}
+      - {path: deploy/terraform/cells/ap-south-1/terraform.tfvars.example, text: "once the cluster exists"}
+  - id: ENG-AWS-COMPUTE-STORAGE
+    country: global
+    topic: Graviton image and bucket CORS
+    assumed: An arm64 image can be built for Graviton tasks; the web app's cross-origin bucket methods are as configured.
+    used_in: ECS tasks and document buckets per cell.
+    why: Cheaper compute needs the arm64 build; wrong CORS breaks direct downloads.
+    source: Docker buildx multi-arch docs; the web app's file flows.
+    expert: engineer
+    anchors:
+      - {path: deploy/terraform/modules/ecs_service/variables.tf, text: "arm64 image"}
+      - {path: deploy/terraform/modules/storage/main.tf, text: "which methods the web app actually uses"}
+  - id: ENG-LANGFUSE
+    country: global
+    topic: Self-hosted Langfuse details
+    assumed: Registry, licensed features, media endpoint, aws-cli against RustFS, blob lifecycle, ClickHouse options, costs and upgrades are as in ADR 0070.
+    used_in: LLM tracing (ADR 0070, proposed).
+    why: Tracing may break on upgrade or cost more than planned.
+    source: Langfuse self-hosting docs and changelog; AWS Pricing Calculator.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0070-*.md, text: "docker.langfuse.com"}
+      - {path: docs/adr/0070-*.md, text: "licensed features"}
+      - {path: docs/adr/0070-*.md, text: "honoured by 4.82.0"}
+      - {path: docs/adr/0070-*.md, text: "amazon/aws-cli"}
+      - {path: docs/adr/0070-*.md, text: "regions and price"}
+      - {path: docs/adr/0070-*.md, text: "old raw events"}
+      - {path: docs/adr/0070-*.md, text: "Rough cost per cell"}
+      - {path: docs/adr/0070-*.md, text: "upgrade procedure"}
+      - {path: docs/runbooks/langfuse-self-host.md, text: "endpoint path on v4"}
+  - id: ENG-LOCAL-TOOLING
+    country: global
+    topic: Local and CI tooling pins
+    assumed: RustFS credential variables, Pango packages in the image, GitHub Action majors and AWS CLI restore flags are as documented.
+    used_in: Local stack, production image, release workflow, restore drill.
+    why: Builds or the restore drill could fail on the first real use.
+    source: RustFS docs; Debian packages; GitHub Actions release notes; AWS CLI reference.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0007-*.md, text: "Credential override env vars"}
+      - {path: docs/adr/0052-*.md, text: "pin the Debian/Alpine Pango packages"}
+      - {path: .github/workflows/release.yml, text: "newer majors exist"}
+      - {path: docs/runbooks/backup-restore-drill.md, text: "the flags against the current AWS CLI"}
+  - id: ENG-LLM-BATCH
+    country: global
+    topic: Batch APIs on OpenAI and Gemini
+    assumed: "OpenAI accepts `store: false` inside batch request bodies and marks requests of a cancelled batch `batch_cancelled`; Gemini batch (google-genai `client.aio.batches`) has no adapter yet, so Gemini candidates are skipped in batch mode."
+    used_in: ModelRouter.submit_batch and collect_batch (AG1.5, ADR 0013 amendment 1).
+    why: A refused flag fails whole batches; an unmapped cancel code leaves runs open.
+    source: OpenAI Batch API guide and the openai-python source; Google GenAI SDK batch docs.
+    expert: engineer
+    anchors:
+      - {path: app/clients/llm/openai.py, text: "store: false"}
+      - {path: app/clients/llm/google.py, text: "Gemini batch mode"}
+      - {path: docs/adr/0013-*.md, text: "store: false"}
+      - {path: docs/plans/AI-agentic.md, text: "Batch mode: port methods"}
+  - id: ENG-SELECTOR-ENUM-LIMITS
+    country: global
+    topic: Enum size limits in strict structured outputs
+    assumed: Every provider accepts selector schemas of up to 500 choices (MAX_CHOICES).
+    used_in: AI selections restricted to the offered candidates (narrow_choices).
+    why: Above a provider's limit the call fails and the run ends needs_review.
+    source: Anthropic, OpenAI and Gemini structured-output docs (schema limits).
+    expert: engineer
+    anchors:
+      - {path: app/ai/router/selector.py, text: "each provider's limit"}
+  - id: ENG-SPEECH-VENDOR
+    country: global
+    topic: Speech-to-text vendor
+    assumed: No vendor is chosen; `SPEECH_PROVIDER_MODE=live` has no adapter, only the fake runs.
+    used_in: ModelRouter.transcribe (voice notes, AG3).
+    why: Voice notes can't be transcribed in production until a vendor adapter, its in-region endpoints and price are checked.
+    source: The chosen vendor's current API docs and pricing (owner decision 3, AI-agentic.md §10).
+    expert: engineer
+    anchors:
+      - {path: app/clients/speech/factory.py, text: "the chosen vendor's adapter"}
+  - id: ENG-CLERK-FVA-SSO
+    country: global
+    topic: Clerk second-factor claim for enterprise SSO sign-ins
+    assumed: Clerk's `fva` claim can't see the identity provider's own MFA, so SSO-only workspaces leave "Require two-factor sign-in" off and enforce MFA at their provider.
+    used_in: Workspace two-factor policy (ADR 0119) and the SSO runbook.
+    why: A wrong reading either locks SSO users out or lets a single-factor SSO sign-in through.
+    source: Clerk session token and enterprise connection docs; a test sign-in through a live SSO connection.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/oidc.py, text: "how `fva` reports"}
+      - {path: docs/adr/0119-*.md, text: "how `fva` reports"}
+      - {path: docs/runbooks/sso-and-two-factor.md, text: "how Clerk's"}
+      - {path: docs/plans/C0-setup-gaps.md, text: "Owner/counsel review of the jurisdiction list"}
+  - id: ENG-CLERK-REVERIFICATION
+    country: global
+    topic: Clerk reverification for step-up approvals
+    assumed: Clerk can require a session re-verified within 5 minutes (2FA or passkey) before a high-risk approval from the phone.
+    used_in: Approvals step-up (ADR 0210 risk class B, AG3 owner channel).
+    why: Without it, money-affecting approvals from WhatsApp buttons lose their second check.
+    source: Clerk reverification docs and SDK.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0210-*.md, text: "Clerk reverification"}
+      - {path: docs/plans/AI-agentic.md, text: "step-up` with Clerk reverification"}
+  - id: ENG-MCP-AUTH
+    country: global
+    topic: MCP server authorisation
+    assumed: Clerk can act as the OAuth 2.1 authorization server with client ID metadata documents (CIMD) and resource indicators (RFC 8707), and the MCP Python SDK supports spec 2026-07-28.
+    used_in: EximFlow MCP server for customers' AI clients (AG4).
+    why: Without audience-bound tokens a token for one server could be replayed against ours.
+    source: Clerk OAuth docs; MCP specification 2026-07-28 and the Python SDK release notes.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0210-*.md, text: "Clerk support for CIMD"}
+      - {path: docs/plans/AI-agentic.md, text: "Clerk CIMD and resource indicators"}
+  - id: ENG-VOICE-EVAL-TTS
+    country: global
+    topic: Licence of the offline TTS voices for the voice eval set
+    assumed: The offline text-to-speech voices used to render synthetic voice notes may be used for internal evals.
+    used_in: evals/suites/voice (AG3).
+    why: A voice model with a non-commercial licence can't be used for a commercial product's evals.
+    source: The chosen TTS model's licence.
+    expert: lawyer
+    anchors:
+      - {path: docs/plans/AI-agentic.md, text: "offline TTS from synthetic text"}
+  - id: IN-AI-REGIONS
+    country: IN
+    topic: AI provider regions for the India cell
+    assumed: The India cell may send model calls to providers' global endpoints (`ai_allowed_regions = ["global"]`).
+    used_in: AI_ALLOWED_REGIONS for the in-1 cell; the router skips candidates outside it.
+    why: If a tenant or contract needs in-country processing, global endpoints would breach it.
+    source: DPDP Act and Rules; customer contracts; providers' data-residency pages.
+    expert: lawyer
+    anchors:
+      - {path: deploy/terraform/cells/ap-south-1/terraform.tfvars.example, text: "for the India cell"}
+  - id: EU-SIGNUP-UA-REGIONS
+    country: EU
+    topic: Scope of EU Reg 2022/263 (Kherson, Zaporizhzhia)
+    assumed: Sign-ups from Kherson and Zaporizhzhia go to review, not refusal, because the regulation covers only non-government-controlled areas.
+    used_in: Sign-up screening (ADR 0120).
+    why: A wrong scope either serves a sanctioned area or refuses lawful customers.
+    source: EU Reg 2022/263 as amended (EUR-Lex consolidated text).
+    expert: lawyer
+    anchors:
+      - {path: docs/adr/0120-*.md, text: "EU Reg 2022/263"}
+  - id: EU-SIGNUP-BELARUS
+    country: EU
+    topic: Belarus and software as a service
+    assumed: Sign-ups from Belarus go to review; EU Reg 765/2006 may not prohibit supplying this kind of software there.
+    used_in: Sign-up screening (ADR 0120).
+    why: If the regulation reaches SaaS, Belarus must be refused like Russia.
+    source: EU Reg 765/2006 as amended (EUR-Lex consolidated text); EU Commission FAQs.
+    expert: lawyer
+    anchors:
+      - {path: docs/adr/0120-*.md, text: "EU Reg 765/2006"}
+
+# Lines that talk about the convention itself, or a note settled elsewhere.
+ignore:
+  - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
+  - {path: docs/AGENT_BRIEF.md, text: "look up the CURRENT docs", reason: "the rule that introduces the marker"}
+  - {path: docs/AGENT_BRIEF.md, text: "every `TODO(verify)` left", reason: "report format for agents"}
+  - {path: docs/BUILD_PROMPT.md, text: "Before using any third-party library", reason: "the rule that introduces the marker"}
+  - {path: docs/BUILD_PROMPT.md, text: "read TypeSafe AI's current docs", reason: "build instruction; the open Jev items are ENG-JEV"}
+  - {path: docs/HANDOFF.md, text: "Owner checks pending", reason: "status summary; the items are listed above"}
+  - {path: docs/HANDOFF.md, text: "TODO(verify) clusters", reason: "status summary; the items are listed above"}
+  - {path: docs/product/BUILD_PLAN.md, text: "packs-close-out", reason: "the plan row that asked for this file"}
+  - {path: docs/product/BUILD_PLAN.md, text: "Regulatory facts marked", reason: "owner decision that points to this file"}
+  - {path: docs/product/research/*.md, text: "TODO(verify)", reason: "dated research snapshots, not live notes"}
+  - {path: docs/adr/0011-*.md, text: "where the format itself is uncertain", reason: "describes the convention"}
+  - {path: docs/adr/0049-*.md, text: "none — no new third-party API", reason: "says there is nothing to verify"}
+  - {path: docs/adr/0069-*.md, text: "Items not checked against current AWS", reason: "describes the convention"}
+  - {path: docs/adr/0098-*.md, text: "not be checked against a primary source", reason: "describes the convention"}
+  - {path: docs/adr/0045-*.md, text: "RBI has varied this period", reason: "settled by ADR 0105 (periods verified 2026-12-01); the open parts are IN-REALISATION-*"}
+  - {path: docs/adr/0127-*.md, text: "Facts we couldn't confirm", reason: "the ADR that introduces this register"}
+  - {path: docs/plans/AI-agentic.md, text: "until each SDK is checked", reason: "risk row describing the convention"}
+  - {path: docs/plans/C0-setup-gaps.md, text: "s are in `docs/reference/country-packs.md`", reason: "points to the pack notes listed here"}
+  - {path: docs/product/GLOBAL_PLAN.md, text: "no open `TODO(verify)` on a rule that blocks", reason: "describes the sign-off convention"}
+  - {path: docs/product/GLOBAL_PLAN.md, text: "`verify-signoff`", reason: "the plan row for G5 sign-off"}
+  - {path: docs/product/GLOBAL_PLAN.md, text: "290 facts unverified", reason: "risk row; the facts are in research/global/UNVERIFIED.md"}

@@ -1763,6 +1763,31 @@ INCENTIVE_STATUS_LABELS: Final[dict[str, str]] = {
     "expired": "Expired",
 }
 
+# Country-pack coverage (ADR 0127): what each capability is called and what each depth means.
+PACK_CAPABILITY_LABELS: Final[dict[str, str]] = {
+    "tax_ids": "Tax ids",
+    "tariff": "Tariff codes and rates",
+    "customs": "Customs declarations",
+    "incentives": "Refunds, incentives and reliefs",
+    "realisation": "Export proceeds",
+    "registrations": "Company registrations",
+    "record_retention": "Record keeping",
+}
+PACK_DEPTH_LABELS: Final[dict[str, str]] = {
+    "deep": "Deep: checked and computed",
+    "standard": "Standard: national specifics",
+    "basic": "Basic: generic",
+    "none": "Not covered",
+}
+
+# A relief (inward processing, IMMEX, Advance Authorisation) is discharged, not credited (ADR 0126).
+RELIEF_STATUS_LABELS: Final[dict[str, str]] = {
+    "eligible": "Open",
+    "claimed": "Discharge filed",
+    "sanctioned": "Discharge accepted",
+    "received": "Discharged",
+}
+
 MATCH_KIND_LABELS: Final[dict[str, str]] = {
     "exact": "Exact match",
     "bank_charges": "Short by bank charges",
@@ -1882,6 +1907,10 @@ PAYMENTS: Final[dict[str, str]] = {
     "stage_automatic": "{stage} is recorded when the payment is matched.",
     "realisation_complete": "This realisation is already complete.",
     "programme_unknown": "{programme} isn't an incentive programme of your country pack.",
+    "claim_type_unknown": "{claim_type} isn't a kind of {programme} claim. Choose one of: "
+    "{choices}.",
+    "claim_window_closed": "The claim window closed on {date} ({basis}). Mark the claim expired, "
+    "or note why it can still be filed.",
     "no_programmes": "Your country pack has no incentive programmes.",
     "broker_not_found": "We couldn't find that customs broker.",
     "broker_role": "The amendment request must go to a customs broker.",
@@ -2684,6 +2713,9 @@ def all_strings() -> list[str]:
         *PAYMENT_STATUS_LABELS.values(),
         *BUCKET_LABELS.values(),
         *INCENTIVE_STATUS_LABELS.values(),
+        *RELIEF_STATUS_LABELS.values(),
+        *PACK_CAPABILITY_LABELS.values(),
+        *PACK_DEPTH_LABELS.values(),
         *MATCH_KIND_LABELS.values(),
         *MATCH_REASONS.values(),
         *PATTERN_LABELS.values(),
