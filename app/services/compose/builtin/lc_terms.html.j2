@@ -1,0 +1,32 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}LETTER OF CREDIT TERMS{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>Terms sheet no.</th><td>{{ m.f("doc.number", doc.number) }}{% if lc_terms and lc_terms.revision != "1" %} (revision {{ lc_terms.revision }}){% endif %}</td><th>Date</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if refs.pi_number %}<tr><th>Proforma invoice</th><td>{{ refs.pi_number }}</td><th>Dated</th><td>{{ refs.pi_date }}</td></tr>{% endif %}
+  {% if refs.customer_po %}<tr><th>Your order</th><td>{{ refs.customer_po }}</td><th>Order date</th><td>{{ refs.customer_po_date }}</td></tr>{% endif %}
+  {% if refs.sales_order %}<tr><th>Our reference</th><td>{{ refs.sales_order }}</td><th></th><td></td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>Beneficiary</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}</div>
+  {{ m.buyer_block(buyer) }}
+  {% if bank %}<div class="party"><h3>Advising bank</h3><div>{{ bank.bank_name }}</div>{% if bank.swift_bic %}<div>SWIFT {{ bank.swift_bic }}</div>{% endif %}</div>{% endif %}
+</div>
+<p>Please arrange for an irrevocable documentary credit to be opened in our favour on the terms below. These are the terms we can comply with; any other term may need an amendment before we can present documents.</p>
+<table class="meta">
+  <tr><th>Currency</th><td>{{ m.f("invoice.currency", terms.currency) }}</td><th>Amount</th><td>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</td></tr>
+</table>
+{% if lc_terms %}
+<table class="grid">
+  <tr><th>Field</th><th>Clause</th><th>Terms</th></tr>
+  {% for c in lc_terms.clauses %}<tr><td>{{ c.tag }}</td><td>{{ c.label }}</td><td>{{ c.text }}</td></tr>{% endfor %}
+</table>
+<h3 style="margin-top: 5mm">46A Documents required</h3>
+<ol>{% for d in lc_terms.documents %}<li>{{ d.wording }}</li>{% endfor %}</ol>
+{% if lc_terms.conditions %}<h3>47A Additional conditions</h3>
+<ol>{% for c in lc_terms.conditions %}<li>{{ c }}</li>{% endfor %}</ol>{% endif %}
+{% endif %}
+<div class="signature">For the beneficiary,</div>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

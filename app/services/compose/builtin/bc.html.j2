@@ -1,0 +1,24 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{# The beneficiary certifies what the credit (46A/47A) or the buyer asks for, in the credit's own
+   words (ADR 0124). The title is the credit's name for it. #}
+{% block heading %}{{ certificate.title if certificate else t.bc.title_certificate }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if lc %}<tr><th>{{ t.refs.credit_no }}</th><td>{{ m.f("lc.number", lc.number) }}</td><th>{{ t.refs.issued }}</th><td>{{ lc.issue_date }}</td></tr>
+  {% if lc.issuing_bank %}<tr><th>{{ t.refs.issuing_bank }}</th><td colspan="3">{{ lc.issuing_bank }}</td></tr>{% endif %}{% endif %}
+  {% if refs.invoice_number %}<tr><th>{{ t.refs.invoice_no }}</th><td>{{ refs.invoice_number }}</td><th>{{ t.common.date }}</th><td>{{ refs.invoice_date }}</td></tr>{% endif %}
+  {% if refs.shipment %}<tr><th>{{ t.common.our_reference }}</th><td>{{ refs.shipment }}</td><th></th><td></td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>{{ t.parties.beneficiary }}</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}</div>
+  <div class="party"><h3>{{ t.parties.applicant }}</h3>{% if lc and lc.applicant %}{% for l in lc.applicant.split("\n") %}<div>{{ l }}</div>{% endfor %}{% else %}{% for l in buyer.block %}<div>{{ l }}</div>{% endfor %}{% endif %}</div>
+</div>
+<p>{% if lc %}{{ t.bc.intro }}{% else %}{{ t.bc.intro_buyer }}{% endif %}</p>
+<ol class="statements">
+{% for s in (certificate.statements if certificate else []) %}  <li><p class="statement">{{ s.text }}</p>{% if s.reference %}<p class="reference" style="font-size: 7pt; color: #555">{{ t.bc.as_required | fill(reference=s.reference) }}</p>{% endif %}</li>
+{% endfor %}
+</ol>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

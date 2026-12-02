@@ -7,6 +7,7 @@ from celery.schedules import crontab
 from app.clients.queue.factory import get_task_queue
 from app.core import clock, tenancy
 from app.services.maintenance_service import TENANT_SWEEP_TASK, MaintenanceService
+from app.services.screening_service import ScreeningService
 from app.workers.base import SystemTask, TenantTask
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
@@ -15,6 +16,7 @@ from app.workers.tasks import session_factory
 PARTITIONS_TASK = "eximflow.maintenance.partitions"
 PURGE_TASK = "eximflow.maintenance.purge"
 SWEEP_SCAN_TASK = "eximflow.maintenance.sweep_scan"
+RESCREEN_TASK = "eximflow.maintenance.rescreen"
 
 celery_app.conf.beat_schedule.update(
     {
@@ -27,6 +29,8 @@ celery_app.conf.beat_schedule.update(
         "maintenance-purge": {"task": PURGE_TASK, "schedule": crontab(minute=41)},
         # Every 15 minutes: per tenant, risk refresh sweep and stuck document renders.
         "maintenance-sweep": {"task": SWEEP_SCAN_TASK, "schedule": 900.0},
+        # Daily: every workspace against the dated list of restricted jurisdictions (ADR 0120).
+        "maintenance-rescreen": {"task": RESCREEN_TASK, "schedule": crontab(minute=29, hour=3)},
     }
 )
 
@@ -57,3 +61,9 @@ def sweep_tenant() -> int:
         _service().sweep_tenant(tenancy.current(), get_task_queue(), now=clock.now())
     )
     return report.risk_changed + report.documents_requeued
+
+
+@celery_app.task(base=SystemTask, name=RESCREEN_TASK)
+def rescreen() -> int:
+    """Flags workspaces that now match the list; returns how many were newly flagged."""
+    return len(run_async(ScreeningService(session_factory()).rescreen_all()).flagged)

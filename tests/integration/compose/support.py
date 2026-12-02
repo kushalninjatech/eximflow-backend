@@ -90,6 +90,7 @@ async def world(
     owner_id: uuid.UUID | None = None,
     etd: datetime | None = None,
     si_cutoff: datetime | None = None,
+    lc_text: str | None = None,
 ) -> World:
     tag = uuid.uuid4().hex[:6]
     customer = await party(
@@ -166,7 +167,9 @@ async def world(
     accepted = await post(client, ws, f"{QT}/{q['id']}/accept", {"customer_po_number": f"PO-{tag}"})
     so = accepted["sales_order"]
     lc = None
-    if lc_amount is not None:
+    if lc_text is not None:
+        lc = await post(client, ws, "/api/v1/letters-of-credit", {"mt700": lc_text.format(tag=tag)})
+    elif lc_amount is not None:
         lc = await post(client, ws, "/api/v1/letters-of-credit", {"mt700": mt700(tag, lc_amount)})
     body: dict[str, Any] = {
         "customer_id": customer,

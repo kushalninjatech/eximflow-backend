@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, UnprocessableError
 
 
 @pytest.fixture
@@ -22,6 +22,20 @@ def app(app: FastAPI) -> FastAPI:
     @router.get("/api/v1/_test/crash")
     async def crash() -> None:
         raise RuntimeError("secret internals")
+
+    @router.get("/api/v1/_test/rule")
+    async def rule() -> None:
+        raise UnprocessableError(
+            "GSTIN: wrong check character.",
+            details={"code": "tax_id_invalid"},
+            errors=[
+                {
+                    "loc": ["body", "tax_ids", 0, "value"],
+                    "msg": "GSTIN: wrong check character.",
+                    "type": "tax_id.checksum",
+                }
+            ],
+        )
 
     @router.get("/api/v1/_test/typed/{n}")
     async def typed(n: int) -> int:
@@ -59,6 +73,23 @@ async def test_validation_error_lists_fields(client: httpx.AsyncClient) -> None:
     body = r.json()
     assert body["type"].endswith("/validation")
     assert body["errors"][0]["loc"] == ["path", "n"]
+
+
+async def test_business_rule_field_errors_share_the_validation_shape(
+    client: httpx.AsyncClient,
+) -> None:
+    r = await client.get("/api/v1/_test/rule")
+    assert r.status_code == 422
+    body = r.json()
+    assert body["type"].endswith("/validation")
+    assert body["details"] == {"code": "tax_id_invalid"}
+    assert body["errors"] == [
+        {
+            "loc": ["body", "tax_ids", 0, "value"],
+            "msg": "GSTIN: wrong check character.",
+            "type": "tax_id.checksum",
+        }
+    ]
 
 
 async def test_unknown_route_is_problem_json(client: httpx.AsyncClient) -> None:

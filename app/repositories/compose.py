@@ -12,9 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rules_constants import DiscrepancyStatus, Severity
+from app.core.sell_constants import TERMS_SHEET_LIVE
 from app.models.check import Discrepancy
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.models.document import Document, DocumentField
+from app.models.lc_terms_sheet import LcTermsSheet
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.orders import (
     PurchaseOrder,
@@ -24,6 +26,7 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
+from app.models.product import Product
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
@@ -189,6 +192,14 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
     async def quotation(self, quotation_id: uuid.UUID) -> Quotation | None:
         return await self.db.get(Quotation, quotation_id)
 
+    async def live_lc_terms_sheet(self, sales_order_id: uuid.UUID) -> LcTermsSheet | None:
+        """The order's draft or sent LC terms sheet (ADR 0137)."""
+        stmt = select(LcTermsSheet).where(
+            LcTermsSheet.sales_order_id == sales_order_id,
+            LcTermsSheet.status.in_([s.value for s in TERMS_SHEET_LIVE]),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def quotation_lines(self, quotation_id: uuid.UUID) -> builtins.list[QuotationLine]:
         stmt = (
             select(QuotationLine)
@@ -216,6 +227,13 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         if not ids:
             return {}
         stmt = select(SalesOrderLine).where(SalesOrderLine.id.in_(list(ids)))
+        return {row.id: row for row in (await self.db.execute(stmt)).scalars()}
+
+    async def products(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Product]:
+        """Live products by id, in one query (the loader's lines; no N+1)."""
+        if not ids:
+            return {}
+        stmt = select(Product).where(Product.id.in_(list(set(ids))), Product.archived_at.is_(None))
         return {row.id: row for row in (await self.db.execute(stmt)).scalars()}
 
     async def letter_of_credit(self, lc_id: uuid.UUID) -> LetterOfCredit | None:
@@ -258,6 +276,28 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             select(Document)
             .where(Document.shipment_id == shipment_id, Document.is_current.is_(True))
             .order_by(Document.document_type_code, Document.created_at, Document.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def generated_by_documents(
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, GeneratedDocument]:
+        """The generated rows behind documents, in one query."""
+        if not document_ids:
+            return {}
+        stmt = select(GeneratedDocument).where(
+            GeneratedDocument.document_id.in_(list(document_ids))
+        )
+        return {row.document_id: row for row in (await self.db.execute(stmt)).scalars()}
+
+    async def document_fields(self, document_ids: Sequence[uuid.UUID]) -> list[DocumentField]:
+        """Every stored field of these documents, whatever its review status."""
+        if not document_ids:
+            return []
+        stmt = (
+            select(DocumentField)
+            .where(DocumentField.document_id.in_(list(document_ids)))
+            .order_by(DocumentField.document_id, DocumentField.field_key, DocumentField.id)
         )
         return list((await self.db.execute(stmt)).scalars())
 

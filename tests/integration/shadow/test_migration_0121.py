@@ -19,7 +19,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0057"
+PARENT = "0072"
 
 
 async def _run(dsn: str, sql: str, **params: Any) -> list[Any]:

@@ -25,6 +25,7 @@ from app.core.payment_constants import (
     CertificateMatch,
     CertificateSource,
     CertificateStatus,
+    DeadlineSource,
     FxRateSource,
     IncentiveStatus,
     InvoiceKind,
@@ -105,6 +106,15 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
         CheckConstraint(
             "status IN ('draft', 'cancelled') OR ref IS NOT NULL", name="ref_when_issued"
         ),
+        CheckConstraint(
+            "(booked_fx_rate IS NULL) = (booked_fx_rate_date IS NULL)"
+            " AND (booked_fx_rate IS NULL) = (booked_base_currency IS NULL)",
+            name="booked_rate_complete",
+        ),
+        CheckConstraint(
+            "booked_fx_rate IS NULL OR booked_fx_rate > 0", name="booked_rate_positive"
+        ),
+        _currency("booked_base_currency", nullable=True),
         Index("ix_invoices_ageing", "tenant_id", "status", "due_date"),
         Index("ix_invoices_customer", "tenant_id", "customer_id", "status"),
         # Cross-record search and lookup by number (ADR 0075).
@@ -148,6 +158,15 @@ class Invoice(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Vers
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     # When the invoice was numbered and locked (created issued, or a draft finalised).
     finalized_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The rate it was booked at when issued (ADR 0123): 1 `currency` = rate `booked_base_currency`.
+    # A copy: editing the rate later never changes it. NULL in the base currency or without a rate.
+    booked_fx_rate: Mapped[Decimal | None] = mapped_column(Rate, default=None)
+    booked_fx_rate_date: Mapped[date | None] = mapped_column(Date, default=None)
+    booked_fx_rate_source: Mapped[str | None] = mapped_column(String(16), default=None)
+    booked_fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("fx_rates.id", ondelete="SET NULL"), default=None
+    )
+    booked_base_currency: Mapped[str | None] = mapped_column(String(3), default=None)
 
 
 class InvoiceNote(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
@@ -325,6 +344,11 @@ class PaymentAllocation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     reversed_at: Mapped[datetime | None] = mapped_column(default=None)
     reversed_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     reversal_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Drawn from an advance held for the invoice's order (ADR 0121): an "application". `amount` is
+    # then in the advance's currency and counts against the advance, not the receipt's free part.
+    advance_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("order_advances.id", ondelete="RESTRICT"), default=None, index=True
+    )
 
 
 class PaymentSettings(
@@ -449,6 +473,15 @@ class IncentiveClaim(
         enum_check("status", IncentiveStatus),
         _currency("currency", nullable=True),
         CheckConstraint("programme_code ~ '^[A-Z][A-Z0-9_]{1,47}$'", name="programme_format"),
+        CheckConstraint(
+            "claim_type IS NULL OR claim_type ~ '^[A-Z][A-Z0-9_]{1,31}$'",
+            name="claim_type_format",
+        ),
+        enum_check("deadline_source", DeadlineSource, nullable=True),
+        CheckConstraint(
+            "(claim_deadline IS NULL) = (deadline_source IS NULL)", name="deadline_has_source"
+        ),
+        Index("ix_incentive_claims_deadline", "tenant_id", "claim_deadline"),
         _non_negative("expected_amount"),
         _non_negative("claimed_amount"),
         _non_negative("received_amount"),
@@ -483,7 +516,11 @@ class IncentiveClaim(
     status: Mapped[str] = mapped_column(String(16), default=IncentiveStatus.ELIGIBLE)
     # [{"code", "message", "action"}] from the pack's rules, re-evaluated on every write.
     blockers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # The programme's claim type (ADR 0126), when it has types.
+    claim_type: Mapped[str | None] = mapped_column(String(32), default=None)
     claim_deadline: Mapped[date | None] = mapped_column(Date, default=None)
+    # `pack`: computed from the programme's claim window on every write; `person`: entered.
+    deadline_source: Mapped[str | None] = mapped_column(String(8), default=None)
     scrip_ref: Mapped[str | None] = mapped_column(String(100), default=None)
     broker_party_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("parties.id", ondelete="RESTRICT"), default=None

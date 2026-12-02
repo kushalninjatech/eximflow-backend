@@ -51,7 +51,12 @@ from app.core.document_constants import (
     RenderStatus,
 )
 from app.core.evidence import WordBox
-from app.core.exceptions import ConflictError, NotFoundError, PreconditionRequiredError
+from app.core.exceptions import (
+    AIFeatureDisabledError,
+    ConflictError,
+    NotFoundError,
+    PreconditionRequiredError,
+)
 from app.core.extraction_constants import (
     ACTIVE_EXTRACTION_STATUSES,
     ExtractionStatus,
@@ -78,6 +83,8 @@ from app.schemas.extraction import (
     ThresholdRead,
     ThresholdSet,
 )
+from app.services import ai_usage_emitters as emit
+from app.services.ai_usage_service import UsageMeter
 from app.services.document_field_service import DocumentFieldService, mask
 from app.services.document_render_service import words_from_json
 from app.services.shadow.sink import DbShadowSink
@@ -91,6 +98,8 @@ CHECK_TASK = "eximflow.checks.run_shipment"
 SUBJECT = "document"
 THRESHOLD_SUBJECT = "extraction_threshold"
 FOUR_DP = Decimal("0.0001")
+# Runs that read their pages and so count on the `document_pages_read` meter (ADR 0214).
+METERED_STATUSES = frozenset({ExtractionStatus.SUCCEEDED, ExtractionStatus.NEEDS_REVIEW})
 
 
 # ---------------------------------------------------------------- registry
@@ -550,6 +559,11 @@ class ExtractionRunner:
                 final = await graph.machine.run(
                     state, checkpoint=checkpoint, resume_after=resume_after
                 )
+        except AIFeatureDisabledError as exc:
+            # Turned off, or its allowance used up (ADR 0214), after the run started: the
+            # router refused before any call; close the run like a queued one.
+            await self.skip(ctx, run_id, reason=exc.reason)
+            return ExtractionStatus.SKIPPED
         except Exception:
             await self._fail(ctx, run_id, state)
             raise
@@ -652,8 +666,18 @@ class ExtractionRunner:
             run.reason = state.reason[:200] if state.reason else None
             run.finished_at = clock.now()
             await r.extraction.runs.flush()
-            if shadow:  # staff see nothing of a shadow reading (ADR 0212)
+            if shadow:
+                # Staff see nothing of a shadow reading, and it is never billable (ADR 0212).
                 return
+            if state.status in METERED_STATUSES:
+                # Pages read, in this transaction: a redelivered or resumed run counts once.
+                await emit.document_pages_read(
+                    UsageMeter.on(ctx, r.extraction.runs.db),
+                    run_id=run.id,
+                    document_id=run.document_id,
+                    pages=len(state.pages),
+                    ai_run_ids=state.ai_run_ids,
+                )
             await r.extraction.events.append(
                 ctx,
                 type="document.extraction_finished",

@@ -71,7 +71,7 @@ async def test_calculator_prices_the_whole_ladder(client: httpx.AsyncClient, ws:
     assert cif["lines"][0]["unit_price"] == "3.0759"
     assert cif["incentives"] == [
         {"code": "RODTEP", "name": cif["incentives"][0]["name"], "rate_pct": "1.2000",
-         "amount": "20.4500"}
+         "amount": "20.4500", "lines": []}
     ]  # fmt: skip
     assert _term(result, "EXW")["incentives"] == []
     assert _term(result, "FOB")["price_total"] == "1704.5000"

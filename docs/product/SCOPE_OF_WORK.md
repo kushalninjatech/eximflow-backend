@@ -14,7 +14,7 @@
 
 **Who it is for:** companies with 5–200 staff in chemicals (including dangerous goods), pharma APIs, textiles, spices and agri, engineering goods, ceramics and frozen food. Today they work in email, WhatsApp and Excel, and keep their accounts in Tally, Zoho Books or Busy.
 
-**v1 market:** India-based exporters and merchant exporters, sea FCL and air. Export first; the import side follows in the P1 wave. Other country packs exist as data, and their declarations come later.
+**v1 market:** global from day 1 (owner decision, 2 Dec 2026): exporters, importers and merchant traders in any country, sea FCL and air, both trade directions. India is one country pack among many. How deeply each country is served at launch (Deep, Standard or Basic) is set in [GLOBAL_PLAN.md](GLOBAL_PLAN.md) §3. Where later sections of this document still say India or put the import side in P1, GLOBAL_PLAN governs.
 
 ## 2. Users and roles
 
@@ -197,15 +197,15 @@ Each phase ends when its flows work end to end against the real API with AI swit
 | Platforms | Web: latest Chrome, Edge, Safari, Firefox. Usable at 390px on phones for home, tasks, shipments, approvals and inbox |
 | Performance | API p95 < 300 ms for reads; a generated PDF in < 5 s |
 | Security | Clerk sign-in with 2FA; role permissions; tenant isolation by row-level security; second-person check on bank-detail changes; audit of every change |
-| Data | Money as exact decimals with currency; quantities with units; times in UTC shown in the tenant's time zone; Indian fiscal year numbering |
-| Residency | India region by default |
+| Data | Money as exact decimals with currency; quantities with units; times in UTC shown in the tenant's time zone; numbering by the workspace's fiscal year (default from its country pack: April–March in India, July–June in Bangladesh, calendar year elsewhere) |
+| Residency | Regional cells: each workspace is pinned to a home region chosen at sign-up (India, EU, US, Middle East and Singapore at launch; [GLOBAL_PLAN.md](GLOBAL_PLAN.md) §5.8) |
 | Reliability | Every send goes through the outbox, at most once; idempotent writes; daily backups with point-in-time restore |
 | Documents | Generated from record data; final versions locked; previous versions kept |
 
 ## 10. Assumptions and dependencies
 
 **Assumptions** (until the D1–D7 decisions are confirmed):
-- India export first.
+- Global from day 1, both trade directions; depth per country by pack tier ([GLOBAL_PLAN.md](GLOBAL_PLAN.md) §3). India is one pack.
 - Light stock management only.
 - No general ledger.
 - Fixed templates with letterhead.
@@ -219,7 +219,7 @@ Each phase ends when its flows work end to end against the real API with AI swit
 - S3-compatible storage
 - A PDF renderer (to choose in an ADR)
 - The Tally bridge for C7
-- Confirmation of the 2026 regulatory figures against primary texts before C6
+- Confirmation of the 2026 regulatory figures against primary texts before C6, and of each country's facts in [research/global/UNVERIFIED.md](research/global/UNVERIFIED.md) before its tier goes live
 
 **Risks:**
 - **Merging six branches** (migration heads, shared files) before C0 can finish.

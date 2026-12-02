@@ -2,7 +2,7 @@
 metrics, document reading in shadow
 
 Revision ID: 0121
-Revises: 0057
+Revises: 0072
 Create Date: 2026-12-02
 
 ADR 0212 (AG1.2, implements ADR 0210 §6).
@@ -33,7 +33,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import APP_ROLE, SCHEDULER_ROLE, TENANT_PREDICATE, tenant_rls_sql
 
 revision: str = "0121"
-down_revision: str | None = "0057"
+down_revision: str | None = "0072"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

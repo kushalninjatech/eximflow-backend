@@ -84,7 +84,7 @@ async def test_a_verbatim_quote_and_an_offered_variant_are_used(
             "document_type_code": "CI",
             "variant": "lc",
             "name": "LC invoice",
-            "source": ci_source.replace("COMMERCIAL INVOICE", "COMMERCIAL INVOICE (LC)"),
+            "source": ci_source.replace("{{ t.ci.heading }}", "COMMERCIAL INVOICE (LC)"),
         },
     )
     llm.push("compose_assist", _reply(variant="lc", conflicts=["45A says drums of 160 kg"]))

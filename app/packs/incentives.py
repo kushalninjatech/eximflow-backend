@@ -3,9 +3,10 @@ pure: `IncentiveFacts` in, a `Blocker` or None out. Messages are the pack's copy
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from app.packs.base import Blocker, BlockerAction, IncentiveFacts, IncentiveRule
+from app.packs.base import Blocker, BlockerAction, IncentiveFacts, IncentiveRule, add_months
 
 
 def declaration_required(document: str) -> IncentiveRule:
@@ -77,5 +78,55 @@ def declared_value_matches(
             BlockerAction.AMEND_DECLARATION,
             f"Invoice value: declared {theirs}, our invoice {f.invoice_ref or ''} is {ours}.",
         )
+
+    return rule
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def fact_required(key: str, code: str, message: str) -> IncentiveRule:
+    """A fact the person records on the claim (an import entry number, an authorisation number)
+    must be there. Nothing to draft: the tenant adds it."""
+
+    def rule(f: IncentiveFacts) -> Blocker | None:
+        value = f.declaration.get(key)
+        if value is True or _text(value):
+            return None
+        return Blocker(code, message)
+
+    return rule
+
+
+def date_fact_required(key: str, code: str, message: str) -> IncentiveRule:
+    """A date fact (ISO `YYYY-MM-DD`) must be there and be a real date, not in the future."""
+
+    def rule(f: IncentiveFacts) -> Blocker | None:
+        try:
+            found = date.fromisoformat(_text(f.declaration.get(key)))
+        except ValueError:
+            return Blocker(code, message)
+        return None if found <= f.today else Blocker(code, message)
+
+    return rule
+
+
+def exported_within(
+    *, months: int, from_key: str, code: str, message: str, claim_types: frozenset[str]
+) -> IncentiveRule:
+    """For the listed claim types, the export (the claim's declaration date) must fall within
+    `months` of the date fact `from_key` (US unused-merchandise drawback: 5 years of import)."""
+
+    def rule(f: IncentiveFacts) -> Blocker | None:
+        if (f.claim_type or "") not in claim_types or f.declaration_date is None:
+            return None
+        try:
+            start = date.fromisoformat(_text(f.declaration.get(from_key)))
+        except ValueError:
+            return None  # `date_fact_required` reports it
+        if f.declaration_date <= add_months(start, months):
+            return None
+        return Blocker(code, message)
 
     return rule

@@ -46,9 +46,15 @@ DENIED_PREFIXES: tuple[str, ...] = (
     "master.currency",
     "master.totals",
     "master.pi_number",
+    # Statutory declarations come from the country pack and the company's registrations (fix
+    # the registration instead); a certificate or advice quotes the invoice as it is (ADR 0124).
+    "master.declarations",
+    "master.invoice_number",
+    "master.invoice_date",
 )
 # Last segments that are never changed, wherever they appear.
-DENIED_LEAVES = frozenset({"id", "unit_price", "amount", "discount", "membership_id"})
+# `clause`: the letter of credit's own words a certificate statement answers.
+DENIED_LEAVES = frozenset({"id", "unit_price", "amount", "discount", "membership_id", "clause"})
 
 
 class OverrideError(ValueError):

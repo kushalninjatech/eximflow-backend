@@ -128,10 +128,15 @@ class ProposalCreate(StrictModel):
     inbound_excerpts: Annotated[
         list[Annotated[str, StringConstraints(max_length=4000)]], Field(max_length=5)
     ] = Field(default_factory=list)
+    # Proposed by a desk turn (ADR 0211).
+    desk_case_id: uuid.UUID | None = None
+    desk_turn_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> ProposalCreate:
         spec = action_spec(self.action_type)
+        if self.desk_turn_id is not None and self.desk_case_id is None:
+            raise ValueError("a desk turn proposes for its case: give desk_case_id")
         if not may_propose(self.automation, self.action_type):
             raise ValueError(f"{self.automation} may not propose {self.action_type}")
         found = _address_keys(self.payload)
@@ -296,6 +301,9 @@ class ApprovalRead(BaseModel):
     ai_run_id: uuid.UUID | None
     outbox_item_id: uuid.UUID | None
     never_automatic: bool
+    # Proposed by a desk (ADR 0211): open the case to see the turn and why.
+    desk_case_id: uuid.UUID | None = None
+    desk_turn_id: uuid.UUID | None = None
     created_at: datetime
     version: int
 

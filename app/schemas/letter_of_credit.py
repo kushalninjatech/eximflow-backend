@@ -19,6 +19,7 @@ from pydantic import (
 from app.core.bank_constants import BankRoute, BankSubmissionStatus, LCLinkType, ScrutinyDecision
 from app.core.rules_constants import LCAmendmentStatus, LCConditionKind, LCStatus, ShipmentTerm
 from app.schemas.common import CurrencyCode, Decimal4, StrictModel, _no_float
+from app.schemas.lc_terms_sheet import DeviationRead, TermsSheetRef
 
 SwiftText = Annotated[str, Field(min_length=10, max_length=100_000)]
 LCNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=35)]
@@ -301,6 +302,8 @@ class ScrutinyItemRead(BaseModel):
     decided_at: datetime | None
     # Decided on text that has changed since: review it again.
     stale: bool
+    # Where this clause grants less than the terms sheet we sent the buyer (ADR 0137).
+    deviations: list[DeviationRead] = Field(default_factory=list)
 
 
 class ScrutinySummary(BaseModel):
@@ -310,6 +313,8 @@ class ScrutinySummary(BaseModel):
     accept_risk: int
     pending: int
     stale: int
+    # Deviations from the terms sheet, on clauses or on terms the LC leaves out.
+    deviations: int = 0
 
 
 class ScrutinyRead(BaseModel):
@@ -318,6 +323,10 @@ class ScrutinyRead(BaseModel):
     complete: bool
     summary: ScrutinySummary
     items: list[ScrutinyItemRead]
+    # The terms sheet the LC was compared with, when one covers its orders (ADR 0137).
+    terms_sheet: TermsSheetRef | None = None
+    # Deviations on terms the LC doesn't carry as a clause (e.g. no 39A where we asked for one).
+    other_deviations: list[DeviationRead] = Field(default_factory=list)
 
 
 class DrawingRead(BaseModel):

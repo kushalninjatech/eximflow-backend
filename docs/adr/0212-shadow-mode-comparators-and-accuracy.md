@@ -4,7 +4,7 @@
 - Date: 2026-12-02
 - Amends: ADR 0080 §2 (a feature's state gains a mode), ADR 0080 §4 (the router backstop),
   ADR 0026 (`ApprovalService.propose` takes a shadow sink), ADR 0046 (a shadow reading)
-- Migration: `0121` (down `0057`)
+- Migration: `0121` (down `0072`)
 
 ## Context
 
@@ -33,6 +33,11 @@ approval or the outbox, and staff see exactly what they see with the feature off
   other feature is 409 `ai_shadow_unsupported`; when `all` or the deployment puts one in shadow it
   is **off** (reason `shadow_unsupported`): Purser, memory, skills, document check, drafting and
   import mapping are interactive or write by design and have no unseen form yet.
+- **Allowances (ADR 0214).** A used-up `pause` allowance stops a feature that would be `on`
+  (mode `off`, reason `allowance_exhausted`); it never stops shadow, which is not billable and
+  consumes no allowance. Switches that are off come first, then shadow, then the pause. In
+  `ApprovalService.propose` the paused automatic-actions downgrade (`allowance_exhausted`) applies
+  before the shadow branch, so a shadow run records the route the proposal would really have taken.
 - `AI_DEFAULT_MODE` defaults to `on` in code (local development and the existing AI suites run
   unchanged); design-partner cells set `shadow` in their environment.
 
@@ -41,8 +46,9 @@ approval or the outbox, and staff see exactly what they see with the feature off
 A task whose feature is in shadow may call a model only inside `shadow_scope(job)` for that
 feature (`app/core/shadow.py`, a context variable). Anything else raises `AIFeatureDisabledError`
 before any `ai_runs` row or provider call. Shadow model calls are recorded in `ai_runs` as usual
-(their ids go on the shadow run); `current_shadow()` tells metering (AG1.4) to skip them
-(ADR 0210 §9: shadow is never billable).
+(their ids go on the shadow run). `UsageMeter.record` (ADR 0214) records nothing while
+`current_shadow()` is set (ADR 0210 §9: shadow is never billable), and the shadow paths that run
+outside a scope (a shadow reading's finish, tracking in shadow) skip their meters explicitly.
 
 ### 3. Sinks and the seven jobs
 
@@ -152,4 +158,4 @@ that value. The job CHECK lists the seven AG1 jobs; desks (AG2) extend it from t
 - Turning a feature to `shadow` is always safe: it can only remove what staff see, never add.
 - Shadow doubles model spend for a workspace while it runs (ADR 0210 §15); metering must skip
   calls under `current_shadow()`.
-- `TODO(verify)`: none (no third-party API is involved).
+- No third-party API is involved, so nothing is left to verify.

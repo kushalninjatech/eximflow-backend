@@ -34,6 +34,7 @@ from app.core.tracing import configure_tracing
 from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
+from app.services.desk_events import install as install_desk_events
 from app.services.notification_rules import install as install_notifications
 
 log = get_logger("startup")
@@ -110,6 +111,8 @@ def create_app() -> FastAPI:
     install_notifications()
     # Money records follow customs declarations in the same transaction (ADR 0104 amendment 2).
     install_customs_links()
+    # Desk cases open and wake on the events their desks name (ADR 0211).
+    install_desk_events()
 
     app = FastAPI(
         title="EximFlow API",

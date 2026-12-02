@@ -50,7 +50,7 @@ def test_effective_mode_is_the_strictest(
 ) -> None:
     workspace = {MASTER_KEY: ws_all is not AIMode.OFF, feature.value: ws_feature is not AIMode.OFF}
     modes = {MASTER_KEY: ws_all, feature.value: ws_feature}
-    d = decide(feature, deployment(dep), workspace, modes)
+    d = decide(feature, deployment(dep), workspace, modes=modes)
     assert d.mode is stricter(dep, ws_all, ws_feature)
     assert d.enabled is (d.mode is AIMode.ON)
     assert d.shadow is (d.mode is AIMode.SHADOW)
@@ -61,14 +61,14 @@ def test_effective_mode_is_the_strictest(
 def test_reasons_name_the_switch_that_decided() -> None:
     f = AIFeature.DOCUMENT_READING
     assert decide(f, deployment(AIMode.SHADOW), {}).reason is FeatureReason.SHADOW_FOR_DEPLOYMENT
-    shadow_ws = decide(f, deployment(), {f.value: True}, {f.value: AIMode.SHADOW})
+    shadow_ws = decide(f, deployment(), {f.value: True}, modes={f.value: AIMode.SHADOW})
     assert shadow_ws.reason is FeatureReason.SHADOW_FOR_WORKSPACE
     assert decide(f, deployment(AIMode.OFF), {}).reason is FeatureReason.AI_OFF_FOR_DEPLOYMENT
     # Off wins over shadow, whichever side says it.
-    off_ws = decide(f, deployment(AIMode.SHADOW), {f.value: False}, {f.value: AIMode.OFF})
+    off_ws = decide(f, deployment(AIMode.SHADOW), {f.value: False}, modes={f.value: AIMode.OFF})
     assert off_ws.mode is AIMode.OFF
     assert off_ws.reason is FeatureReason.FEATURE_OFF_FOR_WORKSPACE
-    master_shadow = decide(f, deployment(), {MASTER_KEY: True}, {MASTER_KEY: AIMode.SHADOW})
+    master_shadow = decide(f, deployment(), {MASTER_KEY: True}, modes={MASTER_KEY: AIMode.SHADOW})
     assert master_shadow.mode is AIMode.SHADOW
 
 
@@ -128,3 +128,21 @@ def test_ai_default_mode_setting_reaches_the_deployment_switches() -> None:
     assert Settings(_env_file=None).ai_switches.default_mode is AIMode.ON  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="ai_default_mode"):
         Settings(_env_file=None, ai_default_mode="maybe")  # type: ignore[call-arg]
+
+
+def test_a_paused_allowance_stops_on_but_not_shadow() -> None:
+    """ADR 0214 x ADR 0212: pause applies to billable (`on`) work only."""
+    f = AIFeature.DOCUMENT_READING
+    paused = {f.value}
+    on = decide(f, deployment(), {}, paused=paused)
+    assert (on.mode, on.reason, on.enabled) == (
+        AIMode.OFF,
+        FeatureReason.ALLOWANCE_EXHAUSTED,
+        False,
+    )
+    shadow = decide(f, deployment(), {f.value: True}, modes={f.value: AIMode.SHADOW}, paused=paused)
+    assert (shadow.mode, shadow.reason) == (AIMode.SHADOW, FeatureReason.SHADOW_FOR_WORKSPACE)
+    # Switches that are off still come first.
+    off = decide(f, deployment(), {f.value: False}, paused=paused)
+    assert off.reason is FeatureReason.FEATURE_OFF_FOR_WORKSPACE
+    assert disabled_error(on).details["reason"] == "allowance_exhausted"  # type: ignore[index]

@@ -153,6 +153,35 @@ async def test_the_deployment_default_caps_every_workspace(
     assert next(f for f in up.json()["features"] if f["key"] == "follow_ups")["mode"] == "shadow"
 
 
+async def test_a_paused_allowance_stops_on_but_never_shadow(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """ADR 0214 x ADR 0212: a used-up `pause` allowance turns an `on` feature off; shadow work
+    is never billable, so a feature measuring in the background keeps running."""
+    from app.core.ai_usage import Meter, usage_key
+    from tests.integration.ai_usage.support import record, set_allowance
+
+    await set_allowance(ws, Meter.DOCUMENT_PAGES_READ, 1)
+    await record(
+        ws, Meter.DOCUMENT_PAGES_READ, 1, usage_key(Meter.DOCUMENT_PAGES_READ, "run", uuid.uuid4())
+    )
+
+    def reading(body: dict[str, Any]) -> tuple[str, str, bool]:
+        f = next(f for f in body["features"] if f["key"] == "document_reading")
+        return f["mode"], f["reason"], f["enabled"]
+
+    paused = await client.get(FEATURES, headers=ws.headers())
+    assert reading(paused.json()) == ("off", "allowance_exhausted", False)
+    shadow = await client.put(
+        f"{FEATURES}/document_reading", json={"mode": "shadow"}, headers=ws.headers()
+    )
+    assert reading(shadow.json()) == ("shadow", "shadow_for_workspace", False)
+    back = await client.put(
+        f"{FEATURES}/document_reading", json={"mode": "on"}, headers=ws.headers()
+    )
+    assert reading(back.json()) == ("off", "allowance_exhausted", False)
+
+
 # ---------------------------------------------------------------- the accuracy dashboard
 
 

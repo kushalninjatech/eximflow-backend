@@ -2,9 +2,20 @@
 # `input` = uncached input, `cached_input` = cache read, `cache_write` = cache write (Anthropic only;
 # OpenAI and Gemini bill implicit caching as cached input only). Verified 2026-12-01 against:
 #   Anthropic  https://platform.claude.com/docs/en/about-claude/pricing (cache read 0.1x input,
-#              Opus 5.5 0.05x; 5-minute cache write 1.25x input)
+#              Opus 5.5 and Sonnet 5.5 0.05x, Fable 5.2 0.025x; 5-minute cache write 1.25x input)
 #   OpenAI     https://developers.openai.com/api/docs/pricing
 #   Google     https://aistudio.google.com/docs/pricing
+# Re-checked 2026-12-02 for the router extensions (ADR 0013 amendment, AG1.5):
+#   - `batch_price_factor: "0.5"`: Anthropic's Message Batches bill every token bucket at half price
+#     and the discount stacks with the cache multipliers (pricing page, "Batch processing"); OpenAI's
+#     Batch tier lists half of every standard price (input, cached input, output) for gpt-6.2-astra,
+#     gpt-6.1-terra and gpt-6-luna. Gemini models have none: no Gemini batch adapter yet.
+#   - Sonnet 5.5 cache reads are $0.10/MTok (0.05x), not $0.20 as first entered.
+#   - Fable 5.2: $8 input, $10 5-minute cache write, $0.20 cache read, $40 output.
+#   - `allowed_regions` (data residency, ADR 0069): every provider here is called on its global
+#     endpoint, so every model is `global`. Anthropic offers `inference_geo: us` (1.1x price) and
+#     OpenAI US/EU data-residency projects; neither is wired yet. A cell whose AI_ALLOWED_REGIONS
+#     does not list `global` therefore admits no model until an in-region entry is added.
 # Unverifiable prices carry `price_verified: false`; the cost of their calls is recorded as an
 # estimate and they are never chosen to save money.
 
@@ -18,15 +29,17 @@ models:
     supports_temperature: false   # API version 2026-10-21 rejects sampling parameters
     supports_images: true
     supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
+    batch_price_factor: "0.5"
   claude-sonnet-5-5:
     provider: anthropic
     input: "2.00"
-    cached_input: "0.20"
+    cached_input: "0.10"
     cache_write: "2.50"
     output: "10.00"
     supports_temperature: false
     supports_images: true
     supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
+    batch_price_factor: "0.5"
   claude-haiku-5-5:
     provider: anthropic
     input: "0.10"
@@ -36,7 +49,19 @@ models:
     supports_temperature: false
     supports_images: true
     supports_tools: true      # Purser planner (ADR 0058); others: TODO(verify)
+    batch_price_factor: "0.5"
     notes: "Prompts over 100K tokens are billed at $0.50/$2.50; the router's ceiling uses the base rate."
+  claude-fable-5-2:
+    # On no default path (ADR 0210 §12): an eval candidate only where Opus 5.5 fails a golden set.
+    provider: anthropic
+    input: "8.00"
+    cached_input: "0.20"
+    cache_write: "10.00"
+    output: "40.00"
+    supports_temperature: false
+    supports_images: true
+    batch_price_factor: "0.5"
+    notes: "Not available under zero data retention (a Covered Model; 30-day retention required)."
   gpt-6.2-astra:
     provider: openai
     input: "8.00"
@@ -45,6 +70,7 @@ models:
     output: "40.00"
     supports_temperature: false   # docs: omit temperature/top_p on GPT-6.2 models
     supports_images: true
+    batch_price_factor: "0.5"
   gpt-6.1-terra:
     provider: openai
     input: "1.00"
@@ -53,6 +79,7 @@ models:
     output: "5.00"
     supports_temperature: false   # TODO(verify): whether GPT-6.1 accepts temperature
     supports_images: true
+    batch_price_factor: "0.5"
   gpt-6-luna:
     provider: openai
     input: "0.10"
@@ -61,6 +88,7 @@ models:
     output: "0.50"
     supports_temperature: false   # TODO(verify): whether GPT-6 Luna accepts temperature
     supports_images: true
+    batch_price_factor: "0.5"
   gemini-4-carbon:
     provider: google
     input: "4.00"
@@ -216,6 +244,21 @@ tasks:
     mode: structured
     prompt_version: v1
     output_schema: document_reading.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: false
+  buyer_po_extraction:
+    # A buyer's purchase order on a sales order: terms and lines with a quote and page per value
+    # (ADR 0136). Compared deterministically with the quotation; a person reviews every value.
+    tier: fast
+    feature: document_reading
+    mode: structured
+    prompt_version: v1
+    output_schema: buyer_po_extraction.v1
     temperature: 0
     effort: low
     max_tokens: 8192

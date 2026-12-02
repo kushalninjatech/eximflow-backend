@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import itertools
 import re
+from datetime import date
 
 import pytest
 
 from app.core.constants import TradeDirection
 from app.packs.base import ChecksumStatus, CountryPack
-from app.packs.registry import list_packs
+from app.packs.registry import get_pack, has_deep_pack, list_packs
+from app.packs.tariff_registry import TARIFF_DATA
 from app.validators.iso import is_country, validate_currency
 
 PACKS = list_packs()
@@ -136,3 +139,43 @@ def test_global_pack_rejects_national_chapters() -> None:
     assert not g.validate_tariff_code("980100").ok
     us = next(p for p in PACKS if p.code == "US")
     assert us.validate_tariff_code("9801001012").ok
+
+
+# ------------------------------------------------------------------ effective-dated data (ADR 0105/0126)
+
+
+@pytest.mark.parametrize("pack", PACKS, ids=IDS)
+def test_parameters_are_dated_sourced_and_unique(pack: CountryPack) -> None:
+    keys = [p.key for p in pack.parameters]
+    assert len(keys) == len(set(keys))
+    for p in pack.parameters:
+        assert re.fullmatch(r"[a-z][a-z0-9_]{2,63}", p.key), p.key
+        assert p.label.strip()
+        assert p.value.strip()
+        assert p.sources
+        assert all(s.startswith("https://") for s in p.sources)
+        if p.effective_from and p.effective_to:
+            assert p.effective_from <= p.effective_to
+        assert not re.search(r"\bagents?\b|TODO", f"{p.label} {p.applies_to or ''}", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("pack", PACKS, ids=IDS)
+def test_realisation_periods_never_overlap(pack: CountryPack) -> None:
+    scheme = pack.realisation
+    periods = scheme.periods if scheme else ()
+    for currency in {p.currency for p in periods}:
+        spans = sorted(
+            (p.effective_from or date.min, p.effective_to or date.max)
+            for p in periods
+            if p.currency == currency
+        )
+        for (_, end), (start, _) in itertools.pairwise(spans):
+            assert end < start, (pack.code, currency)
+    assert all(s.startswith("https://") for p in periods for s in p.sources)
+
+
+def test_tariff_data_belongs_to_a_deep_pack() -> None:
+    for country, data in TARIFF_DATA.items():
+        assert data.country == country
+        assert has_deep_pack(country)
+        assert get_pack(country).code == country

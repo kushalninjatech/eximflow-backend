@@ -103,7 +103,16 @@ def document_values(printed: Mapping[str, str], currency: str | None) -> Values:
             except fmt.FormatError:
                 return
 
-    for key in ("consignee.text", "notify.text", "transport.pol", "transport.pod"):
+    for key in (
+        "consignee.text",
+        "notify.text",
+        "transport.pol",
+        "transport.pod",
+        # A shipment advice prints the vessel and the transport document (ADR 0124).
+        "transport.vessel",
+        "transport.bl_number",
+        "transport.shipped_on_board_date",
+    ):
         text(key, key)
     text("goods.description", "goods.description")
     text("lc.number", "lc.number")

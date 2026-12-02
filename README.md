@@ -40,7 +40,10 @@ make check       # ruff + mypy --strict + import boundaries + pytest
 
 Also: `make migrate-check` (upgrade/downgrade on an empty DB + `alembic check`), `make audit`
 (pip-audit), `make secrets` (gitleaks), `make restore-drill` (PITR drill), `make loadtest`
-(Locust, see `docs/plans/M12-hardening.md`).
+(Locust, see `docs/plans/M12-hardening.md`), `make verify-report` (regenerates
+`docs/reference/VERIFY.md`, the owner's list of facts still to check against a primary source,
+from `docs/reference/verify_register.yaml`; a test fails when a new note or unverified pack datum
+has no entry, ADR 0127).
 
 Tests in `tests/integration/` start real containers (testcontainers) and are skipped when Docker isn't reachable; CI sets `EXIMFLOW_REQUIRE_DOCKER=1` so they can't be skipped there.
 
@@ -133,6 +136,16 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   (`shadow_matches`) and `eximflow.shadow.rollup` writes `ai_job_metrics_daily`, served by
   `GET /api/v1/ai/accuracy` (rates with Wilson intervals, `app/core/stats.py`) and
   `GET /api/v1/ai/accuracy/{job}/samples`. Shadow rows are kept `SHADOW_RETENTION_DAYS` (180).
+  Shadow work records no usage and a `pause` allowance never stops it (it is not billable).
+- **AI usage meters and allowances (ADR 0214).** Nine meters (pages read, messages analysed,
+  drafts, automatic actions, Purser questions, voice minutes, AI-followed records, external AI
+  calls, tracked containers) are counted in `ai_usage_events` inside the transaction that finishes
+  the work, once per idempotency key (`app/services/ai_usage_emitters.py`). Allowances per meter
+  come from the plan (`uv run python scripts/ai_allowances.py <tenant> <meter> <n|none>`); the
+  workspace chooses `pause` (the meter's features stop with reason `allowance_exhausted`, manual
+  twins carry on) or `continue` (overage recorded) on `PUT /api/v1/ai/usage/allowances/{meter}`;
+  `GET /api/v1/ai/usage` and `/export` show usage (owners and admins). Internal model cost per
+  meter, job and tenant: `uv run python scripts/ai_cost_report.py [--prices prices.json]`.
 
 ## Documents
 
@@ -216,6 +229,15 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   HTML drafts instead.
 - `/api/v1/document-templates` (admins): workspace templates with letterhead and logo; built-in
   defaults at `/document-templates/builtin`. Templates are test-rendered before they are saved.
+- The core set also covers the bill of exchange and bank covering letter (ADR 0095), the
+  beneficiary certificate (`BC`: what the LC's 46A/47A or the buyer's requirements ask to certify,
+  in the credit's words) and the shipment advice (`SHIPPING_ADVICE`), with declarations from the
+  exporter's country pack (India: the GST export endorsement). Built-in templates print every word
+  from a label catalog (`app/services/compose/catalogs/<language>.yaml`); `language` on generate
+  picks it, the buyer's language is the default when available (ADR 0124).
+- `GET /api/v1/shipments/{id}/consistency` (DOC-09): invoice, packing list, BL, LC and export
+  declaration side by side, field by field, with every mismatch the document check finds and the
+  recorded discrepancy to decide; computed live, nothing stored (ADR 0125).
 - Follow-ups (ADR 0054): cut-off reminders, required documents nobody has sent and commitments
   found by intake open a chase that climbs reminder -> firmer -> notify owner -> suggest a call,
   picks the contact, channel and language from master data and confirmed memory, respects quiet
@@ -320,6 +342,24 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   realisation records; `GET /country-packs/{code}` shows each pack's effective-dated parameters
   (RBI realisation periods) and `PUT /workspace/country-packs` enables destination packs. A
   realising shipment closes only once every e-BRC and incentive credit is recorded.
+- Advances against orders (ADR 0121): `POST /payments {…, sales_order_id[, proforma_invoice_id]}`
+  (or `POST /payments/{id}/advances` for part of a receipt) holds money for an order and settles
+  the proforma it answers; `POST /advances/{id}/apply` applies it to the order's commercial
+  invoices (partial, many-to-many, any currency at a recorded rate), each application undoable
+  (`DELETE /advances/{id}/applications/{aid}`), `POST /advances/{id}/release` gives it back with a
+  reason. `GET /orders/sales-orders/{id}/money` shows the order's advances and what is owed; the
+  ageing report adds advances held and the net; `GET /parties/{id}/statement` is the buyer's
+  statement of account per currency.
+- Realised FX (ADR 0123): an invoice in another currency keeps the rate it was booked at; each
+  allocation's gain or loss (receipt in base − booked in base, none on applied advances) shows on
+  the invoice and the receipt, and `GET /payments/realised-fx` sums it by month, buyer, shipment,
+  invoice or receipt with every rate listed.
+- Payments out (ADR 0122): `/outgoing-payments` records supplier advances and payments
+  (drafted → recorded → cancelled with a reason; numbered `OP/…`; linked to a purchase order and
+  capped by it). EximFlow never pays; what we pay is a cost, so other roles get 403 `costs_hidden`.
+- `GET /dashboards/owner?period=month|quarter|year` (ADR 0123): order book, cash received and
+  expected, overdue by bucket, proceeds deadlines from the pack, shipments at risk, approvals and
+  ranked alerts with links, in the base currency at the listed rates.
 - Amounts need `finance:read`; ops and viewers see statuses, ageing and steps with null amounts.
   Writes need `finance:write`.
 - Bank advice emails (ADR 0063): `POST /api/v1/inbox/messages/{id}/suggest-payment` reads the email
@@ -389,6 +429,22 @@ changes nothing. Sign in locally with `Bearer fake:org_demo_meridian:demo_owner`
 prints a transcript (in-process; `--base-url http://localhost:8000` against a running dev server,
 AI steps skipped).
 
+## Workspace setup: tax ids, onboarding, two-factor, screening (ADRs 0119–0120)
+
+- Party tax ids carry a status from the party's country pack (`verified`, `format_checked`,
+  `unverified`, `invalid`); invalid ones are refused with field errors, old ones are flagged by
+  `uv run python scripts/recheck_tax_ids.py` (run after a pack's tax-id rules change) and listed
+  with `GET /api/v1/parties?tax_id_status=invalid`.
+- `GET /api/v1/onboarding` computes each wizard step from the workspace's records;
+  `POST /api/v1/onboarding/steps/{step}/complete|skip`.
+- `PUT /api/v1/workspace/security {"require_two_factor": true}` makes every request need a second
+  factor (Clerk's `fva` claim; fake tokens `fake:<org>:<subject>:mfa`). SSO is Clerk configuration
+  (`docs/runbooks/sso-and-two-factor.md`).
+- Sign-up screening refuses workspaces in restricted jurisdictions (dated list in
+  `app/packs/_global/sanctions.py`) and flags others for review (`docs/runbooks/sanctions-review.md`).
+- **End-to-end suites**: `POST /api/v1/dev/workspaces {"seed": "empty"|"demo"}` (development and
+  test with `AUTH_PROVIDER=fake` only; 404 elsewhere) returns a fresh workspace and a token per role.
+
 ## Products and pricing (ADR 0082–0084)
 
 - Product master: customs description, technical name, CAS no. (check digit), grade, images as
@@ -451,6 +507,24 @@ then the `If-Match` version (412).
   supplier POs are documents too (`POST /documents/generate {type: QUOTATION | SUPPLIER_PO}`).
 - `DELETE` archives drafts of requirements, quotations, sales and purchase orders; anything further
   along is cancelled through its transitions (409 `not_a_draft`).
+
+## Sell extras: buyer POs, samples, LC terms sheets, pack refund rates (P1, ADRs 0136–0138)
+
+- **Buyer PO vs quotation**: `/api/v1/orders/sales-orders/{id}/buyer-pos` — the buyer's PO typed
+  by hand, or read by AI from the PO document on the order (`…/extract`, Document reading; every
+  value with quote, page and box). Compared deterministically with the accepted quotation;
+  blocking/warning differences need a decision (`…/{id}/decisions`), and confirming the order
+  waits for them.
+- **Samples**: `/api/v1/samples` — request, prepare, dispatch (courier, tracking number;
+  `sample.feedback_due` reminder adds a task), buyer feedback, convert to a draft quotation; cost
+  visible to cost roles only.
+- **LC terms sheet**: `/api/v1/orders/sales-orders/{id}/lc-terms-sheets` — the LC terms we can
+  comply with (order, rule packs, UCP 600 defaults; source per clause), generated as an `LC_TERMS`
+  document; the LC that arrives is compared with it and deviations are flagged in its scrutiny
+  (`GET /letters-of-credit/{id}/terms-sheet-comparison`).
+- **Pack refund rates in costing**: cost-sheet incentives with `source: pack` take each line's
+  rate from the country pack (code, date, destination); unverified rates are shown but applied
+  only with `confirm_unverified` (`GET /orders/quotations/{id}/incentive-rates` previews them).
 
 ## API contract
 

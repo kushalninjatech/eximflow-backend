@@ -88,7 +88,9 @@ from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.document import DocumentUploadMeta, UploadedFile
 from app.schemas.orders import RequirementCreate
 from app.schemas.shadow import IntentShadowOutput, LinkShadowOutput, ShadowRunCreate
+from app.services import ai_usage_emitters as emit
 from app.services.ai_feature_service import AIFeatureGate
+from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
 from app.services.document_service import DocumentService
 from app.services.intake.commitments import resolve_due, zone
@@ -725,6 +727,13 @@ class IntakeGraph:
                     "link_decision": link.decision.value,
                     "held": held,
                 },
+            )
+            # One analysed message, in the card's transaction (a redelivered task counts once).
+            await emit.message_analysed(
+                UsageMeter.on(ctx, s),
+                message_id=st.message_id,
+                thread_id=thread.id,
+                ai_run_ids=st.runs.values(),
             )
             st.outcome = IntakeOutcome(
                 st.message_id,

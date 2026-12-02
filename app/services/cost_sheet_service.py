@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -27,9 +29,13 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.order_constants import CostSource, IncotermCode
 from app.core.sales_constants import FX_MAX_AGE_DAYS, CostStage, FxSource
+from app.core.tenancy import TenantContext
 from app.models.orders import Quotation, QuotationLine
 from app.models.sales import QuotationCostSheet
+from app.packs.base import IncentiveProgram
 from app.packs.registry import get_pack
+from app.packs.tariff_registry import tariff_data
+from app.repositories.tariff_codes import TariffCodeRepository
 from app.schemas.sales import (
     CostComponentRead,
     CostElementIn,
@@ -41,14 +47,26 @@ from app.schemas.sales import (
     CostSheetRead,
     FxUsed,
     IncentiveAmountRead,
+    IncentiveLineAmountRead,
+    IncentiveLineRateRead,
     IncentiveProgramRead,
     IncentiveRateIn,
+    IncentiveRatesPreview,
+    IncentiveSource,
     LadderTermRead,
     LineMarginRead,
 )
 from app.services import costing
+from app.services.incentive_rates import (
+    CodeSource,
+    LineFacts,
+    LineRate,
+    resolve_line_rates,
+    without_fx,
+)
+from app.services.numbering_service import NumberingService
 from app.services.order_states import QUOTATION_EDITABLE
-from app.services.order_support import OrderBase, today
+from app.services.order_support import OrderBase, OrderRepositories, today
 from app.services.payments.matching import FxRate as RecordedRate
 from app.services.payments.matching import find_rate
 from app.services.pricing import ChargeRule, charge_rules, round_money
@@ -66,7 +84,53 @@ def _params(params: dict[str, object]) -> dict[str, str]:
     return {("element" if k == "code" else k): str(v) for k, v in params.items()}
 
 
-def result_read(result: costing.CostingResult) -> CostingResultRead:
+@dataclass(frozen=True)
+class PackRates:
+    """What pack data said for one programme taken from the pack (ADR 0138)."""
+
+    programme: str
+    lines: tuple[LineRate, ...]
+
+
+@dataclass(frozen=True)
+class Resolved:
+    incentives: list[costing.IncentiveIn]
+    # The incentive inputs as stored on the sheet.
+    stored: list[dict[str, Any]]
+    pack: list[PackRates] = field(default_factory=list)
+    rates_on: date | None = None
+    destination: str | None = None
+
+
+def line_rate_read(programme: str, r: LineRate) -> IncentiveLineRateRead:
+    rate = r.rate
+    return IncentiveLineRateRead(
+        programme=programme,
+        ref=r.ref,
+        line_no=r.line_no,
+        tariff_code=r.tariff_code,
+        code_source=r.code_source.value,
+        status=r.status.value,
+        status_label=copy.INCENTIVE_RATE_STATUS[r.status.value],
+        applied=r.applied,
+        confirmed=r.confirmed,
+        rate_pct=rate.rate_pct if rate else None,
+        notified_rate_pct=rate.notified_rate_pct if rate else None,
+        cap_amount=rate.cap_amount if rate else None,
+        cap_currency=rate.cap_currency if rate else None,
+        cap_unit=rate.cap_unit if rate else None,
+        matched_prefix=rate.matched_prefix if rate else None,
+        valid_from=rate.valid_from if rate else None,
+        valid_to=rate.valid_to if rate else None,
+        verified=rate.verified if rate else None,
+        sources=list(rate.sources) if rate else [],
+        notes=list(rate.notes) if rate else [],
+    )
+
+
+def result_read(
+    result: costing.CostingResult, resolved: Resolved | None = None
+) -> CostingResultRead:
     return CostingResultRead(
         currency=result.currency,
         minor_units=result.minor_units,
@@ -102,7 +166,16 @@ def result_read(result: costing.CostingResult) -> CostingResultRead:
                 margin_pct=t.margin_pct,
                 incentives=[
                     IncentiveAmountRead(
-                        code=i.code, name=i.name, rate_pct=i.rate_pct, amount=i.amount
+                        code=i.code,
+                        name=i.name,
+                        rate_pct=i.rate_pct,
+                        amount=i.amount,
+                        lines=[
+                            IncentiveLineAmountRead(
+                                ref=x.ref, rate_pct=x.rate_pct, amount=x.amount, capped=x.capped
+                            )
+                            for x in i.lines
+                        ],
                     )
                     for i in t.incentives
                 ],
@@ -126,6 +199,13 @@ def result_read(result: costing.CostingResult) -> CostingResultRead:
             )
             for r in result.fx_used
         ],
+        incentive_rates=[
+            line_rate_read(p.programme, r)
+            for p in (resolved.pack if resolved else [])
+            for r in p.lines
+        ],
+        rates_on=resolved.rates_on if resolved and resolved.pack else None,
+        destination_country=resolved.destination if resolved and resolved.pack else None,
     )
 
 
@@ -144,6 +224,19 @@ def _element(e: CostElementIn) -> costing.ElementIn:
 
 
 class CostSheetService(OrderBase):
+    def __init__(
+        self,
+        ctx: TenantContext,
+        repos: OrderRepositories,
+        numbering: NumberingService,
+        *,
+        costs_visible: bool,
+        tariff_codes: TariffCodeRepository | None = None,
+    ) -> None:
+        super().__init__(ctx, repos, numbering, costs_visible=costs_visible)
+        # Product export codes for rates from pack data (ADR 0138); None: no pack rates.
+        self._tariff_codes = tariff_codes
+
     # ------------------------------------------------------------ the calculator
 
     def _ensure_costs(self) -> None:
@@ -152,7 +245,7 @@ class CostSheetService(OrderBase):
 
     async def calculate(self, data: CostingRequest) -> CostingResultRead:
         self._ensure_costs()
-        result, _ = await self._run(
+        result, resolved = await self._run(
             currency=data.currency,
             incoterm=data.incoterm,
             lines=[
@@ -167,10 +260,22 @@ class CostSheetService(OrderBase):
                 )
                 for ln in data.lines
             ],
+            facts=[
+                LineFacts(
+                    ref=ln.ref,
+                    line_no=no,
+                    quantity=ln.quantity,
+                    unit=ln.unit,
+                    tariff_code=ln.tariff_code,
+                    code_source=CodeSource.GIVEN if ln.tariff_code else CodeSource.NONE,
+                )
+                for no, ln in enumerate(data.lines, start=1)
+            ],
             options=data,
             direction=TradeDirection.EXPORT,
+            destination=data.destination_country,
         )
-        return result_read(result)
+        return result_read(result, resolved)
 
     async def _run(
         self,
@@ -178,15 +283,92 @@ class CostSheetService(OrderBase):
         currency: str,
         incoterm: IncotermCode | None,
         lines: Sequence[costing.CostLineIn],
+        facts: Sequence[LineFacts],
         options: CostingRequest | CostSheetPut,
         direction: TradeDirection,
-    ) -> tuple[costing.CostingResult, list[costing.IncentiveIn]]:
-        incentives = await self._incentives(options.incentives, direction)
-        given = [costing.FxRateIn(r.base, r.quote, r.rate) for r in options.fx_rates]
-        wanted = {ln.cost_currency for ln in lines if ln.cost_currency} | {
-            e.currency for e in options.elements if e.currency
+        destination: str | None,
+    ) -> tuple[costing.CostingResult, Resolved]:
+        programmes = await self._programmes(options.incentives, direction)
+        on = options.rates_on or today()
+        pack: dict[str, tuple[LineRate, ...]] = {}
+        if any(r.source is IncentiveSource.PACK for r, _ in programmes):
+            data = tariff_data(await self._country())
+            for r, program in programmes:
+                if r.source is not IncentiveSource.PACK:
+                    continue
+                if data is None or not any(x.programme == program.code for x in data.rates):
+                    raise UnprocessableError(
+                        copy.COSTING["incentive_pack_no_data"].format(code=program.code),
+                        details={"code": "incentive_pack_no_data", "program": program.code},
+                    )
+                pack[program.code] = resolve_line_rates(
+                    program.code,
+                    data,
+                    facts,
+                    on=on,
+                    destination=destination,
+                    confirm_unverified=r.confirm_unverified,
+                )
+        caps = {
+            lr.rate.cap_currency
+            for rates in pack.values()
+            for lr in rates
+            if lr.applied and lr.cap_per_line_unit is not None and lr.rate and lr.rate.cap_currency
         }
+        given = [costing.FxRateIn(r.base, r.quote, r.rate) for r in options.fx_rates]
+        wanted = (
+            {ln.cost_currency for ln in lines if ln.cost_currency}
+            | {e.currency for e in options.elements if e.currency}
+            | caps
+        )
         rates = [*given, *await self._recorded_rates(currency, wanted, given)]
+        have = {r.base for r in rates if r.quote == currency} | {
+            r.quote for r in rates if r.base == currency
+        }
+        pack = {code: without_fx(found, have, currency) for code, found in pack.items()}
+        incentives: list[costing.IncentiveIn] = []
+        stored: list[dict[str, Any]] = []
+        for r, program in programmes:
+            if r.source is IncentiveSource.MANUAL:
+                assert r.rate_pct is not None
+                incentives.append(costing.IncentiveIn(program.code, program.name, r.rate_pct))
+                stored.append(
+                    {
+                        "code": program.code,
+                        "name": program.name,
+                        "source": r.source.value,
+                        "rate_pct": format(r.rate_pct, "f"),
+                    }
+                )
+                continue
+            incentives.append(
+                costing.IncentiveIn(
+                    program.code,
+                    program.name,
+                    lines=tuple(
+                        costing.IncentiveLineIn(
+                            line=index,
+                            rate_pct=lr.rate.rate_pct,
+                            cap_per_unit=lr.cap_per_line_unit,
+                            cap_currency=(
+                                lr.rate.cap_currency if lr.cap_per_line_unit is not None else None
+                            ),
+                        )
+                        for index, lr in enumerate(pack[program.code])
+                        if lr.applied and lr.rate is not None
+                    ),
+                )
+            )
+            stored.append(
+                {
+                    "code": program.code,
+                    "name": program.name,
+                    "source": r.source.value,
+                    "confirm_unverified": r.confirm_unverified,
+                    "rates_on": on.isoformat(),
+                    "destination_country": destination,
+                }
+            )
         try:
             result = costing.calculate(
                 costing.CostingInput(
@@ -202,13 +384,20 @@ class CostSheetService(OrderBase):
             )
         except costing.CostingError as exc:
             raise _error(exc) from exc
-        return result, incentives
+        resolved = Resolved(
+            incentives=incentives,
+            stored=stored,
+            pack=[PackRates(code, found) for code, found in pack.items()],
+            rates_on=on if pack else None,
+            destination=destination if pack else None,
+        )
+        return result, resolved
 
-    async def _incentives(
+    async def _programmes(
         self, rates: Sequence[IncentiveRateIn], direction: TradeDirection
-    ) -> list[costing.IncentiveIn]:
+    ) -> list[tuple[IncentiveRateIn, IncentiveProgram]]:
         """Export incentives are pack data (ADR 0045): the programme must be one of the
-        workspace's country pack; the rate is what the person enters."""
+        workspace's country pack; the rate is typed or read from the pack (ADR 0138)."""
         if not rates:
             return []
         if direction is not TradeDirection.EXPORT:
@@ -216,7 +405,7 @@ class CostSheetService(OrderBase):
                 copy.COSTING["incentive_needs_export"], details={"code": "incentive_needs_export"}
             )
         pack = get_pack(await self._country())
-        out: list[costing.IncentiveIn] = []
+        out: list[tuple[IncentiveRateIn, IncentiveProgram]] = []
         for r in rates:
             program = pack.incentive_program(r.code)
             if program is None or program.direction is not TradeDirection.EXPORT:
@@ -224,8 +413,67 @@ class CostSheetService(OrderBase):
                     copy.COSTING["incentive_unknown"].format(code=r.code),
                     details={"code": "incentive_unknown", "program": r.code},
                 )
-            out.append(costing.IncentiveIn(program.code, program.name, r.rate_pct))
+            out.append((r, program))
         return out
+
+    async def _line_facts(self, costed: Sequence[QuotationLine]) -> list[LineFacts]:
+        """Each costed line's export tariff code for the workspace's country: the product's
+        classification, else its HS code (ADR 0082)."""
+        codes = (
+            await self._tariff_codes.export_codes(
+                [q.product_id for q in costed if q.product_id is not None], await self._country()
+            )
+            if self._tariff_codes is not None
+            else {}
+        )
+        out: list[LineFacts] = []
+        for q in costed:
+            found = codes.get(q.product_id) if q.product_id is not None else None
+            if found is not None and found.export_code:
+                code, source = found.export_code, CodeSource.CLASSIFICATION
+            elif found is not None and found.hs_code:
+                code, source = found.hs_code, CodeSource.HS_CODE
+            else:
+                code, source = None, CodeSource.NONE
+            out.append(LineFacts(str(q.id), q.line_no, q.quantity, q.unit, code, source))
+        return out
+
+    async def _destination(self, quotation: Quotation, given: str | None) -> str | None:
+        if given:
+            return given
+        found = (await self._r.lookups.parties([quotation.customer_id])).get(quotation.customer_id)
+        return found.country if found is not None else None
+
+    async def incentive_rates(
+        self, quotation_id: uuid.UUID, *, on: date | None, destination: str | None
+    ) -> IncentiveRatesPreview:
+        """What the country pack notifies for each line of a quotation, per programme, before a
+        sheet is saved (QUO-03): source, dates and whether each figure is verified."""
+        self._ensure_costs()
+        quotation = await self._quotation(quotation_id)
+        lines = await self._r.quotation_lines.for_parent(quotation.id)
+        country = await self._country()
+        data = tariff_data(country)
+        on = on or today()
+        dest = await self._destination(quotation, destination)
+        facts = await self._line_facts(lines)
+        pack = get_pack(country)
+        programmes = sorted({r.programme for r in data.rates}) if data is not None else []
+        names = {p.code: p.name for p in pack.incentive_programs}
+        return IncentiveRatesPreview(
+            quotation_id=quotation.id,
+            country=country,
+            rates_on=on,
+            destination_country=dest,
+            programmes=[IncentiveProgramRead(code=c, name=names.get(c, c)) for c in programmes],
+            rates=[
+                line_rate_read(code, r)
+                for code in programmes
+                for r in resolve_line_rates(
+                    code, data, facts, on=on, destination=dest, confirm_unverified=False
+                )
+            ],
+        )
 
     async def _country(self) -> str | None:
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
@@ -298,7 +546,7 @@ class CostSheetService(OrderBase):
                     details={"code": "sheet_line_unknown"},
                 )
         costed = [by_id[sl.quotation_line_id] for sl in data.lines]
-        result, incentives = await self._run(
+        result, resolved = await self._run(
             currency=quotation.currency,
             incoterm=IncotermCode(quotation.incoterm) if quotation.incoterm else None,
             lines=[
@@ -313,8 +561,10 @@ class CostSheetService(OrderBase):
                 )
                 for sl, q in zip(data.lines, costed, strict=True)
             ],
+            facts=await self._line_facts(costed),
             options=data,
             direction=TradeDirection(quotation.trade_direction),
+            destination=await self._destination(quotation, data.destination_country),
         )
         now = clock.now()
         values: dict[str, Any] = {
@@ -330,11 +580,8 @@ class CostSheetService(OrderBase):
             ],
             "elements": [e.model_dump(mode="json", exclude_none=True) for e in data.elements],
             "fx_rates": [r.model_dump(mode="json") for r in data.fx_rates],
-            "incentives": [
-                {"code": i.code, "name": i.name, "rate_pct": format(i.rate_pct, "f")}
-                for i in incentives
-            ],
-            "result": result_read(result).model_dump(mode="json"),
+            "incentives": resolved.stored,
+            "result": result_read(result, resolved).model_dump(mode="json"),
             "computed_at": now,
         }
         created = sheet is None
@@ -357,6 +604,14 @@ class CostSheetService(OrderBase):
         changes: dict[str, Any] = {
             "cost_sheet": {"from": None if created else "saved", "to": "saved"}
         }
+        # A person confirming unverified pack rates is recorded with the lines it covered.
+        for p in resolved.pack:
+            confirmed = [r.line_no for r in p.lines if r.confirmed]
+            if confirmed:
+                changes[f"incentives.{p.programme}.unverified_confirmed"] = {
+                    "from": None,
+                    "to": confirmed,
+                }
         if data.apply_to_quotation:
             changes |= await self._apply(quotation, lines, costed, result)
             sheet.applied_at = now

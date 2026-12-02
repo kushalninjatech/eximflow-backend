@@ -271,6 +271,11 @@ LANES: dict[str, Lane] = {
 }  # fmt: skip
 
 
+# The shipment sold under a letter of credit in the demo (ADR 0124): its credit asks for a
+# beneficiary certificate and a shipment advice, so the whole core document set drafts from it.
+LC_SHIPMENT = 406
+
+
 @dataclass(frozen=True)
 class DemoShipment:
     number: int

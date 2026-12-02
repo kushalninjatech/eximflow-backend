@@ -114,6 +114,8 @@ class IncentiveRateRead(BaseModel):
     valid_to: date | None
     # False while a figure comes from a secondary source awaiting confirmation.
     verified: bool
+    # Automatic costing uses only verified rates (ADR 0126); others are shown, not priced in.
+    used_in_costing: bool
     sources: list[str]
     notes: list[str]
 

@@ -88,3 +88,98 @@ SDKs and model line-ups change often.
   was verified against.
 - Prices drift. The table records its verification date, and Gemini 3.8 Flash's promotional price
   ends on 2026-12-31.
+
+## Amendment 1 (2026-12-02): router extensions for the agentic layer (AG1.5 `router-ext`)
+
+Implements N20 of `docs/plans/AI-agentic.md` and ADR 0210 §12. No migration. Everything below
+keeps the rules above: model failures never raise, every provider call writes an `llm_calls` row
+under its `ai_runs` row, requests carry no tools, and a task whose AI switch is off raises
+`AIFeatureDisabledError` before any row or provider call (ADR 0080).
+
+1. **Model table** (`tasks.yaml`, re-checked 2026-12-02 against
+   https://platform.claude.com/docs/en/about-claude/pricing and
+   https://developers.openai.com/api/docs/pricing).
+   - `claude-fable-5-2`: $8 input, $10 5-minute cache write, $0.20 cache read (0.025x), $40
+     output, batch half price. It is on no tier and no task (ADR 0210 §12) and is not available
+     under zero data retention (a "Covered Model"), which matters for owner decision 10.
+   - Correction: Sonnet 5.5 cache reads are $0.10 (0.05x), not $0.20.
+   - New per-model fields: `family` (default: the provider), `allowed_regions` (default
+     `[global]`), `batch_price_factor` (set only where our adapter can batch).
+2. **Model families.** A judge or second opinion must come from another family than the model
+   whose output it checks (ADR 0210 §12; a precaution against self-preference bias).
+   - `run(..., exclude_family=...)` (and `submit_batch`) skips candidates of that family
+     (`same_family`). A task marked `exclude_family: true` refuses a call that does not name
+     the generator's family (`ValueError`, before any row), so a same-family judge cannot be
+     configured by omission; such a task must list candidates from at least two families.
+   - The built-in second opinion now excludes the family of the model that actually answered.
+     Before, a fallback's answer could be "second-opinioned" by the same model.
+3. **The caller's feature** (`feature_from_caller: true`). A shared structured or batch task such
+   as `shadow_judge` has no switch of its own: every call names the feature it serves
+   (`feature=`), the router checks that feature's switch, and refuses a call without one. A task
+   with a fixed feature refuses a different one.
+4. **Data residency per cell.** `AI_ALLOWED_REGIONS` (JSON list, e.g. `["in"]`) lists where the
+   cell lets providers process data; a model is admitted only when one of its `allowed_regions`
+   is listed. `global` means "the provider routes it anywhere" and is admitted only when listed.
+   Empty = no restriction (local development); the cell Terraform requires the variable.
+   - A skipped candidate is recorded as `region_not_allowed` in the result's attempts and in the
+     `ai_candidate_skipped` log line. When no candidate is admitted the run ends `needs_review`
+     with that reason (never `deferred`: waiting does not change residency) and nothing is sent.
+   - Region, family, cost ceiling and missing batch support are *permanent* skips: when every
+     candidate is skipped for one of them the run needs review (`no_eligible_model` for a mix).
+   - Verified: Anthropic offers `inference_geo` `us`/`global` only (US at 1.1x); OpenAI offers
+     US/EU data-residency projects for some models (10% uplift). None is wired, so every shipped
+     model is `global`, and an IN or EU cell that does not list `global` has no LLM until an
+     in-region entry (its own model id, endpoint and price) is added.
+5. **Selectors** (`app/ai/router/selector.py`). `narrow_choices(Schema, {"path.to.id": ids})`
+   builds, per call, a subclass of the registered schema whose id field is a `Literal` of exactly
+   the offered ids (cached per schema and id set). `run` accepts it for the task (checked with
+   `schema_root`). Providers' strict JSON modes receive an `enum`; Pydantic rejects any other
+   id, so an invented id ends `needs_review` after the retry and fallbacks, with nothing executed.
+6. **Batch mode** (`mode: batch`; `submit_batch` / `collect_batch`; ports
+   `LLMProvider.submit_batch` / `collect_batch`).
+   - Submission writes one `ai_runs` row per item (`input_refs.mode = "batch"`, `batch_ref`), then
+     sends the items to the first admitted candidate with a `batch_price_factor` as one provider
+     batch (one tenant, one model). The rate limit counts the submission once; the worst case of
+     the whole batch at batch price must fit the tenant's daily budget; each item must fit the
+     task ceiling. A failed submission writes a failed `llm_calls` row per item and counts once
+     against the provider's circuit; the next candidate is tried.
+   - The returned `BatchTicket` is JSON (ids only) for the caller to keep. `collect_batch` polls;
+     while the batch runs nothing is written. Once it has ended each run is finished with
+     `finish_run_if_running` (an atomic `UPDATE ... WHERE status = 'running'`, new on the
+     recorder port) and only the collector that finished it writes the `llm_calls` row and the
+     spend, so a redelivered collect never double-counts. Costs are `Σ tokens × price ×
+     batch_price_factor`; latency is submission to collection.
+   - Item outcomes: valid output → `succeeded`; invalid output or refusal (billed) or a rejected
+     request → `needs_review` (no in-batch validation retry); transient errors, expiry
+     (`batch_expired`) and cancellation (`batch_canceled`) → `deferred`, not billed; results the
+     provider no longer has → `deferred` (`batch_results_unavailable`).
+   - Collecting does not check the switch: the models already ran and were paid for; callers
+     re-check the switch before acting on outputs. Our own cap is 5,000 items per submission.
+   - Verified 2026-12-02: Anthropic Message Batches (anthropic 2.15.0; 100,000 requests / 256 MB,
+     24 h, results kept 29 days, not ZDR-eligible; batch discount stacks with cache multipliers)
+     and the OpenAI Batch API over `/v1/responses` (openai 3.61.0; 50,000 requests / 200 MB,
+     `completion_window="24h"`; our input files expire after 2 days and outputs after 7).
+     Because batches are retained by the provider (29 days at Anthropic), batch mode is an
+     explicit per-task opt-in in `tasks.yaml`. `TODO(verify)`: `store: false` inside OpenAI batch
+     bodies; the error code of requests in a cancelled OpenAI batch (`batch_cancelled` assumed);
+     Gemini batch mode (no adapter yet, so Gemini candidates of batch tasks are skipped as
+     `no_batch_support`, e.g. `shadow_judge`'s primary until then).
+7. **Transcribe mode** (`mode: transcribe`; `ModelRouter.transcribe`; port
+   `app/clients/speech/{base,fake,factory}.py`).
+   - Speech models live in a separate `speech_models` table priced `per_minute`; transcribe tasks
+     name a primary speech model and no tier (`ai_runs.tier = "speech"`). Candidates go through
+     the same switch, region, circuit, ceiling and budget checks (ceiling and budget use the
+     caller's duration; the provider's billed duration is recorded).
+   - The run stores the audio's SHA-256 and `input_refs.mode = "transcribe"`; `ai_runs.output`
+     keeps only metadata (language, duration, segment and character counts). The transcript is
+     returned as `transcript.v1` to the caller, which stores it (`voice_transcripts`, AG3).
+   - No vendor adapter: the provider is owner decision 3 (ADR 0210 §14). `SPEECH_PROVIDER_MODE`
+     is `live` (no provider yet, so transcription defers and the person types the note) or
+     `fake` (development/test only). The `voice_transcribe` task is added with its feature
+     `voice_notes` by AG3's wave base migration.
+8. **Reading the mode.** `AIRunRead.mode` derives `sync | batch | transcribe` from
+   `input_refs.mode` (no column; a dedicated column can come with a later wave base migration).
+
+Consequences: new batch or judge tasks are `tasks.yaml` changes (`mode: batch`,
+`feature_from_caller`, `exclude_family`); a cell's residency is one setting; and any task can be
+proven to call nothing with its feature off, for batch and transcribe as for the rest.

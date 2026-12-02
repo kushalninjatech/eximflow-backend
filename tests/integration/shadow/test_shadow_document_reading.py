@@ -33,6 +33,7 @@ from app.core.shadow import ShadowJob
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.ai_run import AIRun
+from app.models.ai_usage import AIUsageEvent
 from app.models.audit import AuditLog, DomainEvent
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.extraction import workflow_scope
@@ -137,8 +138,11 @@ async def test_bl_draft_read_in_shadow_writes_nothing_and_is_compared_with_the_p
                 await s.execute(select(AuditLog).where(AuditLog.subject_id == uuid.UUID(doc_id)))
             ).scalars()
         ]
-    # Nothing reached the document, Approvals or the outbox.
+    # Nothing reached the document, Approvals or the outbox, and nothing was metered
+    # (shadow is never billable, ADR 0210 §9).
     assert await effects(ws) == before
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        assert (await s.execute(select(AIUsageEvent))).scalars().first() is None
     assert "document.extraction_finished" not in events
     assert "document.fields_extracted" not in events
     assert not [a for a in audit if "AI" in a or "read" in a.lower()]

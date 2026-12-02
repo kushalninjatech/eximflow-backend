@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from app.core import clock, copy, metrics
 from app.core.access_constants import RISK_LARGE_PAYMENT
+from app.core.ai_usage import Meter
 from app.core.approval_constants import (
     LEVEL_LADDER,
     MANUAL_AUTOMATION,
@@ -67,6 +68,7 @@ from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.party import Contact, Party
+from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
 from app.repositories.subjects import SubjectRepository
@@ -270,7 +272,15 @@ class ApprovalService:
             sorted(flags),
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
+        if decision.automatic and await self._automatic_paused():
+            # This month's automatic-actions allowance is used up and the workspace chose to
+            # pause (ADR 0214): the manual twin is a person approving it.
+            decision = RouteDecision(
+                ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
+            )
         if self._shadow is not None:
+            # Shadow mode (ADR 0212): record the route it would really have taken (a paused
+            # allowance included) and stop here; nothing is written.
             return await self._propose_in_shadow(data, payload, flags, recipient, decision, now)
         approval = await self._r.approvals.add(
             Approval(
@@ -300,6 +310,8 @@ class ApprovalService:
                 status=ApprovalStatus.PENDING.value,
                 ai_run_id=data.ai_run_id,
                 dedupe_key=data.dedupe_key,
+                desk_case_id=data.desk_case_id,
+                desk_turn_id=data.desk_turn_id,
             )
         )
         if decision.automatic:
@@ -365,6 +377,8 @@ class ApprovalService:
                     if data.recipient_party_id
                     else None,
                     "proposed_at": now.isoformat(),
+                    "desk_case_id": str(data.desk_case_id) if data.desk_case_id else None,
+                    "desk_turn_id": str(data.desk_turn_id) if data.desk_turn_id else None,
                 },
                 action_type=data.action_type.value,
                 recipient_class=recipient.recipient_class.value,
@@ -399,6 +413,8 @@ class ApprovalService:
             route_reason=decision.reason.value,
             status=ApprovalStatus.PENDING.value,
             ai_run_id=data.ai_run_id,
+            desk_case_id=data.desk_case_id,
+            desk_turn_id=data.desk_turn_id,
             version=1,
         )
         return ProposalOutcome(
@@ -407,6 +423,10 @@ class ApprovalService:
             approval=await self._read(approval),
             shadow_run_id=ref.id,
         )
+
+    async def _automatic_paused(self) -> bool:
+        paused = await AIUsageRepository(self._r.session).paused_meters(clock.now())
+        return Meter.AUTONOMOUS_ACTIONS in paused
 
     async def _run_automatically(
         self,
@@ -1361,6 +1381,8 @@ def to_read(
         ai_run_id=approval.ai_run_id,
         outbox_item_id=approval.outbox_item_id,
         never_automatic=action_spec(action).never_automatic,
+        desk_case_id=approval.desk_case_id,
+        desk_turn_id=approval.desk_turn_id,
         created_at=approval.created_at,
         version=approval.version,
     )

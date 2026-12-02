@@ -19,7 +19,7 @@ shadow (`SHADOW_FEATURES`) is off while its mode resolves to shadow.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -108,6 +108,9 @@ class FeatureReason(StrEnum):
     SHADOW_FOR_WORKSPACE = "shadow_for_workspace"
     # Shadow was asked for, but this feature's work can't run in the background: it is off.
     SHADOW_UNSUPPORTED = "shadow_unsupported"
+    # The workspace's switches are on, but a meter this feature uses has reached a `pause`
+    # allowance this month (ADR 0214). Clears by itself next month or when the allowance changes.
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,10 +159,17 @@ def decide(
     feature: AIFeature,
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],
+    *,
     modes: Mapping[str, AIMode] | None = None,
+    paused: Collection[str] = frozenset(),
 ) -> FeatureDecision:
     """The effective state of one feature. `workspace` maps setting keys to the stored switch and
-    `modes` to the stored mode; a missing key means on (inherit the deployment)."""
+    `modes` to the stored mode; a missing key means on (inherit the deployment). `paused` holds
+    the feature keys a used-up `pause` allowance stops this month (ADR 0214); the switches'
+    reasons come first.
+
+    A pause stops a feature that would be `on`. It does not stop shadow: shadow work is never
+    billable and records no usage (ADR 0210 §9, ADR 0212), so it consumes no allowance."""
     stored = modes or {}
     master_mode = _workspace_mode(MASTER_KEY, workspace, stored)
     feature_mode = _workspace_mode(feature.value, workspace, stored)
@@ -177,11 +187,15 @@ def decide(
         reason = FeatureReason.SHADOW_FOR_DEPLOYMENT
     elif workspace_mode is AIMode.SHADOW:
         reason = FeatureReason.SHADOW_FOR_WORKSPACE
+    elif feature.value in paused:
+        reason = FeatureReason.ALLOWANCE_EXHAUSTED
     else:
         reason = FeatureReason.ON
     mode = stricter(deployment_mode, workspace_mode)
     if mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
         mode, reason = AIMode.OFF, FeatureReason.SHADOW_UNSUPPORTED
+    elif reason is FeatureReason.ALLOWANCE_EXHAUSTED:
+        mode = AIMode.OFF
     return FeatureDecision(
         feature=feature,
         enabled=mode is AIMode.ON,
@@ -226,7 +240,12 @@ def master_mode(
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    template = "disabled_shadow" if decision.mode is AIMode.SHADOW else "disabled"
+    if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED:
+        template = "allowance_exhausted"
+    elif decision.mode is AIMode.SHADOW:
+        template = "disabled_shadow"
+    else:
+        template = "disabled"
     message = copy.AI_FEATURE_ERRORS[template].format(
         name=copy.AI_FEATURE_NAMES[key], manual=copy.AI_FEATURE_MANUAL[key]
     )

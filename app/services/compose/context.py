@@ -15,12 +15,16 @@ import uuid
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.compose_constants import ComposeDocType
+from app.core.constants import TradeDirection
+from app.packs.base import DeclarationFacts
+from app.packs.document_wording import declarations_for
 from app.services.compose import formatting as fmt
+from app.services.compose import labels as catalog
 from app.validators.units import convert, normalize_unit
 
 
@@ -262,6 +266,80 @@ class EnclosureSnap(_Frozen):
     copies: int = Field(default=2, ge=0, le=20)
 
 
+class StatementSnap(_Frozen):
+    """One statement a beneficiary certificate certifies (ADR 0124)."""
+
+    # Where it comes from: an LC 46A document clause, an LC 47A condition, or the buyer's own
+    # document requirements (PTY-08).
+    source: Literal["lc_46a", "lc_47a", "buyer"]
+    # "46A 3": the clause it answers, printed small under the statement.
+    reference: str | None = None
+    # The LC's own words, kept so the statement can be compared with them.
+    clause: str | None = None
+    text: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class CertificateSnap(_Frozen):
+    """A beneficiary certificate: its title as the credit names it, and what it certifies."""
+
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    statements: Annotated[list[StatementSnap], Field(min_length=1, max_length=50)]
+
+
+class TransportDocSnap(_Frozen):
+    """The shipment's transport document (BL, AWB...) as recorded (ADR 0090)."""
+
+    type_code: str
+    number: str | None = None
+    issue_date: date | None = None
+    on_board_date: date | None = None
+    status: str | None = None
+
+
+class AdviceSnap(_Frozen):
+    """What a shipment advice says beyond the shipment itself (ADR 0124)."""
+
+    transport_document: TransportDocSnap | None = None
+    # Under the agreed terms the buyer insures the main carriage: the advice is their notice
+    # to arrange cover (Incoterms® 2020 A10).
+    buyer_insures: bool = False
+    # What the credit (46A/47A) asks a shipment advice to say or where to send it.
+    lc_clauses: list[str] = Field(default_factory=list)
+
+
+class DeclarationSnap(_Frozen):
+    """A declaration the document prints, from the issuing company's country pack (ADR 0124)."""
+
+    code: str
+    text: str
+    # The label catalog key of a translatable version (generic wording only).
+    label: str | None = None
+
+
+class LcTermsClauseSnap(_Frozen):
+    tag: str
+    label: str
+    text: str
+
+
+class LcTermsDocumentSnap(_Frozen):
+    code: str
+    name: str
+    wording: str
+    originals: int = 1
+    copies: int = 0
+
+
+class LcTermsSnap(_Frozen):
+    """The LC terms we ask the buyer to open (ADR 0137): our terms sheet record."""
+
+    ref: str
+    revision: int
+    clauses: list[LcTermsClauseSnap] = Field(default_factory=list)
+    documents: list[LcTermsDocumentSnap] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -320,6 +398,17 @@ class MasterSnapshot(_Frozen):
     # Bill of exchange and bank covering letter (ADR 0095).
     bill: BillSnap | None = None
     enclosures: list[EnclosureSnap] = Field(default_factory=list)
+    # Declarations from the country pack (ADR 0124). None: the data predates them, and the
+    # document prints the `_global` ones for its type.
+    declarations: list[DeclarationSnap] | None = None
+    # The shipment's current commercial invoice, which certificates and advices quote.
+    invoice_number: str | None = None
+    invoice_date: date | None = None
+    # Beneficiary certificate and shipment advice (ADR 0124).
+    certificate: CertificateSnap | None = None
+    advice: AdviceSnap | None = None
+    # The LC terms sheet (ADR 0137).
+    lc_terms: LcTermsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -410,16 +499,43 @@ def _measure(value: Decimal | None) -> str:
     return fmt.plain(value) if value is not None else ""
 
 
+def default_declarations(ctx: ComposeContext) -> list[DeclarationSnap]:
+    """The `_global` declarations of the document's type, for data saved before declarations
+    were part of it (nothing about the company is known there)."""
+    try:
+        direction = TradeDirection(ctx.master.trade_direction)
+    except ValueError:
+        direction = TradeDirection.EXPORT
+    facts = DeclarationFacts(document_type=ctx.doc_type.value, trade_direction=direction)
+    return [
+        DeclarationSnap(code=d.code, text=d.text, label=d.label)
+        for d in declarations_for(None, facts)
+    ]
+
+
+def _declaration_text(d: DeclarationSnap, language: str) -> str:
+    if d.label is None:
+        return d.text
+    try:
+        return catalog.text(language, d.label)
+    except KeyError:
+        return d.text
+
+
 def build_view(
     ctx: ComposeContext,
     *,
     logo_data_uri: str | None = None,
     letterhead_data_uri: str | None = None,
     signature_data_uri: str | None = None,
+    language: str = catalog.DEFAULT_LANGUAGE,
 ) -> dict[str, Any]:
-    """Pre-formatted, JSON-like values: templates print them, they never compute."""
+    """Pre-formatted, JSON-like values: templates print them, they never compute. Words the
+    data carries as codes (yes/no, VGM methods) print in `language`."""
     m = ctx.master
     cur = m.currency or ""
+    words = catalog.labels(language)
+    declarations = m.declarations if m.declarations is not None else default_declarations(ctx)
 
     def money(value: Decimal | None) -> str:
         return fmt.money(value, cur) if value is not None and cur else ""
@@ -514,6 +630,8 @@ def build_view(
             "valid_until": fmt.iso_date(m.valid_until),
             "purchase_order": m.purchase_order_ref or "",
             "cargo_ready_date": fmt.iso_date(m.cargo_ready_date),
+            "invoice_number": m.invoice_number or "",
+            "invoice_date": fmt.iso_date(m.invoice_date),
         },
         "terms": {
             "incoterm": m.incoterm or "",
@@ -522,8 +640,8 @@ def build_view(
             "payment_method": m.payment_method or "",
             "currency": cur,
             "latest_ship_date": fmt.iso_date(m.latest_ship_date),
-            "partial_shipment": _yes_no(m.partial_shipment_allowed),
-            "transhipment": _yes_no(m.transhipment_allowed),
+            "partial_shipment": _yes_no(m.partial_shipment_allowed, words),
+            "transhipment": _yes_no(m.transhipment_allowed, words),
         },
         "transport": {
             "mode": m.mode or "",
@@ -566,7 +684,22 @@ def build_view(
         "packing": (
             {"shipping_marks": m.packing.shipping_marks or ""} if m.packing is not None else None
         ),
-        "vgm": _vgm_view(m.vgm),
+        "vgm": _vgm_view(m.vgm, words),
+        "declarations": [
+            {"code": d.code, "text": _declaration_text(d, language)} for d in declarations
+        ],
+        "certificate": (
+            {
+                "title": m.certificate.title,
+                "statements": [
+                    {"text": st.text, "reference": st.reference or "", "source": st.source}
+                    for st in m.certificate.statements
+                ],
+            }
+            if m.certificate
+            else None
+        ),
+        "advice": _advice_view(m.advice),
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -592,6 +725,20 @@ def build_view(
             }
             for e in m.enclosures
         ],
+        "lc_terms": (
+            {
+                "ref": m.lc_terms.ref,
+                "revision": str(m.lc_terms.revision),
+                "clauses": [c.model_dump() for c in m.lc_terms.clauses],
+                "documents": [
+                    {**d.model_dump(), "originals": str(d.originals), "copies": str(d.copies)}
+                    for d in m.lc_terms.documents
+                ],
+                "conditions": list(m.lc_terms.conditions),
+            }
+            if m.lc_terms
+            else None
+        ),
         "lc": (
             {
                 "number": lc.lc_number,
@@ -635,7 +782,27 @@ def _package_view(p: PackageSnap) -> dict[str, Any]:
     }
 
 
-def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
+def _advice_view(a: AdviceSnap | None) -> dict[str, Any] | None:
+    if a is None:
+        return None
+    td = a.transport_document
+    return {
+        "transport_document": (
+            {
+                "type": td.type_code,
+                "number": td.number or "",
+                "issue_date": fmt.iso_date(td.issue_date),
+                "on_board_date": fmt.iso_date(td.on_board_date),
+            }
+            if td
+            else None
+        ),
+        "buyer_insures": a.buyer_insures,
+        "lc_clauses": list(a.lc_clauses),
+    }
+
+
+def _vgm_view(v: VgmSnap | None, words: catalog.Labels) -> dict[str, Any] | None:
     if v is None:
         return None
     return {
@@ -643,7 +810,11 @@ def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
         "size_type": v.size_type or "",
         "seals": ", ".join(v.seals),
         "method": v.method,
-        "method_label": "Method 1" if v.method == "method_1" else "Method 2",
+        "method_label": (
+            words["vgm_methods"]["method_1"]
+            if v.method == "method_1"
+            else words["vgm_methods"]["method_2"]
+        ),
         "verified_gross_mass": _measure(v.verified_gross_mass),
         "mass_unit": v.mass_unit,
         "tare_mass": _measure(v.tare_mass),
@@ -661,10 +832,10 @@ def _vgm_view(v: VgmSnap | None) -> dict[str, Any] | None:
     }
 
 
-def _yes_no(value: bool | None) -> str:
+def _yes_no(value: bool | None, words: catalog.Labels) -> str:
     if value is None:
         return ""
-    return "Allowed" if value else "Not allowed"
+    return str(words["common"]["allowed"] if value else words["common"]["not_allowed"])
 
 
 # ---------------------------------------------------------------- shared fields (agreement)

@@ -10,6 +10,7 @@ from app.packs.base import (
     CountryPack,
     DeclarationType,
     IncentiveProgram,
+    ProgrammeKind,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -67,10 +68,14 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram("BOI", "Board of Investment promotion", IMPORT),
-        IncentiveProgram("IEAT_FREE_ZONE", "IEAT free zones", IMPORT),
-        IncentiveProgram("SECTION_19_BIS", "Section 19 bis duty drawback"),
-        IncentiveProgram("BONDED_WAREHOUSE", "Bonded warehouses", IMPORT),
+        IncentiveProgram("BOI", "Board of Investment promotion", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram("IEAT_FREE_ZONE", "IEAT free zones", IMPORT, kind=ProgrammeKind.RELIEF),
+        IncentiveProgram(
+            "SECTION_19_BIS", "Section 19 bis duty drawback", kind=ProgrammeKind.DRAWBACK
+        ),
+        IncentiveProgram(
+            "BONDED_WAREHOUSE", "Bonded warehouses", IMPORT, kind=ProgrammeKind.RELIEF
+        ),
     ),
     customs_systems=("Thai NSW", "e-Customs"),
     notes=(
