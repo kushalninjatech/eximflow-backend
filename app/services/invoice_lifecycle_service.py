@@ -201,7 +201,9 @@ class InvoiceLifecycleService:
                 invoice.due_date = data.issue_date + timedelta(days=invoice.payment_terms_days)
             if invoice.due_date < invoice.issue_date:
                 raise UnprocessableError("The due date can't be before the issue date.")
-        invoice.ref = await self._receivables.next_ref(kind, so, exclude=invoice.id)
+        invoice.ref = await self._receivables.next_ref(
+            kind, so, exclude=invoice.id, shipment=invoice.shipment_id
+        )
         invoice.status = InvoiceStatus.OPEN.value
         invoice.finalized_at = clock.now()
         tenant = await self._tenant()

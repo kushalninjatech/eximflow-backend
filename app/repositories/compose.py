@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.rules_constants import DiscrepancyStatus, Severity
 from app.core.sell_constants import TERMS_SHEET_LIVE
 from app.models.check import Discrepancy
@@ -26,6 +27,7 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
+from app.models.payments import Invoice
 from app.models.product import Product
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
@@ -274,6 +276,22 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             Discrepancy.severity == Severity.BLOCKING,
         )
         return len(list((await self.db.execute(stmt)).scalars()))
+
+    async def invoice_ref(self, shipment_id: uuid.UUID) -> str | None:
+        """The number of the shipment's commercial invoice record when it has exactly one issued
+        (not draft, not cancelled): the commercial invoice document prints that number."""
+        stmt = (
+            select(Invoice.ref)
+            .where(
+                Invoice.shipment_id == shipment_id,
+                Invoice.kind == InvoiceKind.COMMERCIAL.value,
+                Invoice.status.not_in((InvoiceStatus.DRAFT.value, InvoiceStatus.CANCELLED.value)),
+                Invoice.ref.is_not(None),
+            )
+            .limit(2)
+        )
+        refs = list((await self.db.execute(stmt)).scalars())
+        return refs[0] if len(refs) == 1 else None
 
     async def current_documents(self, shipment_id: uuid.UUID) -> builtins.list[Document]:
         stmt = (

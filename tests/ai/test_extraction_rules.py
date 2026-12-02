@@ -28,6 +28,7 @@ from evals.suites.extraction.runner import registry
         (["PHYTOSANITARY CERTIFICATE"], "PHYTO"),
         (["CERTIFICATE OF ORIGIN"], "COO"),
         (["DANGEROUS GOODS DECLARATION"], "DGD"),
+        (["SAFETY DATA SHEET", "according to Regulation (EC) No 1907/2006"], "SDS"),
         (["BOOKING CONFIRMATION"], "BKG"),
         (["PAYMENT ADVICE"], "PAYMENT_ADVICE"),
         ([":27:1/1", ":20:LC1", ":31D:261231US", ":32B:USD1,00", ":40A:IRREVOCABLE"], "LC"),
