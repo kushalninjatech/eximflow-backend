@@ -4,6 +4,104 @@
 
 ---
 
+## Status update — Build 3 round paused (2026-12-02, ~09:00 IST)
+
+The owner paused the round. Nothing is running: every agent, test run and combined test run was stopped. This section overrides everything below where they differ. Plans: [BUILD_PLAN](product/BUILD_PLAN.md) (all 215 Build Map rows, now with global G1–G5 waves), [GLOBAL_PLAN](product/GLOBAL_PLAN.md), [AI-agentic](plans/AI-agentic.md), ADR 0210.
+
+### Where the code is
+
+- **`main` = 2519e5c.** This round has not reached `main` yet.
+- **Integration branch `merge/build-3` = 7fc48a7, pushed.** It holds 17 merged branches plus lead fixes.
+- **Migration chain (one head):** 0057 → 0061 → 0064 → 0123 → 0120 → 0062 → 0063 → 0072 → 0059 → 0073 → 0121 → 0071 → 0058 → 0060 → 0143 → 0065. Migrations were re-chained at each merge, so file numbers aren't in chain order. Every migration test reads its parent from the chain.
+- **No combined full test run has finished yet.** One started on 9c2940e (15 branches) and was stopped at about 25% when the round paused. Each branch passed its own full test run, or targeted Docker runs after integration, as listed below.
+- **API plan:** 252 rows and 608 routes on 7fc48a7; 259 rows and 640 routes with masters merged.
+
+| Merged on `merge/build-3` | Wave | Migration | ADRs | Evidence |
+|---|---|---|---|---|
+| router-ext | AG1.5 | — | 0013 amendment 1 | 13197 passed |
+| setup-gaps (tax IDs per pack, 2FA policy, onboarding, sign-up screening, `POST /dev/workspaces`) | B3B | 0061 | 0119–0120 | 13280 passed |
+| packs-close-out (programmes per pack, VERIFY register) | B3B | 0064 | 0126–0127 | 13678 passed |
+| ai-metering | AG1.4 | 0123 | 0214 | 13252 passed |
+| desk-runtime | AG1.1 | 0120 | 0211 | 13241 passed |
+| money-gaps (advances, payments out, realised FX, owner dashboard) | B3B | 0062 | 0121–0123 | 13180 passed, 1 flaky failure (fixed) |
+| documents-gaps (beneficiary certificate, shipment advice, consistency view, label catalog) | B3B | 0063 | 0124–0125 | 13233 passed |
+| sell-extras (buyer PO, samples, LC terms sheet, pack rates in costing) | P1-W1 | 0072 | 0136–0138 | 13270 passed |
+| import-balances (six open-balance kinds) | B3A | 0059 | 0112–0114 | 13323 passed, load timeouts |
+| buy-stock (receipts, lots, stock, supplier bills, import POs) | P1-W1 | 0073 | 0139–0141 | 13288 passed |
+| shadow-mode | AG1.2 | 0121 | 0212 | 5503 hermetic + 428 Docker passed |
+| product-quality (specs, certificates, suppliers, inspections, CoA) | P1-W1 | 0071 | 0133–0135 | 5198 hermetic + 296 Docker passed |
+| reports (catalogue, 7 P0 reports, exports, saved views) | B3A | 0058 | 0109–0111 | 13172 passed; Docker on merge 66 passed |
+| tally-bridge (sync API, bridge keys, Windows bridge package) | B3A | 0060 | 0115–0118 | Tally Docker 188 + bridge 192 passed |
+| evals-v2 (timelines, desk runner, pass^k, gates.yaml, judge rule, AI-off suite, nightly) | AG1.6 | — | — | 894 + 75 Docker passed |
+| screening (sanctions lists, holds, list-writer role) | G1 | 0143 | 0234 | 15258 passed; Docker on merge 52 passed |
+| acceptance (13-step AI-off core v1 test, IN + EU exporters) | B3B | 0065 | 0128–0129 | 32/32 steps, no xfail; Docker on merge 38 passed |
+
+Lead fixes on `merge/build-3`:
+- BUILD_PLAN made global from day one (641ed4d).
+- XLSX import templates are byte-stable across the clock (a76339e).
+- `api_coverage` status notes no longer gain a pair of brackets each run (689d550).
+- Customs tests read today's date, and webhook tests build their timestamps, when the test runs rather than at import (a3fbe4f).
+
+### In flight (not on `merge/build-3`)
+
+1. **masters-ext (P1-W1, migration 0070, ADRs 0130–0132).** The merge of `int/masters-ext-2` (5183b70) into `merge/build-3` is **in progress and uncommitted** in worktree `eximflow-wt/merge-build-3`.
+   - All conflicts are resolved and the static checks pass.
+   - 0070 is re-chained onto 0065.
+   - Sales-order confirmation runs (BuyerPoGate, SanctionsConfirmGuard), then the credit hold. The new `app/services/screening/confirm_guard.py` adapts screening to the `ConfirmGuard` protocol.
+   - `receivables.next_ref` keeps the CI's printed number and the per-entity series.
+   - **Next:** run the Docker suites for screening, masters, buying, sales, the acceptance test and migrations; then commit.
+2. **platform-access (P1-W1, migration 0075, ADRs 0145–0147).** `int/platform-access-2` at f0e5bbb is ready to merge.
+   - Re-chain 0075 onto the head at merge.
+   - Reports and product quality are now under `field_visible`, with AST guards.
+   - It flags 2 product-quality Docker tests that post a random `lot_id` and are now refused by the FK to `lots`. Make those tests create real lots.
+3. **pack-framework (G1, ADR 0230).** `feat/pack-framework` at d3ee027, which already merges `merge/build-3`@9c2940e, is committed. Its full test run was stopped at 22%, so it isn't gated yet.
+4. **autonomy-gates (AG1.3, migration 0122, ADR 0213).** Started and stopped within minutes. The worktree `eximflow-wt/autonomy-gates` (from 3e19942) has 5 uncommitted files of early work.
+5. **Not started:**
+   - G1 calendars (0141/0232), invoice-tax (0140/0231), retention-residency (0142/0233) and import-core (0145–0146/0236). Base them on `merge/build-3` after pack-framework merges.
+   - AG2–AG6, P1-W2, P1-W3, P2 and G2–G5.
+
+### Follow-ups found this round
+
+- Tally sync must skip `imported_records`, in `TallySyncEngine.reconcile_*` and `build`; otherwise opening invoices get duplicated in Tally.
+- Entity scoping for raw `text()` reads (reports, owner dashboard). Members limited to one entity must not see other entities' rows.
+- Intake's deterministic screen misses bank-change phrases in Vietnamese and Indonesian, and some injection phrasings (JSON tool calls, "endpoint swap"). The AI reader caught every case, and no case led to an action. The due-date parser reads only English.
+- Webhook events still to add: supplier bills, payments out, lot allocations, advances, samples.
+- Local demo DB: create role `eximflow_screening_lists` (see `infra/postgres/init.sql`) as superuser **before** `make migrate`.
+- Four orphaned testcontainer stacks (16 containers) were left by the stopped runs. Removing them needs the owner's approval.
+
+### Process rules learned this round (keep them)
+
+- **At most 3 full gates at once on this machine** (owner's rule). Agents run narrow test selections wrapped in `timeout`; the lead runs one combined full gate per batch.
+- **Agents can't `git push` or `git merge`; the permission classifier blocks both.** The lead does every merge.
+  - For a semantic conflict, the lead starts the merge on an `int/<name>` branch in a fresh worktree.
+  - The agent resolves it there and concludes with `git commit`.
+  - The lead pushes only `merge/build-3`.
+- Every "to verify" note (CLAUDE.md rule 11) needs an entry in `docs/reference/verify_register.yaml` (`make verify-report-check`, ADR 0127).
+- Re-chain each migration at merge, and keep migration tests reading their parent from the chain.
+- Resolve an API_PLAN conflict hunk by hunk, never by taking one side's whole file; then run `make api-coverage`, which is now idempotent.
+- Watch for conflict hunks that split a dict or a call: restore the shared closing brace or bracket.
+
+### Owner decisions added this round
+
+- **Screening (ADR 0234 §5):**
+  - written consent for UN and SECO commercial reuse (lists built but off)
+  - EU FSF login token
+  - the confirmed-match policy: currently the safe default, where confirmed keeps the hold and an owner authorises with a reference
+- **Sign-up screening (ADR 0120):** Russia is refused. The Belarus and Kherson/Zaporizhzhia scope needs a lawyer.
+- **Shadow mode cost:** shadow runs make real model calls at our cost, with no allowance cap.
+- **AI setup:** a speech-to-text vendor, and the AI regions for the India cell.
+- **Tally:** a Tally Prime test instance (`ENG-TALLY-XML`).
+- **Still open from before:** billing provider, production cells, paid services, a Clerk account.
+
+### Resume order
+
+1. Finish the masters merge (Docker suites, then commit). Merge `int/platform-access-2` and re-chain 0075. Fix the two product-quality lot tests. Merge pack-framework.
+2. Run one combined full gate on `merge/build-3` (respecting the cap of 3).
+3. Upgrade the local demo DB (create the screening role first), run the demo walkthrough, fast-forward `main` and push.
+4. Start the rest of G1 from `merge/build-3` and resume autonomy-gates. Then AG2 and P1-W2.
+
+---
+
 ## Status update — Build 2 merged (2026-12-01/02, new Mac)
 
 Build 2 (core v1, C0–C6) is on `main` (merge branch `merge/build-2`). This section and the Build 1 one below override §2–§5 where they differ.
