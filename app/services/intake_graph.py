@@ -393,9 +393,7 @@ class IntakeGraph:
     async def _load(self, st: _State) -> str:
         async with tenant_session(st.ctx, self._sessions) as s:
             repos = IntakeRepositories(s)
-            if st.shadow and await ShadowRunRepository(s).by_dedupe_key(
-                _shadow_key(ShadowJob.INTAKE_INTENT, st.message_id)
-            ):
+            if st.shadow and await _shadowed_already(ShadowRunRepository(s), st.message_id):
                 st.skipped = True  # analysed in shadow already (a redelivered task)
                 st.outcome = IntakeOutcome(st.message_id, None, skipped=True)
                 return END
@@ -1184,6 +1182,14 @@ class IntakeGraph:
 
 def _shadow_key(job: ShadowJob, message_id: uuid.UUID) -> str:
     return f"{job.value}:{message_id}"
+
+
+async def _shadowed_already(runs: ShadowRunRepository, message_id: uuid.UUID) -> bool:
+    """A redelivered task in shadow: either run of this message already exists."""
+    for job in (ShadowJob.INTAKE_INTENT, ShadowJob.INTAKE_LINKING):
+        if await runs.by_dedupe_key(_shadow_key(job, message_id)) is not None:
+            return True
+    return False
 
 
 def _action(kind: SuggestedActionKind, approval_id: uuid.UUID | None = None) -> dict[str, Any]:

@@ -531,6 +531,7 @@ class ExtractionRunner:
             return ExtractionStatus.SKIPPED
         state, resume_after, registry, shadow = claimed
         ports = _Ports(ctx, self._scope, self._storage, self._queue, shadow=shadow)
+        ports.document_type = state.document_type  # a resumed run may go straight to `write`
         graph = ExtractionGraph(
             ctx,
             ports,
