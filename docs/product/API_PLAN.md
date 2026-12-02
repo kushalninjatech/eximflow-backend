@@ -107,7 +107,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main ((((((((((`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board)))))))))) |
+| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main (`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board) |
 | `…/addresses` · `…/contacts` (CRUD) | Addresses and contacts | PTY-03b/c, PTY-04/05 | C0 | main |
 | `POST /parties/{id}/contacts/{id}/restore` | Restore an archived contact (admins, ADR 0074) | PTY-03b | C0 | main |
 | `GET/POST /parties/{id}/bank-accounts` · `GET/PATCH/DELETE …/{bank_account_id}` | Party bank accounts | PTY-03d, PTY-06 | C0 | main |

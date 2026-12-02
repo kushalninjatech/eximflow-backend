@@ -324,9 +324,25 @@ def parse_status(cell: str) -> tuple[str | None, str]:
     if m is None:
         return None, cell
     note = m.group(2).strip()
-    if note.startswith("(") and note.endswith(")") and note.count("(") == 1:
-        note = note[1:-1].strip()
+    while (inner := _unwrap(note)) != note:
+        note = inner
     return m.group(1), note
+
+
+def _unwrap(note: str) -> str:
+    """`(a note (with brackets))` -> `a note (with brackets)`: one outer pair, and only when it
+    encloses the whole note (`(one) and (two)` stays as it is)."""
+    if not (note.startswith("(") and note.endswith(")")):
+        return note
+    depth = 0
+    for i, ch in enumerate(note):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i != len(note) - 1:
+                return note
+    return note[1:-1].strip()
 
 
 def parse_plan(text: str) -> list[Row]:
