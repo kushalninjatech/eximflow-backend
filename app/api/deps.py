@@ -66,6 +66,7 @@ from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
+from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.archive import DependentsRepository
 from app.repositories.bank_submission import (
@@ -206,6 +207,7 @@ from app.services.activity_service import ActivityService
 from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
 from app.services.ai_run_service import AIRunService
+from app.services.ai_usage_service import AIUsageService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
@@ -446,6 +448,12 @@ def get_ai_feature_service(
     return AIFeatureService(
         ctx, AIFeatureSettingRepository(db), AuditRepository(db), EventRepository(db)
     )
+
+
+def get_ai_usage_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AIUsageService:
+    return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
 
 
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:

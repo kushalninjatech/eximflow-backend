@@ -72,7 +72,9 @@ from app.schemas.tracking import (
     TrackingSubscriptionRead,
     VesselPositionRead,
 )
+from app.services import ai_usage_emitters as emit
 from app.services.ai_feature_service import feature_enabled
+from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalService
 from app.services.shipments.coordinator import DEAD_BOOKING_STATUSES, ShipmentCoordinator
 from app.services.shipments.proposals import (
@@ -422,6 +424,7 @@ class TrackingService:
             return report
         if shipment.status in TERMINAL_STATUSES:
             return report
+        await self._meter_containers(sub, shipment.id, snapshot)
 
         stored = await self._r.events.for_shipment(shipment.id)
         tracked = [to_tracked(r) for r in stored]
@@ -446,6 +449,22 @@ class TrackingService:
                     await self._exceptions.open_for_alert(shipment, alert, view)
         await self.plan_free_time(shipment, now=now)
         return report
+
+    async def _meter_containers(
+        self, sub: TrackingSubscription, shipment_id: uuid.UUID, snapshot: TrackingSnapshot
+    ) -> None:
+        """Live tracking applies this update: each container it is about counts once per month
+        on the `tracked_containers` meter (ADR 0214), in the ingest transaction."""
+        containers = {e.container_number for e in snapshot.events if e.container_number}
+        containers |= {f.container_number for f in snapshot.free_time if f.container_number}
+        if not containers and sub.ref_type == TrackingRefType.CONTAINER.value:
+            containers = {sub.ref_value}
+        if containers:
+            await emit.tracked_containers(
+                UsageMeter.on(self._ctx, self._r.subscriptions.db),
+                shipment_id=shipment_id,
+                containers=containers,
+            )
 
     def _merge_lfds(self, sub: TrackingSubscription, snapshot: TrackingSnapshot) -> bool:
         if not snapshot.free_time:

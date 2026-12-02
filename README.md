@@ -128,6 +128,15 @@ scripts/          export_openapi.py, gen_reference_tables.py, …
   feature's state and why). With a feature off its manual path keeps working, workers skip the AI
   step, AI-only endpoints answer 409 `ai_feature_disabled`, and the router refuses the feature's
   tasks before any model call.
+- **AI usage meters and allowances (ADR 0214).** Nine meters (pages read, messages analysed,
+  drafts, automatic actions, Purser questions, voice minutes, AI-followed records, external AI
+  calls, tracked containers) are counted in `ai_usage_events` inside the transaction that finishes
+  the work, once per idempotency key (`app/services/ai_usage_emitters.py`). Allowances per meter
+  come from the plan (`uv run python scripts/ai_allowances.py <tenant> <meter> <n|none>`); the
+  workspace chooses `pause` (the meter's features stop with reason `allowance_exhausted`, manual
+  twins carry on) or `continue` (overage recorded) on `PUT /api/v1/ai/usage/allowances/{meter}`;
+  `GET /api/v1/ai/usage` and `/export` show usage (owners and admins). Internal model cost per
+  meter, job and tenant: `uv run python scripts/ai_cost_report.py [--prices prices.json]`.
 
 ## Documents
 

@@ -12,7 +12,7 @@ keeps working (CLAUDE.md hard rule 12: every AI action has a manual twin).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -65,6 +65,9 @@ class FeatureReason(StrEnum):
     FEATURE_OFF_FOR_DEPLOYMENT = "feature_off_for_deployment"
     AI_OFF_FOR_WORKSPACE = "ai_off_for_workspace"
     FEATURE_OFF_FOR_WORKSPACE = "feature_off_for_workspace"
+    # The workspace's switches are on, but a meter this feature uses has reached a `pause`
+    # allowance this month (ADR 0214). Clears by itself next month or when the allowance changes.
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +96,11 @@ def decide(
     feature: AIFeature,
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],
+    paused: Collection[str] = frozenset(),
 ) -> FeatureDecision:
     """The effective state of one feature. `workspace` maps setting keys to the stored switch;
-    a missing key means on (inherit the deployment)."""
+    a missing key means on (inherit the deployment). `paused` holds the feature keys a used-up
+    `pause` allowance stops this month (ADR 0214); the switches' reasons come first."""
     workspace_ai = workspace.get(MASTER_KEY, True)
     workspace_feature = workspace.get(feature.value, True)
     if not deployment.ai_enabled:
@@ -106,6 +111,8 @@ def decide(
         reason = FeatureReason.AI_OFF_FOR_WORKSPACE
     elif not workspace_feature:
         reason = FeatureReason.FEATURE_OFF_FOR_WORKSPACE
+    elif feature.value in paused:
+        reason = FeatureReason.ALLOWANCE_EXHAUSTED
     else:
         reason = FeatureReason.ON
     return FeatureDecision(
@@ -129,7 +136,12 @@ def master_decision(deployment: DeploymentSwitches, workspace: Mapping[str, bool
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    message = copy.AI_FEATURE_ERRORS["disabled"].format(
+    template = (
+        "allowance_exhausted"
+        if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED
+        else "disabled"
+    )
+    message = copy.AI_FEATURE_ERRORS[template].format(
         name=copy.AI_FEATURE_NAMES[key], manual=copy.AI_FEATURE_MANUAL[key]
     )
     return AIFeatureDisabledError(key, decision.reason.value, message)

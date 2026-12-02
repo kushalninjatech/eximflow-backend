@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from app.core import clock, copy, metrics
 from app.core.access_constants import RISK_LARGE_PAYMENT
+from app.core.ai_usage import Meter
 from app.core.approval_constants import (
     LEVEL_LADDER,
     MANUAL_AUTOMATION,
@@ -43,6 +44,7 @@ from app.core.autonomy import (
     EarnedStats,
     PolicyView,
     RecipientView,
+    RouteDecision,
     classify_recipient,
     decide_route,
     effective_recipient_class,
@@ -64,6 +66,7 @@ from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.approval import Approval, AutonomyPolicy, Feedback
 from app.models.party import Contact, Party
+from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
 from app.repositories.subjects import SubjectRepository
@@ -257,6 +260,12 @@ class ApprovalService:
             sorted(flags),
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
+        if decision.automatic and await self._automatic_paused():
+            # This month's automatic-actions allowance is used up and the workspace chose to
+            # pause (ADR 0214): the manual twin is a person approving it.
+            decision = RouteDecision(
+                ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
+            )
         approval = await self._r.approvals.add(
             Approval(
                 tenant_id=self._ctx.tenant_id,
@@ -306,6 +315,10 @@ class ApprovalService:
             route_reason=decision.reason,
             approval=await self._read(approval),
         )
+
+    async def _automatic_paused(self) -> bool:
+        paused = await AIUsageRepository(self._r.session).paused_meters(clock.now())
+        return Meter.AUTONOMOUS_ACTIONS in paused
 
     async def _run_automatically(
         self,
