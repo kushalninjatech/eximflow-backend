@@ -2,7 +2,7 @@
 
 A document is cost-bearing when it is a supplier purchase order we generated (`SUPPLIER_PO`), when
 it belongs to a purchase order (its `purchase_order_id`), or when any version of it is attached to
-a purchase order through a file link. Roles that may not see costs never get such a document from
+a purchase order or a supplier bill (ADR 0141) through a file link. Roles that may not see costs never get such a document from
 a list, a search or a read; the services decide, this module only answers the question in SQL.
 """
 
@@ -21,6 +21,11 @@ from app.models.document import Document
 from app.models.file_link import FileLink
 
 COST_DOCUMENT_TYPES: tuple[str, ...] = tuple(sorted(t.value for t in COST_DOC_TYPES))
+# Records whose attached files show what we pay suppliers.
+COST_SUBJECTS: tuple[str, ...] = (
+    SubjectType.PURCHASE_ORDER.value,
+    SubjectType.VENDOR_BILL.value,
+)
 
 
 def cost_bearing() -> ColumnElement[bool]:
@@ -31,7 +36,7 @@ def cost_bearing() -> ColumnElement[bool]:
         .where(
             FileLink.document_id == version.id,
             version.lineage_id == Document.lineage_id,
-            FileLink.subject_type == SubjectType.PURCHASE_ORDER.value,
+            FileLink.subject_type.in_(COST_SUBJECTS),
             FileLink.archived_at.is_(None),
         )
         .correlate(Document)

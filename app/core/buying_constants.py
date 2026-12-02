@@ -1,0 +1,156 @@
+"""Buying and stock: goods receipts, lots, the stock ledger, allocations and supplier bills
+(ADRs 0139-0141). Values are stored as strings with CHECK constraints (ADR 0006)."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class ReceiptDestination(StrEnum):
+    """Where received goods go: a warehouse location, or straight into a shipment's container
+    (factory stuffing)."""
+
+    WAREHOUSE = "warehouse"
+    CONTAINER = "container"
+
+
+class GoodsReceiptStatus(StrEnum):
+    POSTED = "posted"
+    REVERSED = "reversed"
+
+
+class ReceiptStatus(StrEnum):
+    """How much of a purchase order has arrived (computed from its lines)."""
+
+    NOT_RECEIVED = "not_received"
+    PARTIALLY_RECEIVED = "partially_received"
+    RECEIVED = "received"
+
+
+class LotStatus(StrEnum):
+    AVAILABLE = "available"
+    # Held by a person (quality check, damage, dispute): not allocated or issued.
+    ON_HOLD = "on_hold"
+    # Its goods receipt was reversed.
+    REVERSED = "reversed"
+
+
+class LotSource(StrEnum):
+    RECEIPT = "receipt"
+    # Stock that was there before (opening balance), recorded by hand.
+    OPENING = "opening"
+
+
+class ExpiryState(StrEnum):
+    NO_EXPIRY = "no_expiry"
+    OK = "ok"
+    EXPIRING = "expiring"
+    EXPIRED = "expired"
+
+
+class MovementKind(StrEnum):
+    RECEIPT = "receipt"
+    RECEIPT_REVERSAL = "receipt_reversal"
+    OPENING = "opening"
+    ISSUE = "issue"
+    ADJUSTMENT = "adjustment"
+    WRITE_OFF = "write_off"
+
+
+class ManualMovementKind(StrEnum):
+    """The movements a person records on a lot (`POST /lots/{id}/movements`)."""
+
+    ISSUE = "issue"
+    ADJUSTMENT = "adjustment"
+    WRITE_OFF = "write_off"
+
+
+class AllocationTarget(StrEnum):
+    SALES_ORDER_LINE = "sales_order_line"
+    SHIPMENT_LINE = "shipment_line"
+
+
+class AllocationStatus(StrEnum):
+    ACTIVE = "active"
+    RELEASED = "released"
+    # Fully issued against.
+    CONSUMED = "consumed"
+
+
+class StockGroupBy(StrEnum):
+    PRODUCT = "product"
+    LOCATION = "location"
+    LOT = "lot"
+
+
+class VendorBillStatus(StrEnum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    # Set by outgoing payments (money-gaps) through `settled_amount`.
+    PARTIALLY_PAID = "partially_paid"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+
+
+# Statuses whose quantities count as billed (everything but cancelled; archived drafts excluded
+# separately).
+LIVE_BILL_STATUSES = frozenset(
+    {
+        VendorBillStatus.DRAFT,
+        VendorBillStatus.APPROVED,
+        VendorBillStatus.PARTIALLY_PAID,
+        VendorBillStatus.PAID,
+    }
+)
+# Bills that were approved for payment (they hold the receipts they were matched to).
+APPROVED_BILL_STATUSES = frozenset(
+    {VendorBillStatus.APPROVED, VendorBillStatus.PARTIALLY_PAID, VendorBillStatus.PAID}
+)
+
+
+class VendorBillTransition(StrEnum):
+    """Where a person can move a bill (`POST /vendor-bills/{id}/transitions`)."""
+
+    APPROVED = "approved"
+    DRAFT = "draft"
+    CANCELLED = "cancelled"
+
+
+class MatchType(StrEnum):
+    # Purchase order <-> bill.
+    TWO_WAY = "two_way"
+    # Purchase order <-> accepted goods receipts <-> bill.
+    THREE_WAY = "three_way"
+
+
+class MatchStatus(StrEnum):
+    MATCHED = "matched"
+    WITHIN_TOLERANCE = "within_tolerance"
+    MISMATCH = "mismatch"
+
+
+class MatchIssueCode(StrEnum):
+    PRICE_OVER = "price_over"
+    # Billed below the PO price: noted, never a mismatch.
+    PRICE_UNDER = "price_under"
+    QTY_OVER_ORDERED = "qty_over_ordered"
+    QTY_OVER_RECEIVED = "qty_over_received"
+    NOT_RECEIVED = "not_received"
+    UNIT_NOT_CONVERTIBLE = "unit_not_convertible"
+    NO_PRICE_ON_ORDER = "no_price_on_order"
+    CHARGES_OVER = "charges_over"
+    STATED_TOTAL_DIFFERS = "stated_total_differs"
+
+
+class DutySource(StrEnum):
+    """Where a PO's expected duty came from: typed by a person, or an import declaration
+    (import-core)."""
+
+    MANUAL = "manual"
+    DECLARATION = "declaration"
+
+
+LOT_EXPIRY_TIMER = "lot.expiry"
+# Days before expiry the first alert fires (workspace setting) and the bounds a person may set.
+DEFAULT_EXPIRY_ALERT_DAYS = 30
+MAX_EXPIRY_ALERT_DAYS = 365

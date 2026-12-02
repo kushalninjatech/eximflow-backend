@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     automations,
     bank_submissions,
     buyer_pos,
+    buying,
     checks,
     comments,
     company,
@@ -149,6 +150,10 @@ for advances_router in advances.routers:
     api_router.include_router(advances_router)
 api_router.include_router(outgoing_payments.router)
 api_router.include_router(dashboards.router)
+
+# Buying and stock: goods receipts, lots, stock, supplier bills (ADRs 0139-0141).
+for buying_router in buying.routers:
+    api_router.include_router(buying_router)
 api_router.include_router(country_packs.router)
 # Development and test only: 404 elsewhere (ADR 0120 §5).
 api_router.include_router(dev.router)

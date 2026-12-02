@@ -92,6 +92,7 @@ Rules added by this plan:
 | `GET/PUT /settings/approval-limits` | Limits by role, margin floor, payment thresholds | SET-08, QUO-07 | C0 | main |
 | `GET /numbering-series` · `PUT /numbering-series/{key}` · `GET …/preview` | Numbering | SET-09 | C0 | main |
 | `GET/POST /payment-terms` · `GET/PATCH/DELETE /payment-terms/{id}` | Reusable structured payment terms (advance %, LC, days) | SET-10, QUO-02, SO-02a | C1 | main |
+| `GET/PUT /settings/purchasing` | Matching tolerances, over-receipt allowance, default match type, lot expiry alerts (ADR 0141) | SET-01 | P1 | main |
 | `GET/POST /master-lists/{kind}` | Custom units, package types, ports | SET-10 | P1 | new |
 | `GET /country-packs` · `GET /country-packs/{code}` | Enabled packs and their effective-dated parameters (realisation period, rates) | SET-11 | C6 | main |
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
@@ -106,7 +107,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main ((((((((`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board)))))))) |
+| `GET/POST /parties` · `GET/PATCH/DELETE /parties/{id}` · `POST /parties/{id}/restore` | Party CRUD; `DELETE` archives (409 lists open work), admins restore | PTY-01–03 | C0 | main (((((((((`tax_ids` validated by the country pack, each with a status, invalid ones 422 with field errors, `?tax_id_status=` lists flagged ids (ADR 0119); default Incoterm, place and payment term; `group_by` board))))))))) |
 | `…/addresses` · `…/contacts` (CRUD) | Addresses and contacts | PTY-03b/c, PTY-04/05 | C0 | main |
 | `POST /parties/{id}/contacts/{id}/restore` | Restore an archived contact (admins, ADR 0074) | PTY-03b | C0 | main |
 | `GET/POST /parties/{id}/bank-accounts` · `GET/PATCH/DELETE …/{bank_account_id}` | Party bank accounts | PTY-03d, PTY-06 | C0 | main |
@@ -178,9 +179,13 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `/orders/purchase-orders` CRUD + `/transitions` `/restore` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | main |
 | `GET/POST /outgoing-payments` · `GET/PATCH …/{id}` · `POST …/{id}/transitions` | Advances and payments to suppliers: drafted → recorded → cancelled; recorded, never made (ADR 0122) | PO-02, PO-05 | C5 | main |
-| `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt | GRN-01 | P1 | new |
-| `GET /stock` · `GET/POST /lots` · `GET/PATCH /lots/{id}` | Stock and lots | STK-01/02 | P1 | new |
-| `POST /lots/{id}/allocations` · `DELETE …/{alloc_id}` | Allocate lots to orders or shipments | STK-03 | P1 | new |
+| `GET /orders/purchase-orders/{id}/requirements` | Import purchase orders: documents, licences and permits the destination's rule packs require, and its import declarations (ADR 0139) | PO-02 | P1 | main |
+| `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt: received, accepted and rejected per PO line, into a location or a container; reversal with a reason (ADR 0139) | GRN-01, PO-02 | P1 | main |
+| `GET /stock` · `GET/POST /lots` · `GET/PATCH /lots/{id}` | Stock and lots | STK-01/02 | P1 | main |
+| `POST /lots/{id}/allocations` · `DELETE …/{alloc_id}` | Allocate lots to orders or shipments | STK-03 | P1 | main |
+| `GET /stock/fefo-suggestion` | Lots to allocate, first expired first out (ADR 0140) | STK-03 | P1 | main |
+| `POST /lots/{id}/movements` | Issue, adjust or write off stock by hand (ADR 0140) | STK-02 | P1 | main |
+| `/vendor-bills` CRUD + `/match` `/transitions` | Supplier bills against purchase orders, matched 2-way or 3-way within tolerances; payables (ADR 0141) | CST-01/02, PO-02 | P1 | main |
 | `GET/POST /inspections` · `PATCH …/{id}` | QC and inspection records | QC-01 | P1 | new |
 | `/purchasing/rfqs` CRUD + `/quotes` + `/award` | Supplier RFQs | RFQ-01 | P2 | new |
 
@@ -292,7 +297,7 @@ Rules added by this plan:
 | `GET /parties/{id}/statement` | A buyer's statement of account per currency, advances included | PTY-03h | C5 | main |
 | `GET /payments/realised-fx` | Realised FX gain or loss per allocation, summed by month, buyer, shipment, invoice or receipt (ADR 0123) | FX-01, INV-02, PAY-01, RCP-01 | C5 | main |
 | `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` | Forward contracts | FX-02 | P1 | new |
-| `/vendor-bills` CRUD + `/allocations` | Costs and vendor bills | CST-01/02 | P1 | new |
+| `/vendor-bills` CRUD + `/allocations` | Costs and vendor bills | CST-01/02 | P1 | change — missing: `/vendor-bills/{id}/allocations` |
 | `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
 
 ## 12. Realisation, incentives and licences (M)
@@ -373,14 +378,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **540 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **564 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 498 |
-| `change` (exists in part, or needs work) | 19 |
-| `new` | 165 |
-| **Total the screens need** | **682** |
+| `main` (exists, serves the screen) | 522 |
+| `change` (exists in part, or needs work) | 24 |
+| `new` | 148 |
+| **Total the screens need** | **694** |
 
 New endpoints by phase:
 
@@ -395,7 +400,7 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 10 |
 | **Core v1 (C0–C7)** | **12** |
-| P1 | 127 |
+| P1 | 110 |
 | P2 | 23 |
 | AI | 3 |
 

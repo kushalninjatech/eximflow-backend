@@ -305,6 +305,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.sample_timers import register_sample_timers
 
     register_sample_timers(registry)
+
+    # Lots reaching their expiry date (ADR 0140).
+    from app.services.lot_timers import register_lot_timers
+
+    register_lot_timers(registry)
     return registry
 
 

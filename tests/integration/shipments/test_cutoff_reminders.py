@@ -346,4 +346,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "desk.wake",
         # Asking a buyer for feedback on a dispatched sample (ADR 0137).
         "sample.feedback_due",
+        # Lots reaching their expiry date (ADR 0140).
+        "lot.expiry",
     }

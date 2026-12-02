@@ -528,6 +528,25 @@ then the `If-Match` version (412).
   rate from the country pack (code, date, destination); unverified rates are shown but applied
   only with `confirm_unverified` (`GET /orders/quotations/{id}/incentive-rates` previews them).
 
+## Buying and stock (P1, ADRs 0139–0141)
+
+- Import purchase orders share the PO model (`trade_direction: import`): origin (the supplier's
+  country by default) and destination (the workspace's), ports, mode, a manual expected-duty
+  estimate (a cost, hidden like PO prices); an Incoterm with its place before issuing.
+  `GET /orders/purchase-orders/{id}/requirements` lists what the destination's rule packs
+  require (licences, permits, documents) and its import declarations.
+- Goods receipts (`/goods-receipts`, `POST …/{id}/reverse {reason}`): received = accepted +
+  rejected per PO line, in any unit that converts exactly (`quantity_not_exact` otherwise), into a
+  warehouse location or straight into a shipment container; PO lines keep received/accepted/
+  rejected and the PO its `receipt_status`.
+- Lots (`/lots`, opening stock by hand) in the product's unit, with a movement ledger
+  (`POST /lots/{id}/movements`: issue, adjust, write off), allocations to sales-order or shipment
+  lines (`POST/DELETE /lots/{id}/allocations`), `GET /stock?group_by=product|location|lot`,
+  `GET /stock/fefo-suggestion`, and `lot.expiry` timers that raise a task on the lot.
+- Supplier bills (`/vendor-bills`, `/match`, `/transitions`): 2-way or 3-way matching within the
+  tolerances of `GET/PUT /settings/purchasing`; a mismatch is approved only with a reason. Bills are
+  costs: 403 `costs_hidden` for roles that may not see them; writes need `finance:write`.
+
 ## API contract
 
 `make openapi` writes the OpenAPI 3.1 document the frontend and app repos generate their types from. CI publishes it on every merge to `main`.

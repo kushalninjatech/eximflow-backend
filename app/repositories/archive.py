@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.buying_constants import LotStatus
 from app.core.order_constants import (
     PurchaseOrderStatus,
     QuotationStatus,
@@ -24,6 +25,7 @@ from app.core.order_constants import (
 from app.core.payment_constants import OPEN_INVOICE_STATUSES
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.subjects import SubjectType
+from app.models.buying import Lot
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -208,6 +210,18 @@ class DependentsRepository:
                 Shipment.id,
                 [(ShipmentLine, ShipmentLine.shipment_id == Shipment.id)],
                 [ShipmentLine.product_id == product_id, *_LIVE_SHIPMENT],
+            ),
+            # Stock on hand (ADR 0140): issue or write it off first.
+            (
+                SubjectType.LOT,
+                Lot.ref,
+                Lot.id,
+                [],
+                [
+                    Lot.product_id == product_id,
+                    Lot.on_hand_qty > 0,
+                    Lot.status != LotStatus.REVERSED.value,
+                ],
             ),
         ]
         return await self._all(checks)
