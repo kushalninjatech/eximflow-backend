@@ -73,16 +73,29 @@ async def test_ac2_preferences_every_new_page(
     assert (got.json()["page"], got.json()["layout"]) == (page, "board")
 
 
+def _bad_page(r: httpx.Response) -> bool:
+    return r.status_code == 422 and any(e["loc"][-1] == "page" for e in r.json()["errors"])
+
+
 async def test_ac3_unknown_page_422(client: httpx.AsyncClient, ws: Workspace) -> None:
     body = {"filters": {}, "layout": "list", "group_by": None, "show_empty": False}
-    assert (await client.put(f"{ME}/nope", json=body, headers=ws.headers())).status_code == 422
-    assert (
-        await client.put(f"{TEAM}/nope/team", json=body, headers=ws.headers())
-    ).status_code == 422
+    r = await client.put(f"{ME}/nope", json=body, headers=ws.headers())
+    assert _bad_page(r), r.text
+    r = await client.put(f"{TEAM}/nope/team", json=body, headers=ws.headers())
+    assert _bad_page(r), r.text
     r = await client.post(SAVED, json={"page": "nope", "name": "x"}, headers=ws.headers())
-    assert r.status_code == 422
+    assert _bad_page(r), r.text
     r = await client.get(SAVED, params={"page": "nope"}, headers=ws.headers())
-    assert r.status_code == 422
+    assert _bad_page(r), r.text
+
+
+async def test_non_manager_cannot_write_team_default_on_new_page(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    ops = await ws.add_member(Role.OPS)
+    team = {"filters": {}, "layout": "board", "group_by": "status", "show_empty": True}
+    r = await client.put(f"{TEAM}/vendor-bills/team", json=team, headers=ops)
+    assert r.status_code == 403, r.text
 
 
 async def test_ac5_team_view_isolated(

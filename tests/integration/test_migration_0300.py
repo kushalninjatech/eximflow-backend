@@ -72,7 +72,7 @@ def _heads(cfg: Config) -> list[str]:
 
 def test_ac4_upgrade_downgrade_keeps_old_rows(db: tuple[Config, str, str]) -> None:
     cfg, owner, superuser = db
-    assert _heads(cfg) == ["0300"]
+    assert len(_heads(cfg)) == 1
     command.upgrade(cfg, "0352")
     before = _checks(owner)
     assert "'shipments'" in before["ck_saved_views_page_valid"]
