@@ -3438,3 +3438,26 @@ def get_playbook_service(
         EventRepository(db),
         permissions=current.permissions,
     )
+
+
+# --- #253 dashboards (saved sets of report widgets)
+from app.repositories.dashboard import DashboardDefinitionRepository  # noqa: E402
+from app.services.dashboard_service import DashboardService  # noqa: E402
+
+
+def get_dashboard_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> DashboardService:
+    """Saved dashboards; serves every /dashboards route except the owner dashboard."""
+    return DashboardService(
+        ctx,
+        DashboardDefinitionRepository(db),
+        SavedViewRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+        policy=current.policy,
+    )

@@ -557,3 +557,9 @@ __all__ += ["Claim", "ClaimEvent"]
 from app.models.playbook import Playbook  # noqa: E402
 
 __all__ += ["Playbook"]
+
+
+# --- #253 dashboards
+from app.models.dashboard import Dashboard  # noqa: E402
+
+__all__ += ["Dashboard"]
