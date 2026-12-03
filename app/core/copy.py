@@ -6093,7 +6093,7 @@ SETUP.update(
 
 
 # --- #55 support requests
-SUPPORT = {
+SUPPORT: Final[dict[str, str]] = {
     "audit_summary": "Sent a support request {reference}.",
     "email_subject": "[{reference}] {kind} from {workspace}",
     "email_summary": "Support request {reference}",

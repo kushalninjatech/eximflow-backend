@@ -17,9 +17,11 @@ from app.api import ratelimits
 from app.api.deps import get_settings
 from app.clients.mailer.fake import FakeSystemMailer
 from app.clients.mailer.sender import SupportEmailSender
+from app.clients.messaging.factory import build_action_senders
 from app.clients.messaging.fake import FakeMessagingSender
 from app.clients.ratelimit.fake import MemoryRateLimiter
-from app.core.constants import ActorType, Role
+from app.core.config import Settings
+from app.core.constants import ActorType, AppEnv, Role
 from app.core.record_constants import SUPPORT_EMAIL_KIND
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
@@ -264,7 +266,11 @@ async def test_without_a_mailer_the_request_still_succeeds_and_the_item_fails_vi
     r = await _post(client, ws)
     assert r.status_code == 201, r.text
     assert len(await _rows(ws, "SELECT 1 FROM support_requests")) == 1
-    await _dispatch(ws, {})
+    senders = build_action_senders(
+        Settings(_env_file=None, app_env=AppEnv.TEST, mailer_provider="none")  # type: ignore[call-arg]
+    )
+    assert SUPPORT_EMAIL_KIND not in senders
+    await _dispatch(ws, dict(senders))
     [(status, error)] = await _rows(
         ws, "SELECT status, last_error FROM outbox WHERE kind = :k", k=SUPPORT_EMAIL_KIND
     )
