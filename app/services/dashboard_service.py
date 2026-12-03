@@ -24,7 +24,7 @@ from app.core.access_policy import AccessPolicy
 from app.core.constants import AuditAction
 from app.core.diff import changes_between
 from app.core.exceptions import (
-    BadRequestError,
+    ConflictError,
     NotFoundError,
     PermissionDeniedError,
     UnauthorizedError,
@@ -146,7 +146,9 @@ class DashboardService:
     async def create(self, data: DashboardCreate) -> DashboardRead:
         team = data.scope is SavedViewScope.TEAM
         if team and not self._can_manage:
-            raise PermissionDeniedError(copy.DASHBOARDS["team_not_allowed"])
+            raise PermissionDeniedError(
+                copy.DASHBOARDS["team_not_allowed"], details={"code": "team_dashboard_not_allowed"}
+            )
         if data.is_default:
             if not self._can_manage:
                 raise PermissionDeniedError(
@@ -241,7 +243,7 @@ class DashboardService:
     async def restore(self, dashboard_id: uuid.UUID, *, expected_version: int) -> DashboardRead:
         dashboard = await self._writable(dashboard_id)
         if dashboard.archived_at is None:
-            raise BadRequestError(copy.DASHBOARDS["not_archived"])
+            raise ConflictError(copy.DASHBOARDS["not_archived"])
         ensure_version(expected_version, dashboard.version)
         await self._set_archived(dashboard, archived=False)
         return self._read(dashboard, await self._terms())
@@ -293,7 +295,9 @@ class DashboardService:
         """Locked, and the caller's to change: their own, or a team one for an admin."""
         dashboard = await self._visible(dashboard_id, lock=True)
         if dashboard.scope == SavedViewScope.TEAM.value and not self._can_manage:
-            raise PermissionDeniedError(copy.DASHBOARDS["team_not_allowed"])
+            raise PermissionDeniedError(
+                copy.DASHBOARDS["team_not_allowed"], details={"code": "team_dashboard_not_allowed"}
+            )
         return dashboard
 
     async def _clear_default(self) -> None:

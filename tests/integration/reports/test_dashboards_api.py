@@ -343,6 +343,7 @@ async def test_ac4_default_switch_and_permissions(client: httpx.AsyncClient, ws:
     # Members without settings:manage.
     denied = await client.post(URL, json=body("Mine", scope="team"), headers=sales)
     assert denied.status_code == 403
+    assert denied.json()["details"]["code"] == "team_dashboard_not_allowed"
     denied = await client.post(URL, json=body("Mine", is_default=True), headers=sales)
     assert denied.status_code == 403
     assert denied.json()["details"]["code"] == "default_not_allowed"
@@ -351,6 +352,8 @@ async def test_ac4_default_switch_and_permissions(client: httpx.AsyncClient, ws:
             f"{URL}/{third['id']}", json=patch, headers={**sales, "If-Match": etag(3)}
         )
         assert r.status_code == 403, patch
+        if patch != {"is_default": True}:
+            assert r.json()["details"]["code"] == "team_dashboard_not_allowed"
     assert (
         await client.delete(f"{URL}/{third['id']}", headers={**sales, "If-Match": etag(3)})
     ).status_code == 403
@@ -442,7 +445,7 @@ async def test_ac6_archive_restore_and_owner_route(
     assert back.headers["ETag"] == etag(3)
     assert await names(client, h) == ["Monday review"]
     again = await client.post(restore, headers={**h, "If-Match": etag(3)})
-    assert again.status_code == 400  # not archived
+    assert again.status_code == 409  # not archived
 
     kinds = await sql(
         ws,

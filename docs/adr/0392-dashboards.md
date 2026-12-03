@@ -23,7 +23,9 @@ numbers can never disagree with the report they come from.
 3. **Who changes what.** Anyone with `trade:read` manages their own dashboards. Creating or
    changing a team dashboard, and setting or clearing the default, needs `settings:manage`
    (403 `team_dashboard_not_allowed` / `default_not_allowed`). Only a team dashboard can be the
-   default (422 `default_needs_team`).
+   default (422 `default_needs_team`). Restoring a dashboard that is not archived is 409.
+   `include_archived` on the list needs `records:archived` (admins), as everywhere; a member gets
+   an archived personal dashboard back by id (restore).
 4. **One default.** A partial unique index allows one live default per workspace. Setting it locks
    and clears the previous default in the same transaction (the cleared one is audited and
    versioned). Archiving a dashboard clears its default flag; restoring does not bring it back, so

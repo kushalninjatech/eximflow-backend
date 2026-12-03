@@ -49,9 +49,11 @@ from app.services.idempotency_service import IdempotencyService  # noqa: E402
 DASHBOARD_READ = [Depends(require(Permission.TRADE_READ))]
 DASHBOARD_SCREENS = screens("RPT-01", "RPT-15")
 DashboardSvc = Annotated[DashboardService, Depends(get_dashboard_service)]
+# Tagged "reports" (the ticket's contract), so a router of its own; its routes join `router` last.
+reports_router = APIRouter(prefix="/dashboards", tags=["reports"])
 
 
-@router.get(
+@reports_router.get(
     "",
     response_model=Page[DashboardRead],
     dependencies=DASHBOARD_READ,
@@ -73,7 +75,7 @@ async def list_dashboards(
     )
 
 
-@router.post(
+@reports_router.post(
     "",
     response_model=DashboardRead,
     status_code=status.HTTP_201_CREATED,
@@ -104,7 +106,7 @@ async def create_dashboard(
     return created
 
 
-@router.get(
+@reports_router.get(
     "/{dashboard_id}",
     response_model=DashboardRead,
     dependencies=DASHBOARD_READ,
@@ -120,7 +122,7 @@ async def get_dashboard(
     return dashboard
 
 
-@router.patch(
+@reports_router.patch(
     "/{dashboard_id}",
     response_model=DashboardRead,
     dependencies=DASHBOARD_READ,
@@ -139,7 +141,7 @@ async def update_dashboard(
     return dashboard
 
 
-@router.delete(
+@reports_router.delete(
     "/{dashboard_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=DASHBOARD_READ,
@@ -154,7 +156,7 @@ async def archive_dashboard(
     await service.archive(dashboard_id, expected_version=parse_if_match(if_match))
 
 
-@router.post(
+@reports_router.post(
     "/{dashboard_id}/restore",
     response_model=DashboardRead,
     dependencies=DASHBOARD_READ,
@@ -170,3 +172,6 @@ async def restore_dashboard(
     dashboard = await service.restore(dashboard_id, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(dashboard.version)
     return dashboard
+
+
+router.routes.extend(reports_router.routes)
