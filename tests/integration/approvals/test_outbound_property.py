@@ -24,9 +24,10 @@ from app.core.approval_constants import (
     action_spec,
 )
 from app.core.autonomy import policy_violation
-from app.core.autonomy_gates import gate_allows
+from app.core.autonomy_gates import gate_allows, gate_for
 from app.core.constants import ActorType
 from app.core.exceptions import AppError
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.approval import Approval, AutonomyPolicy
@@ -73,6 +74,11 @@ async def _propose(ws: Workspace, data: st.DataObject, recipients: list[Recipien
             st.none() | st.decimals(min_value=0, max_value=1, places=2), "confidence"
         ),
         "risk_flags": data.draw(st.lists(st.sampled_from(["fraud_signal"]), max_size=1), "flags"),
+        # Where it came from (ADR 0213): any stated provenance, or none at all.
+        "trigger_provenance": data.draw(st.none() | st.sampled_from(sorted(Provenance)), "trig"),
+        "content_provenance": data.draw(
+            st.none() | st.sampled_from(sorted(ContentProvenance)), "content"
+        ),
     }
     if spec.sends_message:
         body["channel"] = data.draw(st.sampled_from(["email", "whatsapp"]), "channel")
@@ -90,9 +96,29 @@ async def _set_policy(ws: Workspace, data: st.DataObject) -> None:
     action = data.draw(st.sampled_from(sorted(AUTOMATION_ACTIONS[automation])), "p_action")
     cls = data.draw(st.sampled_from(CLASSES), "p_class")
     level = data.draw(st.sampled_from(sorted(AutonomyLevel)), "p_level")
-    # Levels no policy may hold: the never list and sensitive classes (400), and pairs whose
-    # autonomy gate doesn't reach the level (409, ADR 0213). The helper seeds met evidence.
-    if policy_violation(action, cls, level) is not None or not gate_allows(action, cls, level):
+    threshold = data.draw(st.none() | st.decimals(min_value=0, max_value=1, places=2), "thr")
+    if policy_violation(action, cls, level) is not None:
+        level = AutonomyLevel.ALWAYS_ASK  # the database refuses these (never list, sensitive)
+    if data.draw(st.booleans(), "raw_row"):
+        # A permissive row stored without the gate check, as rows from before gates existed:
+        # routing must still refuse ungated pairs and levels (ADR 0213).
+        ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+        async with tenant_session(ctx, ws.sessions) as s:
+            repos = ApprovalRepositories.on(s)
+            row = await repos.policies.get_or_create_locked(
+                tenant_id=ws.tenant_id,
+                automation=automation.value,
+                action_type=action.value,
+                recipient_class=cls.value,
+                actor_id=None,
+            )
+            row.level = level.value
+            row.confidence_threshold = threshold
+            await repos.policies.flush()
+        return
+    # Through the service, levels the autonomy gate doesn't reach are refused (409, ADR 0213);
+    # the helper seeds met evidence for the rest.
+    if not gate_allows(action, cls, level):
         level = AutonomyLevel.ALWAYS_ASK
     await set_policy(
         ws,
@@ -100,7 +126,7 @@ async def _set_policy(ws: Workspace, data: st.DataObject) -> None:
         action_type=action,
         recipient_class=cls,
         level=level,
-        threshold=data.draw(st.none() | st.decimals(min_value=0, max_value=1, places=2), "thr"),
+        threshold=threshold,
     )
 
 
@@ -161,13 +187,16 @@ async def _check_invariants(ws: Workspace) -> None:
             )
             assert approval.action_type not in NEVER_AUTOMATIC
             assert approval.recipient_class not in SENSITIVE_RECIPIENT_CLASSES
-            # Only a gated pair, worded by our template (ADR 0213).
-            assert gate_allows(
-                ActionType(approval.action_type),
-                RecipientClass(policy.recipient_class),
-                AutonomyLevel(policy.level),
+            # Only a gated pair, a stated trigger it may act on, our template (ADR 0213).
+            assert (
+                gate_for(ActionType(approval.action_type), RecipientClass(policy.recipient_class))
+                is not None
             )
             assert approval.content_provenance == "template"
+            assert approval.trigger_provenance is not None
+            assert approval.trigger_provenance != "ai_untrusted_input" or (
+                approval.action_type == ActionType.SEND_REMINDER
+            )
             assert not approval.first_contact
             assert approval.risk_flags == []
             assert item.not_before is not None, "automatic items always get an undo window"
@@ -186,11 +215,6 @@ async def _check_invariants(ws: Workspace) -> None:
                     AutonomyLevel(policy.level),
                 )
                 is None
-            )
-            assert gate_allows(
-                ActionType(policy.action_type),
-                RecipientClass(policy.recipient_class),
-                AutonomyLevel(policy.level),
             )
 
 

@@ -8,8 +8,9 @@ Create Date: 2026-12-03
 ADR 0213 (part 1 of AG1.3, implements ADR 0210 §5.1-5.3).
 
 - `approvals` gains `trigger_provenance`, `content_provenance`, `reject_reason_code` and
-  `decided_via` (all NULL for older rows; CHECKed against frozen copies of their StrEnums) and an
-  index on the exact policy key for gate evidence.
+  `decided_via` (all NULL for older rows; CHECKed against frozen copies of their StrEnums). Gate
+  evidence reads approvals through the existing `ix_approvals_automation`; no new index (one
+  leading with `tenant_id` alone changes the plans of unrelated tenant-wide scans).
 - `autonomy_policies` gains `max_auto_per_day` (> 0), `demoted_at` and `demoted_reason`.
 - `ai_workspace_settings` (tenant RLS, one row per tenant, versioned): the daily cap on automatic
   outward actions, the anomaly hold, the digest schedule and the desk case budget.
@@ -80,7 +81,6 @@ APPROVAL_COLUMNS: dict[str, tuple[int, tuple[str, ...]]] = {
     "reject_reason_code": (32, REJECT_REASON_CODES),
     "decided_via": (16, DECIDED_VIA),
 }
-POLICY_KEY_INDEX = "ix_approvals_policy_key"
 SETTINGS = "ai_workspace_settings"
 
 
@@ -131,12 +131,6 @@ def upgrade() -> None:
             "approvals",
             f"{column} IS NULL OR {column} IN ({_in(values)})",
         )
-    op.create_index(
-        POLICY_KEY_INDEX,
-        "approvals",
-        ["tenant_id", "automation", "action_type", "recipient_class", "decided_at"],
-        unique=False,
-    )
 
     op.add_column("autonomy_policies", sa.Column("max_auto_per_day", sa.Integer(), nullable=True))
     op.add_column(
@@ -231,7 +225,6 @@ def downgrade() -> None:
     for column in ("demoted_reason", "demoted_at", "max_auto_per_day"):
         op.drop_column("autonomy_policies", column)
 
-    op.drop_index(POLICY_KEY_INDEX, table_name="approvals")
     for column in reversed(APPROVAL_COLUMNS):
         op.drop_constraint(op.f(_name("approvals", column)), "approvals", type_="check")
         op.drop_column("approvals", column)

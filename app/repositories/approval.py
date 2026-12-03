@@ -488,13 +488,14 @@ class AutonomyEvidenceRepository:
         self,
         action_types: Collection[str],
         *,
+        jobs: Collection[str],
         recent: int,
         verdicts: Collection[str],
         recipient_class: str | None = None,
     ) -> dict[PairKey, RecentCritical]:
         """The same over shadow comparisons (ADR 0212): critical errors among each pair's last
         `recent` graded matches, newest first as `ShadowMatchRepository.recent` orders them."""
-        if not action_types:
+        if not action_types or not jobs:
             return {}
         base = select(
             ShadowMatch.action_type,
@@ -509,6 +510,7 @@ class AutonomyEvidenceRepository:
             .label("rn"),
         ).where(
             ShadowMatch.action_type.in_(list(action_types)),
+            ShadowMatch.job.in_(list(jobs)),
             ShadowMatch.recipient_class.is_not(None),
             ShadowMatch.verdict.in_(list(verdicts)),
         )

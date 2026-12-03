@@ -27,6 +27,7 @@ from app.core.autonomy_gates import (
     STRUCTURAL_CHECKS,
     ApprovalTally,
     GateEvidence,
+    cap_check,
     evaluate_gate,
     gate_for,
     golden_not_run,
@@ -174,48 +175,54 @@ class AutomationService:
         self, key: AutomationKey, body: PolicyWrite, policy: AutonomyPolicy
     ) -> int | None:
         """The policy's daily cap after this write; 409 `autonomy_gate_not_met` when a raise
-        lacks the gate's evidence, or a level kept above always_ask breaks the gate's rules."""
+        lacks the gate's evidence, a level kept above always_ask breaks the gate's rules, or any
+        write sets a cap above the gate's (lowering included)."""
+        action, cls = body.action_type, body.recipient_class
         target, current = body.level, AutonomyLevel(policy.level)
         cap = (
             body.max_auto_per_day if body.max_auto_per_day is not None else policy.max_auto_per_day
         )
-        if target is AutonomyLevel.ALWAYS_ASK:
-            return cap
-        gate = gate_for(body.action_type, body.recipient_class)
-        if cap is None and gate is not None:
+        gate = gate_for(action, cls)
+        if cap is None and gate is not None and target is not AutonomyLevel.ALWAYS_ASK:
             cap = gate.cap_per_day
-        if LEVEL_LADDER.index(target) > LEVEL_LADDER.index(current):
+        if target is not AutonomyLevel.ALWAYS_ASK and (
+            LEVEL_LADDER.index(target) > LEVEL_LADDER.index(current)
+        ):
             await require_gate(
                 self._evidence,
                 key,
-                body.action_type,
-                body.recipient_class,
+                action,
+                cls,
                 target,
                 current_level=current,
                 max_auto_per_day=cap,
             )
             return cap
-        if LEVEL_LADDER.index(target) < LEVEL_LADDER.index(current):
-            return cap  # lowering is always allowed
-        # The same level again: the evidence was checked when it was raised; the policy itself must
-        # still fit its gate (one exists, allows the level, cap within the gate's).
-        result = evaluate_gate(
-            body.action_type,
-            body.recipient_class,
-            target,
-            GateEvidence(
-                shadow=empty_agreement(body.action_type.value, body.recipient_class.value),
-                approvals=ApprovalTally(),
-                golden=golden_not_run(None, "not_needed"),
-            ),
-            current_level=current,
-            max_auto_per_day=cap,
-        )
-        structural = replace(
-            result, checks=tuple(c for c in result.checks if c.key in STRUCTURAL_CHECKS)
-        )
-        if not structural.met:
-            raise AutonomyGateNotMetError(structural, body.action_type, body.recipient_class)
+        if target is not AutonomyLevel.ALWAYS_ASK and target is current:
+            # The same level again: the evidence was checked when it was raised; the policy
+            # itself must still fit its gate (one exists, allows the level, cap within it).
+            result = evaluate_gate(
+                action,
+                cls,
+                target,
+                GateEvidence(
+                    shadow=empty_agreement(action.value, cls.value),
+                    approvals=ApprovalTally(),
+                    golden=golden_not_run(None, "not_needed"),
+                ),
+                current_level=current,
+                max_auto_per_day=cap,
+            )
+            result = replace(
+                result, checks=tuple(c for c in result.checks if c.key in STRUCTURAL_CHECKS)
+            )
+        elif cap is not None:
+            # Lowering (or always_ask) is always allowed, but never with a cap above the gate's.
+            result = cap_check(action, cls, target, cap)
+        else:
+            return cap
+        if not result.met:
+            raise AutonomyGateNotMetError(result, action, cls)
         return cap
 
     async def suggestions(self) -> builtins.list[AutonomySuggestionRead]:

@@ -181,7 +181,7 @@ async def test_missing_provenance_fails_closed_even_with_a_permissive_policy(
             ws, proposal(forwarder, trigger_provenance=None, content_provenance=None)
         )
         assert unstated.route is ApprovalRoute.REQUIRE_APPROVAL
-        assert unstated.route_reason is RouteReason.AI_FREE_TEXT
+        assert unstated.route_reason is RouteReason.UNTRUSTED_TRIGGER
         assert unstated.approval.trigger_provenance is None
         assert unstated.approval.content_provenance is None
         ai_worded = await propose(ws, proposal(forwarder, content_provenance="ai_text"))
@@ -197,3 +197,18 @@ def test_follow_up_trigger_by_kind() -> None:
     assert follow_up_trigger(FollowUpKind.COMMITMENT) is Provenance.AI_UNTRUSTED_INPUT
     assert follow_up_trigger(FollowUpKind.CUTOFF) is Provenance.DETERMINISTIC
     assert follow_up_trigger(FollowUpKind.MISSING_DOCUMENT) is Provenance.DETERMINISTIC
+
+
+async def test_a_callers_own_provenance_flags_still_route_to_a_person(ws: Workspace) -> None:
+    # Review fix: only the flags `propose` derives from provenance are left to decide_route's
+    # provenance checks; the same names raised by the caller are risk flags like any other.
+    with clock.frozen_at(NOW):
+        forwarder = await make_recipient(ws)
+        await mark_contacted(ws, forwarder)
+        await set_policy(ws)
+        for flag in ("untrusted_trigger", "ai_free_text"):
+            outcome = await propose(ws, proposal(forwarder, risk_flags=[flag]))
+            assert outcome.route is ApprovalRoute.REQUIRE_APPROVAL
+            assert outcome.route_reason is RouteReason.RISK_FLAGS
+            assert flag in outcome.approval.risk_flags
+            assert outcome.outbox_item_id is None

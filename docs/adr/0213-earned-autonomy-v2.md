@@ -34,6 +34,9 @@ on these contracts.
   cap. `missing(result)` turns unmet checks into the 409's lines (`samples: 12 of 50`).
 - Golden pass^5 comes from `evals/results/latest.json` (`FileGolden`): only a `passed` suite with
   the metric counts; anything else, including "not run", fails the check.
+- Shadow evidence counts only the automation's own shadow jobs (`shadow_jobs(automation)`, the
+  jobs of its AI feature): one automation never borrows another's comparisons for the same
+  action and recipient class (Purser proposes reminders too; desks will in AG2).
 
 ### 2. Raising is checked; lowering never is
 
@@ -45,7 +48,9 @@ on these contracts.
   Lowering is always allowed.
 - "Allow similar" on an approval raises `always_ask` to `ask_if_unsure`, so it runs the same gate
   check before anything is written.
-- A raise without an explicit `max_auto_per_day` stores the gate's cap.
+- A raise without an explicit `max_auto_per_day` stores the gate's cap. Every write that sets a
+  cap, lowering and `always_ask` included, keeps it between 1 and the gate's cap (a pair with no
+  gate takes none).
 - `policy_violation` (NEVER_AUTOMATIC, sensitive classes: 400) is unchanged and still runs first.
 - `suggest_level` is unchanged: it still suggests by streak, and the gate is checked when a
   person accepts the suggestion (a suggestion for an ungated pair then answers 409).
@@ -63,8 +68,10 @@ on these contracts.
   `template` (or unknown) → `ai_free_text`. They come after "no policy" and "always ask" so a
   workspace that never allowed anything keeps seeing those reasons.
 - `propose` also shows stated provenance as risk flags (`untrusted_trigger`, `ai_free_text`) on
-  the approval, and passes `decide_route` the other flags only, so the route reason names the
-  provenance rule rather than "risk flags".
+  the approval. It passes `decide_route` the flags it had before adding those, so the route
+  reason names the provenance rule; a flag the caller raised itself still routes to a person.
+- An unstated trigger fails closed for every action, reminders included:
+  `tainted_trigger_allowed` admits an *untrusted* trigger, never an unknown one.
 - Existing jobs say where their proposals come from: intake acknowledgements, RFQ clarifying
   questions and quotations `ai_untrusted_input` + `template`; follow-ups `template` with a trigger
   by kind (a commitment read by intake `ai_untrusted_input`; cut-offs and the rule pack's missing

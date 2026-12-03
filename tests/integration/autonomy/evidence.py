@@ -108,7 +108,7 @@ def _suite(name: str, value: float) -> dict[str, Any]:
 
 def golden_passed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: float = 1.0) -> Path:
     """A synthetic nightly results file where every golden suite passed with `value`."""
-    path = tmp_path / "latest.json"
+    path = tmp_path / f"latest-{uuid.uuid4().hex}.json"  # a new file: never a cached read
     path.write_text(
         json.dumps(
             {
@@ -129,10 +129,13 @@ async def seed_gate_evidence(
     tmp_path: Path,
     action: ActionType = ActionType.SEND_REMINDER,
     cls: RecipientClass = RecipientClass.REGULAR_FORWARDER,
+    *,
+    job: str = "follow_ups",
 ) -> None:
-    """Evidence that meets the gate of (action, class) in this workspace, through the database."""
+    """Evidence that meets the gate of (action, class) in this workspace, through the database:
+    shadow comparisons of `job` (count only for the automation that owns that job)."""
     golden_passed(monkeypatch, tmp_path)
-    await seed_shadow(ws, action, cls)
+    await seed_shadow(ws, action, cls, job=job)
 
 
 async def insert_decided(

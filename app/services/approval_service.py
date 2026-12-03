@@ -47,7 +47,6 @@ from app.core.approval_constants import (
     action_spec,
 )
 from app.core.autonomy import (
-    PROVENANCE_FLAGS,
     ActionView,
     EarnedStats,
     PolicyView,
@@ -279,6 +278,10 @@ class ApprovalService:
             flags |= set(await self._money_flags(data.recipient_party_id, payload, data.money))
         # Where it came from (ADR 0213): shown as flags; routing answers them with its own
         # reasons (an unstated provenance is routed to a person too).
+        # Routing sees every flag the caller and the checks raised (a caller's own
+        # `untrusted_trigger` included); only the ones added here for provenance are left to
+        # `decide_route`'s own provenance checks.
+        routing_flags = sorted(flags)
         flags |= set(
             provenance_flags(data.action_type, data.trigger_provenance, data.content_provenance)
         )
@@ -299,7 +302,7 @@ class ApprovalService:
             ),
             _policy_view(policy),
             data.confidence,
-            sorted(flags - PROVENANCE_FLAGS),
+            routing_flags,
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
         if decision.automatic and await self._automatic_paused():

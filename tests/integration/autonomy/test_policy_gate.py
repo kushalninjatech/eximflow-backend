@@ -150,7 +150,12 @@ async def test_ac3_buyer_updates_are_earned_in_two_steps(
     client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     await seed_gate_evidence(
-        ws, monkeypatch, tmp_path, ActionType.SEND_BUYER_UPDATE, RecipientClass.CUSTOMER
+        ws,
+        monkeypatch,
+        tmp_path,
+        ActionType.SEND_BUYER_UPDATE,
+        RecipientClass.CUSTOMER,
+        job="buyer_updates",
     )
     url = f"{API}/live_tracking/policy"
     body = {"action_type": "send_buyer_update", "recipient_class": "customer"}
@@ -229,3 +234,55 @@ async def test_ac3_only_owners_and_admins_raise(
     await seed_gate_evidence(ws, monkeypatch, tmp_path)
     ops = await ws.add_member(Role.OPS)
     assert (await client.put(FOLLOW_UPS, json=RAISE, headers=ops)).status_code == 403
+
+
+async def test_ac3_no_write_stores_a_cap_above_the_gate_lowering_included(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)
+    assert (await put(client, ws, RAISE)).status_code == 200
+    lower = {**RAISE, "level": "ask_if_unsure"}
+    r = await put(client, ws, {**lower, "max_auto_per_day": 500})
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["missing"] == ["max_auto_per_day: 500 above 20"]
+    r = await put(client, ws, {**lower, "max_auto_per_day": 10})
+    assert r.status_code == 200, r.text
+    assert r.json()["max_auto_per_day"] == 10
+    ask = {**RAISE, "level": "always_ask"}
+    r = await put(client, ws, {**ask, "max_auto_per_day": 21})
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["missing"] == ["max_auto_per_day: 21 above 20"]
+    r = await put(client, ws, ask)
+    assert r.status_code == 200, r.text
+    assert (r.json()["level"], r.json()["max_auto_per_day"]) == ("always_ask", 10)
+
+
+async def test_ac3_a_pair_with_no_gate_takes_no_cap(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    body = {
+        "action_type": "send_message",
+        "recipient_class": "customer",
+        "level": "always_ask",
+        "max_auto_per_day": 5,
+    }
+    r = await put(client, ws, body, f"{API}/smart_inbox/policy")
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["missing"] == ["max_auto_per_day: 5 above 0"]
+
+
+async def test_ac3_another_automations_shadow_evidence_never_counts(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Follow-ups' shadow comparisons of reminders to forwarders: Purser proposes the same
+    # (action, class) but may not borrow them.
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)
+    r = await put(client, ws, RAISE, f"{API}/purser/policy")
+    assert r.status_code == 409, r.text
+    assert "samples: 0 of 30" in r.json()["details"]["missing"]
+    # Comparisons recorded by another job don't count for follow-ups either.
+    await seed_shadow(ws, ActionType.SEND_REMINDER, RecipientClass.SUPPLIER, job="buyer_updates")
+    r = await put(client, ws, {**RAISE, "recipient_class": "supplier"})
+    assert r.status_code == 409, r.text
+    assert "samples: 0 of 50" in r.json()["details"]["missing"]
+    assert (await put(client, ws, RAISE)).status_code == 200

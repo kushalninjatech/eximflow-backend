@@ -21,7 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Protocol
 
-from app.ai.evals.results import ResultsFileError, SuiteStatus, load_results
+from app.ai.evals.results import EvalResults, ResultsFileError, SuiteStatus, load_results
 from app.core import clock, copy
 from app.core.approval_constants import (
     AUTOMATION_ACTIONS,
@@ -46,6 +46,7 @@ from app.core.autonomy_gates import (
     gate_for,
     golden_not_run,
     missing,
+    shadow_jobs,
 )
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.shadow import GRADED_VERDICTS, MetricKey
@@ -116,7 +117,7 @@ class FileGolden:
         if ref is None:
             return golden_not_run(None, "no_golden_set")
         try:
-            results = load_results(self._path)
+            results = _cached_results(self._path)
         except (OSError, ResultsFileError):
             return golden_not_run(ref, "unreadable")
         if results is None:
@@ -133,6 +134,24 @@ class FileGolden:
             value=Decimal(str(value)),
             measured_at=suite.finished_at,
         )
+
+
+# The parsed results file, re-read only when it changes (the nightly rewrites it once a day).
+_RESULTS_CACHE: dict[Path, tuple[tuple[int, int], EvalResults | None]] = {}
+
+
+def _cached_results(path: Path) -> EvalResults | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    key = (stat.st_mtime_ns, stat.st_size)
+    cached = _RESULTS_CACHE.get(path)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    results = load_results(path)
+    _RESULTS_CACHE[path] = (key, results)
+    return results
 
 
 def default_golden() -> GoldenReader:
@@ -213,13 +232,20 @@ class DbGateEvidence:
         critical = await self._e.recent_critical(
             automation.value, recent=CRITICAL_WINDOW, action_type=a, recipient_class=c
         )
+        # Only this automation's own shadow jobs count (an automation never borrows another's).
+        jobs = sorted(shadow_jobs(automation))
         shadow_critical = await self._e.shadow_recent_critical(
             [x.value for x in actions],
+            jobs=[j.value for j in jobs],
             recent=CRITICAL_WINDOW,
             verdicts=[v.value for v in GRADED_VERDICTS],
             recipient_class=c,
         )
-        metrics = await self._m.between(day_from=since.date(), day_to=now.date())
+        metrics = (
+            await self._m.between(day_from=since.date(), day_to=now.date(), jobs=jobs)
+            if jobs
+            else []
+        )
         shown = (
             await self._e.examples(automation.value, per_pair=MAX_EXAMPLES, decided_from=since)
             if examples
@@ -254,7 +280,7 @@ class DbGateEvidence:
 def _agreement(
     key: PairKey, metrics: Sequence[MetricRow], critical: RecentCritical
 ) -> ShadowAgreement:
-    """Sum the window's daily match-rate rows of one pair (every job), as `DbShadowMetrics`."""
+    """Sum the window's daily match-rate rows of one pair (the automation's own jobs only)."""
     samples = matches = silent = 0
     for row in metrics:
         if (row.action_type, row.recipient_class) != key:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -40,7 +41,7 @@ from app.core.autonomy import (
     record_decision,
     suggest_level,
 )
-from app.core.autonomy_gates import gate_allows
+from app.core.autonomy_gates import GATES, gate_allows
 from app.core.provenance import ContentProvenance, Provenance
 
 AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -369,6 +370,55 @@ def test_missing_content_provenance_fails_closed() -> None:
     d = decide_route(action(content=None), policy(), Decimal("1"), [], FORWARDER)
     assert d.route is ApprovalRoute.REQUIRE_APPROVAL
     assert d.reason is RouteReason.AI_FREE_TEXT
+
+
+def test_template_reminder_without_a_stated_trigger_asks() -> None:
+    # Regression: reminders allow an *untrusted* trigger, never an unstated one (fail closed).
+    view = action(trigger=None)
+    d = decide_route(view, policy(), Decimal("1"), [], FORWARDER)
+    assert d.route is ApprovalRoute.REQUIRE_APPROVAL
+    assert d.reason is RouteReason.UNTRUSTED_TRIGGER
+    unsure = policy(AutonomyLevel.ASK_IF_UNSURE)
+    assert decide_route(view, unsure, Decimal("1"), [], FORWARDER).reason is (
+        RouteReason.UNTRUSTED_TRIGGER
+    )
+
+
+@st.composite
+def permissive(draw: st.DrawFn) -> tuple[ActionView, PolicyView, RecipientView]:
+    """Everything that could let an action run on its own: a gated pair, the exact policy at a
+    level its gate allows, our template, no condition, no flag, a known recipient."""
+    t, cls = draw(st.sampled_from(sorted(GATES)))
+    automation = draw(
+        st.sampled_from(sorted(a for a in AutomationKey if t in AUTOMATION_ACTIONS[a]))
+    )
+    level = draw(st.sampled_from([lv for lv in LEVEL_LADDER[1:] if gate_allows(t, cls, lv)]))
+    view = ActionView(
+        automation,
+        t,
+        "email",
+        PARTY,
+        trigger_provenance=draw(st.sampled_from(sorted(Provenance))),
+        content_provenance=ContentProvenance.TEMPLATE,
+    )
+    return view, PolicyView(automation, t, cls, level), RecipientView(cls)
+
+
+@given(permissive())
+def test_property_an_unstated_trigger_is_never_automatic(
+    inputs: tuple[ActionView, PolicyView, RecipientView],
+) -> None:
+    view, p, recipient = inputs
+    stated = decide_route(view, p, Decimal("1"), [], recipient)
+    unstated = decide_route(replace(view, trigger_provenance=None), p, Decimal("1"), [], recipient)
+    # The strategy is permissive: with a stated, allowed trigger it runs on its own...
+    allowed = view.trigger_provenance is not Provenance.AI_UNTRUSTED_INPUT or (
+        view.action_type is ActionType.SEND_REMINDER
+    )
+    assert stated.automatic is allowed
+    # ...and the same action with no stated trigger never does.
+    assert not unstated.automatic
+    assert unstated.reason is RouteReason.UNTRUSTED_TRIGGER
 
 
 def test_proposal_with_no_provenance_at_all_asks() -> None:

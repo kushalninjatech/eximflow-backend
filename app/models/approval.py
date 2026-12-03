@@ -132,15 +132,6 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         enum_check("content_provenance", ContentProvenance, nullable=True),
         enum_check("reject_reason_code", RejectReasonCode, nullable=True),
         enum_check("decided_via", DecidedVia, nullable=True),
-        # Gate evidence and readiness read one exact policy key's recent decisions.
-        Index(
-            "ix_approvals_policy_key",
-            "tenant_id",
-            "automation",
-            "action_type",
-            "recipient_class",
-            "decided_at",
-        ),
     )
 
     automation: Mapped[str] = mapped_column(String(32))

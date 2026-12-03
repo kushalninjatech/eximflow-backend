@@ -18,8 +18,9 @@ Order of checks (first match wins):
 11. ask_if_unsure and confidence is missing or too low        -> require approval
 12. otherwise                                                 -> automatic, with an undo window
 
-The provenance risk flags (`untrusted_trigger`, `ai_free_text`) are answered by checks 8 and 9
-with their own reasons, so callers pass the other flags only (`PROVENANCE_FLAGS`).
+The risk flags `provenance_flags` derives from stated provenance are answered by checks 8 and 9
+with their own reasons, so a caller passes `decide_route` the flags it had before adding those
+(a flag a caller raised itself, whatever its name, still routes to a person by check 4).
 
 Provenance a caller doesn't state is unknown, and unknown is treated as untrusted: a proposal
 that says nothing about where it came from or who worded it never gets an automatic route.
@@ -111,11 +112,14 @@ def _ask(reason: RouteReason) -> RouteDecision:
 
 
 def untrusted_trigger(action: ActionType, trigger: Provenance | None) -> bool:
-    """A trigger this action may not act on without a person (ADR 0210 §5.2): read from outside
-    the company, or not stated, unless the action allows an untrusted trigger."""
-    if action_spec(action).tainted_trigger_allowed:
+    """A trigger this action may not act on without a person (ADR 0210 §5.2). An unstated trigger
+    always is (fail closed, whatever the action); one read from outside the company is, unless
+    the action allows an untrusted trigger."""
+    if trigger is None:
+        return True
+    if trigger is not Provenance.AI_UNTRUSTED_INPUT:
         return False
-    return trigger is None or trigger is Provenance.AI_UNTRUSTED_INPUT
+    return not action_spec(action).tainted_trigger_allowed
 
 
 def automatic_content(content: ContentProvenance | None) -> bool:
@@ -135,10 +139,6 @@ def provenance_flags(
     if content in (ContentProvenance.AI_TEXT, ContentProvenance.AI_TEXT_UNTRUSTED_CONTEXT):
         flags.append(RiskFlag.AI_FREE_TEXT.value)
     return flags
-
-
-# Flags `provenance_flags` adds; `decide_route` answers them with their own reasons first.
-PROVENANCE_FLAGS = frozenset({RiskFlag.UNTRUSTED_TRIGGER.value, RiskFlag.AI_FREE_TEXT.value})
 
 
 def decide_route(

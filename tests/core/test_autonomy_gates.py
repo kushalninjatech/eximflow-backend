@@ -392,8 +392,11 @@ def test_ac1_ungated_never_automatic(
 def untrusted_or_ai_worded(draw: st.DrawFn) -> tuple[ActionView, PolicyView, RecipientView]:
     action, cls = draw(st.sampled_from(sorted(GATES)))
     view, policy, recipient = draw(stored_policy(action, cls))
-    if draw(st.booleans()):
+    case = draw(st.sampled_from(["untrusted", "unstated", "wording"]))
+    if case == "untrusted":
         view = replace(view, trigger_provenance=Provenance.AI_UNTRUSTED_INPUT)
+    elif case == "unstated":
+        view = replace(view, trigger_provenance=None)
     else:
         view = replace(
             view,
@@ -413,10 +416,16 @@ def test_ac2_untrusted_and_ai_text_never_automatic(
 ) -> None:
     view, policy, recipient = inputs
     decision = decide_route(view, policy, confidence, [], recipient)
+    if view.trigger_provenance is None:
+        assert not decision.automatic  # an unstated trigger always fails closed
     if decision.automatic:
-        # Only a template-worded action that allows an untrusted trigger may run on its own.
+        # Only template wording, a stated trigger, and an outside trigger only where allowed.
         assert view.content_provenance is ContentProvenance.TEMPLATE
-        assert view.action_type in TAINTED_TRIGGER_ALLOWED
+        assert view.trigger_provenance is not None
+        assert (
+            view.trigger_provenance is not Provenance.AI_UNTRUSTED_INPUT
+            or view.action_type in TAINTED_TRIGGER_ALLOWED
+        )
 
 
 def test_ac2_a_template_reminder_after_an_outside_trigger_may_run() -> None:
@@ -430,3 +439,33 @@ def test_ac2_a_template_reminder_after_an_outside_trigger_may_run() -> None:
     )
     policy = PolicyView(AutomationKey.FOLLOW_UPS, R, FWD, TELL)
     assert decide_route(view, policy, None, [], RecipientView(FWD)).automatic
+
+
+def test_cap_check_bounds_every_cap_by_the_gate() -> None:
+    from app.core.autonomy_gates import cap_check
+
+    assert cap_check(R, FWD, UNSURE, 20).met
+    assert cap_check(R, FWD, ASK, 1).met
+    over = cap_check(R, FWD, UNSURE, 500)
+    assert not over.met
+    assert missing(over) == ["max_auto_per_day: 500 above 20"]
+    assert missing(cap_check(A.SEND_MESSAGE, CUS, ASK, 5)) == ["max_auto_per_day: 5 above 0"]
+
+
+def test_shadow_evidence_belongs_to_the_automations_own_jobs() -> None:
+    from app.core.autonomy_gates import shadow_jobs
+    from app.core.shadow import ShadowJob
+
+    assert shadow_jobs(AutomationKey.FOLLOW_UPS) == {ShadowJob.FOLLOW_UPS}
+    assert shadow_jobs(AutomationKey.LIVE_TRACKING) == {ShadowJob.BUYER_UPDATES}
+    assert shadow_jobs(AutomationKey.SMART_INBOX) == {
+        ShadowJob.INTAKE_LINKING,
+        ShadowJob.INTAKE_INTENT,
+    }
+    assert shadow_jobs(AutomationKey.PURSER) == frozenset()
+    # No job is shared: one automation can't borrow another's comparisons.
+    seen: set[ShadowJob] = set()
+    for automation in AutomationKey:
+        jobs = shadow_jobs(automation)
+        assert not jobs & seen
+        seen |= jobs

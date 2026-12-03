@@ -324,3 +324,46 @@ async def test_ac8_ai_off_people_decide(
     assert x["approve_as_is"]["n"] == 2
     assert x["rejects_by_reason"] == {}
     assert await ai_runs(ws) == before
+
+
+async def test_ac4_shadow_evidence_belongs_to_the_automations_own_jobs(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await seed_shadow(
+        ws, ActionType.SEND_REMINDER, RecipientClass.REGULAR_FORWARDER, job="follow_ups"
+    )
+    assert row(await readiness(client, ws), *FWD)["shadow_agreement"]["n"] == 200
+    # Purser proposes the same action to the same class: it sees none of follow-ups' evidence.
+    purser = row(await readiness(client, ws, "purser"), *FWD)
+    assert purser["shadow_agreement"]["n"] == 0
+    assert purser["evidence"]["samples"] == 0
+
+
+async def test_ac4_readiness_costs_the_same_queries_whatever_the_number_of_rows(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    counted: list[str] = []
+
+    def count(*args: Any) -> None:
+        counted.append(str(args[2]))
+
+    async def statements(key: str) -> int:
+        counted.clear()
+        event.listen(Engine, "before_cursor_execute", count)
+        try:
+            await readiness(client, ws, key)
+        finally:
+            event.remove(Engine, "before_cursor_execute", count)
+        return len(counted)
+
+    await insert_decided(ws, count=3, status="approved", start=NOW - timedelta(hours=1))
+    # Both have shadow jobs, so both read them: 7 rows against 21, the same statements.
+    few = await statements("smart_inbox")  # 1 action x 7 classes
+    many = await statements("collections")  # 3 actions x 7 classes
+    assert few == many
+    assert few <= 20
+    # Purser has no shadow job of its own: 126 rows, and two fewer statements, not more.
+    assert await statements("purser") == few - 2

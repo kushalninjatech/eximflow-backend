@@ -74,7 +74,9 @@ def test_untrusted_trigger_rules() -> None:
     assert not untrusted_trigger(ActionType.SEND_MESSAGE, Provenance.DETERMINISTIC)
     # Template reminders may follow an outside trigger (ADR 0210 §5.2).
     assert not untrusted_trigger(ActionType.SEND_REMINDER, Provenance.AI_UNTRUSTED_INPUT)
-    assert not untrusted_trigger(ActionType.SEND_REMINDER, None)
+    # ...but an unstated trigger fails closed for every action, reminders included.
+    for action in ActionType:
+        assert untrusted_trigger(action, None)
 
 
 def test_provenance_flags_only_for_stated_provenance() -> None:

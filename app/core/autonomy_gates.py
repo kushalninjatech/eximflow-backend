@@ -37,6 +37,7 @@ from app.core.approval_constants import (
     AutonomyLevel,
     RecipientClass,
 )
+from app.core.shadow import JOB_FEATURE, ShadowJob
 from app.core.shadow_metrics import DEFAULT_RECENT, ShadowAgreement
 from app.core.stats import Rate, rate
 
@@ -148,6 +149,13 @@ GATED_ACTIONS: Final = frozenset(g.action_type for g in _ROWS)
 # Actions with no gate for any recipient class: never automatic in v1 (quotations and PIs sent as
 # documents, anything to a bank, government or new recipient, every decision, record changes).
 UNGATED_ACTIONS: Final = frozenset(ActionType) - GATED_ACTIONS
+
+
+def shadow_jobs(automation: AutomationKey) -> frozenset[ShadowJob]:
+    """The shadow jobs whose comparisons count as this automation's evidence: those of its own
+    AI feature (feature keys match automation keys). One automation never borrows another's
+    evidence for the same action and recipient class."""
+    return frozenset(job for job, feature in JOB_FEATURE.items() if feature.value == automation)
 
 
 def gate_for(action: ActionType, recipient_class: RecipientClass) -> Gate | None:
@@ -374,6 +382,26 @@ def evaluate_gate(
     )
     unmet = tuple(c.key for c in checks if not c.met)
     return GateResult(gate, level, checks, n, successes, combined, critical, golden, unmet)
+
+
+def cap_check(
+    action: ActionType, recipient_class: RecipientClass, level: AutonomyLevel, cap: int
+) -> GateResult:
+    """Only the daily-cap rule: a policy's `max_auto_per_day` is between 1 and its gate's cap
+    (a pair with no gate allows none). Checked on every write that sets a cap, lowering too."""
+    gate = gate_for(action, recipient_class)
+    limit = gate.cap_per_day if gate is not None else 0
+    check = GateCheck(GateCheckKey.DAILY_CAP, 1 <= cap <= limit, str(cap), str(limit))
+    return GateResult(
+        gate,
+        level,
+        (check,),
+        0,
+        0,
+        rate(0, 0),
+        0,
+        unmet=() if check.met else (GateCheckKey.DAILY_CAP,),
+    )
 
 
 def missing(result: GateResult) -> list[str]:
