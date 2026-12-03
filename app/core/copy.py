@@ -6047,3 +6047,20 @@ INSURANCE_POLICY_EVENTS: Final[dict[str, str]] = {
     "insurance_policy.restored": "Insurance policy restored",
 }
 SUBJECT_LABELS.update({"insurance_policy": "Insurance policy"})
+
+
+# --- #302 buyer variants
+TEMPLATE_BUYER_VARIANTS: Final[dict[str, str]] = {
+    "not_found": "Buyer variant not found.",
+    "exists": "This buyer already has a variant for this document type.",
+    "party_invalid": "Pick a customer or consignee in this workspace that isn't archived.",
+    "template_mismatch": (
+        "That template isn't a live {doc_type} template in this workspace. Pick one of this"
+        " document type."
+    ),
+    "wording_invalid": (
+        "The wording for '{slot}' {problem}. Use plain text without {{{{ }}}} or {{% %}}."
+    ),
+    "wording_too_long": "is longer than {limit} characters",
+    "wording_syntax": "contains template syntax",
+}

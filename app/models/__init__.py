@@ -506,3 +506,9 @@ __all__ += ["MasterListEntry"]
 from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy  # noqa: E402
 
 __all__ += ["InsuranceBuyerLimit", "InsurancePolicy"]
+
+
+# --- #302 buyer variants
+from app.models.template_buyer_variant import TemplateBuyerVariant  # noqa: E402
+
+__all__ += ["TemplateBuyerVariant"]

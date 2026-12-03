@@ -3221,3 +3221,30 @@ def get_insurance_policy_service(
         ),
         permissions=current.permissions,
     )
+
+
+# --- #302 buyer variants (ADR 0358)
+from app.repositories.compose import DocumentTemplateRepository  # noqa: E402
+from app.repositories.template_buyer_variant import (  # noqa: E402
+    TemplateBuyerVariantRepository,
+)
+from app.services.template_buyer_variant_service import (  # noqa: E402
+    TemplateBuyerVariantService,
+)
+
+
+def get_template_buyer_variant_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> TemplateBuyerVariantService:
+    return TemplateBuyerVariantService(
+        ctx,
+        TemplateBuyerVariantRepository(db),
+        PartyRepository(db),
+        DocumentTemplateRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
