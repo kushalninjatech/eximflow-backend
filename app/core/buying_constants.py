@@ -121,12 +121,16 @@ class MatchType(StrEnum):
     TWO_WAY = "two_way"
     # Purchase order <-> accepted goods receipts <-> bill.
     THREE_WAY = "three_way"
+    # #196: a service bill has no purchase order, so nothing to match (ADR 0370).
+    NONE = "none"
 
 
 class MatchStatus(StrEnum):
     MATCHED = "matched"
     WITHIN_TOLERANCE = "within_tolerance"
     MISMATCH = "mismatch"
+    # #196: service bills and their lines (ADR 0370).
+    NOT_APPLICABLE = "not_applicable"
 
 
 class MatchIssueCode(StrEnum):
@@ -154,3 +158,38 @@ LOT_EXPIRY_TIMER = "lot.expiry"
 # Days before expiry the first alert fires (workspace setting) and the bounds a person may set.
 DEFAULT_EXPIRY_ALERT_DAYS = 30
 MAX_EXPIRY_ALERT_DAYS = 365
+
+
+# --- #196 service bills (ADR 0370)
+
+
+class VendorBillKind(StrEnum):
+    """A supplier's bill for goods against a purchase order (ADR 0141), or a bill for a service
+    (freight, customs broker, transport...) charged to shipments and sales orders (ADR 0370)."""
+
+    GOODS = "goods"
+    SERVICE = "service"
+
+
+class CostCategory(StrEnum):
+    """What a service-bill line pays for."""
+
+    FREIGHT = "freight"
+    CUSTOMS_BROKER = "customs_broker"
+    TRANSPORT = "transport"
+    INSPECTION = "inspection"
+    BANK_CHARGES = "bank_charges"
+    INSURANCE = "insurance"
+    PORT = "port"
+    OTHER = "other"
+
+
+class BillAllocationSubject(StrEnum):
+    """What a service-bill line's amount is charged to."""
+
+    SHIPMENT = "shipment"
+    SALES_ORDER = "sales_order"
+
+
+# A service line given as one amount: quantity 1, UN/ECE Rec 20 "one".
+SERVICE_LINE_UNIT = "C62"

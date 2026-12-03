@@ -62,6 +62,8 @@ class SubjectType(StrEnum):
     INSPECTION = "inspection"
     # --- #236 fx contracts: a forward contract booked with a bank (ADR 0373), finance only.
     FX_CONTRACT = "fx_contract"
+    # --- #315 scrips: a duty-credit scrip (ADR 0377): its expiry tasks and notes, finance only.
+    SCRIP = "scrip"
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +123,10 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
 # --- #236 fx contracts
 SUBJECTS[SubjectType.FX_CONTRACT] = SubjectSpec(
     SubjectType.FX_CONTRACT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
+# --- #315 scrips
+SUBJECTS[SubjectType.SCRIP] = SubjectSpec(
+    SubjectType.SCRIP, Permission.FINANCE_READ, Permission.FINANCE_WRITE
 )
 
 # Records a task can be about (a task on a task is not a thing).

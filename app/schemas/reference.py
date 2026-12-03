@@ -52,6 +52,10 @@ class PortRead(_Read):
     latitude: float | None
     longitude: float | None
     coordinates_source: str | None
+    time_zone: str | None = Field(
+        description="IANA zone of the port, derived from its coordinates; null without them.",
+        examples=["America/Los_Angeles"],
+    )
 
 
 class IncotermRead(_Read):

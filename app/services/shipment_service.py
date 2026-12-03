@@ -9,16 +9,21 @@ import uuid
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.rules_constants import STAGE_ORDER as REQUIREMENT_STAGES
-from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
+from app.core.rules_constants import (
+    FactStatus,
+    Provider,
+    RequirementKind,
+    RequirementLevel,
+    RequirementStage,
+)
 from app.core.shipment_constants import (
     PHASE_ORDER,
-    REQUIREMENT_DONE,
     RISK_ORDER,
     TRACK_STATES,
     CalendarItemKind,
@@ -33,6 +38,7 @@ from app.core.shipment_constants import (
 )
 from app.core.tenancy import TenantContext
 from app.models.shipment import Booking, Container, Milestone, Shipment
+from app.models.shipment_requirement import ShipmentDocRequirement
 from app.repositories.identity import TenantRepository
 from app.repositories.shipment import GroupAggregate, ShipmentRepositories
 from app.schemas.shipment import (
@@ -87,6 +93,7 @@ from app.schemas.shipment import (
 )
 from app.schemas.shipment_execution import RequirementCreate, RequirementUpdate
 from app.schemas.shipment_requirement import (
+    ReferenceRequest,
     RequiredDocumentRead,
     ShipmentRequirements,
     WaiveRequest,
@@ -114,6 +121,7 @@ from app.services.shipments.proposals import (
     MilestoneRecorded,
     MilestoneRemoved,
     MilestoneUpdated,
+    ReferenceRecorded,
     RequirementAdded,
     RequirementsRefreshRequested,
     RequirementUnwaived,
@@ -122,7 +130,7 @@ from app.services.shipments.proposals import (
     ShipmentProposal,
     TransitionRequested,
 )
-from app.services.shipments.requirements import live_status
+from app.services.shipments.requirements import is_open, live_status
 
 MAX_WINDOW = timedelta(days=180)
 TIMELINE_EVENT_LIMIT = 200
@@ -370,11 +378,10 @@ class ShipmentService:
                     added_manually=row.added_manually,
                     owner_user_id=row.owner_user_id,
                     due_at=row.due_at,
-                    overdue=row.due_at is not None
-                    and row.due_at < now
-                    and status not in REQUIREMENT_DONE,
+                    overdue=row.due_at is not None and row.due_at < now and is_open(row, status),
                     note=row.note,
                     buyer_instructions=row.buyer_instructions,
+                    **_kind_fields(row, status),  # --- #128
                 )
             )
         items.sort(
@@ -436,6 +443,22 @@ class ShipmentService:
         result = await self._apply(
             shipment_id,
             RequirementUpdated(document_type_code=document_type_code, changes=body),
+            expected_version=expected_version,
+        )
+        return await self.requirements(shipment_id), result.shipment.version
+
+    # --- #128 destination requirements (ADR 0285)
+    async def record_reference(
+        self,
+        shipment_id: uuid.UUID,
+        document_type_code: str,
+        body: ReferenceRequest,
+        *,
+        expected_version: int | None,
+    ) -> Versioned[ShipmentRequirements]:
+        result = await self._apply(
+            shipment_id,
+            ReferenceRecorded(document_type_code=document_type_code, value=body.value),
             expected_version=expected_version,
         )
         return await self.requirements(shipment_id), result.shipment.version
@@ -1108,3 +1131,25 @@ def _option(option: tracks.TransitionOption) -> TransitionOptionRead:
             copy.requirement_label(m) for m in option.missing if m != tracks.Requirement.REASON
         ],
     )
+
+
+# --- #128 destination requirements (ADR 0285)
+def _kind_fields(row: ShipmentDocRequirement, status: RequiredDocStatus) -> dict[str, Any]:
+    """The kind fields of a requirement row as the read model shows them."""
+    return {
+        "requirement_kind": RequirementKind(row.requirement_kind),
+        "reference_label": row.reference_label,
+        "reference_pattern": row.reference_pattern,
+        "reference_value": row.reference_value,
+        "reference_recorded_at": row.reference_recorded_at,
+        "registration_type": row.registration_type,
+        "statement_text": row.statement_text,
+        "statement_documents": list(row.statement_documents or []),
+        "blocks_stage": RequirementStage(row.blocks_stage) if row.blocks_stage else None,
+        "holds_shipment": row.blocks_stage is not None and is_open(row, status),
+        "fact_status": FactStatus(row.fact_status) if row.fact_status else None,
+        "fact_verify": row.fact_verify,
+    }
+
+
+# --- end #128

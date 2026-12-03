@@ -12,11 +12,22 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, case, delete, func, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +50,7 @@ from app.models.buying import (
     PurchasingSettings,
     StockMovement,
     VendorBill,
+    VendorBillAllocation,
     VendorBillLine,
 )
 from app.models.entity import Location
@@ -429,6 +441,11 @@ class BillFilters:
     due_by: date | None = None
     q: str | None = None
     include_archived: bool = False
+    # #196 service bills (ADR 0370).
+    kind: str | None = None
+    shipment_id: uuid.UUID | None = None
+    sales_order_id: uuid.UUID | None = None
+    cost_category: str | None = None
 
 
 def _live_bill() -> list[ColumnElement[bool]]:
@@ -463,6 +480,29 @@ class VendorBillRepository(BaseRepository[VendorBill]):
             stmt = stmt.where(VendorBill.match_status.in_(filters.match_statuses))
         if filters.due_by is not None:
             stmt = stmt.where(VendorBill.due_date <= filters.due_by)
+        if filters.kind is not None:
+            stmt = stmt.where(VendorBill.kind == filters.kind)
+        if filters.shipment_id is not None or filters.sales_order_id is not None:
+            charged = select(VendorBillAllocation.id).where(
+                VendorBillAllocation.vendor_bill_id == VendorBill.id,
+                VendorBillAllocation.archived_at.is_(None),
+            )
+            if filters.shipment_id is not None:
+                charged = charged.where(VendorBillAllocation.shipment_id == filters.shipment_id)
+            if filters.sales_order_id is not None:
+                charged = charged.where(
+                    VendorBillAllocation.sales_order_id == filters.sales_order_id
+                )
+            stmt = stmt.where(charged.exists())
+        if filters.cost_category is not None:
+            stmt = stmt.where(
+                select(VendorBillLine.id)
+                .where(
+                    VendorBillLine.vendor_bill_id == VendorBill.id,
+                    VendorBillLine.cost_category == filters.cost_category,
+                )
+                .exists()
+            )
         if filters.q:
             pattern = _like(filters.q)
             stmt = stmt.where(
@@ -513,6 +553,77 @@ class VendorBillRepository(BaseRepository[VendorBill]):
         return Decimal((await self.db.execute(stmt)).scalar_one())
 
 
+class VendorBillAllocationRepository(BaseRepository[VendorBillAllocation]):
+    """Service-bill allocations (ADR 0370): live rows count; replaced rows are archived."""
+
+    model = VendorBillAllocation
+
+    async def live_for_bills(
+        self, vendor_bill_ids: Sequence[uuid.UUID]
+    ) -> builtins.list[VendorBillAllocation]:
+        if not vendor_bill_ids:
+            return []
+        stmt = (
+            select(VendorBillAllocation)
+            .where(
+                VendorBillAllocation.vendor_bill_id.in_(set(vendor_bill_ids)),
+                VendorBillAllocation.archived_at.is_(None),
+            )
+            .order_by(VendorBillAllocation.created_at, VendorBillAllocation.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def totals(self, vendor_bill_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+        """Live allocated amount per bill (one query for a page of bills)."""
+        if not vendor_bill_ids:
+            return {}
+        stmt = (
+            select(VendorBillAllocation.vendor_bill_id, func.sum(VendorBillAllocation.amount))
+            .where(
+                VendorBillAllocation.vendor_bill_id.in_(set(vendor_bill_ids)),
+                VendorBillAllocation.archived_at.is_(None),
+            )
+            .group_by(VendorBillAllocation.vendor_bill_id)
+        )
+        return {r[0]: Decimal(r[1] or 0) for r in (await self.db.execute(stmt)).all()}
+
+    async def counted(
+        self,
+        *,
+        shipment_id: uuid.UUID | None = None,
+        sales_order_id: uuid.UUID | None = None,
+    ) -> builtins.list[VendorBillAllocation]:
+        """The allocations that count as a shipment's or sales order's costs (ADR 0370 §5): live
+        rows of bills that are live and not cancelled. A cancelled bill or an archived draft keeps
+        its allocations as history; cost read models use this, never the table alone."""
+        stmt = (
+            select(VendorBillAllocation)
+            .join(VendorBill, VendorBill.id == VendorBillAllocation.vendor_bill_id)
+            .where(VendorBillAllocation.archived_at.is_(None), *_live_bill())
+            .order_by(VendorBillAllocation.created_at, VendorBillAllocation.id)
+        )
+        if shipment_id is not None:
+            stmt = stmt.where(VendorBillAllocation.shipment_id == shipment_id)
+        if sales_order_id is not None:
+            stmt = stmt.where(VendorBillAllocation.sales_order_id == sales_order_id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def archive_for_line(self, vendor_bill_line_id: uuid.UUID, *, at: datetime) -> None:
+        await self.db.execute(
+            update(VendorBillAllocation)
+            .where(
+                VendorBillAllocation.vendor_bill_line_id == vendor_bill_line_id,
+                VendorBillAllocation.archived_at.is_(None),
+            )
+            .values(archived_at=at)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def add_all(self, rows: Sequence[VendorBillAllocation]) -> None:
+        self.db.add_all(rows)
+        await self.db.flush()
+
+
 class VendorBillLineRepository(BaseRepository[VendorBillLine]):
     model = VendorBillLine
 
@@ -552,7 +663,12 @@ class VendorBillLineRepository(BaseRepository[VendorBillLine]):
         )
         if exclude is not None:
             stmt = stmt.where(VendorBill.id != exclude)
-        return {r[0]: r[1] or Decimal(0) for r in (await self.db.execute(stmt)).all()}
+        # The IN filter keeps service lines (no purchase-order line) out.
+        return {
+            r[0]: r[1] or Decimal(0)
+            for r in (await self.db.execute(stmt)).all()
+            if r[0] is not None
+        }
 
     async def approved_three_way(
         self, po_line_ids: Sequence[uuid.UUID]
@@ -579,7 +695,11 @@ class VendorBillLineRepository(BaseRepository[VendorBillLine]):
                 VendorBill.archived_at.is_(None),
             )
         )
-        return [(r[0], r[1] or Decimal(0), str(r[2])) for r in (await self.db.execute(stmt)).all()]
+        return [
+            (r[0], r[1] or Decimal(0), str(r[2]))
+            for r in (await self.db.execute(stmt)).all()
+            if r[0] is not None
+        ]
 
 
 class PurchasingSettingsRepository(BaseRepository[PurchasingSettings]):
@@ -656,6 +776,15 @@ class ContainerRef:
     shipment_id: uuid.UUID
     shipment_ref: str
     shipment_status: str
+    live: bool
+
+
+@dataclass(frozen=True)
+class SubjectRef:
+    """A shipment or sales order a service-bill line is charged to (ADR 0370)."""
+
+    id: uuid.UUID
+    ref: str
     live: bool
 
 
@@ -772,6 +901,28 @@ class BuyingLookupRepository:
         line = row[0]
         return ShipmentLineRef(line, line.shipment_id, row[1], row[2], row[3] is not None)
 
+    async def shipments(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, SubjectRef]:
+        """Shipments of this workspace (RLS) with their reference and whether they're live."""
+        if not ids:
+            return {}
+        stmt = select(Shipment.id, Shipment.ref, Shipment.archived_at).where(
+            Shipment.id.in_(set(ids))
+        )
+        return {
+            r[0]: SubjectRef(r[0], r[1], r[2] is None) for r in (await self.db.execute(stmt)).all()
+        }
+
+    async def sales_orders(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, SubjectRef]:
+        """Sales orders of this workspace (RLS) with their reference and whether they're live."""
+        if not ids:
+            return {}
+        stmt = select(SalesOrder.id, SalesOrder.ref, SalesOrder.archived_at).where(
+            SalesOrder.id.in_(set(ids))
+        )
+        return {
+            r[0]: SubjectRef(r[0], r[1], r[2] is None) for r in (await self.db.execute(stmt)).all()
+        }
+
     async def receipt_refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         if not ids:
             return {}
@@ -790,6 +941,7 @@ class BuyingRepositories:
     movements: StockMovementRepository
     bills: VendorBillRepository
     bill_lines: VendorBillLineRepository
+    bill_allocations: VendorBillAllocationRepository
     settings: PurchasingSettingsRepository
     lookups: BuyingLookupRepository
     po_lines: PurchaseOrderLineRepository
@@ -808,6 +960,7 @@ class BuyingRepositories:
             movements=StockMovementRepository(db),
             bills=VendorBillRepository(db),
             bill_lines=VendorBillLineRepository(db),
+            bill_allocations=VendorBillAllocationRepository(db),
             settings=PurchasingSettingsRepository(db),
             lookups=BuyingLookupRepository(db),
             po_lines=PurchaseOrderLineRepository(db),

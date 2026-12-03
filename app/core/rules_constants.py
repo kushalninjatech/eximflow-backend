@@ -233,3 +233,24 @@ class LCConditionKind(StrEnum):
     NOT_ACCEPTABLE = "not_acceptable"
     APPLICANT_CONTROLLED = "applicant_controlled"
     OTHER = "other"
+
+
+# --- #128 destination requirements (ADR 0285)
+class RequirementKind(StrEnum):
+    """What a rule asks of a shipment: a document, a reference to record, a registration a party
+    must hold, or a statement printed on documents."""
+
+    DOCUMENT = "document"
+    REFERENCE = "reference"
+    REGISTRATION = "registration"
+    STATEMENT = "statement"
+
+
+class FactStatus(StrEnum):
+    """Whether a rule's facts were checked against its source (`verified`) or not yet."""
+
+    VERIFIED = "verified"
+    TO_VERIFY = "to_verify"
+
+
+# --- end #128

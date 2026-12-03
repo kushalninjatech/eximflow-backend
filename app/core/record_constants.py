@@ -109,3 +109,21 @@ EXPORT_TASK = "eximflow.exports.run"
 COMMENT_MAX_CHARS = 10_000
 MAX_MENTIONS = 20
 MAX_CHECKLIST_ITEMS = 100
+
+
+# --- #55 support requests
+# Outbox kind for a customer's message to the EximFlow support inbox (never to a member, never to
+# an address taken from a request). Carried out by `SupportEmailSender`.
+SUPPORT_EMAIL_KIND = "support.email"
+SUPPORT_REQUEST_SUBJECT = "support_request"
+SUPPORT_REFERENCE_PREFIX = "SUP-"
+SUPPORT_MESSAGE_MAX = 2000
+SUPPORT_PAGE_MAX = 300
+SUPPORT_USER_AGENT_MAX = 300
+SUPPORT_ERROR_REFERENCE_PATTERN = r"^[A-Za-z0-9._:-]{1,100}$"
+
+
+class SupportRequestKind(StrEnum):
+    ERROR_REPORT = "error_report"
+    QUESTION = "question"
+    FEEDBACK = "feedback"

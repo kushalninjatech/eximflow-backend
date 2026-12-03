@@ -1668,6 +1668,17 @@ items:
     anchors:
       - {data: "pack:SA:document_language:RECORDS"}
   # --- end #92
+  # --- #315 scrips
+  - id: IN-ESCRIP-VALIDITY
+    country: IN
+    topic: e-scrip validity and transfer (RoDTEP, RoSCTL)
+    assumed: An e-scrip is valid two years from its creation in the Electronic Duty Credit Ledger and can be transferred (whole) to another IEC holder without changing its validity.
+    used_in: Duty-credit scrip register (/scrips) - the default expiry date, the expiry reminders and whether a transfer is allowed.
+    why: A wrong validity puts the reminders and the expiry on the wrong day, and unused credit lapses for good.
+    source: Notification 79/2022-Customs (N.T.) of 15.09.2022 and Electronic Duty Credit Ledger Regulations 2021 regs. 6-7 (CBIC).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/programmes.py, text: "e-scrip validity and transfer"}
 
   - id: COMPOSE-AR-LABELS
     country: global

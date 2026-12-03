@@ -52,5 +52,8 @@
   {% endfor %}
 </table>
 {% endif %}
+{# --- #128 destination requirements: statements the rules ask this document to print #}
+{% for s in doc.statements %}<p class="statement">{{ s }}</p>
+{% endfor %}
 <div class="signature">{{ t.signature.for_company }} {{ seller.name }}<br><br>{{ t.signature.authorised_signatory }}</div>
 {% endblock %}

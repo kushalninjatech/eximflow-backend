@@ -25,7 +25,7 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -39,6 +39,8 @@ from app.core.rules_constants import (
     PackingMaterial,
     PaymentMethod,
     ProductFlag,
+    Provider,
+    RequirementKind,
     RequirementLevel,
     RequirementStage,
     RuleProvider,
@@ -76,6 +78,7 @@ FACT_FIELDS = frozenset(
         "lc_id",
         "packing_material",
         "trade_flow",  # --- #38 trade flow: a flow may drop the home-country declaration
+        "etd",  # --- #128: rules in force on the ETD (effective dates)
     }
 )
 
@@ -229,13 +232,26 @@ def buyer_instructions(rule: PartyDocumentRequirement) -> dict[str, Any]:
 def live_status(
     row: ShipmentDocRequirement, documents: Sequence[StatusFact]
 ) -> tuple[RequiredDocStatus, uuid.UUID | None]:
-    status, document_id = document_status(row.document_type_code, documents)
+    # --- #128 (ADR 0285): a reference is received once recorded; a statement always is (it
+    # prints); a registration comes from the registration facts `documents` carries.
+    if row.requirement_kind == RequirementKind.REFERENCE:
+        status = RequiredDocStatus.RECEIVED if row.reference_value else RequiredDocStatus.MISSING
+        document_id = None
+    elif row.requirement_kind == RequirementKind.STATEMENT:
+        status, document_id = RequiredDocStatus.RECEIVED, None
+    else:
+        status, document_id = document_status(row.document_type_code, documents)
     if row.waived_reason is not None:
         return RequiredDocStatus.WAIVED, document_id
     return status, document_id
 
 
-def rule_facts(s: Shipment, cargo: Sequence[CargoFact], tenant_country: str | None) -> RuleFacts:
+def rule_facts(
+    s: Shipment,
+    cargo: Sequence[CargoFact],
+    tenant_country: str | None,
+    on: date | None = None,  # --- #128: the day the rules must be in force on
+) -> RuleFacts:
     """What the rule engine sees of a shipment. Pure and deterministic."""
     direction = TradeDirection(s.trade_direction)
     origin = s.origin_country
@@ -274,6 +290,7 @@ def rule_facts(s: Shipment, cargo: Sequence[CargoFact], tenant_country: str | No
         product_categories=categories,
         product_flags=sorted(flags),
         packing_materials=[packing] if packing else [],
+        on_date=on,
     )
 
 
@@ -331,8 +348,10 @@ class RequirementSync:
         documents = await self._r.requirements.current_documents(shipment_id)
         transport = await self._r.requirements.transport_facts(shipment_id)
         certified = await self.certified(shipment_id)
+        registered = await self.registered(shipment_id)  # --- #128
         return with_vgm_coverage(
-            [*documents, *transport, *certified], await self._r.vgm.coverage(shipment_id)
+            [*documents, *transport, *certified, *registered],
+            await self._r.vgm.coverage(shipment_id),
         )
 
     async def certified(self, shipment_id: uuid.UUID) -> list[RequirementFact]:
@@ -364,7 +383,10 @@ class RequirementSync:
         rows a person added (still required)."""
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         facts = rule_facts(
-            s, await self._r.requirements.cargo(s.id), tenant.country if tenant else None
+            s,
+            await self._r.requirements.cargo(s.id),
+            tenant.country if tenant else None,
+            on=(s.etd or now).date(),  # --- #128: in force on the ETD, else today
         )
         source, snapshots = await self._packs().snapshots()
         rules = await self._r.buyer_rules.live_for_party(s.customer_id)
@@ -406,6 +428,7 @@ class RequirementSync:
                     ),
                     None,
                 ),
+                **kind_values(doc),  # --- #128
             }
             if row is None:
                 row = await self._r.requirements.add(
@@ -473,6 +496,9 @@ class RequirementSync:
         rows = await self._r.requirements.for_shipment(shipment_id, only_required=True)
         started = 0
         outstanding: list[tuple[int, str]] = []
+        # --- #128: references, registrations and statements aren't documents; they hold the
+        # shipment back through `blocks_stage` instead (ADR 0285).
+        rows = [r for r in rows if r.requirement_kind == RequirementKind.DOCUMENT]
         for row in rows:
             status, _ = live_status(row, documents)
             if status is not RequiredDocStatus.MISSING:
@@ -487,3 +513,130 @@ class RequirementSync:
             outstanding=tuple(code for _, code in ordered),
             pre_shipment=tuple(code for i, code in ordered if STAGE_ORDER[i] in DOCS_GUARD_STAGES),
         )
+
+    # --- #128 destination requirements (ADR 0285)
+    async def registered(self, shipment_id: uuid.UUID) -> list[RequirementFact]:
+        """One fact (a received document of the row's code) per registration requirement whose
+        provider holds a live registration of its type today."""
+        rows = [
+            r
+            for r in await self._r.requirements.for_shipment(shipment_id, only_required=True)
+            if r.requirement_kind == RequirementKind.REGISTRATION and r.registration_type
+        ]
+        if not rows:
+            return []
+        s = await self._r.shipments.get(shipment_id)
+        if s is None:
+            return []
+        holders = {r.id: provider_party(s, Provider(r.provider)) for r in rows}
+        parties = sorted({p for p in holders.values() if isinstance(p, uuid.UUID)})
+        held = await self._r.requirements.live_registrations(
+            entity_id=s.entity_id, party_ids=parties, on=clock.now().date()
+        )
+        facts: list[RequirementFact] = []
+        for row in rows:
+            holder = holders[row.id]
+            if holder is None:
+                continue
+            party = None if holder == US else holder
+            wanted = registration_key(row.registration_type or "")
+            match = next(
+                (
+                    h
+                    for h in held
+                    if h.party_id == party and wanted in {registration_key(n) for n in h.names}
+                ),
+                None,
+            )
+            if match is not None:
+                facts.append(
+                    RequirementFact(
+                        match.document_id,
+                        row.document_type_code,
+                        DocumentStatus.DRAFT.value,
+                        match.created_at,
+                    )
+                )
+        return facts
+
+    async def blocking(self, shipment_id: uuid.UUID) -> tuple[Blocker, ...]:
+        """Open requirements that hold the shipment at a checkpoint (live, read-only), the
+        earliest checkpoint first."""
+        rows = [
+            r
+            for r in await self._r.requirements.for_shipment(shipment_id, only_required=True)
+            if r.blocks_stage is not None
+        ]
+        if not rows:
+            return ()
+        documents = await self.documents(shipment_id)
+        out = [
+            Blocker(row.document_type_code, row.name, RequirementStage(row.blocks_stage))
+            for row in rows
+            if row.blocks_stage is not None and is_open(row, live_status(row, documents)[0])
+        ]
+        return tuple(sorted(out, key=lambda b: (STAGE_ORDER.index(b.stage), b.code)))
+
+
+# The tenant itself as a requirement's provider (its own company registrations).
+US = "us"
+_NOT_KEY = re.compile(r"[^A-Z0-9]")
+
+
+@dataclass(frozen=True)
+class Blocker:
+    """An open requirement and the checkpoint the shipment can't pass while it is open."""
+
+    code: str
+    name: str
+    stage: RequirementStage
+
+
+def kind_values(doc: RequiredDocument) -> dict[str, Any]:
+    """The kind fields a requirement row copies from the engine's answer."""
+    return {
+        "requirement_kind": doc.requirement_kind.value,
+        "reference_label": doc.reference_label,
+        "reference_pattern": doc.reference_pattern,
+        "registration_type": doc.registration_type,
+        "statement_text": doc.statement_text,
+        "statement_documents": list(doc.statement_documents),
+        "blocks_stage": doc.blocks_stage.value if doc.blocks_stage else None,
+        "fact_status": doc.fact_status.value if doc.fact_status else None,
+        "fact_verify": doc.fact_verify,
+    }
+
+
+def is_open(row: ShipmentDocRequirement, status: RequiredDocStatus) -> bool:
+    """Still open: a document not approved or waived; another kind not received or waived."""
+    if row.requirement_kind == RequirementKind.DOCUMENT:
+        return status not in REQUIREMENT_DONE
+    return status is RequiredDocStatus.MISSING
+
+
+def registration_key(name: str) -> str:
+    """How registration types compare: upper case, non-alphanumerics as `_`."""
+    return _NOT_KEY.sub("_", name.strip().upper())
+
+
+def provider_party(s: Shipment, provider: Provider) -> uuid.UUID | str | None:
+    """Who must hold a registration: `US` (our company registrations), a party of the shipment,
+    or None when the shipment names no such party (the requirement stays open)."""
+    match provider:
+        case Provider.US:
+            return US
+        case Provider.BUYER:
+            return s.customer_id
+        case Provider.SUPPLIER:
+            if s.shipper_id is not None:
+                return s.shipper_id
+            return s.customer_id if s.trade_direction == TradeDirection.IMPORT else None
+        case Provider.FORWARDER:
+            return s.forwarder_id
+        case Provider.BROKER:
+            return s.cha_id
+        case _:
+            return None
+
+
+# --- end #128

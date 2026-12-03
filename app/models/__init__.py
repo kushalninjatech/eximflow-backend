@@ -512,3 +512,25 @@ __all__ += ["InsuranceBuyerLimit", "InsurancePolicy"]
 from app.models.template_buyer_variant import TemplateBuyerVariant  # noqa: E402
 
 __all__ += ["TemplateBuyerVariant"]
+
+
+# --- #55 support requests
+from app.models.support_request import SupportRequest  # noqa: E402
+
+__all__ += ["SupportRequest"]
+
+
+# --- #297 relief ledgers (ADR 0376)
+from app.models.relief import (  # noqa: E402
+    ReliefAuthorisation,
+    ReliefAuthorisationItem,
+    ReliefAuthorisationLink,
+)
+
+__all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisationLink"]
+
+
+# --- #315 scrips (ADR 0377)
+from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
+
+__all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]

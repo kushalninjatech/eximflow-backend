@@ -357,4 +357,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "tally.reconcile",
         # Forward contracts reaching maturity with a balance (ADR 0373).
         "fx_contract.maturity",
+        # Duty-credit scrips: reminders before expiry, and the expiry (ADR 0377).
+        "scrip.expiry",
     }
