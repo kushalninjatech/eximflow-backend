@@ -320,7 +320,32 @@ To be written by #73 (retention per record type) and #74 (residency notes).
 
 ### Import side (customs value, levies, advance filings)
 
-To be written by #78 (contracts); #88, #93 and #103 add to it.
+Written by #78 (contracts, ADR 0283); #88, #93 and #103 add to it.
+
+What the core does with a pack's import facts, so authors know what each one drives:
+
+- **`customs_value` levies become duty lines.** For each line of an import declaration the core
+  writes one `customs_duty_lines` row per `ImportLevy`, in the order the pack lists them
+  (`position` 1, 2, 3 …), with `base_amount` = the sum of the levy's `base` components
+  (`CUSTOMS_VALUE` and earlier levy codes), `rate` = `ImportLevy.rate` (a **percentage**:
+  `Decimal("10")` is 10 %, stored as `10.0000`) and `recoverable` copied from the levy. The rows
+  are in the declaration's base currency (the pack's currency). A levy with `rate=None` takes the
+  tariff line's rate or one a person enters (`source = "entered"`); state a rate only when it is
+  the same for every tariff line. Say `recoverable=True` only when the levy is creditable as input
+  tax; leave it `None` when the sources don't say (the core then counts it as a cost).
+- **`advance_filings` become deadline-tracked records.** For an import shipment the core creates one
+  `advance_filings` record per `AdvanceFiling` of the destination pack whose deadline row matches
+  the shipment's mode (and variant), copying `code`, `name`, `mode`, `variant`, `event` and the
+  deadline `rule` (as `due_rule`), plus the fact's provenance (`fact_status`, `fact_verify`). The
+  `filed_by` parties are offered as the filer. EximFlow never files anything (hard rule 9): the
+  record tracks what the named filer reports.
+- **Provenance travels with the data.** A duty line or filing made from a `to_verify` fact carries
+  `fact_status = "to_verify"` and is shown as such; verifying the fact in the pack doesn't rewrite
+  records already made.
+- **Codes are contracts.** `ImportLevy.code` (≤ 32 characters) and `AdvanceFiling.code`
+  (≤ 48 characters) are stored on records; renaming one in a pack orphans the records that used it.
+  Add a new code instead and end the old one with `effective_to`.
+- A pack with no import facts still works: people enter duty lines and add filings by hand.
 
 ### Export-control regimes
 

@@ -457,3 +457,13 @@ __all__ += ["AIWorkspaceSettings"]
 from app.models.e_invoicing import EntityEInvoiceScope  # noqa: E402
 
 __all__ += ["EntityEInvoiceScope"]
+
+
+# --- #78 import side contracts (ADR 0283)
+from app.models.import_side import (  # noqa: E402
+    AdvanceFilingRecord,
+    CustomsDutyLine,
+    ShipmentPreAlert,
+)
+
+__all__ += ["AdvanceFilingRecord", "CustomsDutyLine", "ShipmentPreAlert"]
