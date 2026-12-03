@@ -1,4 +1,4 @@
-"""Workspace API keys end to end (SET-18, ADR 0146): shown once and hashed at rest; scopes per
+"""Workspace API keys end to end (SET-19, ADR 0146): shown once and hashed at rest; scopes per
 resource and read/write; public operations only; revoked, expired and rotated keys; IP
 allow-lists; per-key rate limits; the audit of key use; and a key from one workspace never
 reaching another."""

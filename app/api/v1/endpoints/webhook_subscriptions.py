@@ -1,4 +1,4 @@
-"""Outbound webhooks for customers (SET-19, ADR 0147): subscriptions, the event catalogue, the
+"""Outbound webhooks for customers (SET-20, ADR 0147): subscriptions, the event catalogue, the
 delivery log, redelivery and a test event. (Inbound provider webhooks are `/webhooks/*`.)"""
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from app.schemas.platform_access import (
 from app.services.webhooks.service import WebhookService, event_catalogue
 
 router = APIRouter(tags=["webhook-subscriptions"])
-HOOKS = screens("SET-19")
+HOOKS = screens("SET-20")
 manager = require(Permission.INTEGRATIONS_MANAGE)
 READ = [Depends(manager)]
 WRITE = [Depends(sensitive_action_limit("webhooks"))]
