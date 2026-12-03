@@ -6329,7 +6329,7 @@ TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expi
 REALISATION_REQUESTS: Final[dict[str, str]] = {
     "not_found": "Realisation request not found.",
     "request_not_in_pack": (
-        "Your country pack ({pack}) has no rule for a {kind} request, so EximFlow can't record one."
+        "Your country pack ({pack}) has no rule for {kind} requests, so EximFlow can't record one."
     ),
     "invoice_not_found": "One of the invoices isn't in this workspace.",
     "invoice_not_open": (

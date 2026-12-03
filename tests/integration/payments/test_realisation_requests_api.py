@@ -505,7 +505,7 @@ async def test_a_pack_without_a_rule_refuses_the_request(
         )
         assert (refused["details"]["code"], refused["details"]["pack"]) == (
             "request_not_in_pack",
-            "DE",
+            "EU",  # Germany's workspace follows the EU pack
         )
 
 
@@ -520,7 +520,7 @@ async def test_above_the_pack_limit_is_recorded_with_a_cited_warning(
     )
     assert req["status"] == "draft"
     (warning,) = req["warnings"]
-    assert warning["details"]["code"] == "above_pack_limit"
+    assert warning["code"] == "above_pack_limit"
     assert (warning["limit"], warning["limit_value"], warning["unit"]) == (
         "declaration_threshold",
         "1000000",
@@ -533,7 +533,7 @@ async def test_above_the_pack_limit_is_recorded_with_a_cited_warning(
     assert warning["message"].startswith(made["invoice"]["ref"])
     # Changing the amount re-checks the limits (still the same invoice value).
     changed = await _patch(client, ws, req, {"amount": "1000.00"})
-    assert [w["details"]["code"] for w in changed["warnings"]] == ["above_pack_limit"]
+    assert [w["code"] for w in changed["warnings"]] == ["above_pack_limit"]
 
 
 async def test_within_the_limit_or_without_a_rate_to_compare(
@@ -553,7 +553,7 @@ async def test_within_the_limit_or_without_a_rate_to_compare(
         {"kind": "reduction", "invoice_ids": [usd["invoice"]["id"]], "amount": "50.00"},
     )
     # No INR rate booked on the USD invoice: the threshold can't be compared, and says so.
-    assert [w["details"]["code"] for w in req["warnings"]] == ["limit_not_checked"]
+    assert [w["code"] for w in req["warnings"]] == ["limit_not_checked"]
 
 
 # ---------------------------------------------------------------- AC5: refusals

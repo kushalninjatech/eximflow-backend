@@ -214,7 +214,10 @@ class RealisationRequestService:
         rule = request_rule(pack.realisation, kind)
         if rule is None:
             raise _conflict(
-                "request_not_in_pack", {"pack": pack.code}, pack=pack.code, kind=_kind_label(kind)
+                "request_not_in_pack",
+                {"pack": pack.code},
+                pack=pack.code,
+                kind=_kind_label(kind).lower(),
             )
         return rule
 

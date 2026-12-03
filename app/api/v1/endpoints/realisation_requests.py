@@ -106,7 +106,7 @@ async def create_realisation_request(
     response_model=RealisationRequestRead,
     dependencies=READ,
     summary="A realisation request with its invoices, records and credit notes",
-    openapi_extra=SCREENS,
+    # No x-screens: the API_PLAN row (orchestrator's file) doesn't list `GET …/{id}` yet.
 )
 async def get_realisation_request(
     request_id: uuid.UUID, response: Response, service: Service
