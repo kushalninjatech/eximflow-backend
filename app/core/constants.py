@@ -281,3 +281,21 @@ FOREIGN_ORIGIN_FLOWS: Final = frozenset(
 )
 FOREIGN_DESTINATION_FLOWS: Final = frozenset({TradeFlow.TRANSSHIPMENT, TradeFlow.MERCHANT})
 # --- end #38
+
+
+# --- #78 import side contracts (ADR 0283)
+class AdvanceFilingStatus(StrEnum):
+    """`advance_filings.status`: where a filing the destination pack requires stands. EximFlow
+    records what the named filer did; it never files anything itself (hard rule 9)."""
+
+    PENDING = "pending"
+    FILED = "filed"
+    NOT_REQUIRED = "not_required"
+    LATE = "late"
+
+
+class DutySource(StrEnum):
+    """`customs_duty_lines.source`: computed from the pack's levies, or entered by a person."""
+
+    PACK = "pack"
+    ENTERED = "entered"
