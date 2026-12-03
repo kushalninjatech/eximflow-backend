@@ -6171,6 +6171,11 @@ BUYING_SERVICE: Final[dict[str, str]] = {
         "or its allocations."
     ),
     "service_bill_match": "A service bill has no purchase order to match.",
+    "bill_line_fields": (
+        "A bill's lines can't be changed with these fields: {fields}. A service bill's lines are "
+        "fixed once it is recorded (change its allocations instead); a goods bill's lines are on "
+        "purchase-order lines."
+    ),
     "payee_role": (
         "Service bills come from suppliers and service providers; {party} is only on the buyer "
         "side."

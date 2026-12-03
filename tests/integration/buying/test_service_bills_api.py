@@ -20,6 +20,7 @@ from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.buying import VendorBill, VendorBillAllocation
 from app.models.shipment import Shipment
+from app.repositories.buying import VendorBillAllocationRepository
 from tests.integration.buying.support import (
     API,
     BILLS,
@@ -313,6 +314,72 @@ async def test_service_bill_statuses_follow_the_goods_machine(
         409,
         "duplicate_bill",
     )
+
+
+async def counted(ws: Workspace, shipment: dict[str, Any]) -> set[uuid.UUID]:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        rows = await VendorBillAllocationRepository(s).counted(
+            shipment_id=uuid.UUID(shipment["id"])
+        )
+        return {r.vendor_bill_id for r in rows}
+
+
+async def test_only_live_bills_allocations_count_as_costs(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    """ADR 0370 §5: a cancelled bill or an archived draft keeps its allocations as history, and
+    they no longer count toward the shipment's costs."""
+    kept = await service_bill(client, ws, w, freight_line(to(w.s1, "100")))
+    approved = ok(
+        await move(
+            client,
+            ws,
+            await service_bill(client, ws, w, freight_line(to(w.s1, "200"))),
+            "approved",
+            None,
+        )
+    )
+    draft = await service_bill(client, ws, w, freight_line(to(w.s1, "300")))
+    assert await counted(ws, w.s1) == {uuid.UUID(b["id"]) for b in (kept, approved, draft)}
+
+    cancelled = ok(await move(client, ws, approved, "cancelled", "Billed twice"))
+    gone = await client.delete(
+        f"{BILLS}/{draft['id']}", headers=if_match(ws.headers(), draft["version"])
+    )
+    assert gone.status_code == 204, gone.text
+    assert await counted(ws, w.s1) == {uuid.UUID(kept["id"])}
+    # The cancelled bill still shows what it charged; its rows stay live, not archived.
+    assert cancelled["allocated_amount"] == "200.0000"
+    assert [a["amount"] for a in cancelled["lines"][0]["allocations"]] == ["200.0000"]
+    assert (
+        await count(
+            ws,
+            VendorBillAllocation,
+            VendorBillAllocation.vendor_bill_id.in_(
+                [uuid.UUID(approved["id"]), uuid.UUID(draft["id"])]
+            ),
+            VendorBillAllocation.archived_at.is_(None),
+        )
+        == 2
+    )
+    assert await counted(ws, w.s2) == set()
+
+
+async def test_a_service_bill_patch_with_service_line_fields_names_no_kind(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    made = await service_bill(client, ws, w)
+    r = await client.patch(
+        f"{BILLS}/{made['id']}",
+        json={"lines": [freight_line(to(w.s1, "1"))]},
+        headers=if_match(ws.headers(), made["version"]),
+    )
+    body = problem(r, 422, "service_bill_fields")
+    assert body["details"] == {
+        "code": "service_bill_fields",
+        "fields": ["allocations", "cost_category"],
+    }
+    assert "A goods bill doesn't take" not in r.text
 
 
 # ---------------------------------------------------------------- AC2

@@ -509,13 +509,27 @@ class VendorBillCreate(_BillCharges, _GoodsLinesOnly):
         return self
 
 
-class VendorBillUpdate(_BillCharges, _GoodsLinesOnly):
+class VendorBillUpdate(_BillCharges):
     supplier_bill_number: Ref100 | None = None
     bill_date: date | None = None
     due_date: date | None = None
     match_type: GoodsMatchType | None = None
     notes: Notes | None = None
     lines: Annotated[list[VendorBillLineIn], Field(min_length=1, max_length=200)] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_service_line_fields(cls, raw: Any) -> Any:
+        """Lines with service-line fields: 422 `service_bill_fields` without a kind, since a PATCH
+        doesn't say which kind of bill it edits (the service refuses goods-only fields on a
+        service bill with its kind)."""
+        found = _foreign_line_fields(raw, SERVICE_LINE_FIELDS)
+        if found:
+            raise UnprocessableError(
+                copy.BUYING_SERVICE["bill_line_fields"].format(fields=", ".join(sorted(found))),
+                details={"code": "service_bill_fields", "fields": sorted(found)},
+            )
+        return raw
 
     @model_validator(mode="after")
     def _check(self) -> VendorBillUpdate:

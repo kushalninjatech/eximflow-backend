@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import uuid
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.core.buying_constants import (
-    GOODS_MATCH_TYPES,
     SERVICE_LINE_UNIT,
     BillAllocationSubject,
     MatchType,
@@ -22,6 +21,7 @@ from app.schemas.buying import (
     AllocationIn,
     AllocationsPut,
     AnyBillCreate,
+    GoodsMatchType,
     PurchasingSettingsUpdate,
     ServiceBillCreate,
     ServiceBillLineIn,
@@ -301,10 +301,13 @@ def test_a_goods_edit_with_service_line_fields_is_refused() -> None:
             }
         )
     assert code_of(exc) == "service_bill_fields"
+    # A PATCH doesn't say which kind of bill it edits: the message names neither kind.
+    assert exc.value.details == {"code": "service_bill_fields", "fields": ["cost_category"]}
+    assert "goods bill doesn't take" not in str(exc.value)
 
 
 def test_none_is_not_a_goods_match_type() -> None:
-    assert MatchType.NONE not in GOODS_MATCH_TYPES
+    assert set(get_args(GoodsMatchType)) == {MatchType.TWO_WAY, MatchType.THREE_WAY}
     with pytest.raises(ValidationError):
         VendorBillCreate.model_validate(goods_body(match_type="none"))
     with pytest.raises(ValidationError):

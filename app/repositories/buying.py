@@ -587,6 +587,27 @@ class VendorBillAllocationRepository(BaseRepository[VendorBillAllocation]):
         )
         return {r[0]: Decimal(r[1] or 0) for r in (await self.db.execute(stmt)).all()}
 
+    async def counted(
+        self,
+        *,
+        shipment_id: uuid.UUID | None = None,
+        sales_order_id: uuid.UUID | None = None,
+    ) -> builtins.list[VendorBillAllocation]:
+        """The allocations that count as a shipment's or sales order's costs (ADR 0370 §5): live
+        rows of bills that are live and not cancelled. A cancelled bill or an archived draft keeps
+        its allocations as history; cost read models use this, never the table alone."""
+        stmt = (
+            select(VendorBillAllocation)
+            .join(VendorBill, VendorBill.id == VendorBillAllocation.vendor_bill_id)
+            .where(VendorBillAllocation.archived_at.is_(None), *_live_bill())
+            .order_by(VendorBillAllocation.created_at, VendorBillAllocation.id)
+        )
+        if shipment_id is not None:
+            stmt = stmt.where(VendorBillAllocation.shipment_id == shipment_id)
+        if sales_order_id is not None:
+            stmt = stmt.where(VendorBillAllocation.sales_order_id == sales_order_id)
+        return list((await self.db.execute(stmt)).scalars())
+
     async def archive_for_line(self, vendor_bill_line_id: uuid.UUID, *, at: datetime) -> None:
         await self.db.execute(
             update(VendorBillAllocation)

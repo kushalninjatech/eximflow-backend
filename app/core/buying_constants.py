@@ -191,7 +191,5 @@ class BillAllocationSubject(StrEnum):
     SALES_ORDER = "sales_order"
 
 
-# The match types a goods bill and the purchasing settings take (`none` is for service bills).
-GOODS_MATCH_TYPES = frozenset({MatchType.TWO_WAY, MatchType.THREE_WAY})
 # A service line given as one amount: quantity 1, UN/ECE Rec 20 "one".
 SERVICE_LINE_UNIT = "C62"

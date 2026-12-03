@@ -60,6 +60,13 @@ ADR records.
    are 404 (RLS hides them); archived ones are 422 `shipment_archived` / `sales_order_archived`.
    Reads show `allocated_amount` and `unallocated_amount` (= total − allocated) on service bills and
    `null` on goods bills.
+   **What counts as a cost.** A shipment's or sales order's costs (the BM-140/141 read models, e.g.
+   `GET /shipments/{id}/costs`) count only live allocations (`archived_at IS NULL`) of bills that
+   are themselves live and not cancelled. Cancelling a bill or archiving a draft leaves its
+   allocations as they were: they stay on the bill as the record of what it charged, and the bill
+   is locked so they can't change. Readers therefore join the bill and filter on its status and
+   `archived_at`; `VendorBillAllocationRepository.counted` is that query, and cost read models use
+   it rather than summing `vendor_bill_allocations` alone.
 6. **Visibility and permissions** are those of goods bills: `SensitiveResource.VENDOR_BILL`
    (403 `costs_hidden` for roles that may not see costs), `finance:write` to write. Allocations
    inherit it. Events carry references and counts, never amounts.
@@ -71,7 +78,7 @@ ADR records.
 - `vendor_bills.purchase_order_id`, `vendor_bill_lines.purchase_order_line_id` and `product_id`
   become nullable: code reading them handles `NULL` (the goods paths assert it can't happen).
 - Migration 0460's downgrade refuses while any service bill exists, since its lines can't become
-  goods lines; archive and remove them first.
+  goods lines; remove them first (archived service bills still count).
 - A service bill belongs to the caller's legal entity, else the workspace default (there is no
   purchase order to follow).
 - The frontend's generated `VendorBillRead.purchase_order_id` type becomes nullable.

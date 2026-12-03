@@ -216,7 +216,8 @@ def downgrade() -> None:
     if found:
         raise RuntimeError(
             f"Migration 0460 can't be downgraded: {found} service bill(s) exist. Service bills "
-            "have no purchase order and can't become goods bills; archive and remove them first."
+            "have no purchase order and can't become goods bills; remove them first "
+            "(archived ones count too)."
         )
 
     for column in INDEXED:
