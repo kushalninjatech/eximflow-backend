@@ -810,23 +810,25 @@ class DemoFlows:
     # ---------------------------------------------------------------- automations
 
     async def automations(self) -> None:
-        """Approval levels per automation, and a few decisions so the stats aren't empty."""
+        """Approval levels per automation, and a few decisions so the stats aren't empty.
+
+        Every policy stays at "always ask": raising a level needs the pair's autonomy gate met on
+        the workspace's own evidence (ADR 0213, ADR 0210 §5.1), and a fresh demo workspace has
+        none. The gates read real shadow comparisons, real human decisions and the deployment's
+        nightly golden-set results (`evals/results/latest.json`, shared by every tenant), so the
+        seed does not invent evidence for them; `send_message` to a customer has no gate at all
+        and can never run on its own. The Automations readiness screen shows what each pair still
+        needs. Lowering is always allowed, so re-seeding an older demo workspace also works."""
         policies = [
-            ("smart_inbox", "send_message", "customer", "ask_if_unsure", "0.9000"),
-            ("follow_ups", "send_reminder", "regular_forwarder", "act_then_tell", "0.8500"),
-            ("follow_ups", "send_reminder", "customer", "always_ask", None),
-            ("document_check", "request_amendment", "regular_forwarder", "always_ask", None),
-            ("collections", "send_payment_reminder", "customer", "always_ask", None),
-            ("live_tracking", "send_buyer_update", "customer", "ask_if_unsure", "0.9000"),
+            ("smart_inbox", "send_message", "customer"),
+            ("follow_ups", "send_reminder", "regular_forwarder"),
+            ("follow_ups", "send_reminder", "customer"),
+            ("document_check", "request_amendment", "regular_forwarder"),
+            ("collections", "send_payment_reminder", "customer"),
+            ("live_tracking", "send_buyer_update", "customer"),
         ]
-        for key, action, recipient, level, threshold in policies:
-            body: dict[str, Any] = {
-                "action_type": action,
-                "recipient_class": recipient,
-                "level": level,
-            }
-            if threshold is not None:
-                body["confidence_threshold"] = threshold
+        for key, action, recipient in policies:
+            body = {"action_type": action, "recipient_class": recipient, "level": "always_ask"}
             await self.api.call("PUT", f"automations/{key}/policy", body)
         # Decide some of what's waiting so the stats aren't empty: the bank advice's
         # acknowledgement is approved as-is (the PO's stays for the walkthrough), and the PI is

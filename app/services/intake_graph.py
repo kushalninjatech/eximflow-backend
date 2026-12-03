@@ -70,6 +70,7 @@ from app.core.integration_constants import (
 )
 from app.core.logging import get_logger
 from app.core.order_constants import RequirementSource
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import SHADOW_PAYMENT_ADVICE_TASK, ShadowJob, shadow_scope
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
@@ -1176,6 +1177,10 @@ class IntakeGraph:
             ai_run_id=uuid.UUID(st.runs["classify"]) if "classify" in st.runs else None,
             dedupe_key=f"intake:{st.message_id}:ack",
             inbound_excerpts=[st.original[:4000]],
+            # A reader's classification of an outside message triggered it; the words are our
+            # acknowledgement template (ADR 0213).
+            trigger_provenance=Provenance.AI_UNTRUSTED_INPUT,
+            content_provenance=ContentProvenance.TEMPLATE,
         )
         try:
             async with UnitOfWork(s).savepoint():

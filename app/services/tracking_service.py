@@ -32,6 +32,7 @@ from app.core.constants import AuditAction, Channel, TimerStatus, TradeDirection
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.logging import get_logger
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import ShadowJob
 from app.core.shipment_constants import (
     PARALLEL_TRACKS,
@@ -838,6 +839,9 @@ class TrackingService:
                         ),
                     },
                     dedupe_key=f"tracking:{shipment.id}:{alert.dedupe_key}"[:200],
+                    # Carrier data triggered it; the words are our buyer-update template.
+                    trigger_provenance=Provenance.EXTERNAL_SYSTEM,
+                    content_provenance=ContentProvenance.TEMPLATE,
                 )
             )
         except (AppError, ValidationError) as exc:

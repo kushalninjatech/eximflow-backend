@@ -59,6 +59,16 @@ class RouteReason(StrEnum):
     # It would have run on its own, but this month's allowance for automatic actions is used up
     # and the workspace chose to pause (ADR 0214): a person approves it instead.
     ALLOWANCE_EXHAUSTED = "allowance_exhausted"
+    # Earned autonomy v2 (ADR 0213, ADR 0210 §5.1-5.2).
+    # Triggered by what a reader took from outside the company (or nobody said where it came
+    # from), and the action doesn't allow an untrusted trigger.
+    UNTRUSTED_TRIGGER = "untrusted_trigger"
+    # The words were not our own template (or nobody said who wrote them): in v1 a person reads
+    # every message a model worded.
+    AI_FREE_TEXT = "ai_free_text"
+    # No autonomy gate exists for this action and recipient class (or for the policy's level):
+    # it can't run on its own whatever the policy says.
+    NO_GATE = "no_gate"
 
 
 class AutonomyLevel(StrEnum):
@@ -189,6 +199,10 @@ class ActionSpec:
     # Applied inside our own database when approved (no external side effect, so no outbox
     # item): a registered `ApprovalApplier` carries it out in the approval's transaction.
     applies_internally: bool = False
+    # May still run on its own when what triggered it was read from outside the company (ADR
+    # 0210 §5.2). Only a template reminder to a contact already in master data: a crafted email
+    # can at most make us send one extra templated reminder.
+    tainted_trigger_allowed: bool = False
 
     @property
     def never_automatic(self) -> bool:
@@ -210,6 +224,7 @@ def _spec(
     money: bool = False,
     decision: bool = False,
     internal: bool = False,
+    tainted: bool = False,
 ) -> ActionSpec:
     return ActionSpec(
         type=t,
@@ -217,6 +232,7 @@ def _spec(
         affects_money=money,
         is_decision=decision,
         applies_internally=internal,
+        tainted_trigger_allowed=tainted,
     )
 
 
@@ -224,7 +240,7 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
     s.type: s
     for s in (
         _spec(ActionType.SEND_MESSAGE, sends=True),
-        _spec(ActionType.SEND_REMINDER, sends=True),
+        _spec(ActionType.SEND_REMINDER, sends=True, tainted=True),
         _spec(ActionType.SEND_DOCUMENT, sends=True),
         _spec(ActionType.SEND_BUYER_UPDATE, sends=True),
         _spec(ActionType.REQUEST_AMENDMENT, sends=True),
@@ -287,6 +303,13 @@ def action_spec(action: ActionType) -> ActionSpec:
     return ACTIONS[action]
 
 
+# Actions that may run on their own after an untrusted trigger: see
+# `ActionSpec.tainted_trigger_allowed`.
+TAINTED_TRIGGER_ALLOWED: Final = frozenset(
+    t for t, s in ACTIONS.items() if s.tainted_trigger_allowed
+)
+
+
 def may_propose(automation: AutomationKey, action: ActionType) -> bool:
     return action in AUTOMATION_ACTIONS[automation]
 
@@ -300,3 +323,53 @@ class RiskFlag(StrEnum):
     CHAT_DRAFT = "chat_draft"
     # The conversation had read messages or documents from outside the company earlier.
     UNTRUSTED_CONTEXT = "untrusted_context"
+    # What triggered it was read from outside the company by a reader (ADR 0213): a person
+    # checks it, unless the action allows an untrusted trigger (template reminders).
+    UNTRUSTED_TRIGGER = "untrusted_trigger"
+    # The words were written by a model rather than taken from our own template (ADR 0213).
+    AI_FREE_TEXT = "ai_free_text"
+
+
+class RejectReasonCode(StrEnum):
+    """Why a person rejected, undid or reported an AI action (ADR 0210 §5.3). Optional for a
+    person; the first four are critical errors (they block a gate, and demote a policy in part 2
+    of ADR 0213)."""
+
+    WRONG_RECIPIENT = "wrong_recipient"
+    WRONG_RECORD = "wrong_record"
+    WRONG_FACT = "wrong_fact"
+    WRONG_LANGUAGE = "wrong_language"
+    DUPLICATE = "duplicate"
+    NOT_NEEDED = "not_needed"
+    TONE = "tone"
+    OTHER = "other"
+
+
+CRITICAL_REASON_CODES: Final = frozenset(
+    {
+        RejectReasonCode.WRONG_RECIPIENT,
+        RejectReasonCode.WRONG_RECORD,
+        RejectReasonCode.WRONG_FACT,
+        RejectReasonCode.WRONG_LANGUAGE,
+    }
+)
+
+
+class DecidedVia(StrEnum):
+    """Where a person decided an approval (ADR 0210 §7): recorded by the channels that know."""
+
+    WEB = "web"
+    APP = "app"
+    WHATSAPP = "whatsapp"
+    MCP = "mcp"
+
+
+class DemotionReason(StrEnum):
+    """Why a policy was lowered to `always_ask` without a person asking (ADR 0213)."""
+
+    # A rejection, an undo or a "this was wrong" report with a critical reason code (part 2).
+    CRITICAL_ERROR = "critical_error"
+    # The outbound scanner blocked an item this policy would have sent on its own (part 2).
+    SCAN_BLOCKED = "scan_blocked"
+    # Migration 0122: every level raised before gates existed was raised without evidence.
+    GATE_RESET = "gate_reset"

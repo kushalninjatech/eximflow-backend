@@ -263,10 +263,12 @@ class Walkthrough:
         edited = po_ack["payload"]["body"] + "\n\nWe will send the proforma invoice tomorrow."
         done = await api.post(
             f"approvals/{po_ack['id']}/approve",
-            {"edits": {"body": edited}, "allow_similar": True},
+            {"edits": {"body": edited}},
             expect=(200,),
         )
-        t.say(f"Approved with edits: {done['status']}; similar messages may now run on their own")
+        # No "allow similar": a message to a customer has no autonomy gate, so it always waits
+        # for a person (ADR 0213, ADR 0210 §5.1).
+        t.say(f"Approved with edits: {done['status']}; similar messages still wait for a person")
         t.facts["approved_status"] = done["status"]
 
     # ---------------------------------------------------------------- 6. shipments

@@ -55,6 +55,7 @@ from app.core.order_constants import (
     PaymentMethod,
     RequirementField,
 )
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.intake import RequirementAnalysis
@@ -757,6 +758,9 @@ class RequirementAnalysisService:
             ),
             ai_run_id=run_id,
             dedupe_key=f"requirement:{req.id}:clarify:{digest}",
+            # Gaps a reader found in an outside enquiry; the question is our template.
+            trigger_provenance=Provenance.AI_UNTRUSTED_INPUT,
+            content_provenance=ContentProvenance.TEMPLATE,
         )
         return await self._propose(ctx, s, proposal)
 
@@ -819,6 +823,8 @@ class RequirementAnalysisService:
             ),
             ai_run_id=run_id,
             dedupe_key=f"requirement:{req.id}:quotation:{quotation.id}",
+            trigger_provenance=Provenance.AI_UNTRUSTED_INPUT,
+            content_provenance=ContentProvenance.TEMPLATE,
         )
         return quotation.id, await self._propose(ctx, s, proposal)
 

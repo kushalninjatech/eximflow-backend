@@ -5925,3 +5925,23 @@ FX_CONTRACT_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"fx_contract": "Forward contract"})
 TIMER_KIND_LABELS.update({"fx_contract.maturity": "a forward contract reaching maturity"})
+
+# --- #23 autonomy gates (ADR 0213)
+ROUTE_REASON_LABELS.update(
+    {
+        "untrusted_trigger": (
+            "Prompted by an outside message or document, so a person checks it first."
+        ),
+        "ai_free_text": "Worded by AI rather than your own template, so a person reads it first.",
+        "no_gate": "This can't run on its own yet: it hasn't earned that level.",
+    }
+)
+SCAN_FINDING_LABELS.update(
+    {
+        "untrusted_trigger": "Prompted by an outside message or document",
+        "ai_free_text": "Worded by AI, not from your template",
+    }
+)
+AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
+    "not_met": "This can't run on its own yet. Still missing: {missing}.",
+}

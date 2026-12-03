@@ -24,11 +24,13 @@ from app.core.approval_constants import (
     ApprovalStatus,
     AutomationKey,
     RecipientClass,
+    RejectReasonCode,
     RouteReason,
     action_spec,
     may_propose,
 )
 from app.core.constants import Channel, OutboxStatus
+from app.core.provenance import ContentProvenance, Provenance
 from app.schemas.common import CurrencyCode, Decimal4, PositiveMoney, StrictModel
 from app.schemas.pagination import Page
 
@@ -131,6 +133,10 @@ class ProposalCreate(StrictModel):
     # Proposed by a desk turn (ADR 0211).
     desk_case_id: uuid.UUID | None = None
     desk_turn_id: uuid.UUID | None = None
+    # Where it came from (ADR 0213): the least trusted provenance of the facts that triggered it,
+    # and who chose the words. Unstated means unknown, and unknown never runs on its own.
+    trigger_provenance: Provenance | None = None
+    content_provenance: ContentProvenance | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> ProposalCreate:
@@ -241,6 +247,9 @@ class ApproveRequest(StrictModel):
 
 class RejectRequest(StrictModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    # Why, as a code (ADR 0210 §5.3). Optional for a person; the critical codes (wrong recipient,
+    # record, fact or language) count against the automation's autonomy gate.
+    reason_code: RejectReasonCode | None = None
 
 
 class ContactRef(BaseModel):
@@ -304,6 +313,11 @@ class ApprovalRead(BaseModel):
     # Proposed by a desk (ADR 0211): open the case to see the turn and why.
     desk_case_id: uuid.UUID | None = None
     desk_turn_id: uuid.UUID | None = None
+    # Earned autonomy v2 (ADR 0213). None on older approvals.
+    trigger_provenance: Provenance | None = None
+    content_provenance: ContentProvenance | None = None
+    reject_reason_code: RejectReasonCode | None = None
+    decided_via: str | None = None
     created_at: datetime
     version: int
 

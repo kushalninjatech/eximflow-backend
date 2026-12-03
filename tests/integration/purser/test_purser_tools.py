@@ -15,13 +15,14 @@ from app.core.approval_constants import AutomationKey, AutonomyLevel
 from app.core.constants import Role
 from app.core.purser_constants import ToolStatus
 from app.db.session import tenant_session
-from app.models.approval import Approval
+from app.models.approval import Approval, AutonomyPolicy
 from app.models.document import Document, DocumentField
 from app.models.memory import MemoryItem
 from app.models.rule_pack import RuleSuggestion
 from app.repositories.approval import ApprovalRepositories
 from app.schemas.automation import PolicyWrite
 from app.services.approval_service import ApprovalSettings
+from app.services.automation_readiness_service import AutonomyGateNotMetError
 from app.services.automation_service import AutomationService
 from app.services.memory_index import MemoryIndex
 from app.services.purser.toolbox import PurserToolbox, ToolContext
@@ -272,14 +273,27 @@ async def test_purser_drafts_never_run_automatically_even_with_a_permissive_poli
     ws: Workspace, demo: Demo
 ) -> None:
     owner = await current_user(ws)
+    permissive = PolicyWrite(
+        action_type="send_message",
+        recipient_class="customer",
+        level=AutonomyLevel.ACT_THEN_TELL,
+    )
+    # No autonomy gate exists for messages to customers, so the policy can't be set (ADR 0213)...
+    with pytest.raises(AutonomyGateNotMetError):
+        async with tenant_session(human_ctx(owner), ws.sessions) as s:
+            await AutomationService(human_ctx(owner), ApprovalRepositories.on(s)).put_policy(
+                AutomationKey.PURSER, permissive
+            )
+    # ...so store it as if it had been (a row from before gates existed).
     async with tenant_session(human_ctx(owner), ws.sessions) as s:
-        await AutomationService(human_ctx(owner), ApprovalRepositories.on(s)).put_policy(
-            AutomationKey.PURSER,
-            PolicyWrite(
-                action_type="send_message",
-                recipient_class="customer",
-                level=AutonomyLevel.ACT_THEN_TELL,
-            ),
+        await ApprovalRepositories.on(s).policies.add(
+            AutonomyPolicy(
+                tenant_id=ws.tenant_id,
+                automation=AutomationKey.PURSER.value,
+                action_type=permissive.action_type.value,
+                recipient_class=permissive.recipient_class.value,
+                level=permissive.level.value,
+            )
         )
     # Make the contact "known" is not needed: chat_draft is a risk flag, so it always asks.
     await run(
