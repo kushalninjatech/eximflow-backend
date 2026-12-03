@@ -379,6 +379,9 @@ def test_advance_filing_update_keeps_only_what_was_sent() -> None:
         {"filer": "customs"},
         {"reason": "   "},
         {"filed_at": "2026-12-01T09:30:00"},
+        # status is NOT NULL: leave it out to keep it, never send null (a 422, not a DB error).
+        {"status": None},
+        {"status": None, "reference": "BE-1234567"},
         {"version": 2},
         {"code": "OTHER"},
     ],
@@ -386,6 +389,24 @@ def test_advance_filing_update_keeps_only_what_was_sent() -> None:
 def test_advance_filing_update_refuses_bad_input(body: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         AdvanceFilingUpdate.model_validate(body)
+
+
+def test_levy_rate_and_currencies_use_the_shared_input_types() -> None:
+    """A rate sent as a JSON number is refused (it can't be exact); currencies are the shared
+    `CurrencyCode`, normalised to upper case like `LandedCostRead.currency`."""
+    [duty] = _examples(DutyLineRead)
+    with pytest.raises(ValidationError, match="so it stays exact"):
+        DutyLineRead.model_validate({**duty, "rate": 7.5})
+    assert DutyLineRead.model_validate({**duty, "currency": "inr"}).currency == "INR"
+    [result] = _examples(DutyComputeResult)
+    with pytest.raises(ValidationError):
+        DutyComputeResult.model_validate({**result, "currency": "RUPEES"})
+    assert DutyComputeResult.model_validate({**result, "currency": "inr"}).currency == "INR"
+
+
+def test_reads_carry_who_created_and_last_changed_the_record() -> None:
+    for model in (PreAlertRead, AdvanceFilingRead, DutyLineRead):
+        assert {"created_by", "updated_by"} <= set(model.model_fields), model.__name__
 
 
 # ---------------------------------------------------------------- no routes (AC6)

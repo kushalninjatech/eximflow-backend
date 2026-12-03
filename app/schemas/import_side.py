@@ -4,8 +4,10 @@ result and landed cost.
 The contract the wave-1 tickets (pre-alerts, advance filings, duty computation, landed cost) build
 on; field names are fixed. Money is a Decimal sent and returned as a string with 4 decimals
 (`Decimal4`); a levy rate is a percentage with 4 decimals (`"7.5000"` = 7.5 %), like the packs'
-`ImportLevy.rate`. Floats are refused on input. Every read carries an example that validates
-against it (`tests/schemas/test_import_side.py`).
+`ImportLevy.rate`. `LevyRate` refuses floats (`DecimalIn`), so an input that reuses it gets an
+exact value; an amount a wave-1 input takes uses `Money`/`MoneyOrZero` (`app/schemas/money.py`),
+not the read-only `Decimal4`. Every read carries an example that validates against it
+(`tests/schemas/test_import_side.py`).
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from pydantic import (
 
 from app.core.constants import AdvanceFilingStatus, DutySource
 from app.packs.facts import FactStatus, FilingParty
-from app.schemas.common import CurrencyCode, Decimal4, StrictModel
+from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
 from app.schemas.money import Notes, Reason
 
 _RATE_SCALE = Decimal("0.0001")
@@ -38,8 +40,9 @@ def _rate4(value: Decimal) -> str:
     return format(value.quantize(_RATE_SCALE), "f")
 
 
-# A levy rate: percentage of the base with 4 decimals (NUMERIC(9,4)); "7.5000" is 7.5 %.
-LevyRate = Annotated[Decimal, PlainSerializer(_rate4, return_type=str, when_used="json")]
+# A levy rate: percentage of the base with 4 decimals (NUMERIC(9,4)); "7.5000" is 7.5 %. A float
+# is refused, so the type is safe to reuse on input.
+LevyRate = Annotated[DecimalIn, PlainSerializer(_rate4, return_type=str, when_used="json")]
 Ref64 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Text100 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 # A document type code (CI, PL, BL, AWB, COO ...), as the document type registry spells them.
@@ -167,6 +170,8 @@ class AdvanceFilingRead(BaseModel):
             "archived_at": None,
             "created_at": "2026-12-01T09:31:00Z",
             "updated_at": "2026-12-01T09:31:00Z",
+            "created_by": None,
+            "updated_by": _USER,
         }
     )
 
@@ -193,11 +198,16 @@ class AdvanceFilingRead(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Who made / last changed the row (null for system writes); always filled from the row.
+    created_by: uuid.UUID | None = None
+    updated_by: uuid.UUID | None = None
 
 
 class AdvanceFilingUpdate(StrictModel):
     """What a person records on a filing: who files it, the deadline when the pack's can't be
-    computed, and what the filer reported. Only the fields sent change (`If-Match` required)."""
+    computed, and what the filer reported. Only the fields sent change (`If-Match` required).
+    `status` can be left out but not sent as null (the column is NOT NULL); the other fields
+    accept null to clear them."""
 
     status: AdvanceFilingStatus | None = None
     filer: FilingParty | None = None
@@ -211,6 +221,8 @@ class AdvanceFilingUpdate(StrictModel):
     def _something_changes(self) -> Self:
         if not self.model_fields_set:
             raise ValueError("Send at least one field to change.")
+        if "status" in self.model_fields_set and self.status is None:
+            raise ValueError("Send a status, or leave it out to keep the current one.")
         return self
 
 
@@ -231,6 +243,8 @@ _DUTY_LINE_EXAMPLE: dict[str, Any] = {
     "fact_status": "verified",
     "created_at": "2026-12-01T09:31:00Z",
     "updated_at": "2026-12-01T09:31:00Z",
+    "created_by": None,
+    "updated_by": None,
 }
 
 
@@ -248,12 +262,15 @@ class DutyLineRead(BaseModel):
     base_amount: Decimal4
     rate: LevyRate | None
     amount: Decimal4
-    currency: str
+    currency: CurrencyCode
     recoverable: bool | None
     source: DutySource
     fact_status: FactStatus | None
     created_at: datetime
     updated_at: datetime
+    # Who made / last changed the row (null for system writes); always filled from the row.
+    created_by: uuid.UUID | None = None
+    updated_by: uuid.UUID | None = None
 
 
 class DeclarationLineDuties(BaseModel):
@@ -305,7 +322,7 @@ class DutyComputeResult(BaseModel):
     )
 
     declaration_id: uuid.UUID
-    currency: str
+    currency: CurrencyCode
     value_basis: str | None
     lines: list[DeclarationLineDuties]
     total_amount: Decimal4

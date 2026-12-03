@@ -30,6 +30,8 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0354"
+# The ticket reserved down_revision 0075, but 0075 already has a child (0461 -> 0122); chaining to
+# the head keeps one head (tests/integration/test_migrations.py). See ADR 0283 section 7.
 down_revision: str | None = "0122"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

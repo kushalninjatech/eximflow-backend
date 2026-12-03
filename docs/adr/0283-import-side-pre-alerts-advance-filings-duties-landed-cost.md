@@ -91,6 +91,10 @@ shipment or declaration, keyset pages); schemas in `app/schemas/import_side.py` 
 **No route is added here**: each wave-1 ticket owns its endpoints, services, permissions, audit
 and events. Table, column and schema field names are fixed for them.
 
+Migration 0354 chains to `0122`, not to the `0075` the ticket reserved: `0075` already had a child
+when this was built (`0075 → 0461 → 0122`), and the migrations must keep a single head
+(`tests/integration/test_migrations.py`). The revision id itself is unchanged.
+
 ## Consequences
 
 - Wave-1 tickets build on disjoint files: pre-alerts, advance filings, duty computation and landed

@@ -137,7 +137,15 @@ class CustomsDutyLineRepository(BaseRepository[CustomsDutyLine]):
         cursor: str | None = None,
         limit: int | None = None,
     ) -> tuple[builtins.list[CustomsDutyLine], str | None]:
-        """A page of a declaration's duty lines, grouped by declaration line in levy order."""
+        """A page of a declaration's duty lines, grouped by declaration line in levy order.
+
+        The groups come in declaration-line *id* order, not `line_no` order as in
+        `list_for_declaration`: `BaseRepository.page` builds the keyset cursor from the paged
+        model's own columns, and `line_no` lives on the joined `CustomsDeclarationLine`. A screen
+        that shows duties by line number uses `list_for_declaration` (a declaration's duty lines
+        are its lines times its levies, so one query is enough); this page is for exports and
+        sync that only need every row once.
+        """
         stmt = (
             select(CustomsDutyLine)
             .join(
