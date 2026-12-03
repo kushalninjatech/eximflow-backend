@@ -44,6 +44,22 @@ class CapabilityRead(BaseModel):
     basis: str  # why, from the pack's data
 
 
+# --- #21 pack tiers
+from app.packs.coverage import Tier, TierRow  # noqa: E402
+
+
+class TierRowRead(BaseModel):
+    """One row of the pack's tier (ADR 0300): its depth, why, and what Deep still needs."""
+
+    row: TierRow
+    depth: str  # deep / standard / basic
+    basis: str  # why, from the pack's data
+    missing: str | None  # what Deep still needs, in words; None when the row is Deep
+
+
+# --- end #21
+
+
 class CountryPackSummary(BaseModel):
     code: str
     name: str
@@ -55,6 +71,12 @@ class CountryPackSummary(BaseModel):
     incentive_programmes: int
     parameters: int
     capabilities: list[CapabilityRead]
+    # --- #21 pack tiers (ADR 0300): the overall tier and how many of its facts are verified.
+    tier: Tier
+    tier_label: str
+    facts_verified: int
+    facts_to_verify: int
+    # --- end #21
 
 
 class CountryPackList(BaseModel):
@@ -382,6 +404,7 @@ class CountryPackDetail(PackFactsRead, CountryPackSummary):
     parameters_list: list[ParameterRead]
     notes: list[str]
     sources: list[str]
+    tier_rows: list[TierRowRead]  # --- #21 pack tiers
 
 
 class WorkspacePacksUpdate(StrictModel):

@@ -658,3 +658,41 @@ class NumberingRule(PackFact):
         if self.max_length is not None and len(number) > self.max_length:
             return False
         return self.pattern is None or self.pattern.fullmatch(number) is not None
+
+
+# --- #21 pack tiers
+# "The country has no such rule", stated as a fact (ADR 0300). An empty field means "the pack
+# states nothing yet" (ADR 0230 §1); a `NoRule` says the jurisdiction itself has none (no FX
+# repatriation rule, no export incentive, no VAT, no statutory invoice numbering...), with its
+# provenance, so a pack can reach Deep on that row without inventing a rule.
+
+# The rows of the tier table (`app.packs.coverage.TierRow` values; a test keeps them equal).
+NO_RULE_TOPICS: Final = (
+    "tax_ids",
+    "registrations",
+    "invoice_tax",
+    "destination",
+    "export_declaration",
+    "import_declaration",
+    "proceeds",
+    "incentives",
+    "fiscal_year_numbering",
+    "retention",
+    "residency",
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NoRule(PackFact):
+    """The jurisdiction has no rule on `topic` (a tier row), in the source's words."""
+
+    code: str
+    topic: str  # a `TierRow` value
+    statement: str  # what the country doesn't have, in words ("No export proceeds rule.")
+
+    def __post_init__(self) -> None:
+        PackFact.__post_init__(self)
+        _code(self.code, "a no-rule code")
+        if self.topic not in NO_RULE_TOPICS:
+            raise ValueError(f"a no-rule topic is a tier row: {self.topic!r}")
+        _text(self.statement, "a no-rule statement")

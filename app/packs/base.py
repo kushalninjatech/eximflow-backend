@@ -30,6 +30,7 @@ from app.packs.facts import (
     CustomsValueRule,
     DocumentLanguageRule,
     EInvoiceScheme,
+    NoRule,
     NumberingRule,
     PackCalendar,
     PackFact,
@@ -823,6 +824,11 @@ class CountryPack:
     document_declarations: tuple[DocumentDeclaration, ...] = ()
     # Accounting labels for voucher sync (ADR 0117); None means the generic "Tax".
     accounting: AccountingProfile | None = None
+    # --- #21 pack tiers
+    # Rules the jurisdiction doesn't have, stated as facts (ADR 0300): they let a tier row reach
+    # Deep where "no such rule" is the honest answer. Empty: the pack states none.
+    no_rules: tuple[NoRule, ...] = ()
+    # --- end #21
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
@@ -874,6 +880,9 @@ class CountryPack:
             yield key(language, "document_language", language.document), language
         for numbering in self.numbering:
             yield key(numbering, "numbering", numbering.document), numbering
+        # --- #21 pack tiers: last, so no other fact's key changes (`no_rule:NO_FX_RULE`).
+        for no_rule in self.no_rules:
+            yield key(no_rule, "no_rule", no_rule.code), no_rule
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -898,6 +907,7 @@ class CountryPack:
             else None,
             document_languages=keep(self.document_languages),
             numbering=keep(self.numbering),
+            no_rules=keep(self.no_rules),  # --- #21 pack tiers
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
