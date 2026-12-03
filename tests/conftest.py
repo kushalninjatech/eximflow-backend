@@ -79,11 +79,12 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 # --- CI sharding: PYTEST_SHARD_TOTAL=N PYTEST_SHARD_INDEX=k runs only the test files whose crc32
 # lands on shard k (whole files, so module fixtures stay together). Unset = run everything.
+# The variables are removed once read: tests that run pytest in a subprocess must see all their tests.
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    total = int(os.environ.get("PYTEST_SHARD_TOTAL", "1"))
+    total = int(os.environ.pop("PYTEST_SHARD_TOTAL", "1"))
+    index = int(os.environ.pop("PYTEST_SHARD_INDEX", "0"))
     if total <= 1:
         return
-    index = int(os.environ["PYTEST_SHARD_INDEX"])
     keep: list[pytest.Item] = []
     drop: list[pytest.Item] = []
     for item in items:
