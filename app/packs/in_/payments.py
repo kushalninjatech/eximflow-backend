@@ -103,3 +103,108 @@ REALISATION = RealisationScheme(
     certificate=EBRC_FORMAT,
     notes=("e-BRC data is drafted for you to check; it is never filed automatically.",),
 )
+
+
+# --- #283 realisation requests
+# Extension, write-off and reduction requests (ADR 0375), from the Foreign Exchange Management
+# (Export and Import of Goods and Services) Regulations, 2026 (FEMA 23(R)/2026-RB, in force from
+# 01-10-2026, as amended up to 02-11-2026), read on rbi.org.in on 2026-12-03:
+# - Reg 5(1), last proviso: the Authorised Dealer may, on request by an exporter citing reasons
+#   for the delay, allow extension of time. No maximum period is stated.
+# - Reg 6: the Authorised Dealer may, on the exporter's request citing reasons for
+#   under-realisation or non-realisation, allow reduction in realisation of export value. No
+#   percentage is stated. Proviso: up to ₹10 lakh (or its foreign-currency equivalent) per
+#   shipping bill or invoice, the reduction (including non-realisation) may be allowed on the
+#   exporter's declaration.
+# The Master Direction - Export of Goods and Services (and its write-off percentages) is
+# superseded from 01-10-2026, so no write-off or reduction percentage is carried here.
+import dataclasses as _dataclasses  # noqa: E402
+from datetime import date as _date  # noqa: E402
+
+from app.packs.base import (  # noqa: E402
+    RealisationRequestKind,
+    RealisationRequestRule,
+    RequestLimit,
+    RequestLimitMeasure,
+)
+
+FEMA_2026 = "https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277"
+REQUESTS_ACCESSED = _date(2026, 12, 3)
+AD_BANK = "Authorised Dealer (AD) bank"
+_REG_2026_START = _date(2026, 10, 1)
+
+# TODO(verify): Reg 6 proviso threshold of ₹10 lakh per shipping bill or invoice (reduction or
+# non-realisation on the exporter's declaration), and how the AD bank converts foreign currency.
+DECLARATION_LIMIT = RequestLimit(
+    key="declaration_threshold",
+    label="Export value up to which your declaration is enough (above it the bank decides on "
+    "your reasons), per shipping bill or invoice",
+    measure=RequestLimitMeasure.EXPORT_VALUE,
+    value=Decimal(1_000_000),
+    currency="INR",
+    sources=(FEMA_2026,),
+    accessed_on=REQUESTS_ACCESSED,
+    effective_from=_REG_2026_START,
+    verify="₹10 lakh threshold of FEMA 23(R)/2026-RB Reg 6 and its foreign-currency conversion",
+)
+
+REQUEST_RULES = (
+    # TODO(verify): extension of the realisation period by the AD bank, FEMA 23(R)/2026-RB
+    # Reg 5(1) last proviso; no maximum period stated (none carried).
+    RealisationRequestRule(
+        kind=RealisationRequestKind.EXTENSION,
+        authority=AD_BANK,
+        sources=(FEMA_2026,),
+        accessed_on=REQUESTS_ACCESSED,
+        required_documents=("Request to the AD bank citing the reasons for the delay",),
+        letter_template="in.realisation_extension",
+        notes=(
+            "FEMA 23(R)/2026-RB Reg 5(1): the AD bank may allow more time when it is satisfied "
+            "with the reasons; the regulation states no maximum.",
+        ),
+        verify="AD bank extension under FEMA 23(R)/2026-RB Reg 5(1); no maximum period stated",
+    ),
+    # TODO(verify): write-off as non-realisation under FEMA 23(R)/2026-RB Reg 6 (the 2026
+    # regulations have no separate write-off provision).
+    RealisationRequestRule(
+        kind=RealisationRequestKind.WRITE_OFF,
+        authority=AD_BANK,
+        sources=(FEMA_2026,),
+        accessed_on=REQUESTS_ACCESSED,
+        limits=(DECLARATION_LIMIT,),
+        required_documents=(
+            "Request to the AD bank citing the reasons for non-realisation",
+            "Your declaration, where the export value is up to ₹10 lakh per shipping bill or "
+            "invoice",
+        ),
+        letter_template="in.realisation_write_off",
+        notes=(
+            "FEMA 23(R)/2026-RB Reg 6 covers non-realisation; the write-off percentages of the "
+            "superseded Master Direction no longer apply from 01-10-2026.",
+        ),
+        verify="write-off as non-realisation under FEMA 23(R)/2026-RB Reg 6",
+    ),
+    # TODO(verify): reduction in export value by the AD bank, FEMA 23(R)/2026-RB Reg 6; no
+    # percentage stated (none carried).
+    RealisationRequestRule(
+        kind=RealisationRequestKind.REDUCTION,
+        authority=AD_BANK,
+        sources=(FEMA_2026,),
+        accessed_on=REQUESTS_ACCESSED,
+        limits=(DECLARATION_LIMIT,),
+        required_documents=(
+            "Request to the AD bank citing the reasons for under-realisation",
+            "Your declaration, where the export value is up to ₹10 lakh per shipping bill or "
+            "invoice",
+        ),
+        letter_template="in.realisation_reduction",
+        notes=(
+            "FEMA 23(R)/2026-RB Reg 6: the AD bank may allow a reduced realisation when it is "
+            "satisfied with the reasons; the regulation states no percentage.",
+        ),
+        verify="reduction in export value under FEMA 23(R)/2026-RB Reg 6; no percentage stated",
+    ),
+)
+
+REALISATION = _dataclasses.replace(REALISATION, requests=REQUEST_RULES)
+# --- end #283
