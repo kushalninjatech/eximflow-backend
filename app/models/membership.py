@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
@@ -46,3 +47,7 @@ class Membership(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, B
     )
     # The member's signature image (PUT /me/signature), stored in this workspace (ADR 0078).
     signature_key: Mapped[str | None] = mapped_column(String(300), default=None)
+
+    # --- #37 getting started
+    # When this member dismissed their getting-started checklist; NULL = showing.
+    getting_started_dismissed_at: Mapped[datetime | None] = mapped_column(default=None)

@@ -172,7 +172,7 @@ from app.repositories.messaging import (
 from app.repositories.money import OutgoingPaymentRepository, StatementRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
-from app.repositories.onboarding import OnboardingRepository
+from app.repositories.onboarding import GettingStartedRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -339,7 +339,7 @@ from app.services.message_service import MessageService
 from app.services.message_template_service import MessageTemplateService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
-from app.services.onboarding_service import OnboardingService
+from app.services.onboarding_service import GettingStartedService
 from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
 from app.services.outgoing_payment_service import OutgoingPaymentService
@@ -1038,10 +1038,10 @@ def get_dev_workspace_service(
 
 def get_onboarding_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
-) -> OnboardingService:
-    return OnboardingService(
+) -> GettingStartedService:
+    return GettingStartedService(
         ctx,
-        OnboardingRepository(db),
+        GettingStartedRepository(db),
         TenantRepository(db),
         AuditRepository(db),
         EventRepository(db),

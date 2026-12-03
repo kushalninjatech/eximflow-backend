@@ -9,7 +9,7 @@ from app.api.screens import screens
 from app.core.permissions import Permission
 from app.core.setup_constants import OnboardingStep
 from app.schemas.onboarding import OnboardingRead
-from app.services.onboarding_service import OnboardingService
+from app.services.onboarding_service import GettingStartedService, OnboardingService
 
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 
@@ -59,3 +59,36 @@ async def skip_onboarding_step(
     """Skip an optional step (owners and admins); the company step can't be skipped (409
     `onboarding_step_required`). Adding the step's data later still marks it done."""
     return await service.skip(step)
+
+
+# --- #37 getting started
+
+
+@router.post(
+    "/checklist/dismiss",
+    response_model=OnboardingRead,
+    operation_id="dismiss_getting_started",
+    dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("ONB-08"),
+    summary="Dismiss the getting-started checklist",
+)
+async def dismiss_getting_started(
+    service: GettingStartedService = Depends(get_onboarding_service),
+) -> OnboardingRead:
+    """Hide the checklist for the signed-in person only (repeating it changes nothing)."""
+    return await service.dismiss()
+
+
+@router.post(
+    "/checklist/restore",
+    response_model=OnboardingRead,
+    operation_id="restore_getting_started",
+    dependencies=[Depends(require(Permission.TENANT_READ))],
+    openapi_extra=screens("ONB-08"),
+    summary="Restore the getting-started checklist",
+)
+async def restore_getting_started(
+    service: GettingStartedService = Depends(get_onboarding_service),
+) -> OnboardingRead:
+    """Show the checklist again for the signed-in person."""
+    return await service.restore()

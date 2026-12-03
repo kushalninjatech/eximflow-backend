@@ -3,6 +3,7 @@ marks a person recorded."""
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import exists, func, select
@@ -11,14 +12,17 @@ from app.core.access_constants import OPEN_INVITATION_STATUSES, InvitationStatus
 from app.core.constants import MembershipStatus
 from app.core.integration_constants import ConnectionStatus, ImportStatus
 from app.models.company import CompanyBankAccount, CompanyRegistration
+from app.models.compose import GeneratedDocument
 from app.models.imports import Import
 from app.models.integration import IntegrationConnection
 from app.models.invitation import Invitation
 from app.models.membership import Membership
 from app.models.onboarding import OnboardingStepMark
+from app.models.orders import Quotation
 from app.models.party import Party
 from app.models.product import Product
 from app.models.rule_pack import RulePack
+from app.models.shipment import Shipment
 from app.repositories.base import BaseRepository
 
 
@@ -89,4 +93,35 @@ class OnboardingRepository(BaseRepository[OnboardingStepMark]):
 
     async def mark_for_update(self, step: str) -> OnboardingStepMark | None:
         stmt = select(OnboardingStepMark).where(OnboardingStepMark.step == step).with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+# --- #37 getting started
+
+
+@dataclass(frozen=True, slots=True)
+class GettingStartedFacts:
+    """What the getting-started checklist is computed from (never stored)."""
+
+    has_quotation: bool  # any status
+    has_shipment: bool
+    has_issued_document: bool  # a generated document finalised at least once (`issued_at` set)
+
+
+class GettingStartedRepository(OnboardingRepository):
+    """The checklist's extra facts and the caller's own dismissal (on their membership)."""
+
+    async def getting_started_facts(self) -> GettingStartedFacts:
+        stmt = select(
+            exists().where(Quotation.id.is_not(None)),
+            exists().where(Shipment.id.is_not(None)),
+            exists().where(GeneratedDocument.issued_at.is_not(None)),
+        )
+        row = (await self.db.execute(stmt)).one()
+        return GettingStartedFacts(bool(row[0]), bool(row[1]), bool(row[2]))
+
+    async def membership_of(self, user_id: uuid.UUID, *, lock: bool = False) -> Membership | None:
+        stmt = select(Membership).where(Membership.user_id == user_id)
+        if lock:
+            stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
