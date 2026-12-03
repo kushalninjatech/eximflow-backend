@@ -42,9 +42,7 @@ class Env:
     def __init__(
         self, *, actor: uuid.UUID | None = AUTHOR, permissions: frozenset[Permission] | None = None
     ) -> None:
-        self.ctx = TenantContext(
-            tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=actor
-        )
+        self.ctx = TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=actor)
         self.access = MagicMock()
         self.access.require = AsyncMock()
         self.access.permissions = permissions or frozenset()
@@ -291,7 +289,9 @@ async def test_without_a_next_step_the_task_title_names_the_kind() -> None:
     env = Env()
     env.tasks.create.return_value = SimpleNamespace(id=uuid.uuid4())
     await env.service.log(
-        _create(kind="meeting", create_task=True, next_step_at=(NOW + timedelta(days=2)).isoformat())
+        _create(
+            kind="meeting", create_task=True, next_step_at=(NOW + timedelta(days=2)).isoformat()
+        )
     )
     assert env.tasks.create.await_args.args[0].title == "Follow up: Meeting"
 
@@ -321,8 +321,6 @@ async def test_my_interactions_across_records_use_the_readable_types_and_whole_d
 
 async def test_a_caller_with_no_user_has_no_interactions_of_their_own() -> None:
     env = Env(actor=None)
-    page = await env.service.list(
-        InteractionListQuery(created_by_me=True), cursor=None, limit=None
-    )
+    page = await env.service.list(InteractionListQuery(created_by_me=True), cursor=None, limit=None)
     assert page.items == []
     env.repo.search.assert_not_awaited()
