@@ -380,6 +380,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.tally.hooks import register_tally_timers
 
     register_tally_timers(registry)
+
+    # --- #236 fx contracts: a forward contract past maturity with a balance (ADR 0373).
+    from app.services.fx_contract_service import register_fx_contract_timers
+
+    register_fx_contract_timers(registry)
     return registry
 
 

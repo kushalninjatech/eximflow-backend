@@ -60,6 +60,8 @@ class SubjectType(StrEnum):
     # reports, photos and comments.
     PRODUCT_CERTIFICATE = "product_certificate"
     INSPECTION = "inspection"
+    # --- #236 fx contracts: a forward contract booked with a bank (ADR 0373), finance only.
+    FX_CONTRACT = "fx_contract"
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +117,11 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(SubjectType.INSPECTION, Permission.TRADE_READ, Permission.TRADE_WRITE),
     )
 }
+
+# --- #236 fx contracts
+SUBJECTS[SubjectType.FX_CONTRACT] = SubjectSpec(
+    SubjectType.FX_CONTRACT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
 
 # Records a task can be about (a task on a task is not a thing).
 TASK_SUBJECTS = frozenset(SubjectType) - {SubjectType.TASK}

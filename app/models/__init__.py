@@ -437,3 +437,12 @@ __all__ = [
 from app.db.field_encryption import install as _install_field_encryption
 
 _install_field_encryption()
+
+# --- #236 fx contracts (ADR 0373)
+from app.models.fx_contract import (  # noqa: E402
+    FxContract,
+    FxContractRollover,
+    FxContractUtilisation,
+)
+
+__all__ += ["FxContract", "FxContractRollover", "FxContractUtilisation"]

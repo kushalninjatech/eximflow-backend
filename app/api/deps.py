@@ -3084,3 +3084,30 @@ def get_supplier_coa_service(
         DocumentRepositories.for_session(db),
         reader,
     )
+
+
+# --- #236 fx contracts (ADR 0373)
+from app.repositories.fx_contract import FxContractRepository  # noqa: E402
+from app.services.fx_contract_service import (  # noqa: E402
+    FxContractRepositories,
+    FxContractService,
+)
+
+
+async def get_fx_contract_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> FxContractService:
+    """Forward contracts (ADR 0373): finance data, recorded only."""
+    return FxContractService(
+        ctx,
+        FxContractRepositories(
+            contracts=FxContractRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        permissions=current.permissions,
+    )

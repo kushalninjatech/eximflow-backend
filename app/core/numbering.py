@@ -112,6 +112,8 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "inspection": ("QC/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "certificate_of_analysis": ("COA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }
+# --- #236 fx contracts: forward contracts booked with a bank (ADR 0373).
+DEFAULT_SERIES["fx_contract"] = ("FWD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 
 
 # ---------------------------------------------------------------- numbers kept by an import
