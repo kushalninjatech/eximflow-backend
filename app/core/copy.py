@@ -5950,7 +5950,8 @@ AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
 TALLY_SYNC_ERRORS.update(
     {
         "imported_opening_balance": (
-            "Imported as an opening balance, so it is already in your Tally books. Nothing was sent."
+            "Imported as an opening balance, so it is already in your Tally books. "
+            "EximFlow won't send it."
         ),
         "invoice_imported": (
             "{ref} came in as an opening balance, so post this entry in Tally by hand."

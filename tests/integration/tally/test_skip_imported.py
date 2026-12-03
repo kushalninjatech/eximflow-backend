@@ -183,26 +183,44 @@ async def test_ac3_live_invoice_still_queued(client: httpx.AsyncClient, ws: Work
     assert await sync_log(client, ws, source_type="invoice", source_id=imported_id) == []
 
 
-async def test_ac4_pending_dropped_sent_kept(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_ac4_pending_dropped_sent_kept(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     await ready(client, ws)
     _, buyer = await _buyer(client, ws)
     pending_inv, _ = await _import_invoice(client, ws, buyer, "OLD-INV-0001")
     sent_inv, _ = await _import_invoice(client, ws, buyer, "OLD-INV-0002")
+    doubt_inv, _ = await _import_invoice(client, ws, buyer, "OLD-INV-0003")
+    expired_inv, _ = await _import_invoice(client, ws, buyer, "OLD-INV-0004")
     pending_item = await _queue_as_before_the_fix(ws, pending_inv, "OLD-INV-0001")
     sent_item = await _queue_as_before_the_fix(ws, sent_inv, "OLD-INV-0002")
+    doubt_item = await _queue_as_before_the_fix(ws, doubt_inv, "OLD-INV-0003")
+    expired_item = await _queue_as_before_the_fix(ws, expired_inv, "OLD-INV-0004")
     await execute(
         ws,
         "UPDATE tally_sync_items SET status = 'succeeded', succeeded_at = now() WHERE id = :id",
         id=sent_item,
     )
+    # Sent, but the bridge never got Tally's answer: it may already be a voucher in Tally.
+    await execute(
+        ws,
+        "UPDATE tally_sync_items SET status = 'needs_attention', attempts = 1, "
+        "error_code = 'in_doubt', error_message = 'unknown' WHERE id = :id",
+        id=doubt_item,
+    )
+    # A lease ran out without a report and the item went back to the queue.
+    await execute(
+        ws,
+        "UPDATE tally_sync_items SET attempts = 1 WHERE id = :id",
+        id=expired_item,
+    )
     await _reconcile_invoice(ws, pending_inv)
     with capture_logs() as logs:
-        # A logger bound now writes to the capture (the app caches loggers on first use).
-        engine_module._log = structlog.get_logger("tally.engine").bind()
-        try:
-            await _reconcile_invoice(ws, sent_inv)
-        finally:
-            engine_module._log = structlog.get_logger("tally.engine")
+        # A logger bound now writes to the capture (the app caches loggers on first use);
+        # monkeypatch puts the engine's own logger back afterwards.
+        monkeypatch.setattr(engine_module, "_log", structlog.get_logger("tally.engine").bind())
+        for kept_inv in (sent_inv, doubt_inv, expired_inv):
+            await _reconcile_invoice(ws, kept_inv)
 
     [dropped] = await sync_log(client, ws, source_type="invoice", source_id=pending_inv)
     assert dropped["id"] == str(pending_item)
@@ -211,11 +229,23 @@ async def test_ac4_pending_dropped_sent_kept(client: httpx.AsyncClient, ws: Work
 
     [kept] = await sync_log(client, ws, source_type="invoice", source_id=sent_inv)
     assert (kept["id"], kept["status"], kept["error_code"]) == (str(sent_item), "succeeded", None)
+    [doubt] = await sync_log(client, ws, source_type="invoice", source_id=doubt_inv)
+    assert (doubt["id"], doubt["status"], doubt["error_code"]) == (
+        str(doubt_item),
+        "needs_attention",
+        "in_doubt",
+    )
+    [expired] = await sync_log(client, ws, source_type="invoice", source_id=expired_inv)
+    assert (expired["id"], expired["status"], expired["error_code"]) == (
+        str(expired_item),
+        "pending",
+        None,
+    )
     warnings = [e for e in logs if e["event"] == "tally_imported_record_already_sent"]
-    assert len(warnings) == 1
-    [warning] = warnings
-    assert warning["log_level"] == "warning"
-    assert warning["item_id"] == str(sent_item)
+    assert all(w["log_level"] == "warning" for w in warnings)
+    assert sorted(w["item_id"] for w in warnings) == sorted(
+        str(i) for i in (sent_item, doubt_item, expired_item)
+    )
     # Left for the accountant: no cancellation is queued either.
     assert await sync_log(client, ws, kind="cancel_voucher") == []
 
@@ -242,6 +272,28 @@ async def test_ac5_build_refuses_imported(client: httpx.AsyncClient, ws: Workspa
     assert _entries([entry]) == [("sales_voucher", "cancelled", IMPORTED_OPENING_BALANCE)]
     assert entry["error_message"] == copy.TALLY_SYNC_ERRORS[IMPORTED_OPENING_BALANCE]
     assert entry["attempts"] == 0
+
+
+async def test_ac5_build_holds_imported_item_a_bridge_already_took(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """An item whose lease ran out without a report may already be in Tally: `build` sends
+    nothing and leaves it in doubt for a person instead of dropping it."""
+    token = await ready(client, ws)
+    _, buyer = await _buyer(client, ws)
+    invoice_id, _ = await _import_invoice(client, ws, buyer)
+    item_id = await _queue_as_before_the_fix(ws, invoice_id, OLD_REF)
+    await execute(ws, "UPDATE tally_sync_items SET attempts = 1 WHERE id = :id", id=item_id)
+
+    assert (await lease(client, token))["jobs"] == []
+    [entry] = await sync_log(client, ws, source_type="invoice", source_id=invoice_id)
+    assert (entry["id"], entry["status"], entry["error_code"]) == (
+        str(item_id),
+        "needs_attention",
+        "in_doubt",
+    )
+    assert OLD_REF in entry["error_message"]
+    assert entry["attempts"] == 1
 
 
 async def test_ac6_other_tenant_import_ignored(
