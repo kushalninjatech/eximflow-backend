@@ -42,7 +42,7 @@ from app.packs.customs import (
     schema_for,
     validate_declaration,
 )
-from app.packs.registry import get_pack
+from app.packs.registry import declarations_of, get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.customs import (
     CustomsDeclarationEventRepository,
@@ -122,9 +122,7 @@ class CustomsDeclarationService:
         pack = get_pack(code)
         base = await self._base_currency(pack, code)
         out: list[DeclarationTypeRead] = []
-        for dtype in pack.declarations:
-            if direction is not None and dtype.direction is not direction:
-                continue
+        for dtype in declarations_of(pack, direction):
             schema = schema_for(dtype)
             out.append(
                 DeclarationTypeRead(
@@ -501,7 +499,7 @@ class CustomsDeclarationService:
                 copy.CUSTOMS["declaration_type_unknown"].format(code=code, country=country),
                 details={
                     "code": "declaration_type_unknown",
-                    "allowed": [d.code for d in pack.declarations],
+                    "allowed": [d.code for d in declarations_of(pack)],
                 },
             )
         return dtype
