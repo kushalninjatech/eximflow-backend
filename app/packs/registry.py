@@ -8,8 +8,17 @@ from typing import Final
 
 from app.packs import _global, ae, bd, ca, cn, eg, eu, in_, jp, ke, kr, ma, mx, ng, th, us, vn, za
 from app.packs import id as id_
+
+# --- #25 APAC skeleton packs
+from app.packs.au import PACK as _AU
 from app.packs.base import CountryPack, RecordRetention
 from app.packs.eu.vat import MEMBER_STATES
+from app.packs.hk import PACK as _HK
+from app.packs.lk import PACK as _LK
+from app.packs.my import PACK as _MY
+from app.packs.ph import PACK as _PH
+from app.packs.sg import PACK as _SG
+from app.packs.tw import PACK as _TW
 
 GLOBAL_CODE: Final = "_global"
 
@@ -36,6 +45,14 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             ng.PACK,
             eg.PACK,
             ma.PACK,
+            # --- #25 APAC skeleton packs
+            _HK,
+            _TW,
+            _SG,
+            _MY,
+            _PH,
+            _LK,
+            _AU,
         )
     }
 )
