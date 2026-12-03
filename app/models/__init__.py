@@ -518,3 +518,13 @@ __all__ += ["TemplateBuyerVariant"]
 from app.models.support_request import SupportRequest  # noqa: E402
 
 __all__ += ["SupportRequest"]
+
+
+# --- #297 relief ledgers (ADR 0376)
+from app.models.relief import (  # noqa: E402
+    ReliefAuthorisation,
+    ReliefAuthorisationItem,
+    ReliefAuthorisationLink,
+)
+
+__all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisationLink"]

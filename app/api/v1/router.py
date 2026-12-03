@@ -247,3 +247,9 @@ api_router.include_router(template_variants.router)
 from app.api.v1.endpoints import support  # noqa: E402
 
 api_router.include_router(support.router)
+
+
+# --- #297 relief ledgers (ADR 0376)
+from app.api.v1.endpoints import licences  # noqa: E402
+
+api_router.include_router(licences.router)
