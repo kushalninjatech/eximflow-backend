@@ -11,6 +11,10 @@ these tables live in the cell and hold no business data:
   app role reads only (`reference_table_sql`); migrations, the seed and the ops script write.
 - `workspace_subscriptions`: tenant-owned, FORCE RLS (`tenant_rls_sql`), one row per workspace,
   written only by system code inside the tenant's transaction.
+- `tenant_for_provider_subscription(provider, provider_subscription_id)`: a SECURITY DEFINER
+  function owned by the scheduler role that returns a tenant id only, so a provider webhook (which
+  arrives with no tenant) can find the workspace and then work inside its RLS transaction (the
+  ADR 0009 §6 pattern of `tenant_for_composio_account`).
 
 Seeds the placeholder catalogue (`starter`, `growth`, `scale`, monthly) with USD and INR prices,
 seats and all nine meter allowances, and no feature flags. Every seeded value is a placeholder
@@ -27,7 +31,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.core.ids import new_id
-from app.db.rls import reference_table_sql, tenant_rls_sql
+from app.db.rls import APP_ROLE, SCHEDULER_ROLE, reference_table_sql, tenant_rls_sql
 
 revision: str = "0570"
 down_revision: str | None = "0122"
@@ -55,6 +59,17 @@ REFERENCE_TABLES = ("billing_plans", "billing_plan_prices", "billing_plan_entitl
 TABLES = (*REFERENCE_TABLES, "workspace_subscriptions")
 
 EFFECTIVE_FROM = date(2026, 12, 1)
+
+TENANT_FOR_PROVIDER_SUBSCRIPTION = """
+CREATE FUNCTION tenant_for_provider_subscription(p_provider text, p_subscription_id text)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp AS $$
+    SELECT tenant_id FROM workspace_subscriptions
+    WHERE provider = p_provider AND provider_subscription_id = p_subscription_id
+    LIMIT 1
+$$
+"""
+LOOKUP_FN = "tenant_for_provider_subscription(text, text)"
 
 # (code, name, description, interval, trial_days, is_public, sort_order)
 PLANS = (
@@ -339,9 +354,21 @@ def upgrade() -> None:
             op.execute(stmt)
     for stmt in tenant_rls_sql("workspace_subscriptions"):
         op.execute(stmt)
+    # Provider webhooks resolve their workspace without a tenant session. The function returns the
+    # tenant id only, never row contents; the scheduler role owns it (it bypasses RLS) and may
+    # create nothing else.
+    op.execute(f"GRANT SELECT ON workspace_subscriptions TO {SCHEDULER_ROLE}")
+    op.execute(TENANT_FOR_PROVIDER_SUBSCRIPTION)
+    op.execute(f"GRANT CREATE ON SCHEMA public TO {SCHEDULER_ROLE}")
+    op.execute(f"ALTER FUNCTION {LOOKUP_FN} OWNER TO {SCHEDULER_ROLE}")
+    op.execute(f"REVOKE CREATE ON SCHEMA public FROM {SCHEDULER_ROLE}")
+    op.execute(f"REVOKE ALL ON FUNCTION {LOOKUP_FN} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION {LOOKUP_FN} TO {APP_ROLE}")
     _seed()
 
 
 def downgrade() -> None:
+    op.execute(f"DROP FUNCTION IF EXISTS {LOOKUP_FN}")
+    op.execute(f"REVOKE ALL ON workspace_subscriptions FROM {SCHEDULER_ROLE}")
     for table in reversed(TABLES):
         op.drop_table(table)

@@ -79,5 +79,12 @@ lifecycle and its timers, `GET /billing`, entitlement checks, and applying plan 
   `workspace_subscriptions` like every tenant table.
 - Yearly plans are separate plan codes (one interval per plan); none are seeded yet.
 - A webhook arrives without a tenant. Under RLS, `by_provider_subscription` finds a row only
-  inside that tenant's transaction; resolving the tenant from a provider reference is the provider
-  ticket's job.
+  inside that tenant's transaction, so migration 0570 also adds
+  `tenant_for_provider_subscription(provider, provider_subscription_id)`: a SECURITY DEFINER
+  function owned by the scheduler role that returns the tenant id only (the ADR 0009 §6 pattern of
+  `tenant_for_composio_account` and `tenant_for_tally_bridge_key`). The provider ticket calls
+  `WorkspaceSubscriptionRepository.tenant_for_provider_subscription` in a session without a
+  tenant, then opens that tenant's transaction to read and change the row.
+- `tax_registration_id` is a plain FK, like every FK in the codebase. FK checks bypass RLS, so the
+  database alone would accept another workspace's registration id; the lifecycle service must
+  load the registration in the tenant's own session before it sets the pointer.

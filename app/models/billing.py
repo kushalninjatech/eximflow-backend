@@ -151,7 +151,9 @@ class WorkspaceSubscription(
     past_due_since: Mapped[datetime | None] = mapped_column(default=None)
     extra_seats: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     billing_email: Mapped[str | None] = mapped_column(String(320), default=None)
-    # Which of the workspace's tax ids goes on our invoices.
+    # Which of the workspace's tax ids goes on our invoices. A plain FK, as elsewhere in the repo:
+    # FK checks bypass RLS, so the database would accept another workspace's registration id. The
+    # lifecycle service must load the registration in the tenant's own session before setting it.
     tax_registration_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("company_registrations.id", ondelete="SET NULL"), default=None
     )

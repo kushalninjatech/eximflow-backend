@@ -242,6 +242,20 @@ def _check_schema(url: str) -> None:
         )
         assert privileges == expected, table
 
+    # The webhook tenant lookup: SECURITY DEFINER, owned by the scheduler role (BYPASSRLS),
+    # executable by the app role and not by PUBLIC.
+    assert run(
+        url,
+        "SELECT p.prosecdef, pg_get_userbyid(p.proowner),"
+        " has_function_privilege('eximflow_app', p.oid, 'EXECUTE'),"
+        " pg_get_function_result(p.oid)"
+        " FROM pg_proc p WHERE p.proname = 'tenant_for_provider_subscription'",
+    ) == [(True, "eximflow_scheduler", True, "uuid")]
+
+
+def _lookup_functions(url: str) -> list[Any]:
+    return run(url, "SELECT 1 FROM pg_proc WHERE proname = 'tenant_for_provider_subscription'")
+
 
 def _check_seed(url: str) -> None:
     plans = run(
@@ -288,6 +302,7 @@ def test_ac1_migration_round_trip(empty_db: Config) -> None:
 
     command.downgrade(empty_db, parent)
     assert _tables(url) == set()
+    assert _lookup_functions(url) == []
 
     # A clean downgrade leaves nothing that would break the next upgrade.
     command.upgrade(empty_db, "head")

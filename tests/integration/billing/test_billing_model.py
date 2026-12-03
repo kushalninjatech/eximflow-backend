@@ -26,7 +26,7 @@ from app.core.billing_constants import (
 )
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
-from app.db.session import tenant_session
+from app.db.session import system_session, tenant_session
 from app.models.billing import (
     BillingPlan,
     BillingPlanEntitlement,
@@ -180,6 +180,53 @@ async def test_by_provider_subscription_finds_the_row_in_its_own_tenant(ws: Work
         assert found.id == created.id
         # The provider is part of the key.
         assert await repo.by_provider_subscription(BillingProviderKey.STRIPE, ref) is None
+
+
+async def test_tenant_for_provider_subscription_resolves_without_a_tenant(
+    ws: Workspace, other_ws: Workspace, app_sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """A provider webhook has no tenant: the SECURITY DEFINER lookup returns the owning workspace's
+    id (and nothing else), which the caller then uses to open that tenant's transaction."""
+    ref = f"sub_{uuid.uuid4().hex}"
+    other_ref = f"sub_{uuid.uuid4().hex}"
+    created = await subscribe(
+        ws, provider=BillingProviderKey.STRIPE.value, provider_subscription_id=ref
+    )
+    await subscribe(
+        other_ws, provider=BillingProviderKey.STRIPE.value, provider_subscription_id=other_ref
+    )
+
+    async with system_session(app_sessions) as s:
+        repo = WorkspaceSubscriptionRepository(s)
+        # The row itself stays invisible without a tenant ...
+        assert await repo.by_provider_subscription(BillingProviderKey.STRIPE, ref) is None
+        # ... but the lookup finds whose it is.
+        assert (
+            await repo.tenant_for_provider_subscription(BillingProviderKey.STRIPE, ref)
+            == ws.tenant_id
+        )
+        assert (
+            await repo.tenant_for_provider_subscription(BillingProviderKey.STRIPE, other_ref)
+            == other_ws.tenant_id
+        )
+        # The provider is part of the key; unknown references resolve to nothing.
+        assert await repo.tenant_for_provider_subscription(BillingProviderKey.PADDLE, ref) is None
+        assert (
+            await repo.tenant_for_provider_subscription(BillingProviderKey.STRIPE, "sub_unknown")
+            is None
+        )
+
+    async with system_session(app_sessions) as s:
+        tenant_id = await WorkspaceSubscriptionRepository(s).tenant_for_provider_subscription(
+            BillingProviderKey.STRIPE, ref
+        )
+    assert tenant_id == ws.tenant_id
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        found = await WorkspaceSubscriptionRepository(s).by_provider_subscription(
+            BillingProviderKey.STRIPE, ref
+        )
+        assert found is not None
+        assert found.id == created.id
 
 
 async def test_one_subscription_per_workspace(ws: Workspace) -> None:

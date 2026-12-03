@@ -2,14 +2,17 @@
 
 `BillingPlanRepository` reads the global catalogue (the app role can only SELECT it; there is no
 write method on purpose). `WorkspaceSubscriptionRepository` works on the tenant's RLS session, so
-every read sees only the current workspace's row.
+every read sees only the current workspace's row; the one cross-tenant read is
+`tenant_for_provider_subscription`, through a SECURITY DEFINER function that returns a tenant id
+only.
 """
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.billing_constants import BillingProviderKey
@@ -76,11 +79,26 @@ class WorkspaceSubscriptionRepository(BaseRepository[WorkspaceSubscription]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def tenant_for_provider_subscription(
+        self, provider: BillingProviderKey, provider_subscription_id: str
+    ) -> uuid.UUID | None:
+        """Cross-tenant lookup (SECURITY DEFINER): the workspace that owns a provider reference,
+        nothing else. Works in a session with no tenant (`system_session`), which is how a
+        provider webhook arrives; the caller then opens that tenant's transaction and reads the
+        row with `by_provider_subscription` or `get_mine`."""
+        row = await self.db.execute(
+            text("SELECT tenant_for_provider_subscription(:provider, :ref)"),
+            {"provider": provider.value, "ref": provider_subscription_id},
+        )
+        value = row.scalar_one_or_none()
+        return value if isinstance(value, uuid.UUID) else None
+
     async def by_provider_subscription(
         self, provider: BillingProviderKey, provider_subscription_id: str
     ) -> WorkspaceSubscription | None:
         """For system code (provider webhooks) inside the tenant's transaction: RLS still applies,
-        so another workspace's row is never returned."""
+        so another workspace's row is never returned. Without a tenant it finds nothing: resolve
+        the tenant first with `tenant_for_provider_subscription`."""
         stmt = select(WorkspaceSubscription).where(
             WorkspaceSubscription.provider == provider.value,
             WorkspaceSubscription.provider_subscription_id == provider_subscription_id,

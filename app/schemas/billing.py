@@ -14,7 +14,7 @@ from app.core.billing_constants import (
     PlanInterval,
     SubscriptionStatus,
 )
-from app.schemas.common import Decimal4
+from app.schemas.common import CurrencyCode, Decimal4
 
 
 class _Read(BaseModel):
@@ -35,7 +35,7 @@ class PlanRead(_Read):
 class PlanPriceRead(_Read):
     id: uuid.UUID
     plan_code: str
-    currency: str
+    currency: CurrencyCode
     amount: Decimal4
     extra_seat_amount: Decimal4
     effective_from: date
@@ -55,7 +55,7 @@ class SubscriptionRead(_Read):
 
     id: uuid.UUID
     plan_code: str
-    currency: str
+    currency: CurrencyCode
     status: SubscriptionStatus
     trial_ends_at: datetime | None
     current_period_start: datetime | None
