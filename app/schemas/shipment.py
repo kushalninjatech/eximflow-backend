@@ -65,6 +65,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.schemas.orders import TradeFlowRead  # --- #38 trade flow
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.validators.container import validate_container_number, validate_container_type
 from app.validators.incoterms import TransportMode as IncotermMode
@@ -131,12 +132,6 @@ def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
 # ---------------------------------------------------------------- shipment
 
 
-# --- #38 trade flow (ADR 0301): a row read before its first flush has no flow yet: `direct`.
-TradeFlowRead = Annotated[
-    TradeFlow, BeforeValidator(lambda v: TradeFlow.DIRECT if v is None else v)
-]
-
-
 class ShipmentCreate(StrictModel):
     trade_direction: TradeDirection = TradeDirection.EXPORT
     # --- #38 trade flow (ADR 0301)
@@ -187,9 +182,9 @@ _REQUIRED_ON_UPDATE = ("customer_id", "destination_country", "incoterm", "paymen
 class ShipmentUpdate(StrictModel):
     """Everything but the status tracks (use transitions), the reference and the direction."""
 
-    # --- #38 trade flow (ADR 0301): only a sent value changes it; locked once a customs
-    # declaration exists (409 trade_flow_locked).
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied; locked
+    # once a customs declaration exists (409 trade_flow_locked).
+    trade_flow: TradeFlow | None = None
     customer_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -222,7 +217,7 @@ class ShipmentUpdate(StrictModel):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> ShipmentUpdate:
-        for name in (*_REQUIRED_ON_UPDATE, "is_fcl"):
+        for name in (*_REQUIRED_ON_UPDATE, "is_fcl", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         _eta_after_etd(self.etd, self.eta)

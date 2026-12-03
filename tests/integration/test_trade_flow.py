@@ -12,7 +12,16 @@ import pytest
 from app.core.constants import Role
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.customs.conftest import code, declaration, ok, sb_body
-from tests.integration.orders_support import PO, SO, Master, if_match, line, master
+from tests.integration.orders_support import (
+    PO,
+    QT,
+    SO,
+    Master,
+    if_match,
+    line,
+    master,
+    sent_quotation,
+)
 from tests.integration.shipments.conftest import URL, make_party, shipment_body
 
 pytestmark = pytest.mark.asyncio
@@ -140,6 +149,61 @@ async def test_ac2_update_changes_the_flow_only_when_sent(
     assert (await ok(r))["trade_flow"] == "re_export"
 
 
+async def test_ac2_an_update_cannot_empty_the_flow(
+    client: httpx.AsyncClient, ws: Workspace, m: Master
+) -> None:
+    so = await ok(await client.post(SO, json=_so_body(m), headers=ws.headers()), 201)
+    po = await ok(await client.post(PO, json=_po_body(m), headers=ws.headers()), 201)
+    s = await _ok_shipment(client, ws)
+    for url in (f"{SO}/{so['id']}", f"{PO}/{po['id']}", f"{URL}/{s['id']}"):
+        r = await client.patch(url, json={"trade_flow": None}, headers=if_match(ws, 1))
+        assert r.status_code == 422, (url, r.text)
+        assert (await ok(await client.get(url, headers=ws.headers())))["trade_flow"] == "direct"
+
+
+async def _confirmed_order(client: httpx.AsyncClient, ws: Workspace, flow: str) -> str:
+    """A confirmed sales order with this flow (accepted quotation, flow set while a draft)."""
+    m = await master(client, ws)
+    q = await sent_quotation(
+        client,
+        ws,
+        m.customer,
+        [line(m.acetone, qty="100", price="10")],
+        incoterm="FOB",
+        incoterm_place="Shanghai",
+    )
+    r = await client.post(
+        f"{QT}/{q['id']}/accept", json={"payment_method": "lc_sight"}, headers=ws.headers()
+    )
+    so = (await ok(r, 201))["sales_order"]
+    url = f"{SO}/{so['id']}"
+    r = await client.patch(url, json={"trade_flow": flow}, headers=if_match(ws, so["version"]))
+    assert (await ok(r))["trade_flow"] == flow
+    await ok(
+        await client.post(f"{url}/transitions", json={"to": "confirmed"}, headers=ws.headers())
+    )
+    return str(so["id"])
+
+
+async def test_ac2_a_shipment_from_a_sales_order_takes_its_flow(
+    client: httpx.AsyncClient, hk: Workspace
+) -> None:
+    so_id = await _confirmed_order(client, hk, "merchant")
+    url = f"{SO}/{so_id}/shipments"
+    # Leaving from home doesn't suit merchant trade: refused like any merchant shipment.
+    r = await client.post(
+        url, json={"origin_country": "HK", "destination_country": "US"}, headers=hk.headers()
+    )
+    assert r.status_code == 422, r.text
+    assert code(r) == "trade_flow_countries"
+    r = await client.post(
+        url, json={"origin_country": "CN", "destination_country": "US"}, headers=hk.headers()
+    )
+    s = await ok(r, 201)
+    assert (s["trade_flow"], s["sales_order_id"]) == ("merchant", so_id)
+    assert "EXPORT_DECL" not in await _required(client, hk, s["id"])
+
+
 @pytest.mark.parametrize("bad", ["", "Merchant", "triangular", None])
 async def test_ac2_unknown_flows_are_rejected(
     client: httpx.AsyncClient, ws: Workspace, m: Master, bad: str | None
@@ -244,6 +308,12 @@ async def test_ac4_locked_after_declaration(client: httpx.AsyncClient, ws: Works
         "IN",
         version,
     )
+    # Repeating the change with an old ETag still gets the meaningful 409, not 412.
+    r = await client.patch(
+        url, json={"trade_flow": "re_export"}, headers=if_match(ws, max(version - 1, 0))
+    )
+    assert r.status_code == 409, r.text
+    assert code(r) == "trade_flow_locked"
     # Sending the flow it already has is not a change; other fields still edit.
     r = await client.patch(
         url, json={"trade_flow": "direct", "notes": "Synthetic"}, headers=if_match(ws, version)

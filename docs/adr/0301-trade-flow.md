@@ -52,6 +52,12 @@ create a home-country declaration requirement for goods that never cross the hom
    - `DeclarationFacts.trade_flow: TradeFlow | None = None`, so a document declaration's `when`
      can say "re-export" or "not for merchant trade"; `None` (the caller doesn't know) reads as
      `direct`.
+   - `TaxTreatment.applies_when` (ticket §2) is a prose string in `app/packs/facts.py`, with no
+     matching engine yet, so there is nothing to wire: a pack writes the flow into that text
+     ("merchant trade: zero-rated"), and the engine that later matches it reads the flow from the
+     record.
+   - A pack that names no declaration for a direction yet says nothing (ADR 0230): `direct` and
+     `re_export` keep the declaration requirement, `merchant` and `transshipment` take the default.
 6. **Required documents**: `RequirementSync.recompute` drops the home-country declaration
    requirement (`EXPORT_DECL` for exports, `IMPORT_DECL` for imports: the `_global` rule pack's
    codes) when the flow isn't `direct` and the home pack's `declaration_for` returns `None`.
@@ -59,6 +65,22 @@ create a home-country declaration requirement for goods that never cross the hom
    flow before any declaration exists adds or removes the row (a person's manual rows stay).
    For `direct` nothing changes. Customs jobs and declarations are created by a person and are
    not created automatically anywhere, so the requirement is the only place gated.
+
+   **Trade-off (to confirm with the ticket owner).** The `_global` rules are named "at origin"
+   and "at destination" but carry no jurisdiction: they fire on the direction alone. They stand
+   for *the tenant's own declaration*: the exporter's for an export, the importer's for an
+   import, which for `direct` is the home country's. The requirement list never lists the
+   counterpart's declaration (an export doesn't list the buyer's import declaration). Read that
+   way, a merchant export CN→US has no declaration of the tenant's own: China's export
+   declaration is the supplier's and the US import declaration is the buyer's, so dropping
+   `EXPORT_DECL` there (and `IMPORT_DECL` for a transshipment) is what AC5 and §2 of the ticket
+   ask ("find where the export declaration requirement is created … gate it"). The other
+   reading (keep the row unless its country is home) would keep China's declaration on the
+   trader's checklist and would never drop anything, because the country rule (§3) keeps
+   merchant and transshipment lanes away from home. When a trader does need the foreign
+   declaration (an EXW purchase where they arrange the Chinese export), the origin country's
+   jurisdictional rule pack adds its own document type, which this gate doesn't touch: it only
+   removes the `_global` codes.
 7. **API**: `trade_flow` on the create, update and read schemas of sales orders, purchase orders
    and shipments, optional on create (`direct`). Updates change it only when sent. Changes are
    audited with the other changed fields (`changes_between`) and the existing update events.
@@ -78,8 +100,11 @@ create a home-country declaration requirement for goods that never cross the hom
 - Country tickets (HK re-export/merchant, KR and SG money) key their rules on the flow: a pack
   that needs a different declaration for a flow (e.g. an HK re-export declaration) answers in
   `declaration_for`, adding pack data for it in its own ticket.
-- Not yet wired: the document engine doesn't pass the flow into `DeclarationFacts`, back-to-back
-  purchase orders and shipments made from a sales order start as `direct`, and the sales order
-  and purchase order requirement previews don't read the flow. Each is a follow-up when a
-  consumer needs it.
+- A shipment made from a sales order (`ShipmentFromOrderService`) takes the order's flow, so the
+  country rule applies to it (422 `trade_flow_countries` when the lane doesn't suit the flow).
+- Not yet wired: the document engine doesn't pass the flow into `DeclarationFacts`; back-to-back
+  purchase orders start as `direct`; a shipment linked to an order through `sales_order_id`
+  (create or update) keeps its own flow, unchecked against the order's (the contract names no
+  error for it); and the sales order and purchase order requirement previews don't read the
+  flow. Each is a follow-up when a consumer needs it.
 - The frontend shows and edits the field in separate tickets (SO-03, SHP-02).

@@ -91,6 +91,7 @@ PoNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 
 # --- #38 trade flow (ADR 0301): a row read before its first flush has no flow yet: `direct`.
+# Shared with the shipment schemas (`app/schemas/shipment.py`).
 TradeFlowRead = Annotated[
     TradeFlow, BeforeValidator(lambda v: TradeFlow.DIRECT if v is None else v)
 ]
@@ -537,8 +538,8 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
 
 
 class SalesOrderUpdate(_Charges, _SalesOrderTerms):
-    # --- #38 trade flow (ADR 0301)
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied.
+    trade_flow: TradeFlow | None = None
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -554,7 +555,7 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> SalesOrderUpdate:
-        for name in ("currency", "incoterm", "insurance_cover_pct"):
+        for name in ("currency", "incoterm", "insurance_cover_pct", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         return self
@@ -736,8 +737,8 @@ class PurchaseOrderCreate(_Charges, _ImportFields):
 
 
 class PurchaseOrderUpdate(_Charges, _ImportFields):
-    # --- #38 trade flow (ADR 0301)
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied.
+    trade_flow: TradeFlow | None = None
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -753,7 +754,7 @@ class PurchaseOrderUpdate(_Charges, _ImportFields):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> PurchaseOrderUpdate:
-        for name in ("currency", "insurance_cover_pct", "order_date"):
+        for name in ("currency", "insurance_cover_pct", "order_date", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         return self

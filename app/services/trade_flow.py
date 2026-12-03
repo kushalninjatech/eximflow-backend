@@ -61,8 +61,14 @@ def ensure_trade_flow_countries(
 def home_declaration_required(
     pack: CountryPack, direction: TradeDirection, flow: TradeFlow
 ) -> bool:
-    """Whether the home country takes a customs declaration for goods moving this way."""
-    return flow is TradeFlow.DIRECT or pack.declaration_for(direction, flow) is not None
+    """Whether the home country takes a customs declaration for goods moving this way. A pack
+    that names no declaration for the direction yet says nothing (ADR 0230): `re_export` then
+    stays like `direct`, as for every pack that does name one."""
+    if flow is TradeFlow.DIRECT:
+        return True
+    if flow is TradeFlow.RE_EXPORT and not pack.declarations_for(direction):
+        return True
+    return pack.declaration_for(direction, flow) is not None
 
 
 def without_home_declaration[V](

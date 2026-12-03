@@ -118,15 +118,39 @@ def test_ac5_direct_and_re_export_keep_the_home_declaration(direction: TradeDire
 
 
 def test_ac5_direct_keeps_the_declaration_even_when_a_pack_names_none() -> None:
-    """A pack with no declaration types yet still states nothing: `direct` stays as today."""
+    """A pack with no declaration types yet states nothing: `direct` and `re_export` stay as
+    today (like every pack that names one); merchant trade and transshipment take the default."""
     bare = dataclasses.replace(get_pack("_global"), declarations=())
     wanted = {"EXPORT_DECL": 1, "CI": 2}
-    assert without_home_declaration(wanted, bare, TradeDirection.EXPORT, TradeFlow.DIRECT) == (
-        wanted
+    for flow in (TradeFlow.DIRECT, TradeFlow.RE_EXPORT):
+        assert without_home_declaration(wanted, bare, TradeDirection.EXPORT, flow) == wanted
+    for flow in (TradeFlow.MERCHANT, TradeFlow.TRANSSHIPMENT):
+        assert without_home_declaration(wanted, bare, TradeDirection.EXPORT, flow) == {"CI": 2}
+
+
+def test_ac5_a_pack_that_takes_no_re_export_declaration_drops_it() -> None:
+    """A pack that names declarations and answers None for re-export is honoured."""
+
+    @dataclasses.dataclass(frozen=True, slots=True)
+    class NoReExportDeclaration(CountryPack):
+        def declaration_for(
+            self, direction: TradeDirection, flow: TradeFlow
+        ) -> DeclarationType | None:
+            if flow is TradeFlow.RE_EXPORT:
+                return None
+            return CountryPack.declaration_for(self, direction, flow)
+
+    base = get_pack("_global")
+    pack = NoReExportDeclaration(
+        **{f.name: getattr(base, f.name) for f in dataclasses.fields(base)}
     )
-    assert without_home_declaration(wanted, bare, TradeDirection.EXPORT, TradeFlow.RE_EXPORT) == {
+    wanted = {"EXPORT_DECL": 1, "CI": 2}
+    assert without_home_declaration(wanted, pack, TradeDirection.EXPORT, TradeFlow.RE_EXPORT) == {
         "CI": 2
     }
+    assert without_home_declaration(wanted, pack, TradeDirection.EXPORT, TradeFlow.DIRECT) == (
+        wanted
+    )
 
 
 def test_ac5_a_pack_that_declares_merchant_trade_keeps_the_requirement() -> None:

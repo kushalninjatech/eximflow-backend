@@ -67,6 +67,10 @@ class ShipmentFromOrderService:
         try:
             create = ShipmentCreate(
                 trade_direction=order.trade_direction,
+                # --- #38 trade flow (ADR 0301): the order's flow; the coordinator checks the
+                # countries for it (422 trade_flow_countries).
+                trade_flow=order.trade_flow,
+                # --- end #38
                 customer_id=order.customer_id,
                 mode=data.mode,
                 origin_country=data.origin_country,

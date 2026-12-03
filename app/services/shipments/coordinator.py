@@ -272,6 +272,9 @@ class ShipmentCoordinator(ExecutionHandlers):
             raise NotFoundError(
                 copy.SHIPMENT["not_found"], context={"shipment_id": str(shipment_id)}
             )
+        # --- #38 trade flow: the lock answers before the version (status before version).
+        await self._ensure_trade_flow_unlocked(shipment, proposal)
+        # --- end #38
         if expected_version is not None:
             ensure_version(expected_version, shipment.version)
         terminal = shipment.status in TERMINAL_STATUSES
@@ -555,6 +558,17 @@ class ShipmentCoordinator(ExecutionHandlers):
             flow, origin=origin, destination=destination, home=tenant.country if tenant else None
         )
 
+    async def _ensure_trade_flow_unlocked(self, s: Shipment, p: ShipmentProposal) -> None:
+        """409 `trade_flow_locked` when a details update changes the flow of a shipment that has
+        a customs declaration that isn't cancelled. Sending the flow it already has is no change.
+        """
+        if not isinstance(p, DetailsUpdated) or p.changes.trade_flow is None:
+            return
+        if p.changes.trade_flow.value == s.trade_flow:
+            return
+        if await self._r.track_facts.declaration_exists(s.id):
+            raise ConflictError(copy.TRADE_FLOW["locked"], details={"code": "trade_flow_locked"})
+
     # --- end #38
 
     # ---------------------------------------------------------------- details
@@ -583,14 +597,9 @@ class ShipmentCoordinator(ExecutionHandlers):
         await self._check_ports(values.get("pol"), values.get("pod"))
         await self._check_links(values.get("sales_order_id"), values.get("lc_id"))
         # --- #38 trade flow (ADR 0301)
+        # (the lock is checked in `apply`, before the version: `_ensure_trade_flow_unlocked`)
         if "trade_flow" in values:
             values["trade_flow"] = values["trade_flow"].value
-            if values[
-                "trade_flow"
-            ] != s.trade_flow and await self._r.track_facts.declaration_exists(s.id):
-                raise ConflictError(
-                    copy.TRADE_FLOW["locked"], details={"code": "trade_flow_locked"}
-                )
         if {"trade_flow", "origin_country", "destination_country"} & set(values):
             await self._check_trade_flow(
                 TradeFlow(values.get("trade_flow", s.trade_flow)),
