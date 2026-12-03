@@ -5945,3 +5945,12 @@ SCAN_FINDING_LABELS.update(
 AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
     "not_met": "This can't run on its own yet. Still missing: {missing}.",
 }
+
+# --- #24 skip imported
+TALLY_SYNC_ERRORS.update(
+    {
+        "imported_opening_balance": (
+            "Imported as an opening balance, so it is already in your Tally books. Nothing was sent."
+        ),
+    }
+)
