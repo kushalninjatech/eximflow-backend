@@ -31,8 +31,8 @@ registrations typed, validated and read by rules; invoice tax treatment with the
 finalising; a full export declaration schema; an import declaration with duty and tax computed;
 a realisation scheme for proceeds; programme rules with dated rates for refunds and incentives;
 statutory fiscal year and numbering; record retention per record type; a residency position; and
-every fact either verified on a primary source or marked to verify. Where the country genuinely has
-no such rule (no FX repatriation rule, no export incentive), the pack says so as a verified fact
+every fact marked to verify with its official source (expert sign-off later turns it verified). Where the country genuinely has
+no such rule (no FX repatriation rule, no export incentive), the pack says so as a fact to verify
 rather than leaving the field empty; the framework for that ("pack tiers", ticket #21, ADR 0300)
 is built in parallel: this guide describes it in section 6 as that ticket states it.
 
@@ -114,7 +114,7 @@ uv run python -c "import dataclasses; from app.packs.base import CountryPack; pr
 ```
 
 "Required" means the dataclass has no default: the pack does not build without it. For a Deep pack
-fill every row whose country has the thing, and say so as a verified `NoRule`-style fact (section 6)
+fill every row whose country has the thing, and say so as a `NoRule`-style fact to verify (section 6)
 where the country has none.
 
 | Field | Type | What fills it | Example | Read by |
@@ -176,12 +176,15 @@ carries a `Provenance(sources, status, verify)` (ADR 0230 §2). Build it with `v
 
 **The three rules.**
 
-1. **`verified` needs an `https://` primary source.** A statute, regulation, gazette or the
-   authority's own guidance. At least one source is an `https://` URL, and `verify` is empty.
-   Example, `app/packs/in_/facts.py`: `provenance=verified(RULE_46)` where `RULE_46` is the
-   `https://gstcouncil.gov.in/...notfctn-17-central-tax-english.pdf` URL.
-2. **`to_verify` needs a verify note and a register entry.** A secondary source, prior knowledge
-   or a modelling assumption. `what=` says exactly what to check, and the fact has an entry (or
+1. **`verified` is reserved for expert sign-off.** Pack authors and agents never mark a fact
+   `verified` (TICKET_STANDARD §10; owner decision, epics #8 and #298). Only an expert's sign-off,
+   done by the orchestrator and not in a pack ticket, turns a fact into `verified(...)`: it then
+   cites an `https://` primary source and has an empty `verify`. The existing verified facts in IN
+   and EU show what a signed-off fact looks like, for example `app/packs/in_/facts.py`:
+   `provenance=verified(RULE_46)`. Do not copy that form into a new fact.
+2. **Every fact you add is `to_verify(..., what=...)`**, with the official source URL and its
+   access date in `sources`, a verify note and a register entry. Even a fact read on a primary
+   source is `to_verify` until sign-off. `what=` says exactly what to check, and the fact has an entry (or
    a `data:` anchor on an existing entry) in `docs/reference/verify_register.yaml` (ADR 0127).
    Example, `app/packs/in_/facts.py`: `to_verify("CGST Rules r.96A(1)(a)", "docs/product/GLOBAL_PLAN.md §5.4", what="GLOBAL_PLAN §5.4 marks the Rule 96A wording unverified: confirm the period, ...")`,
    anchored in the register as `- {data: "pack:IN:tax_treatment:EXPORT_LUT:evidence"}`.
@@ -192,14 +195,13 @@ carries a `Provenance(sources, status, verify)` (ADR 0230 §2). Build it with `v
    §2). A `to_verify` rule still applies, and the API shows it as "Rule to verify". A blocking rule
    in a Deep pack needs expert sign-off (GLOBAL_PLAN §2).
 
-Standard-pack variant (ADR 0230 §2): Standard packs load verified facts only (plus the one
-retention exception that ADR describes). Deep packs load verified facts and the research's
-unverified ones as `to_verify`. Research notes live in `docs/product/research/global/`
+Standard packs (ADR 0230 §2) load only facts that were read on an official source; Deep packs
+also load the research's unverified ones. Either way an author writes them as `to_verify`. Research notes live in `docs/product/research/global/`
 (`UNVERIFIED.md` lists the 290 unverified rows).
 
 Pack data that is not a `PackFact` (programmes, windows, realisation periods, `PackParameter`)
-carries its own `sources` and optional `verify` text, and `# TODO(verify): ...` comments in code
-also need a register entry. Never leave a `TODO(verify)` on a rule that blocks.
+carries its own `sources` and optional `verify` text, and verify-note comments in code (the
+TODO-verify marker) also need a register entry. Never leave one on a rule that blocks.
 
 **Register workflow.**
 
@@ -216,7 +218,7 @@ make verify-report-check    # fails if a note or datum has no entry, or VERIFY.m
 uv run pytest tests/scripts/test_verify_report.py
 ```
 
-`tests/scripts/test_verify_report.py` names the missing key (every `TODO(verify)` and every
+`tests/scripts/test_verify_report.py` names the missing key (every TODO-verify marker and every
 unverified pack datum has an entry; no entry points at something gone; `VERIFY.md` is what the
 register generates). When you settle an item, remove the note in code and then the entry.
 
@@ -273,7 +275,7 @@ that turns these into one Basic, Standard or Deep verdict per pack is ticket #21
 the ticket states it, it adds `pack_tier(pack, has_destination_rule_pack=...)` returning a `Tier`
 and eleven rows (tax ids, registrations, invoice tax, destination, export declaration, import
 declaration, proceeds, incentives, fiscal year and numbering, retention, residency), a `NoRule` fact
-so "the country has no such rule" is representable and verified, `facts_verified` and
+so "the country has no such rule" is representable (as a fact to verify), `facts_verified` and
 `facts_to_verify` counts, and a test helper `assert_deep(code)` in `tests/packs/deep.py` that fails
 listing every row's `missing` text. Until #21 merges those names do not exist on `dev`; once it
 has, an E07 ticket's last step is `assert_deep("<ISO2>")`, and this section is the place its
@@ -331,12 +333,12 @@ An E07 country ticket copies this list into its PR and ticks every line.
 - [ ] `app/packs/<iso2>/` has only files with data; `pack.py` builds one `CountryPack`, `__init__.py` exports `PACK`
 - [ ] Registry import and line added to `app/packs/registry.py`; tariff line data, if any, in `app/packs/tariff_registry.py`
 - [ ] Required fields set: `code`, `name`, `default_currency`, `fiscal_year_start_month`, `tariff`
-- [ ] `tax_ids`: every national id has a validator; `ChecksumStatus.VERIFIED` only for a published algorithm
+- [ ] `tax_ids`: every national id has a validator; `ChecksumStatus.VERIFIED` only for a published algorithm (that is a check-digit status, not fact provenance)
 - [ ] `registrations`, `declarations` (with `schema` for Deep), `incentive_programs`, `realisation`, `record_retention`, `remittance`, `parameters`, `accounting` filled, or the country has none and says so (verified fact), or left empty and listed under "Not done"
 - [ ] The nine ADR 0230 facts filled or left empty on purpose: `tax_treatments`, `e_invoice`, `retention`, `customs_value`, `advance_filings`, `calendar`, `residency`, `document_languages`, `numbering`
 - [ ] `document_declarations` carry the country's statutory wording (ADR 0124), verbatim where the law gives it
-- [ ] Every fact: `verified(...)` has an `https://` primary source; every `to_verify(...)` has a `what=` note
-- [ ] Every `to_verify` fact and `TODO(verify)` has an entry in `docs/reference/verify_register.yaml`; `make verify-report` run and `VERIFY.md` committed
+- [ ] Every fact: every fact is `to_verify(...)` with the official source URL and access date in `sources` and a `what=` note; none is marked `verified(...)` (expert sign-off only)
+- [ ] Every `to_verify` fact and every TODO-verify marker has an entry in `docs/reference/verify_register.yaml`; `make verify-report` run and `VERIFY.md` committed
 - [ ] No invented facts: every unknown left empty
 - [ ] Nothing jurisdiction-specific outside `app/packs/<iso2>/` (hard rule 9)
 - [ ] `uv run pytest tests/packs -q` passes (includes `problems(pack) == []` for the new pack)
