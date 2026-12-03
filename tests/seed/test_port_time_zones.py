@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.seed.reference import DATASETS, PortRow, read_rows
+from app.services.calendars.ports import _COUNTRY_ZONES
 
 PORTS = next(ds for ds in DATASETS if ds.filename == "ports.csv")
 
@@ -39,6 +40,22 @@ def test_ac1_every_port_with_coordinates_has_a_valid_zone() -> None:
         assert isinstance(zone, str), r["unlocode"]
         ZoneInfo(zone)  # raises if it is not an IANA zone
         assert not zone.startswith("Etc/"), (r["unlocode"], zone)
+
+
+# Deliberate exceptions: the Antarctic station AQTNM keeps the zone of the country that runs it.
+_ZONE_ALLOWLIST: frozenset[str] = frozenset({"AQTNM"})
+
+
+def test_ac1_every_derived_zone_belongs_to_the_ports_country() -> None:
+    wrong = [
+        (code, r["country_code"], r["time_zone"])
+        for code, r in _records().items()
+        if r["time_zone"] is not None
+        and r["country_code"] in _COUNTRY_ZONES
+        and r["time_zone"] not in _COUNTRY_ZONES[str(r["country_code"])]
+        and code not in _ZONE_ALLOWLIST
+    ]
+    assert not wrong, wrong[:20]
 
 
 def test_ac2_a_port_without_coordinates_has_no_zone() -> None:

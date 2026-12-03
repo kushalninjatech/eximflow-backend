@@ -38,4 +38,8 @@ async def test_ac5_port_responses_include_time_zone(ref_client: httpx.AsyncClien
     assert one.json()["time_zone"] == "America/Los_Angeles"
     listed = await ref_client.get("/api/v1/reference/ports", params={"q": "Los Angeles"})
     assert listed.status_code == 200
-    assert all("time_zone" in p for p in listed.json()["items"])
+    items = listed.json()["items"]
+    assert items
+    assert all("time_zone" in p for p in items)
+    by_code = {p["unlocode"]: p for p in items}
+    assert by_code["USLAX"]["time_zone"] == "America/Los_Angeles"
