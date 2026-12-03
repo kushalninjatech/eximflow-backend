@@ -46,6 +46,7 @@ from app.repositories.payments import (
     PaymentLookups,
     PaymentSettingsRepository,
 )
+from app.schemas.invoice_tax import TaxTreatmentSnapshot
 from app.schemas.payments import (
     AllocationRead,
     InvoiceNoteRead,
@@ -263,6 +264,15 @@ def invoice_read(
         adjusted_total=balance_of(invoice).adjusted if visible else None,
         finalized_at=invoice.finalized_at,
         cancel_reason=invoice.cancel_reason,
+        # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+        tax_treatment_code=invoice.tax_treatment_code,
+        tax_treatment=TaxTreatmentSnapshot.model_validate(invoice.tax_treatment)
+        if invoice.tax_treatment
+        else None,
+        e_invoice_scheme=invoice.e_invoice_scheme,
+        e_invoice_reference=invoice.e_invoice_reference,
+        e_invoice_qr=invoice.e_invoice_qr,
+        e_invoice_recorded_at=invoice.e_invoice_recorded_at,
     )
 
 

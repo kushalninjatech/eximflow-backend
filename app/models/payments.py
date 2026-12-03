@@ -133,6 +133,11 @@ class Invoice(
             postgresql_using="gin",
             postgresql_ops={"ref": "gin_trgm_ops"},
         ),
+        # --- #53 an e-invoice reference always names its scheme (ADR 0281).
+        CheckConstraint(
+            "(e_invoice_reference IS NULL) = (e_invoice_scheme IS NULL)",
+            name="e_invoice_scheme_with_reference",
+        ),
     )
 
     # Null while a draft: the number is taken when it is finalised (ADR 0102).
@@ -176,6 +181,18 @@ class Invoice(
         ForeignKey("fx_rates.id", ondelete="SET NULL"), default=None
     )
     booked_base_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+
+    # --- #53 invoice tax treatment and e-invoice reference (ADR 0281, migration 0352)
+    # The seller pack's treatment the invoice is issued under (`TaxTreatment.code`), and the
+    # snapshot of it taken at finalise: {code, name, effect, legal_basis, legend,
+    # legend_verbatim, status, sources}.
+    tax_treatment_code: Mapped[str | None] = mapped_column(String(48), default=None)
+    tax_treatment: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # The e-invoice reference obtained elsewhere (EximFlow records it, never issues it).
+    e_invoice_scheme: Mapped[str | None] = mapped_column(String(32), default=None)
+    e_invoice_reference: Mapped[str | None] = mapped_column(String(128), default=None)
+    e_invoice_qr: Mapped[str | None] = mapped_column(Text, default=None)
+    e_invoice_recorded_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class InvoiceNote(

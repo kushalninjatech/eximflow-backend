@@ -47,6 +47,7 @@ from app.core.payment_constants import (
 )
 from app.packs.base import BlockerAction, StageRecorder
 from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
+from app.schemas.invoice_tax import TaxTreatmentSnapshot, TreatmentCode
 from app.schemas.money import AdvanceRead, FxRateUsed, RealisedFx
 from app.schemas.pagination import Page
 
@@ -113,6 +114,8 @@ class InvoiceCreate(StrictModel):
     notes: Notes | None = None
     # A draft has no number and isn't a receivable until finalised (ADR 0102).
     draft: bool = False
+    # --- #53 invoice tax treatment (ADR 0281): a code of the seller pack; absent = the default.
+    tax_treatment_code: TreatmentCode | None = None
 
     @model_validator(mode="after")
     def _dates(self) -> InvoiceCreate:
@@ -166,6 +169,8 @@ class InvoiceUpdate(StrictModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
     ) = None
     notes: Notes | None = None
+    # --- #53 invoice tax treatment (ADR 0281): drafts only; null clears it.
+    tax_treatment_code: TreatmentCode | None = None
 
     @model_validator(mode="after")
     def _terms(self) -> InvoiceUpdate:
@@ -282,6 +287,13 @@ class InvoiceRead(BaseModel):
     adjusted_total: Decimal4 | None = None
     finalized_at: datetime | None = None
     cancel_reason: str | None = None
+    # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+    tax_treatment_code: str | None = None
+    tax_treatment: TaxTreatmentSnapshot | None = None
+    e_invoice_scheme: str | None = None
+    e_invoice_reference: str | None = None
+    e_invoice_qr: str | None = None
+    e_invoice_recorded_at: datetime | None = None
 
 
 class AllocationRead(BaseModel):

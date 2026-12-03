@@ -5945,3 +5945,31 @@ SCAN_FINDING_LABELS.update(
 AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
     "not_met": "This can't run on its own yet. Still missing: {missing}.",
 }
+
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+PAYMENTS.update(
+    {
+        "tax_treatment_unknown": (
+            "{code} isn't a tax treatment of the seller's country pack for this invoice's date "
+            "and direction. Pick one of the treatments listed for the invoice."
+        ),
+        "e_invoice_scheme_unknown": (
+            "{scheme} isn't an e-invoice scheme of the seller's country pack."
+        ),
+        "e_invoice_reference_invalid": (
+            "That doesn't look like a {scheme} reference. Copy it exactly as the portal or your "
+            "provider issued it."
+        ),
+        "e_invoice_locked": (
+            "An e-invoice reference can be recorded only on a draft or an open invoice."
+        ),
+        "e_invoice_recorded": "{label} recorded",
+    }
+)
+PAYMENT_EVENTS.update(
+    {
+        "invoice.tax_treatment_changed": "Invoice tax treatment changed",
+        "invoice.e_invoice_recorded": "E-invoice reference recorded",
+    }
+)

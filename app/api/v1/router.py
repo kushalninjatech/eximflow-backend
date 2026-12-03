@@ -212,3 +212,8 @@ api_router.include_router(fx_contracts.router)
 from app.api.v1.endpoints import me  # noqa: E402
 
 api_router.include_router(me.router)
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+from app.api.v1.endpoints import invoice_tax  # noqa: E402
+
+api_router.include_router(invoice_tax.router)
