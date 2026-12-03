@@ -3172,3 +3172,26 @@ def get_e_invoicing_service(
         audit=AuditRepository(db),
         events=EventRepository(db),
     )
+
+
+# --- #42 master lists (ADR 0255)
+from app.repositories.master_list import (  # noqa: E402
+    MasterListRepository,
+    StandardCodeRepository,
+)
+from app.services.master_list_service import MasterListService  # noqa: E402
+
+
+def get_master_list_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> MasterListService:
+    return MasterListService(
+        ctx,
+        entries=MasterListRepository(db),
+        standards=StandardCodeRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )

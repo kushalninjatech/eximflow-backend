@@ -223,3 +223,9 @@ api_router.include_router(invoice_tax.router)
 from app.api.v1.endpoints import e_invoicing  # noqa: E402
 
 api_router.include_router(e_invoicing.router)
+
+
+# --- #42 master lists (ADR 0255)
+from app.api.v1.endpoints import master_lists  # noqa: E402
+
+api_router.include_router(master_lists.router)
