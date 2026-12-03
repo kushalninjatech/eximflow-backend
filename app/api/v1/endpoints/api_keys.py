@@ -1,4 +1,4 @@
-"""Workspace API keys (SET-18, ADR 0146). Managing keys is never possible with a key: these routes
+"""Workspace API keys (SET-19, ADR 0146). Managing keys is never possible with a key: these routes
 are outside the public API, so a key calling them gets 403."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from app.schemas.platform_access import (
 from app.services.api_key_service import ApiKeyService, scopes_catalogue
 
 router = APIRouter(tags=["api-keys"])
-KEYS = screens("SET-18")
+KEYS = screens("SET-19")
 manager = require(Permission.INTEGRATIONS_MANAGE)
 READ = [Depends(manager)]
 WRITE = [Depends(sensitive_action_limit("api_keys"))]
