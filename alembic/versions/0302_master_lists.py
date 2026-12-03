@@ -1,7 +1,7 @@
 """master lists: the workspace's own units, package types and places
 
 Revision ID: 0302
-Revises: 0122
+Revises: 0570
 Create Date: 2026-12-03
 
 ADR 0255. One tenant table (forced RLS) with a `kind` discriminator and kind-specific nullable
@@ -19,7 +19,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0302"
-down_revision: str | None = "0122"
+down_revision: str | None = "0570"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
