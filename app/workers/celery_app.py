@@ -111,6 +111,7 @@ def ensure_production_config_or_exit(**_: Any) -> None:
     from app.core.exceptions import ConfigError
     from app.core.production_checks import ensure_production_config
 
+    configure_logging()  # the main process logs the warnings and problems as JSON in a cell
     try:
         ensure_production_config(get_settings())
     except ConfigError as exc:

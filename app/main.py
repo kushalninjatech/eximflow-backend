@@ -45,10 +45,11 @@ log = get_logger("startup")
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # --- #18 production config: refuse to serve on an unsafe configuration (ADR 0260)
+    # --- #18 production config: refuse to serve on an unsafe configuration (ADR 0260). The
+    # check already ran in `create_app`; its warnings were logged there.
     from app.core.production_checks import ensure_production_config
 
-    ensure_production_config(get_settings())
+    ensure_production_config(get_settings(), log_warnings=False)
     # --- end #18
     settings = get_settings()
     if settings.allows_fakes:
@@ -115,6 +116,12 @@ def create_app() -> FastAPI:
     configure_logging()
     configure_tracing("api")
     configure_metrics("api")
+    # --- #18 production config: list every unsafe setting at once (ADR 0260), before the
+    # single-setting checks below (field encryption keys, strict CORS) can fail first.
+    from app.core.production_checks import ensure_production_config
+
+    ensure_production_config(settings)
+    # --- end #18
     # Fail at boot, not at the first bank detail, when field encryption isn't configured (ADR 0067).
     get_key_encryption_keys()
     # Notifications are produced from domain events in their transaction (ADR 0076).

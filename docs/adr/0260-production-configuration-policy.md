@@ -33,11 +33,14 @@ misconfigured cell would start, serve requests and fail later, one setting at a 
 
 It runs before the process does any work:
 
-- the API: first thing in the FastAPI lifespan (`app/main.py`), so uvicorn refuses to start;
+- the API: in `create_app()` (`app/main.py`), before its older single-setting checks (the
+  field-encryption keys, ADR 0067, and strict CORS, ADR 0066) can fail first with one message;
+  and again first thing in the FastAPI lifespan, for any app served without that path. The
+  lifespan call passes `log_warnings=False`, so each startup warning is logged once;
 - workers and beat: on Celery's `worker_init` and `beat_init` signals (`app/workers/celery_app.py`),
-  because workers send email and call models too. Celery's signal dispatch logs and swallows an
-  `Exception` raised by a receiver, so the hook turns the `ConfigError` into `SystemExit` with the
-  same message, which does stop the process.
+  after `configure_logging()`, because workers send email and call models too. Celery's signal
+  dispatch logs and swallows an `Exception` raised by a receiver, so the hook turns the
+  `ConfigError` into `SystemExit` with the same message, which does stop the process.
 
 Messages name the environment variable and the problem, never a secret value (provider names and
 CORS origins are not secrets and are quoted).
@@ -57,8 +60,15 @@ CORS origins are not secrets and are quoted).
 | `LLM_PROVIDER_MODE`, `EMBEDDING_PROVIDER`, `SPEECH_PROVIDER_MODE`, `OCR_PROVIDER` | `fake` |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | the local default `rustfsadmin` (empty is fine: the task role) |
 | `POSTGRES_DSN`, `POSTGRES_MIGRATE_DSN` | password is the local `eximflow_app` or `eximflow_owner` |
-| `CORS_ORIGINS` | contains an `http://localhost…` origin |
+| `CORS_ORIGINS` | any origin that is not an exact `https://` origin (ADR 0066's rule, reused from `cors_origins(strict=True)`: no wildcard, plain http, `localhost` over http or path) |
 | `HSTS` | explicitly `false` |
+| `AI_BUDGET_STORE`, `LOCK_STORE` | `memory` |
+| `DOCUMENT_RENDERER`, `COMPOSIO_PROVIDER`, `TRACKING_PROVIDER` | `fake` |
+| `PDF_RENDERER` | `html` (the HTML-only renderer makes no PDF) |
+| `SCREENING_LISTS` | contains `fake` (the synthetic list) |
+
+The last four rows go beyond the #18 ticket's contract (added at review): every other value the
+factories accept only in development and test.
 
 Logged at WARNING, never refused:
 
@@ -89,8 +99,6 @@ that are on, so the choice is visible in every startup log.
   that never migrate (the default carries the local owner password).
 - `.env.example` sets `AI_DEFAULT_MODE=on` for local development; a cell environment derived from it
   must drop that line (or the startup log carries the warning).
-- `create_app()` still runs two older checks at import, before the lifespan: it builds the
-  field-encryption keys (ADR 0067) and validates CORS origins strictly (ADR 0066). An API process
-  whose field encryption or CORS is wrong therefore fails there with that single message; workers
-  and beat, and the API once those two are right, list every problem.
+- `create_app()` runs the check before its two older import-time checks (field-encryption keys,
+  ADR 0067; strict CORS, ADR 0066), so the API, workers and beat all list every problem at once.
 - New providers with a `fake`/`memory` value add a rule here in the same change.

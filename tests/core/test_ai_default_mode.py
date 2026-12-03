@@ -13,7 +13,7 @@ from app.core.ai_features import AIFeature, AIMode
 from app.core.config import Settings
 from app.core.constants import AppEnv
 from app.core.production_checks import ensure_production_config
-from tests.core.test_production_checks import valid
+from tests.core.production_config import valid
 
 DEPLOYED = [AppEnv.STAGING, AppEnv.PRODUCTION]
 
@@ -80,10 +80,22 @@ def test_ac4_explicit_on_kept_with_warning(
     assert "smart_inbox" in expected
 
 
-def test_ac4_explicit_on_in_the_env_file_is_kept(tmp_path: Path) -> None:
+@pytest.mark.parametrize("app_env", DEPLOYED)
+def test_ac4_explicit_on_in_the_env_file_is_kept(
+    app_env: AppEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # tests/conftest.py pins APP_ENV=test in the process environment, which beats a .env file.
+    monkeypatch.delenv("APP_ENV")
     env = tmp_path / ".env"
-    env.write_text("APP_ENV=production\nAI_DEFAULT_MODE=on\n", encoding="utf-8")
-    assert Settings(_env_file=env).ai_switches.default_mode == AIMode.ON  # type: ignore[call-arg]
+    env.write_text(f"APP_ENV={app_env.value}\nAI_DEFAULT_MODE=on\n", encoding="utf-8")
+    settings = Settings(_env_file=env)  # type: ignore[call-arg]
+    assert settings.app_env is app_env
+    assert settings.ai_switches.default_mode == AIMode.ON
+    # The same file without the line: shadow. The value really came from the file.
+    env.write_text(f"APP_ENV={app_env.value}\n", encoding="utf-8")
+    unset = Settings(_env_file=env)  # type: ignore[call-arg]
+    assert unset.app_env is app_env
+    assert unset.ai_switches.default_mode == AIMode.SHADOW
 
 
 @pytest.mark.parametrize("mode", [AIMode.OFF, AIMode.SHADOW, AIMode.ON])

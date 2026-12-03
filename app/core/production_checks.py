@@ -20,6 +20,7 @@ from app.core.ai_features import AIFeature, AIMode
 from app.core.config import Settings
 from app.core.constants import AppEnv
 from app.core.exceptions import ConfigError
+from app.core.http_security import cors_origins
 from app.core.logging import get_logger
 
 # The environments customers use. Everything else (development, test) may run on fakes.
@@ -34,7 +35,8 @@ DEV_ONLY_VALUES: Final = frozenset({"fake", "memory"})
 # docker-compose.yml's RustFS credentials and Postgres role passwords.
 LOCAL_S3_KEY: Final = "rustfsadmin"
 LOCAL_DB_PASSWORDS: Final = frozenset({"eximflow_app", "eximflow_owner"})
-LOCAL_ORIGIN_PREFIX: Final = "http://localhost"
+# A `fake` screening list code: the synthetic list (ADR 0234).
+FAKE_SCREENING_LIST: Final = "fake"
 
 
 @dataclass(frozen=True)
@@ -114,10 +116,21 @@ def _adapters(s: Settings) -> Iterable[ConfigProblem]:
         "EMBEDDING_PROVIDER": s.embedding_provider,
         "SPEECH_PROVIDER_MODE": s.speech_provider_mode,
         "OCR_PROVIDER": s.ocr_provider,
+        # Beyond the #18 contract (ADR 0260 §2): the other fakes and single-process stand-ins.
+        "AI_BUDGET_STORE": s.ai_budget_store,
+        "LOCK_STORE": s.lock_store,
+        "DOCUMENT_RENDERER": s.document_renderer,
+        "COMPOSIO_PROVIDER": s.composio_provider,
+        "TRACKING_PROVIDER": s.tracking_provider,
     }
     for setting, value in chosen.items():
         if value in DEV_ONLY_VALUES:
             yield ConfigProblem(setting, _dev_only(value))
+    if s.pdf_renderer == "html":
+        # The HTML-only renderer produces no PDF (ADR 0052).
+        yield ConfigProblem("PDF_RENDERER", _dev_only(s.pdf_renderer))
+    if FAKE_SCREENING_LIST in s.screening_list_codes:
+        yield ConfigProblem("SCREENING_LISTS", f"{FAKE_SCREENING_LIST!r} is development/test only")
 
 
 def _local_credentials(s: Settings) -> Iterable[ConfigProblem]:
@@ -144,9 +157,12 @@ def _db_password(dsn: str) -> str | None:
 
 
 def _http(s: Settings) -> Iterable[ConfigProblem]:
+    # ADR 0066: every origin must be an exact `https://` origin (no wildcard, plain http, path).
     for origin in s.cors_origins:
-        if origin.strip().lower().startswith(LOCAL_ORIGIN_PREFIX):
-            yield ConfigProblem("CORS_ORIGINS", f"{origin!r} is a local development origin")
+        try:
+            cors_origins([origin], strict=True)
+        except ConfigError:
+            yield ConfigProblem("CORS_ORIGINS", f"{origin!r} is not an exact https:// origin")
     if s.hsts is False:
         yield ConfigProblem("HSTS", "is switched off (leave it unset or set true)")
 
@@ -190,13 +206,16 @@ def _warn(settings: Settings) -> None:
         )
 
 
-def ensure_production_config(settings: Settings) -> None:
+def ensure_production_config(settings: Settings, *, log_warnings: bool = True) -> None:
     """Refuse to start a staging or production process on an unsafe configuration (ADR 0260).
 
-    Raises `ConfigError` listing every problem. Development and test return at once."""
+    Raises `ConfigError` listing every problem. Development and test return at once. A second
+    check in the same process (the API's lifespan after `create_app`) passes
+    `log_warnings=False`, so each startup warning is logged once."""
     if settings.app_env not in DEPLOYED_ENVS:
         return
-    _warn(settings)
+    if log_warnings:
+        _warn(settings)
     problems = production_problems(settings)
     if problems:
         get_logger("production_config").error(
