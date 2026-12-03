@@ -3,7 +3,8 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    # dev and stage too: squash merges combine on these branches without a PR run of the result.
+    branches: [main, stage, dev]
 
 concurrency:
   group: ci-${{ github.ref }}
