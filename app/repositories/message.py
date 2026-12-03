@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Select, and_, not_, or_, select
+from sqlalchemy import Select, and_, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.integration_constants import LinkStatus
@@ -132,6 +132,29 @@ class MessageThreadRepository(BaseRepository[MessageThread]):
             limit=limit,
             descending=True,
         )
+
+    # --- #17 nav counts
+    async def count(self, *, unread: bool, archived: bool) -> int:
+        """How many conversations `search(unread=, archived=)` lists. The two predicates repeat
+        the ones in `search` (ADR 0097): keep them in step."""
+        stmt = select(func.count(MessageThread.id))
+        is_archived = and_(
+            MessageThread.archived_at.is_not(None),
+            or_(
+                MessageThread.last_message_at.is_(None),
+                MessageThread.last_message_at <= MessageThread.archived_at,
+            ),
+        )
+        stmt = stmt.where(is_archived if archived else not_(is_archived))
+        if unread:
+            stmt = stmt.where(
+                MessageThread.last_message_at.is_not(None),
+                or_(
+                    MessageThread.read_at.is_(None),
+                    MessageThread.read_at < MessageThread.last_message_at,
+                ),
+            )
+        return int((await self.db.execute(stmt)).scalar_one())
 
 
 class MessageRepository(BaseRepository[Message]):

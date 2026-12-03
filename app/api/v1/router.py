@@ -207,3 +207,8 @@ api_router.include_router(
 from app.api.v1.endpoints import fx_contracts  # noqa: E402
 
 api_router.include_router(fx_contracts.router)
+
+# --- #17 nav counts
+from app.api.v1.endpoints import me  # noqa: E402
+
+api_router.include_router(me.router)
