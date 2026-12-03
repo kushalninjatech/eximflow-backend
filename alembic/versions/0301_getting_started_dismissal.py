@@ -1,7 +1,7 @@
 """memberships: getting-started checklist dismissal
 
 Revision ID: 0301
-Revises: 0352
+Revises: 0300
 Create Date: 2026-12-03
 
 Written by hand. `memberships.getting_started_dismissed_at` (timestamptz, nullable): when this
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0301"
-down_revision: str | None = "0352"
+down_revision: str | None = "0300"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
