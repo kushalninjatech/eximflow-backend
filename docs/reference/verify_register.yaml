@@ -1177,3 +1177,5 @@ ignore:
   - {path: docs/adr/0211-*.md, text: "## TODO(verify)", reason: "section heading; the ADR says there is nothing to verify"}
   - {path: "connectors/tally-bridge/README.md", text: "synthetic ones marked", reason: "describes the convention, not a fact to check"}
   - {path: "docs/adr/0118-tally-xml-interface-and-windows-bridge.md", text: "The first install at a customer", reason: "describes the convention, not a fact to check"}
+  - {path: docs/agents/TICKET_STANDARD.md, text: "build the interface + fake + `TODO(verify)` as the brief says", reason: "describes the convention, not a fact to check"}
+  - {path: docs/agents/TICKET_STANDARD.md, text: "with a `TODO(verify)` and the register entry", reason: "describes the convention, not a fact to check"}

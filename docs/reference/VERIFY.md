@@ -172,3 +172,5 @@ These lines mention `TODO(verify)` without being something to check:
 - `docs/adr/0211-*.md` ('## TODO(verify)'): section heading; the ADR says there is nothing to verify
 - `connectors/tally-bridge/README.md` ('synthetic ones marked'): describes the convention, not a fact to check
 - `docs/adr/0118-tally-xml-interface-and-windows-bridge.md` ('The first install at a customer'): describes the convention, not a fact to check
+- `docs/agents/TICKET_STANDARD.md` ('build the interface + fake + `TODO(verify)` as the brief says'): describes the convention, not a fact to check
+- `docs/agents/TICKET_STANDARD.md` ('with a `TODO(verify)` and the register entry'): describes the convention, not a fact to check

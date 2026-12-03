@@ -126,7 +126,7 @@ Playwright: agents do **not** run Playwright (the machine allows one run at a ti
 
 ## 7. Pull request description (filled by the agent; `.github/pull_request_template.md`)
 
-`Closes #<n>` · what changed (5 lines max) · AC → test mapping table · pasted command outputs (tail) · files changed outside *Owns* (should be none, else why) · migrations and reserved ids used · decisions I made · `TODO(verify)` left · noticed but not done.
+`Closes #<n>` · what changed (5 lines max) · AC → test mapping table · pasted command outputs (tail) · files changed outside *Owns* (should be none, else why) · migrations and reserved ids used · decisions I made · items still to verify · noticed but not done.
 
 ## 8. Review checklist (orchestrator, before merging to `dev`)
 

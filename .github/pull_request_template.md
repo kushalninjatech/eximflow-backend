@@ -19,6 +19,6 @@ Closes #
 
 ## Decisions I made
 
-## `TODO(verify)` left
+## Items still to verify (notes and register entries left)
 
 ## Noticed but not done
