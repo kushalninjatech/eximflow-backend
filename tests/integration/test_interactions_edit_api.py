@@ -20,6 +20,7 @@ from app.core import clock
 from app.core.config import Settings
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
+from tests.integration.orders_support import requirement
 from tests.integration.records.conftest import API, member_id, ok, party, rows, shipment
 from tests.integration.test_migrations import _with_db, empty_db
 
@@ -85,7 +86,6 @@ async def test_ac1_follow_up_task(client: httpx.AsyncClient, ws: Workspace) -> N
     due = (clock.now() + timedelta(days=1)).replace(microsecond=0)
     owner = await member_id(ws, ws.headers())
 
-    # An enquiry-stage record (the customer's requirement-side party record).
     p = await party(client, ws)
     made = await _log(
         client,
@@ -114,6 +114,23 @@ async def test_ac1_follow_up_task(client: httpx.AsyncClient, ws: Workspace) -> N
         )
     )
     assert [t["id"] for t in listed["items"]] == [made["task_id"]]
+
+    # The enquiry screen (ENQ-05): the subject is the requirement.
+    req = await requirement(client, ws, p["id"])
+    enq = await _log(
+        client,
+        ws.headers(),
+        _body(
+            "requirement",
+            req["id"],
+            next_step="Send revised quote",
+            next_step_at=due.isoformat(),
+            create_task=True,
+        ),
+    )
+    enq_task = await _task(client, ws, enq["task_id"])
+    assert (enq_task["subject_type"], enq_task["subject_id"]) == ("requirement", req["id"])
+    assert datetime.fromisoformat(enq_task["due_at"]) == due
 
     # No task unless asked, even with a date.
     plain = await _log(client, ws.headers(), _body("party", p["id"], next_step_at=due.isoformat()))
@@ -159,6 +176,15 @@ async def test_ac1_follow_up_task_on_a_shipment_goes_through_the_coordinator(
         )
     )
     assert any(e["type"] == "shipment.task_added" for e in events["items"])
+
+    # Moving the date later goes through the same coordinator (AC3 on a shipment).
+    later = due + timedelta(days=3)
+    moved = await _patch(client, ws.headers(), made["id"], 1, next_step_at=later.isoformat())
+    await ok(moved)
+    task = await _task(client, ws, made["task_id"])
+    assert datetime.fromisoformat(task["due_at"]) == later
+    final = await ok(await client.get(f"{API}/shipments/{s['id']}", headers=ws.headers()))
+    assert final["version"] > after["version"]
 
 
 @pytest.mark.asyncio
@@ -312,7 +338,8 @@ async def test_ac4_edit_rules(client: httpx.AsyncClient, ws: Workspace) -> None:
 
     # Someone without write access to the record can't edit even their own log.
     viewer = await ws.add_member(Role.VIEWER)
-    assert (await _patch(client, viewer, iid, 2, summary="x")).status_code in (403, 404)
+    # The record's own write check answers first: a plain 403 (the author check never runs).
+    assert (await _patch(client, viewer, iid, 2, summary="x")).status_code == 403
 
 
 # ------------------------------------------------------------------ AC5
@@ -341,6 +368,7 @@ async def test_ac5_archive(client: httpx.AsyncClient, ws: Workspace) -> None:
     sales2 = await ws.add_member(Role.SALES)
     r = await delete(theirs["id"], sales2, 1)
     assert r.status_code == 403
+    assert r.json()["details"]["code"] == "interaction_not_author"
     # If-Match is required and checked.
     assert (await delete(mine["id"], ws.headers(), None)).status_code == 428
     assert (await delete(mine["id"], ws.headers(), 9)).status_code == 412

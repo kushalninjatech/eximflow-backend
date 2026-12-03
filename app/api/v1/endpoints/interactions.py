@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -56,11 +56,8 @@ async def list_interactions(
     subject_type: SubjectType | None = None,
     subject_id: uuid.UUID | None = None,
     created_by: Annotated[
-        str | None,
-        Query(
-            description="`me` or a user id; omitted: everyone's.",
-            pattern=r"^(me|[0-9a-fA-F-]{36})$",
-        ),
+        Literal["me"] | uuid.UUID | None,
+        Query(description="`me` or a user id; omitted: everyone's."),
     ] = None,
     kind: Annotated[list[InteractionKind] | None, Query()] = None,
     from_: Annotated[
@@ -77,7 +74,7 @@ async def list_interactions(
             subject_type=subject_type,
             subject_id=subject_id,
             created_by_me=created_by == "me",
-            created_by=uuid.UUID(created_by) if created_by not in (None, "me") else None,
+            created_by=created_by if isinstance(created_by, uuid.UUID) else None,
             kinds=kind or [],
             occurred_from=from_,
             occurred_to=to,

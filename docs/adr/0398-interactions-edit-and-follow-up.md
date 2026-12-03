@@ -54,3 +54,9 @@ and there was no way to see "my calls this week" across records.
   per-record `GET` behaviour stay.
 - `from`/`to` are UTC days, not the workspace time zone; a screen that needs local days sends the
   matching UTC bounds (open question for the frontend ticket).
+- Migration 0499 has `down_revision = "0301"`, not the reserved "0075": 0461 already builds on
+  0075, so 0075 would have made a second head. `alembic heads` shows the single head 0499
+  (orchestrator: update the reserved-id ledger).
+- `include_archived=true` is admin-only (`RECORDS_ARCHIVED`, same guard as the tasks list), which
+  the ticket did not state; an author cannot list their own archived logs. The frontend ticket
+  should not offer an "archived" toggle to non-admins.

@@ -303,6 +303,8 @@ class InteractionService:
         task = await self._tasks.get(row.task_id)
         if task.archived_at is not None or task.status not in OPEN_TASK_STATUSES:
             return
+        # The task's own version is read under this edit's lock, so a 412 here would only come
+        # from a concurrent task edit (it names the task, not the log): the caller retries.
         await self._tasks.update(
             task.id, TaskUpdate(due_at=row.next_step_at), expected_version=task.version
         )
