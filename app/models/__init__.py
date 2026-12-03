@@ -451,3 +451,9 @@ __all__ += ["FxContract", "FxContractRollover", "FxContractUtilisation"]
 from app.models.ai_workspace_settings import AIWorkspaceSettings  # noqa: E402
 
 __all__ += ["AIWorkspaceSettings"]
+
+
+# --- #57 e-invoicing scopes
+from app.models.e_invoicing import EntityEInvoiceScope  # noqa: E402
+
+__all__ += ["EntityEInvoiceScope"]

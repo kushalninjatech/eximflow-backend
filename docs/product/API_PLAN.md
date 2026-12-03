@@ -422,11 +422,13 @@ New endpoints by phase:
 | P2 | 23 |
 | AI | 3 |
 
-Live routes no row maps: **24** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
+Live routes no row maps: **26** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
 
 <details><summary>Unmapped routes</summary>
 
 - `GET /automations/suggestions`
+- `GET /entities/{entity_id}/e-invoicing`
+- `PUT /entities/{entity_id}/e-invoicing/{scheme_code}`
 - `GET /follow-ups`
 - `GET /follow-ups/{follow_up_id}`
 - `POST /follow-ups/{follow_up_id}/snooze`

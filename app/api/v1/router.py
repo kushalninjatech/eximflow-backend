@@ -217,3 +217,9 @@ api_router.include_router(me.router)
 from app.api.v1.endpoints import invoice_tax  # noqa: E402
 
 api_router.include_router(invoice_tax.router)
+
+
+# --- #57 e-invoicing scopes
+from app.api.v1.endpoints import e_invoicing  # noqa: E402
+
+api_router.include_router(e_invoicing.router)

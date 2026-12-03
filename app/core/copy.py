@@ -5973,3 +5973,11 @@ PAYMENT_EVENTS.update(
         "invoice.e_invoice_recorded": "E-invoice reference recorded",
     }
 )
+
+
+# --- #57 e-invoicing scopes
+E_INVOICING: Final[dict[str, str]] = {
+    "scheme_unknown": "{code} isn't an e-invoicing scheme for this entity's country.",
+    "changed": "E-invoicing scope of {scheme} changed for entity {code}",
+}
+EVENT_LINES.update({"entity.e_invoicing_changed": "E-invoicing scope changed"})
