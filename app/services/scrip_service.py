@@ -326,9 +326,9 @@ class ScripService:
     async def utilise(
         self, scrip_id: uuid.UUID, data: ScripUtilise, *, expected_version: int
     ) -> ScripRead:
-        scrip = await self._movable(scrip_id)
+        scrip, on = await self._movable(scrip_id, data.on)
         ensure_version(expected_version, scrip.version)
-        on = await self._movement_date(scrip, data.on)
+        self._check_date(scrip, on)
         self._check_movement(scrip, data.amount)
         if data.customs_declaration_id is not None and not (
             await self._r.scrips.customs_declaration_exists(data.customs_declaration_id)
@@ -357,13 +357,13 @@ class ScripService:
     async def transfer(
         self, scrip_id: uuid.UUID, data: ScripTransfer, *, expected_version: int
     ) -> ScripRead:
-        scrip = await self._movable(scrip_id)
+        scrip, on = await self._movable(scrip_id, data.on)
         program, terms = await self._terms_of(scrip)
         if terms is None or not terms.transferable:
             name = short_name(program) if program is not None else scrip.programme_code
             raise _unprocessable("scrip_not_transferable", programme=name)
         ensure_version(expected_version, scrip.version)
-        on = await self._movement_date(scrip, data.on)
+        self._check_date(scrip, on)
         self._check_movement(scrip, data.amount)
         self._check_amount(data.price, scrip.currency)
         movement = await self._r.scrips.add_movement(
@@ -448,28 +448,29 @@ class ScripService:
             raise NotFoundError(copy.SCRIPS["not_found"])
         return scrip
 
-    async def _movable(self, scrip_id: uuid.UUID) -> Scrip:
-        """A scrip with a balance to move. A used or transferred scrip is closed (409
-        `scrip_closed`) before the version is compared, so a repeated request with the old ETag
-        still gets the meaningful answer."""
+    async def _movable(self, scrip_id: uuid.UUID, on: date | None) -> tuple[Scrip, date]:
+        """A scrip with a balance to move, and the movement's date (default today in the
+        workspace's zone). A used or transferred scrip is closed (409 `scrip_closed`), and so is
+        an expired one for a movement dated on or after its expiry (one dated before is recorded
+        late), before the version is compared: a repeated request with an old ETag still gets the
+        meaningful answer."""
         scrip = await self._writable(scrip_id)
-        if ScripStatus(scrip.status) in CLOSED_SCRIP_STATUSES or scrip.balance_amount <= 0:
-            raise _closed(scrip)
-        return scrip
-
-    async def _movement_date(self, scrip: Scrip, on: date | None) -> date:
-        """Defaults to today. Credit moves between the issue date and the day before expiry; an
-        expired scrip only takes a movement dated before it expired (recorded late)."""
         day = on or tenant_today(await self._tenant())
-        if ScripStatus(scrip.status) is ScripStatus.EXPIRED and day >= scrip.expires_on:
+        closed = ScripStatus(scrip.status) in CLOSED_SCRIP_STATUSES or scrip.balance_amount <= 0
+        lapsed = ScripStatus(scrip.status) is ScripStatus.EXPIRED and day >= scrip.expires_on
+        if closed or lapsed:
             raise _closed(scrip)
+        return scrip, day
+
+    @staticmethod
+    def _check_date(scrip: Scrip, day: date) -> None:
+        """Credit moves between the issue date and the day before expiry."""
         if day < scrip.issued_on or day >= scrip.expires_on:
             raise _unprocessable(
                 "scrip_movement_date",
                 issued=_date(scrip.issued_on),
                 expires=_date(scrip.expires_on),
             )
-        return day
 
     def _check_movement(self, scrip: Scrip, amount: Decimal) -> None:
         self._check_amount(amount, scrip.currency)

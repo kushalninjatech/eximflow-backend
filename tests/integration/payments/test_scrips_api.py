@@ -243,7 +243,7 @@ async def test_ac1_rodtep_scrip_takes_the_packs_validity(
     ]
 
 
-async def test_ac1_roctl_and_an_explicit_expiry_date(
+async def test_ac1_rosctl_and_an_explicit_expiry_date(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     rosctl = await record(client, ws, programme_code="rosctl", face_value="5000.50")
@@ -653,7 +653,13 @@ async def test_ac5_reminders_fire_once_each_and_the_scrip_expires(
     assert len(await _tasks(ws, made["id"])) == 2
     with clock.frozen_at(at_expiry):
         r = await utilise(client, ws, expired, "10")
-    assert (r.status_code, code(r)) == (409, "scrip_closed")
+        assert (r.status_code, code(r)) == (409, "scrip_closed")
+        # Closed answers before a stale ETag would.
+        r = await transfer(client, ws, expired, "10", "9", version=used["version"])
+        assert (r.status_code, code(r)) == (409, "scrip_closed")
+        # A use dated before the expiry, recorded late, still goes in; the rest stays lapsed.
+        late = ok(await utilise(client, ws, expired, "10", on="2028-11-19"))
+    assert (late["status"], late["balance_amount"]) == ("expired", "99990.0000")
     assert used["version"] < expired["version"]
 
 
