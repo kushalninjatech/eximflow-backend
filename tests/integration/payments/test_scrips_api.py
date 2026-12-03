@@ -928,3 +928,131 @@ async def test_ac7_permissions(client: httpx.AsyncClient, ws: Workspace) -> None
             )
         ).scalar_one()
     assert created == 1
+
+
+async def test_ac7_every_write_needs_finance_write(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """finance:read is not enough to write. Admins hold finance:read without finance:write
+    (ROLE_PERMISSIONS): they read scrips and their amounts but get 403 on each write, as does
+    every role without finance access. Nothing changes."""
+    made = await record(client, ws)
+    used = ok(await utilise(client, ws, made, "100"))
+    movement_id = used["movements"][0]["id"]
+    scrip_url = f"{SCRIPS}/{made['id']}"
+    for role in (Role.ADMIN, Role.OPERATIONS, Role.SALES, Role.VIEWER, Role.PURCHASING):
+        headers = await ws.add_member(role)
+        writes = {
+            "create": await client.post(SCRIPS, json=body(), headers=headers),
+            "update": await client.patch(
+                scrip_url, json={"notes": "x"}, headers=if_match(headers, used["version"])
+            ),
+            "utilise": await utilise(client, ws, used, "1", headers=headers),
+            "transfer": await transfer(client, ws, used, "1", "1", headers=headers),
+            "reverse": await client.delete(
+                f"{scrip_url}/movements/{movement_id}",
+                params={"reason": "Entered against the wrong scrip"},
+                headers=if_match(headers, used["version"]),
+            ),
+        }
+        for action, r in writes.items():
+            assert r.status_code == 403, (role, action, r.text)
+        if role is Role.ADMIN:
+            seen = ok(await client.get(scrip_url, headers=headers))
+            assert (seen["amounts_visible"], seen["balance_amount"]) == (True, "124900.0000")
+            assert [s["id"] for s in ok(await client.get(SCRIPS, headers=headers))["items"]] == [
+                made["id"]
+            ]
+    after = ok(await client.get(scrip_url, headers=ws.headers()))
+    assert (after["version"], after["balance_amount"], after["notes"]) == (
+        used["version"],
+        "124900.0000",
+        used["notes"],
+    )
+    assert [m["reversed_at"] for m in after["movements"]] == [None]
+
+
+# ---------------------------------------------------------------- AC5 in the workspace's zone
+
+
+async def _set_zone(client: httpx.AsyncClient, ws: Workspace, zone: str) -> None:
+    r = await client.patch(f"{API}/workspace", json={"timezone": zone}, headers=ws.headers())
+    assert r.status_code == 200, r.text
+
+
+async def test_ac5_west_of_utc_the_scrip_expires_at_local_midnight(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Timers fire at 00:00 in the workspace's zone: in Los Angeles the day-0 timer is due at
+    08:00 UTC on the expiry date, so the scrip never expires while the local date is still the
+    day before (and a movement that day can't bring it back from `expired`)."""
+    await _set_zone(client, ws, "America/Los_Angeles")
+    made = await record(client, ws, issued_on="2026-11-20", expires_on="2027-01-15")
+    assert [(t.dedupe_key, t.due_at) for t in await _timers(ws, made["id"])] == [
+        (f"scrip:{made['id']}:expiry:15", datetime(2026, 12, 31, 8, tzinfo=UTC)),
+        (f"scrip:{made['id']}:expiry:0", datetime(2027, 1, 15, 8, tzinfo=UTC)),
+    ]
+    # 00:05 UTC on 15 Jan is 16:05 on 14 Jan in Los Angeles: only the 15-day reminder is due.
+    eve = datetime(2027, 1, 15, 0, 5, tzinfo=UTC)
+    assert await _fire(ws, eve) == 1
+    (task,) = await _tasks(ws, made["id"])
+    assert task.due_at == datetime(2027, 1, 15, 8, tzinfo=UTC)
+    with clock.frozen_at(eve):
+        used = ok(await utilise(client, ws, made, "100"))
+    assert (used["status"], used["movements"][0]["on"]) == ("partly_used", "2027-01-14")
+
+    at_expiry = datetime(2027, 1, 15, 8, 5, tzinfo=UTC)
+    assert await _fire(ws, at_expiry) == 1
+    expired = ok(await client.get(f"{SCRIPS}/{made['id']}", headers=ws.headers()))
+    assert (expired["status"], expired["balance_amount"]) == ("expired", "124900.0000")
+    with clock.frozen_at(at_expiry):
+        r = await utilise(client, ws, expired, "10")
+        assert (r.status_code, code(r)) == (409, "scrip_closed")
+        late = ok(await utilise(client, ws, expired, "10", on="2027-01-14"))
+    assert late["status"] == "expired"
+
+
+async def test_ac5_an_expired_scrip_stays_expired_when_a_movement_follows(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The workspace moved west after the timers were set: the day-0 timer (00:00 UTC) fires
+    while the local date is still the day before. A movement entered that local day goes in,
+    but the scrip stays `expired` (the timer has run; it won't run again); reversing it too."""
+    made = await record(client, ws, issued_on="2026-11-20", expires_on="2027-01-15")
+    await _set_zone(client, ws, "America/Los_Angeles")
+    at = datetime(2027, 1, 15, 0, 5, tzinfo=UTC)  # 14 Jan, 16:05 in Los Angeles
+    assert await _fire(ws, at) == 2
+    expired = ok(await client.get(f"{SCRIPS}/{made['id']}", headers=ws.headers()))
+    assert expired["status"] == "expired"
+    with clock.frozen_at(at):
+        used = ok(await utilise(client, ws, expired, "100"))
+        assert (used["status"], used["balance_amount"]) == ("expired", "124900.0000")
+        assert used["movements"][0]["on"] == "2027-01-14"
+        back = ok(await reverse(client, ws, used, used["movements"][0]["id"]))
+    assert (back["status"], back["balance_amount"]) == ("expired", "125000.0000")
+    # Only a new expiry date brings it back.
+    with clock.frozen_at(at):
+        extended = ok(
+            await client.patch(
+                f"{SCRIPS}/{made['id']}",
+                json={"expires_on": "2027-06-30", "expiry_reason": "Extended by customs order"},
+                headers=if_match(ws.headers(), back["version"]),
+            )
+        )
+    assert extended["status"] == "active"
+
+
+async def test_ac5_on_the_expiry_date_a_movement_is_closed_before_the_timer_runs(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """From local midnight on the expiry date the rest has lapsed, even if the expiry timer
+    hasn't run yet (a late worker): a movement for that day is 409 `scrip_closed`, not a date
+    error; one dated before still goes in late. (Before the date has come, a movement dated on it
+    is a date error: `test_ac3_movement_checks`.)"""
+    await _set_zone(client, ws, "Asia/Kolkata")
+    made = await record(client, ws, issued_on="2026-11-20", expires_on="2027-01-15")
+    with clock.frozen_at(datetime(2027, 1, 14, 20, tzinfo=UTC)):  # 15 Jan, 01:30 in Kolkata
+        r = await utilise(client, ws, made, "10")
+        assert (r.status_code, code(r)) == (409, "scrip_closed")
+        late = ok(await utilise(client, ws, made, "10", on="2027-01-14"))
+    assert late["status"] == "expired"

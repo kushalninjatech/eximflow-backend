@@ -53,12 +53,16 @@ entry) or sold (to whom, at what price), the live balance, and a nudge before cr
    today in the workspace's zone; 422 `scrip_movement_date`); a transfer needs transferable terms
    (422 `scrip_not_transferable`); its price may differ from the amount, and Σ(amount − price)
    over live transfers is reported as `transfer_discount`, never booked as a cost here. A used,
-   transferred or expired scrip answers 409 `scrip_closed` before the version is compared; an
-   expired scrip still takes a movement dated before it expired (recorded late).
+   transferred or expired scrip answers 409 `scrip_closed` before the version is compared; so
+   does a movement dated on or after `expires_on` once that date has come in the workspace's
+   zone, even before the expiry timer has run. An expired scrip still takes a movement dated
+   before it expired (recorded late).
 6. **Status** is computed, never stepped: totals come from the live movements; balance 0 is
    `transferred` when the last live movement was a transfer (it took the whole remaining balance)
    else `used`; a balance on or after `expires_on` is `expired`; otherwise `active` (untouched) or
-   `partly_used`. **Reversal** (`DELETE /scrips/{id}/movements/{movement_id}?reason=`,
+   `partly_used`. Once the expiry timer has marked a scrip `expired` it stays expired while a
+   balance is left (a late movement or a reversal doesn't bring it back); only a new expiry date
+   does. **Reversal** (`DELETE /scrips/{id}/movements/{movement_id}?reason=`,
    `If-Match`) marks the movement reversed with its reason (it stays in `movements[]`) and
    recomputes, so balance and status come back exactly; reversing twice is 409
    `movement_reversed`.
@@ -66,8 +70,10 @@ entry) or sold (to whom, at what price), the live balance, and a nudge before cr
    authority's extension, a correction), kept in the audit history. A new date recomputes the
    status (an extension brings an expired scrip back) and moves the timers.
 8. **Expiry**: timers `scrip.expiry` keyed `scrip:<id>:expiry:<n>` for n = 60, 15 (reminders) and
-   0 (the expiry), at 00:00 UTC that many days before `expires_on`; dates already past aren't
-   scheduled. A reminder with a balance left raises one task on the scrip for finance (no single
+   0 (the expiry), at 00:00 in the workspace's time zone that many days before `expires_on`
+   (stored as UTC), so the scrip expires on the same local day that the movement-date and status
+   rules count from; dates already past aren't scheduled. Timers already set keep their time if
+   the workspace later changes its zone (the status rule above keeps such a scrip expired). A reminder with a balance left raises one task on the scrip for finance (no single
    assignee) and an `expiry_reminder` notification to members with `finance:write` (their channel
    preferences; email through the outbox); on `expires_on` a scrip with a balance becomes
    `expired`. Handlers are idempotent: the task and notification keys carry the expiry date, and a

@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -169,10 +170,16 @@ def test_status_follows_balance_last_movement_and_date(
     )
 
 
-def test_timers_fire_at_midnight_utc_before_expiry() -> None:
-    assert timer_due_at(EXPIRES, 60) == datetime(2028, 9, 21, tzinfo=UTC)
-    assert timer_due_at(EXPIRES, 15) == datetime(2028, 11, 5, tzinfo=UTC)
-    assert timer_due_at(EXPIRES, 0) == datetime(2028, 11, 20, tzinfo=UTC)
+def test_timers_fire_at_local_midnight_before_expiry() -> None:
+    assert timer_due_at(EXPIRES, 60, UTC) == datetime(2028, 9, 21, tzinfo=UTC)
+    assert timer_due_at(EXPIRES, 15, UTC) == datetime(2028, 11, 5, tzinfo=UTC)
+    assert timer_due_at(EXPIRES, 0, UTC) == datetime(2028, 11, 20, tzinfo=UTC)
+    # Midnight in the workspace's zone, as UTC: east of UTC the day before, west of it the
+    # same day, later (so the scrip expires on the local expiry date, never a day early or late).
+    kolkata, la = ZoneInfo("Asia/Kolkata"), ZoneInfo("America/Los_Angeles")
+    assert timer_due_at(EXPIRES, 0, kolkata) == datetime(2028, 11, 19, 18, 30, tzinfo=UTC)
+    assert timer_due_at(EXPIRES, 0, la) == datetime(2028, 11, 20, 8, tzinfo=UTC)
+    assert timer_due_at(EXPIRES, 60, la) == datetime(2028, 9, 21, 7, tzinfo=UTC)  # PDT
 
 
 def test_timer_keys_and_programme_short_names() -> None:

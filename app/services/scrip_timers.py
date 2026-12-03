@@ -10,7 +10,6 @@ expired or archived, does nothing.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time
 from typing import TYPE_CHECKING
 
 from app.core import copy
@@ -37,6 +36,7 @@ from app.models.scrip import (
 )
 from app.models.task import Task
 from app.packs.registry import get_pack
+from app.repositories.identity import TenantRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.records import MemberDirectory
 from app.repositories.reliability import OutboxRepository
@@ -44,7 +44,8 @@ from app.repositories.scrip import ScripRepository
 from app.repositories.shipment import TaskRepository
 from app.services.notification_prefs import channels_for
 from app.services.payments.money import fmt
-from app.services.scrip_service import emit_event, short_name
+from app.services.payments_support import tenant_zone
+from app.services.scrip_service import emit_event, short_name, timer_due_at
 
 if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
@@ -110,6 +111,7 @@ async def _remind(ctx: TenantContext, uow: UnitOfWork, scrip: Scrip, days: int, 
     tasks = uow.repo(TaskRepository)
     if await tasks.get_by_dedupe_key(key) is not None:
         return
+    tenant = await uow.repo(TenantRepository).get(ctx.tenant_id)
     program = get_pack(scrip.pack_code).incentive_program(scrip.programme_code)
     name = short_name(program) if program is not None else scrip.programme_code
     when = scrip.expires_on.strftime("%d %b %Y")
@@ -128,7 +130,8 @@ async def _remind(ctx: TenantContext, uow: UnitOfWork, scrip: Scrip, days: int, 
             title=title[:300],
             detail=detail,
             status=TaskStatus.OPEN.value,
-            due_at=datetime.combine(scrip.expires_on, time(0), tzinfo=UTC),
+            # Due when the scrip lapses: local midnight on the expiry date, as the expiry timer.
+            due_at=timer_due_at(scrip.expires_on, 0, tenant_zone(tenant)),
             source=TaskSource.TIMER.value,
             dedupe_key=key[:200],
         )

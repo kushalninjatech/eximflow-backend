@@ -19,7 +19,7 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from typing import Any
 
@@ -59,7 +59,7 @@ from app.schemas.scrip import (
     ScripUtilise,
 )
 from app.services.payments.money import fits_minor_unit, fmt
-from app.services.payments_support import pack_for, tenant_today
+from app.services.payments_support import pack_for, tenant_today, tenant_zone
 from app.validators.iso import validate_currency
 
 log = get_logger("scrips")
@@ -104,9 +104,13 @@ def scrip_status(
     return ScripStatus.ACTIVE if balance >= face_value else ScripStatus.PARTLY_USED
 
 
-def timer_due_at(expires_on: date, days_before: int) -> datetime:
-    """Expiry timers fire at 00:00 UTC, `days_before` days before `expires_on` (0: the day)."""
-    return datetime.combine(expires_on - timedelta(days=days_before), time(0), tzinfo=UTC)
+def timer_due_at(expires_on: date, days_before: int, zone: tzinfo) -> datetime:
+    """Expiry timers fire at 00:00 in the workspace's time zone (`zone`), `days_before` days
+    before `expires_on` (0: the day), as UTC. The day-0 timer then marks the scrip `expired` on
+    the same local day that `_movable`, `_check_date` and the status rule count from: west of
+    UTC a midnight-UTC timer would fire while the local date is still the day before."""
+    day = expires_on - timedelta(days=days_before)
+    return datetime.combine(day, time(0), tzinfo=zone).astimezone(UTC)
 
 
 def short_name(program: IncentiveProgram) -> str:
@@ -455,9 +459,13 @@ class ScripService:
         late), before the version is compared: a repeated request with an old ETag still gets the
         meaningful answer."""
         scrip = await self._writable(scrip_id)
-        day = on or tenant_today(await self._tenant())
+        today = tenant_today(await self._tenant())
+        day = on or today
         closed = ScripStatus(scrip.status) in CLOSED_SCRIP_STATUSES or scrip.balance_amount <= 0
-        lapsed = ScripStatus(scrip.status) is ScripStatus.EXPIRED and day >= scrip.expires_on
+        # Lapsed once the expiry date has come in the workspace's zone, even before the expiry
+        # timer has run (it fires at local midnight; a worker can be late).
+        expired = ScripStatus(scrip.status) is ScripStatus.EXPIRED or today >= scrip.expires_on
+        lapsed = expired and day >= scrip.expires_on
         if closed or lapsed:
             raise _closed(scrip)
         return scrip, day
@@ -516,7 +524,9 @@ class ScripService:
 
     async def _apply_totals(self, scrip: Scrip) -> None:
         """Totals, balance and status from the live movements (never incremented in place, so a
-        reversal restores them exactly)."""
+        reversal restores them exactly). A scrip the expiry timer has marked `expired` stays
+        expired while a balance is left: only a new expiry date (`update`) brings it back."""
+        was_expired = ScripStatus(scrip.status) is ScripStatus.EXPIRED
         movements = (await self._r.scrips.movements([scrip.id])).get(scrip.id, [])
         live = [m for m in movements if m.reversed_at is None]
         utilised = sum((m.amount for m in live if m.kind == ScripMovementKind.UTILISE.value), ZERO)
@@ -526,24 +536,30 @@ class ScripService:
         scrip.utilised_amount = utilised
         scrip.transferred_amount = transferred
         scrip.balance_amount = scrip.face_value - utilised - transferred
-        scrip.status = scrip_status(
+        status = scrip_status(
             face_value=scrip.face_value,
             balance=scrip.balance_amount,
             last_kind=ScripMovementKind(live[-1].kind) if live else None,
             expires_on=scrip.expires_on,
             today=tenant_today(await self._tenant()),
-        ).value
+        )
+        if was_expired and scrip.balance_amount > 0:
+            status = ScripStatus.EXPIRED
+        scrip.status = status.value
 
     async def _schedule(self, scrip: Scrip, today: date, *, moved: bool) -> None:
         """One timer per reminder (60 and 15 days before) and one on the expiry date, keyed
         `scrip:<id>:expiry:<n>`. Dates already past aren't scheduled (a pending one is
         cancelled). When the expiry date moved, a timer that already fired is armed again for
-        the new date: its reminder belongs to the date."""
+        the new date: its reminder belongs to the date. Timers fire at local midnight
+        (`timer_due_at`)."""
+        zone = tenant_zone(await self._tenant())
         for days in SCRIP_EXPIRY_OFFSETS:
             key = scrip_timer_key(scrip.id, days)
-            due = timer_due_at(scrip.expires_on, days)
+            day = scrip.expires_on - timedelta(days=days)
+            due = timer_due_at(scrip.expires_on, days, zone)
             payload = {"expires_on": scrip.expires_on.isoformat(), "days_before": days}
-            if due.date() < today or (days == 0 and due.date() <= today):
+            if day < today or (days == 0 and day <= today):
                 if moved:
                     await self._r.scrips.cancel_timer(key)
                 continue
