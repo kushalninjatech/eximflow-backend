@@ -83,7 +83,7 @@ class Seller:
 
 
 def _unprocessable(key: str, **params: str) -> UnprocessableError:
-    return UnprocessableError(copy.PAYMENTS[key].format(**params), details={"code": key, **params})
+    return UnprocessableError(copy.PAYMENTS[key].format(**params), details={"code": key})
 
 
 def _period(deadline: Deadline | None) -> str | None:
