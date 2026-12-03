@@ -179,7 +179,12 @@ def test_ac2_numeric_cnpj_synthetic_and_wrong_dv() -> None:
 
 
 def test_ac2_repeated_and_misshapen_cnpj_fail() -> None:
-    assert BR.validate_tax_id("CNPJ", "00.000.000/0000-00").code is ValidationCode.TAX_ID_FORMAT
+    # One repeated character passes modulus 11; no Receita rule refuses it, so it only warns.
+    repeated = BR.validate_tax_id("CNPJ", "00.000.000/0000-00")
+    assert (repeated.ok, repeated.value) == (True, "00000000000000")
+    assert [w.code for w in repeated.warnings] == [ValidationCode.TAX_ID_FORMAT]
+    assert "all 14 characters are the same" in repeated.warnings[0].message
+    assert assess_tax_id("BR", "CNPJ", "00000000000000").status is TaxIdStatus.FORMAT_CHECKED
     for raw in ("", "1234567800019", "123456780001955", "12.345.678/0001-9A", "12ABC34501D!35"):
         result = BR.validate_tax_id("CNPJ", raw)
         assert not result.ok, raw
@@ -301,13 +306,18 @@ def test_ac4_cpf() -> None:
 
 
 @pytest.mark.parametrize("digit", list(string.digits))
-def test_ac4_repeated_digit_cpfs_fail(digit: str) -> None:
+def test_ac4_repeated_digit_cpfs_warn(digit: str) -> None:
     raw = f"{digit * 3}.{digit * 3}.{digit * 3}-{digit * 2}"
     assert ref_cpf(digit * 9) == digit * 11  # they pass modulus 11...
     result = BR.validate_tax_id("CPF", raw)
-    assert not result.ok  # ...and are refused (SIPREV RV_01: "Recusar todos os dígitos iguais")
-    assert result.code is ValidationCode.TAX_ID_FORMAT
-    assert assess_tax_id("BR", "CPF", raw).status is TaxIdStatus.INVALID
+    # ...and only warn: SIPREV RV_01 refuses them, but no Receita Federal rule is cited.
+    assert (result.ok, result.value) == (True, digit * 11)
+    assert [w.code for w in result.warnings] == [ValidationCode.TAX_ID_FORMAT]
+    assert "all 11 digits are the same" in result.warnings[0].message
+    assert "like 123.456.789-09" not in result.warnings[0].message
+    assessed = assess_tax_id("BR", "CPF", raw)
+    assert assessed.status is TaxIdStatus.FORMAT_CHECKED
+    assert assessed.issue is not None
 
 
 @pytest.mark.parametrize("raw", ["", "1234567890", "123456789012", "123.456.789-0X"])

@@ -31,9 +31,12 @@ valid, so a validator that only accepts digits would refuse real companies.
    (weights 10..2, then 11..2). No Receita page publishing that algorithm was found, so the ticket's
    rule makes it `ChecksumStatus.UNOFFICIAL`: a mismatch warns and the id is "format checked".
    Register item BR-CPF-CHECK-DIGIT turns it VERIFIED once a Receita source is cited.
-4. **Repeated digits** (all characters equal) are refused for CPF and CNPJ, as the federal SIPREV
-   validation rules (Dataprev RV_01, RV_02: "Recusar todos os dígitos iguais") require; they pass
-   modulus 11 otherwise. Register item BR-REPEATED-DIGITS.
+4. **Repeated digits** (all characters equal) pass modulus 11 and get a warning for CPF and CNPJ,
+   not an error. The only source found is the federal SIPREV validation rules (Dataprev RV_01,
+   RV_02: "Recusar todos os dígitos iguais"), a pension system's rule, not Receita Federal's; a
+   weaker source than the CPF check digit (itself only a warning) must not block. The warning names
+   the problem ("all 11 digits are the same"), not the format hint. Register item
+   BR-REPEATED-DIGITS turns it into an error once Receita is cited.
 5. **Registrations:** `IE` (Inscrição Estadual) is free text, one per state (`multiple=True`): no
    per-state rules are loaded. `RADAR` (Habilitação no Siscomex) has no number of its own, so its
    value is the modality `EXPRESSA`, `LIMITADA` or `ILIMITADA` (IN RFB 1.984/2020 art. 16) and the

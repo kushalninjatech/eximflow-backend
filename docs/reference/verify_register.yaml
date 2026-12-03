@@ -1320,13 +1320,13 @@ items:
   - id: BR-REPEATED-DIGITS
     country: BR
     topic: CPF and CNPJ made of one repeated digit
-    assumed: A CPF or CNPJ whose characters are all the same (000.000.000-00, 111.111.111-11, 00.000.000/0000-00) is never issued and is refused, as the federal SIPREV validation rules (Dataprev, RV_01 and RV_02) require.
+    assumed: A CPF or CNPJ whose characters are all the same (000.000.000-00, 111.111.111-11, 00.000.000/0000-00) is probably never issued, so it gets a warning, not an error; the only source is the federal SIPREV validation rules (Dataprev, RV_01 and RV_02), not Receita Federal.
     used_in: CPF and CNPJ validation (parties, company registrations).
-    why: If Receita has issued such a number, a real party's id would be refused.
+    why: If Receita never issues such numbers, they should be refused rather than warned about.
     source: Receita Federal CPF and CNPJ issuing rules (IN RFB 2.172/2024 for CPF, IN RFB 2.119/2022 for CNPJ).
     expert: tax adviser
     anchors:
-      - {path: app/packs/br/tax_ids.py, text: "that Receita Federal itself never issues a CPF or CNPJ of one repeated digit"}
+      - {path: app/packs/br/tax_ids.py, text: "a Receita Federal source that it never issues a CPF or CNPJ of one repeated digit"}
   - id: BR-RADAR-MODALITIES
     country: BR
     topic: Siscomex habilitação (RADAR) modalities and limits
@@ -1380,7 +1380,7 @@ items:
   - id: BR-RECORDS-LANGUAGE
     country: BR
     topic: Language of the books
-    assumed: Books are kept in Portuguese and in Brazilian reais (Código Civil art. 1.183); translations alongside are allowed.
+    assumed: Books are kept in Portuguese and in Brazilian reais (Código Civil art. 1.183); whether translations alongside are accepted is an open question for the expert.
     used_in: Document languages for records (doc-languages, ADR 0243).
     why: Records kept only in another language may not count as the company's books.
     source: Lei 10.406/2002 (Código Civil) art. 1.183.

@@ -23,10 +23,13 @@ read 2026-12-03) but no Receita page with the check-digit algorithm was found, s
 TODO(verify): a Receita Federal publication of the CPF check-digit algorithm (then VERIFIED).
 
 Numbers whose characters are all the same (000.000.000-00, 111.111.111-11, 00.000.000/0000-00)
-pass modulus 11 but are refused: the federal validation rules of SIPREV (Dataprev, Ministério da
-Previdência; https://www.gov.br/previdencia/pt-br/outros/imagens/2015/07/rgrva_RegrasValidacao.pdf,
-RV_01 and RV_02, read 2026-12-03) say "Recusar todos os dígitos iguais".
-TODO(verify): that Receita Federal itself never issues a CPF or CNPJ of one repeated digit.
+pass modulus 11 but get a warning (the id stays usable). The federal validation rules of SIPREV
+(Dataprev, Ministério da Previdência;
+https://www.gov.br/previdencia/pt-br/outros/imagens/2015/07/rgrva_RegrasValidacao.pdf, RV_01 and
+RV_02, read 2026-12-03) say "Recusar todos os dígitos iguais", but that is a pension system's rule,
+not Receita Federal's, so it does not block.
+TODO(verify): a Receita Federal source that it never issues a CPF or CNPJ of one repeated digit
+(then refuse them).
 """
 
 from __future__ import annotations
@@ -36,13 +39,15 @@ from typing import Final
 
 from app.packs.base import ChecksumStatus, check_tax_id
 from app.validators.codes import ValidationCode
-from app.validators.result import Result, failed
+from app.validators.result import Result, passed, warning
 
 CNPJ_RE: Final = re.compile(r"[0-9A-Z]{12}\d{2}")
 CPF_RE: Final = re.compile(r"\d{11}")
 
 CNPJ_HINT: Final = "14 characters: 12 letters or digits and 2 check digits, like 12.ABC.345/01DE-35"
 CPF_HINT: Final = "11 digits, like 123.456.789-09"
+CNPJ_REPEATED_HINT: Final = "all 14 characters are the same; please re-check the number"
+CPF_REPEATED_HINT: Final = "all 11 digits are the same; please re-check the number"
 
 
 def _value(char: str) -> int:
@@ -81,12 +86,21 @@ def cpf_check_digits(first9: str) -> str:
     return digits
 
 
-def _repeated(value: str) -> bool:
-    return len(set(value)) == 1
+def _warn_if_repeated(result: Result[str], *, name: str, hint: str) -> Result[str]:
+    """Add a warning when every character is the same (not a Receita rule, so never an error)."""
+    value = result.value
+    if not result.ok or value is None or len(set(value)) != 1:
+        return result
+    return passed(
+        value, *result.warnings, warning(ValidationCode.TAX_ID_FORMAT, name=name, hint=hint)
+    )
 
 
 def validate_cnpj(raw: str) -> Result[str]:
-    """CNPJ, numeric or alphanumeric: punctuation removed, upper-cased, Receita's modulus 11."""
+    """CNPJ, numeric or alphanumeric: punctuation removed, upper-cased, Receita's modulus 11.
+
+    One repeated character (00.000.000/0000-00) passes modulus 11 and only warns.
+    """
     result = check_tax_id(
         raw,
         name="CNPJ",
@@ -95,13 +109,11 @@ def validate_cnpj(raw: str) -> Result[str]:
         checksum=lambda v: cnpj_check_digits(v[:12]) == v[12:],
         checksum_status=ChecksumStatus.VERIFIED,
     )
-    if result.ok and result.value is not None and _repeated(result.value):
-        return failed(ValidationCode.TAX_ID_FORMAT, name="CNPJ", hint=CNPJ_HINT)
-    return result
+    return _warn_if_repeated(result, name="CNPJ", hint=CNPJ_REPEATED_HINT)
 
 
 def validate_cpf(raw: str) -> Result[str]:
-    """CPF: 11 digits; a check-digit mismatch warns (unofficial), a repeated digit is refused."""
+    """CPF: 11 digits; a check-digit mismatch or one repeated digit warns (both unofficial)."""
     result = check_tax_id(
         raw,
         name="CPF",
@@ -110,9 +122,7 @@ def validate_cpf(raw: str) -> Result[str]:
         checksum=lambda v: cpf_check_digits(v[:9]) == v[9:],
         checksum_status=ChecksumStatus.UNOFFICIAL,
     )
-    if result.ok and result.value is not None and _repeated(result.value):
-        return failed(ValidationCode.TAX_ID_FORMAT, name="CPF", hint=CPF_HINT)
-    return result
+    return _warn_if_repeated(result, name="CPF", hint=CPF_REPEATED_HINT)
 
 
 # Siscomex habilitação modalities of a goods declarant (IN RFB 1.984/2020 art. 16; the Limitada
