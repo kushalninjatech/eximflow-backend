@@ -83,6 +83,20 @@ Everything you run must pass, and you paste the tail of each output in your PR d
 
 When the ticket and brief are silent on a product detail, choose the option safer for customer data and money, record it (an ADR if the ticket reserved a number, otherwise under "Decisions I made" in the PR description) and continue. When the ticket contradicts the code or an ADR, a needed change is outside *Owns*, a dependency is missing, or a check can only pass by weakening a test: stop and report (the ticket's stop conditions).
 
+## Lessons from review (apply them every time)
+
+These came up in reviewed PRs; reviewers check each one.
+
+- **Status before version.** In a write, refuse a closed or wrong-status record (409 with its code) *before* `ensure_version`, so repeating an action with the old ETag still gets the meaningful 409, not 412. Copy the order in `outgoing_payment_service._locked`.
+- **Archived rows need the guard.** Any list or read that takes `include_archived` calls `ensure_can_see_archived(permissions, include_archived)` (`app/services/record_support.py`).
+- **Append-only means a delimited block at the end.** In `deps.py`, `router.py`, `copy.py`, `models/__init__.py`, `core/numbering.py`, `timer_handlers.py` and similar shared files, put your lines (imports too, as local imports inside your block if needed) in one `# --- #<issue> <title>` block at the end of the file or of the dict/list you extend. Never insert into the middle of an existing list or import block.
+- **New subject kinds** (a record type with comments/files/tasks) are added to every subject CHECK, including `desk_cases`, by reading the live CHECK values from the catalog in the migration (see migration 0461), and to `app/core/subjects.py` + `app/repositories/subjects.py`.
+- **New timer kinds** get a `TIMER_KIND_LABELS` entry so dead letters read well.
+- **Validate inputs to the ticket's error codes**: if the ticket names a code for bad input (e.g. a currency), validate in the service and raise that code; don't let a generic schema regex answer first. Amounts respect the currency's minor units.
+- **Tasks for a team, not a person**, when the ticket says "a task for finance": assign by role/permission as existing timers do, not to `created_by`.
+- **Reuse shared schema types** (`app/schemas/money.py`: `Money`, `Notes`, `Reason`, `CurrencyCode`) instead of redefining them.
+- **Test through the real machinery**: timers via `TimerDispatchService.fire_due`, idempotency by redelivery, stale-ETag paths, permission denials for each role the ticket names.
+
 ## Your final report = the PR description
 
 Fill `.github/pull_request_template.md`: `Closes #<n>`, what changed, AC → test table, the tail of every verification command, files outside *Owns* (should be none), migration and reserved ids used, new dependencies, decisions you made, every `TODO(verify)` left, and what you noticed but didn't do. Add the branch name and final commit sha at the top. Do not push, merge or rebase: the orchestrator pushes your branch and opens the PR.
