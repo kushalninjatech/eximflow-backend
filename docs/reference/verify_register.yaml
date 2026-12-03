@@ -1150,6 +1150,77 @@ items:
     anchors:
       - {path: app/clients/screening_lists/ca_sema.py, text: "the id is regime + schedule + item"}
       - {path: docs/adr/0234-*.md, text: "uniqueness; repeats get"}
+  # ------------------------------------------------------------------------- APAC skeleton packs (#25)
+  - id: HK-TARIFF-DIGITS
+    country: HK
+    topic: Hong Kong tariff digit count
+    assumed: The Hong Kong tariff is 8 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Hong Kong.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: C&ED / C&SD Hong Kong Imports and Exports Classification List.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/hk/pack.py, text: "TODO(verify): digit count"}
+  - id: TW-TARIFF-DIGITS
+    country: TW
+    topic: Taiwan tariff digit count
+    assumed: The Taiwan tariff is 10 digits, 11 with the check digit; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Taiwan.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Customs Administration (MOF) Customs Import Tariff, CCC code.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/pack.py, text: "TODO(verify): digit count"}
+  - id: SG-TARIFF-DIGITS
+    country: SG
+    topic: Singapore tariff digit count
+    assumed: The Singapore tariff is 8 digits (AHTN); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Singapore.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Singapore Customs, ASEAN Harmonised Tariff Nomenclature.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sg/pack.py, text: "TODO(verify): digit count"}
+  - id: MY-TARIFF-DIGITS
+    country: MY
+    topic: Malaysia tariff digit count
+    assumed: The Malaysia tariff is 10 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Malaysia.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: JKDM Customs Duties Order.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/pack.py, text: "TODO(verify): digit count"}
+  - id: PH-TARIFF-DIGITS
+    country: PH
+    topic: Philippines tariff digit count
+    assumed: The Philippines tariff is 8 digits (AHTN); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Philippines.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Tariff Commission AHTN tariff book / BOC.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ph/pack.py, text: "TODO(verify): digit count"}
+  - id: LK-TARIFF-DIGITS
+    country: LK
+    topic: Sri Lanka tariff digit count
+    assumed: The Sri Lanka tariff is 8 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Sri Lanka.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Sri Lanka Customs tariff guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/pack.py, text: "TODO(verify): digit count"}
+  - id: AU-TARIFF-DIGITS
+    country: AU
+    topic: Australia tariff digit count
+    assumed: The Australia tariff is 8-digit tariff classification plus 2-digit statistical code (10); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Australia.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: ABF Working Tariff / Schedule 3 Customs Tariff; exports are classified under AHECC (8 digits), so export_digits (8, 10) is probably too wide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/pack.py, text: "TODO(verify): digit count"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

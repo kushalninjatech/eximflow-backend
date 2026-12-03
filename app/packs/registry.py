@@ -6,12 +6,21 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Final
 
+from app.core.constants import TradeDirection
 from app.packs import _global, ae, bd, ca, cn, eg, eu, in_, jp, ke, kr, ma, mx, ng, th, us, vn, za
 from app.packs import id as id_
-from app.packs.base import CountryPack, RecordRetention
+from app.packs.base import CountryPack, DeclarationType, RecordRetention
 from app.packs.eu.vat import MEMBER_STATES
 
 GLOBAL_CODE: Final = "_global"
+
+
+# --- #25 APAC skeleton packs
+def _apac_skeleton_packs() -> tuple[CountryPack, ...]:
+    from app.packs import au, hk, lk, my, ph, sg, tw
+
+    return (hk.PACK, tw.PACK, sg.PACK, my.PACK, ph.PACK, lk.PACK, au.PACK)
+
 
 PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
     {
@@ -36,6 +45,8 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             ng.PACK,
             eg.PACK,
             ma.PACK,
+            # --- #25 APAC skeleton packs
+            *_apac_skeleton_packs(),
         )
     }
 )
@@ -75,3 +86,17 @@ def record_retention(code: str | None) -> RecordRetention:
     rule = get_pack(code).record_retention or PACKS[GLOBAL_CODE].record_retention
     assert rule is not None, "the _global pack defines record retention"
     return rule
+
+
+def declarations_of(
+    pack: CountryPack, direction: TradeDirection | None = None
+) -> tuple[DeclarationType, ...]:
+    """The declaration types a user can file under `pack`: its own, else `_global`'s generic ones
+    (skeleton packs declare none). Optionally one direction only.
+
+    Read `pack.declarations` / `declarations_for` instead when the question is what the pack
+    itself declares (tiers, trade-flow rules, ADR 0301)."""
+    own = pack.declarations or PACKS[GLOBAL_CODE].declarations
+    if direction is None:
+        return own
+    return tuple(d for d in own if d.direction is direction)
