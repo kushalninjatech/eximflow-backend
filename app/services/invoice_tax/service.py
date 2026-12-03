@@ -22,7 +22,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.models.payments import Invoice
 from app.packs.base import CountryPack
-from app.packs.facts import Deadline, TaxTreatment
+from app.packs.facts import Deadline, EvidenceRule, TaxTreatment
 from app.packs.registry import GLOBAL_CODE, get_pack
 from app.packs.tax_id_check import assess_tax_id
 from app.repositories.activity import AuditRepository, EventRepository
@@ -86,10 +86,21 @@ def _unprocessable(key: str, **params: str) -> UnprocessableError:
     return UnprocessableError(copy.PAYMENTS[key].format(**params), details={"code": key})
 
 
-def _period(deadline: Deadline | None) -> str | None:
-    if deadline is None:
-        return None
+def _period(deadline: Deadline) -> str:
     return f"P{deadline.days}D" if deadline.days is not None else f"P{deadline.months}M"
+
+
+def _evidence(evidence: EvidenceRule) -> TreatmentEvidence:
+    deadline = evidence.deadline
+    if deadline is None:
+        return TreatmentEvidence(documents=list(evidence.documents), rule=None, due=None)
+    return TreatmentEvidence(
+        documents=list(evidence.documents),
+        rule=deadline.rule,
+        due=_period(deadline),
+        day_count=deadline.day_count,
+        end_of_month=deadline.end_of_month,
+    )
 
 
 def option_read(option: Option) -> TaxTreatmentOption:
@@ -105,13 +116,7 @@ def option_read(option: Option) -> TaxTreatmentOption:
         required_registrations=list(t.required_registrations),
         buyer_ids=list(t.buyer_ids),
         e_invoice=t.e_invoice,
-        evidence=TreatmentEvidence(
-            documents=list(evidence.documents),
-            rule=evidence.deadline.rule if evidence.deadline is not None else None,
-            due=_period(evidence.deadline),
-        )
-        if evidence is not None
-        else None,
+        evidence=_evidence(evidence) if evidence is not None else None,
         status=t.status,
         verify=t.provenance.verify,
         applicable=option.applicable,

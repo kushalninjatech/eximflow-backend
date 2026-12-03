@@ -13,6 +13,7 @@ import pytest
 from app.core.constants import TradeDirection
 from app.packs.base import CountryPack
 from app.packs.facts import (
+    DayCount,
     Deadline,
     Destination,
     EInvoiceScheme,
@@ -320,6 +321,54 @@ def test_option_read_days_period_and_to_verify() -> None:
     assert (read.evidence.due, read.evidence.rule) == ("P90D", "Within 90 days")
     assert (read.status.value, read.verify) == ("to_verify", "Read the statute")
     assert (read.applicable, read.why_not) == (False, "destination")
+
+
+@pytest.mark.parametrize(
+    ("deadline", "due", "day_count", "end_of_month"),
+    [
+        (
+            Deadline(
+                start=StartEvent.EXPORT,
+                days=10,
+                day_count=DayCount.WORKING,
+                rule="Within 10 working days",
+            ),
+            "P10D",
+            DayCount.WORKING,
+            False,
+        ),
+        (
+            Deadline(
+                start=StartEvent.CUSTOMS_CLEARANCE,
+                months=2,
+                end_of_month=True,
+                rule="By the end of the second month after clearance",
+            ),
+            "P2M",
+            DayCount.CALENDAR,
+            True,
+        ),
+        (None, None, None, False),
+    ],
+)
+def test_option_read_says_working_days_and_end_of_month(
+    deadline: Deadline | None, due: str | None, day_count: DayCount | None, end_of_month: bool
+) -> None:
+    """`due` alone can't say "working days" or "to the end of the month": the flags do."""
+    t = treatment(
+        "FLAGGED",
+        Destination.ABROAD,
+        evidence=EvidenceRule(documents=("BL",), deadline=deadline, provenance=SRC),
+    )
+    [option] = select(pack(t), direction=EXPORT, on=ON, dest=Destination.ABROAD).options
+    evidence = option_read(option).evidence
+    assert evidence is not None
+    assert (evidence.due, evidence.day_count, evidence.end_of_month) == (
+        due,
+        day_count,
+        end_of_month,
+    )
+    assert evidence.rule == (deadline.rule if deadline is not None else None)
 
 
 # ---------------------------------------------------------------- e-invoice references

@@ -47,7 +47,7 @@ from app.core.payment_constants import (
 )
 from app.packs.base import BlockerAction, StageRecorder
 from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
-from app.schemas.invoice_tax import TaxTreatmentSnapshot, TreatmentCode
+from app.schemas.invoice_tax import TaxTreatmentSnapshot, TreatmentCode  # --- #53 (field types)
 from app.schemas.money import AdvanceRead, FxRateUsed, RealisedFx
 from app.schemas.pagination import Page
 

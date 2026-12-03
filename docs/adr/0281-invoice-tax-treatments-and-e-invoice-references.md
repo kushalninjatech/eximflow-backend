@@ -31,7 +31,8 @@ scope settings (all wave 1 of E06) and the frontend treatment picker build on.
    `e_invoice_qr` text, `e_invoice_recorded_at` timestamptz. CHECK: a reference always names its
    scheme (`(e_invoice_reference IS NULL) = (e_invoice_scheme IS NULL)`).
 2. **The seller's pack** is the invoice's legal entity's country (`invoices.entity_id` →
-   `legal_entities.country`; the workspace's default entity if it can't be resolved), resolved with
+   `legal_entities.country`; the workspace's default entity if it can't be resolved, never the
+   company profile's country), resolved with
    `get_pack`, which narrows the EU pack to the member state. The API names it `seller_pack`: the
    pack's country (`IN`, `DE`), or `_global` when no deep pack covers the country.
 3. **Destination** from the seller's view: buyer `parties.country` = seller country → `domestic`;
@@ -50,24 +51,42 @@ scope settings (all wave 1 of E06) and the frontend treatment picker build on.
 6. **A pack that states no tax treatments** answers `pack_states_treatments=false`,
    `treatment_required=false`, `default_code=null`. Empty means "the pack states nothing yet",
    never "no rule" (ADR 0230 §6), so the UI can say so. `treatment_required` is true when the pack
-   states treatments and at least one is in force for the invoice's direction.
+   states treatments and at least one is in force for the invoice's direction, **even when none of
+   them is applicable** (then `default_code` is null). Example: an IN export-direction invoice to
+   an IN buyer is `domestic`; both IN export treatments say `why_not=destination`, yet the invoice
+   still needs a treatment, because a supply to an SEZ unit (`special_zone`) is never inferred and
+   only a person chooses it. This is deliberate: the wave-1 finalise check reads
+   `treatment_required=true` with `default_code=null` as "a person must choose", shows each
+   option's `why_not`, and never picks a non-applicable treatment itself.
 7. **Writes.** `POST /invoices` stores the code given (checked) or, when the field is absent, the
    default; `null` stores none. `PATCH /invoices/{id}` (drafts only) takes `tax_treatment_code`,
    checked against the options on the (possibly new) issue date; a code that isn't one is 422
    `tax_treatment_unknown`. A change is audited with the draft edit's audit row (its `changes`
    carry `tax_treatment_code`) and raises `invoice.tax_treatment_changed` (payload `from`, `to`).
    An issued invoice keeps answering 409 `invoice_locked`, as the draft edit always has.
+   **A chosen code need not be applicable.** Create and PATCH accept any `kind=tax` treatment in
+   force for the direction, including one whose `applicable` is false: `INTRA_EU_SUPPLY`
+   (zero-rated) for an FR buyer with no valid VAT id, or for a US buyer, is stored without a
+   warning. 422 is only for a code that isn't an option at all. Defaults never pick a
+   non-applicable treatment, so nothing is zero-rated wrongly by default; the wave-1 finalise
+   checks must re-check applicability (destination and buyer registration, on the invoice as it
+   then stands) before they snapshot the treatment.
 8. **E-invoice reference.** `PUT /invoices/{id}/e-invoice` (`finance:write`, `If-Match`) records
    `{scheme, reference, qr}` on draft and open invoices (IRN-type references are obtained around
    issue). The scheme must be one of the seller pack's (`e_invoice_scheme_unknown`); the reference
    is trimmed, at most 128 characters and must match the scheme's `reference_pattern` when the
-   pack states one (`e_invoice_reference_invalid`). Other statuses answer 409 `e_invoice_locked`,
-   checked before the version so a repeat with an old ETag still says why. A change bumps the
+   pack states one (`e_invoice_reference_invalid`). Other statuses answer 409 `e_invoice_locked`
+   (a code this ADR adds to the ticket's contract), checked before the version so a repeat with an
+   old ETag still says why. A change bumps the
    version, sets `e_invoice_recorded_at`, writes an audit row and `invoice.e_invoice_recorded`.
    **EximFlow records the reference; it never issues, clears or reports an e-invoice** and never
    generates the QR (owner decision 3, GLOBAL_PLAN §5.3).
 9. **Reads.** `GET /invoices/{id}/tax-treatments` (`finance:read`) returns the selection; every
-   `InvoiceRead`/`InvoiceDetail` carries the six new fields.
+   `InvoiceRead`/`InvoiceDetail` carries the six new fields. An option's `evidence` is
+   `{documents, rule, due, day_count, end_of_month}`: `due` is the ISO 8601 period (`P3M`,
+   `P90D`); `day_count` (`calendar` or `working`) and `end_of_month` (the deadline is the last day
+   of the month the period ends in) are added to the contract so a working-day or end-of-month
+   deadline isn't shown as a plain period. `rule` keeps the source's words.
 
 ## Money
 

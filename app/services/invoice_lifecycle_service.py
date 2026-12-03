@@ -42,7 +42,6 @@ from app.schemas.payments import (
     InvoiceTransitionRequest,
     InvoiceUpdate,
 )
-from app.services.invoice_tax.service import InvoiceTaxService
 from app.services.money_support import stamp_booked_rate
 from app.services.numbering_service import NumberingService
 from app.services.payments.balance import Balance
@@ -168,6 +167,8 @@ class InvoiceLifecycleService:
             put("notes", data.notes)
         # --- #53 invoice tax: a treatment of the seller pack on the (new) issue date (ADR 0281).
         if "tax_treatment_code" in sent:
+            from app.services.invoice_tax.service import InvoiceTaxService
+
             tax = InvoiceTaxService.on(self._ctx, self._r.invoices.db)
             before = invoice.tax_treatment_code
             put("tax_treatment_code", await tax.checked_code(invoice, data.tax_treatment_code))

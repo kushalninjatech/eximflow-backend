@@ -18,10 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
+from app.models.payments import Invoice
 from app.packs.base import CountryPack
 from app.packs.facts import Destination, EInvoiceScheme, verified
 from app.packs.registry import get_pack
+from app.services.invoice_tax.service import InvoiceTaxService
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.masters.support import ENTITIES, default_entity, dubai_entity, with_etag
 from tests.integration.payments.money_support import ctx, finalize, get, rows
 from tests.integration.payments.support import (
     API,
@@ -37,6 +40,8 @@ from tests.integration.payments.support import (
 
 # Synthetic, check-digit valid French VAT number (FR + key + SIREN 123456782).
 FR_VAT = "FR11123456782"
+# The same SIREN with a wrong key: fails the FR pack's check digit.
+FR_VAT_BAD_KEY = "FR99123456782"
 IRN = "a1b2c3d4" * 8  # 64 hex characters, as the IRP returns
 LUT_NUMBER = "AD2703190001234"
 
@@ -239,6 +244,145 @@ async def test_ac2_de_seller_us_buyer_exports_exempt(
     de = await _de_workspace(make_workspace)
     draft = await _draft(client, de, country="US", currency="EUR")
     assert draft["tax_treatment_code"] == "EXPORT_EXEMPT"
+
+
+async def test_ac2_fr_vat_failing_the_checksum_is_not_registered(
+    client: httpx.AsyncClient, make_workspace: WorkspaceFactory
+) -> None:
+    """An id stored before its pack checked it (stale `status`) is re-assessed: one that fails
+    the check digit never counts as registered, so nothing is zero-rated on it by default."""
+    de = await _de_workspace(make_workspace)
+    buyer = await post(
+        client,
+        f"{API}/parties",
+        {
+            "legal_name": f"Synthetic Acheteur {uuid.uuid4().hex[:6]}",
+            "roles": ["customer"],
+            "country": "FR",
+            "payment_terms_days": 30,
+            "tax_ids": [{"type": "VAT", "value": FR_VAT}],
+        },
+        de.headers(),
+    )
+    async with tenant_session(ctx(de), de.sessions) as s:
+        await s.execute(
+            text("UPDATE parties SET tax_ids = CAST(:ids AS jsonb) WHERE id = :id"),
+            {
+                "id": buyer["id"],
+                "ids": f'[{{"type": "VAT", "value": "{FR_VAT_BAD_KEY}", "status": "valid"}}]',
+            },
+        )
+    so = await sales_order(client, de, str(buyer["id"]), currency="EUR")
+    draft = await invoice(client, de, so["id"], draft=True)
+    assert draft["tax_treatment_code"] is None
+    body = await get(client, treatments_url(draft["id"]), de.headers())
+    assert (body["destination"], body["buyer_registered"]) == ("union", False)
+    assert body["default_code"] is None
+    reasons = {o["code"]: o["why_not"] for o in body["options"]}
+    assert reasons["INTRA_EU_SUPPLY"] == "buyer_registration"
+
+
+@pytest.mark.parametrize(
+    ("country", "why_not"), [("FR", "buyer_registration"), ("US", "destination")]
+)
+async def test_a_chosen_treatment_need_not_be_applicable(
+    client: httpx.AsyncClient, make_workspace: WorkspaceFactory, country: str, why_not: str
+) -> None:
+    """Pins the contract: create and PATCH accept any code in force for the direction, even one
+    that isn't applicable (an unregistered or non-EU buyer); 422 is only for unknown codes. The
+    wave-1 finalise checks re-check applicability (ADR 0281 §7)."""
+    de = await _de_workspace(make_workspace)
+    draft = await _draft(client, de, country=country, currency="EUR")
+    assert draft["tax_treatment_code"] != "INTRA_EU_SUPPLY"
+    patched = ok(
+        await client.patch(
+            f"{INVOICES}/{draft['id']}",
+            json={"tax_treatment_code": "INTRA_EU_SUPPLY"},
+            headers=if_match(de.headers(), draft["version"]),
+        )
+    )
+    assert patched["tax_treatment_code"] == "INTRA_EU_SUPPLY"
+    created = await _draft(
+        client, de, country=country, currency="EUR", tax_treatment_code="INTRA_EU_SUPPLY"
+    )
+    assert created["tax_treatment_code"] == "INTRA_EU_SUPPLY"
+    body = await get(client, treatments_url(draft["id"]), de.headers())
+    intra = next(o for o in body["options"] if o["code"] == "INTRA_EU_SUPPLY")
+    assert (intra["applicable"], intra["why_not"]) == (False, why_not)
+
+
+# ---------------------------------------------------------------- the seller is the entity
+
+
+async def _de_entity(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
+    return await dubai_entity(
+        client,
+        ws,
+        code="DEU",
+        legal_name=f"Synthetic Handel GmbH {uuid.uuid4().hex[:6]}",
+        country="DE",
+        base_currency="EUR",
+        timezone="Europe/Berlin",
+    )
+
+
+async def test_the_seller_pack_is_the_invoice_entitys_not_the_workspaces(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """ADR 0130: an IN workspace with a DE entity. The DE entity's invoice to a registered FR
+    buyer is an intra-EU supply; the same buyer invoiced by the IN entity is an IN export."""
+    de = await _de_entity(client, ws)
+    india = await default_entity(client, ws)
+    assert india["country"] == "IN"
+    buyer = await post(
+        client,
+        f"{API}/parties",
+        {
+            "legal_name": f"Synthetic Acheteur {uuid.uuid4().hex[:6]}",
+            "roles": ["customer"],
+            "country": "FR",
+            "payment_terms_days": 30,
+            "tax_ids": [{"type": "VAT", "value": FR_VAT}],
+        },
+        ws.headers(),
+    )
+    de_so = await sales_order(client, ws, str(buyer["id"]), currency="EUR", entity_id=de["id"])
+    de_draft = await invoice(client, ws, de_so["id"], draft=True)
+    [(entity_id,)] = await rows(
+        ws, "SELECT entity_id FROM invoices WHERE id = :id", id=de_draft["id"]
+    )
+    assert str(entity_id) == de["id"]
+    assert de_draft["tax_treatment_code"] == "INTRA_EU_SUPPLY"
+    body = await get(client, treatments_url(de_draft["id"]), ws.headers())
+    assert body["seller_pack"] == "DE"
+    assert (body["destination"], body["buyer_registered"]) == ("union", True)
+    assert body["default_code"] == "INTRA_EU_SUPPLY"
+
+    in_so = await sales_order(client, ws, str(buyer["id"]), currency="EUR")
+    in_draft = await invoice(client, ws, in_so["id"], draft=True)
+    assert in_draft["tax_treatment_code"] == "EXPORT_LUT"
+    body = await get(client, treatments_url(in_draft["id"]), ws.headers())
+    assert (body["seller_pack"], body["destination"]) == ("IN", "abroad")
+
+
+@pytest.mark.parametrize("entity_id", [None, uuid.uuid4()])
+async def test_an_unresolved_entity_falls_back_to_the_default_entity(
+    client: httpx.AsyncClient, ws: Workspace, entity_id: uuid.UUID | None
+) -> None:
+    """No resolvable `entity_id` → the workspace's default entity (as `next_ref` does), not the
+    company profile: an IN workspace whose default entity is now the DE one sells as DE."""
+    de = await _de_entity(client, ws)
+    made_default = ok(
+        await client.patch(
+            f"{ENTITIES}/{de['id']}",
+            json={"is_default": True},
+            headers=with_etag(ws.headers(), de["version"]),
+        )
+    )
+    assert made_default["is_default"] is True
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        seller = await InvoiceTaxService.on(ctx(ws), s).seller(Invoice(entity_id=entity_id))
+    assert (seller.country, seller.pack.country) == ("DE", "DE")
 
 
 # ---------------------------------------------------------------- AC3: pack states nothing

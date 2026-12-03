@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
 
-from app.packs.facts import Destination, FactStatus, TaxEffect
+from app.packs.facts import DayCount, Destination, FactStatus, TaxEffect
 from app.schemas.common import StrictModel
 
 # Codes are checked against the seller pack by the service (422 with the ticket's codes), so the
@@ -23,11 +23,15 @@ QrPayload = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 
 
 class TreatmentEvidence(BaseModel):
-    """What proves the treatment, and by when (`due`: an ISO 8601 period from `rule`'s start)."""
+    """What proves the treatment, and by when. `due` is an ISO 8601 period from `rule`'s start;
+    `day_count="working"` counts its days as working days, and `end_of_month` moves the deadline
+    to the last day of the month the period ends in, so `due` alone never misstates `rule`."""
 
     documents: list[str]
     rule: str | None
     due: str | None
+    day_count: DayCount | None = None
+    end_of_month: bool = False
 
 
 class TaxTreatmentOption(BaseModel):

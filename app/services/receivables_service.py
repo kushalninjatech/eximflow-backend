@@ -45,7 +45,6 @@ from app.schemas.payments import (
     PaymentsSummary,
     ReminderRead,
 )
-from app.services.invoice_tax.service import InvoiceTaxService
 from app.services.money_support import rate_used, stamp_booked_rate
 from app.services.numbering_service import NumberingService
 from app.services.payments.ageing import due_date_range
@@ -172,6 +171,8 @@ class ReceivablesService:
             await stamp_booked_rate(invoice, tenant, self._r.fx_rates)
         invoice = await self._r.invoices.add(invoice)
         # --- #53 invoice tax: the treatment given, else the seller pack's default (ADR 0281).
+        from app.services.invoice_tax.service import InvoiceTaxService
+
         await InvoiceTaxService.on(self._ctx, self._r.invoices.db).stamp_on_create(
             invoice, data.tax_treatment_code, given="tax_treatment_code" in data.model_fields_set
         )
