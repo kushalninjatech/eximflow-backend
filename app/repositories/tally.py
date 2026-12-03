@@ -564,6 +564,25 @@ class TallySourceRepository:
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    # --- #24 skip imported
+    async def is_imported(self, subject_type: str, subject_id: uuid.UUID) -> bool:
+        """The record came in through an open-balance import (it is already in the customer's
+        Tally books). One indexed EXISTS on (tenant_id, subject_type, subject_id); RLS keeps it to
+        this workspace."""
+        from sqlalchemy import exists
+
+        from app.models.imports import ImportedRecord
+
+        stmt = select(
+            exists().where(
+                ImportedRecord.subject_type == subject_type,
+                ImportedRecord.subject_id == subject_id,
+            )
+        )
+        return bool((await self.db.execute(stmt)).scalar_one())
+
+    # --- end #24 skip imported
+
 
 @dataclass(frozen=True)
 class TallyRepositories:
