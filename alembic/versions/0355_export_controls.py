@@ -1,7 +1,7 @@
 """export controls: classifications, licences, drawdowns and end-user statements
 
 Revision ID: 0355
-Revises: 0122
+Revises: 0354
 Create Date: 2026-12-03
 
 Written by hand (ADR 0284).
@@ -30,7 +30,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0355"
-down_revision: str | None = "0122"
+down_revision: str | None = "0354"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
