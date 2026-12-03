@@ -11,12 +11,13 @@ PACK = CountryPack(
     default_currency="MYR",
     fiscal_year_start_month=1,
     # TODO(verify): digit count from the orchestrator's reading (10 digits); not confirmed on an official page.
-    # Tried https://www.customs.gov.my/en/pd/Pages/pd_ctr.aspx: JKDM tariff page, HTTP 301 then no digit text; customs.gov.my not confirmed.
+    # Tried https://www.customs.gov.my/en/pd/Pages/pd_ctr.aspx: HTTP 404 (legacy page gone).
+    # Opened https://www.customs.gov.my/ (HTTP 301 to /ms/, then 200): JKDM home page, no digit count stated.
     tariff=TariffSchedule(
         name="Malaysia Customs Duties Order tariff", import_digits=(10,), export_digits=(10,)
     ),
     sources=(
         "https://github.com/kushalninjatech/eximflow-backend/blob/dev/docs/product/research/global/asean.md#malaysia-my",
-        "https://www.customs.gov.my/en/pd/Pages/pd_ctr.aspx",
+        "https://www.customs.gov.my/ms/",
     ),
 )

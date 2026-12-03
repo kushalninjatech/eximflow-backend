@@ -1217,7 +1217,7 @@ items:
     assumed: The Australia tariff is 8-digit tariff classification plus 2-digit statistical code (10); taken from the orchestrator's reading, no official page opened stated it.
     used_in: HS code checks on items and declarations for Australia.
     why: A wrong digit count rejects valid codes or accepts a truncated one.
-    source: ABF Working Tariff / Schedule 3 Customs Tariff.
+    source: ABF Working Tariff / Schedule 3 Customs Tariff; exports are classified under AHECC (8 digits), so export_digits (8, 10) is probably too wide.
     expert: customs broker
     anchors:
       - {path: app/packs/au/pack.py, text: "TODO(verify): digit count"}
