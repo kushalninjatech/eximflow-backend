@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import uuid
+import zlib
 from collections.abc import AsyncIterator
 
 os.environ.update(
@@ -74,3 +75,20 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+# --- CI sharding: PYTEST_SHARD_TOTAL=N PYTEST_SHARD_INDEX=k runs only the test files whose crc32
+# lands on shard k (whole files, so module fixtures stay together). Unset = run everything.
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    total = int(os.environ.get("PYTEST_SHARD_TOTAL", "1"))
+    if total <= 1:
+        return
+    index = int(os.environ["PYTEST_SHARD_INDEX"])
+    keep: list[pytest.Item] = []
+    drop: list[pytest.Item] = []
+    for item in items:
+        path = item.nodeid.split("::", 1)[0]
+        (keep if zlib.crc32(path.encode()) % total == index else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
