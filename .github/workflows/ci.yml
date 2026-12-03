@@ -10,11 +10,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      EXIMFLOW_REQUIRE_DOCKER: "1"
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -27,8 +25,6 @@ jobs:
         run: uv run mypy
       - name: Import boundaries
         run: uv run lint-imports
-      - name: Tests (unit + integration via testcontainers)
-        run: uv run pytest -q
       - name: Export OpenAPI
         if: github.ref == 'refs/heads/main'
         run: make openapi
@@ -37,6 +33,36 @@ jobs:
         with:
           name: openapi
           path: openapi.json
+
+  # The full suite (~17k tests, unit + integration via testcontainers) in parallel shards: one
+  # runner takes ~3 h. Shards split by test file (tests/conftest.py, PYTEST_SHARD_*).
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      EXIMFLOW_REQUIRE_DOCKER: "1"
+      PYTEST_SHARD_TOTAL: "12"
+      PYTEST_SHARD_INDEX: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Tests (shard ${{ matrix.shard }}/12)
+        run: uv run pytest -q -p no:cacheprovider --durations=15
+
+  # The single required result: green only when static checks and every test shard passed.
+  check:
+    if: always()
+    needs: [static, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[ "${{ needs.static.result }}" = success ] && [ "${{ needs.tests.result }}" = success ]'
 
   # The product's API plan must not claim routes the API doesn't have (ADR 0081). Builds the
   # OpenAPI in-process; no database or services needed.
