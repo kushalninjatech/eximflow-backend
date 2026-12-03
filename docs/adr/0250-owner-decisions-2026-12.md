@@ -168,6 +168,8 @@ reopens the topic. Code keeps its ports and fakes, so nothing waits on hosting e
 
 ### 9. Only a qualified person marks a regulatory fact verified (2026-12-03)
 
+*Proposed by the orchestrator (TICKET_STANDARD §10) and in effect for all tickets; the owner has not yet confirmed it explicitly — confirmation is tracked with open item D-REG-3.*
+
 Facts about a country's law (deadlines, rates, document names, ID formats, filing rules) are
 signed off only by a qualified expert (customs broker, tax adviser, banker or lawyer, per
 [VERIFY.md](../reference/VERIFY.md)). No AI model, automation or AI coding session marks a fact
