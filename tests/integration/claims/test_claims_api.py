@@ -19,6 +19,7 @@ from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.claim import Claim, ClaimEvent
+from app.models.payments import Invoice
 from app.repositories.unit_of_work import UnitOfWork
 from app.services.claim_timers import handle_claim_time_bar
 from app.services.timer_dispatch_service import TimerDispatchService
@@ -157,6 +158,15 @@ async def test_ac1_trade_by_number_and_buyer_from_the_trade(
     assert made["counterparty"]["name"] == "Synthetic Ocean Lines"
 
     r = await client.post(CLAIMS, json=body(invoice_ref="INV-26-0042"), headers=ws.headers())
+    assert (r.status_code, code(r)) == (404, "invoice_not_found")
+    # A cancelled invoice isn't found by its number (as archived shipments and orders aren't).
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(Invoice)
+            .where(Invoice.id == uuid.UUID(rec.invoice["id"]))
+            .values(status="cancelled", cancel_reason="Raised in error")
+        )
+    r = await client.post(CLAIMS, json=filed(invoice_ref=rec.invoice["ref"]), headers=ws.headers())
     assert (r.status_code, code(r)) == (404, "invoice_not_found")
 
 
@@ -347,6 +357,12 @@ async def test_ac3_a_rejected_claim_we_filed_can_be_disputed(
     assert (r.status_code, code(r)) == (422, "reason_required")
     reopened = ok(await move(client, ws, rejected, "negotiating", "Survey shows stowage damage"))
     assert reopened["status"] == "negotiating"
+    # The rejection no longer stands; its reason stays on the timeline.
+    assert reopened["rejection_reason"] is None
+    assert [e["text"] for e in reopened["events"]][-2:] == [
+        "Carrier cites packing defects",
+        "Survey shows stowage damage",
+    ]
 
 
 # ---------------------------------------------------------------- edits
@@ -709,3 +725,20 @@ async def test_permissions_unknown_claim_and_bad_input(
     assert (await client.get(f"{CLAIMS}?group_by=owner", headers=ws.headers())).status_code == 422
     assert (await client.get(f"{CLAIMS}?limit=500", headers=ws.headers())).status_code == 422
     assert (await client.get(CLAIMS)).status_code == 401
+
+
+async def test_the_owner_is_a_member_who_can_edit_claims(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The time-bar reminders become the owner's tasks, so the owner holds `trade:write`."""
+    viewer = await ws.add_member(Role.VIEWER, name="Vera Viewer")
+    ops = await ws.add_member(Role.OPERATIONS, name="Otto Operations")
+    viewer_id = ok(await client.get(f"{API}/me", headers=viewer))["user_id"]
+    ops_id = ok(await client.get(f"{API}/me", headers=ops))["user_id"]
+
+    r = await client.post(CLAIMS, json=body(owner_id=viewer_id), headers=ws.headers())
+    assert (r.status_code, code(r)) == (422, "owner_cannot_write")
+    made = ok(await client.post(CLAIMS, json=body(owner_id=ops_id), headers=ws.headers()), 201)
+    assert made["owner_id"] == ops_id
+    r = await patch(client, ws, made, {"owner_id": viewer_id})
+    assert (r.status_code, code(r)) == (422, "owner_cannot_write")

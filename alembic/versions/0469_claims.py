@@ -6,6 +6,10 @@ Create Date: 2026-12-03
 
 Written by hand (ADR 0378).
 
+`down_revision` is "0301", not the "0075" the ticket reserved: "0075" was the head when the ticket
+was written, and the chain has moved on since; "0301" was the single head on `dev` when this
+branch started, so the chain keeps one head (ADR 0006).
+
 - New tenant tables (forced RLS): `claims` (a claim received from a buyer or filed with an insurer,
   a carrier or a supplier) and `claim_events` (the claim's own timeline).
 - Record subjects gain `claim` on comments, file links, interactions, outbound messages, message

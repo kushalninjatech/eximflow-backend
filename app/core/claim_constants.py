@@ -135,7 +135,9 @@ GROUP_ORDER: Final[dict[ClaimGroupBy, tuple[str, ...]]] = {
 BOARD_ITEMS_DEFAULT: Final = 50
 
 # Notice to the counterparty within N days of discovery: N from the linked marine policy, else
-# the workspace default (`claims.notice_days`). Never a legal time limit.
+# this default. Never a legal time limit. The ticket names a workspace setting
+# `claims.notice_days`; no workspace settings store exists for claims yet, so the default is a
+# constant until a follow-up adds the setting (ADR 0378 §3).
 DEFAULT_NOTICE_DAYS: Final = 30
 # The owner is reminded this many days before the time bar, once each.
 REMINDER_DAYS: Final = (7, 1)

@@ -44,14 +44,18 @@ convention rules come with the cargo and credit insurance work.
    | settled, withdrawn | — |
 
    `rejected` and `withdrawn` are reachable from every open status and need a reason of at least
-   10 characters (422 `reason_required`), as does reopening a rejected claim. `to: settled` is
+   10 characters (422 `reason_required`), as does reopening a rejected claim; reopening clears
+   `rejection_reason` (the rejection and its reason stay on the timeline). `to: settled` is
    422 `use_settlement`: only the settlement work sets it. Anything else is 409
    `invalid_transition`. A closed claim (settled, rejected, withdrawn) can't be edited (409
    `claim_closed`). The status is checked before the version (a stale `If-Match` on a refused move
    still gets the meaningful 409).
 3. **Time bar.** The deadlines are dates on the claim: `notice_due_on` = `discovered_on` + N days
-   (N = the linked marine policy's `notice_days`, else the workspace default `claims.notice_days`,
-   30; never a legal limit), recomputed when the discovery date or policy changes;
+   (N = the linked marine policy's `notice_days`, else 30, the constant `DEFAULT_NOTICE_DAYS`;
+   never a legal limit), recomputed when the discovery date or policy changes. The ticket names a
+   workspace setting `claims.notice_days`; no settings store for claims exists yet, so 30 is a
+   constant for every workspace and the setting is a follow-up (a `claim_settings` row like
+   `buying_settings`, read here in place of the constant);
    `suit_due_on` entered by a person (the cargo insurance work adds convention data); and, for
    credit insurance only, `due_date`. `time_bar` = the earliest of those set, while the claim's
    deadlines are open: not settled, not withdrawn, and not rejected unless we filed it (a filed
@@ -60,7 +64,9 @@ convention rules come with the cargo and credit insurance work.
    UTC), dedupe key `claim:<id>:time_bar_<n>d:<time bar>`. Each fires once per deadline date; a
    write that moves the time bar cancels the pending ones for the old date and arms new ones
    (`rearm`); one whose day has passed isn't armed. The handler raises a task on the claim
-   assigned to its owner (the person who recorded it, unless another active member is chosen),
+   assigned to its owner (the person who recorded it, unless another active member is chosen;
+   the owner must hold `trade:write`, else 422 `owner_cannot_write`, so the task is one they can
+   act on),
    with the timer's dedupe key (a redelivery adds nothing), and an event. A stale reminder (claim
    closed, archived or time bar moved) does nothing.
 4. **Money and visibility.** `claimed`, `assessed`, `agreed` are `{amount, currency}` in the claim's
@@ -86,8 +92,15 @@ convention rules come with the cargo and credit insurance work.
    filtered by `q` (reference, title, counterparty), `kind`, `direction`, `status` (repeatable),
    `party_id`, `shipment_id`, `policy_id`, `open` and `include_archived` (admins only).
 6. **Archive** (`DELETE`, `If-Match`): drafts, rejected and withdrawn claims; a settled claim stays
-   on record and one in progress is withdrawn first (409 `claim_in_use`). Archiving cancels the
-   reminders.
+   on record (the ticket's 409 `claim_in_use`), and one in progress (lodged, surveying,
+   negotiating, agreed) is withdrawn first, refused with the same 409 `claim_in_use` (message
+   "withdraw it before archiving", `details.status` names the status). This goes beyond the
+   ticket's "once settled" on purpose: it is the frontend's own rule (`logic.ts`
+   `archiveRefusal` answers `withdraw_first` for every status but draft and the closed ones, and
+   CLM-02 hides archive for them), so the screen never sends that DELETE, and an archived claim
+   can't be in progress with live deadline reminders. The frontend mock's code is
+   `withdraw_first`; the API answers `claim_in_use`, the one archive code the contract names, and
+   the "[FE] Claims on the real API" ticket maps it. Archiving cancels the reminders.
 7. **Permissions and events.** `trade:read` reads, `trade:write` writes. `claim` is a record subject
    (files, comments, tasks, history, search by reference and title). Events `claim.created`,
    `claim.updated`, `claim.status_changed`, `claim.archived`, `claim.time_bar_reminder` carry the
@@ -99,7 +112,9 @@ convention rules come with the cargo and credit insurance work.
 The frontend's types are followed field for field; reads add `status_label`, `currency`,
 `sales_order_id`, `invoice_id`, `notice_due_on`, `suit_due_on`, `due_date` (on the list row too)
 and `amounts_visible`. The frontend allows `transit_damage` received; the rule here refuses it
-(422 `claim_direction`). Evidence, settlement and recovery shapes are published now and stay
+(422 `claim_direction`). The frontend's `types.ts` says `claimed_base` is null for a claim in the
+base currency; here it equals the claimed amount (§4), which the frontend ticket adopts. The
+frontend lets a settled claim be archived; the ticket's rule refuses it (§6). Evidence, settlement and recovery shapes are published now and stay
 empty until their tickets. A dedicated `claim` resource in the access policy (and its record
 history redaction) needs a change to `app/core/access_policy.py`; until then the margin rule above
 applies.

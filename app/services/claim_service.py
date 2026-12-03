@@ -165,7 +165,7 @@ def dates_ok(
 
 
 def notice_days_of(marine: dict[str, Any] | None) -> int:
-    """N from the linked marine policy when it states one, else the workspace default."""
+    """N from the linked marine policy when it states one, else `DEFAULT_NOTICE_DAYS` (30)."""
     value = (marine or {}).get("notice_days")
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
@@ -328,8 +328,15 @@ class ClaimService:
         return notice_days_of(policy.marine)
 
     async def _check_owner(self, owner_id: uuid.UUID | None) -> None:
-        if owner_id is not None and not await self._r.claims.active_member(owner_id):
+        """An active member of the workspace who can act on the claim (`trade:write`), since the
+        time-bar reminders become their tasks."""
+        if owner_id is None:
+            return
+        can_write = await self._r.claims.member_can_write(owner_id)
+        if can_write is None:
             raise _not_found("owner_not_found")
+        if not can_write:
+            raise _unprocessable("owner_cannot_write")
 
     async def _rule_rate(self, currency: str, on: date) -> Decimal | None:
         """The workspace FX rule: the newest recorded rate at most 30 days old, else None."""
@@ -580,6 +587,9 @@ class ClaimService:
             claim.rejection_reason = reason
         elif data.to is ClaimStatus.WITHDRAWN:
             claim.withdrawal_reason = reason
+        elif previous == ClaimStatus.REJECTED:
+            # Reopened: the rejection no longer stands (its reason stays on the timeline).
+            claim.rejection_reason = None
         claim.version += 1
         claim.updated_by = self._ctx.actor_id
         await self._r.claims.flush()

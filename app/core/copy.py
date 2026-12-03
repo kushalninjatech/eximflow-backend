@@ -6414,6 +6414,8 @@ CLAIMS: Final[dict[str, str]] = {
     "invoice_not_found": "We couldn't find that invoice in this workspace.",
     "policy_not_found": "We couldn't find that insurance policy in this workspace.",
     "owner_not_found": "The owner must be an active member of this workspace.",
+    "owner_cannot_write": "The owner gets the claim's deadline reminders, so choose someone who "
+    "can edit claims.",
     "counterparty_required": "Say who the claim is with: choose a party or type a name.",
     "claim_direction": "A {kind} claim is one we file, not one we receive.",
     "claim_currency": "Give every amount of a claim in its currency ({currency}).",

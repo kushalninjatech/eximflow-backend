@@ -15,10 +15,10 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 
 from app.core.claim_constants import CLOSED_CLAIM_STATUSES, ClaimDirection, ClaimGroupBy
-from app.core.constants import MembershipStatus
+from app.core.payment_constants import InvoiceStatus
+from app.core.permissions import Permission
 from app.models.claim import Claim, ClaimEvent
 from app.models.insurance import InsurancePolicy
-from app.models.membership import Membership
 from app.models.orders import SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice
@@ -26,6 +26,7 @@ from app.models.shipment import Shipment
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.repositories.base import BaseRepository
+from app.repositories.records import MemberDirectory
 from app.schemas.claim import ClaimFilter
 
 
@@ -215,7 +216,10 @@ class ClaimRepository(BaseRepository[Claim]):
         if invoice_id is not None:
             stmt = stmt.where(Invoice.id == invoice_id)
         else:
-            stmt = stmt.where(func.upper(Invoice.ref) == (ref or "").upper())
+            stmt = stmt.where(
+                func.upper(Invoice.ref) == (ref or "").upper(),
+                Invoice.status != InvoiceStatus.CANCELLED.value,
+            )
         row = (await self.db.execute(stmt.limit(1))).one_or_none()
         return None if row is None else Linked(row[0], row[1], row[2])
 
@@ -225,11 +229,11 @@ class ClaimRepository(BaseRepository[Claim]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def active_member(self, user_id: uuid.UUID) -> bool:
-        stmt = select(Membership.id).where(
-            Membership.user_id == user_id, Membership.status == MembershipStatus.ACTIVE.value
-        )
-        return (await self.db.execute(stmt)).first() is not None
+    async def member_can_write(self, user_id: uuid.UUID) -> bool | None:
+        """None when `user_id` isn't an active member of this workspace; else whether their access
+        (fixed or custom role) grants `trade:write`."""
+        member = (await MemberDirectory(self.db).by_ids([user_id])).get(user_id)
+        return None if member is None else Permission.TRADE_WRITE in member.permissions
 
     async def user_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         if not ids:
