@@ -1415,16 +1415,16 @@ items:
     assumed: Companies choose their business year; the calendar year (January) is the default.
     used_in: The workspace's default fiscal year (numbering series, reports).
     why: A company whose business year starts in another month would see the wrong default.
-    source: No primary source read (fedlex, where the Code of Obligations is, renders only with JavaScript); research note docs/product/research/global/europe.md §3.
+    source: Code of Obligations, SR 220, Art. 958 para. 3 (the annual report is due within six months of the end of the business year; no provision fixes the business year's start or ties it to the calendar year), fedlex PDF export of the version in force on 1 October 2026 (https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/27/317_321_377/20261001/de/pdf-a/fedlex-data-admin-ch-eli-cc-27-317_321_377-20261001-de-pdf-a.pdf, read 2026-12-03); research note docs/product/research/global/europe.md §3. That the calendar year is the common choice is not from a primary source.
     expert: tax adviser
     anchors:
       - {path: app/packs/ch/pack.py, text: "the Swiss fiscal year start"}
   - id: CH-LIECHTENSTEIN
     country: CH
     topic: Liechtenstein and the CH pack
-    assumed: LI stays on the _global pack. It is part of the Swiss customs territory (customs treaty of 1923, Art. 1) and shares the VAT territory, but it issues its own VAT numbers and sets its own holidays, so the CH pack's UID and VAT validation would refuse its companies' numbers.
+    assumed: LI stays on the _global pack, as the ticket asks when no primary source confirms routing it to CH. It is part of the Swiss customs territory (customs treaty of 1923, Art. 1). Whether it issues its own VAT numbers (not CHE...MWST) and sets its own holidays is unconfirmed (secondary sources only; llv.li returned 403); if so, the CH pack's UID and VAT validation would refuse its companies' numbers.
     used_in: Pack resolution (get_pack("LI")), the tax ids offered to Liechtenstein parties and tenants.
-    why: A Liechtenstein exporter gets no Swiss tariff or customs data; routing it to CH instead would refuse its own VAT number.
+    why: A Liechtenstein exporter gets no Swiss tariff or customs data; routing it to CH instead could refuse its own VAT number.
     source: Customs treaty Switzerland-Liechtenstein, SR 0.631.112.514 (https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/39/551_565_576/20260916/de/pdf-a/fedlex-data-admin-ch-eli-cc-39-551_565_576-20260916-de-pdf-a.pdf, read 2026-12-03); Liechtenstein VAT number format on llv.li (not reachable, 403).
     expert: customs broker
     anchors:

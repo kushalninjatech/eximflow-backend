@@ -22,7 +22,8 @@ no Swiss regional cell (`KNOWN_CELLS`, ADR 0069).
 1. **A `CH` pack in `app/packs/ch/`**, registered in `app/packs/registry.py`. `CH` (any case,
    trimmed) resolves to it; it is not an EU member state, so the EU branch never applies.
 2. **Identity** (`app/packs/ch/pack.py`): CHF; fiscal year default January (companies choose
-   their business year; the calendar year is common; to verify, `CH-FISCAL-YEAR`); "Swiss customs
+   their business year: the Code of Obligations, Art. 958 para. 3, refers to it without fixing its
+   start; the calendar year is common; to verify, `CH-FISCAL-YEAR`); "Swiss customs
    tariff (Tares)", 8 digits for imports and exports (the first six are the HS, the seventh and
    eighth Swiss).
 3. **Tax ids**, each with its primary source in the validator's docstring:
@@ -64,9 +65,11 @@ no Swiss regional cell (`KNOWN_CELLS`, ADR 0069).
    (`CH-DATA-TRANSFERS`).
 7. **Liechtenstein stays on `_global`.** The 1923 customs treaty (SR 0.631.112.514, Art. 1)
    makes Liechtenstein part of the Swiss customs territory, and it shares the VAT territory; the
-   ticket allowed routing `LI` to this pack on that basis. But Liechtenstein issues its own VAT
-   numbers (not `CHE…MWST`) and sets its own holidays, so the CH pack would refuse a Liechtenstein
-   company's own VAT number and apply Swiss holidays. Leaving `LI` alone is the safer choice
+   ticket allowed routing `LI` to this pack only if a primary source confirms it. Secondary
+   sources say Liechtenstein issues its own VAT numbers (not `CHE…MWST`) and sets its own
+   holidays, but this is **unconfirmed**: the Liechtenstein tax administration (llv.li) returned
+   403. If true, the CH pack would refuse a Liechtenstein company's own VAT number and apply Swiss
+   holidays. With no source either way, `LI` is left alone, as the ticket asks
    (`CH-LIECHTENSTEIN`); a Liechtenstein pack, or an `LI` variant of this one, is a later ticket.
 8. Passar declarations, duties, VAT treatments and retention belong to the other CH tickets of
    epic #8; the pack states nothing about them yet (ADR 0230: empty means "nothing stated yet").

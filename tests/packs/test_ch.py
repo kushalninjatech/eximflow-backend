@@ -149,7 +149,7 @@ def test_ch_identity() -> None:
 
 
 def test_liechtenstein_stays_global() -> None:
-    """LI is in the Swiss customs territory but has its own VAT numbers (ADR 0327): not CH."""
+    """LI is in the Swiss customs territory; its VAT numbers are unconfirmed (ADR 0327): not CH."""
     assert get_pack("LI").code == "_global"
     assert get_pack("LI").validate_tax_id("UID", uid(VALID_BODIES[0])).code is (
         ValidationCode.TAX_ID_TYPE_UNKNOWN

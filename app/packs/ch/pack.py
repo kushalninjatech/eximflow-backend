@@ -1,8 +1,9 @@
 """Switzerland (CH): identity, tax ids, the Passar business partner registration, calendar and
 residency (ADR 0327). Switzerland is not in the EU pack and never resolves to it. Liechtenstein
-(`LI`) is part of the Swiss customs territory but issues its own VAT numbers and sets its own
-holidays, so it stays on `_global` (ADR 0327, VERIFY register `CH-LIECHTENSTEIN`). Passar
-declarations, duties, VAT treatments and retention follow in the other CH tickets (epic #8)."""
+(`LI`) is part of the Swiss customs territory, but no primary source was read on its VAT numbers
+or holidays (llv.li was unreachable), so it stays on `_global` (ADR 0327, VERIFY register
+`CH-LIECHTENSTEIN`). Passar declarations, duties, VAT treatments and retention follow in the
+other CH tickets (epic #8)."""
 
 from __future__ import annotations
 
@@ -24,9 +25,13 @@ from app.validators.checksums import weighted_sum
 from app.validators.result import Result
 
 # Primary sources of the identity data below, all read 2026-12-03 (pack `sources` are plain URLs).
-# UIDV (SR 431.031) Art. 5: prefix "CHE", a random 8-digit number and a check digit; Art. 8: the
-# VAT suffixes "MWST", "TVA", "IVA". fedlex is JavaScript-only; the BFS commentary quotes both.
-UIDV: Final = "https://www.fedlex.admin.ch/eli/cc/2011/68/de"
+# UIDV (SR 431.031) Art. 5: prefix "CHE", a random 8-digit number and a check digit; Art. 8
+# para. 2: the VAT suffixes "MWST", "TVA", "IVA", placed after the UID. Read on fedlex's PDF
+# export of the version in force on 15 July 2026.
+UIDV: Final = (
+    "https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/2011/81/20260715/"
+    "de/pdf-a/fedlex-data-admin-ch-eli-cc-2011-81-20260715-de-pdf-a.pdf"
+)
 UID_BFS: Final = "https://www.bfs.admin.ch/en/enterprise-identification"
 UIDV_COMMENTARY: Final = "https://www.bfs.admin.ch/bfsstatic/dam/assets/241934/master"
 UID_ECH_0097: Final = (
@@ -38,8 +43,9 @@ PASSAR_IMPORT: Final = "https://www.bazg.admin.ch/en/passar-import"
 PASSAR_BP_ID: Final = "https://www.bazg.admin.ch/de/passar-abloesung-zaz-konto-durch-gp-id"
 TARES: Final = "https://www.bazg.admin.ch/dam/en/sd-web/PRbwTdyrELd5/a_brief_guide_totares.pdf"
 # TODO(verify): Liechtenstein. The 1923 customs treaty makes it part of the Swiss customs
-# territory, but it issues its own VAT numbers and sets its own holidays, so `LI` stays on
-# `_global` (registry) rather than resolving to this pack.
+# territory. Whether it issues its own VAT numbers and sets its own holidays is unconfirmed (no
+# primary source: llv.li returned 403), so `LI` stays on `_global` (registry), as the ticket asks
+# when no source confirms it, rather than resolving to this pack.
 LI_CUSTOMS_TREATY: Final = (
     "https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/39/551_565_576/20260916/"
     "de/pdf-a/fedlex-data-admin-ch-eli-cc-39-551_565_576-20260916-de-pdf-a.pdf"
@@ -131,8 +137,9 @@ PACK = CountryPack(
     code="CH",
     name="Switzerland",
     default_currency="CHF",
-    # TODO(verify): the Swiss fiscal year start. Companies choose their business year; the
-    # calendar year is common and is the default here.
+    # TODO(verify): the Swiss fiscal year start. The Code of Obligations (SR 220, Art. 958
+    # para. 3) refers to the business year without fixing its start, and no provision of it ties
+    # the business year to the calendar year; the calendar year is common and is the default.
     fiscal_year_start_month=1,
     tariff=TariffSchedule(
         name="Swiss customs tariff (Tares)",
@@ -172,8 +179,8 @@ PACK = CountryPack(
         "business partner, and the business partner ID (BP ID) identifies them in Passar.",
         "The VAT number is the UID followed by MWST, TVA or IVA (e.g. CHE-123.456.789 MWST).",
         "Companies choose their business year; the calendar year is the default here.",
-        "Liechtenstein is part of the Swiss customs territory but issues its own VAT numbers; it "
-        "is not covered by this pack.",
+        "Liechtenstein is part of the Swiss customs territory but is not covered by this pack: "
+        "its VAT number format and holidays are not yet confirmed from a primary source.",
     ),
     sources=(
         UIDV,
