@@ -494,3 +494,9 @@ from app.models.billing import (  # noqa: E402
 )
 
 __all__ += ["BillingPlan", "BillingPlanEntitlement", "BillingPlanPrice", "WorkspaceSubscription"]
+
+
+# --- #42 master lists (ADR 0255)
+from app.models.master_list import MasterListEntry  # noqa: E402
+
+__all__ += ["MasterListEntry"]

@@ -98,7 +98,7 @@ Rules added by this plan:
 | `GET /numbering-series` · `PUT /numbering-series/{key}` · `GET …/preview` | Numbering | SET-09 | C0 | main |
 | `GET/POST /payment-terms` · `GET/PATCH/DELETE /payment-terms/{id}` | Reusable structured payment terms (advance %, LC, days) | SET-10, QUO-02, SO-02a | C1 | main |
 | `GET/PUT /settings/purchasing` | Matching tolerances, over-receipt allowance, default match type, lot expiry alerts (ADR 0141) | SET-01 | P1 | main |
-| `GET/POST /master-lists/{kind}` | Custom units, package types, ports | SET-10 | P1 | new |
+| `GET/POST /master-lists/{kind}` · `PATCH/DELETE /master-lists/{kind}/{entry_id}` · `POST /master-lists/{kind}/{entry_id}/restore` | Custom units, package types, ports | SET-10 | P1 | main |
 | `GET /country-packs` · `GET /country-packs/{code}` | Enabled packs and their effective-dated parameters (realisation period, rates) | SET-11 | C6 | main |
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
 | `GET /billing` · `GET /billing/invoices` | Plan, seats, invoices | SET-16 | C0 | new (billing provider not chosen) |
@@ -418,7 +418,7 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 0 |
 | **Core v1 (C0–C7)** | **2** |
-| P1 | 79 |
+| P1 | 77 |
 | P2 | 23 |
 | AI | 3 |
 
