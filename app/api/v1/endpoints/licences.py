@@ -191,7 +191,7 @@ async def create_licence_link(
     response_model=LicenceRead,
     dependencies=WRITE,
     summary="Remove a manually linked line from a licence",
-    openapi_extra=SCREENS,
+    # Not in the API plan's `/licences` row yet: no x-screens until the plan maps it.
 )
 async def delete_licence_link(
     licence_id: uuid.UUID,
