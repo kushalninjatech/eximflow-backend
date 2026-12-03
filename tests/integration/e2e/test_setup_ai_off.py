@@ -3,9 +3,9 @@
 
 a new workspace -> the owner requires two-factor sign-in -> walks onboarding: company details,
 a GSTIN registration, the bank account, a colleague invited, parties with tax ids checked by each
-party's country pack (an invalid GSTIN refused with a field error, a Brazilian id kept unverified),
-a product, the starter document rules, channels skipped -> onboarding finished. No model is ever
-called; another workspace sees none of it.
+party's country pack (an invalid GSTIN refused with a field error, the id of a party from a country
+without a pack kept unverified), a product, the starter document rules, channels skipped ->
+onboarding finished. No model is ever called; another workspace sees none of it.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tests.access_support import DE_VAT, GSTIN
 from tests.integration.access.test_bank_accounts import company_account
 from tests.integration.conftest import Workspace
+from tests.packs.no_pack import country_without_a_pack
 
 API = "/api/v1"
 pytestmark = pytest.mark.asyncio
@@ -96,20 +97,20 @@ async def test_workspace_setup_by_hand_with_ai_off(
         201,
     )
     assert buyer["tax_ids"][0]["status"] == "verified"
-    santos = await ok(
+    elsewhere = await ok(
         await client.post(
             f"{API}/parties",
             json={
-                "legal_name": "Santos Synthetic Ltda",
+                "legal_name": "Elsewhere Synthetic Trading",
                 "roles": ["customer"],
-                "country": "BR",
-                "tax_ids": [{"type": "CNPJ", "value": "12.345.678/0001-95"}],
+                "country": country_without_a_pack(),
+                "tax_ids": [{"type": "TIN", "value": "12.345.678/0001-95"}],
             },
             headers=h,
         ),
         201,
     )
-    assert santos["tax_ids"][0]["status"] == "unverified"
+    assert elsewhere["tax_ids"][0]["status"] == "unverified"
     await ok(
         await client.post(
             f"{API}/products",
