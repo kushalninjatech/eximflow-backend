@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -44,7 +45,8 @@ Text100 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, 
 # A document type code (CI, PL, BL, AWB, COO ...), as the document type registry spells them.
 DocumentTypeCode = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z][A-Z0-9_]{0,47}$"),
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,47}$"),
 ]
 
 
