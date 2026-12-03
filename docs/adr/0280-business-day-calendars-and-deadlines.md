@@ -1,0 +1,50 @@
+# 0280 · Business-day calendars and deadline arithmetic
+
+- Status: accepted
+- Date: 2026-12-03
+- This is the ADR that ADR 0230 refers to as "0232 (calendars)".
+- Extends: ADR 0230 (pack framework v2: the `calendar` fact), ADR 0250 (global from day one)
+- Ticket: #26 (epic #7)
+
+## Context
+
+Evidence tasks, advance filings (ISF, ENS), the deadlines calendar and every country deadline need
+one answer to "when is this due?": N working days in country X, "H hours before event E at port
+P", and pack `Deadline` rules. The codebase had no business-day arithmetic. ADR 0230 fixed the
+split: a pack's `PackCalendar` carries only the weekend and where the holidays come from; the
+arithmetic belongs in the core.
+
+## Decision
+
+1. **Package `app/services/calendars/`**, pure: no DB, no clock reads (callers pass dates and
+   aware datetimes). `business_days.py` holds `CountryCalendar` and `calendar_for`;
+   `deadlines.py` holds `due_date`, `hours_before`, `end_of_day` and `filing_due`.
+2. **Holidays come from the `holidays` package** (vacanza/holidays, MIT), pinned at **0.109**.
+   0.110 was released on 2026-12-01 but requires `python-dateutil>=4`, which conflicts with
+   Celery's pin (`==2.9.0.post0`); 0.109 is the newest release that resolves. Every country that
+   has a pack today is supported. Holidays are cached per (country, subdivision, year) with
+   `lru_cache`. A country the package lacks has no holidays (never an error).
+3. **The pack is read through `get_pack(code).calendar_on(day)`.** `holiday_country=None` (the EU
+   union row) means the country asked for; an ISO 3166-2 subdivision such as `GB-NIR` is passed to
+   `holidays` as `NIR`. No jurisdiction branching in the core.
+4. **No calendar row in force: Saturday-Sunday, no holidays, `calendar_known=False`** so callers
+   can show "calendar not confirmed". Empty is never read as "no rule" (ADR 0230 section 6).
+5. **Overrides are inputs**, not reads: `extra_holidays` makes a day non-business (named
+   "Workspace holiday" when no public holiday falls there) and `removed_holidays` makes a public
+   holiday a business day. Where they are stored is another ticket.
+6. **Counting.** `add_business_days(start, n)` counts business days after `start`; `n=0` rolls
+   forward to a business day; `business_days_between(start, end)` counts the days in
+   `(start, end]` (negative when `end` precedes `start`), so the two invert each other.
+7. **`due_date`**: calendar days, working days (this calendar) or months (day clamped to the
+   month end, Jan 31 + 1 month = Feb 28/29); `end_of_month` then moves the result to the last day
+   of its month. Calendar-day and month results are not rolled to a business day.
+8. **Time.** Naive datetimes raise `ValueError`. `hours_before` subtracts elapsed time in UTC and
+   returns the event's zone, so it is correct across DST. `end_of_day` is 23:59:59 on the event's
+   local day in the given IANA zone plus the offset (0 to -30). `filing_due` returns an aware
+   datetime in the port's zone. The zone is an input; port zones are another ticket.
+
+## Consequences
+
+- One new dependency (`holidays`, MIT). Holiday data ages with the package version; bumping it is
+  a normal dependency update.
+- Pack weekends are still `to_verify` facts; the arithmetic is right once they are confirmed.
