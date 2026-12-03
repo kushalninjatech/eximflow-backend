@@ -1,7 +1,7 @@
 """per-buyer template variants
 
 Revision ID: 0439
-Revises: 0122
+Revises: 0434
 Create Date: 2026-12-03
 
 Written by hand (ADR 0358). One new tenant table with forced RLS: `template_buyer_variants`, a
@@ -24,7 +24,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0439"
-down_revision: str | None = "0122"
+down_revision: str | None = "0434"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
