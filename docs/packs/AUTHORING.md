@@ -349,7 +349,33 @@ What the core does with a pack's import facts, so authors know what each one dri
 
 ### Export-control regimes
 
-To be written by #109 (contracts); #115 and #116 add to it.
+Written by #109 (contracts, ADR 0284); #115 and #116 add to it.
+
+`CountryPack.export_control_regimes` is a tuple of `ExportControlRegime` facts
+(`app/packs/facts.py`), one per control list the country's licensing authority keeps. It is not
+one of ADR 0230's nine fields but follows the same rules: provenance on every row, effective
+dates, `member_state` only in the EU pack.
+
+| Field | What to put | Example (US EAR) |
+|---|---|---|
+| `code` | UPPER_SNAKE, at most 24 characters; what classifications and licences store | `"EAR"` |
+| `name`, `authority` | The regime's and the licensing authority's names | `"Export Administration Regulations"`, `"BIS"` |
+| `list_name`, `list_version` | The control list and the version in force (at most 120 characters) | `"Commerce Control List"`, `"15 CFR 774 Supp. 1 (2026)"` |
+| `code_pattern` | `re.compile(...)` of a listed code's shape; applied with `re.match`, so end it with `$` to forbid trailing text; must not accept an empty code | `re.compile(r"^[0-9][A-E][0-9]{3}[a-z0-9.]*$")` |
+| `not_listed_code` | The regime's own "not on the list" code, which the pattern must not accept; `None` where there is none | `"EAR99"` |
+| `general_licences` | Names of open or general licences usable as a licence | UK: OGEL names; IN: `"GAET"` |
+| `legend_treatment` | Code of the pack's `TaxTreatment` of kind `export_control` whose legend controlled shipments print | `"DESTINATION_CONTROL_STATEMENT"` (US) |
+| `notes` | Plain-English notes for people | |
+
+Rules (`tests/packs/pack_contents.py`, `export_control_problems`): a code is listed once per
+member state on any day (a new list version is a new row starting the day after the old one
+ends); the pattern compiles and accepts neither an empty code nor the not-listed code; the legend
+treatment exists and is an export-control treatment.
+
+Do **not** encode which destinations need a licence (country charts, licence exceptions): the
+product asks a person per shipment, with a catch-all questionnaire for items that are not listed
+(ADR 0284 §2). A regime to verify needs a VERIFY register entry keyed
+`pack:<CODE>:export_control_regime:<REGIME>`.
 
 ### Destination requirements
 

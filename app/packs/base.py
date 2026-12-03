@@ -30,6 +30,7 @@ from app.packs.facts import (
     CustomsValueRule,
     DocumentLanguageRule,
     EInvoiceScheme,
+    ExportControlRegime,  # --- #109 export-control contracts
     NoRule,
     NumberingRule,
     PackCalendar,
@@ -833,6 +834,10 @@ class CountryPack:
     # Deep where "no such rule" is the honest answer. Empty: the pack states none.
     no_rules: tuple[NoRule, ...] = ()
     # --- end #21
+    # --- #109 export-control contracts
+    # Control lists products are classified against (ADR 0284). Empty: the pack states none yet.
+    export_control_regimes: tuple[ExportControlRegime, ...] = ()
+    # --- end #109
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
@@ -887,6 +892,9 @@ class CountryPack:
         # --- #21 pack tiers: last, so no other fact's key changes (`no_rule:NO_FX_RULE`).
         for no_rule in self.no_rules:
             yield key(no_rule, "no_rule", no_rule.code), no_rule
+        # --- #109 export-control contracts: after #21's, so no other fact's key changes.
+        for regime in self.export_control_regimes:
+            yield key(regime, "export_control_regime", regime.code), regime
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -912,6 +920,7 @@ class CountryPack:
             document_languages=keep(self.document_languages),
             numbering=keep(self.numbering),
             no_rules=keep(self.no_rules),  # --- #21 pack tiers
+            export_control_regimes=keep(self.export_control_regimes),  # --- #109
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -1020,6 +1029,23 @@ class CountryPack:
     def realisation_for(self, direction: TradeDirection) -> RealisationScheme | None:
         scheme = self.realisation
         return scheme if scheme is not None and direction in scheme.directions else None
+
+    # --- #109 export-control contracts
+    def export_control_regime(
+        self, code: str, on: date | None = None
+    ) -> ExportControlRegime | None:
+        """The regime with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (
+                r
+                for r in self.export_control_regimes
+                if r.code == key and (on is None or r.in_force(on))
+            ),
+            None,
+        )
+
+    # --- end #109
 
 
 # ---------------------------------------------------------------------------------------------

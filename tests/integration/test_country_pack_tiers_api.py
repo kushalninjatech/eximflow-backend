@@ -42,6 +42,7 @@ DETAIL_FIELDS = SUMMARY_FIELDS | {
     "residency",
     "document_languages",
     "numbering",
+    "export_control_regimes",  # --- #109 export-control contracts (ADR 0284)
     "fiscal_year_start_month",
     "tariff",
     "tax_ids",

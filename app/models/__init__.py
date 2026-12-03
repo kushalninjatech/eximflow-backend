@@ -467,3 +467,19 @@ from app.models.import_side import (  # noqa: E402
 )
 
 __all__ += ["AdvanceFilingRecord", "CustomsDutyLine", "ShipmentPreAlert"]
+
+
+# --- #109 export-control contracts (ADR 0284)
+from app.models.export_controls import (  # noqa: E402
+    EndUserStatement,
+    ExportControlClassification,
+    ExportLicence,
+    ExportLicenceDrawdown,
+)
+
+__all__ += [
+    "EndUserStatement",
+    "ExportControlClassification",
+    "ExportLicence",
+    "ExportLicenceDrawdown",
+]
