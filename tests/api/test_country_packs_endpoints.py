@@ -183,7 +183,7 @@ async def test_global_pack_states_no_facts(client: httpx.AsyncClient) -> None:
     assert pack["residency"] is None
 
 
-@pytest.mark.parametrize("code", ["ZZ", "GB", "SG"])
+@pytest.mark.parametrize("code", ["ZZ", "AQ", "BV", "HM", "UM"])
 async def test_unknown_code_is_a_404_problem(client: httpx.AsyncClient, code: str) -> None:
     r = await client.get(f"{PACKS}/{code}")
     assert r.status_code == 404
