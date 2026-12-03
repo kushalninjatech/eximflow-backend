@@ -422,6 +422,22 @@ class Settings(BaseSettings):
     def allows_fakes(self) -> bool:
         return self.app_env in (AppEnv.DEVELOPMENT, AppEnv.TEST)
 
+    # --- #18 production config
+    @model_validator(mode="before")
+    @classmethod
+    def _ai_default_mode_is_shadow_when_deployed(cls, data: object) -> object:
+        """Outside development and test an unset `AI_DEFAULT_MODE` means `shadow` (ADR 0260): an
+        AI job reaches customers only once its shadow accuracy passes its gate. A value given in
+        the environment, `.env` or as an argument is kept; `on` is logged at startup
+        (`app.core.production_checks`). Development and test keep `on`."""
+        if isinstance(data, dict) and "ai_default_mode" not in data:
+            app_env = data.get("app_env")
+            if app_env is not None and str(app_env) in (AppEnv.STAGING, AppEnv.PRODUCTION):
+                return {**data, "ai_default_mode": "shadow"}
+        return data
+
+    # --- end #18
+
 
 @lru_cache
 def get_settings() -> Settings:

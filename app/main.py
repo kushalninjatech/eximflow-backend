@@ -45,6 +45,11 @@ log = get_logger("startup")
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # --- #18 production config: refuse to serve on an unsafe configuration (ADR 0260)
+    from app.core.production_checks import ensure_production_config
+
+    ensure_production_config(get_settings())
+    # --- end #18
     settings = get_settings()
     if settings.allows_fakes:
         # Locally the bucket may not exist yet; cells provision it with infra. /readyz reports it.
