@@ -165,6 +165,15 @@ class InvoiceLifecycleService:
             put("buyer_reference", data.buyer_reference)
         if "notes" in sent:
             put("notes", data.notes)
+        # --- #53 invoice tax: a treatment of the seller pack on the (new) issue date (ADR 0281).
+        if "tax_treatment_code" in sent:
+            from app.services.invoice_tax.service import InvoiceTaxService
+
+            tax = InvoiceTaxService.on(self._ctx, self._r.invoices.db)
+            before = invoice.tax_treatment_code
+            put("tax_treatment_code", await tax.checked_code(invoice, data.tax_treatment_code))
+            if invoice.tax_treatment_code != before:
+                await tax.change_event(invoice, before)
         if changes:
             self._touch(invoice)
             await self._r.invoices.flush()

@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
+import importlib
+import keyword
+
 import pytest
 
 from app.packs.eu.vat import MEMBER_STATES
 from app.packs.registry import PACKS, get_pack, has_deep_pack, list_packs
+from tests.packs.pack_baseline import NO_PACK_CODES, TODAY
 
-DEEP = ["IN", "AE", "US", "CA", "MX", "CN", "VN", "ID", "TH", "BD", "KR", "JP", "ZA", "KE",
-        "NG", "EG", "MA"]  # fmt: skip
+# Every registered country pack: today's, plus any a later ticket registers.
+DEEP = sorted(set(PACKS) - {"_global", "EU"})
 
 
 def test_registered_packs() -> None:
-    assert set(PACKS) == {"_global", "EU", *DEEP}
-    assert len(list_packs()) == 19
+    """Today's packs stay registered; new ones only add to them (a pack never drops out)."""
+    assert set(PACKS) >= TODAY
+    assert len(list_packs()) == len(PACKS) >= len(TODAY)
+
+
+@pytest.mark.parametrize("code", sorted(PACKS))
+def test_every_registered_pack_has_its_own_module(code: str) -> None:
+    """`app/packs/<iso2>/` (`in_` where the code is a Python keyword) holds the registered pack."""
+    name = code.lower() + ("_" if keyword.iskeyword(code.lower()) else "")
+    module = importlib.import_module(f"app.packs.{name}")
+    assert module.PACK is PACKS[code]
 
 
 @pytest.mark.parametrize("code", DEEP)
@@ -51,9 +64,12 @@ def test_greece_alias_and_northern_ireland() -> None:
     assert "Northern Ireland" in xi.name
 
 
-@pytest.mark.parametrize(
-    "code", [None, "", "  ", "_global", "GB", "UK", "SG", "BR", "SA", "ZZ", "XX", "123"]
-)
+def test_uk_alias_follows_gb() -> None:
+    assert get_pack("uk") is get_pack("GB")
+    assert has_deep_pack("UK") == has_deep_pack("GB")
+
+
+@pytest.mark.parametrize("code", [None, "", "  ", "_global", *NO_PACK_CODES, "ZZ", "XX", "123"])
 def test_fallback_to_global(code: str | None) -> None:
     pack = get_pack(code)
     assert pack.code == "_global"

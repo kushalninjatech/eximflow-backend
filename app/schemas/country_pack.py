@@ -377,6 +377,29 @@ class NumberingRuleRead(FactRead):
     example: str | None
 
 
+# --- #109 export-control contracts
+class ExportControlRegimeRead(FactRead):
+    """A control list products are classified against (ADR 0284)."""
+
+    code: str
+    name: str
+    authority: str
+    list_name: str
+    list_version: str
+    # The shape of a listed code, applied from the start of the code (Python `re.match`).
+    code_pattern: str
+    # The regime's own "not on the list" code (EAR99); None where it has none.
+    not_listed_code: str | None
+    # Open or general licences usable as a licence (UK OGELs, India's GAET).
+    general_licences: list[str]
+    # Code of the export-control treatment whose legend controlled shipments print (US DCS).
+    legend_treatment: str | None
+    notes: list[str]
+
+
+# --- end #109
+
+
 class PackFactsRead(BaseModel):
     """The nine v2 fields; an empty list means the pack states nothing yet."""
 
@@ -389,6 +412,7 @@ class PackFactsRead(BaseModel):
     residency: ResidencyRead | None
     document_languages: list[DocumentLanguageRead]
     numbering: list[NumberingRuleRead]
+    export_control_regimes: list[ExportControlRegimeRead]  # --- #109 (ADR 0284)
 
 
 class CountryPackDetail(PackFactsRead, CountryPackSummary):

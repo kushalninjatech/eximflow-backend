@@ -223,6 +223,7 @@ def problems(pack: CountryPack) -> list[str]:
         if text != text.strip() or not text:
             out.append(f"{where}: untrimmed or empty text {text[:60]!r}")
     out.extend(no_rule_problems(pack))  # --- #21 pack tiers
+    out.extend(export_control_problems(pack))  # --- #109 export-control contracts
     return out
 
 
@@ -260,4 +261,59 @@ def no_rule_problems(pack: CountryPack) -> list[str]:
         text = n.statement
         if not text or text != text.strip() or AGENT_WORD.search(text) or "TODO" in text:
             out.append(f"{label}: statement is empty, untrimmed or says 'agent' or 'TODO'")
+    return out
+
+
+# --- #109 export-control contracts
+def export_control_problems(pack: CountryPack) -> list[str]:
+    """Export-control regimes (ADR 0284): a code listed once per member state at a time, a code
+    pattern that compiles and accepts no empty code, a not-listed code the pattern doesn't take, a
+    legend treatment that exists in the pack as an export-control treatment, and copy that reads
+    well."""
+    from app.packs.facts import EXPORT_CONTROL_LIST_VERSION_MAX, ExportControlRegime
+
+    out: list[str] = []
+    where = pack.code + (f"/{pack.member_state}" if pack.member_state else "")
+    regimes = pack.export_control_regimes
+    for i, a in enumerate(regimes):
+        for b in regimes[i + 1 :]:
+            if (a.code, a.member_state) == (b.code, b.member_state) and overlapping(a, b):
+                out.append(f"{where} export_control_regime {a.code}: listed twice")
+    for r in regimes:
+        label = f"{where} export_control_regime {r.code}"
+        if not isinstance(r, ExportControlRegime):
+            out.append(f"{label}: not an ExportControlRegime")
+            continue
+        if not CODE.fullmatch(r.code):
+            out.append(f"{label}: code is not UPPER_SNAKE")
+        pattern = r.code_pattern
+        try:
+            compiled = re.compile(pattern.pattern if isinstance(pattern, re.Pattern) else pattern)
+        except (re.error, TypeError):
+            out.append(f"{label}: code pattern doesn't compile")
+        else:
+            if not compiled.pattern or compiled.match("") is not None:
+                out.append(f"{label}: code pattern accepts an empty code")
+            elif r.not_listed_code is not None and compiled.match(r.not_listed_code):
+                out.append(f"{label}: code pattern accepts the not-listed code")
+        if len(r.list_version) > EXPORT_CONTROL_LIST_VERSION_MAX:
+            out.append(f"{label}: list version longer than {EXPORT_CONTROL_LIST_VERSION_MAX}")
+        if len(set(r.general_licences)) != len(r.general_licences):
+            out.append(f"{label}: a general licence is listed twice")
+        if r.legend_treatment is not None:
+            treatments = [
+                t
+                for t in pack.tax_treatments
+                if t.code == r.legend_treatment and t.member_state in (None, r.member_state)
+            ]
+            if not treatments:
+                out.append(f"{label}: unknown legend treatment {r.legend_treatment}")
+            elif any(t.kind is not TreatmentKind.EXPORT_CONTROL for t in treatments):
+                out.append(
+                    f"{label}: legend treatment {r.legend_treatment} is not an export-control"
+                    " treatment"
+                )
+        for text in (r.name, r.authority, r.list_name, r.list_version, *r.notes):
+            if not text or text != text.strip() or AGENT_WORD.search(text) or "TODO" in text:
+                out.append(f"{label}: copy is empty, untrimmed or says 'agent' or 'TODO'")
     return out

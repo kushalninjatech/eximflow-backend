@@ -31,7 +31,7 @@ from typing import Any, Protocol
 from pydantic import ValidationError
 
 from app.core import clock, copy
-from app.core.constants import ProductCategory, TradeDirection
+from app.core.constants import ProductCategory, TradeDirection, TradeFlow
 from app.core.document_constants import DocumentStatus
 from app.core.rules_constants import (
     GLOBAL_JURISDICTION,
@@ -49,6 +49,7 @@ from app.core.tenancy import TenantContext
 from app.models.party_document_requirement import PartyDocumentRequirement
 from app.models.shipment import Shipment
 from app.models.shipment_requirement import ShipmentDocRequirement
+from app.packs.registry import get_pack
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.shipment_requirement import CargoFact, RequirementFact
 from app.rules.requirements import (
@@ -61,6 +62,7 @@ from app.rules.requirements import (
 from app.rules.requirements import ShipmentFacts as RuleFacts
 from app.services.quality.certificates import CertificateFact, coverage
 from app.services.rule_pack_service import RulePackService
+from app.services.trade_flow import without_home_declaration
 
 # Facts the rules read; a change to any of these recomputes the requirements.
 FACT_FIELDS = frozenset(
@@ -73,6 +75,7 @@ FACT_FIELDS = frozenset(
         "payment_method",
         "lc_id",
         "packing_material",
+        "trade_flow",  # --- #38 trade flow: a flow may drop the home-country declaration
     }
 )
 
@@ -369,6 +372,14 @@ class RequirementSync:
         packs = [*snapshots, buyer] if buyer is not None else list(snapshots)
         by_rule = {f"buyer.{r.id.hex}": r for r in rules}
         wanted = {d.document_type_code: d for d in required_documents(facts, packs)}
+        # --- #38 trade flow (ADR 0301): the home pack says whether the flow needs a home-country
+        # declaration (merchant trade and transshipment don't, by default).
+        wanted = without_home_declaration(
+            wanted,
+            get_pack(tenant.country if tenant else None),
+            TradeDirection(s.trade_direction),
+            TradeFlow(s.trade_flow or TradeFlow.DIRECT),
+        )
         documents = await self.documents(s.id)
         existing = {r.document_type_code: r for r in await self._r.requirements.for_shipment(s.id)}
         added: list[str] = []

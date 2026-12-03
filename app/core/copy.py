@@ -5958,3 +5958,122 @@ TALLY_SYNC_ERRORS.update(
         ),
     }
 )
+
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+PAYMENTS.update(
+    {
+        "tax_treatment_unknown": (
+            "{code} isn't a tax treatment of the seller's country pack for this invoice's date "
+            "and direction. Pick one of the treatments listed for the invoice."
+        ),
+        "e_invoice_scheme_unknown": (
+            "{scheme} isn't an e-invoice scheme of the seller's country pack."
+        ),
+        "e_invoice_reference_invalid": (
+            "That doesn't look like a {scheme} reference. Copy it exactly as the portal or your "
+            "provider issued it."
+        ),
+        "e_invoice_locked": (
+            "An e-invoice reference can be recorded only on a draft or an open invoice."
+        ),
+        "e_invoice_recorded": "{label} recorded",
+    }
+)
+PAYMENT_EVENTS.update(
+    {
+        "invoice.tax_treatment_changed": "Invoice tax treatment changed",
+        "invoice.e_invoice_recorded": "E-invoice reference recorded",
+    }
+)
+
+
+# --- #57 e-invoicing scopes
+E_INVOICING: Final[dict[str, str]] = {
+    "scheme_unknown": "{code} isn't an e-invoicing scheme for this entity's country.",
+    "changed": "E-invoicing scope of {scheme} changed for entity {code}",
+    "since_required": "Say since when this entity is in scope; without a date no e-invoice is required.",
+}
+EVENT_LINES.update({"entity.e_invoicing_changed": "E-invoicing scope changed"})
+
+
+# --- #38 trade flow (ADR 0301)
+TRADE_FLOW: Final[dict[str, str]] = {
+    "countries": (
+        "For this trade flow the origin and destination must be outside your home country."
+    ),
+    "locked": "The trade flow can't change once a customs declaration exists.",
+}
+# --- end #38
+
+
+# --- #42 master lists (ADR 0255)
+MASTER_LISTS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that entry.",
+    "code_taken": "Another {kind} in your list already uses the code {code}.",
+    "code_is_standard": "{code} is a standard {kind} code. Pick a code of your own.",
+    "not_for_kind": "This field doesn't apply to {kind} entries.",
+    "required": "This field is required for {kind} entries.",
+    "base_code": "{code} isn't a standard unit of the same kind.",
+    "nearest_port": "{code} isn't a UN/LOCODE we know.",
+    "country_code": "{code} isn't a country we know.",
+    "created": "{kind} {code} added to your lists",
+    "updated": "{kind} {code} updated",
+    "archived": "{kind} {code} archived",
+    "restored": "{kind} {code} restored",
+}
+MASTER_LIST_KIND_LABELS: Final[dict[str, str]] = {
+    "unit": "Unit",
+    "package_type": "Package type",
+    "place": "Place",
+}
+SUBJECT_LABELS.update({"master_list_entry": "Master-list entry"})
+
+
+# --- #239 insurance policies (ADR 0354)
+INSURANCE_POLICIES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that insurance policy.",
+    "policy_no_taken": "Another live insurance policy already has the number {policy_no}.",
+    "policy_no_taken_race": "Another live insurance policy just took that policy number.",
+    "policy_terms_mismatch": (
+        "Marine policies take marine terms and no credit terms; credit policies take credit "
+        "terms and no marine terms."
+    ),
+    "policy_currency_mismatch": (
+        "Every amount on the policy must be in the policy currency, {currency}."
+    ),
+    "policy_currency_invalid": "Choose a valid ISO 4217 currency for the policy.",
+    "policy_dates": "The policy can't end before it starts.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "insurer_required": "Name the insurer, or choose it from your parties.",
+    "insurer_party_invalid": "The insurer must be one of your parties with the insurer role.",
+    "buyer_not_found": "We couldn't find one of the buyers among your parties.",
+    "created": "Added insurance policy {policy_no} with {insurer}",
+    "updated": "Updated insurance policy {policy_no}",
+    "archived": "Archived insurance policy {policy_no}",
+    "restored": "Restored insurance policy {policy_no}",
+}
+INSURANCE_POLICY_EVENTS: Final[dict[str, str]] = {
+    "insurance_policy.created": "Insurance policy added",
+    "insurance_policy.updated": "Insurance policy changed",
+    "insurance_policy.archived": "Insurance policy archived",
+    "insurance_policy.restored": "Insurance policy restored",
+}
+SUBJECT_LABELS.update({"insurance_policy": "Insurance policy"})
+
+
+# --- #302 buyer variants
+TEMPLATE_BUYER_VARIANTS: Final[dict[str, str]] = {
+    "not_found": "Buyer variant not found.",
+    "exists": "This buyer already has a variant for this document type.",
+    "party_invalid": "Pick a customer or consignee in this workspace that isn't archived.",
+    "template_mismatch": (
+        "That template isn't a live {doc_type} template in this workspace. Pick one of this"
+        " document type."
+    ),
+    "wording_invalid": (
+        "The wording for '{slot}' {problem}. Use plain text without {{{{ }}}} or {{% %}}."
+    ),
+    "wording_too_long": "is longer than {limit} characters",
+    "wording_syntax": "contains template syntax",
+}

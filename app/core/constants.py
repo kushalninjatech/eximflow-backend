@@ -261,3 +261,41 @@ class RunMode(StrEnum):
     SYNC = "sync"
     BATCH = "batch"
     TRANSCRIBE = "transcribe"
+
+
+# --- #38 trade flow (ADR 0301)
+class TradeFlow(StrEnum):
+    """How goods move relative to the home country, next to the trade direction (ADR 0301).
+    Packs key declaration, tax and licence rules on it; the core never branches on a country."""
+
+    DIRECT = "direct"  # produced or consumed in the home country (the default, today's behaviour)
+    RE_EXPORT = "re_export"  # imported, then exported again without substantial transformation
+    TRANSSHIPMENT = "transshipment"  # passes through on a through bill of lading, never imported
+    MERCHANT = "merchant"  # third-country trade: bought in A, sold to C, never touches home
+
+
+# Flows whose goods must come from outside the home country, and those whose goods must also go
+# to a destination outside it (ADR 0301 §3).
+FOREIGN_ORIGIN_FLOWS: Final = frozenset(
+    {TradeFlow.RE_EXPORT, TradeFlow.TRANSSHIPMENT, TradeFlow.MERCHANT}
+)
+FOREIGN_DESTINATION_FLOWS: Final = frozenset({TradeFlow.TRANSSHIPMENT, TradeFlow.MERCHANT})
+# --- end #38
+
+
+# --- #78 import side contracts (ADR 0283)
+class AdvanceFilingStatus(StrEnum):
+    """`advance_filings.status`: where a filing the destination pack requires stands. EximFlow
+    records what the named filer did; it never files anything itself (hard rule 9)."""
+
+    PENDING = "pending"
+    FILED = "filed"
+    NOT_REQUIRED = "not_required"
+    LATE = "late"
+
+
+class DutySource(StrEnum):
+    """`customs_duty_lines.source`: computed from the pack's levies, or entered by a person."""
+
+    PACK = "pack"
+    ENTERED = "entered"

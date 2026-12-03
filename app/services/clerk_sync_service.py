@@ -187,25 +187,14 @@ class ClerkSyncService:
         if subject is None or email is None:
             return None
         name = full_name(user.get("first_name"), user.get("last_name"), email.split("@")[0])
-        return await self._ensure_user(subject, email, name, update=True)
-
-    async def _ensure_user(self, subject: str, email: str, name: str, *, update: bool) -> uuid.UUID:
-        async with system_session(self._sessions) as s:
-            users, identities = UserRepository(s), AuthIdentityRepository(s)
-            identity = await identities.find(self._provider, subject)
-            user = await users.get(identity.user_id) if identity is not None else None
-            if user is None:
-                user = await users.get_by_email(email)
-            if user is None:
-                user = await users.create(email=email, full_name=name)
-            elif update:
-                user.full_name = name
-                if await users.get_by_email(email) is None:
-                    user.email = email
-                await users.flush()
-            if identity is None:
-                await identities.link(provider=self._provider, subject=subject, user_id=user.id)
-            return user.id
+        return await ensure_user(
+            self._sessions,
+            provider=self._provider,
+            subject=subject,
+            email=email,
+            name=name,
+            update=True,
+        )
 
     # ---------------------------------------------------------------- memberships
 
@@ -232,58 +221,118 @@ class ClerkSyncService:
             if email is None or "@" not in email:
                 return False
             name = full_name(member.get("first_name"), member.get("last_name"), email.split("@")[0])
-            user_id = await self._ensure_user(subject, email.lower(), name, update=False)
-        is_creator = _s(org.get("created_by"), 255) == subject
-        ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
-        async with tenant_session(ctx, self._sessions) as s:
-            memberships = MembershipRepository(s)
-            membership = await memberships.get_by_user(user_id)
-            if membership is None:
-                if not active:
-                    return True
-                invitations = InvitationRepository(s)
-                now = clock.now()
-                role, status, invitation = await accept_invitation(
-                    ctx, invitations, email=email or "", now=now
-                )
-                if is_creator and await memberships.count_owners() == 0:
-                    role, status, invitation = Role.OWNER, MembershipStatus.ACTIVE, None
-                membership = await memberships.add(
-                    Membership(
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        role=role.value,
-                        status=status.value,
-                    )
-                )
-                summary = f"Member added as {role.value}"
-                if invitation is not None:
-                    mark_accepted(invitation, membership, now)
-                    await invitations.flush()
-                    summary = copy.ACCESS["invitation_accepted"].format(
-                        email=invitation.email, role=copy.ROLE_LABELS[role.value]
-                    )
-                    await EventRepository(s).append(
-                        ctx,
-                        type="invitation.accepted",
-                        subject_type="invitation",
-                        subject_id=invitation.id,
-                        payload={"membership_id": str(membership.id), "role": role.value},
-                    )
-                elif status is MembershipStatus.DISABLED:
-                    summary = copy.ACCESS["invitation_revoked_join"].format(email=email or "")
-            else:
-                status = MembershipStatus.ACTIVE if active else MembershipStatus.DISABLED
-                if membership.status == status.value or (active and not reactivate):
-                    return True
-                membership.status = status.value
-                await memberships.flush()
-                summary = "Member access enabled" if active else "Member removed"
-            await AuditRepository(s).record(
-                ctx,
-                action=AuditAction.UPDATE,
-                subject_type="membership",
-                subject_id=membership.id,
-                summary=summary,
+            user_id = await ensure_user(
+                self._sessions,
+                provider=self._provider,
+                subject=subject,
+                email=email.lower(),
+                name=name,
+                update=False,
             )
-        return True
+        return await ensure_membership(
+            self._sessions,
+            tenant_id,
+            user_id,
+            email=email,
+            is_creator=_s(org.get("created_by"), 255) == subject,
+            active=active,
+            reactivate=reactivate,
+        )
+
+
+# ---------------------------------------------------------------- shared provisioning
+#
+# Used by the webhooks above and by just-in-time provisioning on a first request (ADR 0262), so
+# both write the same rows the same way and converge whichever arrives first.
+
+
+async def ensure_user(
+    sessions: SessionMaker, *, provider: str, subject: str, email: str, name: str, update: bool
+) -> uuid.UUID:
+    """The user behind the auth identity (`provider`, `subject`), created or linked by email when
+    missing; `update` refreshes the name and email of an existing user (the `user.*` events)."""
+    async with system_session(sessions) as s:
+        users, identities = UserRepository(s), AuthIdentityRepository(s)
+        identity = await identities.find(provider, subject)
+        user = await users.get(identity.user_id) if identity is not None else None
+        if user is None:
+            user = await users.get_by_email(email)
+        if user is None:
+            user = await users.create(email=email, full_name=name)
+        elif update:
+            user.full_name = name
+            if await users.get_by_email(email) is None:
+                user.email = email
+            await users.flush()
+        if identity is None:
+            await identities.link(provider=provider, subject=subject, user_id=user.id)
+        return user.id
+
+
+async def ensure_membership(
+    sessions: SessionMaker,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    email: str | None,
+    is_creator: bool,
+    active: bool = True,
+    reactivate: bool = True,
+) -> bool:
+    """Ensure the user's membership of the tenant (ADR 0077): a new one takes the role of the
+    user's open invitation, else `viewer` (no access when their latest invitation was revoked),
+    except the organization's creator in a workspace without an owner, who becomes `owner`. An
+    existing one is enabled (`active`, unless `reactivate` is False) or disabled. Audited."""
+    ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, sessions) as s:
+        memberships = MembershipRepository(s)
+        membership = await memberships.get_by_user(user_id)
+        if membership is None:
+            if not active:
+                return True
+            invitations = InvitationRepository(s)
+            now = clock.now()
+            role, status, invitation = await accept_invitation(
+                ctx, invitations, email=email or "", now=now
+            )
+            if is_creator and await memberships.count_owners() == 0:
+                role, status, invitation = Role.OWNER, MembershipStatus.ACTIVE, None
+            membership = await memberships.add(
+                Membership(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    role=role.value,
+                    status=status.value,
+                )
+            )
+            summary = f"Member added as {role.value}"
+            if invitation is not None:
+                mark_accepted(invitation, membership, now)
+                await invitations.flush()
+                summary = copy.ACCESS["invitation_accepted"].format(
+                    email=invitation.email, role=copy.ROLE_LABELS[role.value]
+                )
+                await EventRepository(s).append(
+                    ctx,
+                    type="invitation.accepted",
+                    subject_type="invitation",
+                    subject_id=invitation.id,
+                    payload={"membership_id": str(membership.id), "role": role.value},
+                )
+            elif status is MembershipStatus.DISABLED:
+                summary = copy.ACCESS["invitation_revoked_join"].format(email=email or "")
+        else:
+            status = MembershipStatus.ACTIVE if active else MembershipStatus.DISABLED
+            if membership.status == status.value or (active and not reactivate):
+                return True
+            membership.status = status.value
+            await memberships.flush()
+            summary = "Member access enabled" if active else "Member removed"
+        await AuditRepository(s).record(
+            ctx,
+            action=AuditAction.UPDATE,
+            subject_type="membership",
+            subject_id=membership.id,
+            summary=summary,
+        )
+    return True

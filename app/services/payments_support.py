@@ -263,6 +263,13 @@ def invoice_read(
         adjusted_total=balance_of(invoice).adjusted if visible else None,
         finalized_at=invoice.finalized_at,
         cancel_reason=invoice.cancel_reason,
+        # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+        tax_treatment_code=invoice.tax_treatment_code,
+        tax_treatment=invoice.tax_treatment or None,  # validated into TaxTreatmentSnapshot
+        e_invoice_scheme=invoice.e_invoice_scheme,
+        e_invoice_reference=invoice.e_invoice_reference,
+        e_invoice_qr=invoice.e_invoice_qr,
+        e_invoice_recorded_at=invoice.e_invoice_recorded_at,
     )
 
 

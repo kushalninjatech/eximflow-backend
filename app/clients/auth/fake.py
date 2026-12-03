@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from app.clients.auth.base import (
     DirectoryError,
+    DirectoryMembership,
+    DirectoryUser,
     InvitationRequest,
     InvitationResult,
     Principal,
@@ -47,6 +49,11 @@ class FakeOrganizationDirectory:
         self.removed: list[tuple[str, str]] = []
         self.fail_next: DirectoryError | None = None
         self._seq = 0
+        # Just-in-time provisioning lookups (ADR 0262): seed what the provider knows; `lookups`
+        # records every call so tests can prove when the provider was (not) asked.
+        self.users: dict[str, DirectoryUser] = {}
+        self.memberships: dict[tuple[str, str], DirectoryMembership] = {}
+        self.lookups: list[tuple[str, ...]] = []
 
     def _maybe_fail(self) -> None:
         if self.fail_next is not None:
@@ -72,3 +79,15 @@ class FakeOrganizationDirectory:
     async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
         self._maybe_fail()
         self.removed.append((org_external_id, user_subject))
+
+    async def get_user(self, user_subject: str) -> DirectoryUser | None:
+        self.lookups.append(("user", user_subject))
+        self._maybe_fail()
+        return self.users.get(user_subject)
+
+    async def get_membership(
+        self, org_external_id: str, user_subject: str
+    ) -> DirectoryMembership | None:
+        self.lookups.append(("membership", org_external_id, user_subject))
+        self._maybe_fail()
+        return self.memberships.get((org_external_id, user_subject))

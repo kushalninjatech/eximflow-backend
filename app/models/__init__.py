@@ -451,3 +451,64 @@ __all__ += ["FxContract", "FxContractRollover", "FxContractUtilisation"]
 from app.models.ai_workspace_settings import AIWorkspaceSettings  # noqa: E402
 
 __all__ += ["AIWorkspaceSettings"]
+
+
+# --- #57 e-invoicing scopes
+from app.models.e_invoicing import EntityEInvoiceScope  # noqa: E402
+
+__all__ += ["EntityEInvoiceScope"]
+
+
+# --- #78 import side contracts (ADR 0283)
+from app.models.import_side import (  # noqa: E402
+    AdvanceFilingRecord,
+    CustomsDutyLine,
+    ShipmentPreAlert,
+)
+
+__all__ += ["AdvanceFilingRecord", "CustomsDutyLine", "ShipmentPreAlert"]
+
+
+# --- #109 export-control contracts (ADR 0284)
+from app.models.export_controls import (  # noqa: E402
+    EndUserStatement,
+    ExportControlClassification,
+    ExportLicence,
+    ExportLicenceDrawdown,
+)
+
+__all__ += [
+    "EndUserStatement",
+    "ExportControlClassification",
+    "ExportLicence",
+    "ExportLicenceDrawdown",
+]
+
+
+# --- #181 billing model (ADR 0435)
+from app.models.billing import (  # noqa: E402
+    BillingPlan,
+    BillingPlanEntitlement,
+    BillingPlanPrice,
+    WorkspaceSubscription,
+)
+
+__all__ += ["BillingPlan", "BillingPlanEntitlement", "BillingPlanPrice", "WorkspaceSubscription"]
+
+
+# --- #42 master lists (ADR 0255)
+from app.models.master_list import MasterListEntry  # noqa: E402
+
+__all__ += ["MasterListEntry"]
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy  # noqa: E402
+
+__all__ += ["InsuranceBuyerLimit", "InsurancePolicy"]
+
+
+# --- #302 buyer variants
+from app.models.template_buyer_variant import TemplateBuyerVariant  # noqa: E402
+
+__all__ += ["TemplateBuyerVariant"]

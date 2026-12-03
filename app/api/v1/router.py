@@ -212,3 +212,32 @@ api_router.include_router(fx_contracts.router)
 from app.api.v1.endpoints import me  # noqa: E402
 
 api_router.include_router(me.router)
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+from app.api.v1.endpoints import invoice_tax  # noqa: E402
+
+api_router.include_router(invoice_tax.router)
+
+
+# --- #57 e-invoicing scopes
+from app.api.v1.endpoints import e_invoicing  # noqa: E402
+
+api_router.include_router(e_invoicing.router)
+
+
+# --- #42 master lists (ADR 0255)
+from app.api.v1.endpoints import master_lists  # noqa: E402
+
+api_router.include_router(master_lists.router)
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.api.v1.endpoints import insurance_policies  # noqa: E402
+
+api_router.include_router(insurance_policies.router)
+
+
+# --- #302 buyer variants (ADR 0358)
+from app.api.v1.endpoints import template_variants  # noqa: E402
+
+api_router.include_router(template_variants.router)

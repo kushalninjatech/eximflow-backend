@@ -3143,3 +3143,108 @@ def get_automation_readiness_service(
 ) -> AutomationReadinessService:
     """Readiness of each automation's actions to run on their own (ADR 0210 §5.4). Reads only."""
     return AutomationReadinessService(ctx, ApprovalRepositories.on(db))
+
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+from app.services.invoice_tax.service import InvoiceTaxService  # noqa: E402
+
+
+async def get_invoice_tax_service(
+    db: AsyncSession = DB,
+    receivables: ReceivablesService = Depends(get_receivables_service),
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> InvoiceTaxService:
+    return InvoiceTaxService.on(ctx, db, receivables)
+
+
+# --- #57 e-invoicing scopes
+from app.repositories.e_invoicing import EntityEInvoiceScopeRepository  # noqa: E402
+from app.services.e_invoicing_service import EInvoicingService  # noqa: E402
+
+
+def get_e_invoicing_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> EInvoicingService:
+    return EInvoicingService(
+        ctx,
+        entities=LegalEntityRepository(db),
+        scopes=EntityEInvoiceScopeRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+    )
+
+
+# --- #42 master lists (ADR 0255)
+from app.repositories.master_list import (  # noqa: E402
+    MasterListRepository,
+    StandardCodeRepository,
+)
+from app.services.master_list_service import MasterListService  # noqa: E402
+
+
+def get_master_list_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> MasterListService:
+    return MasterListService(
+        ctx,
+        entries=MasterListRepository(db),
+        standards=StandardCodeRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.repositories.insurance import InsurancePolicyRepository  # noqa: E402
+from app.services.insurance_policy_service import (  # noqa: E402
+    InsurancePolicyService,
+    InsuranceRepositories,
+)
+
+
+def get_insurance_policy_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> InsurancePolicyService:
+    """Insurance policies (ADR 0354): finance data, so `finance:read` / `finance:write`."""
+    return InsurancePolicyService(
+        ctx,
+        InsuranceRepositories(
+            policies=InsurancePolicyRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+    )
+
+
+# --- #302 buyer variants (ADR 0358)
+from app.repositories.compose import DocumentTemplateRepository  # noqa: E402
+from app.repositories.template_buyer_variant import (  # noqa: E402
+    TemplateBuyerVariantRepository,
+)
+from app.services.template_buyer_variant_service import (  # noqa: E402
+    TemplateBuyerVariantService,
+)
+
+
+def get_template_buyer_variant_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> TemplateBuyerVariantService:
+    return TemplateBuyerVariantService(
+        ctx,
+        TemplateBuyerVariantRepository(db),
+        PartyRepository(db),
+        DocumentTemplateRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )

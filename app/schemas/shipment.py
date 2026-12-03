@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from app.core import copy
-from app.core.constants import ActorType, ProductCategory, TradeDirection
+from app.core.constants import ActorType, ProductCategory, TradeDirection, TradeFlow
 from app.core.copy import MILESTONE_LABELS
 from app.core.execution_constants import FreightTerms, InsuranceResponsibility, VgmMassUnit
 from app.core.shipment_constants import (
@@ -65,6 +65,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.schemas.orders import TradeFlowRead  # --- #38 trade flow
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.validators.container import validate_container_number, validate_container_type
 from app.validators.incoterms import TransportMode as IncotermMode
@@ -133,6 +134,8 @@ def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
 
 class ShipmentCreate(StrictModel):
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -179,6 +182,9 @@ _REQUIRED_ON_UPDATE = ("customer_id", "destination_country", "incoterm", "paymen
 class ShipmentUpdate(StrictModel):
     """Everything but the status tracks (use transitions), the reference and the direction."""
 
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied; locked
+    # once a customs declaration exists (409 trade_flow_locked).
+    trade_flow: TradeFlow | None = None
     customer_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -211,7 +217,7 @@ class ShipmentUpdate(StrictModel):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> ShipmentUpdate:
-        for name in (*_REQUIRED_ON_UPDATE, "is_fcl"):
+        for name in (*_REQUIRED_ON_UPDATE, "is_fcl", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         _eta_after_etd(self.etd, self.eta)
@@ -300,6 +306,8 @@ class ShipmentRead(BaseModel):
     id: uuid.UUID
     ref: str
     trade_direction: TradeDirection
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None

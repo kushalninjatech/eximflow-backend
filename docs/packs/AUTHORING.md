@@ -289,7 +289,26 @@ is a placeholder; an E07 ticket must not depend on its contents.
 
 ### Calendars and deadlines
 
-To be written by #26 (calendars and deadline helpers); #35 (holiday overrides) and #31 (port time zones) add to it.
+A pack declares only a `PackCalendar` fact: `weekend` (a tuple of `Weekday`), `holiday_source`
+(`python-holidays`), `holiday_country` and `holiday_subdivision`. Never put holiday dates or
+arithmetic in a pack. `holiday_country=None` means the country asked for (the EU union row; the
+member-state pack sets its own, and `GB-NIR` for XI). `holiday_subdivision` is an ISO 3166-2 code
+such as `GB-NIR`; it must exist in the `holidays` package, or the calendar reports
+`holidays_known=False` and the inventory test fails. Check a new row with
+`calendar_for("XX", date.today()).holidays_known`.
+
+The core reads the row through `get_pack(code).calendar_on(day)` (ADR 0280). A country with no
+row in force gets Saturday-Sunday, no holidays and `calendar_known=False`, so the UI can say
+"calendar not confirmed"; it is never read as "no rule".
+
+`Deadline` is evaluated by `due_date`: `days` or `months` after the start day, counted as
+calendar days, working days (this calendar's weekend and holidays) or months (day clamped to the
+month end), then `end_of_month` moves the result to the last day of that month. Calendar-day and
+month results are not rolled to a working day. `FilingDeadline` is evaluated by `filing_due`:
+`hours_before` elapsed hours before the event, or `end_of_day_offset` (0 to -30) days before it at
+23:59:59 in the port's time zone. Datetimes must be timezone-aware.
+
+#35 (holiday overrides) and #31 (port time zones) add to this section.
 
 ### Invoice tax treatments and e-invoice references
 
@@ -301,11 +320,62 @@ To be written by #73 (retention per record type) and #74 (residency notes).
 
 ### Import side (customs value, levies, advance filings)
 
-To be written by #78 (contracts); #88, #93 and #103 add to it.
+Written by #78 (contracts, ADR 0283); #88, #93 and #103 add to it.
+
+What the core does with a pack's import facts, so authors know what each one drives:
+
+- **`customs_value` levies become duty lines.** For each line of an import declaration the core
+  writes one `customs_duty_lines` row per `ImportLevy`, in the order the pack lists them
+  (`position` 1, 2, 3 …), with `base_amount` = the sum of the levy's `base` components
+  (`CUSTOMS_VALUE` and earlier levy codes), `rate` = `ImportLevy.rate` (a **percentage**:
+  `Decimal("10")` is 10 %, stored as `10.0000`) and `recoverable` copied from the levy. The rows
+  are in the declaration's base currency (the pack's currency). A levy with `rate=None` takes the
+  tariff line's rate or one a person enters (`source = "entered"`); state a rate only when it is
+  the same for every tariff line. Say `recoverable=True` only when the levy is creditable as input
+  tax; leave it `None` when the sources don't say (the core then counts it as a cost).
+- **`advance_filings` become deadline-tracked records.** For an import shipment the core creates one
+  `advance_filings` record per `AdvanceFiling` of the destination pack whose deadline row matches
+  the shipment's mode (and variant), copying `code`, `name`, `mode`, `variant`, `event` and the
+  deadline `rule` (as `due_rule`), plus the fact's provenance (`fact_status`, `fact_verify`). The
+  `filed_by` parties are offered as the filer. EximFlow never files anything (hard rule 9): the
+  record tracks what the named filer reports.
+- **Provenance travels with the data.** A duty line or filing made from a `to_verify` fact carries
+  `fact_status = "to_verify"` and is shown as such; verifying the fact in the pack doesn't rewrite
+  records already made.
+- **Codes are contracts.** `ImportLevy.code` (≤ 32 characters) and `AdvanceFiling.code`
+  (≤ 48 characters) are stored on records; renaming one in a pack orphans the records that used it.
+  Add a new code instead and end the old one with `effective_to`.
+- A pack with no import facts still works: people enter duty lines and add filings by hand.
 
 ### Export-control regimes
 
-To be written by #109 (contracts); #115 and #116 add to it.
+Written by #109 (contracts, ADR 0284); #115 and #116 add to it.
+
+`CountryPack.export_control_regimes` is a tuple of `ExportControlRegime` facts
+(`app/packs/facts.py`), one per control list the country's licensing authority keeps. It is not
+one of ADR 0230's nine fields but follows the same rules: provenance on every row, effective
+dates, `member_state` only in the EU pack.
+
+| Field | What to put | Example (US EAR) |
+|---|---|---|
+| `code` | UPPER_SNAKE, at most 24 characters; what classifications and licences store | `"EAR"` |
+| `name`, `authority` | The regime's and the licensing authority's names | `"Export Administration Regulations"`, `"BIS"` |
+| `list_name`, `list_version` | The control list and the version in force (at most 120 characters) | `"Commerce Control List"`, `"15 CFR 774 Supp. 1 (2026)"` |
+| `code_pattern` | `re.compile(...)` of a listed code's shape; applied with `re.match`, so end it with `$` to forbid trailing text; must not accept an empty code | `re.compile(r"^[0-9][A-E][0-9]{3}[a-z0-9.]*$")` |
+| `not_listed_code` | The regime's own "not on the list" code, which the pattern must not accept; `None` where there is none | `"EAR99"` |
+| `general_licences` | Names of open or general licences usable as a licence | UK: OGEL names; IN: `"GAET"` |
+| `legend_treatment` | Code of the pack's `TaxTreatment` of kind `export_control` whose legend controlled shipments print | `"DESTINATION_CONTROL_STATEMENT"` (US) |
+| `notes` | Plain-English notes for people | |
+
+Rules (`tests/packs/pack_contents.py`, `export_control_problems`): a code is listed once per
+member state on any day (a new list version is a new row starting the day after the old one
+ends); the pattern compiles and accepts neither an empty code nor the not-listed code; the legend
+treatment exists and is an export-control treatment.
+
+Do **not** encode which destinations need a licence (country charts, licence exceptions): the
+product asks a person per shipment, with a catch-all questionnaire for items that are not listed
+(ADR 0284 §2). A regime to verify needs a VERIFY register entry keyed
+`pack:<CODE>:export_control_regime:<REGIME>`.
 
 ### Destination requirements
 
