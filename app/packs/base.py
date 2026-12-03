@@ -326,6 +326,8 @@ class IncentiveProgram:
     # what to check. An unverified end date never blocks a claim.
     verified: bool = field(default=True, kw_only=True)
     verify: str | None = field(default=None, kw_only=True)
+    # --- #315 scrips: how the programme's duty-credit scrips live, when it pays in scrips.
+    scrip: ScripTerms | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:
@@ -1105,3 +1107,39 @@ def first_valid(raw: str, *validators: TaxIdValidator) -> Result[str]:
             return r
     shallow = {ValidationCode.TAX_ID_FORMAT, ValidationCode.REQUIRED}
     return next((r for r in results if r.code not in shallow), results[0])
+
+
+# --- #315 scrips: duty-credit scrips (ADR 0377)
+
+# What a scrip's validity is counted from. Only the scrip's creation (India's e-scrips) so far.
+SCRIP_VALIDITY_FROM = ("creation",)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ScripTerms:
+    """How a programme's duty-credit scrips live (ADR 0377): valid `validity_months` from their
+    creation, transferable to another trader or not, with the sources that say so. A scrip's
+    expiry date defaults to `expires_on(issued_on)`; an unverified term still gives the default
+    (a person can change it, with a reason)."""
+
+    validity_months: int
+    transferable: bool
+    validity_from: str = "creation"
+    sources: tuple[str, ...] = ()
+    verified: bool = True
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.validity_months <= 120:
+            raise ValueError("a scrip is valid between 1 and 120 months")
+        if self.validity_from not in SCRIP_VALIDITY_FROM:
+            raise ValueError(f"scrip validity runs from one of {SCRIP_VALIDITY_FROM}")
+        if not self.sources or not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("scrip terms cite their sources as https links")
+        if not self.verified and not self.verify:
+            raise ValueError("unverified scrip terms say what to verify")
+
+    def expires_on(self, issued_on: date) -> date:
+        """The default expiry: `validity_months` after the scrip's creation (a 29 Feb creation
+        expires on the 28th in a common year)."""
+        return add_months(issued_on, self.validity_months)

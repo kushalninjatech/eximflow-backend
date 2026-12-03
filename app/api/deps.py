@@ -3318,3 +3318,25 @@ def get_licence_service(
         get_relief_ledger(db, ctx),
         amounts_visible=_amounts_visible(current),
     )
+
+
+# --- #315 scrips (ADR 0377)
+from app.repositories.scrip import ScripRepository  # noqa: E402
+from app.services.scrip_service import ScripRepositories, ScripService  # noqa: E402
+
+
+def get_scrip_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> ScripService:
+    """Duty-credit scrips (ADR 0377): finance data, recorded only."""
+    return ScripService(
+        ctx,
+        ScripRepositories(
+            scrips=ScripRepository(db),
+            tenants=TenantRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+    )

@@ -236,3 +236,39 @@ EOU_SEZ = IncentiveProgram(
 )
 
 PROGRAMMES = (RODTEP, ROSCTL, DRAWBACK, ADVANCE_AUTHORISATION, EPCG, IGST_REFUND, EOU_SEZ)
+
+
+# --- #315 scrips: RoDTEP and RoSCTL credit is issued as e-scrips in the Electronic Duty Credit
+# Ledger on ICEGATE (ADR 0377). Checked 2026-12-03:
+# - Electronic Duty Credit Ledger Regulations 2021 (Notification 75/2021-Customs (N.T.) of
+#   23.09.2021, G.S.R. 654(E), read in the Gazette copy below): reg. 6(2) an e-scrip is valid from
+#   the date of its creation in the ledger and unused credit lapses; reg. 7(1) credit in an e-scrip
+#   may be transferred to another IEC holder; reg. 7(2) only the entire amount of an e-scrip at a
+#   time, never in part; reg. 7(3) a transfer doesn't change the validity.
+# - Notification 79/2022-Customs (N.T.) of 15.09.2022 put "two years" for "one year" in regs.
+#   6(2) and 7(3) (Bengaluru Customs Public Notice 09/2022, read).
+# TODO(verify): e-scrip validity and transfer: read Notification 79/2022-Customs (N.T.) itself
+import dataclasses  # noqa: E402
+
+from app.packs.base import ScripTerms  # noqa: E402
+
+EDCL_REGULATIONS_2021 = (
+    "https://www.thc.nic.in/Central%20Governmental%20Regulations/"
+    "Electronic%20%20Duty%20Credit%20Ledger%20Regulations,2021.pdf"
+)
+E_SCRIP = ScripTerms(
+    validity_months=24,
+    transferable=True,
+    validity_from="creation",
+    sources=(PN_09_2022, EDCL_REGULATIONS_2021),
+    verified=False,
+    verify="Notification 79/2022-Customs (N.T.) of 15.09.2022 (two-year validity, read through "
+    "Bengaluru Customs PN 09/2022) and the Electronic Duty Credit Ledger Regulations 2021 regs. "
+    "6-7 (read in a Gazette copy on a court's site); confirm on CBIC that e-scrips stay valid two "
+    "years from creation and are transferable whole",
+)
+RODTEP = dataclasses.replace(RODTEP, scrip=E_SCRIP)
+ROSCTL = dataclasses.replace(ROSCTL, scrip=E_SCRIP)
+if tuple(p.code for p in PROGRAMMES[:2]) != (RODTEP.code, ROSCTL.code):
+    raise RuntimeError("PROGRAMMES must start with RoDTEP and RoSCTL")
+PROGRAMMES = (RODTEP, ROSCTL, *PROGRAMMES[2:])

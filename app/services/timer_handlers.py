@@ -385,6 +385,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.fx_contract_service import register_fx_contract_timers
 
     register_fx_contract_timers(registry)
+
+    # --- #315 scrips: reminders before a scrip expires, and its expiry (ADR 0377).
+    from app.services.scrip_timers import register_scrip_timers
+
+    register_scrip_timers(registry)
     return registry
 
 

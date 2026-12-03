@@ -528,3 +528,9 @@ from app.models.relief import (  # noqa: E402
 )
 
 __all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisationLink"]
+
+
+# --- #315 scrips (ADR 0377)
+from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
+
+__all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]

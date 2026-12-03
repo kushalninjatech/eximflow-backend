@@ -202,6 +202,7 @@ class ProgrammeInfo(BaseModel):
     # False while its dates or process await a primary source; `verify` says what to check.
     verified: bool
     verify: str | None
+    scrip: ScripTermsInfo | None = None  # --- #315 scrips (ADR 0377)
 
 
 class NamedCode(BaseModel):
@@ -435,3 +436,20 @@ class WorkspacePacksUpdate(StrictModel):
     """The destination packs to enable (the home pack is always on)."""
 
     codes: Annotated[list[PackCode], Field(max_length=40)]
+
+
+# --- #315 scrips (ADR 0377)
+class ScripTermsInfo(BaseModel):
+    """How a programme's duty-credit scrips live, when it pays in scrips."""
+
+    validity_months: int
+    # What the validity counts from ("creation": the day the scrip is created).
+    validity_from: str
+    transferable: bool
+    sources: list[str]
+    verified: bool
+    verify: str | None
+
+
+ProgrammeInfo.model_rebuild()
+CountryPackDetail.model_rebuild()
