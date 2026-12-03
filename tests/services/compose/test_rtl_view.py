@@ -7,7 +7,9 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -183,6 +185,26 @@ def test_the_arabic_catalog_is_registered_for_review() -> None:
     assert "id: COMPOSE-AR-LABELS" in register.read_text("utf-8")
 
 
+SHARED_SECTIONS = (
+    "common", "parties", "refs", "terms", "transport", "goods", "totals", "bank", "signature",
+    "declarations",
+)  # fmt: skip
+
+
+def _leaves(node: object, prefix: str = "") -> list[tuple[str, str]]:
+    if isinstance(node, str):
+        return [(prefix, node)]
+    assert isinstance(node, Mapping)
+    return [x for k, v in node.items() for x in _leaves(v, f"{prefix}.{k}" if prefix else k)]
+
+
+def _lookup(tree: Mapping[str, Any], path: str) -> str:
+    node: Any = tree
+    for part in path.split("."):
+        node = node[part]
+    return str(node)
+
+
 @pytest.mark.parametrize("doc_type", [ComposeDocType.CI, ComposeDocType.PI, ComposeDocType.PL])
 def test_ci_pi_and_pl_print_no_english_label_in_arabic(doc_type: ComposeDocType) -> None:
     html = _html(doc_type, "ar")
@@ -190,6 +212,21 @@ def test_ci_pi_and_pl_print_no_english_label_in_arabic(doc_type: ComposeDocType)
     assert f"<h1>{heading}</h1>" in html
     en_heading = catalog.labels("en")[doc_type.value.lower()]["heading"]
     assert en_heading not in html
+    # No English label of the sections this document prints appears as a text of the page.
+    body = re.sub(r"<style.*?</style>", "", html, flags=re.S)
+    printed = {line.strip() for line in re.sub(r"<[^>]+>", "\n", body).split("\n")}
+    english, arabic = catalog.labels("en"), catalog.labels("ar")
+    sections = [*SHARED_SECTIONS, doc_type.value.lower()]
+    leaked = [
+        f"{path}: {value}"
+        for path, value in _leaves({k: english[k] for k in sections if k in english})
+        if value in printed and value != _lookup(arabic, path)
+    ]
+    assert leaked == []
+    assert any(
+        _lookup(arabic, path) in printed
+        for path, _ in _leaves({k: english[k] for k in sections if k in english})
+    )
 
 
 # ------------------------------------------------ Arabic is offered for CI, PI and PL only

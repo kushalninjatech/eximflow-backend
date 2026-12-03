@@ -696,7 +696,7 @@ def build_view(
             "date": fmt.iso_date(ctx.doc_date),
             "lang": doc_lang,
             "dir": text_direction(doc_lang),
-            "font_faces": list(_font_faces()) if doc_lang == "ar" else [],
+            "font_faces": [dict(face) for face in _font_faces()] if doc_lang == "ar" else [],
         },
         "letterhead": {
             "lines": list(m.letterhead_lines),

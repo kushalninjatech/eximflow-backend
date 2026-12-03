@@ -206,6 +206,19 @@ def _printed_left_to_right(data: bytes, needle: str) -> bool:
         doc.close()
 
 
+async def test_the_real_ci_prints_its_document_number_left_to_right() -> None:
+    view = build_view(sample_context(ComposeDocType.CI), language="ar")
+    number = view["doc"]["number"]
+    assert "-" in number  # a code the bidi algorithm would scramble without isolation
+    data = await _pdf(_render_ci_ar())
+    assert _printed_left_to_right(data, number)
+
+
+async def test_the_same_arabic_ci_renders_to_identical_bytes() -> None:
+    html = _render_ci_ar()
+    assert await _pdf(html) == await _pdf(html)
+
+
 async def test_a_number_and_an_amount_in_arabic_text_stay_left_to_right() -> None:
     view = build_view(sample_context(ComposeDocType.CI), language="ar")
     view["doc"]["number"] = "INV-26-0042"
