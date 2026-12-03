@@ -6090,3 +6090,236 @@ SETUP.update(
         "getting_started_restored": "Getting-started checklist restored",
     }
 )
+
+
+# --- #55 support requests
+SUPPORT: Final[dict[str, str]] = {
+    "audit_summary": "Sent a support request {reference}.",
+    "email_subject": "[{reference}] {kind} from {workspace}",
+    "email_summary": "Support request {reference}",
+    "kind_labels_error_report": "Error report",
+    "kind_labels_question": "Question",
+    "kind_labels_feedback": "Feedback",
+    "email_body": (
+        "Support request {reference} ({kind})\n"
+        "\n"
+        "Workspace: {workspace} ({tenant_id})\n"
+        "From: {email} ({user_id})\n"
+        "Page: {page}\n"
+        "Error reference: {error_reference}\n"
+        "\n"
+        "{message}\n"
+    ),
+    "none_given": "(none)",
+    "workspace_not_found": "We could not find your workspace. Sign in again and retry.",
+}
+
+
+# --- #128 destination requirements (ADR 0285)
+DESTINATION_REQUIREMENTS: Final[dict[str, str]] = {
+    "document_code_required": "A document rule needs a document type code.",
+    "document_code_not_allowed": (
+        "Only document rules name a document type code; this is a {kind} rule."
+    ),
+    "field_required": "A {kind} rule needs {field}.",
+    "field_not_allowed": "{field} is only for {owner} rules; this is a {kind} rule.",
+    "pattern_invalid": "The reference pattern isn't a valid regular expression: {error}.",
+    "pattern_unsafe": (
+        "The reference pattern repeats a group that itself repeats, which can take very long to"
+        " check. Simplify it."
+    ),
+    "verified_needs_https": (
+        "A rule marked verified needs a source citation with an https:// link to the source."
+    ),
+    "effective_order": "A rule can't stop applying (effective_to) before it starts (effective_from).",
+    "code_collision": (
+        "Rules {first} and {second} both become requirement {code}. Change the label, type or key"
+        " of one of them."
+    ),
+    "open": (
+        "This shipment can't move past {stage} while these requirements are open: {names}. Record"
+        " them or waive them with a reason first."
+    ),
+    "not_reference": "{code} isn't a reference this shipment has to record.",
+    "reference_empty": "Enter the {label}.",
+    "reference_invalid": "That doesn't look like a valid {label}. Check it and enter it again.",
+}
+SHIPMENT_EVENTS.update({"shipment.reference_recorded": "Reference recorded"})
+# --- end #128
+
+
+# --- #196 service bills (ADR 0370)
+VENDOR_BILL_KIND_LABELS: Final[dict[str, str]] = {
+    "goods": "Goods bill",
+    "service": "Service bill",
+}
+COST_CATEGORY_LABELS: Final[dict[str, str]] = {
+    "freight": "Freight",
+    "customs_broker": "Customs broker",
+    "transport": "Inland transport",
+    "inspection": "Inspection",
+    "bank_charges": "Bank charges",
+    "insurance": "Insurance premium",
+    "port": "Port charges",
+    "other": "Other",
+}
+MATCH_STATUS_LABELS.update({"not_applicable": "No match needed"})
+BUYING_SERVICE: Final[dict[str, str]] = {
+    "service_bill_fields": "A {kind} doesn't take these fields: {fields}.",
+    "service_bill_edit": (
+        "A service bill's lines are fixed once it is recorded; change its number, dates or notes, "
+        "or its allocations."
+    ),
+    "service_bill_match": "A service bill has no purchase order to match.",
+    "bill_line_fields": (
+        "A bill's lines can't be changed with these fields: {fields}. A service bill's lines are "
+        "fixed once it is recorded (change its allocations instead); a goods bill's lines are on "
+        "purchase-order lines."
+    ),
+    "payee_role": (
+        "Service bills come from suppliers and service providers; {party} is only on the buyer "
+        "side."
+    ),
+    "currency_invalid": "Choose a valid ISO 4217 currency for the bill.",
+    "amount_too_precise": "Line {n}: {currency} amounts have {digits} decimals at most.",
+    "allocation_exceeds_line": (
+        "Line {n}: the allocations add up to {allocated}, more than the line's {amount}."
+    ),
+    "allocation_zero": "Line {n}: an allocation rounds to zero in {currency}.",
+    "allocation_duplicate": "Line {n}: charge each shipment or sales order once.",
+    "shipment_not_found": "Choose a shipment from this workspace.",
+    "sales_order_not_found": "Choose a sales order from this workspace.",
+    "shipment_archived": "Shipment {ref} is archived; restore it before charging costs to it.",
+    "sales_order_archived": (
+        "Sales order {ref} is archived; restore it before charging costs to it."
+    ),
+    "line_not_found": "That line isn't on this bill.",
+    "vendor_bill_locked": "This bill was cancelled or archived; its allocations can't change.",
+    "bill_created": "Service bill {ref} recorded ({number})",
+    "bill_updated": "Service bill {ref} updated",
+    "allocations_changed": "Service bill {ref}, line {n}: allocations changed",
+}
+
+
+# --- #297 relief ledgers (ADR 0376)
+LICENCES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that licence.",
+    "link_not_found": "We couldn't find that line on this licence.",
+    "programme_not_relief": (
+        "{programme} isn't a duty-relief programme in the {pack} pack. Choose one of its relief "
+        "programmes."
+    ),
+    "licence_exists": "{programme} {number} is already recorded.",
+    "licence_dates": (
+        "The import validity and the export obligation due date can't be before the issue date."
+    ),
+    "licence_currency": "Choose an ISO 4217 currency for the licence's values.",
+    "licence_field_required": "{field} can't be empty.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "unit_unknown": "{unit} isn't a unit we know. Use a UN/ECE unit code like KGM or MTQ.",
+    "unit_not_convertible": (
+        "A quantity in {unit} can't be converted to the item's unit ({item_unit})."
+    ),
+    "link_item_required": "Choose the licence item this import uses.",
+    "link_item_unknown": "That item isn't on this licence.",
+    "link_item_export": ("Exports discharge the export obligation; they don't use an import item."),
+    "link_quantity_unit": "Give a quantity together with its unit.",
+    "declaration_not_found": "We couldn't find that customs declaration.",
+    "licence_link_duplicate": "Line {line} of {document} is already linked to this licence.",
+    "licence_closed": "This licence is {status}, so it can't be changed.",
+    "licence_in_use": (
+        "Only a licence with nothing linked can be archived. Remove its manual lines first."
+    ),
+    "licence_items_in_use": (
+        "Imports are linked to this licence's items, so the items can't be replaced."
+    ),
+    "link_from_claim": (
+        "This line follows a relief claim. Change or reject the claim to change it."
+    ),
+    "created": "{programme} {number} recorded",
+    "updated": "Licence {number} changed",
+    "archived": "Licence {number} archived",
+    "link_added": "{document} linked to licence {number}",
+    "link_changed": "{document} on licence {number} updated from its claim",
+    "link_removed": "{document} removed from licence {number}",
+}
+LICENCE_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Active",
+    "obligation_fulfilled": "Obligation fulfilled",
+    "closure_applied": "Closure applied",
+    "closed": "Closed",
+    "expired": "Expired",
+}
+LICENCE_EVENTS: Final[dict[str, str]] = {
+    "licence.created": "Licence recorded",
+    "licence.updated": "Licence changed",
+    "licence.archived": "Licence archived",
+    "licence.link_added": "Line linked to a licence",
+    "licence.link_changed": "Licence line updated",
+    "licence.link_removed": "Line removed from a licence",
+}
+SUBJECT_LABELS.update({"licence": "Licence"})
+
+
+# --- #315 scrips (ADR 0377)
+SCRIPS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that scrip.",
+    "movement_not_found": "We couldn't find that entry on this scrip.",
+    "programme_unknown": "{programme} isn't an incentive programme of your country pack.",
+    "programme_has_no_scrips": "{programme} doesn't pay its credit in scrips.",
+    "currency_invalid": "Choose an ISO 4217 currency for the scrip.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "scrip_dates": "The expiry date must be after the day the scrip was issued.",
+    "scrip_exists": "A {programme} scrip numbered {number} is already in your register.",
+    "incentive_not_found": "We couldn't find one of the incentive claims.",
+    "incentive_programme_mismatch": (
+        "Link only {programme} claims to this scrip; {ref} is a claim under {other}."
+    ),
+    "incentive_not_credited": (
+        "Only claims with the credit recorded can be linked to a scrip; {ref} isn't credited yet."
+    ),
+    "incentive_currency_mismatch": "{ref} was credited in {other}, not in {currency}.",
+    "exceeds_scrip_balance": "That is more than the scrip's balance of {balance}.",
+    "scrip_not_transferable": "{programme} scrips can't be transferred to another trader.",
+    "scrip_closed": "This scrip is {status}, so nothing more can be used or transferred.",
+    "scrip_movement_date": "The date must be on or after {issued} and before {expires}.",
+    "customs_declaration_not_found": "We couldn't find that customs declaration.",
+    "movement_reversed": "That entry was already reversed.",
+    "reversal_reason": "Say why the entry is reversed.",
+    "created": "Scrip {number} ({programme}) recorded: {amount}, expires {expires}",
+    "updated": "Scrip {number} changed",
+    "expiry_changed": "Scrip {number} now expires {expires}: {reason}",
+    "utilised": "Scrip {number}: {amount} used against {reference}",
+    "transferred": "Scrip {number}: {amount} transferred to {counterparty} for {price}",
+    "reversed": "Scrip {number}: {kind} of {amount} reversed: {reason}",
+    "expired": "Scrip {number} expired with {balance} unused",
+    "expiring_task": "Use or transfer scrip {number} ({programme}) before {date}",
+    "expiring_detail": (
+        "{balance} is left on this scrip and it expires on {date} ({days} days). Use it "
+        "against an import's duty or transfer it to another trader before then; unused credit "
+        "lapses."
+    ),
+    "expiring_notification_what": "scrip {number}",
+}
+SCRIP_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Active",
+    "partly_used": "Partly used",
+    "used": "Used",
+    "transferred": "Transferred",
+    "expired": "Expired",
+}
+SCRIP_MOVEMENT_LABELS: Final[dict[str, str]] = {
+    "utilise": "Used against an import",
+    "transfer": "Transferred",
+}
+SCRIP_EVENTS: Final[dict[str, str]] = {
+    "scrip.created": "Scrip recorded",
+    "scrip.updated": "Scrip changed",
+    "scrip.utilised": "Scrip used against an import",
+    "scrip.transferred": "Scrip transferred",
+    "scrip.movement_reversed": "Scrip entry reversed",
+    "scrip.expiring": "A scrip is about to expire",
+    "scrip.expired": "Scrip expired with a balance",
+}
+SUBJECT_LABELS.update({"scrip": "Scrip"})
+TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})

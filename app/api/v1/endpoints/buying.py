@@ -27,16 +27,20 @@ from app.api.deps import (
 )
 from app.api.screens import screens
 from app.core.buying_constants import (
+    CostCategory,
     GoodsReceiptStatus,
     LotStatus,
     MatchStatus,
     StockGroupBy,
+    VendorBillKind,
     VendorBillStatus,
 )
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.auth import CurrentUser
 from app.schemas.buying import (
+    AllocationsPut,
+    AnyBillCreate,
     FefoSuggestion,
     GoodsReceiptCreate,
     GoodsReceiptDetail,
@@ -52,7 +56,6 @@ from app.schemas.buying import (
     PurchasingSettingsRead,
     PurchasingSettingsUpdate,
     StockRowRead,
-    VendorBillCreate,
     VendorBillDetail,
     VendorBillRead,
     VendorBillTransitionIn,
@@ -82,6 +85,9 @@ ALLOCATION_SCREENS = screens("STK-03")
 FEFO_SCREENS = screens("STK-03")
 MOVEMENT_SCREENS = screens("STK-02")
 BILL_SCREENS = screens("CST-01", "CST-02", "PO-02")
+# Service bills and their allocations to shipments (ADR 0370).
+SERVICE_BILL_SCREENS = screens("CST-01", "CST-02", "SHP-03i")
+LIST_BILL_SCREENS = screens("CST-01", "CST-02", "PO-02", "SHP-03i")
 SETTINGS_SCREENS = screens("SET-01")
 
 goods_receipts_router = APIRouter(prefix="/goods-receipts", tags=["buying"])
@@ -440,7 +446,7 @@ async def create_lot_movement(
     "",
     response_model=Page[VendorBillRead],
     dependencies=TRADE_READ,
-    openapi_extra=BILL_SCREENS,
+    openapi_extra=LIST_BILL_SCREENS,
 )
 async def list_vendor_bills(
     purchase_order_id: uuid.UUID | None = None,
@@ -452,11 +458,17 @@ async def list_vendor_bills(
     q: Q = None,
     cursor: str | None = None,
     limit: Limit = None,
+    kind: VendorBillKind | None = None,
+    shipment_id: uuid.UUID | None = None,
+    sales_order_id: uuid.UUID | None = None,
+    cost_category: CostCategory | None = None,
     current: CurrentUser = Depends(get_current_user),
     service: VendorBillService = Depends(get_vendor_bill_service),
 ) -> Page[VendorBillRead]:
-    """Supplier bills (payables), newest first. 403 `costs_hidden` for roles that may not see
-    what we pay suppliers; archived drafts for owners and admins (`include_archived`)."""
+    """Supplier bills (payables), goods and service, newest first. `kind` picks one;
+    `shipment_id` / `sales_order_id` keep service bills charged to that record, `cost_category`
+    those with such a line. 403 `costs_hidden` for roles that may not see what we pay suppliers;
+    archived drafts for owners and admins (`include_archived`)."""
     ensure_can_see_archived(current.permissions, include_archived)
     return await service.list(
         purchase_order_id=purchase_order_id,
@@ -468,6 +480,10 @@ async def list_vendor_bills(
         q=q,
         cursor=cursor,
         limit=limit,
+        kind=kind,
+        shipment_id=shipment_id,
+        sales_order_id=sales_order_id,
+        cost_category=cost_category,
     )
 
 
@@ -476,17 +492,21 @@ async def list_vendor_bills(
     response_model=VendorBillDetail,
     status_code=status.HTTP_201_CREATED,
     dependencies=FINANCE_WRITE,
-    openapi_extra=BILL_SCREENS,
+    openapi_extra=LIST_BILL_SCREENS,
 )
 async def create_vendor_bill(
-    body: VendorBillCreate,
+    body: AnyBillCreate,
     request: Request,
     response: Response,
     idempotency_key: IdemKey = None,
     service: VendorBillService = Depends(get_vendor_bill_service),
     idempotency: IdempotencyService = Depends(get_idempotency_service),
 ) -> VendorBillDetail:
-    """Record a supplier's bill against a purchase order; it is matched at once."""
+    """Record a supplier's bill: for goods against a purchase order (matched at once), or with
+    `"kind": "service"` a bill for a service (no purchase order, no match) whose cost lines are
+    charged to shipments and sales orders. 422 `service_bill_fields` for fields of the other
+    kind, `payee_role` for a buyer-side vendor, `allocation_exceeds_line` when a line's
+    allocations add up to more than its amount."""
     result = await idempotency.run(
         idempotency_key,
         method="POST",
@@ -529,7 +549,8 @@ async def update_vendor_bill(
     if_match: IfMatch = None,
     service: VendorBillService = Depends(get_vendor_bill_service),
 ) -> VendorBillDetail:
-    """Edit a draft bill; it is matched again."""
+    """Edit a draft bill; a goods bill is matched again. A service bill takes its header fields
+    only (422 `service_bill_fields` otherwise)."""
     result = await service.update(vendor_bill_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
@@ -566,7 +587,7 @@ async def match_vendor_bill(
     service: VendorBillService = Depends(get_vendor_bill_service),
 ) -> VendorBillDetail:
     """Match the bill against its purchase order and receipts again (after receipts or the
-    tolerances changed)."""
+    tolerances changed). 422 `service_bill_fields` on a service bill (nothing to match)."""
     result = await service.match(vendor_bill_id, expected_version=_optional_version(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
@@ -588,6 +609,32 @@ async def transition_vendor_bill(
     """Approve (a mismatch needs a reason), reopen (with a reason) or cancel (with a reason)."""
     result = await service.transition(
         vendor_bill_id, body, expected_version=_optional_version(if_match)
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@vendor_bills_router.put(
+    "/{vendor_bill_id}/lines/{line_id}/allocations",
+    response_model=VendorBillDetail,
+    dependencies=FINANCE_WRITE,
+    summary="Replace a service-bill line's allocations",
+    openapi_extra=SERVICE_BILL_SCREENS,
+)
+async def put_vendor_bill_allocations(
+    vendor_bill_id: uuid.UUID,
+    line_id: uuid.UUID,
+    body: AllocationsPut,
+    response: Response,
+    if_match: IfMatch = None,
+    service: VendorBillService = Depends(get_vendor_bill_service),
+) -> VendorBillDetail:
+    """Charge a service-bill line to shipments and sales orders (replacing what it charged
+    before). `If-Match` on the bill is required; 422 `allocation_exceeds_line` when the
+    allocations add up to more than the line's amount (its tax is never allocated), 409
+    `vendor_bill_locked` on a cancelled or archived bill, 404 for another workspace's records."""
+    result = await service.put_allocations(
+        vendor_bill_id, line_id, body, expected_version=parse_if_match(if_match)
     )
     response.headers["ETag"] = etag_for(result.version)
     return result

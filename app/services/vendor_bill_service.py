@@ -6,6 +6,10 @@ read (ADR 0025). Matching (`app/services/buying/matching.py`, pure) runs on ever
 
 Concurrency: every write takes the purchase order's row lock first, so two bills of one order are
 never matched against each other's half-written quantities.
+
+Service bills (ADR 0370) have no purchase order and are never matched: their lines carry a cost
+category and are charged (allocated) to shipments and sales orders. They share the numbering, the
+statuses and the payables fields with goods bills.
 """
 
 from __future__ import annotations
@@ -18,21 +22,30 @@ from decimal import Decimal
 
 from app.core import clock, copy
 from app.core.buying_constants import (
+    SERVICE_LINE_UNIT,
+    BillAllocationSubject,
+    CostCategory,
     MatchStatus,
     MatchType,
+    VendorBillKind,
     VendorBillStatus,
     VendorBillTransition,
 )
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version, parse_if_match
 from app.core.order_constants import PurchaseOrderStatus
-from app.models.buying import VendorBill, VendorBillLine
+from app.models.buying import VendorBill, VendorBillAllocation, VendorBillLine
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
 from app.repositories.buying import BillFilters
 from app.schemas.buying import (
+    AllocationIn,
+    AllocationsPut,
     MatchIssueRead,
+    ServiceBillCreate,
+    ServiceBillLineIn,
+    VendorBillAllocationRead,
     VendorBillCreate,
     VendorBillDetail,
     VendorBillLineIn,
@@ -52,12 +65,15 @@ from app.services.buying.matching import (
 from app.services.buying.quantities import QuantityError, convert_exact
 from app.services.buying.support import VENDOR_BILL, BuyingBase, ids
 from app.services.cost_visibility import costs_hidden
+from app.services.outgoing_payment_service import BUYER_SIDE
 from app.services.pricing import round_money
-from app.validators.iso import minor_units
+from app.validators.iso import minor_units, validate_currency
 
 # Bills are recorded against an issued purchase order that wasn't cancelled.
 NOT_BILLABLE = frozenset({PurchaseOrderStatus.DRAFT.value, PurchaseOrderStatus.CANCELLED.value})
 CHARGE_FIELDS = ("freight_amount", "other_charges_amount", "tax_amount", "stated_total_amount")
+# What PATCH may change on a service bill: its header (lines are fixed, ADR 0370).
+SERVICE_HEADER_FIELDS = frozenset({"supplier_bill_number", "bill_date", "due_date", "notes"})
 
 
 def bill_key(number: str) -> str:
@@ -74,6 +90,87 @@ def _net_price(line: PurchaseOrderLine) -> Decimal | None:
 def _digits(currency: str) -> int:
     found = minor_units(currency)
     return 2 if found is None else found
+
+
+# ---------------------------------------------------------------- service-bill amounts (ADR 0370)
+
+
+def service_line_amounts(
+    n: int, line: ServiceBillLineIn, currency: str
+) -> tuple[Decimal, str, Decimal, Decimal]:
+    """(quantity, unit, unit price, amount) of service line `n`. A typed amount is a printed
+    amount: it must fit the currency's minor unit exactly (ADR 0023); quantity x unit price is
+    rounded once, half up."""
+    if line.amount is not None:
+        _exact(n, line.amount, currency)
+        return Decimal(1), SERVICE_LINE_UNIT, line.amount, line.amount
+    assert line.quantity is not None
+    assert line.unit is not None
+    assert line.unit_price is not None
+    return (
+        line.quantity,
+        line.unit,
+        line.unit_price,
+        round_money(line.quantity * line.unit_price, currency),
+    )
+
+
+def _exact(n: int, amount: Decimal, currency: str) -> Decimal:
+    if round_money(amount, currency) != amount:
+        raise UnprocessableError(
+            copy.BUYING_SERVICE["amount_too_precise"].format(
+                n=n, currency=currency, digits=_digits(currency)
+            ),
+            details={"code": "too_precise", "line": n},
+        )
+    return amount
+
+
+def allocation_amounts(
+    n: int, line_amount: Decimal, allocations: builtins.list[AllocationIn], currency: str
+) -> builtins.list[Decimal]:
+    """Each allocation rounded once to the currency's minor unit; together never more than the
+    line's amount (its tax is never allocated). 422 `allocation_exceeds_line` otherwise."""
+    rounded = [round_money(a.amount, currency) for a in allocations]
+    if any(r <= 0 for r in rounded):
+        raise UnprocessableError(
+            copy.BUYING_SERVICE["allocation_zero"].format(n=n, currency=currency),
+            details={"code": "allocation_zero", "line": n},
+        )
+    total = sum(rounded, Decimal(0))
+    if total > line_amount:
+        raise UnprocessableError(
+            copy.BUYING_SERVICE["allocation_exceeds_line"].format(
+                n=n, allocated=format(total, "f"), amount=format(line_amount, "f")
+            ),
+            details={
+                "code": "allocation_exceeds_line",
+                "line": n,
+                "allocated": format(total, "f"),
+                "line_amount": format(line_amount, "f"),
+            },
+        )
+    subjects = [(a.subject_type, a.shipment_id or a.sales_order_id) for a in allocations]
+    if len(set(subjects)) != len(subjects):
+        raise UnprocessableError(
+            copy.BUYING_SERVICE["allocation_duplicate"].format(n=n),
+            details={"code": "allocation_duplicate", "line": n},
+        )
+    return rounded
+
+
+def _service_fields(fields: set[str] | frozenset[str]) -> UnprocessableError:
+    return UnprocessableError(
+        copy.BUYING_SERVICE["service_bill_fields"].format(
+            kind=copy.VENDOR_BILL_KIND_LABELS[VendorBillKind.SERVICE.value].lower(),
+            fields=", ".join(sorted(fields)),
+        ),
+        details={
+            "code": "service_bill_fields",
+            "kind": VendorBillKind.SERVICE.value,
+            "fields": sorted(fields),
+        },
+    )
 
 
 class VendorBillService(BuyingBase):
@@ -96,6 +193,10 @@ class VendorBillService(BuyingBase):
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
+        kind: VendorBillKind | None = None,
+        shipment_id: uuid.UUID | None = None,
+        sales_order_id: uuid.UUID | None = None,
+        cost_category: CostCategory | None = None,
     ) -> Page[VendorBillRead]:
         self._ensure_visible()
         rows, next_cursor = await self._r.bills.search(
@@ -107,6 +208,10 @@ class VendorBillService(BuyingBase):
                 due_by=due_by,
                 q=q,
                 include_archived=include_archived,
+                kind=kind.value if kind is not None else None,
+                shipment_id=shipment_id,
+                sales_order_id=sales_order_id,
+                cost_category=cost_category.value if cost_category is not None else None,
             ),
             cursor=cursor,
             limit=limit,
@@ -119,8 +224,10 @@ class VendorBillService(BuyingBase):
 
     # ------------------------------------------------------------ writes
 
-    async def create(self, data: VendorBillCreate) -> VendorBillDetail:
+    async def create(self, data: VendorBillCreate | ServiceBillCreate) -> VendorBillDetail:
         self._ensure_visible()
+        if isinstance(data, ServiceBillCreate):
+            return await self._create_service(data)
         po = await self._billable_po(data.purchase_order_id)
         if data.currency is not None and data.currency != po.currency:
             raise UnprocessableError(
@@ -198,7 +305,9 @@ class VendorBillService(BuyingBase):
     ) -> VendorBillDetail:
         self._ensure_visible()
         found = await self._require(vendor_bill_id)
-        po = await self._lock_po(found.purchase_order_id)
+        if found.kind == VendorBillKind.SERVICE.value:
+            return await self._update_service(vendor_bill_id, data, expected_version)
+        po = await self._lock_po(found)
         bill = await self._require(vendor_bill_id, lock=True)
         self._ensure_draft(bill)
         ensure_version(expected_version, bill.version)
@@ -291,7 +400,10 @@ class VendorBillService(BuyingBase):
         """Match again (after receipts changed, or the tolerances)."""
         self._ensure_visible()
         found = await self._require(vendor_bill_id)
-        po = await self._lock_po(found.purchase_order_id)
+        if found.kind == VendorBillKind.SERVICE.value:
+            # Nothing to match: a service bill has no purchase order (ADR 0370).
+            raise _service_fields({"match"})
+        po = await self._lock_po(found)
         bill = await self._require(vendor_bill_id, lock=True)
         self._ensure_live(bill)
         if expected_version is not None:
@@ -325,7 +437,8 @@ class VendorBillService(BuyingBase):
     ) -> VendorBillDetail:
         self._ensure_visible()
         found = await self._require(vendor_bill_id)
-        po = await self._lock_po(found.purchase_order_id)
+        # Service bills have no purchase order to lock or match (ADR 0370).
+        po = await self._lock_po(found) if found.kind == VendorBillKind.GOODS.value else None
         bill = await self._require(vendor_bill_id, lock=True)
         self._ensure_live(bill)
         if expected_version is not None:
@@ -335,10 +448,11 @@ class VendorBillService(BuyingBase):
         changes: dict[str, object] = {"status": {"from": current.value, "to": target.value}}
         if target is VendorBillTransition.APPROVED:
             self._expect(current, {VendorBillStatus.DRAFT}, target)
-            # Approve against today's facts: match again first.
-            await self._match(
-                bill, po, await self._po_lines(po), await self._r.bill_lines.for_bill(bill.id)
-            )
+            if po is not None:
+                # Approve against today's facts: match again first.
+                await self._match(
+                    bill, po, await self._po_lines(po), await self._r.bill_lines.for_bill(bill.id)
+                )
             if bill.match_status == MatchStatus.MISMATCH.value and data.reason is None:
                 raise ConflictError(
                     copy.BUYING["bill_mismatch"],
@@ -444,7 +558,7 @@ class VendorBillService(BuyingBase):
             lines=[
                 BillLineFacts(
                     line_no=ln.line_no,
-                    po_line_id=ln.purchase_order_line_id,
+                    po_line_id=_po_line_id(ln),
                     quantity=ln.po_quantity,
                     line_amount=ln.line_amount,
                     unit=ln.unit,
@@ -493,8 +607,9 @@ class VendorBillService(BuyingBase):
             )
         return po
 
-    async def _lock_po(self, purchase_order_id: uuid.UUID) -> PurchaseOrder:
-        po = await self._r.lookups.purchase_order(purchase_order_id, lock=True)
+    async def _lock_po(self, bill: VendorBill) -> PurchaseOrder:
+        assert bill.purchase_order_id is not None  # goods bills only (CHECK goods_has_order)
+        po = await self._r.lookups.purchase_order(bill.purchase_order_id, lock=True)
         assert po is not None  # a bill's purchase order is never deleted (FK RESTRICT)
         return po
 
@@ -668,17 +783,22 @@ class VendorBillService(BuyingBase):
 
     async def _reads(self, rows: builtins.list[VendorBill]) -> builtins.list[VendorBillRead]:
         names = await self._r.lookups.party_names([r.supplier_id for r in rows])
-        pos = await self._r.lookups.purchase_order_refs([r.purchase_order_id for r in rows])
+        pos = await self._r.lookups.purchase_order_refs(
+            [r.purchase_order_id for r in rows if r.purchase_order_id is not None]
+        )
+        services = [r.id for r in rows if r.kind == VendorBillKind.SERVICE.value]
+        allocated = await self._r.bill_allocations.totals(services)
         return [
             VendorBillRead(
                 id=r.id,
                 ref=r.ref,
+                kind=VendorBillKind(r.kind),
                 status=VendorBillStatus(r.status),
                 status_label=copy.VENDOR_BILL_STATUS_LABELS[r.status],
                 supplier_id=r.supplier_id,
                 supplier_name=names.get(r.supplier_id),
                 purchase_order_id=r.purchase_order_id,
-                purchase_order_ref=pos.get(r.purchase_order_id),
+                purchase_order_ref=pos.get(r.purchase_order_id) if r.purchase_order_id else None,
                 supplier_bill_number=r.supplier_bill_number,
                 bill_date=r.bill_date,
                 due_date=r.due_date,
@@ -697,6 +817,10 @@ class VendorBillService(BuyingBase):
                 stated_total_amount=r.stated_total_amount,
                 settled_amount=r.settled_amount,
                 outstanding_amount=r.outstanding_amount,
+                allocated_amount=allocated.get(r.id, Decimal(0)) if r.id in services else None,
+                unallocated_amount=r.total_amount - allocated.get(r.id, Decimal(0))
+                if r.id in services
+                else None,
                 status_reason=r.status_reason,
                 approved_at=r.approved_at,
                 approved_by=r.approved_by,
@@ -713,10 +837,15 @@ class VendorBillService(BuyingBase):
     async def _detail(self, bill: VendorBill) -> VendorBillDetail:
         [read] = await self._reads([bill])
         lines = await self._r.bill_lines.for_bill(bill.id)
-        units = {
-            ln.id: ln.unit
-            for ln in await self._r.lookups.purchase_order_lines(bill.purchase_order_id)
-        }
+        units = (
+            {
+                ln.id: ln.unit
+                for ln in await self._r.lookups.purchase_order_lines(bill.purchase_order_id)
+            }
+            if bill.purchase_order_id is not None
+            else {}
+        )
+        allocations = await self._allocation_reads(bill)
         return VendorBillDetail(
             **read.model_dump(),
             lines=[
@@ -725,18 +854,361 @@ class VendorBillService(BuyingBase):
                     line_no=ln.line_no,
                     purchase_order_line_id=ln.purchase_order_line_id,
                     product_id=ln.product_id,
+                    cost_category=CostCategory(ln.cost_category) if ln.cost_category else None,
+                    cost_category_label=copy.COST_CATEGORY_LABELS[ln.cost_category]
+                    if ln.cost_category
+                    else None,
                     description=ln.description,
                     quantity=ln.quantity,
                     unit=ln.unit,
                     unit_price=ln.unit_price,
                     line_amount=ln.line_amount,
-                    po_unit=units.get(ln.purchase_order_line_id),
+                    po_unit=units.get(ln.purchase_order_line_id)
+                    if ln.purchase_order_line_id
+                    else None,
                     po_quantity=ln.po_quantity,
                     expected_amount=ln.expected_amount,
                     match_status=MatchStatus(ln.match_status),
                     match_status_label=copy.MATCH_STATUS_LABELS[ln.match_status],
                     issues=self._issues(ln.match_issues),
+                    tax_amount=ln.tax_amount,
+                    allocations=allocations.get(ln.id, []),
                 )
                 for ln in lines
             ],
         )
+
+    async def _allocation_reads(
+        self, bill: VendorBill
+    ) -> dict[uuid.UUID, builtins.list[VendorBillAllocationRead]]:
+        """A service bill's live allocations per line, with the shipment and order refs."""
+        if bill.kind != VendorBillKind.SERVICE.value:
+            return {}
+        rows = await self._r.bill_allocations.live_for_bills([bill.id])
+        shipments = await self._r.lookups.shipments(ids(a.shipment_id for a in rows))
+        orders = await self._r.lookups.sales_orders(ids(a.sales_order_id for a in rows))
+        out: dict[uuid.UUID, list[VendorBillAllocationRead]] = {}
+        for a in rows:
+            ship = shipments.get(a.shipment_id) if a.shipment_id else None
+            order = orders.get(a.sales_order_id) if a.sales_order_id else None
+            out.setdefault(a.vendor_bill_line_id, []).append(
+                VendorBillAllocationRead(
+                    id=a.id,
+                    subject_type=BillAllocationSubject(a.subject_type),
+                    shipment_id=a.shipment_id,
+                    shipment_ref=ship.ref if ship else None,
+                    sales_order_id=a.sales_order_id,
+                    sales_order_ref=order.ref if order else None,
+                    amount=a.amount,
+                    note=a.note,
+                    created_at=a.created_at,
+                    created_by=a.created_by,
+                )
+            )
+        return out
+
+    # ------------------------------------------------------------ service bills (ADR 0370)
+
+    async def _create_service(self, data: ServiceBillCreate) -> VendorBillDetail:
+        currency = data.currency
+        if not validate_currency(currency, tradable=True).ok:
+            raise UnprocessableError(
+                copy.BUYING_SERVICE["currency_invalid"], details={"code": "currency_invalid"}
+            )
+        supplier = await self._payee(data.supplier_id)
+        key = bill_key(data.supplier_bill_number)
+        await self._ensure_unique(supplier, key, exclude=None, number=data.supplier_bill_number)
+        # Everything is checked before anything is written.
+        priced = [service_line_amounts(n, ln, currency) for n, ln in enumerate(data.lines, 1)]
+        taxes = [_exact(n, ln.tax_amount, currency) for n, ln in enumerate(data.lines, 1)]
+        shares = [
+            allocation_amounts(n, amount, ln.allocations, currency)
+            for n, (ln, (_, _, _, amount)) in enumerate(zip(data.lines, priced, strict=True), 1)
+        ]
+        await self._check_subjects([a for ln in data.lines for a in ln.allocations])
+        subtotal = sum((p[3] for p in priced), Decimal(0))
+        tax = sum(taxes, Decimal(0))
+        now = clock.now()
+        bill = VendorBill(
+            tenant_id=self._ctx.tenant_id,
+            # The caller's entity, else the workspace default (no purchase order to follow).
+            ref=await self._numbering.next("vendor_bill"),
+            kind=VendorBillKind.SERVICE.value,
+            status=VendorBillStatus.DRAFT.value,
+            supplier_id=supplier,
+            purchase_order_id=None,
+            supplier_bill_number=data.supplier_bill_number,
+            supplier_bill_key=key,
+            bill_date=data.bill_date,
+            due_date=data.due_date,
+            currency=currency,
+            match_type=MatchType.NONE.value,
+            match_status=MatchStatus.NOT_APPLICABLE.value,
+            match_issues=[],
+            matched_at=now,
+            subtotal_amount=subtotal,
+            freight_amount=Decimal(0),
+            other_charges_amount=Decimal(0),
+            tax_amount=tax,
+            total_amount=subtotal + tax,
+            stated_total_amount=None,
+            settled_amount=Decimal(0),
+            outstanding_amount=subtotal + tax,
+            notes=data.notes,
+            created_by=self._ctx.actor_id,
+            updated_by=self._ctx.actor_id,
+        )
+        bill = await self._r.bills.add(bill)
+        lines = [
+            VendorBillLine(
+                tenant_id=self._ctx.tenant_id,
+                vendor_bill_id=bill.id,
+                line_no=n,
+                purchase_order_line_id=None,
+                product_id=None,
+                cost_category=ln.cost_category.value,
+                description=ln.description,
+                quantity=quantity,
+                unit=unit,
+                unit_price=unit_price,
+                line_amount=amount,
+                tax_amount=line_tax,
+                po_quantity=None,
+                expected_amount=None,
+                match_status=MatchStatus.NOT_APPLICABLE.value,
+                match_issues=[],
+            )
+            for n, (ln, (quantity, unit, unit_price, amount), line_tax) in enumerate(
+                zip(data.lines, priced, taxes, strict=True), 1
+            )
+        ]
+        lines = await self._r.bill_lines.replace(bill.id, lines)
+        await self._r.bill_allocations.add_all(
+            [
+                row
+                for ln, line, amounts in zip(data.lines, lines, shares, strict=True)
+                for row in self._allocation_rows(bill, line, ln.allocations, amounts)
+            ]
+        )
+        allocated = sum((a for amounts in shares for a in amounts), Decimal(0))
+        await self._log(
+            action=AuditAction.CREATE,
+            subject_type=VENDOR_BILL,
+            subject_id=bill.id,
+            summary=copy.BUYING_SERVICE["bill_created"].format(
+                ref=bill.ref, number=bill.supplier_bill_number
+            ),
+            event="vendor_bill.created",
+            # Events never carry amounts (the activity feed is workspace-wide, ADR 0025).
+            payload={
+                "ref": bill.ref,
+                "kind": bill.kind,
+                "purchase_order_id": None,
+                "match_status": bill.match_status,
+            },
+            changes={
+                "kind": {"from": None, "to": bill.kind},
+                "total_amount": {"from": None, "to": format(bill.total_amount, "f")},
+                "allocated_amount": {"from": None, "to": format(allocated, "f")},
+            },
+        )
+        await self._r.bills.flush()
+        await self._r.bills.refresh(bill)
+        return await self._detail(bill)
+
+    async def _update_service(
+        self, vendor_bill_id: uuid.UUID, data: VendorBillUpdate, expected_version: int
+    ) -> VendorBillDetail:
+        """PATCH on a service bill changes its header only (ADR 0370)."""
+        bill = await self._require(vendor_bill_id, lock=True)
+        self._ensure_draft(bill)
+        fields = data.model_fields_set
+        if fields - SERVICE_HEADER_FIELDS:
+            raise _service_fields(fields - SERVICE_HEADER_FIELDS)
+        ensure_version(expected_version, bill.version)
+        before = self._snapshot(bill)
+        if "supplier_bill_number" in fields and data.supplier_bill_number is not None:
+            key = bill_key(data.supplier_bill_number)
+            await self._ensure_unique(
+                bill.supplier_id, key, exclude=bill.id, number=data.supplier_bill_number
+            )
+            bill.supplier_bill_number = data.supplier_bill_number
+            bill.supplier_bill_key = key
+        if "bill_date" in fields and data.bill_date is not None:
+            bill.bill_date = data.bill_date
+        if "due_date" in fields:
+            bill.due_date = data.due_date
+        if bill.due_date is not None and bill.due_date < bill.bill_date:
+            raise UnprocessableError(
+                "The due date can't be before the bill date.", details={"code": "due_date"}
+            )
+        if "notes" in fields:
+            bill.notes = data.notes
+        self._touch(bill)
+        await self._r.bills.flush()
+        diff = changes_between(before, self._snapshot(bill))
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=VENDOR_BILL,
+            subject_id=bill.id,
+            summary=copy.BUYING_SERVICE["bill_updated"].format(ref=bill.ref),
+            event="vendor_bill.updated",
+            payload={"ref": bill.ref, "fields": sorted(diff), "match_status": bill.match_status},
+            changes=diff,
+        )
+        await self._r.bills.refresh(bill)
+        return await self._detail(bill)
+
+    async def put_allocations(
+        self,
+        vendor_bill_id: uuid.UUID,
+        line_id: uuid.UUID,
+        data: AllocationsPut,
+        *,
+        expected_version: int,
+    ) -> VendorBillDetail:
+        """Replace what a service-bill line charges to shipments and sales orders. The old
+        allocations are archived; the bill's version moves on (ADR 0370)."""
+        self._ensure_visible()
+        bill = await self._require(vendor_bill_id, lock=True)
+        if bill.archived_at is not None or bill.status == VendorBillStatus.CANCELLED.value:
+            raise ConflictError(
+                copy.BUYING_SERVICE["vendor_bill_locked"],
+                details={"code": "vendor_bill_locked", "status": bill.status},
+            )
+        if bill.kind != VendorBillKind.SERVICE.value:
+            raise UnprocessableError(
+                copy.BUYING_SERVICE["service_bill_fields"].format(
+                    kind=copy.VENDOR_BILL_KIND_LABELS[VendorBillKind.GOODS.value].lower(),
+                    fields="allocations",
+                ),
+                details={
+                    "code": "service_bill_fields",
+                    "kind": VendorBillKind.GOODS.value,
+                    "fields": ["allocations"],
+                },
+            )
+        line = next(
+            (ln for ln in await self._r.bill_lines.for_bill(bill.id) if ln.id == line_id), None
+        )
+        if line is None:
+            raise NotFoundError(
+                copy.BUYING_SERVICE["line_not_found"], context={"line_id": str(line_id)}
+            )
+        ensure_version(expected_version, bill.version)
+        amounts = allocation_amounts(
+            line.line_no, line.line_amount, data.allocations, bill.currency
+        )
+        await self._check_subjects(data.allocations)
+        previous = [
+            a
+            for a in await self._r.bill_allocations.live_for_bills([bill.id])
+            if a.vendor_bill_line_id == line.id
+        ]
+        await self._r.bill_allocations.archive_for_line(line.id, at=clock.now())
+        await self._r.bill_allocations.add_all(
+            self._allocation_rows(bill, line, data.allocations, amounts)
+        )
+        self._touch(bill)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=VENDOR_BILL,
+            subject_id=bill.id,
+            summary=copy.BUYING_SERVICE["allocations_changed"].format(ref=bill.ref, n=line.line_no),
+            event="vendor_bill.allocations_changed",
+            # No amounts in events (ADR 0122 §4 style).
+            payload={
+                "ref": bill.ref,
+                "line_no": line.line_no,
+                "allocations": len(amounts),
+            },
+            changes={
+                "line_no": line.line_no,
+                "allocations": {"from": len(previous), "to": len(amounts)},
+                "allocated_amount": {
+                    "from": format(
+                        round_money(sum((a.amount for a in previous), Decimal(0)), bill.currency),
+                        "f",
+                    ),
+                    "to": format(round_money(sum(amounts, Decimal(0)), bill.currency), "f"),
+                },
+            },
+        )
+        await self._r.bills.flush()
+        await self._r.bills.refresh(bill)
+        return await self._detail(bill)
+
+    async def _payee(self, supplier_id: uuid.UUID) -> uuid.UUID:
+        """A live party with a role we pay (ADR 0122 §3): never only buyer-side roles."""
+        party = await self._r.lookups.live_party(supplier_id)
+        if party is None:
+            raise UnprocessableError(
+                copy.BUYING["supplier_not_found"], details={"code": "supplier_not_found"}
+            )
+        if not {PartyRole(r) for r in party.roles} - BUYER_SIDE:
+            raise UnprocessableError(
+                copy.BUYING_SERVICE["payee_role"].format(
+                    party=party.display_name or party.legal_name
+                ),
+                details={"code": "payee_role"},
+            )
+        return party.id
+
+    async def _check_subjects(self, allocations: builtins.list[AllocationIn]) -> None:
+        """Shipments and orders of this workspace (404 otherwise: RLS hides other workspaces'),
+        and not archived (422 `shipment_archived` / `sales_order_archived`)."""
+        shipments = await self._r.lookups.shipments(ids(a.shipment_id for a in allocations))
+        orders = await self._r.lookups.sales_orders(ids(a.sales_order_id for a in allocations))
+        for a in allocations:
+            if a.shipment_id is not None:
+                ship = shipments.get(a.shipment_id)
+                if ship is None:
+                    raise NotFoundError(
+                        copy.BUYING_SERVICE["shipment_not_found"],
+                        context={"shipment_id": str(a.shipment_id)},
+                    )
+                if not ship.live:
+                    raise UnprocessableError(
+                        copy.BUYING_SERVICE["shipment_archived"].format(ref=ship.ref),
+                        details={"code": "shipment_archived", "shipment_id": str(ship.id)},
+                    )
+            if a.sales_order_id is not None:
+                order = orders.get(a.sales_order_id)
+                if order is None:
+                    raise NotFoundError(
+                        copy.BUYING_SERVICE["sales_order_not_found"],
+                        context={"sales_order_id": str(a.sales_order_id)},
+                    )
+                if not order.live:
+                    raise UnprocessableError(
+                        copy.BUYING_SERVICE["sales_order_archived"].format(ref=order.ref),
+                        details={"code": "sales_order_archived", "sales_order_id": str(order.id)},
+                    )
+
+    def _allocation_rows(
+        self,
+        bill: VendorBill,
+        line: VendorBillLine,
+        allocations: builtins.list[AllocationIn],
+        amounts: builtins.list[Decimal],
+    ) -> builtins.list[VendorBillAllocation]:
+        return [
+            VendorBillAllocation(
+                tenant_id=self._ctx.tenant_id,
+                vendor_bill_id=bill.id,
+                vendor_bill_line_id=line.id,
+                subject_type=a.subject_type.value,
+                shipment_id=a.shipment_id,
+                sales_order_id=a.sales_order_id,
+                amount=amount,
+                note=a.note,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+            for a, amount in zip(allocations, amounts, strict=True)
+        ]
+
+
+def _po_line_id(line: VendorBillLine) -> uuid.UUID:
+    assert line.purchase_order_line_id is not None  # goods lines only (CHECK line_kind)
+    return line.purchase_order_line_id

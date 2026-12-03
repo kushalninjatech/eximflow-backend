@@ -145,6 +145,25 @@ def _programme(p: IncentiveProgram, today: date) -> ProgrammeInfo:
         sources=list(p.sources),
         verified=p.verified,
         verify=p.verify,
+        scrip=_scrip_terms(p),  # --- #315 scrips
+    )
+
+
+# --- #315 scrips (ADR 0377)
+from app.schemas.country_pack import ScripTermsInfo  # noqa: E402
+
+
+def _scrip_terms(p: IncentiveProgram) -> ScripTermsInfo | None:
+    terms = p.scrip
+    if terms is None:
+        return None
+    return ScripTermsInfo(
+        validity_months=terms.validity_months,
+        validity_from=terms.validity_from,
+        transferable=terms.transferable,
+        sources=list(terms.sources),
+        verified=terms.verified,
+        verify=terms.verify,
     )
 
 

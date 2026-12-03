@@ -241,3 +241,21 @@ api_router.include_router(insurance_policies.router)
 from app.api.v1.endpoints import template_variants  # noqa: E402
 
 api_router.include_router(template_variants.router)
+
+
+# --- #55 support requests
+from app.api.v1.endpoints import support  # noqa: E402
+
+api_router.include_router(support.router)
+
+
+# --- #297 relief ledgers (ADR 0376)
+from app.api.v1.endpoints import licences  # noqa: E402
+
+api_router.include_router(licences.router)
+
+
+# --- #315 scrips: duty-credit scrips (ADR 0377).
+from app.api.v1.endpoints import scrips  # noqa: E402
+
+api_router.include_router(scrips.router)

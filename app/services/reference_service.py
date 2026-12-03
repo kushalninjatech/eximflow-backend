@@ -83,6 +83,7 @@ def _port(p: Port) -> PortRead:
         latitude=float(p.latitude) if p.latitude is not None else None,
         longitude=float(p.longitude) if p.longitude is not None else None,
         coordinates_source=p.coordinates_source,
+        time_zone=p.time_zone,
     )
 
 

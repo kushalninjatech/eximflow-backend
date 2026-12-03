@@ -220,6 +220,18 @@ class RequirementsRefreshRequested(StrictModel):
     kind: Literal["requirements_refresh"] = "requirements_refresh"
 
 
+# --- #128 destination requirements (ADR 0285)
+class ReferenceRecorded(StrictModel):
+    """A person records the reference a destination requirement asks for (EG ACID, EUDR DDS)."""
+
+    kind: Literal["reference_recorded"] = "reference_recorded"
+    document_type_code: Annotated[str, Field(min_length=2, max_length=32)]
+    value: Annotated[str, Field(min_length=1, max_length=120)]
+
+
+# --- end #128
+
+
 # ---------------------------------------------------------------- shipment execution (C2)
 
 
@@ -372,6 +384,7 @@ ShipmentProposal = Annotated[
     | RequirementWaived
     | RequirementUnwaived
     | RequirementsRefreshRequested
+    | ReferenceRecorded  # --- #128
     | TracksRefreshRequested
     | ScheduleUpdated
     | BookingRolledOver

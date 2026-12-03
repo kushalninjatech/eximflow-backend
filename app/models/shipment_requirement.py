@@ -21,7 +21,13 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueC
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
+from app.core.rules_constants import (
+    FactStatus,
+    Provider,
+    RequirementKind,
+    RequirementLevel,
+    RequirementStage,
+)
 from app.core.shipment_constants import RequiredDocStatus
 from app.db.base import Base, TenantMixin, TimestampMixin, UUIDPrimaryKeyMixin, enum_check
 
@@ -41,6 +47,13 @@ class ShipmentDocRequirement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, B
             "(status = 'waived') = (waived_reason IS NOT NULL)", name="waived_has_reason"
         ),
         Index("ix_shipment_doc_requirements_shipment", "shipment_id", "is_required"),
+        # --- #128 destination requirements (ADR 0285)
+        enum_check("requirement_kind", RequirementKind),
+        enum_check("blocks_stage", RequirementStage, nullable=True),
+        enum_check("fact_status", FactStatus, nullable=True),
+        CheckConstraint(
+            "jsonb_typeof(statement_documents) = 'array'", name="statement_documents_array"
+        ),
     )
 
     # RESTRICT: requirements are part of the shipment's history (never cascaded away).
@@ -82,3 +95,21 @@ class ShipmentDocRequirement(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, B
     # From the customer's document rules (ADR 0093): originals, copies, legalisation, wording,
     # labelling, the rule's id.
     buyer_instructions: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # --- #128 destination requirements (ADR 0285). The row key (`document_type_code`) of the other
+    # kinds is derived: REF_<LABEL>, REG_<REGISTRATION_TYPE>, STMT_<RULE_KEY>. Copied from the rule
+    # that leads, like the columns above; `reference_value` is what a person recorded.
+    requirement_kind: Mapped[str] = mapped_column(
+        String(16), default=RequirementKind.DOCUMENT, server_default=text("'document'")
+    )
+    reference_label: Mapped[str | None] = mapped_column(Text, default=None)
+    reference_pattern: Mapped[str | None] = mapped_column(Text, default=None)
+    reference_value: Mapped[str | None] = mapped_column(Text, default=None)
+    reference_recorded_at: Mapped[datetime | None] = mapped_column(default=None)
+    registration_type: Mapped[str | None] = mapped_column(Text, default=None)
+    statement_text: Mapped[str | None] = mapped_column(Text, default=None)
+    statement_documents: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    blocks_stage: Mapped[str | None] = mapped_column(String(16), default=None)
+    fact_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    fact_verify: Mapped[str | None] = mapped_column(Text, default=None)

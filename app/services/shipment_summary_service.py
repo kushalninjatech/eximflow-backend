@@ -16,8 +16,8 @@ from app.core.execution_constants import (
     PackingListStatus,
     TransportDocumentStatus,
 )
+from app.core.rules_constants import RequirementKind
 from app.core.shipment_constants import (
-    REQUIREMENT_DONE,
     MilestoneCode,
     OpsState,
     RequiredDocStatus,
@@ -39,7 +39,7 @@ from app.schemas.shipment_execution import (
     ShipmentSummary,
 )
 from app.services.shipments.coordinator import ShipmentCoordinator
-from app.services.shipments.requirements import live_status
+from app.services.shipments.requirements import is_open, live_status
 
 # How many upcoming deadlines the header shows.
 DEADLINES = 10
@@ -82,9 +82,13 @@ class ShipmentSummaryService:
         overdue = 0
         for row in rows:
             status, _ = live_status(row, documents)
-            statuses[status] += 1
-            if row.due_at is not None and status not in REQUIREMENT_DONE:
-                overdue += int(row.due_at < now)
+            # --- #128: references, registrations and statements are no documents (ADR 0285);
+            # an open one with a due date is still a deadline.
+            is_document = row.requirement_kind == RequirementKind.DOCUMENT
+            if is_document:
+                statuses[status] += 1
+            if row.due_at is not None and is_open(row, status):
+                overdue += int(is_document and row.due_at < now)
                 deadlines.append(
                     DeadlineRead(
                         kind=DeadlineKind.DOCUMENT_DUE,
@@ -96,19 +100,20 @@ class ShipmentSummaryService:
                     )
                 )
         done = statuses[RequiredDocStatus.APPROVED] + statuses[RequiredDocStatus.WAIVED]
+        required = statuses.total()  # --- #128: the document rows only
         transport = await self._r.transport_documents.for_shipment(s.id)
         latest = transport[-1] if transport else None
         pl = await self._r.packing_lists.for_shipment(s.id)
         containers = await self._r.containers.for_shipment(s.id)
         vgm = await self._r.vgm.current_for_containers([c.id for c in containers])
         documents_summary = DocumentsSummary(
-            required=len(rows),
+            required=required,
             approved=statuses[RequiredDocStatus.APPROVED],
             waived=statuses[RequiredDocStatus.WAIVED],
             in_review=statuses[RequiredDocStatus.IN_REVIEW],
             received=statuses[RequiredDocStatus.RECEIVED],
             missing=statuses[RequiredDocStatus.MISSING],
-            percent_complete=(done * 100) // len(rows) if rows else 0,
+            percent_complete=(done * 100) // required if required else 0,
             outstanding_mandatory=list(facts.documents_outstanding),
             overdue=overdue,
             transport_document_id=latest.id if latest else None,

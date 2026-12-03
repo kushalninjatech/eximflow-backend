@@ -19,6 +19,7 @@ from app.core.constants import TradeDirection
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.execution_constants import InsuranceResponsibility
 from app.core.quality_constants import ParameterKind
+from app.core.rules_constants import RequirementKind
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -59,6 +60,7 @@ from app.services.compose.context import (
     PackageSnap,
     PackingTotalsSnap,
     PartySnap,
+    RequirementStatementSnap,
     SignatorySnap,
     TaxIdSnap,
     TransportDocSnap,
@@ -911,8 +913,27 @@ class SnapshotLoader:
             partial_shipment_allowed=so.partial_shipment_allowed if so else None,
             transhipment_allowed=so.transhipment_allowed if so else None,
             advance_received=advance or None,
+            requirement_statements=await self._statements(shipment.id),  # --- #128
         )
         return Loaded(master, shipment, so, buyer_party, buyer_party.language)
+
+    # --- #128 destination requirements (ADR 0285)
+    async def _statements(self, shipment_id: uuid.UUID) -> list[RequirementStatementSnap]:
+        """The statements the shipment's required statement requirements print (not waived)."""
+        rows = await self._r.shipments.requirements.for_shipment(shipment_id, only_required=True)
+        return [
+            RequirementStatementSnap(
+                code=row.document_type_code,
+                text=row.statement_text,
+                document_types=list(row.statement_documents or []),
+            )
+            for row in sorted(rows, key=lambda r: r.document_type_code)
+            if row.requirement_kind == RequirementKind.STATEMENT
+            and row.statement_text
+            and row.waived_reason is None
+        ]
+
+    # --- end #128
 
     async def matrix_master(self, shipment: Shipment) -> MasterSnapshot | None:
         """The shipment's master data as documents print it, for comparing documents with it

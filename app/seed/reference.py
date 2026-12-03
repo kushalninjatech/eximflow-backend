@@ -51,6 +51,7 @@ from app.models.reference import (
 )
 from app.packs.registry import get_pack
 from app.repositories.reference import ReferenceSeedRepository, UpsertResult
+from app.services.calendars.ports import coordinates_time_zone
 
 DATA_DIR = Path(__file__).parent / "reference"
 
@@ -155,6 +156,11 @@ class PortRow(SeedRow):
         record["name_ascii"] = ascii_fold(self.name_ascii)
         record["coordinates_source"] = (
             self.coordinates_source.value if self.coordinates_source else None
+        )
+        record["time_zone"] = (
+            coordinates_time_zone(float(self.latitude), float(self.longitude), self.country_code)
+            if self.latitude is not None and self.longitude is not None
+            else None
         )
         record.update(
             is_seaport=PortFunction.SEAPORT in functions,
