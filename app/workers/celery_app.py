@@ -101,3 +101,29 @@ def _ensure_vector_collections() -> None:
                 get_vector_store(), dense_size=get_settings().embedding_dimensions
             )
         )
+
+
+# --- #18 production config
+# A worker or beat refuses to start on an unsafe configuration (ADR 0260), before it sends email or
+# calls a model. Celery's signal dispatch logs and swallows an `Exception` raised by a receiver, so
+# the hook exits the process instead of letting `ConfigError` through.
+def ensure_production_config_or_exit(**_: Any) -> None:
+    from app.core.exceptions import ConfigError
+    from app.core.production_checks import ensure_production_config
+
+    configure_logging()  # the main process logs the warnings and problems as JSON in a cell
+    try:
+        ensure_production_config(get_settings())
+    except ConfigError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def _connect_production_check() -> None:
+    from celery.signals import beat_init, worker_init
+
+    worker_init.connect(ensure_production_config_or_exit, weak=False, dispatch_uid="t18-worker")
+    beat_init.connect(ensure_production_config_or_exit, weak=False, dispatch_uid="t18-beat")
+
+
+_connect_production_check()
+# --- end #18
