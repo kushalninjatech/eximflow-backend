@@ -483,3 +483,14 @@ __all__ += [
     "ExportLicence",
     "ExportLicenceDrawdown",
 ]
+
+
+# --- #181 billing model (ADR 0435)
+from app.models.billing import (  # noqa: E402
+    BillingPlan,
+    BillingPlanEntitlement,
+    BillingPlanPrice,
+    WorkspaceSubscription,
+)
+
+__all__ += ["BillingPlan", "BillingPlanEntitlement", "BillingPlanPrice", "WorkspaceSubscription"]
