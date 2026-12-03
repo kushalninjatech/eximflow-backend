@@ -110,13 +110,13 @@ Parallel agents collide on shared files. These belong to the orchestrator; ticke
 
 Backend (inside the ticket's worktree; Docker running; tests use testcontainers, so parallel agents don't share a database):
 ```
-uv run ruff check app tests && uv run ruff format --check app tests
+make lint                      # ruff check + format check over app, tests, scripts, alembic, evals, loadtests (the gate's exact scope)
 uv run mypy                    # strict, whole package
 uv run lint-imports            # layer boundaries
 EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib timeout 1800 \
   uv run pytest -q -p no:cacheprovider <the ticket's test paths> tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
 make openapi api-coverage verify-report && make api-coverage-check verify-report-check
-uv run pytest -q -p no:cacheprovider tests/scripts/test_verify_report.py   # every ticket that touches docs, packs or adds a verify note
+uv run pytest -q -p no:cacheprovider tests/scripts   # plan/verify/coverage checks: every ticket (a new route needs its API_PLAN row)
 ```
 Docker test runs go through the machine-wide gate (at most 3 at once): `<orchestrator scratchpad>/gate/docker-gate.sh <command>`; the dispatch prompt gives the path.
 
