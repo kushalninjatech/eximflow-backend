@@ -325,7 +325,7 @@ Rules added by this plan:
 | `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | new |
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
 | `/scrips` CRUD + `/transfer` `/utilise` | RoDTEP scrips | INC-03 | P1 | new |
-| `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | new |
+| `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `GET /compliance/calendar` | Renewals and obligations due | CMP-01 | P1 | new |
 
 ## 13. Messages and inbox (N)
@@ -426,7 +426,7 @@ New endpoints by phase:
 | P2 | 23 |
 | AI | 3 |
 
-Live routes no row maps: **26** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
+Live routes no row maps: **27** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
 
 <details><summary>Unmapped routes</summary>
 
@@ -438,6 +438,7 @@ Live routes no row maps: **26** (health, reference data, webhooks, AI governance
 - `POST /follow-ups/{follow_up_id}/snooze`
 - `POST /follow-ups/{follow_up_id}/stop`
 - `GET /healthz`
+- `DELETE /licences/{licence_id}/links/{link_id}`
 - `GET /readyz`
 - `GET /reference/container-types`
 - `GET /reference/countries`

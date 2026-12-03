@@ -31,9 +31,8 @@ from app.services.licence_service import LicenceService
 
 READ = [Depends(require_any(Permission.TRADE_READ, Permission.FINANCE_READ))]
 WRITE = [Depends(require(Permission.FINANCE_WRITE))]
-LIST_SCREENS = screens("LIC-01")
-RECORD_SCREENS = screens("LIC-02")
-LINK_SCREENS = screens("LIC-02", "LIC-03")
+# The plan's row for `/licences` maps the list, the record and the link dialog together.
+SCREENS = screens("LIC-01", "LIC-02", "LIC-03")
 ITEM = "/{licence_id}"
 
 Limit = Annotated[int | None, Query(ge=1, le=200)]
@@ -49,7 +48,7 @@ router = APIRouter(prefix="/licences", tags=["licences"])
     response_model=Page[LicenceRead],
     dependencies=READ,
     summary="Duty-relief licences, earliest export obligation first",
-    openapi_extra=LIST_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def list_licences(
     service: Service,
@@ -78,7 +77,7 @@ async def list_licences(
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
     summary="Record a duty-relief authorisation with its import entitlements",
-    openapi_extra=LIST_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def create_licence(
     body: LicenceCreate,
@@ -108,7 +107,7 @@ async def create_licence(
     response_model=LicenceRead,
     dependencies=READ,
     summary="A licence: entitlements against use, obligation against fulfilment",
-    openapi_extra=RECORD_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def get_licence(licence_id: uuid.UUID, response: Response, service: Service) -> LicenceRead:
     result = await service.get(licence_id)
@@ -121,7 +120,7 @@ async def get_licence(licence_id: uuid.UUID, response: Response, service: Servic
     response_model=LicenceRead,
     dependencies=WRITE,
     summary="Edit a licence's dates, values, notes or (while unused) items",
-    openapi_extra=RECORD_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def update_licence(
     licence_id: uuid.UUID,
@@ -140,7 +139,7 @@ async def update_licence(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=WRITE,
     summary="Archive a licence with nothing linked",
-    openapi_extra=RECORD_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def archive_licence(
     licence_id: uuid.UUID, service: Service, if_match: IfMatch = None
@@ -153,7 +152,7 @@ async def archive_licence(
     response_model=Page[LicenceLinkRead],
     dependencies=READ,
     summary="The import and export lines linked to a licence",
-    openapi_extra=LINK_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def list_licence_links(
     licence_id: uuid.UUID,
@@ -170,7 +169,7 @@ async def list_licence_links(
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
     summary="Link a bill of entry or export declaration line to a licence",
-    openapi_extra=LINK_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def create_licence_link(
     licence_id: uuid.UUID,
@@ -192,7 +191,7 @@ async def create_licence_link(
     response_model=LicenceRead,
     dependencies=WRITE,
     summary="Remove a manually linked line from a licence",
-    openapi_extra=LINK_SCREENS,
+    openapi_extra=SCREENS,
 )
 async def delete_licence_link(
     licence_id: uuid.UUID,
