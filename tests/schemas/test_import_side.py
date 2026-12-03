@@ -402,3 +402,41 @@ def test_no_import_side_route_exists(app: FastAPI) -> None:
     new = {"PreAlertRead", "PreAlertCreate", "DutyLineRead", "DutyComputeResult", "LandedCostRead"}
     assert components.isdisjoint(new)
     assert not any("import_side" in name for name in components)
+
+
+# ---------------------------------------------------------------- the columns fit the packs' facts
+
+
+def test_every_pack_import_fact_fits_the_record_columns() -> None:
+    """Records copy these values from the packs; a longer one would fail at insert."""
+    from app.packs.registry import list_packs
+
+    filings = AdvanceFilingRecord.__table__.c
+    duties = CustomsDutyLine.__table__.c
+
+    def fits(column: Any, value: str) -> bool:
+        return len(value) <= column.type.length
+
+    seen = 0
+    for pack in list_packs():
+        # Filings are made from a destination pack's facts; `_global` states none.
+        if pack.advance_filings:
+            assert fits(filings.pack, pack.code), pack.code
+        for rule in pack.customs_value:
+            for levy in rule.levies:
+                seen += 1
+                assert fits(duties.levy_code, levy.code), levy.code
+                assert fits(duties.levy_name, levy.name), levy.name
+                if levy.rate is not None:
+                    assert levy.rate == levy.rate.quantize(Decimal("0.0001")), levy.code
+        for fact in pack.advance_filings:
+            seen += 1
+            assert fits(filings.code, fact.code), fact.code
+            assert fits(filings.name, fact.name), fact.name
+            for d in fact.deadlines:
+                assert fits(filings.mode, d.mode.value), d.mode
+                assert fits(filings.variant, d.variant), d.variant
+                assert fits(filings.event, d.event.value), d.event
+            for party in fact.filed_by:
+                assert fits(filings.filer, party.value), party
+    assert seen > 0
