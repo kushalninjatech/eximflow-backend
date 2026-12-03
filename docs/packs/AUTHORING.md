@@ -394,6 +394,9 @@ checkpoint the shipment can't pass while the requirement is open), `effective_fr
 `effective_to` (checked against the shipment's ETD), `status: verified | to_verify` (default
 `to_verify`; `verified` needs an `https://` source citation) and `verify` (what to check, with
 whom). Two rules that become the same row code without asking for the same thing fail validation.
+That check runs within one pack: across packs (a starter pack and a workspace pack) the row keeps
+one kind (a document's, if a document rule is involved) and the engine logs
+`requirement_code_collision`, so don't name a document type `REF_…`, `REG_…` or `STMT_…`.
 
 ```yaml
 - rule_key: eg.acid

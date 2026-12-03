@@ -715,3 +715,66 @@ def test_ac8_migration_0357_round_trips_with_existing_rows(mig_db: tuple[Config,
     assert _rows_sync(
         dsn, "SELECT requirement_kind FROM doc_requirement_rules ORDER BY rule_key"
     ) == [("document",), ("document",)]
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_only_documents_count_in_the_documents_summaries(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The shipment header and the operations dashboard count documents only: a reference, a
+    registration or a statement never keeps them below 100% or 'awaited'. An open reference with
+    a due date is still a deadline; once recorded it is not."""
+    await publish_pack(client, ws, CI, ACID, ISPM)
+    sid = str((await make_shipment(client, ws, destination_country="EG", pod=None))["id"])
+    rows = (await requirements(client, ws, sid))["documents"]
+    codes = {d["document_type_code"]: d["requirement_kind"] for d in rows}
+    assert (codes["REF_ACID"], codes["STMT_AU_PACKAGING"]) == ("reference", "statement")
+    documents = [c for c, kind in codes.items() if kind == "document"]
+    assert "CI" in documents
+    for code in documents:
+        r = await client.post(
+            f"{URL}/{sid}/requirements/{code}/waive",
+            json={"reason": "Synthetic: not needed"},
+            headers=ws.headers(),
+        )
+        assert r.status_code == 200, r.text
+    r = await client.patch(
+        f"{URL}/{sid}/requirements/REF_ACID",
+        json={"due_at": (clock.now() - timedelta(days=1)).isoformat()},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.get(f"{URL}/{sid}/summary", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    summary = r.json()["documents"]
+    assert (summary["required"], summary["waived"]) == (len(documents), len(documents))
+    assert (summary["missing"], summary["received"], summary["percent_complete"]) == (0, 0, 100)
+    assert summary["overdue"] == 0
+    due = [d for d in r.json()["next_deadlines"] if d["ref"] == "REF_ACID"]
+    assert [d["overdue"] for d in due] == [True]
+
+    r = await client.get("/api/v1/operations/summary", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    ops = r.json()["documents"]
+    assert (ops["ready"], ops["in_review"], ops["awaited"]) == (len(documents), 0, 0)
+
+    assert (await reference(client, ws, sid, ACID_VALUE)).status_code == 200
+    r = await client.get(f"{URL}/{sid}/summary", headers=ws.headers())
+    assert [d for d in r.json()["next_deadlines"] if d["ref"] == "REF_ACID"] == []
+
+
+async def test_a_reference_on_another_kind_is_refused_before_the_version(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Status before version: a retry with an old ETag still gets the meaningful 409."""
+    sid = await eg_shipment(client, ws)
+    assert row_of(await requirements(client, ws, sid), "CI")["requirement_kind"] == "document"
+    r = await reference(client, ws, sid, ACID_VALUE, code="CI", headers=if_match(ws, 999))
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "requirement_not_reference"
+    # A reference requirement with an old ETag is still a version conflict.
+    r = await reference(client, ws, sid, ACID_VALUE, headers=if_match(ws, 999))
+    assert r.status_code == 412

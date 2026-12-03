@@ -286,6 +286,7 @@ class ShipmentCoordinator(ExecutionHandlers):
         # --- #38 trade flow: the lock answers before the version (status before version).
         await self._ensure_trade_flow_unlocked(shipment, proposal)
         # --- end #38
+        await self._ensure_reference_target(shipment, proposal)  # --- #128 status before version
         if expected_version is not None:
             ensure_version(expected_version, shipment.version)
         terminal = shipment.status in TERMINAL_STATUSES
@@ -460,7 +461,8 @@ class ShipmentCoordinator(ExecutionHandlers):
     ) -> _Outcome:
         """Where an imported shipment stood when the workspace started (ADR 0113): once, on a
         shipment whose tracks never moved, with states that fit together. Each moved track gets
-        a history row with source `opening_balance`."""
+        a history row with source `opening_balance`. Not held by open destination requirements
+        (#128, ADR 0285): it records where the shipment already is, not a move."""
         moved_before = await self._r.track_changes.for_shipment(s.id, limit=1)
         try:
             if moved_before:
@@ -1435,6 +1437,20 @@ class ShipmentCoordinator(ExecutionHandlers):
             changes={f"required_documents.{code}.reference": {"from": before, "to": value}},
             subject_id=row.id,
         )
+
+    async def _ensure_reference_target(self, s: Shipment, p: ShipmentProposal) -> None:
+        """A reference recorded on a requirement of another kind is refused (409) before the
+        version is checked, so a retry with an old ETag still gets the meaningful answer. Rows
+        not materialised yet are checked again by `_record_reference`."""
+        if not isinstance(p, ReferenceRecorded):
+            return
+        code = p.document_type_code.upper()
+        for row in await self._r.requirements.for_shipment(s.id, only_required=True):
+            if row.document_type_code == code and row.requirement_kind != RequirementKind.REFERENCE:
+                raise ConflictError(
+                    copy.DESTINATION_REQUIREMENTS["not_reference"].format(code=code),
+                    details={"code": "requirement_not_reference", "document_type_code": code},
+                )
 
     async def _ensure_not_held(self, s: Shipment, move: tracks.TrackMove) -> None:
         """A person's move may not take the checkpoint past a stage an open requirement blocks

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+import app.rules.requirements as engine
 from app.core.compose_constants import ComposeDocType
 from app.core.rules_constants import FactStatus, RequirementKind, RequirementStage
 from app.core.shipment_constants import (
@@ -560,3 +561,80 @@ def test_without_statements_the_documents_render_as_before() -> None:
     view = build_view(ctx)
     assert view["doc"]["statements"] == []
     assert 'class="statement"' not in render(builtin(ComposeDocType.CI).source, view)
+
+
+# ---------------------------------------------------------------- review round: codes across packs
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def warning(self, event: str, **values: Any) -> None:
+        self.calls.append((event, values))
+
+
+@pytest.fixture
+def logged(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    recorder = _Recorder()
+    monkeypatch.setattr(engine, "_log", recorder)
+    return recorder
+
+
+def test_a_document_code_another_packs_rule_derives_stays_a_document(logged: _Recorder) -> None:
+    """Packs are validated one at a time: a workspace pack's document type `REF_ACID` and a
+    destination pack's ACID reference still meet on one row. The row stays a document (even
+    when the reference rule leads), the reference rule is left out, and it is logged."""
+    document = RuleSpec.model_validate(
+        {
+            "rule_key": "ws.ref_doc",
+            "name": "x",
+            "document_type_code": "REF_ACID",
+            "provider": "seller",
+            "needed_by_stage": "docs",
+            "priority": 500,
+        }
+    )
+    reference = spec(ACID, priority=1)
+    docs = by_code(
+        required_documents(facts(), [pack(reference), pack(document, jurisdiction="EG", code="WS")])
+    )
+    row = docs["REF_ACID"]
+    assert row.requirement_kind is RequirementKind.DOCUMENT
+    assert (row.reference_label, row.reference_pattern, row.blocks_stage) == (None, None, None)
+    assert [h.rule_key for h in row.reasons] == ["ws.ref_doc"]
+    assert logged.calls == [
+        (
+            "requirement_code_collision",
+            {
+                "code": "REF_ACID",
+                "kind": "document",
+                "rules": ["eg.acid", "ws.ref_doc"],
+                "dropped": ["eg.acid"],
+            },
+        )
+    ]
+
+
+def test_two_spellings_of_a_label_in_two_packs_merge_and_are_logged(logged: _Recorder) -> None:
+    first = spec(ACID, reference_label="A-CID")
+    second = spec(
+        ACID,
+        rule_key="ws.acid",
+        reference_label="A CID",
+        reference_pattern="^[0-9]+$",
+        priority=200,
+    )
+    docs = by_code(required_documents(facts(), [pack(first), pack(second, code="WS")]))
+    row = docs["REF_A_CID"]
+    assert row.requirement_kind is RequirementKind.REFERENCE
+    # The leading rule's label and pattern; both rules listed.
+    assert (row.reference_label, row.reference_pattern) == ("A-CID", "^[0-9]{19}$")
+    assert [h.rule_key for h in row.reasons] == ["eg.acid", "ws.acid"]
+    assert [(e, v["dropped"]) for e, v in logged.calls] == [("requirement_code_collision", [])]
+
+
+def test_rules_asking_for_the_same_thing_across_packs_log_nothing(logged: _Recorder) -> None:
+    other = spec(ACID, rule_key="ws.acid", reference_label="acid")
+    required_documents(facts(), [pack(spec(ACID)), pack(other, code="WS")])
+    assert logged.calls == []

@@ -46,6 +46,16 @@ the facts behind them are still to be checked with a broker or the authority.
    `blocks_stage` is the earliest any of them names, and `fact_status` is `to_verify` while any of
    them is.
 
+   **Limit: packs are validated one at a time.** A starter pack and a workspace pack (or two
+   workspace packs) can still meet on one code without asking for the same thing. The engine
+   resolves it when it computes (`_one_kind` in `required_documents`) and logs
+   `requirement_code_collision` with the code and the rule keys: one row has one kind, a document
+   rule's if any rule is one (a real document type is never turned into a reference or a
+   registration), else the leading rule's; rules of another kind are left out of that row. The
+   same kind spelled differently in two packs (`A-CID`, `A CID`) still merges, with the leading
+   rule's label and pattern. Publishing doesn't check against the other installed packs, because
+   they change independently; the log is how an author finds out.
+
 3. **Effective dates.** The engine skips a rule not in force on `ShipmentFacts.on_date`. A
    shipment's facts take its ETD (else today); a preview without a date sees every rule. `etd`
    joins the facts that recompute the requirements.
@@ -72,8 +82,11 @@ the facts behind them are still to be checked with a broker or the authority.
      waived. Expired, not yet valid or archived registrations don't count;
    - statement: always `received` (it prints), listed for transparency;
    - a waiver closes any kind.
-   They are not documents: they don't count towards the documents track or the docs → customs
-   filing guard; they hold the shipment through `blocks_stage` instead.
+   They are not documents: they don't count towards the documents track, the docs → customs
+   filing guard, the documents block of the shipment summary (`required`, `percent_complete`,
+   `overdue`) or the operations dashboard's documents counts; they hold the shipment through
+   `blocks_stage` instead. An open one with a due date is still listed among the shipment's next
+   deadlines.
 
 6. **The checkpoint guard.** A requirement with `blocks_stage` that is open (a document not
    approved or waived; another kind not received or waived) stops the shipment's checkpoint
@@ -86,12 +99,18 @@ the facts behind them are still to be checked with a broker or the authority.
      (`hold_back`: the furthest shortened moves whose states still meet their requirements). Once
      the requirement is met the next write moves them on. A shipment already past the stage (the
      rule appeared later) is held where it is, not moved back.
+   - **opening balances are exempt on purpose** (`OpeningBalanceRecorded`, ADR 0113). They come
+     only from the opening import and record where a shipment already stood when the workspace
+     started (sailed, cleared), not a move a person makes now; refusing them would fail import
+     rows for shipments that are already past the stage in the real world. Derived moves after
+     the import are held as above, at the checkpoint the balance set.
 
 7. **Recording a reference.** `POST /shipments/{id}/requirements/{code}/reference` with
    `{"value": str}` (`trade:write`; `If-Match` takes the shipment's version, like the sibling
    waive/patch routes; the code is the derived `REF_…` code). A typed `ReferenceRecorded`
-   proposal: 404 for an unknown code, 409 `requirement_not_reference` for another kind, 422
-   `reference_invalid` for an empty value or one that doesn't match the pattern. The same value
+   proposal: 404 for an unknown code, 409 `requirement_not_reference` for another kind (checked
+   before the version, so a retry with an old ETag still gets it), 422 `reference_invalid` for an
+   empty value or one that doesn't match the pattern. The same value
    again changes nothing. Event `shipment.reference_recorded`.
 
 8. **Statements print through compose.** The snapshot carries the shipment's required, not waived

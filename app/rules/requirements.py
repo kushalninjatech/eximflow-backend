@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Annotated, Self
 
+import structlog
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -48,6 +49,9 @@ from app.core.rules_constants import (
     TransportMode,
 )
 from app.rules.regions import REGIONS, in_jurisdiction, is_valid_jurisdiction
+
+# --- #128: structlog directly (app.core.logging pulls in the web layer; ADR 0032 keeps it pure).
+_log = structlog.get_logger("rules.requirements")
 
 DocCode = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,31}$")]
 RuleKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_.-]{1,99}$")]
@@ -587,6 +591,7 @@ def required_documents(
     docs: dict[str, RequiredDocument] = {}
     for code, found in hits.items():
         found.sort(key=lambda h: h[0])
+        found = _one_kind(code, found)  # --- #128: rules of several packs meeting on one code
         lead = found[0][2]
         level = (
             RequirementLevel.MANDATORY
@@ -650,6 +655,47 @@ def _kind_values(rules: Sequence[RuleSpec]) -> dict[str, object]:
     }
 
 
+def rule_identity(r: RuleSpec) -> tuple[str, str]:
+    """What a rule asks for: its kind and the value its row code comes from (case aside)."""
+    kind = r.requirement_kind
+    source = {
+        RequirementKind.REFERENCE: r.reference_label or "",
+        RequirementKind.REGISTRATION: r.registration_type or "",
+        RequirementKind.STATEMENT: r.rule_key,
+    }.get(kind, r.document_type_code or "")
+    return kind.value, source.casefold()
+
+
+# A rule that fired: (sort key, its pack, the rule, the conditions it matched).
+_Hit = tuple[tuple[int, int, str, str], PackSnapshot, RuleSpec, list[str]]
+
+
+def _one_kind(code: str, found: list[_Hit]) -> list[_Hit]:
+    """Rules of different packs (validated one pack at a time) can still meet on one code
+    without asking for the same thing. One row has one kind: a document rule's (a real document
+    type is never turned into another kind), else the leading rule's; rules of another kind are
+    left out of the row. The same kind spelled differently (`A-CID`, `A CID`) still merges, the
+    leading rule's label and pattern kept. Both are logged."""
+    identities = {rule_identity(h[2]) for h in found}
+    if len(identities) == 1:
+        return found
+    kinds = {h[2].requirement_kind for h in found}
+    keep = (
+        RequirementKind.DOCUMENT
+        if RequirementKind.DOCUMENT in kinds
+        else found[0][2].requirement_kind
+    )
+    kept = [h for h in found if h[2].requirement_kind is keep]
+    _log.warning(
+        "requirement_code_collision",
+        code=code,
+        kind=keep.value,
+        rules=[h[2].rule_key for h in found],
+        dropped=[h[2].rule_key for h in found if h[2].requirement_kind is not keep],
+    )
+    return kept
+
+
 def code_collisions(rules: Sequence[RuleSpec]) -> list[str]:
     """Rules that become the same requirement row without asking for the same thing: two
     spellings of a label or registration type, two rule keys of statements, or a document code
@@ -657,13 +703,7 @@ def code_collisions(rules: Sequence[RuleSpec]) -> list[str]:
     problems: list[str] = []
     seen: dict[str, tuple[str, tuple[str, str]]] = {}
     for r in rules:
-        kind = r.requirement_kind
-        source = {
-            RequirementKind.REFERENCE: r.reference_label or "",
-            RequirementKind.REGISTRATION: r.registration_type or "",
-            RequirementKind.STATEMENT: r.rule_key,
-        }.get(kind, r.document_type_code or "")
-        identity = (kind.value, source.casefold())
+        identity = rule_identity(r)
         code = r.row_code
         first = seen.setdefault(code, (r.rule_key, identity))
         if first[1] != identity:
