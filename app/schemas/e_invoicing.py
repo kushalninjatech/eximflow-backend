@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator
 
 from app.schemas.common import StrictModel
 
@@ -24,6 +24,11 @@ class EInvoiceScopeWrite(StrictModel):
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
         | None
     ) = None
+
+    @field_validator("basis", mode="before")
+    @classmethod
+    def _blank_basis_clears(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 class EInvoiceScopeRead(BaseModel):

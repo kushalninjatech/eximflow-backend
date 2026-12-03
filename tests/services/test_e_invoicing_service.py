@@ -66,7 +66,9 @@ class Sink:
 
 
 def make(country: str = "IN", *, scope: frozenset[uuid.UUID] | None = None) -> tuple[Any, ...]:
-    entity = SimpleNamespace(id=uuid.uuid4(), code="IN", country=country, archived_at=None)
+    entity = SimpleNamespace(
+        id=uuid.uuid4(), code="IN", country=country, archived_at=None, timezone="UTC"
+    )
     ctx = TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.SYSTEM, entity_scope=scope)
     scopes, audit, events = FakeScopes(), Sink(), Sink()
     service = EInvoicingService(
@@ -116,7 +118,7 @@ async def test_put_audits_once_and_skips_identical_writes() -> None:
 
 async def test_put_needs_if_match_once_a_row_exists_and_rejects_stale() -> None:
     service, entity, _, _, _ = make()
-    body = EInvoiceScopeWrite(in_scope=True)
+    body = EInvoiceScopeWrite(in_scope=True, since=date(2023, 8, 1))
     await service.put(entity.id, "IRN", body, expected_version=None)
     with pytest.raises(PreconditionRequiredError):
         await service.put(entity.id, "IRN", body, expected_version=None)
@@ -144,7 +146,10 @@ async def test_in_scope_only_for_a_started_yes() -> None:
     )
     assert await service.in_scope(entity.id, "IRN", date(2023, 7, 31)) is False
     assert await service.in_scope(entity.id, "irn", date(2023, 8, 1)) is True
-    await service.put(entity.id, "IRN", EInvoiceScopeWrite(in_scope=True), expected_version=1)
+    with pytest.raises(UnprocessableError) as err:
+        await service.put(entity.id, "IRN", EInvoiceScopeWrite(in_scope=True), expected_version=1)
+    assert err.value.details["code"] == "e_invoice_since_required"
+    await service.put(entity.id, "IRN", EInvoiceScopeWrite(in_scope=False), expected_version=1)
     assert await service.in_scope(entity.id, "IRN", date(2030, 1, 1)) is False
 
 

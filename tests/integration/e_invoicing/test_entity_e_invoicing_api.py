@@ -201,3 +201,86 @@ async def test_validation_rejects_unknown_fields_and_long_basis(
     for body in ({**BODY, "extra": 1}, {**BODY, "basis": "x" * 301}, {"since": "2023-08-01"}):
         r = await client.put(url(entity["id"]), json=body, headers=ws.headers())
         assert r.status_code == 422, r.text
+
+
+async def test_yes_without_since_is_422_and_blank_basis_clears_it(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    entity = await default_entity(client, ws)
+    problem(
+        await client.put(url(entity["id"]), json={"in_scope": True}, headers=ws.headers()),
+        422,
+        "e_invoice_since_required",
+    )
+    await ok(await client.put(url(entity["id"]), json=BODY, headers=ws.headers()))
+    cleared = await ok(
+        await client.put(
+            url(entity["id"]), json={**BODY, "basis": "  "}, headers=with_etag(ws.headers(), 1)
+        )
+    )
+    assert (cleared["basis"], cleared["version"]) == (None, 2)
+
+
+async def test_audit_is_one_precise_row_per_change_and_none_for_an_identical_write(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    entity = await default_entity(client, ws)
+    eid = uuid.UUID(entity["id"])
+
+    async def audit_rows() -> list[Any]:
+        rows = await _rows(
+            ws, "SELECT subject_type, changes FROM audit_log WHERE subject_id = :id", id=eid
+        )
+        return [r for r in rows if "in_scope" in (r[1] or {})]
+
+    await ok(await client.put(url(entity["id"]), json=BODY, headers=ws.headers()))
+    rows = await audit_rows()
+    assert len(rows) == 1
+    assert rows[0][0] == "legal_entity"
+    assert rows[0][1]["in_scope"]["to"] is True
+    await ok(await client.put(url(entity["id"]), json=BODY, headers=with_etag(ws.headers(), 1)))
+    assert len(await audit_rows()) == 1
+    await ok(
+        await client.put(
+            url(entity["id"]), json={**BODY, "in_scope": False}, headers=with_etag(ws.headers(), 1)
+        )
+    )
+    rows = await audit_rows()
+    assert len(rows) == 2
+    assert any(
+        r[1]["in_scope"].get("from") is True and r[1]["in_scope"]["to"] is False for r in rows
+    )
+
+
+async def test_archived_entity_is_409_before_the_version_check(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    default = await default_entity(client, ws)
+    spare = await ok(
+        await client.post(
+            ENTITIES,
+            json={
+                "code": "SPARE",
+                "legal_name": "Spare Trading Pvt Ltd",
+                "country": "IN",
+                "base_currency": "INR",
+                "timezone": "Asia/Kolkata",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert spare["id"] != default["id"]
+    await ok(await client.put(url(spare["id"]), json=BODY, headers=ws.headers()))
+    gone = await client.delete(
+        f"{ENTITIES}/{spare['id']}", headers=with_etag(ws.headers(), spare["version"])
+    )
+    assert gone.status_code == 204, gone.text
+    problem(
+        await client.put(url(spare["id"]), json=BODY, headers=ws.headers()), 409, "subject_archived"
+    )
+    problem(
+        await client.put(url(spare["id"]), json=BODY, headers=with_etag(ws.headers(), 99)),
+        409,
+        "subject_archived",
+    )

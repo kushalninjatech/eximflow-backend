@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
@@ -38,6 +39,15 @@ from app.services.record_support import jsonable
 SUBJECT = "legal_entity"
 EVENT = "entity.e_invoicing_changed"
 _FIELDS = ("in_scope", "since", "basis")
+
+
+def _today(entity: LegalEntity) -> date:
+    """Today in the entity's own timezone (a scheme starts on the entity's calendar day)."""
+    try:
+        zone = ZoneInfo(entity.timezone)
+    except (KeyError, ValueError):
+        return clock.now().date()
+    return clock.now().astimezone(zone).date()
 
 
 def _schemes(entity: LegalEntity, on: date) -> list[EInvoiceScheme]:
@@ -85,7 +95,7 @@ class EInvoicingService:
     async def list(self, entity_id: uuid.UUID) -> EInvoiceScopeList:
         entity = await self._visible(entity_id)
         rows = {r.scheme_code: r for r in await self._scopes.for_entity(entity.id)}
-        today = clock.now().date()
+        today = _today(entity)
         return EInvoiceScopeList(
             items=[_read(s, rows.get(s.code)) for s in _schemes(entity, today)]
         )
@@ -100,16 +110,22 @@ class EInvoicingService:
     ) -> EInvoiceScopeRead:
         entity = await self._visible(entity_id)
         code = scheme_code.strip().upper()
-        scheme = next((s for s in _schemes(entity, clock.now().date()) if s.code == code), None)
+        scheme = next((s for s in _schemes(entity, _today(entity)) if s.code == code), None)
         if scheme is None:
             raise UnprocessableError(
                 copy.E_INVOICING["scheme_unknown"].format(code=scheme_code),
                 details={"code": "e_invoice_scheme_unknown"},
             )
-        if entity.archived_at is not None:
-            raise ConflictError(copy.ENTITIES["archived"], details={"code": "subject_archived"})
+        if data.in_scope and data.since is None:
+            raise UnprocessableError(
+                copy.E_INVOICING["since_required"],
+                details={"code": "e_invoice_since_required"},
+            )
         # Serialises two first answers for the same scheme (the unique index is the backstop).
-        await self._entities.get_for_update(entity.id)
+        # Archive is checked on the locked row, so an archive between the reads can't take a write.
+        locked = await self._entities.get_for_update(entity.id)
+        if locked is None or locked.archived_at is not None:
+            raise ConflictError(copy.ENTITIES["archived"], details={"code": "subject_archived"})
         row = await self._scopes.get_scheme(entity.id, code, lock=True)
         values = data.model_dump()
         if row is None:
