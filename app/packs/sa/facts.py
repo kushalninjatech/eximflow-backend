@@ -69,14 +69,15 @@ RETENTION: Final = (
         name="VAT invoices, books, records and accounting documents",
         years=6,
         # The law counts from the end of the tax period the record relates to; `StartEvent` has
-        # no "end of tax period", so the pack counts from the end of the calendar year, which is
-        # never earlier for monthly or quarterly periods (ADR 0329).
-        start=StartEvent.END_OF_CALENDAR_YEAR,
+        # no "end of tax period", so the pack counts from the filing deadline of that period's
+        # return, which falls after the period ends by definition, so never earlier (ADR 0329).
+        start=StartEvent.FILING_DEADLINE,
         legal_basis="VAT Implementing Regulations art. 66(1)",
         document_types=VAT_RECORD_TYPES,
         notes=(
             "The law keeps them at least 6 years from the end of the tax period they relate to; "
-            "EximFlow counts from the end of that calendar year, which is never earlier.",
+            "EximFlow counts from the filing deadline of that period's VAT return, which is "
+            "never earlier.",
         ),
         provenance=to_verify(
             VAT_IR,
@@ -86,7 +87,9 @@ RETENTION: Final = (
             what=(
                 "Tax adviser, Saudi Arabia: confirm the 6 years from the end of the tax period "
                 "(art. 66(1), against the current Arabic text and the April 2025 amendments), "
-                "that counting from the end of the calendar year is never earlier, and that the "
+                "that counting from the filing deadline of the period's VAT return is never "
+                "earlier, that no VAT tax period is longer than 12 months (workspace deletion "
+                "keeps the records 7 years from issue), and that the "
                 "trade record types (invoices, customs, transport, payment and origin documents) "
                 "are the records art. 66 covers."
             ),

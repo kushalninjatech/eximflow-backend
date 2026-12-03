@@ -226,9 +226,9 @@ def test_ac4_calendar_language_retention() -> None:
     (vat_records,) = PACK.retention
     assert vat_records.code == "VAT_RECORDS"
     assert vat_records.years == 6
-    # The end of the tax period has no StartEvent of its own: counted from the end of the
-    # calendar year, never earlier (ADR 0329); the source's own words stay in the notes.
-    assert vat_records.start is StartEvent.END_OF_CALENDAR_YEAR
+    # The end of the tax period has no StartEvent of its own: counted from the filing deadline of
+    # that period's return, never earlier (ADR 0329); the source's own words stay in the notes.
+    assert vat_records.start is StartEvent.FILING_DEADLINE
     assert "end of the tax period" in vat_records.notes[0]
     assert vat_records.legal_basis == "VAT Implementing Regulations art. 66(1)"
     assert {"CI", "FREIGHT_INV", "PAYMENT_ADVICE", "CUSTOMS_DEC"} <= set(vat_records.document_types)
@@ -236,10 +236,17 @@ def test_ac4_calendar_language_retention() -> None:
 
     rule = record_retention("SA")
     assert rule is PACK.record_retention
-    assert rule.years == 6
+    # Counted from issue, 6 years from the end of the tax period needs 6 + one period (<= 12
+    # months): 7 years, never earlier than the law and not shorter than `_global`.
+    assert rule.years == 7
+    assert rule.years >= record_retention(None).years
     assert rule.document_types == frozenset(vat_records.document_types)
     assert "art. 66(1)" in rule.basis
-    assert rule.retain_until("CI", date(2026, 3, 1)) == date(2032, 3, 1)
+    assert rule.retain_until("CI", date(2026, 3, 1)) == date(2033, 3, 1)
+    # A record issued on the first day of a 12-month period is kept past the period end + 6 years.
+    kept_until = rule.retain_until("CI", date(2026, 1, 1))
+    assert kept_until is not None
+    assert kept_until >= date(2032, 12, 31)
     assert rule.retain_until("QUOTATION", date(2026, 3, 1)) is None
     assert record_retention("SA") is not record_retention(None)
 

@@ -20,8 +20,9 @@ treatments, the ZATCA e-invoice scheme and the Arabic tax-invoice rule.
 1. **`app/packs/sa/`** (`__init__.py`, `pack.py`, `facts.py`) builds `PACK` (code `SA`, SAR,
    fiscal year from January, tariff "GCC Unified Customs Tariff (Saudi schedule)" with 12 digits
    both ways) and the registry lists it after the packs registered before it. The registry
-   imports it as `sa as sa_` on its own line, so the shared import line other pack tickets edit
-   stays untouched.
+   imports it as `sa as sa_` in a delimited `# --- #92 SA pack` block after the other imports
+   (`# isort: split` keeps ruff from merging it), so the shared import line other pack tickets
+   edit stays untouched.
 2. **Tax ids** (`ChecksumStatus.NONE` for all three: shapes, no published check digits):
    - `VAT` "VAT registration number": `3\d{13}3`, the published e-invoice rule BR-KSA-40/44
      (ZATCA XML Implementation Standard v1.2); printed on trade documents.
@@ -41,16 +42,20 @@ treatments, the ZATCA e-invoice scheme and the Arabic tax-invoice rule.
    - retention `VAT_RECORDS`: 6 years (VAT IR art. 66(1)) over the trade record types.
 5. **The start of the VAT retention period.** The law counts 6 years "from the end of the Tax
    Period to which they relate"; `StartEvent` has no "end of tax period" value and the fact types
-   belong to epic #7. The row counts from `END_OF_CALENDAR_YEAR`, which is never earlier than the
-   end of a monthly or quarterly VAT period inside that year, so records are never deleted early;
-   the note and the verify entry say so. When a `StartEvent` for the tax period exists, the row
+   belong to epic #7. The row counts from `FILING_DEADLINE`, the due date of the return for the
+   period the record relates to: a return falls due only after its period ends, so the count
+   never starts before the law's, whatever the period's length or whether it crosses 31 December.
+   The note and the verify entry say so. When a `StartEvent` for the tax period exists, the row
    moves to it.
 6. **Record types.** Art. 66(1) covers "invoices, books, records and accounting documents" and
    ZATCA's records guideline (§8.2) lists import, export and shipping documents and bank
    statements among them, so the row and `record_retention` use `TRADE_RECORD_TYPES` (ADR 0230 §4,
-   "all business/transaction records"). `record_retention` (workspace deletion, ADR 0068) is
-   6 years, as the ticket's contract says; it counts from the document's issue date, which can be
-   up to one tax period short of the law (see the verify register entry `SA-VAT-RECORDS-RETENTION`).
+   "all business/transaction records"). `record_retention` (workspace deletion, ADR 0068) counts
+   from the document's issue date, not the end of the tax period, so it is **7 years** (the
+   ticket allows "6 or the longest sourced"): 6 years plus one tax period of at most 12 months
+   (monthly or quarterly in practice) is never earlier than the law, as the IN pack covers its
+   72 months after the annual-return due date with 8 years. It also keeps SA tenants at the
+   `_global` 7 years they had before this pack (verify register entry `SA-VAT-RECORDS-RETENTION`).
 7. **Left out on purpose** (no primary source read, or another ticket's scope): commercial-books
    retention under the Commercial Book Law, capital-asset and real-estate record periods, the
    tax invoice language rule, VAT treatments, e-invoicing, declarations, import levies, FX and

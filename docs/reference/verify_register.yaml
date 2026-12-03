@@ -1619,14 +1619,14 @@ items:
   - id: SA-VAT-RECORDS-RETENTION
     country: SA
     topic: VAT record retention
-    assumed: VAT invoices, books, records and accounting documents (including import, export and shipping documents) are kept 6 years from the end of the tax period; the pack counts from the end of the calendar year, and workspace deletion counts 6 years from issue.
+    assumed: VAT invoices, books, records and accounting documents (including import, export and shipping documents) are kept 6 years from the end of the tax period; the pack counts from the filing deadline of that period's VAT return, and workspace deletion keeps them 7 years from issue (6 years plus a tax period of at most 12 months).
     used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
     why: Counting from the wrong date deletes statutory records early.
     source: ZATCA VAT Implementing Regulations art. 66(1); Guideline for Tax Invoicing and Records under VAT Provisions v3 §8.3.3, read 2026-12-03.
     expert: tax adviser
     anchors:
       - {data: "pack:SA:retention:VAT_RECORDS"}
-      - {path: app/packs/sa/pack.py, text: "workspace deletion keeps the trade records 6 years from issue"}
+      - {path: app/packs/sa/pack.py, text: "workspace deletion counts from the issue date, the law from the end of the"}
   - id: SA-WORKING-WEEK
     country: SA
     topic: Working week and public holidays

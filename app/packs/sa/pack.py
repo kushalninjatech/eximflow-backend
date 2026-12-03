@@ -124,15 +124,17 @@ PACK = CountryPack(
     registrations=(FASAH,),
     customs_systems=("FASAH",),
     sources=(XML_STANDARD, UNIFIED_NUMBER, FASAH_SERVICE, TARIFF, VAT_IR, RECORDS_GUIDE),
-    # TODO(verify): workspace deletion keeps the trade records 6 years from issue; the law counts
-    # from the end of the tax period (the `retention` row VAT_RECORDS carries that start).
+    # TODO(verify): workspace deletion counts from the issue date, the law from the end of the
+    # tax period (6 years, art. 66(1)); a VAT tax period is at most 12 months, so 7 years from
+    # issue is never earlier than the law (the `retention` row VAT_RECORDS keeps the 6 years).
     record_retention=RecordRetention(
-        years=6,
+        years=7,
         document_types=frozenset(VAT_RECORD_TYPES),
         basis=(
             "VAT invoices, books, records and accounting documents, including import, export and "
             "shipping documents, are kept at least 6 years from the end of the tax period they "
-            "relate to (VAT Implementing Regulations art. 66(1))."
+            "relate to (VAT Implementing Regulations art. 66(1)); counted from the issue date, "
+            "7 years covers a tax period of up to 12 months."
         ),
         sources=(VAT_IR, RECORDS_GUIDE),
     ),
