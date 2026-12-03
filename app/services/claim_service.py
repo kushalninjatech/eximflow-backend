@@ -282,7 +282,9 @@ class ClaimService:
     @staticmethod
     def _check_currency(currency: str) -> None:
         if not validate_currency(currency, tradable=True).ok:
-            raise _unprocessable("claim_currency_unknown")
+            raise UnprocessableError(
+                copy.CLAIMS["claim_currency_unknown"], details={"code": "claim_currency"}
+            )
 
     async def _counterparty(self, cp: ClaimCounterparty) -> tuple[str, str | None]:
         """The name and country the claim stores (the party's, when one is chosen)."""
