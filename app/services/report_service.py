@@ -21,6 +21,7 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy
+from app.core.constants import TradeDirection
 from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.payment_constants import FxRateSource
 from app.core.permissions import Permission
@@ -46,6 +47,7 @@ from app.core.tenancy import TenantContext
 from app.models.tenant import Tenant
 from app.packs.base import CountryPack
 from app.packs.customs import schema_for
+from app.packs.registry import declarations_of
 from app.repositories.identity import TenantRepository
 from app.repositories.reports import (
     Aggregate,
@@ -85,7 +87,7 @@ def pack_terms(pack: CountryPack) -> PackTerms:
     """What the pack calls the declaration, its office and value, the realisation certificate
     and the incentive programmes (hard rule 9: the core names none of them)."""
     labels: dict[str, str] = {}
-    export = next((d for d in pack.declarations if d.direction.value == "export"), None)
+    export = next(iter(declarations_of(pack, TradeDirection.EXPORT)), None)
     if export is not None:
         schema = schema_for(export)
         labels["declaration_number"] = schema.number_label
