@@ -28,7 +28,7 @@ router = APIRouter(prefix="/templates/{doc_type}/variants", tags=["documents"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.SETTINGS_MANAGE))]
-SCREENS = screens("TPL-03", "TPL-02")
+SCREENS = screens("TPL-03")  # the plan maps this row to TPL-03 only
 
 Service = Annotated[TemplateBuyerVariantService, Depends(get_template_buyer_variant_service)]
 

@@ -284,7 +284,7 @@ Rules added by this plan:
 | `/document-sets` CRUD + `POST …/{id}/merge` | Bundle and merge PDFs | DOC-10 | P1 | new |
 | `/courier-dispatches` CRUD | Courier record | DOC-11 | P1 | new |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
-| `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | new |
+| `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
 
 ## 11. Money (L)
