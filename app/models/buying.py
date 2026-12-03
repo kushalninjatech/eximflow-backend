@@ -33,6 +33,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.buying_constants import (
     AllocationStatus,
     AllocationTarget,
+    BillAllocationSubject,
+    CostCategory,
     GoodsReceiptStatus,
     LotSource,
     LotStatus,
@@ -40,6 +42,7 @@ from app.core.buying_constants import (
     MatchType,
     MovementKind,
     ReceiptDestination,
+    VendorBillKind,
     VendorBillStatus,
 )
 from app.db.base import (
@@ -380,7 +383,9 @@ class VendorBill(
     ArchiveMixin,
     Base,
 ):
-    """A supplier's bill against a purchase order, matched 2-way or 3-way (ADR 0141)."""
+    """A supplier's bill: for goods against a purchase order, matched 2-way or 3-way (ADR 0141),
+    or for a service (no purchase order, no match), its lines charged to shipments and sales
+    orders (ADR 0370)."""
 
     __tablename__ = "vendor_bills"
     __table_args__ = (
@@ -397,6 +402,21 @@ class VendorBill(
         enum_check("status", VendorBillStatus),
         enum_check("match_type", MatchType),
         enum_check("match_status", MatchStatus),
+        enum_check("kind", VendorBillKind),
+        # Goods bills stay as strict as before (ADR 0370): a purchase order and a real match.
+        CheckConstraint(
+            "kind = 'service' OR purchase_order_id IS NOT NULL", name="goods_has_order"
+        ),
+        CheckConstraint("kind = 'goods' OR purchase_order_id IS NULL", name="service_has_no_order"),
+        CheckConstraint("(kind = 'service') = (match_type = 'none')", name="kind_match_type"),
+        CheckConstraint(
+            "(kind = 'service') = (match_status = 'not_applicable')", name="kind_match_status"
+        ),
+        CheckConstraint(
+            "kind = 'goods' OR (freight_amount = 0 AND other_charges_amount = 0"
+            " AND stated_total_amount IS NULL)",
+            name="service_no_charges",
+        ),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
         CheckConstraint(
             "subtotal_amount >= 0 AND freight_amount >= 0 AND other_charges_amount >= 0"
@@ -426,16 +446,21 @@ class VendorBill(
         ),
         CheckConstraint("status <> 'paid' OR outstanding_amount = 0", name="paid_is_settled"),
         Index("ix_vendor_bills_list", "tenant_id", "status", "created_at"),
+        Index("ix_vendor_bills_kind", "tenant_id", "kind", "created_at"),
         _trgm("vendor_bills", "ref"),
         _trgm("vendor_bills", "supplier_bill_number"),
     )
 
     ref: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default=VendorBillStatus.DRAFT)
+    kind: Mapped[str] = mapped_column(
+        String(16), default=VendorBillKind.GOODS, server_default=text("'goods'")
+    )
     supplier_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("parties.id", ondelete="RESTRICT"), index=True
     )
-    purchase_order_id: Mapped[uuid.UUID] = mapped_column(
+    # NULL on a service bill only.
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("purchase_orders.id", ondelete="RESTRICT"), index=True
     )
     supplier_bill_number: Mapped[str] = mapped_column(String(100))
@@ -476,18 +501,39 @@ class VendorBillLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         CheckConstraint("unit_price >= 0 AND line_amount >= 0", name="amounts_non_negative"),
         CheckConstraint("po_quantity IS NULL OR po_quantity > 0", name="po_quantity_positive"),
         enum_check("match_status", MatchStatus),
+        enum_check("cost_category", CostCategory, nullable=True),
+        # A goods line is on a purchase-order line, a service line has a cost category (ADR 0370).
+        CheckConstraint(
+            "(purchase_order_line_id IS NULL) = (cost_category IS NOT NULL)", name="line_kind"
+        ),
+        CheckConstraint(
+            "purchase_order_line_id IS NULL OR product_id IS NOT NULL",
+            name="goods_line_has_product",
+        ),
+        CheckConstraint(
+            "(cost_category IS NOT NULL) = (match_status = 'not_applicable')",
+            name="service_line_match",
+        ),
+        CheckConstraint("tax_amount >= 0", name="tax_non_negative"),
+        # Goods bills carry their tax on the header.
+        CheckConstraint("cost_category IS NOT NULL OR tax_amount = 0", name="goods_line_no_tax"),
     )
 
     vendor_bill_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("vendor_bills.id", ondelete="CASCADE"), index=True
     )
     line_no: Mapped[int] = mapped_column()
-    purchase_order_line_id: Mapped[uuid.UUID] = mapped_column(
+    # Goods lines only (NULL on a service line).
+    purchase_order_line_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("purchase_order_lines.id", ondelete="RESTRICT"), index=True
     )
-    product_id: Mapped[uuid.UUID] = mapped_column(
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True
     )
+    # Service lines only (NULL on a goods line).
+    cost_category: Mapped[str | None] = mapped_column(String(24), default=None)
+    # A service line's tax (never allocated); 0 on goods lines.
+    tax_amount: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
     description: Mapped[str] = mapped_column(String(1000))
     quantity: Mapped[Decimal] = mapped_column()
     unit: Mapped[str] = mapped_column(String(8))
@@ -500,6 +546,41 @@ class VendorBillLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     match_issues: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
 
 
+class VendorBillAllocation(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, Base
+):
+    """Part of a service-bill line's amount charged to one shipment or one sales order, in the
+    bill's currency (ADR 0370). Replaced allocations are archived, never deleted."""
+
+    __tablename__ = "vendor_bill_allocations"
+    __table_args__ = (
+        enum_check("subject_type", BillAllocationSubject),
+        CheckConstraint(
+            "(subject_type = 'shipment' AND shipment_id IS NOT NULL AND sales_order_id IS NULL)"
+            " OR (subject_type = 'sales_order' AND sales_order_id IS NOT NULL"
+            " AND shipment_id IS NULL)",
+            name="one_subject",
+        ),
+        CheckConstraint("amount > 0", name="amount_positive"),
+    )
+
+    vendor_bill_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("vendor_bills.id", ondelete="CASCADE"), index=True
+    )
+    vendor_bill_line_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("vendor_bill_lines.id", ondelete="CASCADE"), index=True
+    )
+    subject_type: Mapped[str] = mapped_column(String(16))
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), index=True, default=None
+    )
+    sales_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT"), index=True, default=None
+    )
+    amount: Mapped[Decimal] = mapped_column()
+    note: Mapped[str | None] = mapped_column(String(500), default=None)
+
+
 class PurchasingSettings(
     UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
 ):
@@ -509,7 +590,10 @@ class PurchasingSettings(
     __tablename__ = "purchasing_settings"
     __table_args__ = (
         Index("uq_purchasing_settings_tenant", "tenant_id", unique=True),
-        enum_check("default_match_type", MatchType),
+        # #196: unchanged in the database; `none` is for service bills only (ADR 0370).
+        CheckConstraint(
+            "default_match_type IN ('two_way', 'three_way')", name="default_match_type_valid"
+        ),
         CheckConstraint(
             "quantity_tolerance_pct >= 0 AND quantity_tolerance_pct <= 100"
             " AND price_tolerance_pct >= 0 AND price_tolerance_pct <= 100"
