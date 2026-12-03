@@ -6015,3 +6015,34 @@ MASTER_LIST_KIND_LABELS: Final[dict[str, str]] = {
     "place": "Place",
 }
 SUBJECT_LABELS.update({"master_list_entry": "Master-list entry"})
+
+
+# --- #239 insurance policies (ADR 0354)
+INSURANCE_POLICIES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that insurance policy.",
+    "policy_no_taken": "Another live insurance policy already has the number {policy_no}.",
+    "policy_terms_mismatch": (
+        "Marine policies take marine terms and no credit terms; credit policies take credit "
+        "terms and no marine terms."
+    ),
+    "policy_currency_mismatch": (
+        "Every amount on the policy must be in the policy currency, {currency}."
+    ),
+    "policy_currency_invalid": "Choose a valid ISO 4217 currency for the policy.",
+    "policy_dates": "The policy can't end before it starts.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "insurer_required": "Name the insurer, or choose it from your parties.",
+    "insurer_party_invalid": "The insurer must be one of your parties with the insurer role.",
+    "buyer_not_found": "We couldn't find one of the buyers among your parties.",
+    "created": "Added insurance policy {policy_no} with {insurer}",
+    "updated": "Updated insurance policy {policy_no}",
+    "archived": "Archived insurance policy {policy_no}",
+    "restored": "Restored insurance policy {policy_no}",
+}
+INSURANCE_POLICY_EVENTS: Final[dict[str, str]] = {
+    "insurance_policy.created": "Insurance policy added",
+    "insurance_policy.updated": "Insurance policy changed",
+    "insurance_policy.archived": "Insurance policy archived",
+    "insurance_policy.restored": "Insurance policy restored",
+}
+SUBJECT_LABELS.update({"insurance_policy": "Insurance policy"})
