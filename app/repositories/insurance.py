@@ -12,7 +12,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import ColumnElement, and_, delete, or_, select
+from sqlalchemy.exc import IntegrityError
 
+from app.core import copy
+from app.core.exceptions import ConflictError
 from app.core.insurance_constants import EXPIRING_DAYS, PolicyKind, PolicyStatus
 from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy
 from app.models.party import Party
@@ -50,8 +53,30 @@ def status_clause(status: PolicyStatus, today: date) -> ColumnElement[bool]:
     return and_(started, p.valid_to > horizon)
 
 
+def _number_taken(exc: IntegrityError) -> Exception:
+    """A concurrent create/restore/rename took the number between the service's check and the
+    write: answer with the same 409 `policy_no_taken` instead of the generic conflict."""
+    if "uq_insurance_policies_tenant_no_live" not in str(exc.orig):
+        return exc
+    return ConflictError(
+        copy.INSURANCE_POLICIES["policy_no_taken_race"], details={"code": "policy_no_taken"}
+    )
+
+
 class InsurancePolicyRepository(BaseRepository[InsurancePolicy]):
     model = InsurancePolicy
+
+    async def add(self, obj: InsurancePolicy) -> InsurancePolicy:
+        try:
+            return await super().add(obj)
+        except IntegrityError as exc:
+            raise _number_taken(exc) from exc
+
+    async def flush(self) -> None:
+        try:
+            await super().flush()
+        except IntegrityError as exc:
+            raise _number_taken(exc) from exc
 
     async def get_one(self, policy_id: uuid.UUID, *, lock: bool = False) -> InsurancePolicy | None:
         stmt = select(InsurancePolicy).where(InsurancePolicy.id == policy_id)

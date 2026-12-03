@@ -60,6 +60,8 @@ Days = Annotated[int, Field(ge=0, le=36500)]
 
 
 class Money(StrictModel):
+    # Local on purpose: freight.MoneyIn needs a positive amount and has no minor-unit string
+    # serializer, and a policy needs zero amounts (deductible, premium floor) and the read shape.
     amount: Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
     currency: CurrencyCode
 
@@ -115,6 +117,12 @@ class MarineTerms(StrictModel):
 
 
 class BuyerLimitIn(StrictModel):
+    """Rows are matched by `party_id`. `id`, `party_name` and `country` are accepted so a client
+    can echo the read shape back; they are ignored."""
+
+    id: uuid.UUID | None = Field(default=None, exclude=True, description="Read-only; ignored.")
+    party_name: str | None = Field(default=None, exclude=True, description="Read-only; ignored.")
+    country: str | None = Field(default=None, exclude=True, description="Read-only; ignored.")
     party_id: uuid.UUID
     limit: Money
     # A limit the insurer hasn't confirmed yet doesn't count as cover.
@@ -179,7 +187,8 @@ class InsurancePolicyCreate(StrictModel):
 
 
 class InsurancePolicyUpdate(StrictModel):
-    """PATCH: only the fields sent change; `kind` can't. A terms block is replaced as sent."""
+    """PATCH: only the fields sent change; `kind` can't. A terms block is replaced as sent, except
+    that a `credit` block without `buyer_limits` keeps the stored limits (`[]` clears them)."""
 
     policy_no: PolicyNo | None = None
     insurer_party_id: uuid.UUID | None = None

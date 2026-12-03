@@ -1,5 +1,6 @@
 """Insurance policies — thin endpoints (ADR 0354, INS-01). Policies hold commercial terms:
-`finance:read` to read, `finance:write` to write; restoring is for workspace admins."""
+`finance:read` to read, `finance:write` to write; restoring is for workspace owners and admins
+(`finance:read` + `records:archived`, a deliberate exception to the write rule: ADR 0354 #5)."""
 
 from __future__ import annotations
 

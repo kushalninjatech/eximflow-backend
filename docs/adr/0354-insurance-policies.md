@@ -33,7 +33,9 @@ declarations ticket and credit checks (E09) need the policy and its terms as a s
    party fills the name when none is sent.
 5. **Archive, not delete**: `DELETE` sets `archived_at` (If-Match); the live policy number is
    unique per workspace (409 `policy_no_taken`, also when restoring over a taken number);
-   `POST .../restore` is for owners and admins (`records:archived`). The declarations ticket adds
+   `POST .../restore` is for owners and admins (`finance:read` + `records:archived`); it is a
+   deliberate exception to "writes need `finance:write`", because an admin can't edit the terms but
+   can bring back an archived policy (no terms change; version, audit and event are written). The declarations ticket adds
    409 `policy_in_use` to the archive.
 6. **Permissions**: `finance:read` to read, `finance:write` to write (commercial terms);
    `include_archived` needs `records:archived`. Events (`insurance_policy.created|updated|archived`,
@@ -42,6 +44,9 @@ declarations ticket and credit checks (E09) need the policy and its terms as a s
 7. **Usage** (`declared_total`, `declarations_count`, `open_claims_count`) is read through
    `InsurancePolicyRepository.usage`, which returns zeros until the declarations ticket fills the
    first two from its table and E09 the open claims.
+8. **Buyer limits are keyed by `party_id`** on create and update. The update body may carry the read
+   shape back (`id`, `party_name`, `country` are accepted and ignored). A PATCH `credit` block that
+   omits `buyer_limits` keeps the stored limits; `"buyer_limits": []` clears them.
 
 ## Consequences
 

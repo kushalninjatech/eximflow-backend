@@ -174,6 +174,7 @@ class InsurancePolicyService:
             updated_by=self._ctx.actor_id,
         )
         policy = await self._r.policies.add(policy)
+        await self._r.policies.flush()
         if limits:
             await self._r.policies.replace_limits(policy.id, self._limit_rows(policy.id, limits))
         read = await self._fresh(policy)
@@ -212,7 +213,9 @@ class InsurancePolicyService:
         new_limits: builtins.list[BuyerLimitIn] | None = None
         if "credit" in sent:
             credit: CreditTerms | CreditTermsIn | None = data.credit
-            new_limits = data.credit.buyer_limits if data.credit is not None else None
+            # Omitted `buyer_limits` keeps the stored rows; a sent `[]` clears them.
+            if data.credit is not None and "buyer_limits" in data.credit.model_fields_set:
+                new_limits = data.credit.buyer_limits
         else:
             credit = CreditTerms.model_validate(policy.credit) if policy.credit else None
         if new_limits is not None:

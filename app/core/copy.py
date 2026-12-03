@@ -6021,6 +6021,7 @@ SUBJECT_LABELS.update({"master_list_entry": "Master-list entry"})
 INSURANCE_POLICIES: Final[dict[str, str]] = {
     "not_found": "We couldn't find that insurance policy.",
     "policy_no_taken": "Another live insurance policy already has the number {policy_no}.",
+    "policy_no_taken_race": "Another live insurance policy just took that policy number.",
     "policy_terms_mismatch": (
         "Marine policies take marine terms and no credit terms; credit policies take credit "
         "terms and no marine terms."

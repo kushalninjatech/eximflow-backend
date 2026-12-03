@@ -353,6 +353,44 @@ async def test_ac3_buyers_must_be_live_parties_and_appear_once(
     assert r.status_code == 422
 
 
+async def test_ac3_credit_patch_without_buyer_limits_keeps_them(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    fin = await finance(ws)
+    a = await party(client, ws, "Keep Buyer Synthetic", ["customer"], country="DE")
+    made = await add(
+        client,
+        fin,
+        credit(credit=credit_terms(buyer_limits=[{"party_id": a, "limit": money("9000.00")}])),
+    )
+    url = f"{URL}/{made['id']}"
+    terms = credit_terms(insured_pct="85")
+    del terms["buyer_limits"]
+    kept = ok(
+        await client.patch(url, json={"credit": terms}, headers=if_match(fin, made["version"]))
+    )
+    assert kept["credit"]["insured_pct"] == "85.0000"
+    assert [x["id"] for x in kept["credit"]["buyer_limits"]] == [
+        x["id"] for x in made["credit"]["buyer_limits"]
+    ]
+    # The read shape can be echoed back (id, party_name, country are ignored) ...
+    echo = dict(kept["credit"])
+    echo["buyer_limits"] = [dict(x) for x in kept["credit"]["buyer_limits"]]
+    echoed = ok(
+        await client.patch(url, json={"credit": echo}, headers=if_match(fin, kept["version"]))
+    )
+    assert len(echoed["credit"]["buyer_limits"]) == 1
+    # ... and an explicit empty list clears them.
+    cleared = ok(
+        await client.patch(
+            url,
+            json={"credit": credit_terms(buyer_limits=[])},
+            headers=if_match(fin, echoed["version"]),
+        )
+    )
+    assert cleared["credit"]["buyer_limits"] == []
+
+
 # ---------------------------------------------------------------- AC4
 
 
