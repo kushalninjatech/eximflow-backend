@@ -266,3 +266,9 @@ from app.api.v1.endpoints import realisation_requests  # noqa: E402
 
 api_router.include_router(realisation_requests.router)
 # --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.api.v1.endpoints import claims  # noqa: E402
+
+api_router.include_router(claims.router)

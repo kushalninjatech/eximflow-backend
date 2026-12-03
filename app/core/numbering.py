@@ -114,6 +114,8 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
 }
 # --- #236 fx contracts: forward contracts booked with a bank (ADR 0373).
 DEFAULT_SERIES["fx_contract"] = ("FWD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- #318 claims: quality, quantity, transit and credit claims (ADR 0378).
+DEFAULT_SERIES["claim"] = ("CLM/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 
 
 # ---------------------------------------------------------------- numbers kept by an import
