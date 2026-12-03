@@ -235,3 +235,9 @@ api_router.include_router(master_lists.router)
 from app.api.v1.endpoints import insurance_policies  # noqa: E402
 
 api_router.include_router(insurance_policies.router)
+
+
+# --- #302 buyer variants (ADR 0358)
+from app.api.v1.endpoints import template_variants  # noqa: E402
+
+api_router.include_router(template_variants.router)
