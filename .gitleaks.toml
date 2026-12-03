@@ -12,4 +12,10 @@ paths = [
 ]
 # Rule-pack keys look like `global.ispm15`, not credentials.
 regexTarget = "match"
-regexes = ['''rule_key: [a-z0-9_.]+''']
+regexes = [
+  '''rule_key: [a-z0-9_.]+''',
+  # tests/core/test_logging_redaction.py: fake JWT (sub=user_123, signature "signature-value").
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJ1c2VyXzEyMyJ9\.c2lnbmF0dXJlLXZhbHVl''',
+]
+# Test fixtures mark fake credentials with "synthetic" (sk_synthetic_*, synthetic-op-1, ...).
+stopwords = ["synthetic"]
