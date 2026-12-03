@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -22,7 +23,7 @@ __all__ = ["empty_db"]
 PARENT = "0301"
 INSERT = (
     "INSERT INTO dashboards (id, tenant_id, name, scope, is_default, archived_at, version)"
-    " VALUES (:id, :tenant, :name, :scope, :is_default, :archived_at, 1)"
+    " VALUES (:id, :tid, :name, :scope, :is_default, :archived_at, 1)"
 )
 
 
@@ -52,11 +53,11 @@ def _insert(
             tenant,
             INSERT,
             id=uuid.uuid4(),
-            tenant=tenant,
+            tid=tenant,
             name=name,
             scope=scope,
             is_default=is_default,
-            archived_at="2026-12-01T00:00:00+00" if archived else None,
+            archived_at=datetime(2026, 12, 1, tzinfo=UTC) if archived else None,
         )
     )
 
@@ -129,7 +130,7 @@ def test_ac8_migration(empty_db: Config) -> None:
                 a,
                 INSERT,
                 id=uuid.uuid4(),
-                tenant=b,
+                tid=b,
                 name="x",
                 scope="team",
                 is_default=False,
