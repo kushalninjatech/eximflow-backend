@@ -112,3 +112,45 @@ def test_property_between_inverts_add(start: date, n: int) -> None:
         while not cal.is_business_day(start):
             start += timedelta(days=1)
     assert cal.business_days_between(start, cal.add_business_days(start, n)) == n
+
+
+def test_holiday_names_are_english() -> None:
+    assert calendar_for("GR", date(2026, 12, 1)).holiday_name(date(2026, 12, 25)) == "Christmas Day"
+    assert calendar_for("DE", date(2026, 12, 1)).holiday_name(date(2026, 12, 25)) == "Christmas Day"
+    assert calendar_for("FR", date(2026, 12, 1)).holiday_name(date(2026, 12, 25)) == "Christmas Day"
+
+
+def test_unsupported_holiday_country_is_reported_not_silent() -> None:
+    cal = calendar_from_pack("EU", _fact((Weekday.SAT, Weekday.SUN), None))
+    assert cal.calendar_known
+    assert not cal.holidays_known
+    wrong_sub = calendar_from_pack("GB", _fact((Weekday.SAT, Weekday.SUN), "GB", "GB-ZZZ"))
+    assert not wrong_sub.holidays_known
+    assert calendar_for("US", date(2026, 12, 1)).holidays_known
+
+
+def test_holiday_cache_is_read_only() -> None:
+    held = business_days._load_holidays("US", None, 2026)
+    assert held is not None
+    with pytest.raises(TypeError):
+        held[date(2026, 1, 2)] = "x"  # type: ignore[index]
+
+
+def test_inventory_every_pack_calendar_resolves_holidays() -> None:
+    from app.packs.eu.vat import MEMBER_STATES
+    from app.packs.registry import list_packs
+
+    codes = {p.code for p in list_packs()} | set(MEMBER_STATES) | {"XI"}
+    codes -= {"_global", "EU"}  # the union pack is not a country; it is reported, not resolved
+    assert not calendar_for("EU", date(2026, 12, 1)).holidays_known
+    checked = 0
+    for code in sorted(codes):
+        cal = calendar_for(code, date(2026, 12, 1))
+        if not cal.calendar_known:
+            continue
+        checked += 1
+        assert cal.holidays_known, code
+        assert business_days._load_holidays(
+            cal.holiday_country or "", cal.holiday_subdivision, 2026
+        ), code
+    assert checked >= 28

@@ -1,8 +1,9 @@
 # 0280 · Business-day calendars and deadline arithmetic
 
+> This is the ADR that ADR 0230 refers to as "0232 (calendars)".
+
 - Status: accepted
 - Date: 2026-12-03
-- This is the ADR that ADR 0230 refers to as "0232 (calendars)".
 - Extends: ADR 0230 (pack framework v2: the `calendar` fact), ADR 0250 (global from day one)
 - Ticket: #26 (epic #7)
 
@@ -23,12 +24,17 @@ arithmetic belongs in the core.
    0.110 was released on 2026-12-01 but requires `python-dateutil>=4`, which conflicts with
    Celery's pin (`==2.9.0.post0`); 0.109 is the newest release that resolves. Every country that
    has a pack today is supported. Holidays are cached per (country, subdivision, year) with
-   `lru_cache`. A country the package lacks has no holidays (never an error).
+   `lru_cache` and returned read-only. Names are asked in English (`language="en_US"`; the package
+   falls back to the country's own language where it has no English), because `holiday_name`
+   feeds the calendar and deadline UI.
 3. **The pack is read through `get_pack(code).calendar_on(day)`.** `holiday_country=None` (the EU
    union row) means the country asked for; an ISO 3166-2 subdivision such as `GB-NIR` is passed to
    `holidays` as `NIR`. No jurisdiction branching in the core.
 4. **No calendar row in force: Saturday-Sunday, no holidays, `calendar_known=False`** so callers
    can show "calendar not confirmed". Empty is never read as "no rule" (ADR 0230 section 6).
+   When a calendar row is in force but names a holiday country or subdivision the package cannot
+   answer for, `holidays_known=False` (the weekend still applies, holidays are unknown); an
+   inventory test asserts every pack's row, every EU member state and XI, resolves.
 5. **Overrides are inputs**, not reads: `extra_holidays` makes a day non-business (named
    "Workspace holiday" when no public holiday falls there) and `removed_holidays` makes a public
    holiday a business day. Where they are stored is another ticket.
@@ -48,3 +54,9 @@ arithmetic belongs in the core.
 - One new dependency (`holidays`, MIT). Holiday data ages with the package version; bumping it is
   a normal dependency update.
 - Pack weekends are still `to_verify` facts; the arithmetic is right once they are confirmed.
+- A span that crosses a pack's weekend change (for example UAE, Friday-Saturday to Saturday-Sunday
+  on 2022-01-01) is counted with the calendar in force on the `calendar_for` date for every day
+  it touches. Acceptable under the contract; callers pass the start date.
+- Calendar-day and month deadlines that land on a weekend or holiday are not rolled forward, yet
+  many customs rules say "next working day". `Deadline` cannot express that today. Follow-up: add
+  a roll-forward flag to `Deadline` (pack framework change) and apply it in `due_date`.
