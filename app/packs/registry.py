@@ -8,6 +8,7 @@ from typing import Final
 
 from app.packs import _global, ae, bd, ca, cn, eg, eu, in_, jp, ke, kr, ma, mx, ng, th, us, vn, za
 from app.packs import id as id_
+from app.packs import tr as tr_  # --- #79 TR pack
 from app.packs.base import CountryPack, RecordRetention
 from app.packs.br import PACK as BR_PACK  # --- #49 BR pack
 from app.packs.ch import PACK as CH_PACK  # --- #68 CH pack
@@ -52,6 +53,8 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             GB_PACK,  # --- #27 GB pack
             BR_PACK,  # --- #49 BR pack
             CH_PACK,  # --- #68 CH pack
+            # --- #79 TR pack
+            tr_.PACK,
         )
     }
 )

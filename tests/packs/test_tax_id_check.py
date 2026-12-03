@@ -79,6 +79,9 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #68 CH pack: the BFS's own example UID (UIDV commentary), modulus 11 check (UNOFFICIAL)
     ("CH", "UID", _fixed("CHE-999.999.996"), TaxIdStatus.FORMAT_CHECKED),
     ("CH", "VAT", _fixed("CHE-999.999.996 MWST"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #79 TR pack (unofficial check digits: a valid id is format-checked)
+    ("TR", "VKN", _fixed("1872446707"), TaxIdStatus.FORMAT_CHECKED),
+    ("TR", "TCKN", _fixed("47953679976"), TaxIdStatus.FORMAT_CHECKED),
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -126,6 +129,9 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #68 CH pack
     ("CH", "UID", "CHE-999.999.99"),
     ("CH", "VAT", "CHE-999.999.996 VAT"),
+    # --- #79 TR pack
+    ("TR", "VKN", "187244670"),
+    ("TR", "TCKN", "07953679976"),
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -139,6 +145,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #68 CH pack
     ("CH", "UID", _fixed("CHE999999996"), _bump_last_digit),
     ("CH", "VAT", _fixed("CHE999999996MWST"), lambda v: v.replace("996", "997")),
+    # --- #79 TR pack
+    ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
+    ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
 ]
 
 
