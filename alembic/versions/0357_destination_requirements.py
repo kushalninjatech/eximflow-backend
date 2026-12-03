@@ -1,7 +1,7 @@
 """destination requirements: reference, registration and statement rule kinds
 
 Revision ID: 0357
-Revises: 0439
+Revises: 0350
 Create Date: 2026-12-03
 
 ADR 0285 (#128). Written by hand. No new tables: both tables keep their forced row-level security.
@@ -39,7 +39,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0357"
-down_revision: str | None = "0439"
+down_revision: str | None = "0350"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
