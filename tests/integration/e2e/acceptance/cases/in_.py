@@ -10,6 +10,7 @@ import uuid
 from tests.access_support import AD_CODE, DE_EORI, DE_VAT, GSTIN, IEC, IN_ACCOUNT, IN_IFSC, IN_SWIFT
 from tests.integration.e2e.acceptance.case import (
     Certificate,
+    CiChecks,
     Costing,
     CustomsEvent,
     Declaration,
@@ -87,6 +88,8 @@ IN_CASE = PackCase(
         data={"sb_type": "drawback", "igst_status": "lut", "lut_arn": LUT_ARN},
         line_data={"scheme_code": "19", "rodtep": True, "drawback_serial_no": "291401"},
     ),
+    # The invoice is issued export under LUT, proof of export within 3 months.
+    ci_checks=CiChecks(tax_treatment="EXPORT_LUT", evidence_task=True),
     customs_events=(CustomsEvent("leo", "cleared"), CustomsEvent("egm", "completed")),
     supplier_documents=(
         ReceivedDocument("SDS", "SAFETY DATA SHEET"),

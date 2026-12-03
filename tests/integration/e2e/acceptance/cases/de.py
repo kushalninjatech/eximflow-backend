@@ -8,6 +8,7 @@ import uuid
 
 from tests.access_support import AD_CODE, DE_BIC, DE_EORI, DE_IBAN, DE_VAT, IEC
 from tests.integration.e2e.acceptance.case import (
+    CiChecks,
     Costing,
     CustomsEvent,
     Declaration,
@@ -62,6 +63,8 @@ DE_CASE = PackCase(
         tariff_code="29141100",
         copy_title="EXPORT ACCOMPANYING DOCUMENT",
     ),
+    # The invoice is issued VAT-exempt export (art. 146 VAT Directive), exit evidence.
+    ci_checks=CiChecks(tax_treatment="EXPORT_EXEMPT", evidence_task=True),
     customs_events=(CustomsEvent("release", "cleared"), CustomsEvent("exit", "completed")),
     supplier_documents=(ReceivedDocument("SDS", "SAFETY DATA SHEET"),),
     advance_filings=(

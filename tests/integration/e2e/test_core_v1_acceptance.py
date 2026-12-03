@@ -27,11 +27,13 @@ All companies, people, numbers and documents are synthetic.
 from __future__ import annotations
 
 import base64
+import inspect
 import io
 import json
+import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
@@ -62,12 +64,16 @@ from app.services.export_service import ExportJobs, ExportSettings
 from tests.access_support import jpeg, png
 from tests.integration.conftest import Workspace
 from tests.integration.e2e.acceptance.case import (
+    CERTIFICATES,
+    REMITTANCES,
     Certificate,
+    ChecklistItem,
     PackCase,
     pack_fact_problems,
 )
 from tests.integration.e2e.acceptance.cases import CASES
 from tests.integration.e2e.acceptance.marks import (
+    XFail,
     check_step_marks,
     is_not_required,
     pytest_marks,
@@ -155,18 +161,27 @@ def journey(
 
 
 Step = TypeVar("Step", bound=Callable[..., Any])
-STEPS: list[str] = []  # every step's name (`step_11`), in order
+# Every step (`step_11`), in order, with the steps it needs (its `j.needs(...)`).
+STEP_NEEDS: dict[str, tuple[str, ...]] = {}
+_NEEDS = re.compile(r"\bj\.needs\(([^)]*)\)")
 
 
-def packs() -> Callable[[Step], Step]:
+def needed_by(test: Callable[..., Any]) -> tuple[str, ...]:
+    """The steps a step's body asks for with `j.needs("step_…", …)`."""
+    calls = _NEEDS.findall(inspect.getsource(test))
+    return tuple(name for call in calls for name in re.findall(r'"(step_\w+)"', call))
+
+
+def packs(gap: Callable[[PackCase], XFail | None] | None = None) -> Callable[[Step], Step]:
     """Run a step for every case (test id = the case's code), with the marks the case puts on
-    this step (`step_marks`: a strict xfail for a gap)."""
+    this step (`step_marks`: a strict xfail for a gap) or, failing that, the step's own `gap`
+    for the case."""
 
     def parametrise(test: Step) -> Step:
         step = step_of(test.__name__)
-        STEPS.append(step)
+        STEP_NEEDS[step] = needed_by(test)
         params = [
-            pytest.param(code, id=code, marks=pytest_marks(case, step))
+            pytest.param(code, id=code, marks=pytest_marks(case, step, gap(case) if gap else None))
             for code, case in CASES.items()
         ]
         marked: Step = pytest.mark.parametrize("journey", params, indirect=True, scope="module")(
@@ -1333,6 +1348,38 @@ async def test_step_06_shipment_booking_containers_packing_list_vgm_and_si(
 # ============================================================================ step 7: documents
 
 
+async def work_through_outstanding(api: Api, j: Journey, codes: Iterable[str]) -> None:
+    """What the checklist still asks for before customs, worked through by hand from the case:
+    a document the manufacturer provides is uploaded as received, a filing another party makes
+    is waived with its reason, a government step the exporter makes runs the case's handler.
+    A code the case covers nowhere fails the step, naming the case and the code."""
+    sid, ops, case = j.ids["shipment"], "operations", j.case
+    received = {d.code: d.title for d in case.supplier_documents}
+    filed_by_others = {f.code: f.reason for f in case.advance_filings}
+    extra = {f.code: f.handler for f in case.extra_filings}
+    for code in codes:
+        if code in received:
+            got = await api.upload(
+                "/documents", f"{code.lower()}.pdf",
+                synthetic_pdf([[received[code], "Acetone 99.5%"]]), "application/pdf",
+                {"shipment_id": sid, "document_type_code": code}, as_=ops,
+            )  # fmt: skip
+            got = got.get("document", got)
+            await api.post(f"/documents/{got['id']}/finalize", as_=ops)
+            j.documents[code.lower()] = got["id"]
+        elif code in filed_by_others:
+            await api.post(f"{SHIP}/{sid}/requirements/{code}/waive",
+                           {"reason": filed_by_others[code]}, as_=ops)  # fmt: skip
+        elif code in extra:
+            await extra[code](ChecklistItem(api, case, code, sid, j.documents))
+        else:
+            pytest.fail(
+                f"case {case.code}: the shipment's checklist asks for {code}, which the case"
+                " covers nowhere (supplier_documents, advance_filings or extra_filings)",
+                pytrace=False,
+            )
+
+
 @packs()
 async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_revised(
     client: httpx.AsyncClient, journey: Journey, renderer: PdfRenderer
@@ -1368,7 +1415,7 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     assert lc["lc_number"] in json.dumps(ci_data["data"])
     # What the case expects the pack to state for the CI (its export tax treatment and that
     # treatment's evidence, the languages it must be in); only when the case states it.
-    if j.case.states_pack_facts:
+    if j.case.pack_facts.stated:
         pack = await api.get(f"/country-packs/{j.case.country}")
         assert pack_fact_problems(j.case, pack) == []
 
@@ -1405,22 +1452,8 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     assert dgd["status"] == "proposed", dgd["findings"]
     await api.post(f"/documents/{dgd['document_id']}/finalize", as_=ops)
     j.documents["dg_declaration"] = dgd["document_id"]
-    received = {d.code: d.title for d in j.case.supplier_documents}
-    filed_by_others = {f.code: f.reason for f in j.case.advance_filings}
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
-    for code in checklist["outstanding_for_customs"]:
-        if code in received:
-            title = received[code]
-            got = await api.upload(
-                "/documents", f"{code.lower()}.pdf", synthetic_pdf([[title, "Acetone 99.5%"]]),
-                "application/pdf", {"shipment_id": sid, "document_type_code": code}, as_=ops,
-            )  # fmt: skip
-            got = got.get("document", got)
-            await api.post(f"/documents/{got['id']}/finalize", as_=ops)
-            j.documents[code.lower()] = got["id"]
-        else:
-            await api.post(f"{SHIP}/{sid}/requirements/{code}/waive",
-                           {"reason": filed_by_others[code]}, as_=ops)  # fmt: skip
+    await work_through_outstanding(api, j, checklist["outstanding_for_customs"])
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
     assert checklist["outstanding_for_customs"] == []
 
@@ -1781,6 +1814,33 @@ async def test_step_10b_the_advance_applied_and_the_buyers_account_settled(
     assert account["closing_balance"] == money(Decimal(0))
 
 
+def evidence_tasks(tasks: dict[str, Any]) -> list[dict[str, Any]]:
+    return [t for t in tasks["items"] if "proof of export" in t["title"].lower()]
+
+
+@packs(gap=lambda case: case.ci_checks.gap)
+async def test_step_10c_the_invoice_carries_its_tax_treatment_and_proof_of_export_task(
+    client: httpx.AsyncClient, journey: Journey
+) -> None:
+    """The commercial invoice is issued under the tax treatment the case names (snapshotted at
+    finalise) and, when that treatment needs proof of export, a task to collect it opens
+    (E06: #53, #60, #69). A strict xfail for every case until that work lands
+    (`CiChecks.gap`); nothing after it needs this step."""
+    j = journey
+    j.needs("step_10")
+    api = Api(client, j)
+    expected = j.case.ci_checks
+    invoice = await api.get(f"/invoices/{j.ids['invoice']}", as_="finance")
+    assert "tax_treatment_code" in invoice, "the invoice carries no tax treatment yet"
+    assert invoice["tax_treatment_code"] == expected.tax_treatment
+    if expected.tax_treatment is not None:
+        assert (invoice["tax_treatment"] or {}).get("code") == expected.tax_treatment
+    tasks = await api.get("/tasks", as_="finance", record_type="invoice",
+                          record_id=j.ids["invoice"])  # fmt: skip
+    assert len(evidence_tasks(tasks)) == (1 if expected.evidence_task else 0), tasks["items"]
+    await assert_ai_off(j)
+
+
 # ============================================================================ step 11: closing
 
 
@@ -1809,7 +1869,7 @@ async def no_realisation_regime(api: Api, j: Journey, pack: dict[str, Any]) -> N
     assert pack["realisation"] is None
     assert pack["remittance"] is None
     refused = await api.raw(
-        "POST", "/irms",
+        "POST", REMITTANCES,
         {"reference": f"SYNIRM-{j.case.code}-1", "remittance_date": TODAY.isoformat(),
          "currency": "USD", "amount": "1.00", "purpose_code": "P0102", "bank_code": "X",
          "branch_code": "Y"},
@@ -1818,7 +1878,7 @@ async def no_realisation_regime(api: Api, j: Journey, pack: dict[str, Any]) -> N
     assert refused.status_code == 422, refused.text
     assert refused.json()["details"]["code"] == "remittances_not_in_pack"
     no_certificates = await api.client.post(
-        f"{API}/ebrcs/import",
+        f"{API}{CERTIFICATES}",
         files={"file": ("ebrc.json", io.BytesIO(b"[]"), "application/octet-stream")},
         headers=j.h(fin),
     )
@@ -1893,7 +1953,7 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
             ("balance_payment", BALANCE - BANK_CHARGES),
         ):
             made = await api.post(
-                "/irms",
+                case.proceeds.remittances,
                 {"reference": f"SYNIRM{uuid.uuid4().hex[:10].upper()}",
                  "remittance_date": TODAY.isoformat(), "currency": "USD",
                  "amount": f"{amount:.2f}", **case.proceeds.remittance,
@@ -1901,7 +1961,7 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
                 as_=fin, code=201,
             )  # fmt: skip
             mapped = await api.post(
-                f"/irms/{made['id']}/allocations",
+                f"{case.proceeds.remittances}/{made['id']}/allocations",
                 {"lines": [{"amount": f"{amount:.2f}", "invoice_id": j.ids["invoice"],
                             "declaration_ref": decl_ref, "declaration_date": decl_date,
                             **case.proceeds.allocation}]},
@@ -1932,8 +1992,8 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
     r = await close(api, sid)
     assert r.status_code == 409
     missing = r.json()["details"]["missing"]
-    expected = {"realisation_certificate"} if case.realisation else set()
-    expected |= {"incentive_claims"} if case.incentives else set()
+    expected = {case.proceeds.close_blocker} if case.proceeds is not None else set()
+    expected |= {i.close_blocker for i in case.incentives}
     assert expected <= set(missing)
 
     # ---- the realisation certificate (the e-BRC data file from DGFT), imported and matched
@@ -1947,8 +2007,8 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
                 on=TODAY,
             )
         )
-        result = await api.upload("/ebrcs/import", file.name, file.content, file.media_type,
-                                  as_=fin)  # fmt: skip
+        result = await api.upload(case.proceeds.certificates, file.name, file.content,
+                                  file.media_type, as_=fin)  # fmt: skip
         assert (result["matched"], result["unmatched"]) == (1, 0)
         j.records["ebrc"] = ("realisation_certificate", result["created"][0]["id"])
         register = await api.get("/realisations", as_=fin, shipment_id=sid)
@@ -2132,4 +2192,4 @@ async def test_step_13_every_step_is_in_the_records_history_and_every_document_d
 
 # A case's step marks name real steps, and `not_required` only where the step has that form and
 # the case's facts say it has nothing to do (checked once every step is defined).
-check_step_marks(CASES.values(), STEPS, NOT_REQUIRED_STEPS)
+check_step_marks(CASES.values(), STEP_NEEDS, NOT_REQUIRED_STEPS)

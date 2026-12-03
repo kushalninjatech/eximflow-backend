@@ -1,6 +1,8 @@
 """The per-country harness of the 13-step acceptance test: discovery of case files, selecting
-cases with `ACCEPTANCE_CASES`, step marks, the `PackCase` contract and the payloads the IN and DE
-cases build. Hermetic (no step runs); the collection checks run pytest in a subprocess."""
+cases with `ACCEPTANCE_CASES`, step marks (and their check at import), the `PackCase` contract,
+the payloads the IN and DE cases build, and the step-7 and step-11 branches no IN/DE run takes
+(driven through a fake API). Hermetic: no step runs against the stack; two checks collect the
+acceptance test in a subprocess."""
 
 from __future__ import annotations
 
@@ -10,38 +12,55 @@ import subprocess
 import sys
 import textwrap
 import uuid
+import warnings
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import httpx
 import pytest
 
 from tests.integration.e2e import test_core_v1_acceptance as acceptance
 from tests.integration.e2e.acceptance import cases
 from tests.integration.e2e.acceptance.case import (
+    CERTIFICATES,
+    INVOICE_TAX_GAP,
+    REMITTANCES,
     UNCHECKED,
     Certificate,
+    ChecklistItem,
+    CiChecks,
+    ExtraFiling,
+    Filing,
+    Incentive,
     PackCase,
+    PackFacts,
+    ReceivedDocument,
     pack_fact_problems,
 )
 from tests.integration.e2e.acceptance.cases.de import DE_CASE
 from tests.integration.e2e.acceptance.cases.in_ import IN_CASE
 from tests.integration.e2e.acceptance.marks import (
     NotRequired,
+    StepSkipsLaterSteps,
     XFail,
     check_step_marks,
+    dependents,
     not_required,
     pytest_marks,
     step_of,
     xfail,
 )
 
+pytest_plugins = ["pytester"]
+
 ROOT = Path(__file__).resolve().parents[4]
 ACCEPTANCE = "tests/integration/e2e/test_core_v1_acceptance.py"
-STEP_TESTS = (
+# The 16 steps the test had before the harness (their ids must not change), and step 10c.
+FORMER_STEP_TESTS = (
     "test_step_01_sign_up_company_registrations_bank_letterhead_and_team",
     "test_step_02_import_50_parties_and_30_products_fixing_two_errors",
     "test_step_02b_import_the_open_book",
@@ -59,6 +78,8 @@ STEP_TESTS = (
     "test_step_12_order_book_export_register_ageing_and_realisation_exported_to_xlsx",
     "test_step_13_every_step_is_in_the_records_history_and_every_document_downloads",
 )
+STEP_10C = "test_step_10c_the_invoice_carries_its_tax_treatment_and_proof_of_export_task"
+STEP_TESTS = (*FORMER_STEP_TESTS[:13], STEP_10C, *FORMER_STEP_TESTS[13:])
 
 # A synthetic third country, written as an E07 ticket would write it: only its own file.
 ZZ_MODULE = """
@@ -70,10 +91,11 @@ ZZ_CASE = replace(_BASE, code="ZZ")
 """
 
 
-def collect(*, env: dict[str, str] | None = None, prelude: str = "") -> list[str]:
-    """The acceptance test's collected ids, as `pytest --collect-only -q` prints them."""
+def collect(prelude: str, env: dict[str, str]) -> tuple[int, list[str], str]:
+    """Collect the acceptance test in a fresh interpreter after `prelude` ran: the exit code,
+    the collected ids and the whole output."""
     script = textwrap.dedent(f"""
-        import sys
+        import os, sys
         import pytest
         {prelude}
         sys.exit(pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", {ACCEPTANCE!r}]))
@@ -81,18 +103,24 @@ def collect(*, env: dict[str, str] | None = None, prelude: str = "") -> list[str
     done = subprocess.run(  # noqa: S603 - our own interpreter, our own script
         [sys.executable, "-c", script],
         cwd=ROOT,
-        env={**os.environ, **(env or {})},
+        env={**os.environ, **env},
         capture_output=True,
         text=True,
         timeout=240,
         check=False,
     )
-    assert done.returncode == 0, done.stdout + done.stderr
-    return [line.split("::", 1)[1] for line in done.stdout.splitlines() if "::" in line]
+    ids = [line.split("::", 1)[1] for line in done.stdout.splitlines() if "::" in line]
+    return done.returncode, ids, done.stdout + done.stderr
 
 
-def ids_for(code: str) -> list[str]:
-    return [f"{name}[{code}]" for name in STEP_TESTS]
+def ids_for(code: str, names: tuple[str, ...] = STEP_TESTS) -> list[str]:
+    return [f"{name}[{code}]" for name in names]
+
+
+def parametrised_ids(test_name: str) -> list[str]:
+    """The ids the acceptance module gives one step (its `journey` parametrisation)."""
+    [mark] = [m for m in getattr(acceptance, test_name).pytestmark if m.name == "parametrize"]
+    return [param.id for param in mark.args[1]]
 
 
 @pytest.fixture
@@ -115,21 +143,22 @@ def zz_case_file(case_dir: Path) -> Path:
 # ---------------------------------------------------------------- AC1: the same ids
 
 
-def test_ac1_ids_are_the_step_names_by_case_code() -> None:
-    collected = collect(env={"ACCEPTANCE_CASES": ""})
-    mine = [i for i in collected if i.endswith(("[IN]", "[DE]"))]
-    assert sorted(mine) == sorted(ids_for("IN") + ids_for("DE"))
-    assert len(mine) == 32
+def test_ac1_every_step_is_parametrised_by_case_code_with_the_former_names() -> None:
+    steps = sorted(n for n in dir(acceptance) if n.startswith("test_step_"))
+    assert steps == sorted(STEP_TESTS)
+    assert set(FORMER_STEP_TESTS) <= set(steps)  # the former ids, unchanged
+    for name in STEP_TESTS:
+        assert parametrised_ids(name) == list(cases.CASES), name
 
 
 def test_ac1_the_cases_are_in_and_de_sorted_by_code() -> None:
     assert list(cases.discover()) == ["DE", "IN"]
     assert cases.discover()["IN"] is IN_CASE
     assert cases.discover()["DE"] is DE_CASE
-    assert [step_of(name) for name in STEP_TESTS] == acceptance.STEPS
+    assert list(acceptance.STEP_NEEDS) == [step_of(name) for name in STEP_TESTS]
 
 
-# ---------------------------------------------------------------- AC2: a new case file
+# ---------------------------------------------------------------- AC2 + AC3: case files, selection
 
 
 def test_ac2_discover_picks_up_a_new_case_file(zz_case_file: Path) -> None:
@@ -138,17 +167,21 @@ def test_ac2_discover_picks_up_a_new_case_file(zz_case_file: Path) -> None:
     assert found["ZZ"] == replace(DE_CASE, code="ZZ")
 
 
-def test_ac2_a_new_case_file_runs_every_step_without_editing_the_test(
+def test_ac2_ac3_a_new_case_file_runs_every_step_and_acceptance_cases_selects(
     zz_case_file: Path,
 ) -> None:
+    """`zz.py` on the package path, `ACCEPTANCE_CASES=IN,ZZ`: every step for IN and ZZ, none
+    for DE, with no edit to the test. (The package reads the variable when first imported,
+    before the extra path exists, so the prelude sets it and redoes that last line.)"""
     prelude = (
         "from tests.integration.e2e.acceptance import cases;"
         f" cases.__path__.append({str(zz_case_file)!r});"
-        " cases.CASES = cases.discover()"
+        " os.environ[cases.ENV] = 'IN,ZZ';"
+        " cases.CASES = cases.select(cases.discover(), os.environ.get(cases.ENV))"
     )
-    collected = collect(prelude=prelude, env={"ACCEPTANCE_CASES": ""})
-    assert [i for i in collected if i.endswith("[ZZ]")] == ids_for("ZZ")
-    assert len(collected) == 48
+    code, ids, output = collect(prelude, {"ACCEPTANCE_CASES": ""})
+    assert code == 0, output
+    assert ids == ids_for("IN") + ids_for("ZZ"), output
 
 
 def test_discover_refuses_two_cases_with_one_code(case_dir: Path) -> None:
@@ -181,9 +214,6 @@ def test_discover_wants_exactly_one_public_case_per_module(
         cases.discover()
 
 
-# ---------------------------------------------------------------- AC3: ACCEPTANCE_CASES
-
-
 def test_ac3_select_narrows_to_the_named_cases() -> None:
     every = cases.discover()
     assert list(cases.select(every, "IN")) == ["IN"]
@@ -197,10 +227,6 @@ def test_ac3_an_unknown_case_is_an_error_not_an_empty_run() -> None:
         cases.select(cases.discover(), "IN,HK")
 
 
-def test_ac3_acceptance_cases_in_runs_only_in() -> None:
-    assert collect(env={"ACCEPTANCE_CASES": "IN"}) == ids_for("IN")
-
-
 # ---------------------------------------------------------------- AC4: step marks
 
 
@@ -212,10 +238,9 @@ def test_ac4_xfail_becomes_a_strict_xfail_on_that_step_for_that_case_only() -> N
     assert pytest_marks(IN_CASE, "step_03") == ()
 
 
-def test_ac4_a_strict_xfail_fails_the_run_once_the_gap_closes(tmp_path: Path) -> None:
-    (tmp_path / "pytest.ini").write_text("[pytest]\n")
-    (tmp_path / "test_gap.py").write_text(
-        textwrap.dedent("""
+def test_ac4_a_strict_xfail_fails_the_run_once_the_gap_closes(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_gap="""
         from dataclasses import replace
 
         import pytest
@@ -234,28 +259,31 @@ def test_ac4_a_strict_xfail_fails_the_run_once_the_gap_closes(tmp_path: Path) ->
         @pytest.mark.parametrize("ok", [pytest.param(True, marks=pytest_marks(CASE, "step_03"))])
         def test_gap_closed(ok):
             assert ok
-        """)
+        """
     )
-    done = subprocess.run(  # noqa: S603 - our own interpreter, our own test file
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rxX", str(tmp_path)],
-        cwd=tmp_path,
-        env={**os.environ, "PYTHONPATH": str(ROOT)},
-        capture_output=True,
-        text=True,
-        timeout=240,
-        check=False,
-    )
-    assert "1 failed, 1 xfailed" in done.stdout, done.stdout + done.stderr
-    assert "[XPASS(strict)] E07-ZZ-1: gap" in done.stdout, done.stdout
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    result = pytester.runpytest_inprocess("-p", "no:cacheprovider", "-rxX")
+    result.assert_outcomes(failed=1, xfailed=1)
+    result.stdout.fnmatch_lines(["*XPASS(strict)*E07-ZZ-1: gap*"])
 
 
-def test_ac4_not_required_and_xfail_need_a_reason() -> None:
+@pytest.mark.parametrize(
+    "gap_id", ["E07-HK-3: TDEC deadline", "E06-#53/#60 CI tax treatment", "#155: harness", "G5"]
+)
+def test_ac4_xfail_takes_a_ticket_or_gap_reference(gap_id: str) -> None:
+    assert xfail(gap_id) == XFail(gap_id)
+
+
+@pytest.mark.parametrize("gap_id", ["", "gap", "tax treatment (#53)", "E7-HK-3: x", "#53x"])
+def test_ac4_xfail_refuses_a_reason_without_a_reference(gap_id: str) -> None:
+    with pytest.raises(ValueError, match="ticket or gap reference"):
+        xfail(gap_id)
+
+
+def test_ac4_not_required_needs_a_reason() -> None:
     assert not_required("no proceeds regime") == NotRequired("no proceeds regime")
-    assert xfail("E07-HK-3: TDEC deadline") == XFail("E07-HK-3: TDEC deadline")
     with pytest.raises(ValueError, match="reason"):
         not_required(" ")
-    with pytest.raises(ValueError, match="gap"):
-        xfail("")
 
 
 def test_ac4_the_de_case_marks_step_11_not_required_and_the_marks_check_out() -> None:
@@ -263,7 +291,11 @@ def test_ac4_the_de_case_marks_step_11_not_required_and_the_marks_check_out() ->
         "step_11": NotRequired("the EU pack has no realisation regime and no export incentive")
     }
     assert IN_CASE.step_marks == {}
-    check_step_marks(cases.discover().values(), acceptance.STEPS, acceptance.NOT_REQUIRED_STEPS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_step_marks(
+            cases.discover().values(), acceptance.STEP_NEEDS, acceptance.NOT_REQUIRED_STEPS
+        )
 
 
 @pytest.mark.parametrize(
@@ -286,7 +318,41 @@ def test_ac4_not_required_only_where_the_step_has_that_form_and_the_facts_agree(
     case: PackCase, problem: str
 ) -> None:
     with pytest.raises(ValueError, match=problem):
-        check_step_marks([case], acceptance.STEPS, acceptance.NOT_REQUIRED_STEPS)
+        check_step_marks([case], acceptance.STEP_NEEDS, acceptance.NOT_REQUIRED_STEPS)
+
+
+def test_ac4_a_bad_mark_fails_the_collection_of_the_acceptance_test() -> None:
+    """The marks check runs when the test module is imported: a case naming a step that
+    doesn't exist stops the run before any step."""
+    prelude = (
+        "from dataclasses import replace;"
+        " from tests.integration.e2e.acceptance import cases;"
+        " from tests.integration.e2e.acceptance.cases.de import DE_CASE;"
+        " from tests.integration.e2e.acceptance.marks import xfail;"
+        " cases.CASES = {'ZZ': replace(DE_CASE, code='ZZ',"
+        " step_marks={**DE_CASE.step_marks, 'step_99': xfail('E07-ZZ-1: typo')})}"
+    )
+    code, ids, output = collect(prelude, {"ACCEPTANCE_CASES": ""})
+    assert code != 0
+    assert ids == []
+    assert "ZZ: no step 'step_99'" in output, output
+
+
+def test_ac4_an_xfail_on_a_step_others_need_warns_which_steps_it_hides() -> None:
+    early = replace(IN_CASE, code="ZZ", step_marks={"step_10": xfail("E07-ZZ-2: invoice")})
+    with pytest.warns(StepSkipsLaterSteps, match=r"skips \['step_10b', 'step_10c', 'step_11'"):
+        check_step_marks([early], acceptance.STEP_NEEDS, acceptance.NOT_REQUIRED_STEPS)
+    leaf = replace(IN_CASE, code="ZZ", step_marks={"step_07b": xfail("E07-ZZ-3: words")})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_step_marks([leaf], acceptance.STEP_NEEDS, acceptance.NOT_REQUIRED_STEPS)
+
+
+def test_dependents_follow_the_needs_through_every_step() -> None:
+    assert dependents("step_02b", acceptance.STEP_NEEDS) == ["step_12"]
+    assert dependents("step_11", acceptance.STEP_NEEDS) == ["step_12", "step_13"]
+    assert dependents("step_13", acceptance.STEP_NEEDS) == []
+    assert len(dependents("step_01", acceptance.STEP_NEEDS)) == len(STEP_TESTS) - 1
 
 
 def test_step_of_names_a_step_by_its_test_prefix() -> None:
@@ -294,6 +360,28 @@ def test_step_of_names_a_step_by_its_test_prefix() -> None:
     assert step_of("test_step_02b_import_the_open_book") == "step_02b"
     with pytest.raises(ValueError, match="not a step"):
         step_of("test_something_else")
+
+
+# ---------------------------------------------------------------- step 10c: what the invoice carries
+
+
+def test_every_case_states_its_invoice_checks_and_they_wait_on_the_invoice_tax_gap() -> None:
+    assert IN_CASE.ci_checks == CiChecks("EXPORT_LUT", evidence_task=True)
+    assert DE_CASE.ci_checks == CiChecks("EXPORT_EXEMPT", evidence_task=True)
+    assert INVOICE_TAX_GAP.gap_id.startswith("E06-#53/#60/#69")
+    for case in (IN_CASE, DE_CASE):
+        [mark] = pytest_marks(case, "step_10c", case.ci_checks.gap)
+        assert mark.kwargs == {"reason": INVOICE_TAX_GAP.gap_id, "strict": True}
+    # Every case gets the strict xfail on step 10c, from its ci_checks.
+    [parametrize] = [m for m in getattr(acceptance, STEP_10C).pytestmark if m.name == "parametrize"]
+    for param in parametrize.args[1]:
+        [mark] = param.marks
+        assert mark.kwargs == {"reason": INVOICE_TAX_GAP.gap_id, "strict": True}, param.id
+
+
+def test_a_case_with_the_invoice_tax_gap_closed_runs_step_10c_unmarked() -> None:
+    done = replace(IN_CASE, ci_checks=CiChecks("EXPORT_LUT", evidence_task=True, gap=None))
+    assert pytest_marks(done, "step_10c", done.ci_checks.gap) == ()
 
 
 # ---------------------------------------------------------------- the PackCase contract
@@ -304,23 +392,36 @@ def test_step_of_names_a_step_by_its_test_prefix() -> None:
     [
         ({"code": "hk"}, "upper-case"),
         ({"realisation": False}, "realisation regime needs its proceeds"),
-        ({"evidence_task": True}, "evidence task belongs to a tax treatment"),
-        ({"step_marks": {"11": xfail("gap")}}, "step_NN"),
+        ({"ci_checks": CiChecks(None, evidence_task=True)}, "evidence task belongs"),
+        ({"pack_facts": PackFacts(treatment_evidence=True)}, "treatment evidence belongs"),
+        ({"step_marks": {"11": xfail("#155")}}, "step_NN"),
+        (
+            {"advance_filings": (Filing("SDS", "filed by someone"),)},
+            "a checklist code is handled twice",
+        ),
     ],
-    ids=["code", "realisation-without-proceeds", "evidence-without-treatment", "mark-key"],
+    ids=[
+        "code",
+        "realisation-without-proceeds",
+        "evidence-task-without-treatment",
+        "pack-evidence-without-treatment",
+        "mark-key",
+        "code-handled-twice",
+    ],
 )
 def test_pack_case_refuses_inconsistent_facts(changes: dict[str, Any], problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         replace(IN_CASE, **changes)
 
 
-def test_the_new_fields_default_to_todays_behaviour() -> None:
+def test_the_optional_fields_default_to_todays_behaviour() -> None:
     for case in (IN_CASE, DE_CASE):
         assert case.trade_direction == "export"
-        assert case.tax_treatment is UNCHECKED
-        assert case.document_languages is UNCHECKED
-        assert case.evidence_task is False
-        assert case.states_pack_facts is False
+        assert case.pack_facts == PackFacts()
+        assert case.pack_facts.tax_treatment is UNCHECKED
+        assert case.pack_facts.ci_languages is UNCHECKED
+        assert case.pack_facts.stated is False
+        assert case.extra_filings == ()
 
 
 PACK: dict[str, Any] = {
@@ -334,33 +435,258 @@ PACK: dict[str, Any] = {
 
 
 @pytest.mark.parametrize(
-    ("changes", "problems"),
+    ("facts", "problems"),
     [
-        ({}, []),
-        ({"tax_treatment": "EXPORT_LUT", "evidence_task": True}, []),
-        ({"tax_treatment": "EXPORT_IGST"}, []),
-        ({"tax_treatment": "EXPORT_LUT"}, ["EXPORT_LUT: evidence expected False"]),
-        ({"tax_treatment": "EXPORT_IGST", "evidence_task": True}, ["evidence expected True"]),
-        ({"tax_treatment": "IMPORT_IGST"}, ["no export tax treatment IMPORT_IGST"]),
-        ({"tax_treatment": None}, ["the pack states export tax treatments"]),
-        ({"document_languages": ("hi", "en")}, []),
-        ({"document_languages": ("en",)}, ["CI languages ('en', 'hi'), expected ('en',)"]),
+        (PackFacts(), []),
+        (PackFacts(tax_treatment="EXPORT_LUT", treatment_evidence=True), []),
+        (PackFacts(tax_treatment="EXPORT_IGST"), []),
+        (PackFacts(tax_treatment="EXPORT_LUT"), ["EXPORT_LUT: evidence expected False"]),
+        (
+            PackFacts(tax_treatment="EXPORT_IGST", treatment_evidence=True),
+            ["evidence expected True"],
+        ),
+        (PackFacts(tax_treatment="IMPORT_IGST"), ["no export tax treatment IMPORT_IGST"]),
+        (PackFacts(tax_treatment=None), ["the pack states export tax treatments"]),
+        (PackFacts(ci_languages=("hi", "en")), []),
+        (PackFacts(ci_languages=("en",)), ["CI languages ('en', 'hi'), expected ('en',)"]),
     ],
 )
 def test_pack_facts_the_case_expects_are_checked_against_the_pack(
-    changes: dict[str, Any], problems: list[str]
+    facts: PackFacts, problems: list[str]
 ) -> None:
-    case = replace(IN_CASE, **changes)
-    found = pack_fact_problems(case, PACK)
+    found = pack_fact_problems(replace(IN_CASE, pack_facts=facts), PACK)
     assert len(found) == len(problems), found
     for got, want in zip(found, problems, strict=True):
         assert want in got
 
 
 def test_a_pack_stating_nothing_agrees_with_a_case_expecting_nothing() -> None:
-    case = replace(DE_CASE, tax_treatment=None, document_languages=())
-    assert case.states_pack_facts is True
+    case = replace(DE_CASE, pack_facts=PackFacts(tax_treatment=None, ci_languages=()))
+    assert case.pack_facts.stated is True
     assert pack_fact_problems(case, {"tax_treatments": [], "document_languages": []}) == []
+
+
+# ---------------------------------------------------------------- steps 7 and 11 through a fake API
+
+
+class FakeClient:
+    """The raw HTTP client: only step 11's certificate refusal posts through it."""
+
+    def __init__(self, api: FakeApi) -> None:
+        self.api = api
+
+    async def post(self, url: str, **_: Any) -> httpx.Response:
+        status, data = self.api.respond("POST", url.removeprefix(acceptance.API), None)
+        return httpx.Response(status, json=data)
+
+
+class FakeApi:
+    """Answers what steps 7 and 11 ask the way the API does for the case, and records every
+    call as (method, path)."""
+
+    def __init__(self, case: PackCase, missing: list[str] | None = None) -> None:
+        self.case = case
+        self.missing = missing or []
+        self.calls: list[tuple[str, str]] = []
+        self.bodies: list[Any] = []
+        self.certified = False
+        self.client = FakeClient(self)
+
+    def respond(self, method: str, url: str, body: Any) -> tuple[int, Any]:
+        path = url.split("?", 1)[0]
+        self.calls.append((method, path))
+        self.bodies.append(body)
+        proceeds = self.case.proceeds
+        remittances = proceeds.remittances if proceeds else REMITTANCES
+        certificates = proceeds.certificates if proceeds else CERTIFICATES
+        n = len(self.calls)
+        if method == "GET" and path.startswith("/customs-declarations/"):
+            return 200, {"number": "D-1", "declaration_date": "2026-12-03"}
+        if method == "POST" and path == remittances:
+            if proceeds is None:
+                return 422, {"details": {"code": "remittances_not_in_pack"}}
+            return 201, {"id": f"r{n}", "version": 1}
+        if method == "POST" and path.startswith(remittances) and path.endswith("/allocations"):
+            return 200, {"status": "allocated"}
+        if method == "POST" and path == certificates:
+            if proceeds is None:
+                return 422, {"details": {"code": "certificates_not_in_pack"}}
+            self.certified = True
+            return 201, {"matched": 1, "unmatched": 0, "created": [{"id": "cert-1"}]}
+        if method == "GET" and path == "/realisations":
+            if proceeds is None:
+                return 200, {"items": []}
+            done = ("complete", proceeds.certified_stage) if self.certified else ("open", "irm")
+            return 200, {"items": [{"declaration_ref": "D-1", "status": done[0],
+                                    "current_stage": done[1]}]}  # fmt: skip
+        if method == "POST" and path == "/incentives":
+            return 201, {"id": f"c-{body['programme_code']}", "version": 1, "status": "eligible",
+                         "expected_amount": body["expected_amount"]}  # fmt: skip
+        if method == "GET" and path == "/incentives":
+            return 200, {"items": []}
+        if method == "PATCH" and path.startswith("/incentives/"):
+            return 200, {"status": body["status"], "version": 2}
+        if method == "POST" and path.endswith("/transitions"):
+            return 409, {"details": {"missing": self.missing}}
+        if method == "POST" and path == "/documents":
+            return 201, {"id": f"doc-{n}"}
+        if method == "POST" and (path.endswith("/finalize") or path.endswith("/waive")):
+            return 200, {}
+        raise AssertionError(f"the fake API has no answer for {method} {url}")
+
+    async def call(
+        self, method: str, url: str, body: Any = None, *, as_: str = "owner", code: int = 200,
+        version: int | None = None, params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Any:  # fmt: skip
+        status, data = self.respond(method, url, body)
+        assert status == code, (method, url, status, data)
+        return data
+
+    async def get(self, url: str, *, as_: str = "owner", **params: Any) -> Any:
+        return await self.call("GET", url, as_=as_, params=params)
+
+    async def post(self, url: str, body: Any = None, *, as_: str = "owner", **kw: Any) -> Any:
+        return await self.call("POST", url, {} if body is None else body, as_=as_, **kw)
+
+    async def patch(self, url: str, body: Any, *, as_: str = "owner", **kw: Any) -> Any:
+        return await self.call("PATCH", url, body, as_=as_, **kw)
+
+    async def raw(self, method: str, url: str, body: Any = None, **_: Any) -> httpx.Response:
+        status, data = self.respond(method, url, body)
+        return httpx.Response(status, json=data)
+
+    async def upload(
+        self, url: str, name: str, data: bytes, media: str, form: dict[str, str] | None = None,
+        *, as_: str = "owner", code: int = 201, method: str = "POST",
+    ) -> Any:  # fmt: skip
+        return await self.call(method, url, {"file": name, **(form or {})}, as_=as_, code=code)
+
+
+def journey(case: PackCase) -> acceptance.Journey:
+    return acceptance.Journey(
+        case=case,
+        org="org_zz",
+        subjects={role: role for role in acceptance.ROLES},
+        sessions=cast(Any, None),
+        ids={"shipment": "s-1", "declaration": "d-1", "invoice": "i-1", "invoice_ref": "INV-1",
+             "advance_payment": "p-1", "balance_payment": "p-2", "buyer": "b-1"},
+    )  # fmt: skip
+
+
+NO_REGIME_PACK: dict[str, Any] = {"realisation": None, "remittance": None}
+DRAWBACK = Incentive("DRAWBACK", "1200.00", {"drawback_claimed": True}, "SYN-DBK-1")
+
+
+async def test_step_11_with_incentives_and_no_realisation_regime() -> None:
+    """A country that pays an incentive but tracks no proceeds: the remittance and certificate
+    screens refuse, the claim is made, the early close names only the claim, it is credited."""
+    case = replace(DE_CASE, code="ZZ", incentives=(DRAWBACK,), step_marks={})
+    fake = FakeApi(case, missing=["incentive_claims"])
+    j = journey(case)
+    await acceptance.realise_and_claim(cast(acceptance.Api, fake), j, NO_REGIME_PACK)
+    assert fake.calls == [
+        ("GET", "/customs-declarations/d-1"),
+        ("POST", REMITTANCES),  # refused: no regime
+        ("POST", CERTIFICATES),  # refused: no regime
+        ("GET", "/realisations"),
+        ("POST", "/incentives"),
+        ("POST", "/shipments/s-1/transitions"),  # the early close, refused
+        ("PATCH", "/incentives/c-DRAWBACK"),
+        ("PATCH", "/incentives/c-DRAWBACK"),
+    ]
+    claim = fake.bodies[4]
+    assert (claim["programme_code"], claim["currency"], claim["declaration_data"]) == (
+        "DRAWBACK",
+        "EUR",
+        {**acceptance.DECLARATION_FACTS, "drawback_claimed": True},
+    )
+    assert fake.bodies[-1]["scrip_ref"] == "SYN-DBK-1"
+    assert set(j.records) == {"incentive_DRAWBACK"}
+
+
+async def test_step_11_with_a_realisation_regime_and_no_incentives() -> None:
+    """A country that tracks proceeds but pays no incentive: both remittances mapped (through the
+    case's endpoints), nothing to claim, the early close names only the certificate, the
+    certificate is matched."""
+    assert IN_CASE.proceeds is not None
+    proceeds = replace(IN_CASE.proceeds, remittances="/zz-remittances",
+                       certificates="/zz-certificates/import")  # fmt: skip
+    case = replace(IN_CASE, code="ZZ", proceeds=proceeds, incentives=())
+    fake = FakeApi(case, missing=["realisation_certificate"])
+    j = journey(case)
+    await acceptance.realise_and_claim(cast(acceptance.Api, fake), j, {})
+    assert fake.calls == [
+        ("GET", "/customs-declarations/d-1"),
+        ("POST", "/zz-remittances"),
+        ("POST", "/zz-remittances/r2/allocations"),
+        ("POST", "/zz-remittances"),
+        ("POST", "/zz-remittances/r4/allocations"),
+        ("GET", "/realisations"),
+        ("GET", "/incentives"),  # nothing to claim
+        ("POST", "/shipments/s-1/transitions"),
+        ("POST", "/zz-certificates/import"),
+        ("GET", "/realisations"),
+    ]
+    assert {k: v for k, v in fake.bodies[1].items() if k in proceeds.remittance} == dict(
+        proceeds.remittance
+    )
+    assert set(j.records) == {"irm_advance_payment", "irm_balance_payment", "ebrc"}
+
+
+async def test_step_11_early_close_must_name_each_case_blocker() -> None:
+    case = replace(IN_CASE, code="ZZ", incentives=(DRAWBACK,))
+    fake = FakeApi(case, missing=["incentive_claims"])  # the certificate isn't named
+    with pytest.raises(AssertionError):
+        await acceptance.realise_and_claim(cast(acceptance.Api, fake), journey(case), {})
+
+
+async def zatca_clearance(item: ChecklistItem) -> None:
+    """A government step the exporter makes: here, recorded by waiving with its reference."""
+    await item.api.call("POST", f"/shipments/{item.shipment_id}/requirements/{item.code}/waive",
+                        {"reason": f"cleared, ref ZZ-{item.case.code}"}, as_="operations")  # fmt: skip
+    item.documents[item.code.lower()] = "clearance-1"
+
+
+async def test_step_7_works_through_each_checklist_code_the_case_covers() -> None:
+    case = replace(
+        DE_CASE, code="ZZ",
+        supplier_documents=(ReceivedDocument("SDS", "SAFETY DATA SHEET"),),
+        advance_filings=(Filing("ISF", "filed by the importer"),),
+        extra_filings=(ExtraFiling("ZATCA", zatca_clearance),),
+    )  # fmt: skip
+    fake = FakeApi(case)
+    j = journey(case)
+    await acceptance.work_through_outstanding(
+        cast(acceptance.Api, fake), j, ["SDS", "ISF", "ZATCA"]
+    )
+    assert fake.calls == [
+        ("POST", "/documents"),
+        ("POST", "/documents/doc-1/finalize"),
+        ("POST", "/shipments/s-1/requirements/ISF/waive"),
+        ("POST", "/shipments/s-1/requirements/ZATCA/waive"),
+    ]
+    assert fake.bodies[2] == {"reason": "filed by the importer"}
+    assert fake.bodies[3] == {"reason": "cleared, ref ZZ-ZZ"}
+    assert j.documents == {"sds": "doc-1", "zatca": "clearance-1"}
+
+
+async def test_step_7_fails_on_a_checklist_code_the_case_covers_nowhere() -> None:
+    fake = FakeApi(DE_CASE)
+    with pytest.raises(
+        pytest.fail.Exception, match="case DE: the shipment's checklist asks for EEI"
+    ):
+        await acceptance.work_through_outstanding(cast(acceptance.Api, fake), journey(DE_CASE),
+                                                  ["SDS", "EEI"])  # fmt: skip
+    assert fake.calls[-1] == ("POST", "/documents/doc-1/finalize")  # SDS done, EEI not
+
+
+def test_a_declaration_without_office_or_customs_rate_leaves_them_out() -> None:
+    tdec = replace(DE_CASE.declaration, customs_office=None, exchange_rate=None)
+    body = payload(replace(DE_CASE, declaration=tdec))
+    assert "customs_office" not in body
+    assert "exchange_rate" not in body
+    assert body["lines"] == [former_line()]
 
 
 # ---------------------------------------------------------------- the payloads moved out

@@ -10,19 +10,19 @@ from __future__ import annotations
 
 import enum
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
-from tests.integration.e2e.acceptance.marks import STEP, Mark
+from tests.integration.e2e.acceptance.marks import STEP, Mark, XFail, xfail
 
 _CODE = re.compile(r"[A-Z]{2}[A-Z0-9]*")
 
 
 class Unchecked(enum.Enum):
-    """A pack fact the case doesn't state (today's behaviour: the step checks nothing)."""
+    """A pack fact the case doesn't state (the step checks nothing)."""
 
     UNCHECKED = "unchecked"
 
@@ -72,10 +72,10 @@ class Declaration:
     `POST /customs-declarations` body from the shared facts of the trade."""
 
     number: Callable[[], str]  # a fresh declaration number in the country's format
-    customs_office: str
-    exchange_rate: str  # the customs rate of 1 USD in the base currency
     tariff_code: str  # the line's tariff number at the country's own digits
     copy_title: str  # what the broker's copy is called (SHIPPING BILL, EAD, …)
+    customs_office: str | None = None  # None: the declaration names no office (HK TDEC)
+    exchange_rate: str | None = None  # the customs rate of 1 USD; None: the pack takes none
     data: Mapping[str, Any] | None = None  # the pack's header fields, when it has any
     line_data: Mapping[str, Any] | None = None  # the pack's line fields, when it has any
 
@@ -90,9 +90,11 @@ class Declaration:
             "currency": currency,
             "value": value,
             "number": self.number(),
-            "customs_office": self.customs_office,
-            "exchange_rate": self.exchange_rate,
         }
+        if self.customs_office is not None:
+            body["customs_office"] = self.customs_office
+        if self.exchange_rate is not None:
+            body["exchange_rate"] = self.exchange_rate
         if self.data is not None:
             body["data"] = dict(self.data)
         full_line = {**line, "tariff_code": self.tariff_code}
@@ -119,6 +121,43 @@ class Filing:
     reason: str
 
 
+class StepApi(Protocol):
+    """The API as the acceptance test calls it (`Api` in the test module), for case handlers."""
+
+    async def call(
+        self, method: str, url: str, body: Any = None, *, as_: str = "owner", code: int = 200,
+        version: int | None = None, params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Any: ...  # fmt: skip
+
+    async def upload(
+        self, url: str, name: str, data: bytes, media: str, form: dict[str, str] | None = None,
+        *, as_: str = "owner", code: int = 201, method: str = "POST",
+    ) -> Any: ...  # fmt: skip
+
+
+@dataclass(frozen=True)
+class ChecklistItem:
+    """What an extra filing's handler gets (step 7): the API, the case, the checklist code and
+    the shipment. Register every document it uploads in `documents` (step 13 downloads it)."""
+
+    api: StepApi
+    case: PackCase
+    code: str
+    shipment_id: str
+    documents: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ExtraFiling:
+    """A government step the exporter itself makes that the checklist lists (SA ZATCA
+    clearance, US EEI/ITN): `handler` does it through the API (as operations) and leaves the
+    requirement approved or waived."""
+
+    code: str
+    handler: Callable[[ChecklistItem], Awaitable[None]]
+
+
 @dataclass(frozen=True)
 class Certificate:
     """The facts a realisation certificate states (step 11)."""
@@ -137,15 +176,25 @@ class UploadFile:
     media_type: str
 
 
+# The product's remittance and realisation-certificate endpoints: where a pack with a regime
+# records them, and what a pack without one must refuse.
+REMITTANCES = "/irms"
+CERTIFICATES = "/ebrcs/import"
+
+
 @dataclass(frozen=True)
 class Proceeds:
     """How the country evidences export proceeds (step 11), when it tracks realisation: the
-    pack's remittance and allocation fields and the certificate file its authority issues."""
+    pack's remittance and allocation fields, the certificate file its authority issues, and
+    what an early close names as missing until the certificate is in."""
 
-    remittance: Mapping[str, str]  # extra `POST /irms` fields (purpose code, bank, branch)
+    remittance: Mapping[str, str]  # extra fields of each remittance (purpose code, bank, branch)
     allocation: Mapping[str, str]  # extra fields on each allocation line (port code)
-    certificate: Callable[[Certificate], UploadFile]  # the file `POST /ebrcs/import` reads
+    certificate: Callable[[Certificate], UploadFile]  # the file the certificate import reads
     certified_stage: str  # the realisation stage once the certificate is matched
+    close_blocker: str = "realisation_certificate"  # in the early close's `missing`
+    remittances: str = REMITTANCES  # endpoint recording a remittance
+    certificates: str = CERTIFICATES  # endpoint importing the certificate file
 
 
 @dataclass(frozen=True)
@@ -156,6 +205,39 @@ class Incentive:
     expected_amount: str
     facts: Mapping[str, Any]  # the declaration facts that make it eligible
     credit_ref: str  # the scrip or scroll reference when it is credited
+    close_blocker: str = "incentive_claims"  # in the early close's `missing` until credited
+
+
+@dataclass(frozen=True)
+class PackFacts:
+    """What the case expects the country pack to state (`GET /country-packs/{country}`,
+    checked in step 7). These are pack facts, not what the invoice carries: that is
+    `CiChecks`. Every field defaults to "not checked"."""
+
+    tax_treatment: str | Unchecked | None = UNCHECKED  # an export treatment code; None: none
+    treatment_evidence: bool = False  # that treatment carries an evidence rule
+    ci_languages: tuple[str, ...] | Unchecked = UNCHECKED  # the CI's required languages
+
+    @property
+    def stated(self) -> bool:
+        return self.tax_treatment is not UNCHECKED or self.ci_languages is not UNCHECKED
+
+
+# The product doesn't put a tax treatment on the invoice or open a proof-of-export task yet:
+# invoice tax treatment (#53), the finalise checks (#60), the evidence tasks (#69).
+INVOICE_TAX_GAP = xfail("E06-#53/#60/#69: invoice tax treatment and proof-of-export task")
+
+
+@dataclass(frozen=True)
+class CiChecks:
+    """What the commercial invoice (the step-10 invoice record) must carry in this country
+    (step 10c): the tax treatment it is issued under and, when that treatment needs proof of
+    export, the evidence task. `gap` keeps the step a strict xfail until the invoice-tax work
+    lands; then the default comes off here, in one place, for every case."""
+
+    tax_treatment: str | None  # the treatment code on the invoice; None: the pack states none
+    evidence_task: bool  # a "Collect proof of export" task opens for the invoice
+    gap: XFail | None = INVOICE_TAX_GAP
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -193,14 +275,15 @@ class PackCase:
     # The documents the checklist asks for that others provide or file.
     supplier_documents: tuple[ReceivedDocument, ...] = ()
     advance_filings: tuple[Filing, ...] = ()
+    extra_filings: tuple[ExtraFiling, ...] = ()
     # Proceeds and incentives: does the pack track realisation, and which credits are claimed.
     realisation: bool = False
     proceeds: Proceeds | None = None
     incentives: tuple[Incentive, ...] = ()
+    # What the commercial invoice carries (step 10c): every case states it.
+    ci_checks: CiChecks
     # Pack facts the case expects (checked against `GET /country-packs/{country}` in step 7).
-    tax_treatment: str | Unchecked | None = UNCHECKED
-    evidence_task: bool = False
-    document_languages: tuple[str, ...] | Unchecked = UNCHECKED
+    pack_facts: PackFacts = PackFacts()
     step_marks: Mapping[str, Mark] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -208,39 +291,46 @@ class PackCase:
             raise ValueError(f"case code {self.code!r}: upper-case letters and digits")
         if self.realisation != (self.proceeds is not None):
             raise ValueError(f"{self.code}: a realisation regime needs its proceeds evidence")
-        if self.evidence_task and not isinstance(self.tax_treatment, str):
+        if self.ci_checks.evidence_task and self.ci_checks.tax_treatment is None:
             raise ValueError(f"{self.code}: an evidence task belongs to a tax treatment")
+        facts = self.pack_facts
+        if facts.treatment_evidence and not isinstance(facts.tax_treatment, str):
+            raise ValueError(f"{self.code}: treatment evidence belongs to a tax treatment")
+        handled = [d.code for d in self.supplier_documents]
+        handled += [f.code for f in self.advance_filings]
+        handled += [f.code for f in self.extra_filings]
+        if len(handled) != len(set(handled)):
+            raise ValueError(f"{self.code}: a checklist code is handled twice: {sorted(handled)}")
         bad = [s for s in self.step_marks if not STEP.fullmatch(s)]
         if bad:
             raise ValueError(f"{self.code}: step marks name steps as step_NN: {bad}")
 
-    @property
-    def states_pack_facts(self) -> bool:
-        return self.tax_treatment is not UNCHECKED or self.document_languages is not UNCHECKED
-
 
 def pack_fact_problems(case: PackCase, pack: Mapping[str, Any]) -> list[str]:
     """What the country pack (`GET /country-packs/{country}`) states differently from what the
-    case expects: its export tax treatment and that treatment's evidence, and the languages the
-    commercial invoice must be in. Empty when they agree (or the case states nothing)."""
+    case expects (`pack_facts`): its export tax treatment and that treatment's evidence rule,
+    and the languages the commercial invoice must be in. Empty when they agree (or the case
+    states nothing)."""
     problems: list[str] = []
-    if case.tax_treatment is not UNCHECKED:
+    expected = case.pack_facts
+    if expected.tax_treatment is not UNCHECKED:
         exports = {
             t["code"]: t for t in pack.get("tax_treatments", []) if t["direction"] == "export"
         }
-        if case.tax_treatment is None:
+        code = expected.tax_treatment
+        if code is None:
             if exports:
                 problems.append(f"the pack states export tax treatments {sorted(exports)}")
-        elif case.tax_treatment not in exports:
-            problems.append(f"no export tax treatment {case.tax_treatment} in {sorted(exports)}")
-        elif (exports[case.tax_treatment].get("evidence") is not None) != case.evidence_task:
+        elif code not in exports:
+            problems.append(f"no export tax treatment {code} in {sorted(exports)}")
+        elif (exports[code].get("evidence") is not None) != expected.treatment_evidence:
             problems.append(
-                f"{case.tax_treatment}: evidence expected {case.evidence_task}, the pack says"
-                f" {exports[case.tax_treatment].get('evidence')!r}"
+                f"{code}: evidence expected {expected.treatment_evidence}, the pack says"
+                f" {exports[code].get('evidence')!r}"
             )
-    if not isinstance(case.document_languages, Unchecked):
+    if not isinstance(expected.ci_languages, Unchecked):
         rules = [r for r in pack.get("document_languages", []) if r["document"] == "CI"]
         stated = tuple(rules[0]["languages"]) if rules else ()
-        if set(stated) != set(case.document_languages):
-            problems.append(f"CI languages {stated}, expected {case.document_languages}")
+        if set(stated) != set(expected.ci_languages):
+            problems.append(f"CI languages {stated}, expected {expected.ci_languages}")
     return problems
