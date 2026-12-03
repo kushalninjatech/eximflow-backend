@@ -97,6 +97,8 @@ class Port(Base):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(8, 5))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 5))
     coordinates_source: Mapped[str | None] = mapped_column(Text)
+    # IANA zone derived from the coordinates by the reference seed; NULL without coordinates.
+    time_zone: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         CheckConstraint("unlocode ~ '^[A-Z]{2}[A-Z2-9]{3}$'", name="unlocode_format"),
