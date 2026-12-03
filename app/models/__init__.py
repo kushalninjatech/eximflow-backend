@@ -500,3 +500,9 @@ __all__ += ["BillingPlan", "BillingPlanEntitlement", "BillingPlanPrice", "Worksp
 from app.models.master_list import MasterListEntry  # noqa: E402
 
 __all__ += ["MasterListEntry"]
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy  # noqa: E402
+
+__all__ += ["InsuranceBuyerLimit", "InsurancePolicy"]
