@@ -1126,8 +1126,11 @@ class VendorBillService(BuyingBase):
                 "line_no": line.line_no,
                 "allocations": {"from": len(previous), "to": len(amounts)},
                 "allocated_amount": {
-                    "from": format(sum((a.amount for a in previous), Decimal(0)), "f"),
-                    "to": format(sum(amounts, Decimal(0)), "f"),
+                    "from": format(
+                        round_money(sum((a.amount for a in previous), Decimal(0)), bill.currency),
+                        "f",
+                    ),
+                    "to": format(round_money(sum(amounts, Decimal(0)), bill.currency), "f"),
                 },
             },
         )
