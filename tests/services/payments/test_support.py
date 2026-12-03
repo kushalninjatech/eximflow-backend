@@ -29,6 +29,7 @@ from app.services.payments_support import (
     settings_read,
     tenant_today,
 )
+from tests.packs.no_pack import country_without_a_pack
 
 
 def _tenant(tz: str, country: str = "IN") -> Tenant:
@@ -50,7 +51,7 @@ def test_local_morning() -> None:
 
 def test_pack_for_tenant_country() -> None:
     assert pack_for(_tenant("UTC", "IN")).code == "IN"
-    assert pack_for(_tenant("UTC", "BR")).code == "_global"
+    assert pack_for(_tenant("UTC", country_without_a_pack())).code == "_global"
     assert pack_for(None).code == "_global"
 
 
