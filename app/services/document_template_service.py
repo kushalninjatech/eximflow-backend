@@ -110,7 +110,7 @@ class DocumentTemplateService:
                 name=t.name,
                 ref=t.ref,
                 source=t.source,
-                languages=list(catalog.available_languages()),
+                languages=list(catalog.offered_languages(t.doc_type)),
             )
             for t in builtin_templates().values()
         ]

@@ -30,14 +30,15 @@ from app.services.compose import formatting as fmt
 from app.services.compose import labels as catalog
 from app.validators.units import convert, normalize_unit
 
-RTL_LANGUAGES = frozenset({"ar", "fa", "he", "ur"})
+# Only languages whose fonts are vendored: add fa/ur/he together with their catalog and fonts.
+RTL_LANGUAGES = frozenset({"ar"})
 # Vendored fonts (see fonts/README.md): (family, weight, file). Inlined as `@font-face` data URIs
 # only into Arabic documents, so every other document is unchanged and stays small.
 _FONT_FILES = (
-    ("Noto Naskh Arabic", "normal", "NotoNaskhArabic-Regular.ttf"),
-    ("Noto Naskh Arabic", "bold", "NotoNaskhArabic-Bold.ttf"),
-    ("Noto Sans", "normal", "NotoSans-Regular.ttf"),
-    ("Noto Sans", "bold", "NotoSans-Bold.ttf"),
+    ("Amiri", "normal", "Amiri-Regular.woff2"),
+    ("Amiri", "bold", "Amiri-Bold.woff2"),
+    ("Noto Sans", "normal", "NotoSans-Regular.woff2"),
+    ("Noto Sans", "bold", "NotoSans-Bold.woff2"),
 )
 
 
@@ -48,7 +49,7 @@ def _font_faces() -> tuple[dict[str, str], ...]:
         {
             "family": family,
             "weight": weight,
-            "uri": "data:font/ttf;base64,"
+            "uri": "data:font/woff2;base64,"
             + base64.b64encode((folder / name).read_bytes()).decode("ascii"),
         }
         for family, weight, name in _FONT_FILES

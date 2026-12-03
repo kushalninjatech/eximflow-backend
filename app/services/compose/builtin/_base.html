@@ -31,13 +31,14 @@ td.num, th.num { text-align: right; }
 .bank { margin-top: 5mm; }
 {% if doc.font_faces %}
 {% for face in doc.font_faces %}
-@font-face { font-family: "{{ face.family }}"; font-weight: {{ face.weight }}; src: url("{{ face.uri }}") format("truetype"); }
+@font-face { font-family: "{{ face.family }}"; font-weight: {{ face.weight }}; src: url("{{ face.uri }}") format("woff2"); }
 {% endfor %}
-body { font-family: "Noto Sans", "Noto Naskh Arabic", "DejaVu Sans", sans-serif; }
-@page { font-family: "Noto Sans", "Noto Naskh Arabic", "DejaVu Sans", sans-serif; }
+body { font-family: "Noto Sans", "Amiri", "DejaVu Sans", sans-serif; }
+@page { font-family: "Noto Sans", "Amiri", "DejaVu Sans", sans-serif; }
 {% endif %}
 {% if doc.dir == "rtl" %}
 body { direction: rtl; }
+h1 { letter-spacing: 0; }
 th, td { text-align: start; }
 td.num, th.num { text-align: end; }
 .letterhead .lines { text-align: end; }

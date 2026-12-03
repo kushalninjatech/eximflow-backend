@@ -557,15 +557,16 @@ class ComposeService:
             if rows:
                 return _tenant_resolved(rows[0])
             found = catalog.supported(language)
-            if found is None:
+            offered = catalog.offered_languages(doc_type)
+            if found is None or found not in offered:
                 raise UnprocessableError(
                     copy.COMPOSE["language_unavailable"].format(
                         language=language,
-                        available=", ".join(catalog.available_languages()),
+                        available=", ".join(offered),
                     ),
                     details={
                         "code": "language_unavailable",
-                        "available": list(catalog.available_languages()),
+                        "available": list(offered),
                     },
                 )
             return _builtin_resolved(builtin(doc_type), found)
@@ -580,7 +581,11 @@ class ComposeService:
                 return _tenant_resolved(chosen[0])
         if candidates:
             return _tenant_resolved(candidates[0])
-        found = catalog.supported(hint) or catalog.supported(workspace) or catalog.DEFAULT_LANGUAGE
+        found = (
+            catalog.automatic_language(hint)
+            or catalog.automatic_language(workspace)
+            or catalog.DEFAULT_LANGUAGE
+        )
         return _builtin_resolved(builtin(doc_type), found)
 
     async def _variants(self, doc_type: ComposeDocType) -> list[str]:
