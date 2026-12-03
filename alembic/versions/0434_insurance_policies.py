@@ -1,7 +1,7 @@
 """insurance policies and credit buyer limits
 
 Revision ID: 0434
-Revises: 0122
+Revises: 0302
 Create Date: 2026-12-03
 
 ADR 0354. `insurance_policies` (marine open cover, marine single voyage, credit; versioned,
@@ -21,7 +21,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0434"
-down_revision: str | None = "0122"
+down_revision: str | None = "0302"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
