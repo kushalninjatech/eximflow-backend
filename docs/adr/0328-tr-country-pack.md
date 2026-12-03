@@ -24,10 +24,11 @@ retention). Customs, KDV treatments, e-Fatura, proceeds and reliefs follow in ot
    and `TCKN` (T.C. Kimlik No, 11 digits, first digit never 0, individual, not printed on trade
    documents: nothing sourced says it must be). Both check-digit algorithms come from Annex C of
    the Vergi Denetim Kurulu Başkanlığı "İHD Sahte Belge Kullanımı — SBK Teknik Kılavuzu", read
-   on a copy hosted by the Tekirdağ chamber of accountants; they match python-stdnum's
-   independent implementations on 20,000 random bodies. **Neither GİB nor NVİ publishes them**
-   (NVİ: the TCKN algorithm "is shared with other public institutions"), and the guide itself
-   says a failed check must only warn. So both are `ChecksumStatus.UNOFFICIAL`: a wrong check
+   on a copy hosted by the Tekirdağ chamber of accountants. The literal test vectors were
+   cross-checked against python-stdnum's independent `tr.vkn` and `tr.tckimlik`, and the tests
+   compare 500 random bodies of each with a reference transcribed from the guide. **Neither GİB
+   nor NVİ publishes them** (NVİ: the TCKN algorithm "is shared with other public
+   institutions"), and the guide itself says a failed check must only warn. So both are `ChecksumStatus.UNOFFICIAL`: a wrong check
    digit is a `tax_id_checksum` **warning** and the id is stored as format-checked, never
    refused. A TCKN starting with 0 fails the format (the guide's field rule V-02). A GİB or NVİ
    publication would let an expert flip them to `VERIFIED` (register entry
@@ -38,8 +39,14 @@ retention). Customs, KDV treatments, e-Fatura, proceeds and reliefs follow in ot
    record types. VUK art. 253 says "five years starting from the calendar year following the
    year they relate to": counted from 1 January of the next year, a 2026 record is kept until
    31 December 2031, which is the end of its own calendar year plus five years. TTK art. 82(6)
-   starts at the end of the calendar year of the entry or voucher. `record_retention` (ADR 0068)
-   is the longest: 10 years over the trade record types.
+   starts at the end of the calendar year of the entry or voucher, so a 2026 invoice is kept
+   until 31 December 2036. `record_retention` (ADR 0068) must cover the longest, but
+   `RecordRetention.retain_until` counts whole years from the issue date and no core code
+   evaluates `StartEvent` yet: 10 years would release that invoice on 15 March 2036. So
+   `record_retention` is **11 years** from the issue date over the trade record types, which
+   always reaches 31 December of the record's year plus ten (a test checks every issue date of
+   2026-2028); a document is kept at most one year longer than the law asks. It goes back to 10
+   when the core counts from the end of the calendar year.
 5. **Calendar**: Saturday and Sunday, python-holidays `TR`. Law 2429 makes Sunday the weekly
    holiday from Saturday 13:00; Saturday as a non-working day is to verify. Ramazan and Kurban
    Bayramı move each year and start at 13:00 on their eves (pack notes).
@@ -58,11 +65,13 @@ retention). Customs, KDV treatments, e-Fatura, proceeds and reliefs follow in ot
 ## Consequences
 
 - `TR` resolves to its own pack: VKN and TCKN are assessed, MERSIS is a typed registration, and
-  a deleted Turkish workspace keeps trade documents 10 years.
+  a deleted Turkish workspace keeps trade documents 11 years from their date, which covers
+  TTK's 10 years from the end of their calendar year.
 - A mistyped VKN or TCKN warns instead of blocking until GİB or NVİ publish the algorithm.
 - `RecordRetention.retain_until` counts from the issue date, while both Turkish rules count from
-  the end of a calendar year: a document issued early in a year is released up to a year before
-  the legal end (issued 15 March 2026: released 15 March 2036, kept by law to 31 December 2036). Fixing it is a core change (ADR 0068), outside this ticket; the gap is in the
-  register (`TR-RECORD-RETENTION`).
+  the end of a calendar year. The extra year closes the gap (issued 15 March 2026: released
+  15 March 2037, kept by law to 31 December 2036) at the cost of keeping documents up to a year
+  longer than required. Counting from the start event is a core change (ADR 0068), outside this
+  ticket; the register entry `TR-RECORD-RETENTION` tracks it.
 - The pack is Basic overall (tax ids, registrations, retention and residency rows are Deep);
   later TR tickets add customs, KDV, e-Fatura, proceeds and reliefs.

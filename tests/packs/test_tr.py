@@ -13,7 +13,7 @@ import random
 import re
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -270,9 +270,18 @@ def test_mersis_is_sixteen_digits_without_a_check_digit() -> None:
 
 
 def _kept_until(start: StartEvent, years: int, record_day: date) -> date:
-    """The last day a record must be kept, for the start events the TR rows use."""
+    """The last day the law keeps a record, read from the row's start event and years. No core
+    code evaluates `StartEvent` yet, so this is the test's reading of the statute (the oracle the
+    deletion rule, `RecordRetention.retain_until`, is checked against below)."""
     assert start is StartEvent.END_OF_CALENDAR_YEAR
     return date(record_day.year + years, 12, 31)
+
+
+def _every_day(first: date, last: date) -> Iterator[date]:
+    day = first
+    while day <= last:
+        yield day
+        day += timedelta(days=1)
 
 
 def test_ac4_retention_vuk_and_ttk() -> None:
@@ -300,13 +309,31 @@ def test_ac4_retention_vuk_and_ttk() -> None:
 
     rule = record_retention("TR")
     assert rule is PACK.record_retention
-    assert rule.years == max(r.years for r in PACK.retention) == 10
+    # `retain_until` counts from the issue date, the law from the end of the calendar year: one
+    # more year than the longest row covers it (pack.py, `_RECORD_RETENTION`).
+    assert rule.years == max(r.years for r in PACK.retention) + 1 == 11
     assert rule.document_types == TRADE_RECORD_TYPES
     assert rule.sources
     assert all(s.startswith(MEVZUAT) for s in rule.sources)
-    assert rule.retain_until("CI", invoice) == date(2036, 3, 15)
+    assert rule.retain_until("CI", invoice) == date(2037, 3, 15)
     assert rule.retain_until("PO", invoice) is None
     assert record_retention("tr") is rule
+
+
+def test_ac4_deletion_never_releases_a_record_before_the_law_does() -> None:
+    """For every issue date (leap days and year ends included), the date a deleted workspace
+    keeps a trade document to is on or after the end of every TR retention row."""
+    rule = record_retention("TR")
+    for issued in _every_day(date(2026, 1, 1), date(2028, 12, 31)):
+        for doc in sorted(TRADE_RECORD_TYPES):
+            kept = rule.retain_until(doc, issued)
+            assert kept is not None, (doc, issued)
+            for row in PACK.retention:
+                assert kept >= _kept_until(row.start, row.years, issued), (row.code, issued)
+            # Never more than a year past the longest row.
+            assert kept <= date(issued.year + 11, 12, 31)
+    assert rule.retain_until("CI", date(2026, 12, 31)) == date(2037, 12, 31)
+    assert rule.retain_until("CI", date(2028, 2, 29)) == date(2039, 2, 28)
 
 
 def test_calendar_residency_and_languages() -> None:

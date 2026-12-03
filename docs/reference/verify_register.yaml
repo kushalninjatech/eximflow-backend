@@ -1495,9 +1495,9 @@ items:
   - id: TR-RECORD-RETENTION
     country: TR
     topic: Record retention after a workspace is deleted
-    assumed: Trade documents are kept 10 years (TTK art. 82(5)), which covers VUK art. 253's 5 years; the deletion rule counts from the issue date, while both laws count from the end of a calendar year.
+    assumed: Trade documents are kept 10 years from the end of their calendar year (TTK art. 82(5)-(6)), which covers VUK art. 253's 5 years. The deletion rule counts whole years from the issue date, so the pack sets 11 years, which always reaches 31 December of the record's year plus ten.
     used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
-    why: Deleting too early breaks a legal duty; counting from the issue date can end up to a year before the legal date.
+    why: Deleting too early breaks a legal duty; the extra year keeps some documents up to a year longer than required, until the core counts from the end of the calendar year.
     source: Türk Ticaret Kanunu 6102 art. 82; Vergi Usul Kanunu 213 art. 253 (mevzuat.gov.tr).
     expert: lawyer
     anchors:

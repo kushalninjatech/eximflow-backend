@@ -106,13 +106,19 @@ REGISTRATIONS: Final = (
 
 # TODO(verify): legal review. VUK art. 253 keeps books and documents 5 years and TTK art. 82(5)
 # keeps books, letters and vouchers 10 years; 10 years covers both for trade documents. Both run
-# from the end of a calendar year, but `RecordRetention` counts from the issue date.
+# from the end of the record's calendar year (TTK art. 82(6)): an invoice of 15 March 2026 is kept
+# to 31 December 2036. `RecordRetention.retain_until` counts whole years from the issue date and
+# no core code evaluates `StartEvent` yet, so 10 years would release it on 15 March 2036, up to a
+# year early. 11 years from the issue date always reaches 31 December of year + 10 (it keeps a
+# document at most one year longer than the law asks). Go back to 10 when the core counts from
+# the end of the calendar year (ADR 0068).
 _RECORD_RETENTION: Final = RecordRetention(
-    years=10,
+    years=11,
     document_types=TRADE_RECORD_TYPES,
     basis=(
-        "Invoices, customs, transport and payment documents: 10 years (Turkish Commercial Code "
-        "art. 82; the Tax Procedure Law's 5 years fall within it)."
+        "Invoices, customs, transport and payment documents: 10 years from the end of the year "
+        "they were issued (Turkish Commercial Code art. 82(5)-(6); the Tax Procedure Law's "
+        "5 years fall within it), so they are kept 11 years from their date."
     ),
     sources=(TTK_6102, VUK_213),
 )
