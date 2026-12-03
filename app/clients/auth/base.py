@@ -59,6 +59,32 @@ class InvitationResult(BaseModel):
     status: str
 
 
+class DirectoryUser(BaseModel):
+    """A user as the auth provider's directory knows them (ADR 0262). Read from the provider's
+    backend API, never from token claims."""
+
+    model_config = ConfigDict(frozen=True)
+
+    subject: str
+    email: str  # the primary email address, lowercased
+    first_name: str | None = None
+    last_name: str | None = None
+
+
+class DirectoryMembership(BaseModel):
+    """A user's membership of an organization in the auth provider (ADR 0262). `role` is the
+    provider's role key (e.g. Clerk's `org:admin`); our roles never come from it (ADR 0009)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    org_external_id: str
+    user_subject: str
+    role: str
+    # Who created the organization, when the provider says: its creator becomes the owner of a
+    # workspace that has none, exactly as the membership webhook decides (ADR 0077).
+    org_created_by: str | None = None
+
+
 class DirectoryError(Exception):
     """The provider refused (`retryable` False) or could not be reached (`retryable` True)."""
 
@@ -78,4 +104,16 @@ class OrganizationDirectory(Protocol):
 
     async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
         """Remove the user from the organization. Not a member any more is not an error."""
+        ...
+
+    async def get_user(self, user_subject: str) -> DirectoryUser | None:
+        """The user, or None when the provider has no such user (or none with an email).
+        Raises `DirectoryError` when the provider refuses or can't be reached (ADR 0262)."""
+        ...
+
+    async def get_membership(
+        self, org_external_id: str, user_subject: str
+    ) -> DirectoryMembership | None:
+        """The user's membership of the organization, or None when they are not a member (or
+        the organization doesn't exist). Raises `DirectoryError` like `get_user` (ADR 0262)."""
         ...
