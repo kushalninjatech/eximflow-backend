@@ -229,3 +229,9 @@ api_router.include_router(e_invoicing.router)
 from app.api.v1.endpoints import master_lists  # noqa: E402
 
 api_router.include_router(master_lists.router)
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.api.v1.endpoints import insurance_policies  # noqa: E402
+
+api_router.include_router(insurance_policies.router)

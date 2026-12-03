@@ -3195,3 +3195,29 @@ def get_master_list_service(
         events=EventRepository(db),
         permissions=current.permissions,
     )
+
+
+# --- #239 insurance policies (ADR 0354)
+from app.repositories.insurance import InsurancePolicyRepository  # noqa: E402
+from app.services.insurance_policy_service import (  # noqa: E402
+    InsurancePolicyService,
+    InsuranceRepositories,
+)
+
+
+def get_insurance_policy_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> InsurancePolicyService:
+    """Insurance policies (ADR 0354): finance data, so `finance:read` / `finance:write`."""
+    return InsurancePolicyService(
+        ctx,
+        InsuranceRepositories(
+            policies=InsurancePolicyRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+    )
