@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.buying_constants import DutySource
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.order_constants import (
     CostSource,
     IncotermCode,
@@ -354,6 +354,7 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
         _percent("advance_pct"),
         _non_negative("advance_amount"),
         *_priced_checks("sales_orders"),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
     )
 
     quotation_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -364,6 +365,10 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("parties.id", ondelete="RESTRICT"), index=True
+    )
+    # --- #38 trade flow: next to `trade_direction` (ADR 0301); existing rows are `direct`.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
     )
     customer_po_number: Mapped[str | None] = mapped_column(String(100), default=None)
     customer_po_date: Mapped[date | None] = mapped_column(Date, default=None)
@@ -467,6 +472,7 @@ class PurchaseOrder(EntityScopedMixin, _PricedHeader, Base):
             name="expected_duty_currency_format",
         ),
         *_priced_checks("purchase_orders"),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
     )
 
     supplier_id: Mapped[uuid.UUID] = mapped_column(
@@ -476,6 +482,10 @@ class PurchaseOrder(EntityScopedMixin, _PricedHeader, Base):
         ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
     )
     order_date: Mapped[date] = mapped_column(Date)
+    # --- #38 trade flow: next to `trade_direction` (ADR 0301); existing rows are `direct`.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
+    )
     cargo_ready_date: Mapped[date | None] = mapped_column(Date, default=None)
     # The date the supplier confirmed the order (PO-04).
     acknowledged_on: Mapped[date | None] = mapped_column(Date, default=None)

@@ -23,7 +23,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.payment_constants import CertificateStatus
 from app.packs.facts import (
     AdvanceFiling,
@@ -742,6 +742,10 @@ class DeclarationFacts:
     registrations: Mapping[str, str] = field(default_factory=dict)
     payment_method: str | None = None
     has_lc: bool = False
+    # --- #38 trade flow (ADR 0301): how the goods move; None when the caller doesn't know,
+    # which a condition treats like `direct` (today's behaviour).
+    trade_flow: TradeFlow | None = None
+    # --- end #38
 
 
 type DeclarationCondition = Callable[[DeclarationFacts], bool]
@@ -994,6 +998,20 @@ class CountryPack:
 
     def declarations_for(self, direction: TradeDirection) -> tuple[DeclarationType, ...]:
         return tuple(d for d in self.declarations if d.direction is direction)
+
+    # --- #38 trade flow (ADR 0301)
+    def declaration_for(self, direction: TradeDirection, flow: TradeFlow) -> DeclarationType | None:
+        """The home-country customs declaration goods moving this way need, or None when the
+        home country takes no declaration for them. Default: the pack's first declaration for
+        the direction for `direct` and `re_export` (the goods cross the home border); None for
+        `merchant` (they never touch it) and `transshipment` (they stay on a through bill of
+        lading, never imported). A pack whose rules differ answers here; the core never decides.
+        """
+        if flow in (TradeFlow.MERCHANT, TradeFlow.TRANSSHIPMENT):
+            return None
+        return next(iter(self.declarations_for(direction)), None)
+
+    # --- end #38
 
     def incentive_program(self, code: str) -> IncentiveProgram | None:
         key = code.strip().upper()

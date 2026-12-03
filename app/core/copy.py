@@ -5982,3 +5982,13 @@ E_INVOICING: Final[dict[str, str]] = {
     "since_required": "Say since when this entity is in scope; without a date no e-invoice is required.",
 }
 EVENT_LINES.update({"entity.e_invoicing_changed": "E-invoicing scope changed"})
+
+
+# --- #38 trade flow (ADR 0301)
+TRADE_FLOW: Final[dict[str, str]] = {
+    "countries": (
+        "For this trade flow the origin and destination must be outside your home country."
+    ),
+    "locked": "The trade flow can't change once a customs declaration exists.",
+}
+# --- end #38

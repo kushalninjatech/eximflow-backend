@@ -17,7 +17,7 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import ActorType, TradeDirection
+from app.core.constants import ActorType, TradeDirection, TradeFlow
 from app.core.execution_constants import FreightTerms, InsuranceResponsibility
 from app.core.shipment_constants import (
     BookingStatus,
@@ -76,6 +76,7 @@ class Shipment(
     __tablename__ = "shipments"
     __table_args__ = (
         enum_check("trade_direction", TradeDirection),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
         enum_check("mode", TransportMode),
         enum_check("incoterm", IncotermCode),
         enum_check("payment_method", PaymentMethod),
@@ -111,6 +112,10 @@ class Shipment(
 
     ref: Mapped[str] = mapped_column(String(40))
     trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
+    # --- #38 trade flow (ADR 0301): direct, re-export, transshipment or merchant trade.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
+    )
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("parties.id"))
     # Us, or the supplier when drop-shipped. NULL means the tenant itself.
     shipper_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
