@@ -1,7 +1,7 @@
 """duty-relief authorisation ledgers: authorisations, their items and links
 
 Revision ID: 0466
-Revises: 0439
+Revises: 0460
 Create Date: 2026-12-03
 
 Written by hand (ADR 0376).
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0466"
-down_revision: str | None = "0439"
+down_revision: str | None = "0460"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
