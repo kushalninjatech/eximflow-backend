@@ -1,7 +1,7 @@
 """duty-credit scrips: scrips, their incentive links and movements
 
 Revision ID: 0468
-Revises: 0439
+Revises: 0466
 Create Date: 2026-12-03
 
 Written by hand (ADR 0377).
@@ -29,7 +29,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0468"
-down_revision: str | None = "0439"
+down_revision: str | None = "0466"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
