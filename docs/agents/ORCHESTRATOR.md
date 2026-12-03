@@ -76,7 +76,7 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
 - **Merged to backend `dev`:** #236 (PR #353), #20 (#355), #17 (#356), #170 (#357), #21 (#360), #18 (#361), #155 (#363); orchestrator fixes #1, #352, #354, #358, #359, #362, #364.
 - **Merged to frontend `dev`:** #8 (PR #170), harness docs (#2, #5, #164).
 - **Open:** backend **PR #365 = #23 autonomy gates** — reviewed, fixes done, fast checks green; waiting for GitHub CI. The `secrets` CI job failed in 14 s on this run (check its log once the run completes: likely the gitleaks history scan, possibly pre-existing — fix or explain before merging). Merge when the `check` job is green.
-- **Full gate on dev:** last run stopped at lint (fixed by #364); rerun after #23 merges.
+- **Full gate on dev (07:35):** 18,054 passed, 2 xfailed (#155 step 10c, intended), 1 failed — the timer-kind inventory test missing `fx_contract.maturity` (#236); fixed by PR #367. Rerun after #23 merges.
 - **Ready next:** frontend #4 (sidebar counts; both blockers merged). New frontend tickets #165–#169 own the `UNTRACKED` entries in `PENDING_MOCKS`.
 - **Batch 2 plan:** E06 wave 0 (#26, #31, #53, #57, #78, #109, #128, #141), pack skeletons #25 and #38 (E07-APAC #298), new-pack skeletons #27 GB, #49 BR, #68 CH, #79 TR, #92 SA, E02 backend wave 1 (#19, #24, #37, #42, #55), E03 wave 0 (#22, frontend #6), E08 #239/#302, E09/E10/E11 wave 0, E13 #181, E14 #74/#131, frontend #4.
 - **Owner decisions open:** `docs/product/DECISIONS.md` (51 rows) and the table in #351. Owner asked to confirm ADR 0250 decision 9 (only experts mark regulatory facts verified).
