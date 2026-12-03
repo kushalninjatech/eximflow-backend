@@ -1151,6 +1151,17 @@ items:
       - {path: app/clients/screening_lists/ca_sema.py, text: "the id is regime + schedule + item"}
       - {path: docs/adr/0234-*.md, text: "uniqueness; repeats get"}
 
+  - id: COMPOSE-AR-LABELS
+    country: global
+    topic: Arabic labels on generated documents
+    assumed: The Arabic words printed on the commercial invoice, proforma invoice and packing list (catalogs/ar.yaml) are correct, idiomatic trade Arabic.
+    used_in: Arabic and bilingual documents (Saudi tax invoices must be in Arabic; GCC buyers expect bilingual documents).
+    why: A mistranslated label on an invoice confuses the buyer, a customs officer or a bank, and Saudi authorities treat the Arabic text as conclusive.
+    source: Review by a native Arabic speaker who works in trade finance or customs (Saudi and UAE usage).
+    expert: customs broker
+    anchors:
+      - {path: app/services/compose/catalogs/ar.yaml, text: "Arabic labels are not yet reviewed"}
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
