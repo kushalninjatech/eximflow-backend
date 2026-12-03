@@ -1,7 +1,7 @@
 """support requests
 
 Revision ID: 0304
-Revises: 0439
+Revises: 0301
 Create Date: 2026-12-03
 
 Written by hand. One new tenant table with forced RLS: `support_requests`, a member's message to the
@@ -22,7 +22,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0304"
-down_revision: str | None = "0439"
+down_revision: str | None = "0301"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
