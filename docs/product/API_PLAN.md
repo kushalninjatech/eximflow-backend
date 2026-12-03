@@ -220,7 +220,7 @@ Rules added by this plan:
 | `GET/POST /shipments/{id}/transport-documents` · `GET/PATCH …/{tid}` | BL/AWB record | SHP-14 | C2 | main |
 | `POST …/transport-documents/{tid}/approve-draft` · `/issue` · `/release` | BL draft → issued → released | SHP-14 | C2 | main |
 | `/shipments/{id}/milestones` list/create/patch/delete | Milestones; each change of a time kept in `revisions` (ETA revisions, ADR 0090) | SHP-03h, SHP-15 | C2 | main |
-| `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` | Required documents checklist | SHP-03f | C2 | main |
+| `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` · `POST …/{code}/reference` | Required documents checklist (destination references, ADR 0285) | SHP-03f | C2 | main |
 | `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | main |
 | `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | main |
 | `POST /shipments/{id}/send-shipping-instructions` | Send the SI to the shipment's forwarder: its contact from master data, the current SI document attached, through `POST /messages` (the person's send is the approval, ADR 0096) | SHP-13 | C2 | main |
