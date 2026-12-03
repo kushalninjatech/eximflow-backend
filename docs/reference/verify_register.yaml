@@ -1470,6 +1470,89 @@ items:
     expert: tax adviser
     anchors:
       - {path: app/packs/ch/facts.py, text: "the language of Swiss invoices"}
+  # --- #79 TR pack
+  # ------------------------------------------------------------------------- Turkey
+  - id: TR-TAX-ID-CHECK-DIGITS
+    country: TR
+    topic: VKN and TCKN check digits
+    assumed: The VKN's 10th digit and the TCKN's last two follow Annex C of the Vergi Denetim Kurulu SBK technical guide (read on a copy hosted by the Tekirdağ chamber of accountants), and a TCKN never starts with 0; neither GİB nor NVİ publishes them, so a mismatch only warns (ChecksumStatus.UNOFFICIAL).
+    used_in: Party and company tax ids (VKN, TCKN) in the Türkiye pack; tax-id assessment (ADR 0119).
+    why: A wrong algorithm warns on every real id; a published one could make a mismatch an error (VERIFIED) and catch typos before documents go out.
+    source: GİB (gib.gov.tr) for the VKN algorithm; NVİ (nvi.gov.tr) for the TCKN, which says the algorithm is shared with public institutions only.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "GİB's own VKN check-digit algorithm"}
+  - id: TR-MERSIS-NUMBER
+    country: TR
+    topic: MERSIS number format
+    assumed: The MERSIS number is 16 digits with no public check digit (Ministry of Trade FAQ), and need not be printed on trade documents.
+    used_in: Company registrations in the Türkiye pack (MERSIS).
+    why: A wrong length refuses a real number; if trade documents must carry it, invoices and letters miss a required field.
+    source: Ticaret Sicili Yönetmeliği (mevzuat.gov.tr) and TTK art. 39 on what business documents print.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "the MERSIS number's 16 digits"}
+  - id: TR-RECORD-RETENTION
+    country: TR
+    topic: Record retention after a workspace is deleted
+    assumed: Trade documents are kept 10 years (TTK art. 82(5)), which covers VUK art. 253's 5 years; the deletion rule counts from the issue date, while both laws count from the end of a calendar year.
+    used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
+    why: Deleting too early breaks a legal duty; counting from the issue date can end up to a year before the legal date.
+    source: Türk Ticaret Kanunu 6102 art. 82; Vergi Usul Kanunu 213 art. 253 (mevzuat.gov.tr).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "legal review. VUK art. 253"}
+      - {data: "pack:TR:retention:TTK_COMMERCIAL_RECORDS"}
+  - id: TR-VUK-RETENTION-START
+    country: TR
+    topic: Start of the VUK five-year retention
+    assumed: VUK art. 253's five years run from 1 January of the year after the record's year, so a 2026 record is kept until 31 December 2031 (the end of the record's calendar year plus five years).
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes tax records early or keeps them a year too long.
+    source: Vergi Usul Kanunu 213 art. 253 (mevzuat.gov.tr) and GİB guidance on the retention period.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TR:retention:VUK_BOOKS_AND_DOCUMENTS"}
+  - id: TR-TARIFF-DIGITS
+    country: TR
+    topic: GTİP tariff digits
+    assumed: The Turkish customs tariff schedule (GTİP) uses 12 digits for imports and exports.
+    used_in: Tariff codes on products and declarations for Türkiye.
+    why: A wrong length refuses valid tariff codes or accepts incomplete ones.
+    source: Ministry of Trade, Türk Gümrük Tarife Cetveli (ticaret.gov.tr).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "GTİP is 12 digits"}
+  - id: TR-WORKING-WEEK
+    country: TR
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; Law 2429 makes only Sunday the weekly holiday (from Saturday 13:00). Holidays come from python-holidays (TR), whose religious holiday dates are computed.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday date moves every deadline counted in working days.
+    source: Law 2429 (mevzuat.gov.tr) and the yearly holiday announcements.
+    expert: customs broker
+    anchors:
+      - {data: "pack:TR:calendar"}
+  - id: TR-KVKK-TRANSFERS
+    country: TR
+    topic: Personal data transfers abroad (KVKK art. 9)
+    assumed: Hosting a Turkish tenant in the EU cell is a transfer abroad needing an appropriate safeguard (no adequacy decision found); a standard contract is notified to the Authority within five business days.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Without a valid safeguard the transfer is unlawful; a late notification is a breach.
+    source: KVKK Law 6698 art. 9 as amended by Law 7499 (mevzuat.gov.tr); KVKK Board decisions (kvkk.gov.tr).
+    expert: lawyer
+    anchors:
+      - {data: "pack:TR:residency:KVKK_TRANSFERS_ABROAD:2024-06-01.."}
+  - id: TR-BOOKS-LANGUAGE
+    country: TR
+    topic: Language of books and records
+    assumed: Books and records are kept in Turkish, with other-language entries allowed alongside (TTK art. 65(1), VUK art. 215(1)); nothing is assumed about trade documents.
+    used_in: Document language rules (doc-languages, ADR 0243).
+    why: If invoices or other trade documents must be in Turkish too, documents in English only are non-compliant.
+    source: Türk Ticaret Kanunu 6102 art. 65; Vergi Usul Kanunu 213 art. 215 (mevzuat.gov.tr).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TR:document_language:RECORDS"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
