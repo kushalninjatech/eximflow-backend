@@ -21,9 +21,10 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.master_list_constants import CODE_PATTERN, PlaceKind
+from app.core.master_list_constants import CODE_PATTERN, EntryKind, PlaceKind
 from app.core.reference_constants import UnitKind
 from app.schemas.common import CountryCode, DecimalIn, Name, StrictModel, UnitCode, _upper
+from app.schemas.money import Notes
 
 
 def _plain(value: Decimal) -> str:
@@ -35,7 +36,6 @@ def _plain(value: Decimal) -> str:
 Exact = Annotated[Decimal, PlainSerializer(_plain, return_type=str, when_used="json")]
 
 EntryCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=CODE_PATTERN)]
-Notes = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Symbol = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
 Subdivision = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)]
 Locode = Annotated[
@@ -86,11 +86,11 @@ class MasterEntryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    kind: str
+    kind: EntryKind
     code: str
     name: str
     notes: str | None
-    unit_kind: str | None
+    unit_kind: UnitKind | None
     symbol: str | None
     base_code: str | None
     factor_to_base: Exact | None
@@ -100,7 +100,7 @@ class MasterEntryRead(BaseModel):
     tare_kg: Exact | None
     country_code: str | None
     subdivision: str | None
-    place_kind: str | None
+    place_kind: PlaceKind | None
     nearest_port: str | None
     archived_at: datetime | None
     created_at: datetime

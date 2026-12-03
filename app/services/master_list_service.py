@@ -144,6 +144,8 @@ class MasterListService:
         await self._check_references(kind, merged, only=changes.keys())
         if "code" in changes and changes["code"] != entry.code:
             await self._check_code(kind, changes["code"], exclude=entry.id)
+        if all(getattr(entry, f) == v for f, v in changes.items()):
+            return MasterEntryRead.model_validate(entry)  # nothing changed: no version bump
         before = MasterEntryRead.model_validate(entry).model_dump(mode="json")
         for field, value in changes.items():
             setattr(entry, field, value)

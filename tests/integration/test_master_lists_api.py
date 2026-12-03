@@ -189,3 +189,27 @@ async def test_ac7_trade_read_member_reads_but_cannot_write(
     ).status_code == 403
     assert (await client.delete(url, headers=with_etag(viewer, 1))).status_code == 403
     assert (await client.post(f"{url}/restore", headers=viewer)).status_code == 403
+
+
+async def test_patch_code_rules_and_noop_patch(client: httpx.AsyncClient, ws: Workspace) -> None:
+    first = await ok(await _post(client, ws, "units", UNIT), 201)
+    other = await ok(await _post(client, ws, "units", {**UNIT, "code": "BAG25"}), 201)
+    url = f"{URL}/units/{other['id']}"
+    problem(
+        await client.patch(url, json={"code": "KGM"}, headers=with_etag(ws.headers(), 1)),
+        409,
+        "code_is_standard",
+    )
+    problem(
+        await client.patch(url, json={"code": first["code"]}, headers=with_etag(ws.headers(), 1)),
+        409,
+        "code_taken",
+    )
+    # A PATCH that changes nothing keeps the version (and writes no audit row).
+    same = await ok(
+        await client.patch(url, json={"name": other["name"]}, headers=with_etag(ws.headers(), 1))
+    )
+    assert same["version"] == 1
+    # Archiving a live entry answers 204.
+    gone = await client.delete(f"{URL}/units/{first['id']}", headers=with_etag(ws.headers(), 1))
+    assert gone.status_code == 204
