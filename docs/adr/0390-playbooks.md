@@ -25,7 +25,9 @@ screen TSK-03 already defines the wire shape; this ADR fixes how it is stored an
    same id twice in one request is 422 `step_id_repeated`.
 3. **Assignee** is `null` (unassigned), the literal `"owner"` (the shipment's owner, resolved when
    the playbook is applied) or a member's user id. A user id must belong to an active member when
-   the steps are written (422 `assignee_not_member`); a member who leaves later is the apply
+   the steps are written (422 `assignee_not_member`); every steps PATCH re-checks every member assignee, unchanged ones included, so after a member is
+   disabled a reorder or retitle returns 422 until that step is reassigned ("active member now");
+   a member who leaves later is the apply
    ticket's concern (it falls back to unassigned and says so).
 4. **Archive, not delete.** `DELETE` sets `archived_at` (204, `If-Match`). The live name is unique
    per workspace, case-insensitively (partial unique index, 409 `playbook_name_taken`), so an

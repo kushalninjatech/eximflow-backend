@@ -6511,6 +6511,7 @@ MATCHED_ON_LABELS.update({"title": "Title"})
 PLAYBOOKS: Final[dict[str, str]] = {
     "not_found": "We couldn't find that playbook.",
     "name_taken": "A playbook called “{name}” already exists. Pick another name.",
+    "name_taken_race": "A playbook with that name already exists. Pick another name.",
     "archived": "This playbook is archived. Create a new one instead.",
     "assignee_not_member": "A step's assignee must be an active member of this workspace.",
     "step_id_repeated": "Each step can appear once in the list.",

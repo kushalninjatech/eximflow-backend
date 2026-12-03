@@ -23,7 +23,7 @@ def _name_taken(exc: IntegrityError) -> Exception:
     if NAME_INDEX not in str(exc.orig):
         return exc
     return ConflictError(
-        copy.PLAYBOOKS["name_taken"].format(name="that name"),
+        copy.PLAYBOOKS["name_taken_race"],
         details={"code": "playbook_name_taken"},
     )
 
@@ -50,15 +50,9 @@ class PlaybookRepository(BaseRepository[Playbook]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def get_live(self, playbook_id: uuid.UUID, *, lock: bool = False) -> Playbook | None:
-        stmt = select(Playbook).where(Playbook.id == playbook_id, Playbook.archived_at.is_(None))
-        if lock:
-            stmt = stmt.with_for_update()
-        return (await self.db.execute(stmt)).scalar_one_or_none()
-
     async def name_taken(self, name: str, *, exclude: uuid.UUID | None = None) -> bool:
         stmt = select(Playbook.id).where(
-            func.lower(Playbook.name) == name.lower(), Playbook.archived_at.is_(None)
+            func.lower(Playbook.name) == func.lower(name), Playbook.archived_at.is_(None)
         )
         if exclude is not None:
             stmt = stmt.where(Playbook.id != exclude)
@@ -70,7 +64,7 @@ class PlaybookRepository(BaseRepository[Playbook]):
         """By `(lower(name), id)`; the cursor carries the last row's sort key."""
         size = clamp_limit(limit)
         key = func.lower(Playbook.name)
-        stmt = select(Playbook)
+        stmt = select(Playbook, key)
         if not include_archived:
             stmt = stmt.where(Playbook.archived_at.is_(None))
         if cursor is not None:
@@ -79,10 +73,10 @@ class PlaybookRepository(BaseRepository[Playbook]):
             if not isinstance(name, str) or not isinstance(last_id, uuid.UUID):
                 raise BadRequestError("This page link is no longer valid. Reload the list.")
             stmt = stmt.where(tuple_(key, Playbook.id) > tuple_(name, last_id))
-        rows = list(
-            (await self.db.execute(stmt.order_by(key, Playbook.id).limit(size + 1))).scalars()
-        )
+        found = (await self.db.execute(stmt.order_by(key, Playbook.id).limit(size + 1))).all()
+        rows = [row[0] for row in found]
         if len(rows) <= size:
             return rows, None
-        rows = rows[:size]
-        return rows, encode_cursor((rows[-1].name.lower(), rows[-1].id))
+        # The cursor carries the database's own lower(name), never Python's: they differ for
+        # non-ASCII names under a C locale.
+        return rows[:size], encode_cursor((found[size - 1][1], rows[size - 1].id))

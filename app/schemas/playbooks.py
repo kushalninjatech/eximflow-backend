@@ -25,7 +25,7 @@ DEFAULT_AT_HOUR = 10
 PlaybookName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
-PlaybookDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)]
+PlaybookDescription = Annotated[str, StringConstraints(strip_whitespace=True)]
 AppliesTo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 StepTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 ChecklistLine = Annotated[
