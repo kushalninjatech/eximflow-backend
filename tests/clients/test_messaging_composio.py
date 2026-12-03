@@ -327,7 +327,11 @@ def test_factory_with_the_fake_sender_has_only_the_auth_action_senders() -> None
 
 def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> None:
     settings = _settings(app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="fake")
-    assert set(build_action_senders(settings)) == {"notification.email", *ALWAYS_KINDS}
+    assert set(build_action_senders(settings)) == {
+        "notification.email",
+        "support.email",
+        *ALWAYS_KINDS,
+    }
 
 
 # ---------------------------------------------------------------- a person's own sends (ADR 0096)

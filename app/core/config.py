@@ -282,6 +282,12 @@ class Settings(BaseSettings):
     # the system mailer: fake (development/test only) or none (no notification email).
     mailer_provider: str = "fake"
     mailer_from_address: str = "notifications@eximflow.online"
+    # --- #55 support requests
+    # Where "Contact support" mail goes (outbox kind `support.email`), and how many requests one
+    # member may send per hour.
+    support_inbox_address: str = "hello@eximflow.online"
+    support_requests_per_hour: int = Field(default=10, ge=1)
+    # --- end #55
     export_max_rows: int = Field(default=100_000, ge=1)
     export_ttl_days: int = Field(default=7, ge=1)
     export_signed_url_ttl_s: int = Field(default=900, ge=60)

@@ -512,3 +512,9 @@ __all__ += ["InsuranceBuyerLimit", "InsurancePolicy"]
 from app.models.template_buyer_variant import TemplateBuyerVariant  # noqa: E402
 
 __all__ += ["TemplateBuyerVariant"]
+
+
+# --- #55 support requests
+from app.models.support_request import SupportRequest  # noqa: E402
+
+__all__ += ["SupportRequest"]

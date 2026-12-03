@@ -6090,3 +6090,26 @@ SETUP.update(
         "getting_started_restored": "Getting-started checklist restored",
     }
 )
+
+
+# --- #55 support requests
+SUPPORT: Final[dict[str, str]] = {
+    "audit_summary": "Sent a support request {reference}.",
+    "email_subject": "[{reference}] {kind} from {workspace}",
+    "email_summary": "Support request {reference}",
+    "kind_labels_error_report": "Error report",
+    "kind_labels_question": "Question",
+    "kind_labels_feedback": "Feedback",
+    "email_body": (
+        "Support request {reference} ({kind})\n"
+        "\n"
+        "Workspace: {workspace} ({tenant_id})\n"
+        "From: {email} ({user_id})\n"
+        "Page: {page}\n"
+        "Error reference: {error_reference}\n"
+        "\n"
+        "{message}\n"
+    ),
+    "none_given": "(none)",
+    "workspace_not_found": "We could not find your workspace. Sign in again and retry.",
+}
