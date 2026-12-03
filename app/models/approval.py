@@ -37,11 +37,14 @@ from app.core.approval_constants import (
     ApprovalStatus,
     AutomationKey,
     AutonomyLevel,
+    DecidedVia,
     FeedbackKind,
     RecipientClass,
+    RejectReasonCode,
     RouteReason,
 )
 from app.core.constants import Channel
+from app.core.provenance import ContentProvenance, Provenance
 from app.db.base import (
     AuditMixin,
     Base,
@@ -124,6 +127,20 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         CheckConstraint(
             "desk_turn_id IS NULL OR desk_case_id IS NOT NULL", name="desk_turn_has_case"
         ),
+        # Earned autonomy v2 (ADR 0213, migration 0122).
+        enum_check("trigger_provenance", Provenance, nullable=True),
+        enum_check("content_provenance", ContentProvenance, nullable=True),
+        enum_check("reject_reason_code", RejectReasonCode, nullable=True),
+        enum_check("decided_via", DecidedVia, nullable=True),
+        # Gate evidence and readiness read one exact policy key's recent decisions.
+        Index(
+            "ix_approvals_policy_key",
+            "tenant_id",
+            "automation",
+            "action_type",
+            "recipient_class",
+            "decided_at",
+        ),
     )
 
     automation: Mapped[str] = mapped_column(String(32))
@@ -187,6 +204,15 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         ForeignKey("desk_cases.id", ondelete="RESTRICT"), default=None
     )
     desk_turn_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # Where it came from (ADR 0213): the least trusted provenance of the facts that triggered it,
+    # and who chose the words. NULL on approvals from before migration 0122 or from callers that
+    # didn't say (routed to a person: unknown is untrusted).
+    trigger_provenance: Mapped[str | None] = mapped_column(String(32), default=None)
+    content_provenance: Mapped[str | None] = mapped_column(String(40), default=None)
+    # Why a person rejected it (optional for people; the critical codes block a gate).
+    reject_reason_code: Mapped[str | None] = mapped_column(String(32), default=None)
+    # Where a person decided it, when the channel says (web, app, WhatsApp, MCP).
+    decided_via: Mapped[str | None] = mapped_column(String(16), default=None)
 
 
 class AutonomyPolicy(
@@ -221,6 +247,9 @@ class AutonomyPolicy(
             " AND edited_total >= 0 AND rejected_total >= 0",
             name="stats_non_negative",
         ),
+        CheckConstraint(
+            "max_auto_per_day IS NULL OR max_auto_per_day > 0", name="max_auto_per_day_positive"
+        ),
     )
 
     automation: Mapped[str] = mapped_column(String(32))
@@ -236,6 +265,12 @@ class AutonomyPolicy(
     rejected_total: Mapped[int] = mapped_column(default=0)
     last_rejection_at: Mapped[datetime | None] = mapped_column(default=None)
     last_decision_at: Mapped[datetime | None] = mapped_column(default=None)
+    # At most this many automatic actions a day under this policy (ADR 0210 §5.1; enforced by
+    # part 2 of ADR 0213). Set to the gate's cap when a level is raised without one.
+    max_auto_per_day: Mapped[int | None] = mapped_column(default=None)
+    # Lowered to always_ask without a person asking (`DemotionReason`).
+    demoted_at: Mapped[datetime | None] = mapped_column(default=None)
+    demoted_reason: Mapped[str | None] = mapped_column(String(32), default=None)
 
 
 class Feedback(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

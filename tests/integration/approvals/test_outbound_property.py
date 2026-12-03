@@ -24,6 +24,7 @@ from app.core.approval_constants import (
     action_spec,
 )
 from app.core.autonomy import policy_violation
+from app.core.autonomy_gates import gate_allows
 from app.core.constants import ActorType
 from app.core.exceptions import AppError
 from app.core.tenancy import TenantContext
@@ -89,7 +90,9 @@ async def _set_policy(ws: Workspace, data: st.DataObject) -> None:
     action = data.draw(st.sampled_from(sorted(AUTOMATION_ACTIONS[automation])), "p_action")
     cls = data.draw(st.sampled_from(CLASSES), "p_class")
     level = data.draw(st.sampled_from(sorted(AutonomyLevel)), "p_level")
-    if policy_violation(action, cls, level) is not None:
+    # Levels no policy may hold: the never list and sensitive classes (400), and pairs whose
+    # autonomy gate doesn't reach the level (409, ADR 0213). The helper seeds met evidence.
+    if policy_violation(action, cls, level) is not None or not gate_allows(action, cls, level):
         level = AutonomyLevel.ALWAYS_ASK
     await set_policy(
         ws,
@@ -158,6 +161,13 @@ async def _check_invariants(ws: Workspace) -> None:
             )
             assert approval.action_type not in NEVER_AUTOMATIC
             assert approval.recipient_class not in SENSITIVE_RECIPIENT_CLASSES
+            # Only a gated pair, worded by our template (ADR 0213).
+            assert gate_allows(
+                ActionType(approval.action_type),
+                RecipientClass(policy.recipient_class),
+                AutonomyLevel(policy.level),
+            )
+            assert approval.content_provenance == "template"
             assert not approval.first_contact
             assert approval.risk_flags == []
             assert item.not_before is not None, "automatic items always get an undo window"
@@ -176,6 +186,11 @@ async def _check_invariants(ws: Workspace) -> None:
                     AutonomyLevel(policy.level),
                 )
                 is None
+            )
+            assert gate_allows(
+                ActionType(policy.action_type),
+                RecipientClass(policy.recipient_class),
+                AutonomyLevel(policy.level),
             )
 
 

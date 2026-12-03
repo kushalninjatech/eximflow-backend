@@ -1,12 +1,15 @@
 """Automations screen: stats per automation and its autonomy policies (BUILD_PROMPT §1.4, §10).
 
 Levels change only when a person sets them here (or "allow similar" on an approval). Earned
-autonomy only ever produces suggestions.
+autonomy only ever produces suggestions. Raising a level above `always_ask` needs the pair's
+autonomy gate to be met on this workspace's evidence (ADR 0213): otherwise 409
+`autonomy_gate_not_met`. Lowering is always allowed.
 """
 
 from __future__ import annotations
 
 import builtins
+from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,8 +23,17 @@ from app.core.approval_constants import (
     RecipientClass,
 )
 from app.core.autonomy import DEFAULT_RAISE_AFTER, EarnedStats, policy_violation, suggest_level
+from app.core.autonomy_gates import (
+    STRUCTURAL_CHECKS,
+    ApprovalTally,
+    GateEvidence,
+    evaluate_gate,
+    gate_for,
+    golden_not_run,
+)
 from app.core.constants import AuditAction
 from app.core.exceptions import BadRequestError
+from app.core.shadow_metrics import empty_agreement
 from app.core.tenancy import TenantContext
 from app.models.approval import AutonomyPolicy
 from app.repositories.approval import ApprovalRepositories, AutomationCounts
@@ -34,6 +46,12 @@ from app.schemas.automation import (
     PolicyStats,
     PolicyWrite,
     ratio,
+)
+from app.services.automation_readiness_service import (
+    AutonomyGateNotMetError,
+    DbGateEvidence,
+    GateEvidenceSource,
+    require_gate,
 )
 
 SUBJECT = "autonomy_policy"
@@ -56,10 +74,12 @@ class AutomationService:
         repos: ApprovalRepositories,
         *,
         raise_after: int = DEFAULT_RAISE_AFTER,
+        evidence: GateEvidenceSource | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._raise_after = raise_after
+        self._evidence: GateEvidenceSource = evidence or DbGateEvidence.on(repos)
 
     async def list(self) -> builtins.list[AutomationRead]:
         now = clock.now()
@@ -98,20 +118,24 @@ class AutomationService:
             recipient_class=body.recipient_class.value,
             actor_id=self._ctx.actor_id,
         )
+        max_auto = await self._check_gate(key, body, policy)
         conditions = body.conditions.to_json()
         before = {
             "level": policy.level,
             "confidence_threshold": _str(policy.confidence_threshold),
             "conditions": dict(policy.conditions),
+            "max_auto_per_day": policy.max_auto_per_day,
         }
         after = {
             "level": body.level.value,
             "confidence_threshold": _str(body.confidence_threshold),
             "conditions": conditions,
+            "max_auto_per_day": max_auto,
         }
         policy.level = body.level.value
         policy.confidence_threshold = body.confidence_threshold
         policy.conditions = conditions
+        policy.max_auto_per_day = max_auto
         changes = {k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]}
         if changes:
             policy.version += 1
@@ -145,6 +169,54 @@ class AutomationService:
                 },
             )
         return self.policy_read(policy)
+
+    async def _check_gate(
+        self, key: AutomationKey, body: PolicyWrite, policy: AutonomyPolicy
+    ) -> int | None:
+        """The policy's daily cap after this write; 409 `autonomy_gate_not_met` when a raise
+        lacks the gate's evidence, or a level kept above always_ask breaks the gate's rules."""
+        target, current = body.level, AutonomyLevel(policy.level)
+        cap = (
+            body.max_auto_per_day if body.max_auto_per_day is not None else policy.max_auto_per_day
+        )
+        if target is AutonomyLevel.ALWAYS_ASK:
+            return cap
+        gate = gate_for(body.action_type, body.recipient_class)
+        if cap is None and gate is not None:
+            cap = gate.cap_per_day
+        if LEVEL_LADDER.index(target) > LEVEL_LADDER.index(current):
+            await require_gate(
+                self._evidence,
+                key,
+                body.action_type,
+                body.recipient_class,
+                target,
+                current_level=current,
+                max_auto_per_day=cap,
+            )
+            return cap
+        if LEVEL_LADDER.index(target) < LEVEL_LADDER.index(current):
+            return cap  # lowering is always allowed
+        # The same level again: the evidence was checked when it was raised; the policy itself must
+        # still fit its gate (one exists, allows the level, cap within the gate's).
+        result = evaluate_gate(
+            body.action_type,
+            body.recipient_class,
+            target,
+            GateEvidence(
+                shadow=empty_agreement(body.action_type.value, body.recipient_class.value),
+                approvals=ApprovalTally(),
+                golden=golden_not_run(None, "not_needed"),
+            ),
+            current_level=current,
+            max_auto_per_day=cap,
+        )
+        structural = replace(
+            result, checks=tuple(c for c in result.checks if c.key in STRUCTURAL_CHECKS)
+        )
+        if not structural.met:
+            raise AutonomyGateNotMetError(structural, body.action_type, body.recipient_class)
+        return cap
 
     async def suggestions(self) -> builtins.list[AutonomySuggestionRead]:
         """Every policy with an earned-autonomy suggestion, raises first. Never applied here."""
@@ -251,6 +323,9 @@ class AutomationService:
                 if suggestion
                 else None
             ),
+            max_auto_per_day=policy.max_auto_per_day,
+            demoted_at=policy.demoted_at,
+            demoted_reason=policy.demoted_reason,
             version=policy.version,
             updated_at=policy.updated_at,
         )

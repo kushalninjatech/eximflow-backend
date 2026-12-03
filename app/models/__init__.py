@@ -446,3 +446,8 @@ from app.models.fx_contract import (  # noqa: E402
 )
 
 __all__ += ["FxContract", "FxContractRollover", "FxContractUtilisation"]
+
+# --- #23 autonomy gates (ADR 0213)
+from app.models.ai_workspace_settings import AIWorkspaceSettings  # noqa: E402
+
+__all__ += ["AIWorkspaceSettings"]

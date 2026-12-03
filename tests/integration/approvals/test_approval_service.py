@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -37,6 +38,7 @@ from app.schemas.approval import ApproveRequest, MessageEdits, RejectRequest
 from app.schemas.auth import CurrentUser
 from app.schemas.automation import PolicyConditions
 from app.services.approval_service import ApprovalService
+from app.services.automation_readiness_service import AutonomyGateNotMetError
 from tests.integration.approvals.conftest import (
     NOW,
     Recipient,
@@ -51,6 +53,7 @@ from tests.integration.approvals.conftest import (
     set_policy,
     settings,
 )
+from tests.integration.autonomy.evidence import seed_gate_evidence
 from tests.integration.conftest import Workspace
 
 DE_IBAN = "DE89 3704 0044 0532 0130 00"
@@ -491,7 +494,10 @@ async def test_limits_do_not_apply_to_messages_or_rejections(
 # ---------------------------------------------------------------- allow similar
 
 
-async def test_allow_similar_creates_a_scoped_policy(ws: Workspace, forwarder: Recipient) -> None:
+async def test_allow_similar_creates_a_scoped_policy(
+    ws: Workspace, forwarder: Recipient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)  # the gate allows the raise (ADR 0213)
     a = (await propose(ws, proposal(forwarder))).approval
     await decide(ws, await actor(ws), a.id, ApproveRequest(allow_similar=True))
     [policy] = await rows(ws, AutonomyPolicy)
@@ -514,8 +520,9 @@ async def test_allow_similar_creates_a_scoped_policy(ws: Workspace, forwarder: R
 
 
 async def test_allow_similar_adds_parties_and_never_lowers(
-    ws: Workspace, forwarder: Recipient
+    ws: Workspace, forwarder: Recipient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)  # the gate allows the raise (ADR 0213)
     other = await make_recipient(ws)
     await mark_contacted(ws, other)
     owner = await actor(ws)
@@ -544,7 +551,10 @@ async def test_allow_similar_needs_owner_or_admin(
     assert await outbox_for(ws, a.id) == []
 
 
-async def test_admin_may_allow_similar(ws: Workspace, forwarder: Recipient) -> None:
+async def test_admin_may_allow_similar(
+    ws: Workspace, forwarder: Recipient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)  # the gate allows the raise (ADR 0213)
     admin = await actor(ws, await ws.add_member(Role.ADMIN))
     a = (await propose(ws, proposal(forwarder))).approval
     assert await decide(ws, admin, a.id, ApproveRequest(allow_similar=True)) is (
@@ -555,7 +565,8 @@ async def test_admin_may_allow_similar(ws: Workspace, forwarder: Recipient) -> N
 async def test_allow_similar_is_refused_for_never_automatic(ws: Workspace) -> None:
     approval_id = await money_approval(ws)
     owner = await actor(ws)
-    # select_freight_quote is allowed; move_money is not.
+    # move_money is never automatic (400); select_freight_quote has no autonomy gate, so it can't
+    # be raised either (409 autonomy_gate_not_met, ADR 0210 §5.1).
     bank = await make_recipient(ws, roles=("bank",))
     move = (
         await propose(
@@ -573,9 +584,26 @@ async def test_allow_similar_is_refused_for_never_automatic(ws: Workspace) -> No
     ).approval
     with pytest.raises(BadRequestError):
         await decide(ws, owner, move.id, ApproveRequest(allow_similar=True))
-    assert await decide(ws, owner, approval_id, ApproveRequest(allow_similar=True)) is (
-        ApprovalStatus.APPROVED
-    )
+    with pytest.raises(AutonomyGateNotMetError) as refused:
+        await decide(ws, owner, approval_id, ApproveRequest(allow_similar=True))
+    assert refused.value.details is not None
+    assert refused.value.details["missing"] == ["gate: none for this action and recipient class"]
+    # Nothing was decided: the approval still waits and no policy was raised.
+    assert await decide(ws, owner, approval_id) is ApprovalStatus.APPROVED
+    assert all(p.level == "always_ask" for p in await rows(ws, AutonomyPolicy))
+
+
+async def test_allow_similar_without_gate_evidence_is_refused_and_changes_nothing(
+    ws: Workspace, forwarder: Recipient
+) -> None:
+    a = (await propose(ws, proposal(forwarder))).approval
+    with pytest.raises(AutonomyGateNotMetError) as refused:
+        await decide(ws, await actor(ws), a.id, ApproveRequest(allow_similar=True))
+    assert refused.value.details is not None
+    assert refused.value.details["code"] == "autonomy_gate_not_met"
+    assert "samples: 0 of 30" in refused.value.details["missing"]
+    assert await rows(ws, AutonomyPolicy) == []
+    assert await outbox_for(ws, a.id) == []
 
 
 async def test_allow_similar_is_refused_for_government(ws: Workspace) -> None:

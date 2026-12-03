@@ -41,11 +41,13 @@ from app.core.approval_constants import (
     AutonomyLevel,
     FeedbackKind,
     RecipientClass,
+    RejectReasonCode,
     RiskFlag,
     RouteReason,
     action_spec,
 )
 from app.core.autonomy import (
+    PROVENANCE_FLAGS,
     ActionView,
     EarnedStats,
     PolicyView,
@@ -55,8 +57,10 @@ from app.core.autonomy import (
     decide_route,
     effective_recipient_class,
     policy_violation,
+    provenance_flags,
     record_decision,
 )
+from app.core.autonomy_gates import gate_for
 from app.core.config import get_settings
 from app.core.constants import AuditAction, Channel, OutboxStatus, Role
 from app.core.delivery import recipient_time_zone
@@ -69,6 +73,7 @@ from app.core.exceptions import (
 )
 from app.core.ids import new_id
 from app.core.outbound_scanner import PriceFact, ScanContext, ScanResult, scan_outbound
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import ShadowJob
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
@@ -100,6 +105,11 @@ from app.schemas.auth import CurrentUser
 from app.schemas.shadow import ProposalShadowOutput, ShadowRunCreate
 from app.services.approval_guards import ApprovalGuards
 from app.services.approval_guards import guards as default_guards
+from app.services.automation_readiness_service import (
+    DbGateEvidence,
+    GateEvidenceSource,
+    require_gate,
+)
 from app.services.payee_checks import payee_risk_flags
 from app.services.shadow.sink import ShadowSink
 from app.services.subject_access import SubjectAccess
@@ -214,9 +224,12 @@ class ApprovalService:
         shadow: ShadowSink | None = None,
         shadow_job: ShadowJob | None = None,
         policy: AccessPolicy | None = None,
+        gate_evidence: GateEvidenceSource | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
+        # What "allow similar" checks before raising a policy (ADR 0213).
+        self._gate_evidence: GateEvidenceSource = gate_evidence or DbGateEvidence.on(repos)
         # Shadow mode (ADR 0212): `propose` records what it would have done in this sink and
         # writes no approval, timer or outbox item. Only code running a job in shadow gets one.
         if (shadow is None) != (shadow_job is None):
@@ -264,6 +277,11 @@ class ApprovalService:
             flags.add(RiskFlag.FIRST_CONTACT.value)
         if data.action_type is ActionType.MOVE_MONEY:
             flags |= set(await self._money_flags(data.recipient_party_id, payload, data.money))
+        # Where it came from (ADR 0213): shown as flags; routing answers them with its own
+        # reasons (an unstated provenance is routed to a person too).
+        flags |= set(
+            provenance_flags(data.action_type, data.trigger_provenance, data.content_provenance)
+        )
 
         policy = await self._r.policies.get_exact(
             data.automation.value, data.action_type.value, recipient.recipient_class.value
@@ -276,10 +294,12 @@ class ApprovalService:
                 party_id=data.recipient_party_id,
                 money_amount=data.money.amount if data.money else None,
                 money_currency=data.money.currency if data.money else None,
+                trigger_provenance=data.trigger_provenance,
+                content_provenance=data.content_provenance,
             ),
             _policy_view(policy),
             data.confidence,
-            sorted(flags),
+            sorted(flags - PROVENANCE_FLAGS),
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
         if decision.automatic and await self._automatic_paused():
@@ -322,6 +342,8 @@ class ApprovalService:
                 dedupe_key=data.dedupe_key,
                 desk_case_id=data.desk_case_id,
                 desk_turn_id=data.desk_turn_id,
+                trigger_provenance=_value(data.trigger_provenance),
+                content_provenance=_value(data.content_provenance),
             )
         )
         if decision.automatic:
@@ -425,6 +447,8 @@ class ApprovalService:
             ai_run_id=data.ai_run_id,
             desk_case_id=data.desk_case_id,
             desk_turn_id=data.desk_turn_id,
+            trigger_provenance=_value(data.trigger_provenance),
+            content_provenance=_value(data.content_provenance),
             version=1,
         )
         return ProposalOutcome(
@@ -525,6 +549,7 @@ class ApprovalService:
             await self._check_limit(approval, actor)
         if request.allow_similar:
             self._check_allow_similar(approval, actor)
+            await self._check_allow_similar_gate(approval)
         await self._guards.check(self._ctx, self._r, approval)
 
         final, diff = self._apply_edits(approval, request)
@@ -591,6 +616,7 @@ class ApprovalService:
         approval.decided_by = actor.user_id
         approval.decided_at = now
         approval.reject_reason = request.reason
+        approval.reject_reason_code = request.reason_code.value if request.reason_code else None
         approval.version += 1
         await self._r.approvals.flush()
         await self._feedback(approval, FeedbackKind.REJECT, actor, reason=request.reason)
@@ -769,6 +795,9 @@ class ApprovalService:
                 decided_at=now,
                 final_payload=dict(payload),
                 dedupe_key=data.dedupe_key,
+                # A person's own message: they are the trigger and they chose the words.
+                trigger_provenance=Provenance.PERSON.value,
+                content_provenance=ContentProvenance.PERSON.value,
             )
         )
         item_id = await self._enqueue(
@@ -969,6 +998,26 @@ class ApprovalService:
         if violation is not None:
             raise BadRequestError(copy.APPROVAL_ERRORS["allow_similar_never"])
 
+    async def _check_allow_similar_gate(self, approval: Approval) -> None:
+        """ "Allow similar" raises an always_ask policy to ask_if_unsure: only where the pair's
+        autonomy gate is met on this workspace's evidence (ADR 0210 §5.1), else 409."""
+        cls = RecipientClass(approval.recipient_class or RecipientClass.OTHER)
+        policy = await self._r.policies.get_exact(
+            approval.automation, approval.action_type, cls.value
+        )
+        current = AutonomyLevel(policy.level) if policy else AutonomyLevel.ALWAYS_ASK
+        if LEVEL_LADDER.index(current) >= LEVEL_LADDER.index(AutonomyLevel.ASK_IF_UNSURE):
+            return  # nothing is raised: allow similar only widens the party scope
+        await require_gate(
+            self._gate_evidence,
+            AutomationKey(approval.automation),
+            ActionType(approval.action_type),
+            cls,
+            AutonomyLevel.ASK_IF_UNSURE,
+            current_level=current,
+            max_auto_per_day=policy.max_auto_per_day if policy else None,
+        )
+
     async def _check_attachments(self, final: Mapping[str, Any], actor: CurrentUser) -> None:
         """A person sends only documents they may read, as in the composer (ADR 0096, 0108):
         record access and, for supplier-cost documents, cost visibility (403 `costs_hidden`)."""
@@ -1055,6 +1104,10 @@ class ApprovalService:
         elif party and isinstance(conditions.get("party_ids"), list):
             conditions["party_ids"] = sorted({*conditions["party_ids"], party})
         target = max(current, AutonomyLevel.ASK_IF_UNSURE, key=LEVEL_LADDER.index)
+        gate = gate_for(ActionType(policy.action_type), RecipientClass(policy.recipient_class))
+        if policy.max_auto_per_day is None and gate is not None:
+            # The gate's daily cap, as a raise through PUT /automations/{key}/policy sets it.
+            policy.max_auto_per_day = gate.cap_per_day
         policy.level = target.value
         policy.conditions = conditions
         policy.version += 1
@@ -1410,6 +1463,20 @@ def to_read(
         never_automatic=action_spec(action).never_automatic,
         desk_case_id=approval.desk_case_id,
         desk_turn_id=approval.desk_turn_id,
+        trigger_provenance=(
+            Provenance(approval.trigger_provenance) if approval.trigger_provenance else None
+        ),
+        content_provenance=(
+            ContentProvenance(approval.content_provenance) if approval.content_provenance else None
+        ),
+        reject_reason_code=(
+            RejectReasonCode(approval.reject_reason_code) if approval.reject_reason_code else None
+        ),
+        decided_via=approval.decided_via,
         created_at=approval.created_at,
         version=approval.version,
     )
+
+
+def _value(v: Provenance | ContentProvenance | None) -> str | None:
+    return v.value if v is not None else None
