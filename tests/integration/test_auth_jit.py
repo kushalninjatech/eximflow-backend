@@ -8,11 +8,13 @@ the fake, seeded with what Clerk's Backend API would answer.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -24,6 +26,7 @@ from sqlalchemy import func, select
 from app.api.deps import get_auth
 from app.clients.auth.base import DirectoryError, DirectoryMembership, DirectoryUser, Principal
 from app.clients.auth.fake import FakeAuthProvider, FakeOrganizationDirectory
+from app.core import clock
 from app.core.config import get_settings
 from app.core.constants import ActorType
 from app.core.exceptions import UnauthorizedError
@@ -388,6 +391,58 @@ async def test_ac3_jit_after_webhook_user_reuses_the_rows(
     assert directory.lookups == [("membership", ws.org, subject)]
 
 
+# ---------------------------------------------------------------- parallel first requests
+
+
+class RacingDirectory(FakeOrganizationDirectory):
+    """Holds every lookup until `parties` requests are waiting, so parallel first requests all
+    find the rows missing before any of them writes (the worst case for the unique keys)."""
+
+    def __init__(self, parties: int) -> None:
+        super().__init__()
+        self._barrier = asyncio.Barrier(parties)
+
+    async def get_user(self, user_subject: str) -> DirectoryUser | None:
+        found = await super().get_user(user_subject)
+        async with asyncio.timeout(10):
+            await self._barrier.wait()
+        return found
+
+    async def get_membership(
+        self, org_external_id: str, user_subject: str
+    ) -> DirectoryMembership | None:
+        found = await super().get_membership(org_external_id, user_subject)
+        async with asyncio.timeout(10):
+            await self._barrier.wait()
+        return found
+
+
+async def test_parallel_first_requests_all_succeed_with_one_set_of_rows(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    directory: FakeOrganizationDirectory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A freshly signed-up app fires /me and other calls at once: every one answers 200.
+    racing = RacingDirectory(parties=3)
+    monkeypatch.setattr(auth_service, "jit_directory", lambda settings=None: racing)
+    subject = new_subject()
+    email = seed(racing, ws.org, subject)
+    before = len(await membership_audit(ws.sessions, ws.tenant_id))
+
+    answers = await asyncio.gather(
+        *(client.get(ME, headers=token(ws.org, subject)) for _ in range(3))
+    )
+    assert [r.status_code for r in answers] == [200, 200, 200], [r.text for r in answers]
+    assert len({r.json()["user_id"] for r in answers}) == 1
+    assert racing.lookups.count(("user", subject)) == 3  # all three really raced
+    assert racing.lookups.count(("membership", ws.org, subject)) == 3
+    (identity,) = await identities(ws.sessions, subject)
+    assert await user_count(ws.sessions, email) == 1
+    assert len(await memberships(ws.sessions, ws.tenant_id, identity.user_id)) == 1
+    assert len(await membership_audit(ws.sessions, ws.tenant_id)) == before + 1
+
+
 # ---------------------------------------------------------------- AC4
 
 
@@ -438,6 +493,28 @@ async def test_ac4_negative_cache_and_errors(
     auth_service.negative_cache.clear()
     assert (await client.get(ME, headers=token(ws.org, flaky))).status_code == 200
     assert directory.lookups.count(("membership", ws.org, flaky)) == 2
+
+
+async def test_ac4_the_minute_runs_on_the_clock(
+    client: httpx.AsyncClient, ws: Workspace, directory: FakeOrganizationDirectory
+) -> None:
+    # The same memory end to end, expiring by time alone (no cache reset).
+    subject = new_subject()
+    with clock.frozen_at(clock.now()):
+        for _ in range(2):
+            assert (await client.get(ME, headers=token(ws.org, subject))).status_code == 401
+        clock.advance(timedelta(seconds=59))
+        assert (await client.get(ME, headers=token(ws.org, subject))).status_code == 401
+        assert directory.lookups == [("user", subject)]
+        seed(directory, ws.org, subject)  # Clerk now knows the user
+        clock.advance(timedelta(seconds=2))
+        r = await client.get(ME, headers=token(ws.org, subject))
+        assert r.status_code == 200, r.text
+    assert directory.lookups == [
+        ("user", subject),
+        ("user", subject),
+        ("membership", ws.org, subject),
+    ]
 
 
 # ---------------------------------------------------------------- AC5

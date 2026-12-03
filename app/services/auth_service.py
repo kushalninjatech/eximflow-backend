@@ -284,14 +284,24 @@ class AuthService:
             negative_cache.add(key)
             return None
         email = found.email.strip().lower()
-        user_id = await ensure_user(
-            self._sessions,
-            provider=principal.provider,
-            subject=principal.subject,
-            email=email,
-            name=full_name(found.first_name, found.last_name, email.split("@")[0]),
-            update=False,
-        )
+        try:
+            user_id = await ensure_user(
+                self._sessions,
+                provider=principal.provider,
+                subject=principal.subject,
+                email=email,
+                name=full_name(found.first_name, found.last_name, email.split("@")[0]),
+                update=False,
+            )
+        except Exception:
+            # Lost a race (ADR 0262 §4): a parallel first request or the `user.*` webhook linked
+            # the identity first and a unique key refused our insert. Theirs is the answer. Services
+            # can't import SQLAlchemy's IntegrityError, so the re-read decides; else re-raised.
+            linked = await self._linked_user(principal)
+            if linked is None:
+                raise
+            log.info("jit_user_converged", user_id=str(linked))
+            return linked
         log.info("jit_user_provisioned", user_id=str(user_id))
         return user_id
 
@@ -320,17 +330,35 @@ class AuthService:
         ):
             negative_cache.add(key)
             return False
-        await ensure_membership(
-            self._sessions,
-            account.tenant_id,
-            account.user_id,
-            email=account.email,
-            is_creator=found.org_created_by == principal.subject,
-            # Never re-enables a member removed here (ADR 0077): only a missing one is created.
-            reactivate=False,
-        )
+        try:
+            await ensure_membership(
+                self._sessions,
+                account.tenant_id,
+                account.user_id,
+                email=account.email,
+                is_creator=found.org_created_by == principal.subject,
+                # Never re-enables a member removed here (ADR 0077): only a missing one is created.
+                reactivate=False,
+            )
+        except Exception:
+            # Lost a race (ADR 0262 §4): a parallel first request or the membership webhook
+            # created it first and the unique key refused ours. The caller reads theirs.
+            if not await self._has_membership(account):
+                raise
+            log.info("jit_membership_converged", tenant_id=str(account.tenant_id))
+            return True
         log.info("jit_membership_provisioned", tenant_id=str(account.tenant_id))
         return True
+
+    async def _linked_user(self, principal: Principal) -> uuid.UUID | None:
+        async with system_session(self._sessions) as s:
+            identity = await AuthIdentityRepository(s).find(principal.provider, principal.subject)
+        return identity.user_id if identity is not None else None
+
+    async def _has_membership(self, account: _Account) -> bool:
+        ctx = TenantContext(tenant_id=account.tenant_id, actor_type=ActorType.SYSTEM)
+        async with tenant_session(ctx, self._sessions) as s:
+            return await MembershipRepository(s).get_by_user(account.user_id) is not None
 
 
 def _refused(org: str) -> PermissionDeniedError:

@@ -35,6 +35,16 @@ def clerk(handler: Any) -> tuple[ClerkOrganizationDirectory, list[httpx.Request]
     )
 
 
+def email_json(id_: str, address: str, status: str = "verified") -> dict[str, Any]:
+    """A trimmed `EmailAddress` object as Clerk's Backend API returns it."""
+    return {
+        "id": id_,
+        "object": "email_address",
+        "email_address": address,
+        "verification": {"status": status, "strategy": "email_code"},
+    }
+
+
 def user_json(**kw: Any) -> dict[str, Any]:
     """A trimmed `User` object as Clerk's Backend API returns it."""
     base: dict[str, Any] = {
@@ -44,8 +54,8 @@ def user_json(**kw: Any) -> dict[str, Any]:
         "last_name": "Rao",
         "primary_email_address_id": "idn_primary",
         "email_addresses": [
-            {"id": "idn_other", "object": "email_address", "email_address": "old@example.test"},
-            {"id": "idn_primary", "object": "email_address", "email_address": "Asha@Example.TEST"},
+            email_json("idn_other", "old@example.test"),
+            email_json("idn_primary", "Asha@Example.TEST"),
         ],
     }
     return {**base, **kw}
@@ -98,6 +108,32 @@ async def test_get_user_without_a_primary_takes_the_first_email_like_the_webhook
     found = await directory.get_user(SUB)
     assert found is not None
     assert (found.email, found.first_name, found.last_name) == ("old@example.test", None, None)
+
+
+async def test_get_user_without_a_primary_never_takes_an_unverified_email() -> None:
+    emails = [
+        email_json("idn_1", "unverified@example.test", status="unverified"),
+        {"id": "idn_2", "object": "email_address", "email_address": "nostatus@example.test"},
+        email_json("idn_3", "Verified@Example.test"),
+    ]
+    directory, _ = clerk(
+        lambda r: httpx.Response(
+            200, json=user_json(primary_email_address_id=None, email_addresses=emails)
+        )
+    )
+    found = await directory.get_user(SUB)
+    assert found is not None
+    assert found.email == "verified@example.test"
+
+
+async def test_get_user_without_a_primary_or_a_verified_email_is_none() -> None:
+    emails = [email_json("idn_1", "a@example.test", status="unverified")]
+    directory, _ = clerk(
+        lambda r: httpx.Response(
+            200, json=user_json(primary_email_address_id="idn_gone", email_addresses=emails)
+        )
+    )
+    assert await directory.get_user(SUB) is None
 
 
 async def test_get_user_without_any_email_is_none() -> None:
@@ -189,6 +225,17 @@ async def test_get_membership_without_creator_is_none_creator() -> None:
     found = await directory.get_membership(ORG, SUB)
     assert found is not None
     assert found.org_created_by is None
+
+
+async def test_get_membership_without_the_organization_is_none() -> None:
+    # The answer must name the organization asked about: nothing is assumed.
+    no_org = membership_json()
+    del no_org["organization"]
+    no_id = membership_json()
+    no_id["organization"] = {"object": "organization", "created_by": "user_creator"}
+    for item in (no_org, no_id):
+        directory, _ = clerk(lambda r, item=item: httpx.Response(200, json=listing(item)))
+        assert await directory.get_membership(ORG, SUB) is None
 
 
 async def test_get_membership_unknown_org_404_is_none() -> None:

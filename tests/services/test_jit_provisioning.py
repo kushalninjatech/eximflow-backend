@@ -294,3 +294,96 @@ async def test_other_providers_never_provision(world: World, provider: str) -> N
     assert not await service._provision_membership(principal(provider), ORG, account())
     assert directory.lookups == []
     assert world.users == world.memberships == []
+
+
+# ---------------------------------------------------------------- lost races (ADR 0262 §4)
+
+
+class UniqueViolationError(Exception):
+    """Stands in for the database refusing a duplicate identity or membership."""
+
+
+@dataclass
+class Rival:
+    """What a parallel request (or the webhook) committed first."""
+
+    user_id: uuid.UUID | None = None
+    has_membership: bool = False
+
+
+@pytest.fixture
+def rival(world: World, monkeypatch: pytest.MonkeyPatch) -> Rival:
+    state = Rival()
+
+    async def _ensure_user(_: object, **kw: Any) -> uuid.UUID:
+        world.users.append(kw)
+        raise UniqueViolationError("auth_identities_provider_subject_key")
+
+    async def _ensure_membership(_: object, *args: Any, **kw: Any) -> bool:
+        world.memberships.append({"args": args, **kw})
+        raise UniqueViolationError("memberships_tenant_id_user_id_key")
+
+    @asynccontextmanager
+    async def _tenant_session(_: object, __: object) -> AsyncIterator[object]:
+        yield object()
+
+    class _Identities:
+        def __init__(self, _: object) -> None: ...
+
+        async def find(self, provider: str, subject: str) -> object | None:
+            assert (provider, subject) == ("clerk", SUB)
+            return None if state.user_id is None else type("Id", (), {"user_id": state.user_id})
+
+    class _Memberships:
+        def __init__(self, _: object) -> None: ...
+
+        async def get_by_user(self, _: uuid.UUID) -> object | None:
+            return object() if state.has_membership else None
+
+    monkeypatch.setattr(auth_service, "ensure_user", _ensure_user)
+    monkeypatch.setattr(auth_service, "ensure_membership", _ensure_membership)
+    monkeypatch.setattr(auth_service, "tenant_session", _tenant_session)
+    monkeypatch.setattr(auth_service, "AuthIdentityRepository", _Identities)
+    monkeypatch.setattr(auth_service, "MembershipRepository", _Memberships)
+    return state
+
+
+def seeded_directory() -> FakeOrganizationDirectory:
+    directory = FakeOrganizationDirectory()
+    directory.users[SUB] = DirectoryUser(subject=SUB, email="asha@example.test")
+    directory.memberships[(ORG, SUB)] = DirectoryMembership(
+        org_external_id=ORG, user_subject=SUB, role="org:member"
+    )
+    return directory
+
+
+async def test_user_insert_lost_to_a_parallel_request_uses_the_winners_identity(
+    world: World, rival: Rival
+) -> None:
+    rival.user_id = uuid.uuid4()
+    service = AuthService(None, seeded_directory())  # type: ignore[arg-type]
+    assert await service._provision_user(principal(), ORG) == rival.user_id
+    assert len(world.users) == 1  # tried once, then read the winner's row
+
+
+async def test_user_insert_failure_without_a_winner_is_raised(world: World, rival: Rival) -> None:
+    service = AuthService(None, seeded_directory())  # type: ignore[arg-type]
+    with pytest.raises(UniqueViolationError):
+        await service._provision_user(principal(), ORG)
+
+
+async def test_membership_insert_lost_to_a_parallel_request_is_success(
+    world: World, rival: Rival
+) -> None:
+    rival.has_membership = True
+    service = AuthService(None, seeded_directory())  # type: ignore[arg-type]
+    assert await service._provision_membership(principal(), ORG, account())
+    assert len(world.memberships) == 1
+
+
+async def test_membership_insert_failure_without_a_winner_is_raised(
+    world: World, rival: Rival
+) -> None:
+    service = AuthService(None, seeded_directory())  # type: ignore[arg-type]
+    with pytest.raises(UniqueViolationError):
+        await service._provision_membership(principal(), ORG, account())

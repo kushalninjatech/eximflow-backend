@@ -166,13 +166,13 @@ class ClerkOrganizationDirectory:
             # The filter is Clerk's; we still only accept the exact user in the exact org.
             if not isinstance(member, dict) or member.get("user_id") != user_subject:
                 continue
-            if isinstance(org, dict) and org.get("id") not in (None, org_external_id):
+            if not isinstance(org, dict) or org.get("id") != org_external_id:
                 continue
             return DirectoryMembership(
                 org_external_id=org_external_id,
                 user_subject=user_subject,
                 role=role if isinstance(role, str) else "",
-                org_created_by=_text(org.get("created_by")) if isinstance(org, dict) else None,
+                org_created_by=_text(org.get("created_by")),
             )
         return None
 
@@ -190,17 +190,26 @@ def _text(value: object) -> str | None:
 
 
 def _primary_email(user: dict[str, Any]) -> str | None:
-    """The primary email address, else the first one: the same choice the `user.*` webhook
-    makes (`clerk_sync_service.primary_email`), so both paths store the same address."""
+    """The primary email address, as the `user.*` webhook chooses it
+    (`clerk_sync_service.primary_email`), so both paths store the same address. Without a primary,
+    only a verified address (`verification.status == "verified"`): the email links an existing
+    user and claims open invitations, so an unverified one is never used (ADR 0262 §2)."""
     emails = user.get("email_addresses")
     if not isinstance(emails, list):
         return None
     found = [e for e in emails if isinstance(e, dict) and _text(e.get("email_address"))]
     primary = user.get("primary_email_address_id")
-    chosen = next((e for e in found if e.get("id") == primary), found[0] if found else None)
+    chosen = next((e for e in found if e.get("id") == primary), None)
+    if chosen is None:
+        chosen = next((e for e in found if _verified(e)), None)
     if chosen is None:
         return None
     return str(chosen["email_address"]).strip().lower()
+
+
+def _verified(email: dict[str, Any]) -> bool:
+    verification = email.get("verification")
+    return isinstance(verification, dict) and verification.get("status") == "verified"
 
 
 def _error_code(response: httpx.Response) -> str:

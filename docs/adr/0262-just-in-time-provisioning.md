@@ -42,12 +42,13 @@ disabled here is never re-enabled by a request; only a **missing** membership is
   `CLERK_SECRET_KEY` set: `jit_directory()`). With `fake` or `oidc` nothing changes and the
   directory is never asked.
 - Email, names and membership come from Clerk's Backend API, never from token claims:
-  `GET /v1/users/{user_id}` (primary email, lowercased; the first email when no primary, as the
-  `user.*` webhook chooses) and `GET /v1/organizations/{organization_id}/memberships?user_id=…`
+  `GET /v1/users/{user_id}` (the primary email, lowercased, as the `user.*` webhook chooses;
+  without a primary only a **verified** address, `verification.status == "verified"`, because the
+  email links an existing user and claims open invitations) and `GET /v1/organizations/{organization_id}/memberships?user_id=…`
   (the membership's `role` and `organization.created_by`). Verified on 2026-12-03 against Clerk's
   Backend API reference (`clerk/openapi-specs`, `bapi/2026-08-20.yml`). The adapter accepts only an
-  item whose `public_user_data.user_id` is the token's subject and whose organization is the
-  token's organization; the service checks the same again.
+  item whose `public_user_data.user_id` is the token's subject and whose `organization.id` is the
+  token's organization (an item without one is refused); the service checks the same again.
 - Our role never comes from Clerk's role key (`org:admin`, `org:member`): roles live in our
   database (ADR 0009 §2). The key is carried on `DirectoryMembership.role` for diagnostics only.
   `DirectoryMembership.org_created_by` (optional) lets JIT apply the webhook's creator rule.
@@ -69,7 +70,17 @@ disabled here is never re-enabled by a request; only a **missing** membership is
   answered with today's 401/403, never a 500.
 - Clerk calls happen outside any database transaction.
 
-### 4. Wiring
+### 4. Parallel first requests converge
+
+An app that has just signed in fires several requests at once, and the webhook can land at the
+same moment, so several writers often find the same rows missing. The unique keys
+(`users.email`, `auth_identities (provider, subject)`, `memberships (tenant_id, user_id)`) keep
+one row each; a JIT write they refuse re-reads the identity (or membership) once and, when the
+winner's row is there, carries on with it (`jit_user_converged` / `jit_membership_converged`), so
+every request answers normally. Only when no row exists is the failure raised (the existing
+409/500 handling).
+
+### 5. Wiring
 
 `AuthService(sessions, directory=None)`: the default looks up the configured directory lazily, only
 when a row is missing, so `get_current_user` in `deps.py` is unchanged.
@@ -80,7 +91,10 @@ when a row is missing, so `get_current_user` in `deps.py` is unchanged.
   webhooks still converge every row (names, removals, re-joins).
 - At most two Clerk Backend API calls per new person, and at most one per (lookup, person,
   organization) per minute per process for a bad client; Clerk's rate limits apply to the instance.
-- A rare race between JIT and the webhook inserting the same row answers that one request 409
-  (the existing integrity-error handler); the next request finds the row.
+- Parallel first requests, or JIT racing the webhook, all succeed with one identity and one
+  membership (§4); the losers' transactions roll back, so only the winner's audit row remains.
+- Known gap: the `user.*` webhook (`clerk_sync_service.primary_email`, unchanged by this ADR)
+  still falls back to the first address without checking its verification when a user has no
+  primary email; JIT does not. Aligning the webhook is left to a follow-up.
 - The negative cache is per process: with N API processes a bad client can cause up to N lookups
   per minute.
