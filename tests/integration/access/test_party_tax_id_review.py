@@ -19,6 +19,7 @@ from app.services.tax_id_review_service import recheck_tenant
 from tests.access_support import DE_VAT, GSTIN
 from tests.integration.access.conftest import API, if_match
 from tests.integration.conftest import Workspace
+from tests.packs.no_pack import country_without_a_pack
 
 PARTIES = f"{API}/parties"
 BAD_GSTIN = "27AAPFU0939F1ZX"  # right shape, wrong check character
@@ -80,12 +81,12 @@ async def test_a_country_without_a_pack_accepts_ids_unverified(
 ) -> None:
     r = await client.post(
         PARTIES,
-        json=body("BR", [{"type": "CNPJ", "value": "12.345.678/0001-95"}]),
+        json=body(country_without_a_pack(), [{"type": "TIN", "value": "12.345.678/0001-95"}]),
         headers=ws.headers(),
     )
     assert r.status_code == 201, r.text
     assert r.json()["tax_ids"][0] == {
-        "type": "CNPJ",
+        "type": "TIN",
         "value": "12345678000195",
         "status": "unverified",
         "check": "none",
