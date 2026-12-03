@@ -366,6 +366,7 @@ Rules added by this plan:
 | `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |
 | `/insurance-policies` CRUD · `/insurance-declarations` CRUD | Policies and per-shipment declarations | INS-01 | P1 | change — missing: `GET /insurance-declarations`, `POST /insurance-declarations`, `GET /insurance-declarations/{id}`, `PATCH /insurance-declarations/{id}`, `DELETE /insurance-declarations/{id}` |
+| `POST /insurance-policies/{id}/restore` | Restore an archived insurance policy (owners and admins, ADR 0354) | INS-01 | P1 | main |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | new |
 | `GET /portal/shipments` · `POST /portal/shipments/{id}/documents` · `POST /portal/shipments/{id}/milestones` · `GET /portal/orders` · `POST /portal/purchase-orders/{id}/acknowledge` | Portal APIs scoped to the external user | POR-02–06 | P2 | new |
 
@@ -434,7 +435,6 @@ Live routes no row maps: **26** (health, reference data, webhooks, AI governance
 - `POST /follow-ups/{follow_up_id}/snooze`
 - `POST /follow-ups/{follow_up_id}/stop`
 - `GET /healthz`
-- `POST /insurance-policies/{policy_id}/restore`
 - `GET /readyz`
 - `GET /reference/container-types`
 - `GET /reference/countries`
