@@ -390,7 +390,7 @@ async def test_a_language_without_labels_or_template_is_refused(
         headers=ws.headers(),
     )
     assert r.status_code == 422
-    assert r.json()["details"] == {"code": "language_unavailable", "available": ["en"]}
+    assert r.json()["details"] == {"code": "language_unavailable", "available": ["en", "ar"]}
 
 
 async def test_documents_print_in_the_requested_or_buyers_language(
@@ -425,7 +425,7 @@ async def test_a_template_in_another_language_than_requested_is_refused(
 ) -> None:
     builtin = await get(client, ws, f"{API}/document-templates/builtin")
     [pl] = [b for b in builtin if b["document_type_code"] == "PL"]
-    assert pl["languages"] == ["en"]
+    assert pl["languages"] == ["en", "ar"]
     template = await post(
         client,
         ws,
