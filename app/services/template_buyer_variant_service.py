@@ -200,6 +200,7 @@ class TemplateBuyerVariantService:
         ensure_version(expected_version, row.version)
         sent = data.model_fields_set
         before = _facts(row)
+        # A locale sent as null keeps the current one (the column is never empty).
         if "locale" in sent and data.locale is not None:
             row.locale = check_locale(data.locale)
         if "template_id" in sent:

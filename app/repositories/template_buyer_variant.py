@@ -6,7 +6,7 @@ import builtins
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.party import Party
@@ -52,7 +52,9 @@ class TemplateBuyerVariantRepository(BaseRepository[TemplateBuyerVariant]):
             async with self.db.begin_nested():
                 self.db.add(variant)
                 await self.db.flush()
-        except IntegrityError:
+        except IntegrityError as exc:
+            if "uq_template_buyer_variants_live" not in str(exc.orig):
+                raise
             return None
         return variant
 
@@ -78,7 +80,9 @@ class TemplateBuyerVariantRepository(BaseRepository[TemplateBuyerVariant]):
         if not include_archived:
             stmt = stmt.where(TemplateBuyerVariant.archived_at.is_(None))
         stmt = stmt.order_by(
-            Party.legal_name, TemplateBuyerVariant.created_at, TemplateBuyerVariant.id
+            func.lower(func.coalesce(func.nullif(Party.display_name, ""), Party.legal_name)),
+            TemplateBuyerVariant.created_at,
+            TemplateBuyerVariant.id,
         )
         rows = (await self.db.execute(stmt)).all()
         return [VariantRow(v, p.display_name or p.legal_name, p.country) for v, p in rows]

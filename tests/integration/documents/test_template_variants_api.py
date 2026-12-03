@@ -142,12 +142,13 @@ async def test_ac2_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
     b = await buyer(client, ws)
     supplier = await buyer(client, ws, ["supplier"])
     archived = await buyer(client, ws)
-    assert (
-        await client.delete(f"/api/v1/parties/{archived}", headers=ws.headers() | if_match(1))
-    ).status_code in (204, 409)
+    gone_party = await client.delete(
+        f"/api/v1/parties/{archived}", headers=ws.headers() | if_match(1)
+    )
+    assert gone_party.status_code == 204, gone_party.text
 
     # Not a live customer or consignee.
-    for bad in (supplier, str(uuid.uuid4())):
+    for bad in (supplier, archived, str(uuid.uuid4())):
         r = await create(client, ws, "CI", {"party_id": bad})
         assert r.status_code == 422, r.text
         assert r.json()["details"]["code"] == "variant_party_invalid"

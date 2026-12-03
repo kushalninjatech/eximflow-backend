@@ -73,7 +73,7 @@ class VariantWordingIn(StrictModel):
 
 class TemplateVariantCreate(StrictModel):
     party_id: uuid.UUID
-    locale: Annotated[str, Field(max_length=16)] | None = None
+    locale: str | None = None  # checked by the service (`language_unavailable`)
     template_id: uuid.UUID | None = None
     options: VariantOptionsIn | None = None
     wording: VariantWordingIn | None = None
@@ -81,7 +81,7 @@ class TemplateVariantCreate(StrictModel):
 
 
 class TemplateVariantUpdate(StrictModel):
-    locale: Annotated[str, Field(max_length=16)] | None = None
+    locale: str | None = None  # checked by the service (`language_unavailable`)
     # Sent as null, the layout falls back to the workspace's own template for the type.
     template_id: uuid.UUID | None = None
     options: VariantOptionsIn | None = None
