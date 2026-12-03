@@ -131,3 +131,28 @@ def test_file_formats_come_back_rendered() -> None:
     result = ImportService.render_template(ImportKind.PRODUCTS, ImportTemplateFormat.CSV)
     assert not isinstance(result, ImportTemplate)
     assert result.filename.endswith(".csv")
+
+
+def test_xlsx_core_properties_do_not_depend_on_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    # openpyxl's save_workbook stamps `properties.modified` with datetime.now(); the template must
+    # still serve the same bytes on either side of a second boundary.
+    import datetime as real
+    import zipfile
+
+    import openpyxl.writer.excel as excel
+
+    class Clock(real.datetime):
+        at = real.datetime(2026, 3, 1, 12, 0, 0, tzinfo=real.UTC)
+
+        @classmethod
+        def now(cls, tz: real.tzinfo | None = None) -> Clock:  # type: ignore[override]
+            return cls.fromtimestamp(cls.at.timestamp(), tz)
+
+    fake = type("FakeDatetimeModule", (), {"datetime": Clock, "timezone": real.timezone})
+    monkeypatch.setattr(excel, "datetime", fake)
+    first = render_xlsx(ImportKind.CONTACTS).data
+    Clock.at = Clock.at + real.timedelta(seconds=1)
+    second = render_xlsx(ImportKind.CONTACTS).data
+    assert first == second
+    with zipfile.ZipFile(io.BytesIO(first)) as z:
+        assert b">2026-01-01T00:00:00Z</dcterms:modified>" in z.read("docProps/core.xml")
