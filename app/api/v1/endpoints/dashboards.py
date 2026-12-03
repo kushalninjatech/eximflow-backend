@@ -19,7 +19,8 @@ router = APIRouter(prefix="/dashboards", tags=["dashboards"])
     "/owner",
     response_model=OwnerDashboard,
     dependencies=[Depends(require_any(Permission.FINANCE_READ, Permission.TRADE_READ))],
-    openapi_extra=screens("HOM-04"),
+    # The plan's `/dashboards/{id}` row (RPT-01, RPT-15, #253) also matches this path.
+    openapi_extra=screens("HOM-04", "RPT-01", "RPT-15"),
 )
 async def owner_dashboard(
     period: DashboardPeriod = DashboardPeriod.MONTH,
