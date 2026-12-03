@@ -35,6 +35,19 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 - Orchestrator misses so far: not running all of `tests/scripts` and `make lint` on review (both now standard).
 - Frontend types must be regenerated from the fresh `dev-contract` right before merging a frontend PR (the backend moves underneath).
 
+## 3b. Policies learned (batch 2, 2026-12-03)
+
+- **CI is now a real full-suite gate** (#369): 12 test shards (by test file, `PYTEST_SHARD_*` in `tests/conftest.py`) + `static` + aggregate `check`; ~15 min wall-clock. Before #369, `check` timed out at 20 min on every PR (batch 1 merged without a full CI run; the local gate later confirmed dev green). CI also runs on pushes to `dev`/`stage` (#375). Repo is public: hosted runners are free, but the account runs ~20 jobs at once (one PR = 17 jobs).
+- **Run waves through the workflow** `scripts/agents/batch-wave.workflow.js` (build fresh per ticket → independent checker → blind Opus review → one fix round → re-check). Pass tickets as `args.tickets` (`n, repo, wt, branch, model, review, risks, extra`). Resuming a stopped ticket = same script with `extra` "RESUMING: read the latest issue comment".
+- **Migration tickets merge as a train**: stack the reviewed, unpushed branches (each = previous + own commits, migrations re-chained in order) with a fresh Opus "train builder" agent; open all PRs; let only the tail PR's CI run (cancel the others: the tail = dev + whole train); merge in order. Before each merge: `scripts/agents/train_step.sh <wt> <branch>` (merges dev in, resolves prefix-type append conflicts with `train_resolve.py`, regenerates API_PLAN/VERIFY, lint, single head, tests/scripts, pushes). Don't touch a branch another agent is stacking on: use a temp worktree and `git push origin HEAD:<branch>`.
+- **Never force-push** (blocked). Rebase only branches that were never pushed; afterwards use GitHub update-branch or merge `dev` in.
+- **Issues don't auto-close** (PRs merge into `dev`, not the default branch): close each ticket with a comment after merge.
+- **New English keys need ar/fr/es** (locale parity tests): the frontend checker runs the whole `pnpm vitest run`, not only the ticket's paths.
+- **Frontend e2e already fails on `main`** (`/payments/ageing` at 1024, overflow at 390 px, touch targets): pre-existing; merge on a green `check` until the follow-up fixes it.
+- **Typed-client regeneration** needs label/mock updates when the backend adds enum values, and bumps the operation-count pin in `tests/unit/api/ops.test.ts`.
+- **Pack tests follow the tier** (#374): new packs below Deep need only identity checks; `tests/packs/test_tax_id_check.py` tables and `docs/reference/verify_register.yaml` are append-only for pack tickets; `tests/packs/pack_baseline.py` is orchestrator-owned (raise `ROW_FLOOR` when a ticket deepens a row).
+- **Agents stop well on wrong tickets** (6 stops this batch, all real): answer with an issue comment that amends ACs/Owns, then resume.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -70,18 +83,17 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
 
 ## 7. Current state (update before every restart)
 
-*As of 2026-12-03 07:40 IST.*
+*As of 2026-12-03 10:10 IST (end of orchestrator session 2).*
 
-- **Baseline:** backend and frontend `main` = T0 baseline; `dev` ahead with batch 1. `stage` not yet promoted.
-- **Merged to backend `dev`:** #236 (PR #353), #20 (#355), #17 (#356), #170 (#357), #21 (#360), #18 (#361), #155 (#363); orchestrator fixes #1, #352, #354, #358, #359, #362, #364.
-- **Merged to frontend `dev`:** #8 (PR #170), harness docs (#2, #5, #164).
-- **CI is broken for every PR (pre-existing; fix FIRST, as its own small PR):**
-  1. The `check` job has `timeout-minutes: 20` in `.github/workflows/ci.yml` but the full suite takes ~35 min, so it is cancelled every run ("The operation was canceled"). Raise it (e.g. 60) or shard the tests (pytest-xdist / split unit vs integration jobs).
-  2. The `secrets` job (gitleaks v8.30.0, `git` mode, `--redact`, `.gitleaks.toml`) reports "leaks found: 6" on every PR (also docs-only PRs #366–#368), while the same scan locally on `dev` and on the #23 branch finds 0. Likely a checkout/history difference (fetch-depth, PR merge ref) — reproduce with the workflow's exact checkout, list RuleID/File/Commit (values redacted), then fix: rotate anything real (the repo is PUBLIC), or allowlist synthetic test fixtures in `.gitleaks.toml` with a reason.
-  Until CI is fixed, merge only on the orchestrator's local evidence (as batch 1 did).
-- **Open:** backend **PR #365 = #23 autonomy gates** — reviewed, fixes done, fast checks green; its CI failed only for the two pre-existing CI problems above (check timed out at 20 min; gitleaks). Agent + orchestrator local evidence is green (fast checks 1750 passed; Docker suites 614+40 passed). Merge after the CI fix PR is green, or on local evidence if the owner agrees.
-- **Full gate on dev (07:35):** 18,054 passed, 2 xfailed (#155 step 10c, intended), 1 failed — the timer-kind inventory test missing `fx_contract.maturity` (#236); fixed by PR #367. Rerun after #23 merges.
-- **Ready next:** frontend #4 (sidebar counts; both blockers merged). New frontend tickets #165–#169 own the `UNTRACKED` entries in `PENDING_MOCKS`.
-- **Batch 2 plan:** E06 wave 0 (#26, #31, #53, #57, #78, #109, #128, #141), pack skeletons #25 and #38 (E07-APAC #298), new-pack skeletons #27 GB, #49 BR, #68 CH, #79 TR, #92 SA, E02 backend wave 1 (#19, #24, #37, #42, #55), E03 wave 0 (#22, frontend #6), E08 #239/#302, E09/E10/E11 wave 0, E13 #181, E14 #74/#131, frontend #4.
-- **Owner decisions open:** `docs/product/DECISIONS.md` (51 rows) and the table in #351. Owner asked to confirm ADR 0250 decision 9 (only experts mark regulatory facts verified).
-- **Follow-ups noticed:** `test_exceptions_api.py` relies on row tie order (add `id` tiebreak); golden eval suites missing for gated automations (no gate can be met in production); frontend `demoted_reason` lacks `gate_reset`; report keys differ FE vs contract; `PLANNED_KINDS` drift; roles matrix lacks `screening:*`.
+- **Backend `dev`** = `62c638f` + later merges; Alembic head **0439**; `dev-contract` refreshed at 62c638f. Local full gate on `6937da7` (dev + #23): 18,148 passed, 2 xfailed (44 min).
+- **Merged this session (backend):** #369 CI shards + gitleaks allowlist, #365 = #23, #371 = #53, #373 = #22, #374 pack tests follow tier, #372 = #26, #375 CI on dev push, train 1: #376 #57, #377 #38, #378 #78, #379 #109, #380 #181, #381 #42, #382 #239, #383 #302. All issues closed.
+- **Merged (frontend):** #171 = #4, #172 typed-client sync after backend #23, #173 = #131.
+- **Open, ready to merge (in this order):**
+  1. **Train 2** (backend): #384 #25 → #385 #27 → #386 #49 → #387 #68 → #388 #79 → #389 #92 → #390 #19 → #391 #37. Tail #391 has dev merged in and its full CI is the gate (others' runs cancelled). When #391 is green: for each PR in order run `scripts/agents/train_step.sh eximflow-wt/t-<n> <branch>` then merge (MCP merge tool). Migrations: 0300 → 0439, 0301 → 0300.
+  2. Backend **#392 = #24** (dev merged in; CI running). Merge when green.
+  3. Frontend **#174 = #74** and **#175 = #6**: merge on green `check` (e2e fails pre-existing).
+- **Built, needs a second blind review before PR:** #141 Arabic documents (branch `t/141-arabic-documents` @ 40ba7c8, local). First review scored correctness 5 with 2 blockers; the fix round fixed 9 items but switched fonts (Amiri, woff2) from the ticket's Noto TTF. Re-review, then PR.
+- **Amended, ready to resume:** #55 (support requests: new `support.email` outbox kind, see issue comment). Worktree `eximflow-wt/t-55` (empty branch).
+- **Ready next (batch 2 rest):** #31 port time zones (unblocked by #26), #128 destination requirements (unblocked by #38), E09 wave 0 (#196, #283, #297, #315, #318), E10 wave 0 (#185, #214, #253, #319, #323, #349), E11 wave 0 (#173, #255), frontend #44–#46, #61, #136. Most have migrations → next train.
+- **Follow-ups to ticket:** FE: production bundle still ships mock code (AC2 split from #6; `scripts/check-prod-bundle.mjs` ready); FE e2e failures on main; FE `approvals/http.ts` doesn't send `reject reason_code`; backend `POST /outbox/{id}/report-wrong` missing from contract; es/fr/ar strings from the sync PR need translator review. BE: `invoice.imported` not in the Tally hook's EVENT_SOURCES (#24); flaky `tests/integration/compose/test_ai_assist.py::test_a_verbatim_quote_and_an_offered_variant_are_used` and `test_xlsx_bytes_do_not_depend_on_the_clock`; EU pack marks the XI VAT check VERIFIED while GB's identical check is UNOFFICIAL; demo seed sets every automation to `always_ask` until gate evidence exists (#23); #38 ADR 0301 §6 trade-off (gate drops `_global` EXPORT_DECL/IMPORT_DECL for merchant/transshipment) awaits owner confirmation; #26 roll-forward of calendar-day/month deadlines not implemented (ADR 0280 follow-up). Earlier: `test_exceptions_api.py` tie order; golden eval suites for gated automations; FE `demoted_reason` lacks `gate_reset`; report keys FE vs contract; `PLANNED_KINDS` drift; roles matrix lacks `screening:*`.
+- **Owner decisions open:** `docs/product/DECISIONS.md` and #351; ADR 0250 decision 9 (only experts mark regulatory facts verified); ADR 0301 §6 (above). Note: `eximflow-backend` is a **public** repository.

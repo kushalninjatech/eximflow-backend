@@ -174,8 +174,21 @@ def test_ac5_a_pack_that_declares_merchant_trade_keeps_the_requirement() -> None
 # ---------------------------------------------------------------- AC6: declaration_for defaults
 
 
-@pytest.mark.parametrize("pack", list_packs(), ids=lambda p: p.code)
-@pytest.mark.parametrize("direction", list(TradeDirection))
+# Packs below Deep may name no declaration yet (#374, ADR 0300): the defaults hold for every pack
+# that names one, and a pack that names none answers None (the last test of this block).
+DECLARING = [(p, d) for d in TradeDirection for p in list_packs() if p.declarations_for(d)]
+
+
+def test_ac6_global_declares_both_directions() -> None:
+    """The fallback every country without a pack gets names both, so DECLARING is never empty."""
+    pack = get_pack("_global")
+    assert all(pack.declarations_for(d) for d in TradeDirection)
+    assert all((pack, d) in DECLARING for d in TradeDirection)
+
+
+@pytest.mark.parametrize(
+    ("pack", "direction"), DECLARING, ids=[f"{d.value}-{p.code}" for p, d in DECLARING]
+)
 def test_ac6_declaration_for_defaults(pack: CountryPack, direction: TradeDirection) -> None:
     first = pack.declarations_for(direction)[0]
     assert pack.declaration_for(direction, TradeFlow.DIRECT) is first
@@ -193,10 +206,14 @@ def test_ac6_declaration_for_on_eu_member_states(country: str) -> None:
     assert pack.declaration_for(TradeDirection.EXPORT, TradeFlow.MERCHANT) is None
 
 
-def test_ac6_declaration_for_without_declarations_is_none() -> None:
-    bare = dataclasses.replace(get_pack("_global"), declarations=())
-    for flow in TradeFlow:
-        assert bare.declaration_for(TradeDirection.EXPORT, flow) is None
+@pytest.mark.parametrize("direction", list(TradeDirection))
+def test_ac6_declaration_for_without_declarations_is_none(direction: TradeDirection) -> None:
+    """A synthetic pack with none, plus every registered pack that names none for the direction."""
+    bare = [dataclasses.replace(get_pack("_global"), declarations=())]
+    bare += [p for p in list_packs() if not p.declarations_for(direction)]
+    for pack in bare:
+        for flow in TradeFlow:
+            assert pack.declaration_for(direction, flow) is None, (pack.code, flow)
 
 
 # ---------------------------------------------------------------- document declarations
