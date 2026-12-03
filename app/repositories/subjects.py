@@ -40,6 +40,7 @@ from app.models.buying import GoodsReceipt, Lot, VendorBill
 from app.models.company import CompanyRegistration
 from app.models.customs import CustomsDeclaration
 from app.models.document import Document
+from app.models.fx_contract import FxContract
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
 from app.models.money import OutgoingPayment
@@ -204,6 +205,10 @@ def _kinds() -> dict[SubjectType, _Kind]:
 
 
 KINDS = _kinds()
+# --- #236 fx contracts (ADR 0373)
+KINDS[SubjectType.FX_CONTRACT] = _Kind(
+    FxContract, FxContract.id, FxContract.ref, FxContract.bank_name, FxContract.archived_at
+)
 
 
 def _null_text() -> ColumnElement[str]:
@@ -486,6 +491,11 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
 
 
 _SOURCES = _all_sources()
+# --- #236 fx contracts (ADR 0373)
+_SOURCES[SubjectType.FX_CONTRACT] = [
+    _own(SubjectType.FX_CONTRACT, "ref", FxContract.ref),
+    _own(SubjectType.FX_CONTRACT, "bank_reference", FxContract.bank_ref),
+]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:

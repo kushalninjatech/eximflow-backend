@@ -202,3 +202,8 @@ api_router.include_router(clerk_webhooks.router, dependencies=[Depends(webhook_l
 api_router.include_router(
     tracking_webhooks.router, dependencies=[Depends(webhook_limit("tracking"))]
 )
+
+# --- #236 fx contracts: forward contracts (ADR 0373).
+from app.api.v1.endpoints import fx_contracts  # noqa: E402
+
+api_router.include_router(fx_contracts.router)
