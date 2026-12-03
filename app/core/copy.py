@@ -5946,6 +5946,19 @@ AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
     "not_met": "This can't run on its own yet. Still missing: {missing}.",
 }
 
+# --- #24 skip imported
+TALLY_SYNC_ERRORS.update(
+    {
+        "imported_opening_balance": (
+            "Imported as an opening balance, so it is already in your Tally books. "
+            "EximFlow won't send it."
+        ),
+        "invoice_imported": (
+            "{ref} came in as an opening balance, so post this entry in Tally by hand."
+        ),
+    }
+)
+
 
 # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
 PAYMENTS.update(
