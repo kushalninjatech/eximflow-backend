@@ -50,6 +50,7 @@ dependencies = [
     "anyascii==0.3.3",
     "defusedxml==0.7.1",
     "holidays==0.109",
+    "timezonefinder==9.2.0",
 ]
 
 [build-system]
