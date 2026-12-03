@@ -253,3 +253,9 @@ api_router.include_router(support.router)
 from app.api.v1.endpoints import licences  # noqa: E402
 
 api_router.include_router(licences.router)
+
+
+# --- #315 scrips: duty-credit scrips (ADR 0377).
+from app.api.v1.endpoints import scrips  # noqa: E402
+
+api_router.include_router(scrips.router)

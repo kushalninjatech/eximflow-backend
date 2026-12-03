@@ -1,0 +1,688 @@
+"""Duty-credit scrips: record, list, view, edit, use, transfer and reverse (ADR 0377).
+
+Some incentive programmes pay in transferable scrips (India's RoDTEP and RoSCTL e-scrips); the
+pack says which (`IncentiveProgram.scrip`) and how long they stay valid. Record only: EximFlow
+never reads or writes the authority's ledger (ICEGATE), so there is no approval and no outbox
+item. Scrips are finance data: the endpoints need `finance:read` / `finance:write`, and everyone
+who reads one sees its amounts. Events carry the number and the status, never amounts; audit
+entries carry them.
+
+`active` → `partly_used` → `used` / `transferred` (balance 0: `transferred` when the last
+movement took the whole remaining balance to another trader), or `expired` (on `expires_on`
+with a balance, the expiry timer in `scrip_timers`). A movement entered by mistake is reversed
+with a reason, which restores the balance and the status exactly.
+"""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+
+from app.core import clock, copy
+from app.core.constants import AuditAction
+from app.core.diff import changes_between
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.http import ensure_version
+from app.core.ids import new_id
+from app.core.logging import get_logger
+from app.core.payment_constants import IncentiveStatus
+from app.core.tenancy import TenantContext
+from app.models.scrip import (
+    CLOSED_SCRIP_STATUSES,
+    SCRIP_EXPIRY_OFFSETS,
+    SCRIP_EXPIRY_TIMER,
+    SCRIP_SUBJECT,
+    Scrip,
+    ScripMovement,
+    ScripMovementKind,
+    ScripStatus,
+    scrip_timer_key,
+)
+from app.models.tenant import Tenant
+from app.packs.base import IncentiveProgram, ScripTerms
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.identity import TenantRepository
+from app.repositories.reliability import TimerRepository
+from app.repositories.scrip import ScripRepository
+from app.schemas.pagination import Page
+from app.schemas.scrip import (
+    ScripCreate,
+    ScripMovementRead,
+    ScripRead,
+    ScripTransfer,
+    ScripUpdate,
+    ScripUtilise,
+)
+from app.services.payments.money import fits_minor_unit, fmt
+from app.services.payments_support import pack_for, tenant_today
+from app.validators.iso import validate_currency
+
+log = get_logger("scrips")
+
+SUBJECT = SCRIP_SUBJECT
+_AUDITED = (
+    "number",
+    "programme_code",
+    "currency",
+    "face_value",
+    "issued_on",
+    "expires_on",
+    "utilised_amount",
+    "transferred_amount",
+    "balance_amount",
+    "status",
+    "notes",
+)
+ZERO = Decimal(0)
+
+
+# ================================================================ pure rules
+
+
+def scrip_status(
+    *,
+    face_value: Decimal,
+    balance: Decimal,
+    last_kind: ScripMovementKind | None,
+    expires_on: date,
+    today: date,
+) -> ScripStatus:
+    """The status the amounts and the date call for. Balance 0 is `used`, or `transferred` when
+    the last (live) movement was a transfer: it then took the whole remaining balance. A balance
+    left on or after `expires_on` has lapsed (`expired`)."""
+    if balance <= 0:
+        return (
+            ScripStatus.TRANSFERRED if last_kind is ScripMovementKind.TRANSFER else ScripStatus.USED
+        )
+    if today >= expires_on:
+        return ScripStatus.EXPIRED
+    return ScripStatus.ACTIVE if balance >= face_value else ScripStatus.PARTLY_USED
+
+
+def timer_due_at(expires_on: date, days_before: int) -> datetime:
+    """Expiry timers fire at 00:00 UTC, `days_before` days before `expires_on` (0: the day)."""
+    return datetime.combine(expires_on - timedelta(days=days_before), time(0), tzinfo=UTC)
+
+
+def short_name(program: IncentiveProgram) -> str:
+    """'RoDTEP' from 'RoDTEP (Remission of Duties and Taxes on Exported Products)'."""
+    return program.name.split(" (", 1)[0].strip() or program.code
+
+
+def _snapshot(s: Scrip) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name in _AUDITED:
+        value = getattr(s, name)
+        if isinstance(value, Decimal):
+            # 12.5000 from the database and 12.50 from a request are one amount.
+            value = f"{value.normalize():f}"
+        elif value is not None and not isinstance(value, str):
+            value = str(value)
+        out[name] = value
+    return out
+
+
+def _unprocessable(code: str, **params: str) -> UnprocessableError:
+    return UnprocessableError(copy.SCRIPS[code].format(**params), details={"code": code})
+
+
+def _closed(s: Scrip) -> ConflictError:
+    return ConflictError(
+        copy.SCRIPS["scrip_closed"].format(status=copy.SCRIP_STATUS_LABELS[s.status].lower()),
+        details={"code": "scrip_closed", "status": s.status},
+    )
+
+
+def _date(value: date) -> str:
+    return value.strftime("%d %b %Y")
+
+
+@dataclass(frozen=True)
+class ScripRepositories:
+    scrips: ScripRepository
+    tenants: TenantRepository
+    timers: TimerRepository
+    audit: AuditRepository
+    events: EventRepository
+
+
+class ScripService:
+    def __init__(self, ctx: TenantContext, repos: ScripRepositories) -> None:
+        self._ctx = ctx
+        self._r = repos
+        self._tenant_row: Tenant | None = None
+
+    async def _tenant(self) -> Tenant | None:
+        if self._tenant_row is None:
+            self._tenant_row = await self._r.tenants.get(self._ctx.tenant_id)
+        return self._tenant_row
+
+    # ================================================================ checks
+
+    @staticmethod
+    def _check_amount(amount: Decimal, currency: str) -> None:
+        if not fits_minor_unit(amount, currency):
+            raise _unprocessable("amount_precision", currency=currency)
+
+    async def _check_claims(
+        self, claim_ids: Sequence[uuid.UUID], program: IncentiveProgram, currency: str
+    ) -> builtins.list[uuid.UUID]:
+        """Claims of the same programme with the credit recorded, in the scrip's currency."""
+        wanted = list(dict.fromkeys(claim_ids))
+        claims = await self._r.scrips.claims(wanted)
+        for claim_id in wanted:
+            claim = claims.get(claim_id)
+            if claim is None:
+                raise _unprocessable("incentive_not_found")
+            ref = claim.declaration_ref or str(claim.id)
+            if claim.programme_code != program.code:
+                raise _unprocessable(
+                    "incentive_programme_mismatch",
+                    programme=program.code,
+                    ref=ref,
+                    other=claim.programme_code,
+                )
+            if claim.status != IncentiveStatus.RECEIVED.value or claim.received_amount is None:
+                raise _unprocessable("incentive_not_credited", ref=ref)
+            if claim.currency != currency:
+                raise _unprocessable(
+                    "incentive_currency_mismatch",
+                    ref=ref,
+                    other=claim.currency or "",
+                    currency=currency,
+                )
+        return wanted
+
+    async def _program(self, code: str) -> tuple[str, IncentiveProgram, ScripTerms]:
+        pack = pack_for(await self._tenant())
+        program = pack.incentive_program(code)
+        if program is None:
+            raise _unprocessable("programme_unknown", programme=code)
+        if program.scrip is None:
+            raise _unprocessable("programme_has_no_scrips", programme=short_name(program))
+        return pack.code, program, program.scrip
+
+    async def _terms_of(self, s: Scrip) -> tuple[IncentiveProgram | None, ScripTerms | None]:
+        program = pack_for(await self._tenant()).incentive_program(s.programme_code)
+        return program, program.scrip if program is not None else None
+
+    # ================================================================ writes
+
+    async def create(self, data: ScripCreate) -> ScripRead:
+        pack_code, program, terms = await self._program(data.programme_code)
+        if not validate_currency(data.currency).ok:
+            raise _unprocessable("currency_invalid")
+        self._check_amount(data.face_value, data.currency)
+        expires_on = data.expires_on or terms.expires_on(data.issued_on)
+        if expires_on <= data.issued_on:
+            raise _unprocessable("scrip_dates")
+        if await self._r.scrips.number_taken(program.code, data.number):
+            raise ConflictError(
+                copy.SCRIPS["scrip_exists"].format(
+                    programme=short_name(program), number=data.number
+                ),
+                details={"code": "scrip_exists"},
+            )
+        claim_ids = await self._check_claims(data.incentive_ids, program, data.currency)
+        today = tenant_today(await self._tenant())
+        scrip = Scrip(
+            id=new_id(),
+            tenant_id=self._ctx.tenant_id,
+            number=data.number,
+            pack_code=pack_code,
+            programme_code=program.code,
+            currency=data.currency,
+            face_value=data.face_value,
+            issued_on=data.issued_on,
+            expires_on=expires_on,
+            utilised_amount=ZERO,
+            transferred_amount=ZERO,
+            balance_amount=data.face_value,
+            status=scrip_status(
+                face_value=data.face_value,
+                balance=data.face_value,
+                last_kind=None,
+                expires_on=expires_on,
+                today=today,
+            ).value,
+            notes=data.notes,
+            version=1,
+            created_by=self._ctx.actor_id,
+            updated_by=self._ctx.actor_id,
+        )
+        scrip = await self._r.scrips.add(scrip)
+        await self._r.scrips.link(self._ctx.tenant_id, scrip.id, claim_ids)
+        await self._schedule(scrip, today, moved=False)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=copy.SCRIPS["created"].format(
+                number=scrip.number,
+                programme=short_name(program),
+                amount=fmt(scrip.face_value, scrip.currency),
+                expires=_date(scrip.expires_on),
+            )[:500],
+            changes={
+                **changes_between({}, _snapshot(scrip)),
+                "incentive_ids": {"from": None, "to": [str(c) for c in claim_ids]},
+            },
+        )
+        await self._event(scrip, "scrip.created", programme_code=scrip.programme_code)
+        return await self._fresh(scrip)
+
+    async def update(
+        self, scrip_id: uuid.UUID, data: ScripUpdate, *, expected_version: int
+    ) -> ScripRead:
+        scrip = await self._writable(scrip_id)
+        ensure_version(expected_version, scrip.version)
+        sent = data.model_fields_set
+        before = _snapshot(scrip)
+        if "notes" in sent:
+            scrip.notes = data.notes
+        moved = False
+        if "expires_on" in sent and data.expires_on is not None:
+            if data.expires_on <= scrip.issued_on:
+                raise _unprocessable("scrip_dates")
+            moved = data.expires_on != scrip.expires_on
+            scrip.expires_on = data.expires_on
+        today = tenant_today(await self._tenant())
+        if moved:
+            # An extension can bring an expired scrip back; an earlier date can expire it.
+            scrip.status = (await self._recomputed(scrip, today)).value
+        changes = changes_between(before, _snapshot(scrip))
+        if not changes:
+            return await self._fresh(scrip)
+        scrip.version += 1
+        scrip.updated_by = self._ctx.actor_id
+        await self._r.scrips.flush()
+        if moved:
+            await self._schedule(scrip, today, moved=True)
+            changes["expiry_reason"] = {"from": None, "to": data.expiry_reason}
+            summary = copy.SCRIPS["expiry_changed"].format(
+                number=scrip.number,
+                expires=_date(scrip.expires_on),
+                reason=data.expiry_reason or "",
+            )
+        else:
+            summary = copy.SCRIPS["updated"].format(number=scrip.number)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=summary[:500],
+            changes=changes,
+        )
+        await self._event(scrip, "scrip.updated", fields=sorted(changes))
+        return await self._fresh(scrip)
+
+    async def utilise(
+        self, scrip_id: uuid.UUID, data: ScripUtilise, *, expected_version: int
+    ) -> ScripRead:
+        scrip = await self._movable(scrip_id)
+        ensure_version(expected_version, scrip.version)
+        on = await self._movement_date(scrip, data.on)
+        self._check_movement(scrip, data.amount)
+        if data.customs_declaration_id is not None and not (
+            await self._r.scrips.customs_declaration_exists(data.customs_declaration_id)
+        ):
+            raise _unprocessable("customs_declaration_not_found")
+        movement = await self._r.scrips.add_movement(
+            ScripMovement(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                scrip_id=scrip.id,
+                kind=ScripMovementKind.UTILISE.value,
+                amount=data.amount,
+                on=on,
+                reference=data.reference,
+                customs_declaration_id=data.customs_declaration_id,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        summary = copy.SCRIPS["utilised"].format(
+            number=scrip.number,
+            amount=fmt(data.amount, scrip.currency),
+            reference=data.reference,
+        )
+        return await self._moved(scrip, movement, "scrip.utilised", summary)
+
+    async def transfer(
+        self, scrip_id: uuid.UUID, data: ScripTransfer, *, expected_version: int
+    ) -> ScripRead:
+        scrip = await self._movable(scrip_id)
+        program, terms = await self._terms_of(scrip)
+        if terms is None or not terms.transferable:
+            name = short_name(program) if program is not None else scrip.programme_code
+            raise _unprocessable("scrip_not_transferable", programme=name)
+        ensure_version(expected_version, scrip.version)
+        on = await self._movement_date(scrip, data.on)
+        self._check_movement(scrip, data.amount)
+        self._check_amount(data.price, scrip.currency)
+        movement = await self._r.scrips.add_movement(
+            ScripMovement(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                scrip_id=scrip.id,
+                kind=ScripMovementKind.TRANSFER.value,
+                amount=data.amount,
+                on=on,
+                counterparty=data.counterparty,
+                price=data.price,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        summary = copy.SCRIPS["transferred"].format(
+            number=scrip.number,
+            amount=fmt(data.amount, scrip.currency),
+            counterparty=data.counterparty,
+            price=fmt(data.price, scrip.currency),
+        )
+        return await self._moved(scrip, movement, "scrip.transferred", summary)
+
+    async def reverse(
+        self,
+        scrip_id: uuid.UUID,
+        movement_id: uuid.UUID,
+        *,
+        reason: str,
+        expected_version: int,
+    ) -> ScripRead:
+        """Undo a movement entered by mistake: it stays in the history with the reason; the
+        balance and the status come back exactly as the remaining movements make them."""
+        reason = reason.strip()
+        if not reason:
+            raise _unprocessable("reversal_reason")
+        scrip = await self._writable(scrip_id)
+        movement = await self._r.scrips.movement(scrip.id, movement_id, lock=True)
+        if movement is None:
+            raise NotFoundError(copy.SCRIPS["movement_not_found"])
+        if movement.reversed_at is not None:
+            raise ConflictError(
+                copy.SCRIPS["movement_reversed"], details={"code": "movement_reversed"}
+            )
+        ensure_version(expected_version, scrip.version)
+        before = _snapshot(scrip)
+        movement.reversed_at = clock.now()
+        movement.reversal_reason = reason
+        await self._r.scrips.flush()
+        await self._apply_totals(scrip)
+        scrip.version += 1
+        scrip.updated_by = self._ctx.actor_id
+        await self._r.scrips.flush()
+        changes = changes_between(before, _snapshot(scrip))
+        changes["reversed_movement"] = {"from": None, "to": str(movement.id)}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=copy.SCRIPS["reversed"].format(
+                number=scrip.number,
+                kind=copy.SCRIP_MOVEMENT_LABELS[movement.kind].lower(),
+                amount=fmt(movement.amount, scrip.currency),
+                reason=reason,
+            )[:500],
+            changes=changes,
+        )
+        await self._event(
+            scrip,
+            "scrip.movement_reversed",
+            movement_id=str(movement.id),
+            movement_kind=movement.kind,
+        )
+        return await self._fresh(scrip)
+
+    # ---------------------------------------------------------------- write helpers
+
+    async def _writable(self, scrip_id: uuid.UUID) -> Scrip:
+        scrip = await self._r.scrips.get_one(scrip_id, lock=True)
+        if scrip is None:
+            raise NotFoundError(copy.SCRIPS["not_found"])
+        return scrip
+
+    async def _movable(self, scrip_id: uuid.UUID) -> Scrip:
+        """A scrip with a balance to move. A used or transferred scrip is closed (409
+        `scrip_closed`) before the version is compared, so a repeated request with the old ETag
+        still gets the meaningful answer."""
+        scrip = await self._writable(scrip_id)
+        if ScripStatus(scrip.status) in CLOSED_SCRIP_STATUSES or scrip.balance_amount <= 0:
+            raise _closed(scrip)
+        return scrip
+
+    async def _movement_date(self, scrip: Scrip, on: date | None) -> date:
+        """Defaults to today. Credit moves between the issue date and the day before expiry; an
+        expired scrip only takes a movement dated before it expired (recorded late)."""
+        day = on or tenant_today(await self._tenant())
+        if ScripStatus(scrip.status) is ScripStatus.EXPIRED and day >= scrip.expires_on:
+            raise _closed(scrip)
+        if day < scrip.issued_on or day >= scrip.expires_on:
+            raise _unprocessable(
+                "scrip_movement_date",
+                issued=_date(scrip.issued_on),
+                expires=_date(scrip.expires_on),
+            )
+        return day
+
+    def _check_movement(self, scrip: Scrip, amount: Decimal) -> None:
+        self._check_amount(amount, scrip.currency)
+        if amount > scrip.balance_amount:
+            raise _unprocessable(
+                "exceeds_scrip_balance", balance=fmt(scrip.balance_amount, scrip.currency)
+            )
+
+    async def _moved(
+        self, scrip: Scrip, movement: ScripMovement, event: str, summary: str
+    ) -> ScripRead:
+        before = _snapshot(scrip)
+        await self._apply_totals(scrip)
+        scrip.version += 1
+        scrip.updated_by = self._ctx.actor_id
+        await self._r.scrips.flush()
+        changes = changes_between(before, _snapshot(scrip))
+        changes["movement"] = {"from": None, "to": str(movement.id)}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=summary[:500],
+            changes=changes,
+        )
+        await self._event(scrip, event, movement_id=str(movement.id), on=movement.on.isoformat())
+        return await self._fresh(scrip)
+
+    async def _recomputed(self, scrip: Scrip, today: date) -> ScripStatus:
+        live = [
+            m
+            for m in (await self._r.scrips.movements([scrip.id])).get(scrip.id, [])
+            if not m.reversed_at
+        ]
+        return scrip_status(
+            face_value=scrip.face_value,
+            balance=scrip.balance_amount,
+            last_kind=ScripMovementKind(live[-1].kind) if live else None,
+            expires_on=scrip.expires_on,
+            today=today,
+        )
+
+    async def _apply_totals(self, scrip: Scrip) -> None:
+        """Totals, balance and status from the live movements (never incremented in place, so a
+        reversal restores them exactly)."""
+        movements = (await self._r.scrips.movements([scrip.id])).get(scrip.id, [])
+        live = [m for m in movements if m.reversed_at is None]
+        utilised = sum((m.amount for m in live if m.kind == ScripMovementKind.UTILISE.value), ZERO)
+        transferred = sum(
+            (m.amount for m in live if m.kind == ScripMovementKind.TRANSFER.value), ZERO
+        )
+        scrip.utilised_amount = utilised
+        scrip.transferred_amount = transferred
+        scrip.balance_amount = scrip.face_value - utilised - transferred
+        scrip.status = scrip_status(
+            face_value=scrip.face_value,
+            balance=scrip.balance_amount,
+            last_kind=ScripMovementKind(live[-1].kind) if live else None,
+            expires_on=scrip.expires_on,
+            today=tenant_today(await self._tenant()),
+        ).value
+
+    async def _schedule(self, scrip: Scrip, today: date, *, moved: bool) -> None:
+        """One timer per reminder (60 and 15 days before) and one on the expiry date, keyed
+        `scrip:<id>:expiry:<n>`. Dates already past aren't scheduled (a pending one is
+        cancelled). When the expiry date moved, a timer that already fired is armed again for
+        the new date: its reminder belongs to the date."""
+        for days in SCRIP_EXPIRY_OFFSETS:
+            key = scrip_timer_key(scrip.id, days)
+            due = timer_due_at(scrip.expires_on, days)
+            payload = {"expires_on": scrip.expires_on.isoformat(), "days_before": days}
+            if due.date() < today or (days == 0 and due.date() <= today):
+                if moved:
+                    await self._r.scrips.cancel_timer(key)
+                continue
+            if moved and await self._r.scrips.rearm_timer(key, due_at=due, payload=payload):
+                continue
+            await self._r.timers.schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=SCRIP_EXPIRY_TIMER,
+                subject_type=SUBJECT,
+                subject_id=scrip.id,
+                due_at=due,
+                payload=payload,
+                dedupe_key=key,
+            )
+
+    async def _event(self, scrip: Scrip, type_: str, **extra: Any) -> None:
+        await emit_event(self._ctx, self._r.events, scrip, type_, **extra)
+
+    # ================================================================ reads
+
+    async def get(self, scrip_id: uuid.UUID) -> ScripRead:
+        scrip = await self._r.scrips.get_one(scrip_id)
+        if scrip is None:
+            raise NotFoundError(copy.SCRIPS["not_found"])
+        (read,) = await self._reads([scrip])
+        return read
+
+    async def list(
+        self,
+        *,
+        statuses: Sequence[ScripStatus] | None,
+        programme_code: str | None,
+        expiring_before: date | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[ScripRead]:
+        rows, next_cursor = await self._r.scrips.search(
+            statuses=[s.value for s in statuses] if statuses else None,
+            programme_code=programme_code.strip().upper() if programme_code else None,
+            expiring_before=expiring_before,
+            cursor=cursor,
+            limit=limit,
+        )
+        return Page(items=await self._reads(rows), next_cursor=next_cursor)
+
+    async def _fresh(self, scrip: Scrip) -> ScripRead:
+        await self._r.scrips.flush()
+        await self._r.scrips.refresh(scrip)
+        (read,) = await self._reads([scrip])
+        return read
+
+    async def _reads(self, rows: Sequence[Scrip]) -> builtins.list[ScripRead]:
+        if not rows:
+            return []
+        ids = [r.id for r in rows]
+        movements = await self._r.scrips.movements(ids)
+        links = await self._r.scrips.links(ids)
+        pack = pack_for(await self._tenant())
+        out: builtins.list[ScripRead] = []
+        for r in rows:
+            program = pack.incentive_program(r.programme_code)
+            name = short_name(program) if program is not None else r.programme_code
+            out.append(_read(r, name, movements.get(r.id, []), links.get(r.id, [])))
+        return out
+
+
+async def emit_event(
+    ctx: TenantContext, events: EventRepository, scrip: Scrip, type_: str, **extra: Any
+) -> None:
+    # No amounts in events: the activity feed is workspace-wide (ADR 0025 §5).
+    await events.append(
+        ctx,
+        type=type_,
+        subject_type=SUBJECT,
+        subject_id=scrip.id,
+        payload={
+            "label": copy.SCRIP_EVENTS[type_],
+            "number": scrip.number,
+            "programme_code": scrip.programme_code,
+            "status": scrip.status,
+            **extra,
+        },
+    )
+
+
+def _movement(m: ScripMovement) -> ScripMovementRead:
+    return ScripMovementRead(
+        id=m.id,
+        kind=ScripMovementKind(m.kind),
+        kind_label=copy.SCRIP_MOVEMENT_LABELS[m.kind],
+        amount=m.amount,
+        on=m.on,
+        reference=m.reference,
+        customs_declaration_id=m.customs_declaration_id,
+        counterparty=m.counterparty,
+        price=m.price,
+        discount=m.amount - m.price if m.price is not None else None,
+        created_at=m.created_at,
+        created_by=m.created_by,
+        reversed_at=m.reversed_at,
+        reversal_reason=m.reversal_reason,
+    )
+
+
+def _read(
+    s: Scrip,
+    programme_name: str,
+    movements: Sequence[ScripMovement],
+    links: Sequence[tuple[uuid.UUID, Decimal | None]],
+) -> ScripRead:
+    credited = [amount for _, amount in links if amount is not None]
+    discount = sum(
+        (
+            m.amount - (m.price or ZERO)
+            for m in movements
+            if m.reversed_at is None and m.kind == ScripMovementKind.TRANSFER.value
+        ),
+        ZERO,
+    )
+    return ScripRead(
+        id=s.id,
+        number=s.number,
+        pack_code=s.pack_code,
+        programme_code=s.programme_code,
+        programme_name=programme_name,
+        currency=s.currency,
+        face_value=s.face_value,
+        issued_on=s.issued_on,
+        expires_on=s.expires_on,
+        utilised_amount=s.utilised_amount,
+        transferred_amount=s.transferred_amount,
+        balance_amount=s.balance_amount,
+        status=ScripStatus(s.status),
+        status_label=copy.SCRIP_STATUS_LABELS[s.status],
+        incentive_ids=[claim_id for claim_id, _ in links],
+        credited_total=sum(credited, ZERO) if links else None,
+        movements=[_movement(m) for m in movements],
+        transfer_discount=discount,
+        notes=s.notes,
+        amounts_visible=True,
+        version=s.version,
+        created_at=s.created_at,
+    )

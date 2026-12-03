@@ -209,6 +209,12 @@ KINDS = _kinds()
 KINDS[SubjectType.FX_CONTRACT] = _Kind(
     FxContract, FxContract.id, FxContract.ref, FxContract.bank_name, FxContract.archived_at
 )
+# --- #315 scrips (ADR 0377)
+from app.models.scrip import Scrip  # noqa: E402
+
+KINDS[SubjectType.SCRIP] = _Kind(
+    Scrip, Scrip.id, Scrip.number, Scrip.programme_code, Scrip.archived_at
+)
 
 
 def _null_text() -> ColumnElement[str]:
@@ -496,6 +502,8 @@ _SOURCES[SubjectType.FX_CONTRACT] = [
     _own(SubjectType.FX_CONTRACT, "ref", FxContract.ref),
     _own(SubjectType.FX_CONTRACT, "bank_reference", FxContract.bank_ref),
 ]
+# --- #315 scrips (ADR 0377)
+_SOURCES[SubjectType.SCRIP] = [_own(SubjectType.SCRIP, "ref", Scrip.number)]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
