@@ -73,14 +73,14 @@ def _heads(cfg: Config) -> list[str]:
 def test_ac4_upgrade_downgrade_keeps_old_rows(db: tuple[Config, str, str]) -> None:
     cfg, owner, superuser = db
     assert len(_heads(cfg)) == 1
-    command.upgrade(cfg, "0352")
+    command.upgrade(cfg, "0439")
     before = _checks(owner)
     assert "'shipments'" in before["ck_saved_views_page_valid"]
     assert "'vendor-bills'" not in before["ck_saved_views_page_valid"]
 
     # Empty database round trip.
     command.upgrade(cfg, "0300")
-    command.downgrade(cfg, "0352")
+    command.downgrade(cfg, "0439")
     assert _checks(owner) == before
 
     # Rows on old keys exist before the upgrade.
@@ -117,7 +117,7 @@ def test_ac4_upgrade_downgrade_keeps_old_rows(db: tuple[Config, str, str]) -> No
         )
     )
 
-    command.downgrade(cfg, "0352")
+    command.downgrade(cfg, "0439")
     assert _checks(owner) == before
     assert asyncio.run(_rows(superuser, "SELECT page FROM saved_views")) == [("shipments",)]
     assert asyncio.run(_rows(superuser, "SELECT page FROM view_preferences")) == [("orders",)]

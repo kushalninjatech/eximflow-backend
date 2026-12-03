@@ -1,7 +1,7 @@
 """saved views and view preferences accept every list page of the web app
 
 Revision ID: 0300
-Revises: 0352
+Revises: 0439
 Create Date: 2026-12-03
 
 Written by hand (ticket #19).
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0300"
-down_revision: str | None = "0352"
+down_revision: str | None = "0439"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
