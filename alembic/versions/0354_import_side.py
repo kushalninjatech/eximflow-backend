@@ -1,7 +1,7 @@
 """import side: shipment pre-alerts, advance filings and customs duty lines
 
 Revision ID: 0354
-Revises: 0122
+Revises: 0380
 Create Date: 2026-12-03
 
 Written by hand (ADR 0283).
@@ -32,7 +32,7 @@ from app.db.rls import tenant_rls_sql
 revision: str = "0354"
 # The ticket reserved down_revision 0075, but 0075 already has a child (0461 -> 0122); chaining to
 # the head keeps one head (tests/integration/test_migrations.py). See ADR 0283 section 7.
-down_revision: str | None = "0122"
+down_revision: str | None = "0380"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
