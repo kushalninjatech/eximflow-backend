@@ -5952,5 +5952,8 @@ TALLY_SYNC_ERRORS.update(
         "imported_opening_balance": (
             "Imported as an opening balance, so it is already in your Tally books. Nothing was sent."
         ),
+        "invoice_imported": (
+            "{ref} came in as an opening balance, so post this entry in Tally by hand."
+        ),
     }
 )

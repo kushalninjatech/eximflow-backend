@@ -630,6 +630,10 @@ class TallySyncEngine:
     ) -> tuple[v.Booking, str]:
         """The invoice's booking rate and party ledger, from its sales voucher: notes and
         receipts adjust the bill that voucher created."""
+        # --- #24 skip imported: an opening-balance invoice's bill is Tally's own opening bill,
+        # which EximFlow never posts against; the person posts this entry by hand.
+        if await self._imported(INVOICE, invoice.id):
+            raise BuildProblemError(INVOICE_IMPORTED, ref=invoice.ref or "")
         sales = await self._r.items.by_key(sales_key(invoice.id))
         if sales is None:
             sync_from = mapping.settings.sync_from
@@ -950,6 +954,8 @@ from app.core.logging import get_logger  # noqa: E402
 _log = get_logger("tally.engine")
 # The reason an item for an imported record is resolved without the bridge.
 IMPORTED_OPENING_BALANCE = "imported_opening_balance"
+# Why a note or receipt against an imported invoice waits for a person (amended AC2).
+INVOICE_IMPORTED = "invoice_imported"
 # Engine source type -> the open-balance import's subject type (ADR 0112 §7). Only invoices: no
 # import creates credit/debit notes or payment allocations.
 IMPORTED_SUBJECTS: dict[str, ImportedSubject] = {INVOICE: ImportedSubject.INVOICE}

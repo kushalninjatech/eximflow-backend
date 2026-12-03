@@ -23,13 +23,15 @@ from app.services.tally import engine as engine_module
 from app.services.tally.engine import (
     IMPORTED_OPENING_BALANCE,
     INVOICE,
+    INVOICE_IMPORTED,
     ResolvedError,
     TallySyncEngine,
     sales_key,
 )
 from tests.integration.conftest import Workspace
 from tests.integration.imports.opening import day, invoice_row, run
-from tests.integration.payments.support import API, customer, invoice, ok, sales_order
+from tests.integration.payments.money_support import allocate, note
+from tests.integration.payments.support import API, customer, invoice, ok, payment, sales_order
 from tests.integration.tally.support import (
     ctx,
     execute,
@@ -99,6 +101,12 @@ async def _reconcile_invoice(ws: Workspace, invoice_id: str) -> None:
     await _with_engine(ws, lambda e: e.reconcile(INVOICE, uuid.UUID(invoice_id)))
 
 
+async def _voucher_ops(client: httpx.AsyncClient, token: str) -> list[dict[str, Any]]:
+    """The voucher operations one lease hands the bridge."""
+    jobs = (await lease(client, token))["jobs"]
+    return [i for job in jobs for i in job["items"] if str(i["op"]).startswith("voucher.")]
+
+
 def _entries(items: list[dict[str, Any]]) -> list[tuple[str, str, str | None]]:
     return [(i["kind"], i["status"], i["error_code"]) for i in items]
 
@@ -113,6 +121,46 @@ async def test_ac1_imported_invoice_not_queued(client: httpx.AsyncClient, ws: Wo
     await _reconcile_invoice(ws, invoice_id)
     assert await sync_log(client, ws, source_type="invoice", source_id=invoice_id) == []
     assert await sync_log(client, ws, kind="sales_voucher") == []
+
+
+async def test_ac2_imported_note_and_payment_not_queued(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Notes and receipts are never imported themselves; one against an imported invoice is
+    never posted (Tally's opening bill is not EximFlow's to post against) and waits for a
+    person with a reason that says to post it by hand."""
+    token = await ready(client, ws)
+    _, buyer = await _buyer(client, ws)
+    invoice_id, _ = await _import_invoice(client, ws, buyer)
+    cn = await note(client, ws, invoice_id, "credit", "100.00")
+    dn = await note(client, ws, invoice_id, "debit", "50.00")
+    pay = await payment(client, ws, "200.00")
+    await allocate(client, ws, pay["id"], invoice_id, "200.00")
+    await reconcile(ws)
+    await _reconcile_invoice(ws, invoice_id)
+
+    # The bridge is handed no voucher: no note, no receipt, no sales voucher for the old
+    # invoice (the customer's own ledger follows the normal party rules).
+    assert await _voucher_ops(client, token) == []
+    entries = await sync_log(client, ws)
+    vouchers = [e for e in entries if e["kind"] not in ("export_masters", "ledger")]
+    assert sorted(_entries(vouchers)) == [
+        ("credit_note_voucher", "needs_attention", INVOICE_IMPORTED),
+        ("debit_note_voucher", "needs_attention", INVOICE_IMPORTED),
+        ("receipt_voucher", "needs_attention", INVOICE_IMPORTED),
+    ]
+    message = copy.TALLY_SYNC_ERRORS[INVOICE_IMPORTED].format(ref=OLD_REF)
+    assert {e["error_message"] for e in vouchers} == {message}
+    assert message.startswith(f"{OLD_REF} came in as an opening balance")
+    assert "by hand" in message
+    assert {e["source_id"] for e in vouchers if e["kind"] != "receipt_voucher"} == {
+        cn["id"],
+        dn["id"],
+    }
+    assert all(e["attempts"] == 0 for e in vouchers)
+    assert await sync_log(client, ws, source_type="invoice", source_id=invoice_id) == []
+    # A later lease still sends no voucher (the entries wait for a person, not for a retry).
+    assert await _voucher_ops(client, token) == []
 
 
 async def test_ac3_live_invoice_still_queued(client: httpx.AsyncClient, ws: Workspace) -> None:
