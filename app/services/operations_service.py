@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
 from app.core.approval_constants import AutomationKey
+from app.core.rules_constants import RequirementKind
 from app.core.shipment_constants import (
     ACTIVE_PHASES,
     CUTOFF_DONE_MILESTONE,
@@ -203,6 +204,8 @@ class OperationsService:
         documents = await self._r.current_documents(ids)
         ready = in_review = awaited = 0
         for row in rows:
+            if row.requirement_kind != RequirementKind.DOCUMENT:
+                continue  # --- #128: no documents (ADR 0285); they hold through blocks_stage
             status, _ = live_status(row, documents.get(row.shipment_id, []))
             if status in _READY:
                 ready += 1

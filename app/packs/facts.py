@@ -26,6 +26,7 @@ from enum import StrEnum
 from typing import Final
 
 from app.core.constants import TradeDirection
+from app.core.rules_constants import FactStatus as FactStatus  # re-export; see note below
 
 CODE: Final = re.compile(r"[A-Z][A-Z0-9_]*")
 FIELD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
@@ -46,11 +47,10 @@ KNOWN_CELLS: Final = ("in-1", "eu-1", "us-1", "me-1", "ap-1", "ca-1", "my-1", "a
 # Provenance
 
 
-class FactStatus(StrEnum):
-    # Read on a primary source: a statute, regulation, gazette or the authority's own guidance.
-    VERIFIED = "verified"
-    # A secondary source, prior knowledge, or a modelling assumption; shown as "to verify".
-    TO_VERIFY = "to_verify"
+# One enum for pack facts and rule-pack facts (#128): two classes with the same name would make
+# the OpenAPI schema names module-qualified and drop the public `FactStatus` component.
+# VERIFIED: read on a primary source (statute, regulation, gazette, the authority's own guidance).
+# TO_VERIFY: a secondary source, prior knowledge, or a modelling assumption; shown as "to verify".
 
 
 @dataclass(frozen=True, slots=True)

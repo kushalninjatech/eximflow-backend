@@ -9,7 +9,13 @@ from typing import Annotated, Any
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.core.constants import Channel
-from app.core.rules_constants import Provider, RequirementLevel, RequirementStage
+from app.core.rules_constants import (
+    FactStatus,
+    Provider,
+    RequirementKind,
+    RequirementLevel,
+    RequirementStage,
+)
 from app.core.shipment_constants import (
     PackingMaterial,
     RequiredDocStatus,
@@ -48,6 +54,25 @@ class RequiredDocumentRead(BaseModel):
     note: str | None = None
     # From the customer's document rules: originals, copies, legalisation, wording, labelling.
     buyer_instructions: dict[str, Any] | None = None
+    # --- #128 destination requirements (ADR 0285). `document_type_code` of the other kinds is
+    # derived (REF_<LABEL>, REG_<TYPE>, STMT_<RULE_KEY>) and keys the row in the routes.
+    requirement_kind: RequirementKind = RequirementKind.DOCUMENT
+    # A reference: what to record, its expected format, and what was recorded when.
+    reference_label: str | None = None
+    reference_pattern: str | None = None
+    reference_value: str | None = None
+    reference_recorded_at: datetime | None = None
+    # A registration the provider must hold (a registration type code).
+    registration_type: str | None = None
+    # A statement printed on the listed document types.
+    statement_text: str | None = None
+    statement_documents: list[str] = []
+    # The checkpoint the shipment can't pass while this is open, and whether it holds it now.
+    blocks_stage: RequirementStage | None = None
+    holds_shipment: bool = False
+    # Whether the rule's facts were checked against the source, and what is left to verify.
+    fact_status: FactStatus | None = None
+    fact_verify: str | None = None
 
 
 class ShipmentRequirements(BaseModel):
@@ -63,6 +88,16 @@ class ShipmentRequirements(BaseModel):
 
 class WaiveRequest(StrictModel):
     reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+# --- #128 destination requirements (ADR 0285)
+class ReferenceRequest(StrictModel):
+    """The reference a destination requirement asks for (EG ACID number, EUDR statement no.)."""
+
+    value: Annotated[str, Field(min_length=1, max_length=120)]
+
+
+# --- end #128
 
 
 class ShipmentFromOrder(StrictModel):

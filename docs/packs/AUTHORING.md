@@ -379,7 +379,39 @@ product asks a person per shipment, with a catch-all questionnaire for items tha
 
 ### Destination requirements
 
-To be written by #128 (framework); data in #132 and #133.
+Written by #128 (ADR 0285); data in #132 and #133. Destination requirements are rules in a rule
+pack (`app/rules/starter/packs/*.yaml` or a workspace pack), not country-pack facts. Besides
+documents, a rule can ask for:
+
+| `requirement_kind` | Needs | Row code | Received when |
+|---|---|---|---|
+| `reference` | `reference_label`, optional `reference_pattern` (full match, no repeated group that itself repeats) | `REF_<LABEL>` | a person records a value that matches |
+| `registration` | `registration_type` (a code) | `REG_<TYPE>` | the provider holds a live registration of that type (our company registrations; a party's KYC file by kind or title) |
+| `statement` | `statement_text`, `statement_documents` (CI, PL ...) | `STMT_<RULE_KEY>` | always (it prints on those documents) |
+
+Non-document rules have no `document_type_code`. Optional on every rule: `blocks_stage` (the
+checkpoint the shipment can't pass while the requirement is open), `effective_from` /
+`effective_to` (checked against the shipment's ETD), `status: verified | to_verify` (default
+`to_verify`; `verified` needs an `https://` source citation) and `verify` (what to check, with
+whom). Two rules that become the same row code without asking for the same thing fail validation.
+That check runs within one pack: across packs (a starter pack and a workspace pack) the row keeps
+one kind (a document's, if a document rule is involved) and the engine logs
+`requirement_code_collision`, so don't name a document type `REF_…`, `REG_…` or `STMT_…`.
+
+```yaml
+- rule_key: eg.acid
+  name: "EG: Advance Cargo Information (ACID) before shipment"
+  requirement_kind: reference
+  reference_label: ACID
+  reference_pattern: "^[0-9]{19}$"
+  side: destination
+  provider: buyer
+  needed_by_stage: booking
+  blocks_stage: docs
+  status: to_verify
+  verify: "ACID length and who obtains it (importer via Nafeza) - confirm with an EG broker"
+  source_citation: "https://www.nafeza.gov.eg/ (to verify)"
+```
 
 ### Document languages
 

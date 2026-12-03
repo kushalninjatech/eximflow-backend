@@ -82,8 +82,34 @@ def rule_spec(row: DocRequirementRule) -> RuleSpec:
             "note": row.note,
             "source_citation": row.source_citation,
             "is_active": row.is_active,
+            # --- #128 destination requirements (ADR 0285)
+            "requirement_kind": row.requirement_kind,
+            "reference_label": row.reference_label,
+            "reference_pattern": row.reference_pattern,
+            "registration_type": row.registration_type,
+            "statement_text": row.statement_text,
+            "statement_documents": row.statement_documents or [],
+            "blocks_stage": row.blocks_stage,
+            "effective_from": row.effective_from,
+            "effective_to": row.effective_to,
+            # Rules stored before #128 have no status: the default (to_verify) applies.
+            **({"status": row.fact_status} if row.fact_status else {}),
+            "verify": row.fact_verify,
         }
     )
+
+
+def rule_columns(rule: RuleSpec) -> dict[str, object]:
+    """A rule's values as `doc_requirement_rules` stores them (the inverse of `rule_spec`)."""
+    dates = {"effective_from", "effective_to"}
+    return {
+        **rule.model_dump(mode="json", exclude={"conditions", "status", "verify", *dates}),
+        "conditions": rule.conditions.model_dump(mode="json", exclude_defaults=True),
+        "effective_from": rule.effective_from,
+        "effective_to": rule.effective_to,
+        "fact_status": rule.status.value,
+        "fact_verify": rule.verify,
+    }
 
 
 def dependency_spec(row: DocumentDependency) -> DependencySpec:
@@ -527,10 +553,7 @@ class RulePackService:
                     tenant_id=self._ctx.tenant_id,
                     rule_pack_version_id=version.id,
                     position=i,
-                    **{
-                        **r.model_dump(mode="json", exclude={"conditions"}),
-                        "conditions": r.conditions.model_dump(mode="json", exclude_defaults=True),
-                    },
+                    **rule_columns(r),  # --- #128: every field round-trips
                 )
                 for i, r in enumerate(rules)
             ],
