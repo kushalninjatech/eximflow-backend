@@ -2529,6 +2529,7 @@ async def get_incentive_service(
         signals=signals,
         draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
         shipping_bills=get_shipping_bills(db, ctx),
+        relief_ledger=get_relief_ledger(db, ctx),  # #297 relief ledgers (ADR 0376)
     )
 
 
@@ -3286,4 +3287,34 @@ def get_support_request_service(
         AuditRepository(db),
         EventRepository(db),
         member_email=current.email,
+    )
+
+
+# --- #297 relief ledgers (ADR 0376)
+from app.repositories.relief import ReliefRepository  # noqa: E402
+from app.services.licence_service import LicenceRepositories, LicenceService  # noqa: E402
+from app.services.relief_ledger import AuthorisationLedger  # noqa: E402
+
+
+def get_relief_ledger(db: AsyncSession, ctx: TenantContext) -> AuthorisationLedger:
+    """The duty-relief ledger on the request's session: claim links move with their claim."""
+    return AuthorisationLedger(ctx, ReliefRepository(db), AuditRepository(db), EventRepository(db))
+
+
+def get_licence_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> LicenceService:
+    """Duty-relief licences (ADR 0376): values need `finance:read`."""
+    return LicenceService(
+        ctx,
+        LicenceRepositories(
+            relief=ReliefRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        get_relief_ledger(db, ctx),
+        amounts_visible=_amounts_visible(current),
     )
