@@ -306,6 +306,8 @@ class TallySyncEngine:
         if invoice is None or invoice.kind != InvoiceKind.COMMERCIAL.value:
             return None
         existing = await self._r.items.by_key(sales_key(invoice_id), lock=True)
+        if await self._imported(INVOICE, invoice_id):  # --- #24 skip imported
+            return await self._skip_imported(existing)
         if invoice.status == InvoiceStatus.CANCELLED.value:
             if existing is not None:
                 await self._drop_or_cancel(existing, reason_ref=invoice.ref)
@@ -385,6 +387,11 @@ class TallySyncEngine:
             raise BuildProblemError(
                 "mapping_missing", field=copy.TALLY_MAPPING_LABELS["company_name"]
             )
+        # --- #24 skip imported: an item queued before the import check never builds a voucher.
+        # Only invoices are ever imported (IMPORTED_SUBJECTS), so for note and receipt kinds this
+        # finds nothing; what stops those is the imported-invoice check in `_bill`.
+        if kind in VOUCHER_KINDS and await self._imported(item.source_type, item.source_id):
+            raise self._imported_resolution(item, kind)
         built: BridgeItem
         basis: dict[str, Any] = {}
         match kind:
@@ -621,6 +628,10 @@ class TallySyncEngine:
     ) -> tuple[v.Booking, str]:
         """The invoice's booking rate and party ledger, from its sales voucher: notes and
         receipts adjust the bill that voucher created."""
+        # --- #24 skip imported: an opening-balance invoice's bill is Tally's own opening bill,
+        # which EximFlow never posts against; the person posts this entry by hand.
+        if await self._imported(INVOICE, invoice.id):
+            raise BuildProblemError(INVOICE_IMPORTED, ref=invoice.ref or "")
         sales = await self._r.items.by_key(sales_key(invoice.id))
         if sales is None:
             sync_from = mapping.settings.sync_from
@@ -900,3 +911,98 @@ class TallySyncEngine:
             )
         else:
             settings.masters_synced_at = now
+
+    # --- #24 skip imported
+    async def _imported(self, source_type: str, source_id: uuid.UUID) -> bool:
+        """The source came in through an open-balance import, so its voucher is already in the
+        customer's Tally books. Only sources an import can create are looked up (one indexed
+        query); any other source type is never imported."""
+        subject = IMPORTED_SUBJECTS.get(source_type)
+        if subject is None:
+            return False
+        return await self._r.sources.is_imported(subject.value, source_id)
+
+    async def _skip_imported(self, existing: TallySyncItem | None) -> TallySyncItem | None:
+        """An imported record gets no sync item. One queued before this rule is dropped while it
+        is unsent; one already with the bridge or in Tally is left alone for the accountant."""
+        if existing is None:
+            return None
+        if _maybe_in_tally(existing):
+            _warn_already_sent(existing)
+            return existing
+        if existing.status in UNSENT:
+            existing.status = SyncStatus.CANCELLED.value
+            existing.error_code = IMPORTED_OPENING_BALANCE
+            existing.error_message = copy.TALLY_SYNC_ERRORS[IMPORTED_OPENING_BALANCE]
+            existing.updated_by = self._ctx.actor_id
+            await self._r.items.flush()
+            return None
+        return existing
+
+    def _imported_resolution(self, item: TallySyncItem, kind: SyncKind) -> ResolvedError:
+        """How `build` settles a voucher item of an imported record. One a bridge already took
+        without reporting back may be in Tally, so a person checks Tally's Day Book (the usual
+        in-doubt choices: mark it as already in Tally, or retry, which then drops it)."""
+        if _maybe_in_tally(item):
+            _warn_already_sent(item)
+            return ResolvedError(
+                SyncStatus.NEEDS_ATTENTION,
+                IN_DOUBT,
+                copy.TALLY_SYNC_ERRORS[IN_DOUBT].format(what=what(kind, item.source_ref)),
+            )
+        return ResolvedError(
+            SyncStatus.CANCELLED,
+            IMPORTED_OPENING_BALANCE,
+            copy.TALLY_SYNC_ERRORS[IMPORTED_OPENING_BALANCE],
+        )
+
+
+def _maybe_in_tally(item: TallySyncItem) -> bool:
+    """The item's voucher may already be in Tally: it succeeded, a bridge has it, the bridge
+    sent it but never got an answer (`in_doubt`), or a lease ran out without a report (failed
+    `lease_expired`, or back in the queue with attempts and no reason). Dropping such an item
+    would hide a possible second voucher from the accountant."""
+    if item.status in (SyncStatus.SUCCEEDED.value, SyncStatus.LEASED.value):
+        return True
+    if item.error_code in MAYBE_SENT_CODES:
+        return True
+    return item.status == SyncStatus.PENDING.value and item.attempts > 0 and item.error_code is None
+
+
+def _warn_already_sent(item: TallySyncItem) -> None:
+    _log.warning(
+        "tally_imported_record_already_sent",
+        item_id=str(item.id),
+        status=item.status,
+        error_code=item.error_code,
+        source_type=item.source_type,
+        source_id=str(item.source_id),
+    )
+
+
+# --- #24 skip imported. Imports are local so the module's import block stays as it was.
+from app.core.integration_constants import ImportedSubject  # noqa: E402
+from app.core.logging import get_logger  # noqa: E402
+
+_log = get_logger("tally.engine")
+# The reason an item for an imported record is resolved without the bridge.
+IMPORTED_OPENING_BALANCE = "imported_opening_balance"
+# Why a note or receipt against an imported invoice waits for a person (amended AC2).
+INVOICE_IMPORTED = "invoice_imported"
+# Reasons after which an item may already be in Tally although it is not `succeeded`.
+IN_DOUBT = "in_doubt"
+MAYBE_SENT_CODES = frozenset({IN_DOUBT, "lease_expired"})
+# Engine source type -> the open-balance import's subject type (ADR 0112 §7). Only invoices: no
+# import creates credit/debit notes or payment allocations.
+IMPORTED_SUBJECTS: dict[str, ImportedSubject] = {INVOICE: ImportedSubject.INVOICE}
+# Kinds the `build` guard checks. Note and receipt kinds are listed for defence in depth, but
+# their sources (notes, allocations) are never imported; they are stopped in `_bill` instead.
+VOUCHER_KINDS = frozenset(
+    {
+        SyncKind.SALES_VOUCHER,
+        SyncKind.CREDIT_NOTE_VOUCHER,
+        SyncKind.DEBIT_NOTE_VOUCHER,
+        SyncKind.RECEIPT_VOUCHER,
+    }
+)
+# --- end #24 skip imported
