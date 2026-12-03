@@ -21,7 +21,7 @@ from app.core.config import Settings
 from tests.integration.test_migrations import ROOT, _admin, _with_db
 
 TABLES = ("sales_orders", "purchase_orders", "shipments")
-PARENT = "0461"
+PARENT = "0353"
 
 
 @pytest.fixture(scope="module")

@@ -1,7 +1,7 @@
 """trade flow on orders and shipments: direct, re-export, transshipment, merchant trade
 
 Revision ID: 0380
-Revises: 0461
+Revises: 0353
 Create Date: 2026-12-03
 
 ADR 0301. `sales_orders`, `purchase_orders` and `shipments` gain `trade_flow varchar(16) NOT NULL
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0380"
-down_revision: str | None = "0461"
+down_revision: str | None = "0353"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
