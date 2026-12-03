@@ -10,7 +10,8 @@ with Homebrew, start the process with `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/
 imports WeasyPrint lazily so the rest of the app runs where Pango is missing.
 
 Safety: every URL fetch is refused except inline `data:image/png` / `data:image/jpeg` URIs (the
-logo, inlined by the compose service from a stored, sniffed image), so a template can never read
+logo, inlined by the compose service from a stored, sniffed image) and `data:font/ttf` /
+`data:font/woff2` URIs (the vendored Arabic fonts, ticket #141), so a template can never read
 local files or reach the network. Conversion is CPU-bound, so it runs in a worker thread.
 """
 
@@ -21,7 +22,12 @@ from typing import Any
 
 from app.clients.pdf.base import PdfRenderError, RenderedFile
 
-INLINE_IMAGE_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,")
+INLINE_ASSET_PREFIXES = (
+    "data:image/png;base64,",
+    "data:image/jpeg;base64,",
+    "data:font/ttf;base64,",
+    "data:font/woff2;base64,",
+)
 
 
 def _blocking_fetcher() -> Any:
@@ -29,7 +35,7 @@ def _blocking_fetcher() -> Any:
 
     class _NoFetch(URLFetcher):  # type: ignore[misc]
         def fetch(self, url: str, headers: Any = None) -> Any:
-            if url.startswith(INLINE_IMAGE_PREFIXES):
+            if url.startswith(INLINE_ASSET_PREFIXES):
                 return super().fetch(url, headers)
             raise FatalURLFetchingError(f"external resources are not allowed: {url[:80]}")
 

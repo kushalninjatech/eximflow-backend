@@ -31,3 +31,11 @@
 {% macro row(label, key, value) -%}
 {% if value %}<tr><th>{{ label }}</th><td>{{ f(key, value) }}</td></tr>{% endif %}
 {%- endmacro %}
+{# `ltr`: a number or code that keeps its left-to-right order inside right-to-left text. #}
+{% macro ltr(value) -%}
+<bdi dir="ltr">{{ value }}</bdi>
+{%- endmacro %}
+{# `bi`: one label in both languages, each with its own direction (bilingual documents). #}
+{% macro bi(label_en, label_ar) -%}
+<div class="bi"><div lang="en" dir="ltr">{{ label_en }}</div><div lang="ar" dir="rtl">{{ label_ar }}</div></div>
+{%- endmacro %}

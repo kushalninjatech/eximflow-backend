@@ -93,7 +93,7 @@ def test_labels_are_read_only() -> None:
 
 
 def test_a_partial_catalog_falls_back_key_by_key(with_german: None) -> None:
-    assert catalog.available_languages() == ("en", "de")
+    assert catalog.available_languages() == ("en", "ar", "de")
     de = catalog.labels("de")
     assert de["ci"]["heading"] == "HANDELSRECHNUNG"
     assert de["ci"]["number"] == "Invoice no."  # not translated yet: English

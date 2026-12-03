@@ -11,10 +11,13 @@ show exactly as master data has them: the agreement check compares the rendered 
 
 from __future__ import annotations
 
+import base64
 import uuid
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
+from importlib import resources
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,6 +29,35 @@ from app.packs.document_wording import declarations_for
 from app.services.compose import formatting as fmt
 from app.services.compose import labels as catalog
 from app.validators.units import convert, normalize_unit
+
+# Only languages whose fonts are vendored: add fa/ur/he together with their catalog and fonts.
+RTL_LANGUAGES = frozenset({"ar"})
+# Vendored fonts (see fonts/README.md): (family, weight, file). Inlined as `@font-face` data URIs
+# only into Arabic documents, so every other document is unchanged and stays small.
+_FONT_FILES = (
+    ("Amiri", "normal", "Amiri-Regular.woff2"),
+    ("Amiri", "bold", "Amiri-Bold.woff2"),
+    ("Noto Sans", "normal", "NotoSans-Regular.woff2"),
+    ("Noto Sans", "bold", "NotoSans-Bold.woff2"),
+)
+
+
+@cache
+def _font_faces() -> tuple[dict[str, str], ...]:
+    folder = resources.files("app.services.compose") / "fonts"
+    return tuple(
+        {
+            "family": family,
+            "weight": weight,
+            "uri": "data:font/woff2;base64,"
+            + base64.b64encode((folder / name).read_bytes()).decode("ascii"),
+        }
+        for family, weight, name in _FONT_FILES
+    )
+
+
+def text_direction(language: str) -> Literal["rtl", "ltr"]:
+    return "rtl" if language.split("-", 1)[0] in RTL_LANGUAGES else "ltr"
 
 
 class _Frozen(BaseModel):
@@ -619,6 +651,7 @@ def build_view(
     m = ctx.master
     cur = m.currency or ""
     words = catalog.labels(language)
+    doc_lang = catalog.supported(language) or catalog.DEFAULT_LANGUAGE
     declarations = m.declarations if m.declarations is not None else default_declarations(ctx)
 
     def money(value: Decimal | None) -> str:
@@ -682,6 +715,9 @@ def build_view(
             "type": ctx.doc_type.value,
             "number": ctx.doc_number,
             "date": fmt.iso_date(ctx.doc_date),
+            "lang": doc_lang,
+            "dir": text_direction(doc_lang),
+            "font_faces": [dict(face) for face in _font_faces()] if doc_lang == "ar" else [],
             "statements": requirement_statements(ctx),  # --- #128
         },
         "letterhead": {
