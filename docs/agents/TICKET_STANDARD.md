@@ -12,7 +12,7 @@ The rule behind everything here: **the ticket is the prompt.** An agent (usually
 |---|---|---|
 | **Owner** | Decides product scope, countries, pricing, paid services; approves promotion to `main` | — |
 | **Orchestrator** (lead session, strongest model) | Writes epics and tickets; reserves migration ids and ADR numbers; owns the single-writer files (§5); dispatches agents; pushes branches; opens PRs; reviews; merges to `dev`; promotes `dev → stage → main` | Leaves a ticket ambiguous; merges without the evidence in §8 |
-| **Agent** (Sonnet by default, Opus for tickets labelled `model:opus`) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Pushes, merges, rebases, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
+| **Agent** (Sonnet by default; Opus for tickets labelled `model:opus` or `risk:high`, ADR 0250 decision 10) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Pushes, merges, rebases, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
 
 ## 2. Lifecycle and git flow
 
@@ -88,7 +88,7 @@ Scoped commands only (never the full 17k-test suite; the orchestrator runs that)
 Checklist mirrored by the PR template (§7).
 
 ### 11. Stop conditions
-Stop and write a comment on the issue (don't guess, don't improvise) if: the ticket contradicts the code or an ADR; a required change is outside *Owns*; a dependency's pre-flight check fails; a test can only pass by weakening an existing test or rule; a third-party API can't be verified (then build the interface + fake + `TODO(verify)` as the brief says, and note it). For product questions the brief doesn't settle, choose the option safer for customer data and money, record it in the PR under "Decisions I made", and continue.
+Stop and report (don't guess, don't improvise) — write the comment text in your final message; the orchestrator posts it on the issue — if: the ticket contradicts the code or an ADR; a required change is outside *Owns*; a dependency's pre-flight check fails; a test can only pass by weakening an existing test or rule; a third-party API can't be verified (then build the interface + fake + `TODO(verify)` as the brief says, and note it). For product questions the brief doesn't settle, choose the option safer for customer data and money, record it in the PR under "Decisions I made", and continue.
 
 ## 5. Single-writer and generated files
 
@@ -116,7 +116,11 @@ uv run lint-imports            # layer boundaries
 EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib timeout 1800 \
   uv run pytest -q -p no:cacheprovider <the ticket's test paths> tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
 make openapi api-coverage verify-report && make api-coverage-check verify-report-check
+uv run pytest -q -p no:cacheprovider tests/scripts/test_verify_report.py   # every ticket that touches docs, packs or adds a verify note
 ```
+Docker test runs go through the machine-wide gate (at most 3 at once): `<orchestrator scratchpad>/gate/docker-gate.sh <command>`; the dispatch prompt gives the path.
+
+Migrations: keep the ticket's reserved `revision`, but set `down_revision` to the head on your branch at the time you start (`uv run alembic heads`), not the head the ticket was written against.
 Frontend:
 ```
 pnpm typecheck && pnpm lint && pnpm check:wording
@@ -141,7 +145,7 @@ Playwright: agents do **not** run Playwright (the machine allows one run at a ti
 9. **Merge hygiene**: rebased on latest `dev`, scoped checks green after rebase.
 10. One batched review per round; if the same defect shows up in several PRs, fix this standard or the brief, not just the PR.
 
-A fresh-context reviewer (`/code-review` in a separate agent that never saw the author's reasoning) reviews every `M` ticket and every ticket labelled `risk:high`.
+A fresh-context reviewer (a separate Opus session that never saw the author's reasoning) reviews **every ticket built by Sonnet**, and every `M` or `risk:high` ticket whatever the model (ADR 0250 decision 10). Docs-only tickets may be reviewed by the orchestrator with mechanical checks (paths exist, fields covered, verify-report test).
 
 ## 9. Labels
 
