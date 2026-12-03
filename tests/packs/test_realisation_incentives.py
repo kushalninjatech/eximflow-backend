@@ -144,7 +144,7 @@ def test_ebrc_draft_is_data_only() -> None:
     assert all(v is None or isinstance(v, str) for v in draft.values())
 
 
-@pytest.mark.parametrize("code", ["BR", "_global", "US", "DE"])
+@pytest.mark.parametrize("code", ["AQ", "_global", "US", "DE"])
 def test_other_packs_declare_no_realisation(code: str) -> None:
     pack = get_pack(code)
     assert pack.realisation is None
@@ -152,7 +152,7 @@ def test_other_packs_declare_no_realisation(code: str) -> None:
 
 
 def test_global_pack_has_no_programmes() -> None:
-    pack = get_pack("BR")
+    pack = get_pack("AQ")
     assert pack.incentive_programs == ()
     assert pack.incentive_program("RODTEP") is None
 

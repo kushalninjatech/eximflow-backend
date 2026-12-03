@@ -75,7 +75,7 @@ async def test_a_german_workspace_sees_german_rows(
     assert pack["residency"]["suggested_cells"] == ["eu-1"]
 
 
-@pytest.mark.parametrize("code", ["ZZ", "GB"])
+@pytest.mark.parametrize("code", ["ZZ", "AQ", "UM"])
 async def test_unknown_pack_is_a_404_problem(
     client: httpx.AsyncClient, ws: Workspace, code: str
 ) -> None:

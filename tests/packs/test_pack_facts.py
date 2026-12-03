@@ -40,6 +40,7 @@ from app.packs.facts import (
     verified,
 )
 from app.packs.registry import get_pack, list_packs
+from tests.packs.pack_baseline import full_content
 from tests.packs.pack_contents import KNOWN_DOCUMENT_TYPES, problems
 
 SPECIALISED = [get_pack(code) for code in ("DE", "FR", "NL", "IT", "GR", "XI")]
@@ -242,11 +243,14 @@ def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() 
 
 
 def test_every_pack_but_global_suggests_a_cell() -> None:
+    """Today's packs and every Deep pack suggest a cell; a pack below Deep may not have one yet."""
     for pack in list_packs():
         if pack.code == "_global":
             assert pack.residency is None
-        else:
+        elif full_content(pack):
             assert pack.residency is not None, pack.code
+            assert pack.residency.suggested_cells, pack.code
+        elif pack.residency is not None:
             assert pack.residency.suggested_cells, pack.code
 
 

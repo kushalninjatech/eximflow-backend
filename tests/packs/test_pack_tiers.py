@@ -69,6 +69,7 @@ from app.packs.registry import get_pack, list_packs
 from app.services.country_pack_service import has_destination_rule_pack, tier_of
 from app.validators.result import Result, passed
 from tests.packs.deep import assert_deep
+from tests.packs.pack_baseline import RANK, ROW_FLOOR, TODAY
 from tests.packs.pack_contents import no_rule_problems, problems
 
 PACKS = list_packs()
@@ -735,3 +736,23 @@ def test_ac6_assert_deep_on_a_member_state_names_the_eu_pack() -> None:
 )
 def test_destination_rule_pack_lookup(code: str, expected: bool) -> None:
     assert has_destination_rule_pack(get_pack(code)) is expected
+
+
+# ---------------------------------------------------------------------------------------------
+# Regression guard: today's packs never lose depth on a tier row (`tests/packs/pack_baseline.py`)
+
+
+@pytest.mark.parametrize("code", sorted(ROW_FLOOR))
+def test_todays_packs_never_drop_a_row(code: str) -> None:
+    found = {r.row: r.depth for r in tier_of(get_pack(code)).rows}
+    floor = ROW_FLOOR[code]
+    dropped = {
+        row.value: (floor.get(row, Depth.BASIC).value, depth.value)
+        for row, depth in found.items()
+        if RANK[depth] < RANK[floor.get(row, Depth.BASIC)]
+    }
+    assert not dropped, f"{code}: rows below their floor (floor, now): {dropped}"
+
+
+def test_the_row_floor_covers_todays_packs() -> None:
+    assert set(ROW_FLOOR) == TODAY

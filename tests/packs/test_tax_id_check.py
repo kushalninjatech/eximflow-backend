@@ -19,6 +19,7 @@ from app.packs.registry import get_pack, list_packs
 from app.packs.tax_id_check import allowed_types, assess_tax_id, assess_tax_ids
 from app.validators.codes import ValidationCode
 from tests.packs import synth
+from tests.packs.pack_baseline import NO_PACK_CODES
 
 type Gen = Callable[[random.Random], str]
 
@@ -41,7 +42,9 @@ def _bump_first_digit(value: str) -> str:
 
 
 # (country, type, generator of a valid synthetic id, expected status) for every tax-id type of
-# every non-EU pack on main.
+# every non-EU pack on main. Append-only for new-pack tickets: a pack that declares tax-id types
+# appends their cases here (and to BAD_FORMAT, BAD_CHECK_DIGIT, UNOFFICIAL as they apply);
+# `test_every_pack_type_is_covered_here` fails until it does.
 GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("IN", "GSTIN", synth.gstin, TaxIdStatus.VERIFIED),
     ("IN", "PAN", synth.pan, TaxIdStatus.FORMAT_CHECKED),
@@ -237,7 +240,7 @@ def test_eu_eori_is_format_only() -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(UNTYPED_TAX_IDS))
-@pytest.mark.parametrize("country", ["IN", "DE", "US", "BR", "GB", "ZZ", None])
+@pytest.mark.parametrize("country", ["IN", "DE", "US", "AQ", "HM", "ZZ", None])
 def test_untyped_ids_are_unverified(kind: str, country: str | None) -> None:
     a = assess_tax_id(country, kind.lower(), " 12-34 5 ")
     assert a.status is TaxIdStatus.UNVERIFIED
@@ -246,7 +249,7 @@ def test_untyped_ids_are_unverified(kind: str, country: str | None) -> None:
     assert a.issue is None
 
 
-@pytest.mark.parametrize("country", ["BR", "GB", "AU", "SA", "TR", "ZZ"])
+@pytest.mark.parametrize("country", [*NO_PACK_CODES, "ZZ"])
 def test_countries_without_a_deep_pack_accept_any_type_unverified(country: str) -> None:
     """`_global` knows no national ids: an explicit "unknown" rule, never a rejection."""
     assert get_pack(country).code == "_global"
@@ -268,7 +271,7 @@ def test_unknown_type_in_a_pack_country_is_invalid() -> None:
 
 def test_allowed_types_lists_pack_types_then_untyped() -> None:
     assert allowed_types(get_pack("IN")) == ("GSTIN", "IEC", "PAN", "OTHER", "TAX")
-    assert allowed_types(get_pack("BR")) == ("OTHER", "TAX")
+    assert allowed_types(get_pack("AQ")) == ("OTHER", "TAX")
 
 
 def test_assess_many_keeps_order_and_ignores_extra_keys() -> None:

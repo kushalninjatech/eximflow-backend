@@ -1,4 +1,10 @@
-"""Every pack is complete and internally consistent."""
+"""Every pack is complete and internally consistent.
+
+Every registered pack passes the identity checks (code, name, currency, fiscal year, HS-6+ tariff
+digits, https sources). The full content checks (declarations both ways, tax ids, programmes,
+customs systems) apply to today's packs and to any pack whose tier is Deep (`pack_baseline`); a
+pack below Deep (a skeleton, or one still being built ticket by ticket) may lack them.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +19,7 @@ from app.packs.base import ChecksumStatus, CountryPack
 from app.packs.registry import get_pack, has_deep_pack, list_packs
 from app.packs.tariff_registry import TARIFF_DATA
 from app.validators.iso import is_country, validate_currency
+from tests.packs.pack_baseline import CURRENT_FULL, full_content, states_no_incentive
 
 PACKS = list_packs()
 IDS = [p.code for p in PACKS]
@@ -47,20 +54,32 @@ def test_tariff_digits_extend_hs6(pack: CountryPack) -> None:
 
 @pytest.mark.parametrize("pack", PACKS, ids=IDS)
 def test_declarations_cover_both_directions(pack: CountryPack) -> None:
-    for direction in TradeDirection:
-        assert pack.declarations_for(direction), (pack.code, direction)
+    if pack.code == "_global" or full_content(pack):
+        for direction in TradeDirection:
+            assert pack.declarations_for(direction), (pack.code, direction)
     codes = [d.code for d in pack.declarations]
     assert len(codes) == len(set(codes))
     assert all(re.fullmatch(r"[A-Z0-9_]+", c) for c in codes)
 
 
-@pytest.mark.parametrize("pack", [p for p in PACKS if p.code != "_global"], ids=IDS[1:])
-def test_deep_packs_have_tax_ids_incentives_systems_and_sources(pack: CountryPack) -> None:
-    assert pack.tax_ids
-    assert pack.incentive_programs
-    assert pack.customs_systems
+NATIONAL = [p for p in PACKS if p.code != "_global"]
+
+
+@pytest.mark.parametrize("pack", NATIONAL, ids=[p.code for p in NATIONAL])
+def test_every_pack_cites_https_sources(pack: CountryPack) -> None:
     assert pack.sources
     assert all(s.startswith("https://") for s in pack.sources)
+
+
+@pytest.mark.parametrize("pack", NATIONAL, ids=[p.code for p in NATIONAL])
+def test_deep_packs_have_tax_ids_incentives_systems_and_sources(pack: CountryPack) -> None:
+    if full_content(pack):
+        assert pack.tax_ids
+        # A new Deep pack may state that the country has no export incentive (ADR 0300).
+        assert pack.incentive_programs or (
+            pack.code not in CURRENT_FULL and states_no_incentive(pack)
+        )
+        assert pack.customs_systems
     codes = [t.code for t in pack.tax_ids]
     assert len(codes) == len(set(codes))
     assert all(re.fullmatch(r"[A-Z0-9_]+", c) for c in codes)
