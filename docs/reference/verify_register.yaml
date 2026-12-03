@@ -1387,6 +1387,89 @@ items:
     expert: tax adviser
     anchors:
       - {data: "pack:BR:document_language:RECORDS"}
+  # --- #68 CH pack
+  # ---- Switzerland
+  - id: CH-UID-CHECK-WEIGHTS
+    country: CH
+    topic: UID check digit weights
+    assumed: The UID check digit is 11 minus (the sum of the first eight digits weighted 5, 4, 3, 2, 7, 6, 5, 4, modulo 11), 0 when the remainder is 0, and a result of 10 is never issued. A mismatch is a warning (UNOFFICIAL), not an error.
+    used_in: UID and VAT number validation (company tax ids, party tax ids, registrations).
+    why: The BFS names "Modulo 11" and publishes the example CHE-999.999.996 but not the weights; they come from eCH-0097 v5.2.0, now repealed. If the BFS confirms them, mismatches can become errors (ChecksumStatus.VERIFIED); if they were wrong, real numbers would be flagged.
+    source: UIDV commentary on Art. 5 (https://www.bfs.admin.ch/bfsstatic/dam/assets/241934/master) and eCH-0097 v5.2.0 §2.4.2 (https://www.ech.ch/sites/default/files/imce/eCH-Dossier/eCH-Dossier_PDF_Publikationen/Hauptdokument/STAN_d_NUL_2021-07-02_eCH-0097_V5.2.0_Datenstandard%20Unternehmensidentifikation.pdf), both read 2026-12-03; ask the UID register (uid@bfs.admin.ch).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the UID check digit weights"}
+  - id: CH-PASSAR-BP-ID-FORMAT
+    country: CH
+    topic: Passar business partner ID (BP ID / GP-ID) format
+    assumed: The BP ID is kept as free text (up to 64 characters, no shape check); one BP ID per UID or BUR ID; not printed on trade documents.
+    used_in: Company registrations (PASSAR_BP), later the Passar declaration tickets.
+    why: BAZG says registering in the ePortal creates the BP ID, which replaces the ZAZ account, but publishes no format; a typo is not caught until customs rejects it.
+    source: https://www.bazg.admin.ch/en/passar-import and https://www.bazg.admin.ch/de/passar-abloesung-zaz-konto-durch-gp-id (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the Passar business partner ID's format"}
+  - id: CH-FISCAL-YEAR
+    country: CH
+    topic: Default fiscal year start
+    assumed: Companies choose their business year; the calendar year (January) is the default.
+    used_in: The workspace's default fiscal year (numbering series, reports).
+    why: A company whose business year starts in another month would see the wrong default.
+    source: No primary source read (fedlex, where the Code of Obligations is, renders only with JavaScript); research note docs/product/research/global/europe.md §3.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the Swiss fiscal year start"}
+  - id: CH-LIECHTENSTEIN
+    country: CH
+    topic: Liechtenstein and the CH pack
+    assumed: LI stays on the _global pack. It is part of the Swiss customs territory (customs treaty of 1923, Art. 1) and shares the VAT territory, but it issues its own VAT numbers and sets its own holidays, so the CH pack's UID and VAT validation would refuse its companies' numbers.
+    used_in: Pack resolution (get_pack("LI")), the tax ids offered to Liechtenstein parties and tenants.
+    why: A Liechtenstein exporter gets no Swiss tariff or customs data; routing it to CH instead would refuse its own VAT number.
+    source: Customs treaty Switzerland-Liechtenstein, SR 0.631.112.514 (https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/39/551_565_576/20260916/de/pdf-a/fedlex-data-admin-ch-eli-cc-39-551_565_576-20260916-de-pdf-a.pdf, read 2026-12-03); Liechtenstein VAT number format on llv.li (not reachable, 403).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "TODO(verify): Liechtenstein"}
+  - id: CH-WORKING-WEEK
+    country: CH
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; python-holidays' national CH set applies when no canton is chosen (only 1 August is federal; the cantons set the other holidays).
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: Cantonal holidays differ, so a deadline counted in working days can be a day off in the tenant's canton.
+    source: Federal Office of Justice, "Gesetzliche Feiertage und Tage, die in der Schweiz wie gesetzliche Feiertage behandelt werden" (https://www.bj.admin.ch/dam/de/sd-web/MW4dthCLc4Nv/kant-feiertage.pdf, read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {data: "pack:CH:calendar"}
+  - id: CH-DATA-TRANSFERS
+    country: CH
+    topic: Personal data leaving Switzerland, and the EU cell
+    assumed: No rule keeps Swiss personal data in Switzerland; the EU and EEA states are on the Federal Council's adequacy list (DPO Annex 1) and the EU finds Switzerland adequate, so eu-1 is suggested. The tenant tells data subjects about the disclosure abroad.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: If Annex 1 or the EU adequacy decision changes, Swiss tenants in eu-1 would need safeguards (FDPIC-recognised clauses).
+    source: FDPIC pages on cross-border transfers and adequacy (edoeb.admin.ch), DPO Art. 8 and Annex 1 (fedlex), the Commission's adequacy list (commission.europa.eu), read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {data: "pack:CH:residency:FADP_TRANSFERS"}
+      - {data: "pack:CH:residency:EU_ADEQUACY_FOR_CH"}
+  - id: CH-INVOICE-NUMBER
+    country: CH
+    topic: VAT invoice numbering
+    assumed: No numbering rule is stated for Swiss invoices.
+    used_in: Invoice numbering rules (invoice-tax, ADR 0231).
+    why: ESTV's list of what an invoice should contain (Art. 26 MWSTG) names no invoice number; if practice requires one, the pack should state it.
+    source: ESTV MWST-Info 16 §2.2 "Form und Inhalt der Rechnungen" (gate.estv.admin.ch, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/facts.py, text: "Swiss VAT invoice numbering"}
+  - id: CH-INVOICE-LANGUAGE
+    country: CH
+    topic: Invoice language
+    assumed: No invoice language is stated; German, French and Italian are official languages, with no mandate assumed.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: If the ESTV can require a translation of invoices in other languages, the pack should say so.
+    source: Not found in ESTV MWST-Info 16 §2.2 (read 2026-12-03); check MWST-Info 16 in full and MWSTV Art. 57.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/facts.py, text: "the language of Swiss invoices"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
