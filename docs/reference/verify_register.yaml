@@ -1221,6 +1221,89 @@ items:
     expert: customs broker
     anchors:
       - {path: app/packs/au/pack.py, text: "TODO(verify): digit count"}
+  # --- #27 GB pack
+  # ---- United Kingdom
+  - id: GB-VAT-HA-NUMBERS
+    country: GB
+    topic: Health authority VAT numbers ("HA" + 3 digits)
+    assumed: Only GB + 9 or 12 digits and GBGD + 3 digits are accepted; the "GBHA" + 3 digits form other sources list is refused (HMRC's manual gives health authorities 9-digit numbers starting 654).
+    used_in: GB VAT registration number validation (company registrations, party tax ids).
+    why: If HMRC still issues HA numbers, a health body's real VAT number would be refused.
+    source: HMRC VAT Government and Public Bodies manual VATGPB9400 (https://www.gov.uk/hmrc-internal-manuals/vat-government-and-public-bodies/vatgpb9400, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: 'the "HA" + 3 digits health-authority'}
+  - id: GB-EORI-LENGTH
+    country: GB
+    topic: GB EORI number length
+    assumed: A GB EORI is GB + exactly 12 digits.
+    used_in: EORI registration validation for UK companies; printed on trade documents.
+    why: gov.uk's EORI guidance says 12 digits, but HMRC's design pattern hint says "12 or 15 digits"; a longer GB EORI would be refused.
+    source: https://www.gov.uk/guidance/economic-operators-registration-and-identification-eori/introduction and https://design.tax.service.gov.uk/hmrc-design-patterns/eori-numbers/ (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "GB EORI length"}
+  - id: GB-UTR-13-DIGITS
+    country: GB
+    topic: 13-digit Unique Taxpayer References
+    assumed: Only the 10-digit UTR (optionally with a leading or trailing k) is accepted; the 13-digit form HMRC's design pattern mentions is refused.
+    used_in: UTR validation (company registrations, party tax ids).
+    why: A taxpayer who copies the 13-digit form from HMRC correspondence gets a format error.
+    source: HMRC design pattern for the UTR (https://design.tax.service.gov.uk/hmrc-design-patterns/unique-taxpayer-reference/, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "which digits a 13-digit UTR drops"}
+  - id: GB-FISCAL-YEAR
+    country: GB
+    topic: Default fiscal year start
+    assumed: The pack's default fiscal year starts in April (the corporation tax financial year runs 1 April to 31 March); companies choose their own accounting reference date.
+    used_in: The workspace's default fiscal year (numbering series, reports).
+    why: Most UK companies' year end follows their incorporation month, so the default may not match their books.
+    source: https://www.gov.uk/government/statistics/corporation-tax-statistics-2026/background-and-guidance-to-interpreting-corporation-tax-statistics-2026 and https://www.gov.uk/change-your-companys-year-end (read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "the fiscal year start"}
+  - id: GB-WORKING-WEEK
+    country: GB
+    topic: Working week and bank holidays
+    assumed: Saturday and Sunday are the weekend; England and Wales bank holidays (python-holidays, GB-ENG) are the default; Scotland and Northern Ireland differ.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday set moves every deadline counted in working days.
+    source: https://www.gov.uk/bank-holidays (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {data: "pack:GB:calendar"}
+  - id: GB-DATA-TRANSFERS
+    country: GB
+    topic: Personal data leaving the UK, and the EU cell
+    assumed: No rule keeps UK personal data in the UK; transfers to the EEA rely on UK adequacy regulations; the EU's renewed adequacy decisions (19 Dec 2025, to 27 Dec 2031) let data flow back, so eu-1 is suggested.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: If the Data (Use and Access) Act 2025 changes the transfer test or adequacy lapses, UK tenants in eu-1 would need safeguards.
+    source: ICO international transfers guidance and the Data (Use and Access) Act 2025 page (ico.org.uk, read 2026-12-03); Commission adequacy decisions for the UK (Official Journal).
+    expert: lawyer
+    anchors:
+      - {data: "pack:GB:residency:UK_GDPR_TRANSFERS"}
+      - {data: "pack:GB:residency:EU_ADEQUACY_FOR_UK"}
+  - id: GB-INVOICE-NUMBER
+    country: GB
+    topic: VAT invoice number
+    assumed: A full VAT invoice needs a sequential number in one or more series that uniquely identifies it, with no format or length rule.
+    used_in: Invoice numbering rules (invoice-tax, ADR 0231).
+    why: A series that breaks the rule makes the VAT invoice non-compliant.
+    source: VAT Notice 700/21 §4.1 and VAT Notice 700 §16.3.1 (gov.uk, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:GB:numbering:CI"}
+  - id: GB-INVOICE-LANGUAGE
+    country: GB
+    topic: Invoice language
+    assumed: Invoices may be in any language; the supplier gives HMRC an English translation of specific invoices within 30 days of a request. Recorded as English for invoices.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: Recording English as the invoice language could be read as "English required on the invoice", which the law doesn't say.
+    source: VAT Notice 700 §16.2.4 (https://www.gov.uk/guidance/vat-guide-notice-700, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:GB:document_language:CI"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
