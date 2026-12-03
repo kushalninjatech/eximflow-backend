@@ -47,3 +47,30 @@ class OnboardingRead(BaseModel):
     skipped: int
     total: int
     finished: bool = Field(description="Every step is done or skipped (ONB-07 shows the summary).")
+    # --- #37 getting started
+    checklist: ChecklistRead = Field(
+        description="The getting-started checklist (ONB-08) with the caller's dismissal."
+    )
+
+
+# --- #37 getting started (the field above refers to these; rebuilt once they exist)
+from typing import Literal  # noqa: E402
+
+ChecklistKey = Literal["first_quote", "first_shipment", "first_document", "invite_team"]
+
+
+class ChecklistItemRead(BaseModel):
+    key: ChecklistKey
+    label: str
+    screen: str = Field(description="The screen that does it (QUO-02, SHP-01, DOC-01, SET-06).")
+    done: bool
+
+
+class ChecklistRead(BaseModel):
+    dismissed: bool = Field(description="The signed-in person dismissed the checklist.")
+    done: int
+    total: int
+    items: list[ChecklistItemRead]
+
+
+OnboardingRead.model_rebuild()

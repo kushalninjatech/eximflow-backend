@@ -6077,3 +6077,16 @@ TEMPLATE_BUYER_VARIANTS: Final[dict[str, str]] = {
     "wording_too_long": "is longer than {limit} characters",
     "wording_syntax": "contains template syntax",
 }
+
+
+# --- #37 getting started
+SETUP.update(
+    {
+        "getting_started_first_quote": "Send your first quotation",
+        "getting_started_first_shipment": "Create your first shipment",
+        "getting_started_first_document": "Generate your first document",
+        "getting_started_invite_team": "Invite your team",
+        "getting_started_dismissed": "Getting-started checklist dismissed",
+        "getting_started_restored": "Getting-started checklist restored",
+    }
+)

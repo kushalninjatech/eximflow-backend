@@ -3248,3 +3248,21 @@ def get_template_buyer_variant_service(
         EventRepository(db),
         permissions=current.permissions,
     )
+
+
+# --- #37 getting started checklist (ONB-08)
+from app.repositories.onboarding import GettingStartedRepository  # noqa: E402
+from app.services.onboarding_service import GettingStartedService  # noqa: E402
+
+
+def get_getting_started_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> GettingStartedService:
+    """Onboarding progress plus the checklist; serves every /onboarding route."""
+    return GettingStartedService(
+        ctx,
+        GettingStartedRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
