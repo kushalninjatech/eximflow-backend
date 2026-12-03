@@ -3266,3 +3266,24 @@ def get_getting_started_service(
         AuditRepository(db),
         EventRepository(db),
     )
+
+
+# --- #55 support requests
+from app.repositories.support_request import SupportRequestRepository  # noqa: E402
+from app.services.support_request_service import SupportRequestService  # noqa: E402
+
+
+def get_support_request_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> SupportRequestService:
+    return SupportRequestService(
+        ctx,
+        SupportRequestRepository(db),
+        TenantRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        member_email=current.email,
+    )
