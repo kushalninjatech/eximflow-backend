@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 
+from app.core.constants import ActorType
+from app.core.tenancy import TenantContext
 from app.packs.registry import get_pack
+from app.services.country_pack_service import CountryPackService
 
 # code: (currency, fiscal-year start month, research file fragment, tariff digit counts)
 EXPECTED = {
@@ -37,3 +44,21 @@ def test_ac4_sources_cited(code: str) -> None:
     # the research file plus at least one official tariff site
     assert len(sources) >= 2
     assert all(s.startswith("https://") for s in sources)
+
+
+class _Codes:
+    async def codes(self) -> list[str]:
+        return []
+
+
+class _Tenants:
+    async def get(self, _tenant_id: uuid.UUID) -> Any:
+        return SimpleNamespace(country="IN", timezone="Asia/Kolkata")
+
+
+async def test_ac3_country_pack_list_has_the_seven() -> None:
+    """`GET /country-packs` returns `CountryPackService.list()`, which lists every registered pack."""
+    ctx = TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=uuid.uuid4())
+    service = CountryPackService(ctx, _Codes(), _Tenants(), None, None)  # type: ignore[arg-type]
+    listed = {item.code for item in (await service.list()).items}
+    assert set(EXPECTED) <= listed
