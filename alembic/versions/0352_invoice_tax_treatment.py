@@ -1,7 +1,7 @@
 """invoices: tax treatment and e-invoice reference
 
 Revision ID: 0352
-Revises: 0461
+Revises: 0122
 Create Date: 2026-12-03
 
 Written by hand (ADR 0281).
@@ -25,7 +25,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0352"
-down_revision: str | None = "0461"
+down_revision: str | None = "0122"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
