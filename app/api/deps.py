@@ -3155,3 +3155,20 @@ async def get_invoice_tax_service(
     ctx: TenantContext = Depends(get_tenant_context),
 ) -> InvoiceTaxService:
     return InvoiceTaxService.on(ctx, db, receivables)
+
+
+# --- #57 e-invoicing scopes
+from app.repositories.e_invoicing import EntityEInvoiceScopeRepository  # noqa: E402
+from app.services.e_invoicing_service import EInvoicingService  # noqa: E402
+
+
+def get_e_invoicing_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> EInvoicingService:
+    return EInvoicingService(
+        ctx,
+        entities=LegalEntityRepository(db),
+        scopes=EntityEInvoiceScopeRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+    )
