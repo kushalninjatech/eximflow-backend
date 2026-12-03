@@ -39,6 +39,8 @@ REFERENCE_PREFIXES = (
     "canonical_fields",
     # Official sanctions lists, maintained by the list ingestion job (ADR 0234)
     "screening_list_",
+    # --- #181 billing model: the plan catalogue, app role read-only (ADR 0435)
+    "billing_plan",
 )
 
 
