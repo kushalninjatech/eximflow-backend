@@ -15,6 +15,7 @@ from __future__ import annotations
 import heapq
 import re
 from collections.abc import Iterable, Sequence
+from datetime import date
 from typing import Annotated, Self
 
 from pydantic import (
@@ -33,11 +34,13 @@ from app.core.rules_constants import (
     LC_PAYMENT_METHODS,
     STAGE_ORDER,
     DependencyKind,
+    FactStatus,
     IncotermCode,
     PackingMaterial,
     PaymentMethod,
     ProductFlag,
     Provider,
+    RequirementKind,
     RequirementLevel,
     RequirementStage,
     RuleProvider,
@@ -86,6 +89,9 @@ class ShipmentFacts(_Frozen):
     packing_materials: list[PackingMaterial] = Field(default_factory=list)
     # A trade-agreement (FTA) tariff preference is being claimed at destination.
     preference_claimed: bool = False
+    # --- #128: the day rules must be in force on (the shipment's ETD, else today). None: every
+    # rule regardless of its effective dates (a preview without a date).
+    on_date: date | None = None
 
     @field_validator("origin_country", "destination_country", "incoterm", mode="before")
     @classmethod
@@ -169,12 +175,63 @@ class RuleConditions(_Frozen):
         return out
 
 
+# --- #128 destination requirements (ADR 0285)
+ReferenceLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
+RegistrationType = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_.-]{0,31}$")]
+StatementText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+]
+# Each field belongs to one kind; the kinds that must fill some of theirs.
+_KIND_FIELDS: dict[str, RequirementKind] = {
+    "reference_label": RequirementKind.REFERENCE,
+    "reference_pattern": RequirementKind.REFERENCE,
+    "registration_type": RequirementKind.REGISTRATION,
+    "statement_text": RequirementKind.STATEMENT,
+    "statement_documents": RequirementKind.STATEMENT,
+}
+_REQUIRED_FIELDS: dict[RequirementKind, tuple[str, ...]] = {
+    RequirementKind.REFERENCE: ("reference_label",),
+    RequirementKind.REGISTRATION: ("registration_type",),
+    RequirementKind.STATEMENT: ("statement_text", "statement_documents"),
+}
+CODE_LENGTH = 32
+_NOT_CODE = re.compile(r"[^A-Z0-9]")
+# A group that holds a quantifier and is itself repeated: `(a+)+`, `(\w*)*`, `(x{2,})+` ...
+# (catastrophic backtracking on a long input).
+_INNER = r"(?:[^()\\]|\\.)*"
+_NESTED_QUANTIFIER = re.compile(
+    rf"\({_INNER}(?:[+*]|\{{\d*,\d*\}}){_INNER}\)\s*(?:[+*]|\{{\d*,\d*\}})"
+)
+
+
+def derived_code(prefix: str, raw: str) -> str:
+    """`REF_<LABEL>` etc.: upper case, every non-alphanumeric character `_`, 32 characters."""
+    return _NOT_CODE.sub("_", f"{prefix}_{raw}".upper())[:CODE_LENGTH]
+
+
+def check_reference_pattern(pattern: str) -> None:
+    """Raise ValueError when the pattern doesn't compile or could backtrack for very long."""
+    t = copy.DESTINATION_REQUIREMENTS
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(t["pattern_invalid"].format(error=exc)) from exc
+    if _NESTED_QUANTIFIER.search(pattern):
+        raise ValueError(t["pattern_unsafe"])
+
+
+# --- end #128
+
+
 class RuleSpec(_Frozen):
     """One document requirement rule: conditions over shipment facts -> one document."""
 
     rule_key: RuleKey
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    document_type_code: DocCode
+    # Only document rules name one (#128: the other kinds derive their row code, see `row_code`).
+    document_type_code: DocCode | None = None
     side: RuleSide = RuleSide.ANY
     conditions: RuleConditions = Field(default_factory=RuleConditions)
     provider: RuleProvider
@@ -185,11 +242,91 @@ class RuleSpec(_Frozen):
     note: Annotated[str, Field(max_length=2000)] | None = None
     source_citation: Annotated[str, Field(max_length=1000)] | None = None
     is_active: bool = True
+    # --- #128 destination requirements (ADR 0285)
+    requirement_kind: RequirementKind = RequirementKind.DOCUMENT
+    reference_label: ReferenceLabel | None = None
+    # A regular expression the recorded reference must match in full.
+    reference_pattern: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    registration_type: RegistrationType | None = None
+    statement_text: StatementText | None = None
+    # The document types that print the statement (CI, PL ...).
+    statement_documents: Annotated[list[DocCode], Field(max_length=20)] = Field(
+        default_factory=list
+    )
+    # The checkpoint the shipment can't move past while this requirement is open.
+    blocks_stage: RequirementStage | None = None
+    effective_from: date | None = None
+    effective_to: date | None = None
+    status: FactStatus = FactStatus.TO_VERIFY
+    # What still has to be checked, and how, while `status` is `to_verify`.
+    verify: Annotated[str, Field(max_length=2000)] | None = None
 
-    @field_validator("document_type_code", mode="before")
+    @field_validator("document_type_code", "registration_type", mode="before")
     @classmethod
     def _code(cls, v: object) -> object:
         return _upper(v)
+
+    @field_validator("statement_documents", mode="before")
+    @classmethod
+    def _codes(cls, v: object) -> object:
+        return _upper_list(v)
+
+    @field_validator("reference_pattern")
+    @classmethod
+    def _pattern(cls, v: str | None) -> str | None:
+        if v is not None:
+            check_reference_pattern(v)
+        return v
+
+    @model_validator(mode="after")
+    def _kind_fields(self) -> Self:
+        t = copy.DESTINATION_REQUIREMENTS
+        kind = self.requirement_kind
+        if kind is RequirementKind.DOCUMENT and self.document_type_code is None:
+            raise ValueError(t["document_code_required"])
+        if kind is not RequirementKind.DOCUMENT and self.document_type_code is not None:
+            raise ValueError(t["document_code_not_allowed"].format(kind=kind.value))
+        for field, owner in _KIND_FIELDS.items():
+            value = getattr(self, field)
+            if owner is not kind and value:
+                raise ValueError(
+                    t["field_not_allowed"].format(field=field, owner=owner.value, kind=kind.value)
+                )
+        for field in _REQUIRED_FIELDS.get(kind, ()):
+            if not getattr(self, field):
+                raise ValueError(t["field_required"].format(kind=kind.value, field=field))
+        if self.status is FactStatus.VERIFIED and "https://" not in (self.source_citation or ""):
+            raise ValueError(t["verified_needs_https"])
+        if (
+            self.effective_from is not None
+            and self.effective_to is not None
+            and self.effective_to < self.effective_from
+        ):
+            raise ValueError(t["effective_order"])
+        return self
+
+    @property
+    def row_code(self) -> str:
+        """The key of the shipment's requirement row: the document type for document rules,
+        `REF_<LABEL>`, `REG_<REGISTRATION_TYPE>` or `STMT_<RULE_KEY>` for the others."""
+        match self.requirement_kind:
+            case RequirementKind.REFERENCE:
+                return derived_code("REF", self.reference_label or "")
+            case RequirementKind.REGISTRATION:
+                return derived_code("REG", self.registration_type or "")
+            case RequirementKind.STATEMENT:
+                return derived_code("STMT", self.rule_key)
+            case _:
+                assert self.document_type_code is not None
+                return self.document_type_code
+
+    def in_force(self, on: date | None) -> bool:
+        """The rule applies on `on` (None: always)."""
+        if on is None:
+            return True
+        if self.effective_from is not None and on < self.effective_from:
+            return False
+        return self.effective_to is None or on <= self.effective_to
 
 
 class DependencySpec(_Frozen):
@@ -256,6 +393,18 @@ class RequiredDocument(_Frozen):
     sources: list[str]
     reasons: list[RuleHit]
     depends_on: list[DependencyRef]
+    # --- #128 destination requirements (ADR 0285): from the rule that leads.
+    requirement_kind: RequirementKind = RequirementKind.DOCUMENT
+    reference_label: str | None = None
+    reference_pattern: str | None = None
+    registration_type: str | None = None
+    statement_text: str | None = None
+    statement_documents: list[str] = Field(default_factory=list)
+    # The earliest checkpoint any of its rules blocks.
+    blocks_stage: RequirementStage | None = None
+    # `to_verify` when any of its rules is; what to verify, from each.
+    fact_status: FactStatus | None = None
+    fact_verify: str | None = None
 
 
 # ---------------------------------------------------------------- engine
@@ -421,12 +570,14 @@ def required_documents(
         for rule in pack.rules:
             if not rule.is_active or not rule_applies_to_lane(pack, rule, facts):
                 continue
+            if not rule.in_force(facts.on_date):  # --- #128 effective dates
+                continue
             matched = match_conditions(rule.conditions, facts)
             if matched is None:
                 continue
             matched = [*_lane_reasons(pack, rule, facts), *matched]
             key = (rule.priority, _specificity(pack, rule), pack.pack_code, rule.rule_key)
-            hits.setdefault(rule.document_type_code, []).append((key, pack, rule, matched))
+            hits.setdefault(rule.row_code, []).append((key, pack, rule, matched))
 
     deps: dict[str, dict[str, DependencyKind]] = {}
     for pack in sorted(packs, key=lambda p: (p.pack_code, p.version_no)):
@@ -444,9 +595,10 @@ def required_documents(
         )
         stage = min((r.needed_by_stage for _, _, r, _ in found), key=_stage_index)
         leads = [r.lead_time_days for _, _, r, _ in found if r.lead_time_days is not None]
+        is_document = lead.requirement_kind is RequirementKind.DOCUMENT
         docs[code] = RequiredDocument(
             document_type_code=code,
-            name=copy.DOCUMENT_TYPES.get(code, code),
+            name=copy.DOCUMENT_TYPES.get(code, code) if is_document else lead.name,
             provider=resolve_provider(lead.provider, facts.trade_direction),
             needed_by_stage=stage,
             level=level,
@@ -469,8 +621,61 @@ def required_documents(
                 DependencyRef(document_type_code=pre, kind=kind, required=pre in hits)
                 for pre, kind in sorted(deps.get(code, {}).items())
             ],
+            **_kind_values([r for _, _, r, _ in found]),
         )
     return _ordered(docs)
+
+
+# --- #128 destination requirements (ADR 0285)
+def _kind_values(rules: Sequence[RuleSpec]) -> dict[str, object]:
+    """The kind fields of a requirement: from the leading rule (first), the blocking checkpoint
+    the earliest any rule names, `to_verify` while any rule is."""
+    lead = rules[0]
+    blocking = [r.blocks_stage for r in rules if r.blocks_stage is not None]
+    verify = _unique(r.verify for r in rules if r.verify)
+    return {
+        "requirement_kind": lead.requirement_kind,
+        "reference_label": lead.reference_label,
+        "reference_pattern": lead.reference_pattern,
+        "registration_type": lead.registration_type,
+        "statement_text": lead.statement_text,
+        "statement_documents": list(lead.statement_documents),
+        "blocks_stage": min(blocking, key=_stage_index) if blocking else None,
+        "fact_status": (
+            FactStatus.TO_VERIFY
+            if any(r.status is FactStatus.TO_VERIFY for r in rules)
+            else FactStatus.VERIFIED
+        ),
+        "fact_verify": " · ".join(verify)[:2000] if verify else None,
+    }
+
+
+def code_collisions(rules: Sequence[RuleSpec]) -> list[str]:
+    """Rules that become the same requirement row without asking for the same thing: two
+    spellings of a label or registration type, two rule keys of statements, or a document code
+    another kind derives."""
+    problems: list[str] = []
+    seen: dict[str, tuple[str, tuple[str, str]]] = {}
+    for r in rules:
+        kind = r.requirement_kind
+        source = {
+            RequirementKind.REFERENCE: r.reference_label or "",
+            RequirementKind.REGISTRATION: r.registration_type or "",
+            RequirementKind.STATEMENT: r.rule_key,
+        }.get(kind, r.document_type_code or "")
+        identity = (kind.value, source.casefold())
+        code = r.row_code
+        first = seen.setdefault(code, (r.rule_key, identity))
+        if first[1] != identity:
+            problems.append(
+                copy.DESTINATION_REQUIREMENTS["code_collision"].format(
+                    first=first[0], second=r.rule_key, code=code
+                )
+            )
+    return problems
+
+
+# --- end #128
 
 
 def _ordered(docs: dict[str, RequiredDocument]) -> list[RequiredDocument]:
@@ -518,6 +723,7 @@ def pack_problems(rules: Sequence[RuleSpec], dependencies: Sequence[DependencySp
     cycle = find_dependency_cycle(dependencies)
     if cycle:
         problems.append(copy.RULE_PACKS["dependency_cycle"].format(cycle=" -> ".join(cycle)))
+    problems.extend(code_collisions(rules))  # --- #128
     return problems
 
 
