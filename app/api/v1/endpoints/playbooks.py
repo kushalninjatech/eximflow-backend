@@ -29,7 +29,7 @@ Service = Annotated[PlaybookService, Depends(get_playbook_service)]
     dependencies=READ,
     summary="Playbooks, by name",
     operation_id="list_playbooks",
-    openapi_extra=screens("TSK-03"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def list_playbooks(
     service: Service,
@@ -49,7 +49,7 @@ async def list_playbooks(
     dependencies=WRITE,
     summary="Create a playbook",
     operation_id="create_playbook",
-    openapi_extra=screens("TSK-03"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def create_playbook(
     body: PlaybookCreate,
@@ -78,7 +78,7 @@ async def create_playbook(
     dependencies=READ,
     summary="A playbook with its steps",
     operation_id="get_playbook",
-    openapi_extra=screens("TSK-03"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def get_playbook(
     playbook_id: uuid.UUID, response: Response, service: Service
@@ -94,7 +94,7 @@ async def get_playbook(
     dependencies=WRITE,
     summary="Change a playbook (steps replace the list; ids are kept when sent)",
     operation_id="update_playbook",
-    openapi_extra=screens("TSK-03"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def update_playbook(
     playbook_id: uuid.UUID,
@@ -114,7 +114,7 @@ async def update_playbook(
     dependencies=WRITE,
     summary="Archive a playbook",
     operation_id="archive_playbook",
-    openapi_extra=screens("TSK-03"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def archive_playbook(
     playbook_id: uuid.UUID,

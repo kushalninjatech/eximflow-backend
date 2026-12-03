@@ -133,7 +133,9 @@ async def test_ac2_list_and_archived(client: httpx.AsyncClient, ws: Workspace) -
     for name in ("charlie", "Alpha", "bravo", "Delta"):
         await add(client, ws.headers(), playbook(name))
     gone = await add(client, ws.headers(), playbook("Archived one"))
-    ok(await client.delete(f"{URL}/{gone['id']}", headers=if_match(ws.headers(), 1)), 204)
+    assert (
+        await client.delete(f"{URL}/{gone['id']}", headers=if_match(ws.headers(), 1))
+    ).status_code == 204
 
     listed = ok(await client.get(URL, headers=ws.headers()))
     assert [p["name"] for p in listed["items"]] == ["Alpha", "bravo", "charlie", "Delta"]
@@ -282,7 +284,7 @@ async def test_ac3_patch_on_an_archived_playbook_is_409_before_the_version(
 ) -> None:
     made = await add(client, ws.headers())
     url = f"{URL}/{made['id']}"
-    ok(await client.delete(url, headers=if_match(ws.headers(), 1)), 204)
+    assert (await client.delete(url, headers=if_match(ws.headers(), 1))).status_code == 204
     # The old ETag still gets the meaningful answer, not 412.
     r = await client.patch(url, json={"name": "x"}, headers=if_match(ws.headers(), 1))
     assert ok(r, 409)["details"]["code"] == "playbook_archived"
@@ -369,11 +371,11 @@ async def test_ac5_errors(client: httpx.AsyncClient, ws: Workspace, other_ws: Wo
     r = await client.patch(
         f"{URL}/{second['id']}",
         json={"steps": [step(assignee=str(uuid.uuid4()))]},
-        headers=if_match(ws.headers(), 2),
+        headers=if_match(ws.headers(), 1),
     )
     assert ok(r, 422)["details"]["code"] == "assignee_not_member"
     # Nothing was written by the refused calls.
-    assert ok(await client.get(f"{URL}/{second['id']}", headers=ws.headers()))["version"] == 2
+    assert ok(await client.get(f"{URL}/{second['id']}", headers=ws.headers()))["version"] == 1
     # A member of this workspace is accepted.
     mine = await client.post(
         URL, json=playbook("Mine", steps=[step(assignee=str(ws.owner_id))]), headers=ws.headers()
