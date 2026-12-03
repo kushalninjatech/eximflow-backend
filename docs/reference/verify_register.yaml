@@ -1305,6 +1305,89 @@ items:
     anchors:
       - {data: "pack:GB:document_language:CI"}
 
+  # --- #49 BR pack
+  # ------------------------------------------------------------------------- Brazil
+  - id: BR-CPF-CHECK-DIGIT
+    country: BR
+    topic: CPF check digits
+    assumed: The CPF's two check digits are modulus 11 with weights 10..2 and 11..2 (remainder 0 or 1 gives 0); no Receita Federal page publishes the algorithm, so a mismatch only warns.
+    used_in: Party and company tax ids (CPF), registration types.
+    why: If Receita publishes the algorithm, a wrong CPF should be refused rather than warned about; if it differs, real CPFs get a warning.
+    source: Receita Federal (CPF rules, IN RFB 2.172/2024) or a Receita/Serpro technical note with the CPF check-digit algorithm.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "a Receita Federal publication of the CPF check-digit algorithm"}
+  - id: BR-REPEATED-DIGITS
+    country: BR
+    topic: CPF and CNPJ made of one repeated digit
+    assumed: A CPF or CNPJ whose characters are all the same (000.000.000-00, 111.111.111-11, 00.000.000/0000-00) is probably never issued, so it gets a warning, not an error; the only source is the federal SIPREV validation rules (Dataprev, RV_01 and RV_02), not Receita Federal.
+    used_in: CPF and CNPJ validation (parties, company registrations).
+    why: If Receita never issues such numbers, they should be refused rather than warned about.
+    source: Receita Federal CPF and CNPJ issuing rules (IN RFB 2.172/2024 for CPF, IN RFB 2.119/2022 for CNPJ).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "a Receita Federal source that it never issues a CPF or CNPJ of one repeated digit"}
+  - id: BR-RADAR-MODALITIES
+    country: BR
+    topic: Siscomex habilitação (RADAR) modalities and limits
+    assumed: The modalities are Expressa, Limitada (imports up to USD 50,000 or 150,000 per six months by estimated financial capacity) and Ilimitada (IN RFB 1.984/2020 arts. 16-17); twelve months without operations disables it (art. 47). Read on a consolidated secondary copy, not on Receita's own text.
+    used_in: Company registrations (RADAR modality and its hint, SET-11 / ONB-02).
+    why: A wrong modality list or limit misleads a company about how much it may import.
+    source: IN RFB 1.984/2020 on normas.receita.fazenda.gov.br (as amended to IN RFB 2.292/2025).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "the RADAR modalities, the USD 50,000 / 150,000 six-month limits"}
+  - id: BR-FISCAL-YEAR
+    country: BR
+    topic: Default fiscal-year start
+    assumed: January, since corporate income tax closes its periods on 31 March, 30 June, 30 September and 31 December and annual real profit on 31 December (Lei 9.430/1996 arts. 1, 2 §3); the exercício social is set by the bylaws (Lei 6.404/1976 art. 175).
+    used_in: New workspace default fiscal year (tenants may override).
+    why: A wrong default puts reports and numbering series in the wrong year.
+    source: Lei 9.430/1996 and Lei 6.404/1976 (planalto.gov.br).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/pack.py, text: "January as the default fiscal-year start for Brazilian companies"}
+  - id: BR-INVOICE-NUMBERING
+    country: BR
+    topic: Commercial invoice numbering
+    assumed: No rule numbers the export commercial invoice apart from the NF-e, whose numbering belongs to the NF-e scheme; the pack states no numbering rule.
+    used_in: Invoice numbering checks (invoice-tax, ADR 0231).
+    why: If a rule exists, invoices could be numbered in a way the tax authority refuses.
+    source: Receita Federal / SEFAZ rules on export documents (Ajuste SINIEF 07/2005 for the NF-e).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/facts.py, text: "whether any rule numbers the export commercial invoice"}
+  - id: BR-WORKING-WEEK
+    country: BR
+    topic: Working week and holidays
+    assumed: Saturday and Sunday are the weekend; national holidays come from python-holidays (BR); state and municipal holidays differ.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or a missed local holiday moves deadlines counted in working days.
+    source: The national holiday law (Lei 662/1949, Lei 6.802/1980) and the state and municipal holiday laws.
+    expert: customs broker
+    anchors:
+      - {data: "pack:BR:calendar"}
+  - id: BR-DATA-TRANSFERS
+    country: BR
+    topic: Data residency and international transfers (LGPD)
+    assumed: No localisation rule; personal data may leave Brazil only under an LGPD art. 33 mechanism (adequacy, standard contractual clauses per Resolução CD/ANPD 19/2024, consent...). The suggested cell is us-1 (no cell is in Brazil).
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Hosting Brazilian tenants abroad without a valid art. 33 mechanism breaches the LGPD.
+    source: Lei 13.709/2018 art. 33 and Resolução CD/ANPD 19/2024.
+    expert: lawyer
+    anchors:
+      - {data: "pack:BR:residency:LGPD_INTERNATIONAL_TRANSFER"}
+  - id: BR-RECORDS-LANGUAGE
+    country: BR
+    topic: Language of the books
+    assumed: Books are kept in Portuguese and in Brazilian reais (Código Civil art. 1.183); whether translations alongside are accepted is an open question for the expert.
+    used_in: Document languages for records (doc-languages, ADR 0243).
+    why: Records kept only in another language may not count as the company's books.
+    source: Lei 10.406/2002 (Código Civil) art. 1.183.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:BR:document_language:RECORDS"}
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}

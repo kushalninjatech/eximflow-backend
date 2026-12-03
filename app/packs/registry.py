@@ -10,6 +10,7 @@ from app.core.constants import TradeDirection
 from app.packs import _global, ae, bd, ca, cn, eg, eu, in_, jp, ke, kr, ma, mx, ng, th, us, vn, za
 from app.packs import id as id_
 from app.packs.base import CountryPack, DeclarationType, RecordRetention
+from app.packs.br import PACK as BR_PACK  # --- #49 BR pack
 from app.packs.eu.vat import MEMBER_STATES
 from app.packs.gb import PACK as GB_PACK  # --- #27 GB pack
 
@@ -49,6 +50,7 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             # --- #25 APAC skeleton packs
             *_apac_skeleton_packs(),
             GB_PACK,  # --- #27 GB pack
+            BR_PACK,  # --- #49 BR pack
         )
     }
 )

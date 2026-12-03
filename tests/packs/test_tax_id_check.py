@@ -72,6 +72,10 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("GB", "VAT", _fixed("123456727"), TaxIdStatus.FORMAT_CHECKED),
     ("GB", "CRN", _fixed("SC123456"), TaxIdStatus.FORMAT_CHECKED),
     ("GB", "UTR", _fixed("1234567890"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #49 BR pack (Receita Federal's published examples; synthetic CPF)
+    ("BR", "CNPJ", _fixed("12.345.678/0001-95"), TaxIdStatus.VERIFIED),
+    ("BR", "CNPJ", _fixed("12.ABC.345/01DE-35"), TaxIdStatus.VERIFIED),
+    ("BR", "CPF", _fixed("123.456.789-09"), TaxIdStatus.FORMAT_CHECKED),
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -82,6 +86,9 @@ BAD_CHECK_DIGIT: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("JP", "CORPORATE_NUMBER", synth.jp_corporate, _bump_first_digit),
     ("ZA", "INCOME_TAX", lambda r: synth.luhn10(r, "01239"), _bump_last_digit),
     ("MA", "ICE", synth.ice, _bump_last_digit),
+    # --- #49 BR pack
+    ("BR", "CNPJ", _fixed("12.345.678/0001-95"), _bump_last_digit),
+    ("BR", "CNPJ", _fixed("12.ABC.345/01DE-35"), _bump_last_digit),
 ]
 
 # Ids of the wrong shape, one per type: refused at the format stage.
@@ -110,6 +117,9 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     ("GB", "VAT", "GB12345678"),
     ("GB", "CRN", "1234567"),
     ("GB", "UTR", "123456789"),
+    # --- #49 BR pack
+    ("BR", "CNPJ", "12ABC34501DE3"),
+    ("BR", "CPF", "1234567890"),
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -118,6 +128,8 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("ZA", "VAT", lambda r: synth.luhn10(r, "4"), _bump_last_digit),
     ("KR", "BRN", synth.kr_brn, _bump_last_digit),
     ("GB", "VAT", _fixed("GB123456782"), _bump_last_digit),
+    # --- #49 BR pack
+    ("BR", "CPF", _fixed("123.456.789-09"), _bump_last_digit),
 ]
 
 
