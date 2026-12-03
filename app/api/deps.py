@@ -789,6 +789,8 @@ def get_interaction_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     access: SubjectAccess = Depends(get_subject_access),
+    # --- #319 interactions: the follow-up task is made and moved by the task service
+    tasks: TaskService = Depends(get_task_service),
 ) -> InteractionService:
     return InteractionService(
         ctx,
@@ -797,6 +799,8 @@ def get_interaction_service(
         ContactRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        tasks,
+        MemberDirectory(db),
     )
 
 
