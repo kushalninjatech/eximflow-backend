@@ -1,7 +1,7 @@
 """billing: plans, prices, entitlements (global reference) and workspace subscriptions (tenant)
 
 Revision ID: 0570
-Revises: 0122
+Revises: 0355
 Create Date: 2026-12-03
 
 ADR 0435. Billing belongs to the global control plane (ADR 0003 §4), which does not exist yet, so
@@ -34,7 +34,7 @@ from app.core.ids import new_id
 from app.db.rls import APP_ROLE, SCHEDULER_ROLE, reference_table_sql, tenant_rls_sql
 
 revision: str = "0570"
-down_revision: str | None = "0122"
+down_revision: str | None = "0355"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
