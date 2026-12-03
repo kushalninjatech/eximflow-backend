@@ -289,7 +289,26 @@ is a placeholder; an E07 ticket must not depend on its contents.
 
 ### Calendars and deadlines
 
-To be written by #26 (calendars and deadline helpers); #35 (holiday overrides) and #31 (port time zones) add to it.
+A pack declares only a `PackCalendar` fact: `weekend` (a tuple of `Weekday`), `holiday_source`
+(`python-holidays`), `holiday_country` and `holiday_subdivision`. Never put holiday dates or
+arithmetic in a pack. `holiday_country=None` means the country asked for (the EU union row; the
+member-state pack sets its own, and `GB-NIR` for XI). `holiday_subdivision` is an ISO 3166-2 code
+such as `GB-NIR`; it must exist in the `holidays` package, or the calendar reports
+`holidays_known=False` and the inventory test fails. Check a new row with
+`calendar_for("XX", date.today()).holidays_known`.
+
+The core reads the row through `get_pack(code).calendar_on(day)` (ADR 0280). A country with no
+row in force gets Saturday-Sunday, no holidays and `calendar_known=False`, so the UI can say
+"calendar not confirmed"; it is never read as "no rule".
+
+`Deadline` is evaluated by `due_date`: `days` or `months` after the start day, counted as
+calendar days, working days (this calendar's weekend and holidays) or months (day clamped to the
+month end), then `end_of_month` moves the result to the last day of that month. Calendar-day and
+month results are not rolled to a working day. `FilingDeadline` is evaluated by `filing_due`:
+`hours_before` elapsed hours before the event, or `end_of_day_offset` (0 to -30) days before it at
+23:59:59 in the port's time zone. Datetimes must be timezone-aware.
+
+#35 (holiday overrides) and #31 (port time zones) add to this section.
 
 ### Invoice tax treatments and e-invoice references
 
