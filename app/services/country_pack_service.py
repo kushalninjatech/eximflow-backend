@@ -186,6 +186,7 @@ class CountryPackService:
     def _summary(self, pack: CountryPack, home: str, enabled: set[str]) -> CountryPackSummary:
         is_home = pack.code == get_pack(home).code
         realisation = pack.realisation
+        tier = tier_of(pack)  # --- #21 pack tiers
         return CountryPackSummary(
             code=pack.code,
             name=pack.name,
@@ -196,6 +197,11 @@ class CountryPackService:
             incentive_programmes=len(pack.incentive_programs),
             parameters=len(pack.parameters) + (len(realisation.periods) if realisation else 0),
             capabilities=capabilities(pack),
+            # --- #21 pack tiers
+            tier=tier.tier,
+            tier_label=TIER_LABELS[tier.tier],
+            facts_verified=tier.facts_verified,
+            facts_to_verify=tier.facts_to_verify,
         )
 
     async def list(self) -> CountryPackList:
@@ -287,6 +293,7 @@ class CountryPackService:
             parameters_list=parameters,
             notes=list(pack.notes),
             sources=list(pack.sources),
+            tier_rows=tier_rows(pack),  # --- #21 pack tiers
         )
 
     async def set_enabled(self, data: WorkspacePacksUpdate) -> CountryPackList:
@@ -340,3 +347,40 @@ class CountryPackService:
                 },
             )
         return await self.list()
+
+
+# --- #21 pack tiers (ADR 0300)
+from app.core.rules_constants import GLOBAL_JURISDICTION, RuleSide  # noqa: E402
+from app.packs.coverage import TIER_LABELS, PackTier, pack_tier  # noqa: E402
+from app.rules.regions import in_jurisdiction  # noqa: E402
+from app.rules.starter import starter_packs  # noqa: E402
+from app.schemas.country_pack import TierRowRead  # noqa: E402
+
+
+def has_destination_rule_pack(pack: CountryPack) -> bool:
+    """True when a shipped starter rule pack (`app/rules/starter/packs/`) lists documents for
+    goods entering the pack's country: a country or region pack that covers it, with at least one
+    rule on the destination side (or either side). `_global` rules don't count."""
+    for starter in starter_packs():
+        if starter.jurisdiction == GLOBAL_JURISDICTION:
+            continue
+        country = pack.country
+        covers = (
+            in_jurisdiction(country, starter.jurisdiction)
+            if country is not None
+            else starter.jurisdiction == pack.code
+        )
+        if covers and any(rule.side is not RuleSide.ORIGIN for rule in starter.rules):
+            return True
+    return False
+
+
+def tier_of(pack: CountryPack) -> PackTier:
+    return pack_tier(pack, has_destination_rule_pack=has_destination_rule_pack(pack))
+
+
+def tier_rows(pack: CountryPack) -> list[TierRowRead]:
+    return [
+        TierRowRead(row=r.row, depth=r.depth.value, basis=r.basis, missing=r.missing)
+        for r in tier_of(pack).rows
+    ]
