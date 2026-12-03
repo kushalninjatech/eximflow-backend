@@ -11,6 +11,7 @@ from app.packs import _global, ae, bd, ca, cn, eg, eu, in_, jp, ke, kr, ma, mx, 
 from app.packs import id as id_
 from app.packs.base import CountryPack, DeclarationType, RecordRetention
 from app.packs.eu.vat import MEMBER_STATES
+from app.packs.gb import PACK as GB_PACK  # --- #27 GB pack
 
 GLOBAL_CODE: Final = "_global"
 
@@ -47,6 +48,7 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             ma.PACK,
             # --- #25 APAC skeleton packs
             *_apac_skeleton_packs(),
+            GB_PACK,  # --- #27 GB pack
         )
     }
 )

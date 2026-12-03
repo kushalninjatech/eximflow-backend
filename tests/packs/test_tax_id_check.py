@@ -67,6 +67,11 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("NG", "TAX_ID", _fixed("12345678-0001"), TaxIdStatus.FORMAT_CHECKED),
     ("EG", "TRN", _fixed("123-456-789"), TaxIdStatus.FORMAT_CHECKED),
     ("MA", "ICE", synth.ice, TaxIdStatus.VERIFIED),
+    # GB VAT: modulus 97 on the first 9 digits (classic and 9755 series), synthetic (#27).
+    ("GB", "VAT", _fixed("GB123456782"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "VAT", _fixed("123456727"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "CRN", _fixed("SC123456"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "UTR", _fixed("1234567890"), TaxIdStatus.FORMAT_CHECKED),
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -102,6 +107,9 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     ("NG", "TAX_ID", "123456789"),
     ("EG", "TRN", "12345678"),
     ("MA", "ICE", "12345"),
+    ("GB", "VAT", "GB12345678"),
+    ("GB", "CRN", "1234567"),
+    ("GB", "UTR", "123456789"),
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -109,6 +117,7 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("CA", "BN", synth.bn9, _bump_last_digit),
     ("ZA", "VAT", lambda r: synth.luhn10(r, "4"), _bump_last_digit),
     ("KR", "BRN", synth.kr_brn, _bump_last_digit),
+    ("GB", "VAT", _fixed("GB123456782"), _bump_last_digit),
 ]
 
 
