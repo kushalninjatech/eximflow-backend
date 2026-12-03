@@ -16,6 +16,12 @@ from app.packs.ch import PACK as CH_PACK  # --- #68 CH pack
 from app.packs.eu.vat import MEMBER_STATES
 from app.packs.gb import PACK as GB_PACK  # --- #27 GB pack
 
+# --- #92 SA pack
+# isort: split
+from app.packs import sa as sa_
+
+# --- end #92
+
 GLOBAL_CODE: Final = "_global"
 
 
@@ -56,6 +62,9 @@ PACKS: Final[MappingProxyType[str, CountryPack]] = MappingProxyType(
             CH_PACK,  # --- #68 CH pack
             # --- #79 TR pack
             tr_.PACK,
+            # --- #92 SA pack
+            sa_.PACK,
+            # --- end #92
         )
     }
 )
