@@ -88,7 +88,10 @@ restricted:
   licence recorded from the authority's statement can still be stored and flagged.
 - `export_licence_drawdowns`: licence, shipment, optional shipment line, quantity and/or value
   (value with its currency), `created_at`, `created_by`, `reversed_at`. Rows are never edited; a
-  mistake is reversed and drawn again, so the history of a licence balance stays auditable.
+  mistake is reversed and drawn again, so the history of a licence balance stays auditable. The
+  database does not enforce this (the app role has UPDATE and DELETE through `tenant_rls_sql`, as
+  on `fx_contract_utilisations`, and no trigger), nor that a drawdown's currency is the licence's:
+  the wave-1 drawdown service is the only writer and enforces both.
 - `end_user_statements`: optional licence, the party, the signed document (required), signed on,
   valid to; audit, timestamps, archive.
 
@@ -106,4 +109,8 @@ once, currencies ISO 4217.
   against `ExportControlRegime.accepts`, fills `list_version` from the regime in force, and writes
   audit and events; the check ticket builds the licence requirement decision and catch-all
   questionnaire described in §2, drawdowns and the balance.
+- The schemas accept 4 decimals on any amount. The wave-1 licence and drawdown services check that
+  `value_cap` and a drawdown's `value` fit their currency's minor units
+  (`app/services/payments/money.fits_minor_unit`, so a JPY cap of `100.50` is refused) and that
+  a drawdown is in the licence's currency.
 - EximFlow never applies for a licence or files anything with an authority (hard rule 9).

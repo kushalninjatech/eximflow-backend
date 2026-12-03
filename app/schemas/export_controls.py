@@ -24,7 +24,16 @@ from pydantic import (
 )
 
 from app.core.export_control_constants import ClassificationMethod, LicenceKind
-from app.schemas.common import Decimal4, DecimalIn, Name, StrictModel, UnitCode
+from app.schemas.common import (
+    CountryCode,
+    CurrencyCode,
+    Decimal4,
+    DecimalIn,
+    Name,
+    StrictModel,
+    UnitCode,
+)
+from app.schemas.money import Money, Notes, Ref120
 from app.validators.iso import is_country, validate_currency
 
 
@@ -32,21 +41,17 @@ def _upper(value: object) -> object:
     return value.strip().upper() if isinstance(value, str) else value
 
 
-# A cap, a drawdown: positive, at most 18 digits with 4 decimals (NUMERIC(18,4)).
-Amount = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
+# A cap is `Money` (positive, NUMERIC(18,4)); a quantity has the same shape.
 Quantity = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
 # Codes are case-insensitive on input: upper-cased BEFORE the pattern check runs.
 RegimeCode = Annotated[
     str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z][A-Z0-9_]*$", max_length=24)
 ]
 ControlCode = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
-ListVersion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Authority = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 LicenceNumber = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
 ]
 GeneralName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
-Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)]
 
 
 def _iso2(value: str) -> str:
@@ -62,18 +67,9 @@ def _iso4217(value: str) -> str:
     return result.value
 
 
-Country2 = Annotated[
-    str,
-    BeforeValidator(_upper),
-    StringConstraints(pattern=r"^[A-Z]{2}$"),
-    AfterValidator(_iso2),
-]
-Currency = Annotated[
-    str,
-    BeforeValidator(_upper),
-    StringConstraints(pattern=r"^[A-Z]{3}$"),
-    AfterValidator(_iso4217),
-]
+# The shared shapes, plus membership of the ISO lists.
+Country2 = Annotated[CountryCode, AfterValidator(_iso2)]
+Currency = Annotated[CurrencyCode, AfterValidator(_iso4217)]
 
 
 def _unique_countries(values: list[str]) -> list[str]:
@@ -96,7 +92,7 @@ class ClassificationCreate(StrictModel):
     code: ControlCode | None = None
     not_listed: bool = False
     # Defaults to the regime's list version in force (the pack's `list_version`).
-    list_version: ListVersion | None = None
+    list_version: Ref120 | None = None
     method: ClassificationMethod
     # Defaults to the person recording it.
     classified_by: uuid.UUID | None = None
@@ -182,14 +178,14 @@ class LicenceCreate(StrictModel):
     # Defaults to the workspace's default legal entity.
     entity_id: uuid.UUID | None = None
     regime: RegimeCode
-    authority: Authority
+    authority: Ref120
     number: LicenceNumber
     kind: LicenceKind
     general_name: GeneralName | None = None
     valid_from: date | None = None
     valid_to: date | None = None
     currency: Currency | None = None
-    value_cap: Amount | None = None
+    value_cap: Money | None = None
     quantity_cap: Quantity | None = None
     quantity_unit: UnitCode | None = None
     countries: Countries = Field(default_factory=list)
@@ -217,13 +213,13 @@ class LicenceUpdate(StrictModel):
     against the stored currency, validity against the stored dates). Regime and number identify
     the licence and don't change; what was drawn changes only through drawdowns."""
 
-    authority: Authority | None = None
+    authority: Ref120 | None = None
     kind: LicenceKind | None = None
     general_name: GeneralName | None = None
     valid_from: date | None = None
     valid_to: date | None = None
     currency: Currency | None = None
-    value_cap: Amount | None = None
+    value_cap: Money | None = None
     quantity_cap: Quantity | None = None
     quantity_unit: UnitCode | None = None
     countries: Countries | None = None

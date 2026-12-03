@@ -342,7 +342,7 @@ dates, `member_state` only in the EU pack.
 | `code` | UPPER_SNAKE, at most 24 characters; what classifications and licences store | `"EAR"` |
 | `name`, `authority` | The regime's and the licensing authority's names | `"Export Administration Regulations"`, `"BIS"` |
 | `list_name`, `list_version` | The control list and the version in force (at most 120 characters) | `"Commerce Control List"`, `"15 CFR 774 Supp. 1 (2026)"` |
-| `code_pattern` | `re.compile(...)` of a listed code's shape; applied with `re.match`, so end it with `$` to forbid trailing text; must not accept an empty code | `re.compile(r"^[0-9][A-E][0-9]{3}")` |
+| `code_pattern` | `re.compile(...)` of a listed code's shape; applied with `re.match`, so end it with `$` to forbid trailing text; must not accept an empty code | `re.compile(r"^[0-9][A-E][0-9]{3}[a-z0-9.]*$")` |
 | `not_listed_code` | The regime's own "not on the list" code, which the pattern must not accept; `None` where there is none | `"EAR99"` |
 | `general_licences` | Names of open or general licences usable as a licence | UK: OGEL names; IN: `"GAET"` |
 | `legend_treatment` | Code of the pack's `TaxTreatment` of kind `export_control` whose legend controlled shipments print | `"DESTINATION_CONTROL_STATEMENT"` (US) |
