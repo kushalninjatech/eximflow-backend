@@ -20,7 +20,8 @@ untouched.
 requirements are recomputed) plus what a person records: `reference_value` (text) and
 `reference_recorded_at`. Existing rows are documents.
 
-Downgrade: requirement rows of the other kinds stop being required (kept as history, their key is
+Downgrade (forced RLS lifted for its two data updates, as in 0064): requirement rows of the other
+kinds stop being required (kept as history, their key is
 their derived code), rules of the other kinds are switched off and take their derived code as
 document type (the frozen-version trigger is suspended for that one update), then NOT NULL comes
 back and the columns go.
@@ -126,10 +127,13 @@ left(regexp_replace(upper(
 
 
 def downgrade() -> None:
+    # Forced RLS hides every row from the owner: lift it for the data updates (as 0064 does).
+    op.execute(f"ALTER TABLE {ROWS} NO FORCE ROW LEVEL SECURITY")
     op.execute(
         f"UPDATE {ROWS} SET is_required = false WHERE requirement_kind <> 'document'"
         " AND is_required"
     )
+    op.execute(f"ALTER TABLE {ROWS} FORCE ROW LEVEL SECURITY")
     for name in _checks(ROWS):
         op.drop_constraint(op.f(name), ROWS, type_="check")
     op.drop_column(ROWS, "reference_recorded_at")
@@ -137,12 +141,14 @@ def downgrade() -> None:
     for column in reversed(_kind_columns()):
         op.drop_column(ROWS, column.name)
 
+    op.execute(f"ALTER TABLE {RULES} NO FORCE ROW LEVEL SECURITY")
     op.execute(f"ALTER TABLE {RULES} DISABLE TRIGGER doc_requirement_rules_frozen")
     op.execute(
         f"UPDATE {RULES} SET document_type_code = {_DERIVED_CODE}, is_active = false"
         " WHERE document_type_code IS NULL"
     )
     op.execute(f"ALTER TABLE {RULES} ENABLE TRIGGER doc_requirement_rules_frozen")
+    op.execute(f"ALTER TABLE {RULES} FORCE ROW LEVEL SECURITY")
     op.drop_constraint(op.f(f"ck_{RULES}_document_has_type"), RULES, type_="check")
     for name in _checks(RULES):
         op.drop_constraint(op.f(name), RULES, type_="check")
