@@ -15,7 +15,10 @@ A proposal that changes nothing (a duplicate reminder, an unchanged field) bumps
 
 from __future__ import annotations
 
+import dataclasses
+import itertools
 import math
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -37,9 +40,11 @@ from app.core.exceptions import (
     UnprocessableError,
 )
 from app.core.http import ensure_version
+from app.core.rules_constants import STAGE_ORDER, RequirementKind
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
     TERMINAL_STATUSES,
+    TRACK_PATHS,
     BookingStatus,
     CutoffKind,
     DocumentsState,
@@ -55,7 +60,7 @@ from app.core.shipment_constants import (
     TimerKind,
     Track,
 )
-from app.core.shipment_status import phase_of, snapshot_of
+from app.core.shipment_status import checkpoint, phase_of, position, snapshot_of
 from app.core.tenancy import TenantContext
 from app.models.shipment import (
     Booking,
@@ -91,6 +96,7 @@ from app.services.shipments.proposals import (
     LineUpdated,
     MilestoneRecorded,
     OpeningBalanceRecorded,
+    ReferenceRecorded,
     RequirementsRefreshRequested,
     RequirementUnwaived,
     RequirementWaived,
@@ -103,7 +109,12 @@ from app.services.shipments.proposals import (
     TracksRefreshRequested,
     TransitionRequested,
 )
-from app.services.shipments.requirements import FACT_FIELDS, RequirementSync, SyncResult
+from app.services.shipments.requirements import (
+    FACT_FIELDS,
+    Blocker,
+    RequirementSync,
+    SyncResult,
+)
 from app.services.shipments.terms import with_incoterm_defaults
 from app.services.trade_flow import ensure_trade_flow_countries
 
@@ -366,6 +377,8 @@ class ShipmentCoordinator(ExecutionHandlers):
                 return await self._waive(s, p, now=now)
             case RequirementUnwaived():
                 return await self._unwaive(s, p)
+            case ReferenceRecorded():  # --- #128
+                return await self._record_reference(s, p, now=now)
             case ScheduleUpdated():
                 return await self._update_schedule(s, p)
             case _ if isinstance(p, EXECUTION_PROPOSALS):
@@ -419,6 +432,7 @@ class ShipmentCoordinator(ExecutionHandlers):
                     "missing": list(exc.missing),
                 },
             ) from exc
+        await self._ensure_not_held(s, move)  # --- #128 destination requirements
         if p.track is Track.SHIPMENT:
             status = ShipmentStatus(move.to_state)
             if status is ShipmentStatus.ON_HOLD:
@@ -485,7 +499,10 @@ class ShipmentCoordinator(ExecutionHandlers):
         if s.status in TERMINAL_STATUSES:
             return []
         s.realisation_required = await self._realisation_required(s.trade_direction)
-        moves = tracks.derive(await self.track_facts(s))
+        facts = await self.track_facts(s)
+        moves = tracks.derive(facts)
+        if moves:  # --- #128: open destination requirements hold the checkpoint back
+            moves = await self._held_back(s, facts, moves)
         return await self._record(s, moves, proposal, now=now) if moves else []
 
     async def _derive_into(
@@ -1379,5 +1396,130 @@ class ShipmentCoordinator(ExecutionHandlers):
                 copy.SHIPMENT["user_not_found"], details={"user_id": str(user_id)}
             )
 
+    # --- #128 destination requirements (ADR 0285)
+    async def _record_reference(
+        self, s: Shipment, p: ReferenceRecorded, *, now: datetime
+    ) -> _Outcome:
+        row = await self._requirement(s, p.document_type_code)
+        t = copy.DESTINATION_REQUIREMENTS
+        code = row.document_type_code
+        if row.requirement_kind != RequirementKind.REFERENCE:
+            raise ConflictError(
+                t["not_reference"].format(code=code),
+                details={"code": "requirement_not_reference", "document_type_code": code},
+            )
+        label = row.reference_label or row.name
+        value = p.value.strip()
+        if not value:
+            raise UnprocessableError(
+                t["reference_empty"].format(label=label),
+                details={"code": "reference_invalid", "document_type_code": code},
+            )
+        if row.reference_pattern and re.fullmatch(row.reference_pattern, value) is None:
+            raise UnprocessableError(
+                t["reference_invalid"].format(label=label),
+                details={
+                    "code": "reference_invalid",
+                    "document_type_code": code,
+                    "pattern": row.reference_pattern,
+                },
+            )
+        if row.reference_value == value:
+            return _UNCHANGED
+        before = row.reference_value
+        row.reference_value = value
+        row.reference_recorded_at = now
+        return _Outcome(
+            event="shipment.reference_recorded",
+            payload={"document_type_code": code, "value": value},
+            changes={f"required_documents.{code}.reference": {"from": before, "to": value}},
+            subject_id=row.id,
+        )
+
+    async def _ensure_not_held(self, s: Shipment, move: tracks.TrackMove) -> None:
+        """A person's move may not take the checkpoint past a stage an open requirement blocks
+        (409 `destination_requirement_open`). Moves that don't advance the checkpoint pass."""
+        blockers = await self.requirements.blocking(s.id)
+        if not blockers:
+            return
+        start = snapshot_of(s)
+        before = STAGE_ORDER.index(checkpoint(start))
+        after = STAGE_ORDER.index(checkpoint(tracks.apply_moves(start, (move,))))
+        passed = [b for b in blockers if after > max(before, STAGE_ORDER.index(b.stage))]
+        if not passed:
+            return
+        stage = passed[0].stage
+        raise ConflictError(
+            copy.DESTINATION_REQUIREMENTS["open"].format(
+                stage=copy.REPORT_OPTIONS["stage"].get(stage.value, stage.value),
+                names=", ".join(b.name for b in passed),
+            ),
+            details={
+                "code": "destination_requirement_open",
+                "stage": stage.value,
+                "requirements": [b.code for b in passed],
+                "track": move.track.value,
+                "to": move.to_state,
+            },
+        )
+
+    async def _held_back(
+        self, s: Shipment, facts: tracks.TrackFacts, moves: tuple[tracks.TrackMove, ...]
+    ) -> tuple[tracks.TrackMove, ...]:
+        blockers = await self.requirements.blocking(s.id)
+        if not blockers:
+            return moves
+        return hold_back(facts, moves, blockers)
+
 
 _jsonable = jsonable
+
+
+def hold_back(
+    facts: tracks.TrackFacts, moves: tuple[tracks.TrackMove, ...], blockers: tuple[Blocker, ...]
+) -> tuple[tracks.TrackMove, ...]:
+    """The derived moves, shortened so the checkpoint doesn't pass the earliest stage an open
+    requirement blocks (or where it already is, if further). Of the shortened moves whose
+    states still meet their requirements, the furthest along wins (earlier tracks first on a
+    tie). Pure."""
+    start = facts.snapshot
+    limit = max(
+        STAGE_ORDER.index(checkpoint(start)), min(STAGE_ORDER.index(b.stage) for b in blockers)
+    )
+    if STAGE_ORDER.index(checkpoint(tracks.apply_moves(start, moves))) <= limit:
+        return moves
+    choices: list[list[str]] = []
+    for m in moves:
+        path = TRACK_PATHS[m.track]
+        if m.from_state not in path or m.to_state not in path:
+            choices.append([m.to_state])
+            continue
+        low, high = path.index(m.from_state), path.index(m.to_state)
+        choices.append([path[i] for i in range(high, low - 1, -1)])
+    best: tuple[int, tuple[str, ...]] | None = None
+    for combo in itertools.product(*choices):
+        shortened = tuple(
+            dataclasses.replace(m, to_state=st) for m, st in zip(moves, combo, strict=True)
+        )
+        snapshot = tracks.apply_moves(start, shortened)
+        if STAGE_ORDER.index(checkpoint(snapshot)) > limit:
+            continue
+        held = facts.with_snapshot(snapshot)
+        if any(
+            m.to_state != m.from_state and tracks.requirements(held, m.track, m.to_state)
+            for m in shortened
+        ):
+            continue
+        score = sum(position(m.track, m.to_state) for m in shortened)
+        if best is None or score > best[0]:
+            best = (score, combo)
+    if best is None:
+        return ()
+    return tuple(
+        dataclasses.replace(m, to_state=st)
+        for m, st in zip(moves, best[1], strict=True)
+        if st != m.from_state
+    )
+
+
+# --- end #128

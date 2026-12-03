@@ -44,6 +44,9 @@
 </table>
 {% for d in declarations %}<p class="declaration">{{ d.text }}</p>
 {% endfor %}
+{# --- #128 destination requirements: statements the rules ask this document to print #}
+{% for s in doc.statements %}<p class="statement">{{ s }}</p>
+{% endfor %}
 {{ m.bank_block(bank) }}
 {{ m.signature(seller, signatory) }}
 {% endblock %}

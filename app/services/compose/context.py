@@ -279,6 +279,25 @@ class StatementSnap(_Frozen):
     text: Annotated[str, Field(min_length=1, max_length=4000)]
 
 
+# --- #128 destination requirements (ADR 0285)
+class RequirementStatementSnap(_Frozen):
+    """A statement a destination requirement asks to print (the AU packaging declaration on the
+    invoice ...), and the document types that print it."""
+
+    code: str
+    text: Annotated[str, Field(min_length=1, max_length=2000)]
+    document_types: list[str] = Field(default_factory=list)
+
+
+def requirement_statements(ctx: ComposeContext) -> list[str]:
+    """The statements this document prints, in requirement order."""
+    doc = ctx.doc_type.value
+    return [s.text for s in ctx.master.requirement_statements if doc in s.document_types]
+
+
+# --- end #128
+
+
 class CertificateSnap(_Frozen):
     """A beneficiary certificate: its title as the credit names it, and what it certifies."""
 
@@ -456,6 +475,8 @@ class MasterSnapshot(_Frozen):
     lc_terms: LcTermsSnap | None = None
     # Certificate of analysis (ADR 0135).
     analysis: AnalysisSnap | None = None
+    # --- #128: statements destination requirements print on documents (ADR 0285).
+    requirement_statements: list[RequirementStatementSnap] = Field(default_factory=list)
 
 
 class ComposeContext(_Frozen):
@@ -661,6 +682,7 @@ def build_view(
             "type": ctx.doc_type.value,
             "number": ctx.doc_number,
             "date": fmt.iso_date(ctx.doc_date),
+            "statements": requirement_statements(ctx),  # --- #128
         },
         "letterhead": {
             "lines": list(m.letterhead_lines),

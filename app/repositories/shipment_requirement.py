@@ -6,13 +6,15 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.core.document_constants import DocumentStatus
 from app.core.execution_constants import TransportDocumentStatus
+from app.models.company import CompanyRegistration
 from app.models.document import Document
+from app.models.party_kyc import PartyKycDocument
 from app.models.product import Product
 from app.models.quality import ProductCertificate
 from app.models.shipment import Shipment, ShipmentLine
@@ -175,3 +177,56 @@ class ShipmentDocRequirementRepository(BaseRepository[ShipmentDocRequirement]):
                 )
             )
         return out
+
+    # --- #128 destination requirements (ADR 0285)
+    async def live_registrations(
+        self, *, entity_id: uuid.UUID | None, party_ids: Sequence[uuid.UUID], on: date
+    ) -> builtins.list[HeldRegistration]:
+        """Our company registrations of the entity and the parties' KYC files, live on `on`
+        (not archived, started, not expired)."""
+        out: list[HeldRegistration] = []
+        reg = CompanyRegistration
+        stmt = (
+            select(reg.type_code, reg.document_id, reg.created_at)
+            .where(
+                reg.archived_at.is_(None),
+                or_(reg.valid_from.is_(None), reg.valid_from <= on),
+                or_(reg.valid_to.is_(None), reg.valid_to >= on),
+            )
+            .order_by(reg.created_at, reg.id)
+        )
+        if entity_id is not None:
+            stmt = stmt.where(reg.entity_id == entity_id)
+        for code, document_id, created_at in (await self.db.execute(stmt)).all():
+            out.append(HeldRegistration(None, (code,), document_id, created_at))
+        if not party_ids:
+            return out
+        kyc = PartyKycDocument
+        files = (
+            select(kyc.party_id, kyc.kind, kyc.title, kyc.document_id, kyc.created_at)
+            .where(
+                kyc.party_id.in_(builtins.list(party_ids)),
+                kyc.archived_at.is_(None),
+                or_(kyc.issued_on.is_(None), kyc.issued_on <= on),
+                or_(kyc.expires_on.is_(None), kyc.expires_on >= on),
+            )
+            .order_by(kyc.created_at, kyc.id)
+        )
+        for party_id, kind, title, document_id, created_at in (await self.db.execute(files)).all():
+            names = (kind, title) if title else (kind,)
+            out.append(HeldRegistration(party_id, names, document_id, created_at))
+        return out
+
+
+@dataclass(frozen=True)
+class HeldRegistration:
+    """A live registration: one of our company registrations (`party_id` None) or a party's KYC
+    file. `names` are what may match a rule's registration type (type code; KYC kind, title)."""
+
+    party_id: uuid.UUID | None
+    names: tuple[str, ...]
+    document_id: uuid.UUID | None
+    created_at: datetime
+
+
+# --- end #128
