@@ -229,14 +229,59 @@ class PackTier:
     facts_to_verify: int
 
 
+def _same_scope(fact: NoRule, member_state: str | None) -> bool:
+    """A union-wide `NoRule` meets every row of data; a member state's, its own and the union's."""
+    return fact.member_state is None or member_state in (None, fact.member_state)
+
+
+def _stated_absent(pack: CountryPack, fact: NoRule) -> tuple[object, ...]:
+    """The pack data a `NoRule` says doesn't exist, on the rows where it means "no such rule"
+    (nothing on tax ids, where it means "no check digit" beside the tax ids it describes)."""
+    match fact.topic:
+        case TierRow.REGISTRATIONS:
+            return pack.registrations
+        case TierRow.INVOICE_TAX:
+            return tuple(t for t in pack.tax_treatments if _same_scope(fact, t.member_state))
+        case TierRow.PROCEEDS:
+            return (pack.realisation,) if pack.realisation is not None else ()
+        case TierRow.INCENTIVES:
+            return pack.incentive_programs
+        case TierRow.FISCAL_YEAR_NUMBERING:
+            return tuple(n for n in pack.numbering if _same_scope(fact, n.member_state))
+    return ()
+
+
+# The rows a `NoRule` can bring to Deep; on the others every country has the thing.
+NO_RULE_ROWS: frozenset[TierRow] = frozenset(
+    {
+        TierRow.TAX_IDS,
+        TierRow.REGISTRATIONS,
+        TierRow.INVOICE_TAX,
+        TierRow.PROCEEDS,
+        TierRow.INCENTIVES,
+        TierRow.FISCAL_YEAR_NUMBERING,
+    }
+)
+
+
+def no_rule_contradicts(pack: CountryPack, fact: NoRule) -> bool:
+    """True when the pack holds data of the kind the `NoRule` says the country doesn't have
+    (a realisation deadline beside "no proceeds rule"): then the `NoRule` doesn't count."""
+    return bool(_stated_absent(pack, fact))
+
+
 def _no_rule(pack: CountryPack, row: TierRow) -> NoRule | None:
     """The pack's statement that the country has no rule for this row (its own member state's or
-    union-wide on the EU pack), verified or to verify."""
+    union-wide on the EU pack), verified or to verify, unless the pack's data contradicts it."""
+    if row not in NO_RULE_ROWS:
+        return None
     return next(
         (
             n
             for n in pack.no_rules
-            if n.topic == row.value and n.member_state in (None, pack.member_state)
+            if n.topic == row.value
+            and n.member_state in (None, pack.member_state)
+            and not no_rule_contradicts(pack, n)
         ),
         None,
     )
@@ -400,12 +445,13 @@ def _tier_proceeds(pack: CountryPack) -> RowDepth:
     stated = _no_rule(pack, row)
     if stated is not None:
         return _stated_none(row, stated)
-    missing = "Dated realisation periods, or a fact that the country has no proceeds rule."
     if scheme is not None and scheme.deadline_months:
         basis = f"{scheme.name}: within {scheme.deadline_months} months."
-        return RowDepth(row, Depth.STANDARD, basis, missing)
+        return RowDepth(row, Depth.STANDARD, basis, "Dated realisation periods.")
     if scheme is not None:
-        return RowDepth(row, Depth.BASIC, f"{scheme.name}, stages only.", missing)
+        basis = f"{scheme.name}, stages only."
+        return RowDepth(row, Depth.BASIC, basis, "Dated realisation periods.")
+    missing = "Dated realisation periods, or a fact that the country has no proceeds rule."
     return RowDepth(row, Depth.BASIC, "No export-proceeds rule stated.", missing)
 
 
@@ -417,13 +463,11 @@ def _tier_incentives(pack: CountryPack) -> RowDepth:
     stated = _no_rule(pack, row)
     if stated is not None:
         return _stated_none(row, stated)
-    missing = (
-        "A programme with blocker rules, claim windows and sources, or a fact that the country"
-        " has no export incentive."
-    )
+    tracked_needs = "A programme with blocker rules, claim windows and sources"
     if pack.incentive_programs:
         names = _names([p.code for p in pack.incentive_programs])
-        return RowDepth(row, Depth.STANDARD, f"Programmes by name: {names}.", missing)
+        return RowDepth(row, Depth.STANDARD, f"Programmes by name: {names}.", tracked_needs + ".")
+    missing = tracked_needs + ", or a fact that the country has no export incentive."
     return RowDepth(row, Depth.BASIC, "No refund, incentive or relief programmes.", missing)
 
 
@@ -466,7 +510,8 @@ def _tier_residency(pack: CountryPack) -> RowDepth:
 
 def _to_verify_count(pack: CountryPack) -> tuple[int, int]:
     """(verified, to verify) over the keyed facts plus programmes, claim windows, realisation
-    periods and parameters; the last four count as to verify when they say what to check."""
+    periods and parameters, by the rule `make verify-report` uses (ADR 0127): programmes and
+    windows marked `verified=False`, periods and parameters with a `verify` note."""
     verified = to_verify = 0
     for _, fact in pack.keyed_facts():
         if fact.status is FactStatus.TO_VERIFY:
@@ -475,9 +520,9 @@ def _to_verify_count(pack: CountryPack) -> tuple[int, int]:
             verified += 1
     flags: list[bool] = []
     for p in pack.incentive_programs:
-        flags.append(not p.verified or bool(p.verify))
+        flags.append(not p.verified)
         for w in (*p.windows, *(w for t in p.claim_types for w in t.windows)):
-            flags.append(not w.verified or bool(w.verify))
+            flags.append(not w.verified)
     if pack.realisation is not None:
         flags.extend(bool(period.verify) for period in pack.realisation.periods)
     flags.extend(bool(param.verify) for param in pack.parameters)

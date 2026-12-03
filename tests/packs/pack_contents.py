@@ -229,7 +229,9 @@ def problems(pack: CountryPack) -> list[str]:
 # --- #21 pack tiers
 def no_rule_problems(pack: CountryPack) -> list[str]:
     """`NoRule` facts (ADR 0300): a code listed once per member state, a provenance with its
-    sources, a known topic and a statement that reads well."""
+    sources, a topic a tier row reads, no pack data of the kind it says doesn't exist, and a
+    statement that reads well."""
+    from app.packs.coverage import NO_RULE_ROWS, no_rule_contradicts
     from app.packs.facts import NO_RULE_TOPICS
 
     out: list[str] = []
@@ -251,6 +253,10 @@ def no_rule_problems(pack: CountryPack) -> list[str]:
             out.append(f"{label}: to verify without saying what")
         if n.topic not in NO_RULE_TOPICS:
             out.append(f"{label}: unknown topic {n.topic!r}")
+        elif n.topic not in NO_RULE_ROWS:
+            out.append(f"{label}: no tier row reads a NoRule on {n.topic}")
+        elif no_rule_contradicts(pack, n):
+            out.append(f"{label}: NoRule contradicts the pack's data on {n.topic}")
         text = n.statement
         if not text or text != text.strip() or AGENT_WORD.search(text) or "TODO" in text:
             out.append(f"{label}: statement is empty, untrimmed or says 'agent' or 'TODO'")

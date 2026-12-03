@@ -44,6 +44,14 @@ representable as a fact.
    A pack is **Deep** when every row is Deep, **Standard** when every row is at least Standard,
    else **Basic**. Real data wins over a `NoRule` in the basis; a `NoRule` never stands in for
    the rows every country has (destination, declarations, retention, residency).
+
+   A `NoRule` counts only when the pack holds **no data of the kind it says doesn't exist**: no
+   registrations, no tax treatments (of its member state or the union), no realisation scheme,
+   no programmes, no numbering rules (`no_rule_contradicts`). Partial data (a realisation
+   deadline, programmes listed by name, typed registrations without a validator, treatments
+   without evidence) plus "the country has none" is a contradiction, not Deep: the row stays at
+   the depth its data earns. On `tax_ids` a `NoRule` means "this id has no check digit" and sits
+   beside the tax ids it describes.
 2. **`NoRule(PackFact)`** (`app/packs/facts.py`): `code`, `topic` (a `TierRow` value, listed as
    `NO_RULE_TOPICS` in `facts.py` because facts can't import coverage; a test keeps them equal),
    `statement` and the usual provenance, window and member state.
@@ -53,9 +61,9 @@ representable as a fact.
    On the EU pack a member state's `NoRule` counts only for that state. A `NoRule` to verify
    still satisfies its row and counts in `facts_to_verify`.
 3. **Verification is separate from tier.** `facts_verified` / `facts_to_verify` count the keyed
-   facts by status, plus programmes and claim windows (to verify when `verified=False` or they
-   carry `verify` text), realisation periods and parameters (to verify when they carry `verify`
-   text), the same data `make verify-report` lists. A Deep pack with open items is "Deep, to
+   facts by status, plus programmes and claim windows (to verify when `verified=False`) and
+   realisation periods and parameters (to verify when they carry `verify` text): exactly the rule
+   `scripts/verify_report.py` uses, so the counts can't drift from `VERIFY.md`. A Deep pack with open items is "Deep, to
    verify"; expert sign-off is a later, human step.
 4. **Destination rule packs are looked up in the service.** `has_destination_rule_pack(pack)`
    in `country_pack_service.py` reads the shipped starter packs (`app/rules/starter/packs/`): a
@@ -73,9 +81,11 @@ representable as a fact.
 
 - Today only IN is Deep; every other pack shows what it still needs, row by row, on the API and
   in `assert_deep`'s message. Raising a tier means adding the data that earns it.
-- A country with no such rule adds a `NoRule` with its source instead of leaving a field empty;
-  `tests/packs/pack_contents.py` checks its code is unique, its provenance complete, its topic
-  known and its statement clean.
+- A country with no such rule adds a `NoRule` with its source instead of leaving a field empty.
+  Authors add it as `to_verify` (ADR 0250 decision 9, AUTHORING.md §4); only an expert marks it
+  verified. `tests/packs/pack_contents.py` checks its code is unique, its provenance complete,
+  its topic one a row reads (not destination, declarations, retention or residency), its
+  statement clean, and that no pack data contradicts it ("NoRule contradicts the pack's data").
 - Tier labels live in `app/packs/coverage.py` (`TIER_LABELS`) next to the basis wording, because
   this ticket couldn't touch `app/core/copy.py`; they can move there with the coverage copy.
 - The seven-capability `coverage()` and its pinned table are unchanged; the coverage page can

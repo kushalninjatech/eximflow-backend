@@ -29,7 +29,16 @@ from app.packs.base import (
     TariffSchedule,
     TaxIdType,
 )
-from app.packs.coverage import Depth, PackTier, RowDepth, Tier, TierRow, pack_tier
+from app.packs.coverage import NO_RULE_ROWS as ROWS_A_NO_RULE_MEETS
+from app.packs.coverage import (
+    Depth,
+    PackTier,
+    RowDepth,
+    Tier,
+    TierRow,
+    no_rule_contradicts,
+    pack_tier,
+)
 from app.packs.customs import DeclarationSchema
 from app.packs.facts import (
     CUSTOMS_VALUE,
@@ -524,11 +533,10 @@ def test_narrowed_pack_keeps_union_and_own_no_rules() -> None:
 
 
 def test_contents_check_covers_no_rules() -> None:
-    good = dataclasses.replace(synthetic_deep(), no_rules=(no_rule("proceeds"),))
+    no_scheme = dataclasses.replace(synthetic_deep(), realisation=None)
+    good = dataclasses.replace(no_scheme, no_rules=(no_rule("proceeds"),))
     assert problems(good) == []
-    twice = dataclasses.replace(
-        synthetic_deep(), no_rules=(no_rule("proceeds"), no_rule("proceeds"))
-    )
+    twice = dataclasses.replace(no_scheme, no_rules=(no_rule("proceeds"), no_rule("proceeds")))
     assert no_rule_problems(twice) == ["ZZ no_rule NO_PROCEEDS: code listed twice"]
     assert "ZZ no_rule NO_PROCEEDS: code listed twice" in problems(twice)
     other_state = dataclasses.replace(no_rule("proceeds"), member_state="NL")
@@ -540,8 +548,69 @@ def test_contents_check_covers_no_rules() -> None:
         statement="Ask your agent.",
         provenance=SOURCE,
     )
-    found = no_rule_problems(dataclasses.replace(synthetic_deep(), no_rules=(agent,)))
+    found = no_rule_problems(dataclasses.replace(no_scheme, no_rules=(agent,)))
     assert found == ["ZZ no_rule NO_AGENT: statement is empty, untrimmed or says 'agent' or 'TODO'"]
+
+
+# A NoRule beside data of the kind it says doesn't exist (partial, Standard-level data).
+PARTIAL: dict[TierRow, Strip] = {
+    TierRow.REGISTRATIONS: _no_validator,
+    TierRow.INVOICE_TAX: _no_evidence,
+    TierRow.PROCEEDS: _deadline_only,
+    TierRow.INCENTIVES: _no_rules,
+}
+
+
+@pytest.mark.parametrize("which", list(PARTIAL), ids=[r.value for r in PARTIAL])
+def test_no_rule_does_not_upgrade_partial_data(which: TierRow) -> None:
+    partial = PARTIAL[which](synthetic_deep())
+    stated = dataclasses.replace(partial, no_rules=(no_rule(which.value),))
+    found = tier(stated)
+    assert found.tier is Tier.STANDARD
+    gap = row(found, which)
+    assert gap.depth is Depth.STANDARD
+    assert gap.missing is not None
+    assert "Stated" not in gap.basis
+    assert no_rule_contradicts(stated, stated.no_rules[0])
+    message = f"ZZ no_rule NO_{which.value.upper()}: NoRule contradicts the pack's data on {which}"
+    assert message in problems(stated)
+
+
+def test_no_rule_beside_numbering_rules_is_flagged() -> None:
+    stated = dataclasses.replace(synthetic_deep(), no_rules=(no_rule("fiscal_year_numbering"),))
+    assert row(tier(stated), TierRow.FISCAL_YEAR_NUMBERING).basis.startswith("Fiscal year from")
+    assert no_rule_problems(stated) == [
+        "ZZ no_rule NO_FISCAL_YEAR_NUMBERING: NoRule contradicts the pack's data on"
+        " fiscal_year_numbering"
+    ]
+
+
+def test_no_rule_on_tax_ids_sits_beside_tax_ids_without_a_check_digit() -> None:
+    stated = dataclasses.replace(_no_checksum(synthetic_deep()), no_rules=(no_rule("tax_ids"),))
+    assert row(tier(stated), TierRow.TAX_IDS).depth is Depth.DEEP
+    assert no_rule_problems(stated) == []
+
+
+def test_member_state_no_rule_meets_only_its_own_and_union_data() -> None:
+    nl_treatment = dataclasses.replace(synthetic_deep().tax_treatments[0], member_state="NL")
+    pack = dataclasses.replace(synthetic_deep(), tax_treatments=(nl_treatment,))
+    de = dataclasses.replace(no_rule("invoice_tax"), member_state="DE")
+    assert not no_rule_contradicts(pack, de)
+    assert no_rule_contradicts(pack, no_rule("invoice_tax"))
+
+
+@pytest.mark.parametrize(
+    "topic", sorted(set(TierRow) - ROWS_A_NO_RULE_MEETS), ids=lambda r: r.value
+)
+def test_contents_check_flags_no_rule_topics_no_row_reads(topic: TierRow) -> None:
+    stated = dataclasses.replace(synthetic_deep(), no_rules=(no_rule(topic.value),))
+    assert no_rule_problems(stated) == [
+        f"ZZ no_rule NO_{topic.value.upper()}: no tier row reads a NoRule on {topic}"
+    ]
+
+
+def test_rows_a_no_rule_meets() -> None:
+    assert set(NO_RULE_ROWS) == ROWS_A_NO_RULE_MEETS
 
 
 # ---------------------------------------------------------------------------------------------
@@ -610,6 +679,12 @@ def test_ac4_what_counts_as_to_verify() -> None:
     # Programme, window, period, one parameter and one treatment are open; the other parameter
     # is not.
     assert found.facts_to_verify == 5
+    # Programmes and windows follow `make verify-report`: only `verified=False` is open.
+    noted = dataclasses.replace(
+        pack,
+        incentive_programs=(dataclasses.replace(programme, verify="A note, still verified."),),
+    )
+    assert tier(noted).facts_to_verify == 0
     assert found.facts_verified + found.facts_to_verify == _items(unsure)
 
 

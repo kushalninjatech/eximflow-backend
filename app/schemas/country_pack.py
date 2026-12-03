@@ -11,7 +11,6 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
 from app.core.constants import TradeDirection
-from app.packs.coverage import Tier, TierRow  # --- #21 pack tiers
 from app.packs.facts import (
     DayCount,
     DeadlineEvent,
@@ -46,6 +45,9 @@ class CapabilityRead(BaseModel):
 
 
 # --- #21 pack tiers
+from app.packs.coverage import Tier, TierRow  # noqa: E402
+
+
 class TierRowRead(BaseModel):
     """One row of the pack's tier (ADR 0300): its depth, why, and what Deep still needs."""
 

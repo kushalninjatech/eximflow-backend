@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import builtins
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.core import copy
 from app.core.constants import AuditAction
@@ -183,10 +184,14 @@ class CountryPackService:
     def _home(tenant: Tenant | None) -> str:
         return (tenant.country if tenant is not None else GLOBAL_CODE).upper()
 
-    def _summary(self, pack: CountryPack, home: str, enabled: set[str]) -> CountryPackSummary:
+    def _summary(
+        self, pack: CountryPack, home: str, enabled: set[str], tier: PackTier | None = None
+    ) -> CountryPackSummary:
+        from app.packs.coverage import TIER_LABELS  # --- #21 pack tiers
+
         is_home = pack.code == get_pack(home).code
         realisation = pack.realisation
-        tier = tier_of(pack)  # --- #21 pack tiers
+        tier = tier or tier_of(pack)  # --- #21 pack tiers
         return CountryPackSummary(
             code=pack.code,
             name=pack.name,
@@ -222,7 +227,8 @@ class CountryPackService:
         tenant = await self._tenant()
         today = tenant_today(tenant)
         enabled = {get_pack(c).code for c in await self._repo.codes()}
-        summary = self._summary(pack, self._home(tenant), enabled)
+        tier = tier_of(pack)  # --- #21 pack tiers
+        summary = self._summary(pack, self._home(tenant), enabled, tier)
         realisation = pack.realisation
         remittance = pack.remittance
         parameters = [
@@ -293,7 +299,7 @@ class CountryPackService:
             parameters_list=parameters,
             notes=list(pack.notes),
             sources=list(pack.sources),
-            tier_rows=tier_rows(pack),  # --- #21 pack tiers
+            tier_rows=tier_rows(tier),  # --- #21 pack tiers
         )
 
     async def set_enabled(self, data: WorkspacePacksUpdate) -> CountryPackList:
@@ -349,18 +355,20 @@ class CountryPackService:
         return await self.list()
 
 
-# --- #21 pack tiers (ADR 0300)
-from app.core.rules_constants import GLOBAL_JURISDICTION, RuleSide  # noqa: E402
-from app.packs.coverage import TIER_LABELS, PackTier, pack_tier  # noqa: E402
-from app.rules.regions import in_jurisdiction  # noqa: E402
-from app.rules.starter import starter_packs  # noqa: E402
-from app.schemas.country_pack import TierRowRead  # noqa: E402
+# --- #21 pack tiers (ADR 0300). Imports are local so the module's import block stays as it was.
+if TYPE_CHECKING:
+    from app.packs.coverage import PackTier
+    from app.schemas.country_pack import TierRowRead
 
 
 def has_destination_rule_pack(pack: CountryPack) -> bool:
     """True when a shipped starter rule pack (`app/rules/starter/packs/`) lists documents for
     goods entering the pack's country: a country or region pack that covers it, with at least one
     rule on the destination side (or either side). `_global` rules don't count."""
+    from app.core.rules_constants import GLOBAL_JURISDICTION, RuleSide
+    from app.rules.regions import in_jurisdiction
+    from app.rules.starter import starter_packs
+
     for starter in starter_packs():
         if starter.jurisdiction == GLOBAL_JURISDICTION:
             continue
@@ -376,11 +384,15 @@ def has_destination_rule_pack(pack: CountryPack) -> bool:
 
 
 def tier_of(pack: CountryPack) -> PackTier:
+    from app.packs.coverage import pack_tier
+
     return pack_tier(pack, has_destination_rule_pack=has_destination_rule_pack(pack))
 
 
-def tier_rows(pack: CountryPack) -> list[TierRowRead]:
+def tier_rows(tier: PackTier) -> list[TierRowRead]:
+    from app.schemas.country_pack import TierRowRead
+
     return [
         TierRowRead(row=r.row, depth=r.depth.value, basis=r.basis, missing=r.missing)
-        for r in tier_of(pack).rows
+        for r in tier.rows
     ]
