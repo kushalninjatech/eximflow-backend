@@ -11,13 +11,24 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    StringConstraints,
+    Tag,
+    model_validator,
+)
 
+from app.core import copy
 from app.core.buying_constants import (
     AllocationStatus,
     AllocationTarget,
+    BillAllocationSubject,
+    CostCategory,
     ExpiryState,
     GoodsReceiptStatus,
     LotSource,
@@ -27,9 +38,11 @@ from app.core.buying_constants import (
     MatchType,
     MovementKind,
     ReceiptDestination,
+    VendorBillKind,
     VendorBillStatus,
     VendorBillTransition,
 )
+from app.core.exceptions import UnprocessableError
 from app.rules.requirements import RequiredDocument
 from app.schemas.common import CountryCode, CurrencyCode, Decimal4, DecimalIn, StrictModel, UnitCode
 from app.schemas.orders import Currency
@@ -406,6 +419,43 @@ class FefoSuggestion(BaseModel):
 
 # ---------------------------------------------------------------- supplier bills
 
+# What a goods bill and the purchasing settings take: `none` belongs to service bills (ADR 0370).
+GoodsMatchType = Literal[MatchType.TWO_WAY, MatchType.THREE_WAY]
+# Fields only a goods bill (header) or a goods line has, and only a service line has.
+GOODS_BILL_FIELDS = frozenset(
+    {
+        "purchase_order_id",
+        "match_type",
+        "freight_amount",
+        "other_charges_amount",
+        "tax_amount",
+        "stated_total_amount",
+    }
+)
+GOODS_LINE_FIELDS = frozenset({"purchase_order_line_id"})
+SERVICE_LINE_FIELDS = frozenset({"cost_category", "allocations"})
+
+
+def _wrong_kind(kind: VendorBillKind, fields: set[str]) -> UnprocessableError:
+    """422 `service_bill_fields`: fields of the other kind of bill (ADR 0370). Raised from a
+    validator so the client gets the code rather than a generic `extra_forbidden`."""
+    return UnprocessableError(
+        copy.BUYING_SERVICE["service_bill_fields"].format(
+            kind=copy.VENDOR_BILL_KIND_LABELS[kind.value].lower(), fields=", ".join(sorted(fields))
+        ),
+        details={"code": "service_bill_fields", "kind": kind.value, "fields": sorted(fields)},
+    )
+
+
+def _foreign_line_fields(raw: Any, foreign: frozenset[str]) -> set[str]:
+    found: set[str] = set()
+    lines = raw.get("lines") if isinstance(raw, dict) else None
+    if isinstance(lines, list):
+        for line in lines:
+            if isinstance(line, dict):
+                found |= foreign & set(line)
+    return found
+
 
 class VendorBillLineIn(StrictModel):
     purchase_order_line_id: uuid.UUID
@@ -425,7 +475,22 @@ class _BillCharges(StrictModel):
     stated_total_amount: Amount | None = None
 
 
-class VendorBillCreate(_BillCharges):
+class _GoodsLinesOnly(StrictModel):
+    """A goods bill's lines are on purchase-order lines: service-line fields are refused with
+    422 `service_bill_fields`."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_service_fields(cls, raw: Any) -> Any:
+        found = _foreign_line_fields(raw, SERVICE_LINE_FIELDS)
+        if found:
+            raise _wrong_kind(VendorBillKind.GOODS, found)
+        return raw
+
+
+class VendorBillCreate(_BillCharges, _GoodsLinesOnly):
+    # A goods bill against a purchase order (ADR 0141); optional, the default.
+    kind: Literal[VendorBillKind.GOODS] = VendorBillKind.GOODS
     purchase_order_id: uuid.UUID
     supplier_bill_number: Ref100
     bill_date: date
@@ -433,7 +498,7 @@ class VendorBillCreate(_BillCharges):
     # Default: the purchase order's; when given it must be the same.
     currency: CurrencyCode | None = None
     # Default: the workspace setting (three-way).
-    match_type: MatchType | None = None
+    match_type: GoodsMatchType | None = None
     notes: Notes | None = None
     lines: Annotated[list[VendorBillLineIn], Field(min_length=1, max_length=200)]
 
@@ -444,11 +509,11 @@ class VendorBillCreate(_BillCharges):
         return self
 
 
-class VendorBillUpdate(_BillCharges):
+class VendorBillUpdate(_BillCharges, _GoodsLinesOnly):
     supplier_bill_number: Ref100 | None = None
     bill_date: date | None = None
     due_date: date | None = None
-    match_type: MatchType | None = None
+    match_type: GoodsMatchType | None = None
     notes: Notes | None = None
     lines: Annotated[list[VendorBillLineIn], Field(min_length=1, max_length=200)] | None = None
 
@@ -460,6 +525,110 @@ class VendorBillUpdate(_BillCharges):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         return self
+
+
+# ---------------------------------------------------------------- #196 service bills (ADR 0370)
+
+ServiceAmount = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
+AllocationNote = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class AllocationIn(StrictModel):
+    """Part of a line's amount charged to one shipment or one sales order, in the bill's
+    currency (rounded once to its minor unit)."""
+
+    shipment_id: uuid.UUID | None = None
+    sales_order_id: uuid.UUID | None = None
+    amount: ServiceAmount
+    note: AllocationNote | None = None
+
+    @model_validator(mode="after")
+    def _one_subject(self) -> AllocationIn:
+        if (self.shipment_id is None) == (self.sales_order_id is None):
+            raise ValueError("Charge each allocation to one shipment or one sales order.")
+        return self
+
+    @property
+    def subject_type(self) -> BillAllocationSubject:
+        if self.shipment_id is not None:
+            return BillAllocationSubject.SHIPMENT
+        return BillAllocationSubject.SALES_ORDER
+
+
+Allocations = Annotated[list[AllocationIn], Field(max_length=100)]
+
+
+class ServiceBillLineIn(StrictModel):
+    """A cost line: one `amount`, or `quantity` + `unit` + `unit_price` (amount = their product,
+    rounded once)."""
+
+    cost_category: CostCategory
+    description: Description
+    amount: ServiceAmount | None = None
+    quantity: Quantity | None = None
+    unit: UnitCode | None = None
+    unit_price: Amount | None = None
+    tax_amount: NonNegative = Decimal(0)
+    allocations: Allocations = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _amount_or_price(self) -> ServiceBillLineIn:
+        priced = (self.quantity, self.unit, self.unit_price)
+        if self.amount is not None and any(v is not None for v in priced):
+            raise ValueError("Give the amount, or the quantity, unit and unit price, not both.")
+        if self.amount is None and any(v is None for v in priced):
+            raise ValueError("Give the amount, or the quantity, unit and unit price.")
+        return self
+
+
+class ServiceBillCreate(StrictModel):
+    """A bill for a service: no purchase order, no match (ADR 0370)."""
+
+    kind: Literal[VendorBillKind.SERVICE]
+    supplier_id: uuid.UUID
+    supplier_bill_number: Ref100
+    bill_date: date
+    due_date: date | None = None
+    currency: CurrencyCode
+    notes: Notes | None = None
+    lines: Annotated[list[ServiceBillLineIn], Field(min_length=1, max_length=200)]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_goods_fields(cls, raw: Any) -> Any:
+        found = set(GOODS_BILL_FIELDS & set(raw)) if isinstance(raw, dict) else set()
+        found |= _foreign_line_fields(raw, GOODS_LINE_FIELDS)
+        if found:
+            raise _wrong_kind(VendorBillKind.SERVICE, found)
+        return raw
+
+    @model_validator(mode="after")
+    def _due(self) -> ServiceBillCreate:
+        if self.due_date is not None and self.due_date < self.bill_date:
+            raise ValueError("The due date can't be before the bill date.")
+        return self
+
+
+def _bill_kind(raw: Any) -> str:
+    if isinstance(raw, dict):
+        return str(raw.get("kind", VendorBillKind.GOODS.value))
+    return str(getattr(raw, "kind", VendorBillKind.GOODS.value))
+
+
+# `POST /vendor-bills`: a goods bill (no `kind`, or `"goods"`) or a service bill.
+AnyBillCreate = Annotated[
+    Annotated[VendorBillCreate, Tag(VendorBillKind.GOODS.value)]
+    | Annotated[ServiceBillCreate, Tag(VendorBillKind.SERVICE.value)],
+    Discriminator(_bill_kind),
+]
+
+
+class AllocationsPut(StrictModel):
+    """`PUT /vendor-bills/{id}/lines/{line_id}/allocations`: the line's allocations, replaced."""
+
+    allocations: Allocations
 
 
 class VendorBillTransitionIn(StrictModel):
@@ -475,11 +644,28 @@ class MatchIssueRead(BaseModel):
     detail: dict[str, str]
 
 
+class VendorBillAllocationRead(BaseModel):
+    id: uuid.UUID
+    subject_type: BillAllocationSubject
+    shipment_id: uuid.UUID | None
+    shipment_ref: str | None = None
+    sales_order_id: uuid.UUID | None
+    sales_order_ref: str | None = None
+    amount: Decimal4
+    note: str | None
+    created_at: datetime
+    created_by: uuid.UUID | None
+
+
 class VendorBillLineRead(BaseModel):
     id: uuid.UUID
     line_no: int
-    purchase_order_line_id: uuid.UUID
-    product_id: uuid.UUID
+    # Goods lines (null on a service line).
+    purchase_order_line_id: uuid.UUID | None
+    product_id: uuid.UUID | None
+    # Service lines (null on a goods line).
+    cost_category: CostCategory | None = None
+    cost_category_label: str | None = None
     description: str
     quantity: Decimal4
     unit: str
@@ -491,16 +677,21 @@ class VendorBillLineRead(BaseModel):
     match_status: MatchStatus
     match_status_label: str
     issues: list[MatchIssueRead]
+    # A service line's tax (never allocated); 0 on goods lines.
+    tax_amount: Decimal4 = Decimal(0)
+    allocations: list[VendorBillAllocationRead] = Field(default_factory=list)
 
 
 class VendorBillRead(BaseModel):
     id: uuid.UUID
     ref: str
+    kind: VendorBillKind
     status: VendorBillStatus
     status_label: str
     supplier_id: uuid.UUID
     supplier_name: str | None = None
-    purchase_order_id: uuid.UUID
+    # Null on a service bill.
+    purchase_order_id: uuid.UUID | None
     purchase_order_ref: str | None = None
     supplier_bill_number: str
     bill_date: date
@@ -520,6 +711,10 @@ class VendorBillRead(BaseModel):
     stated_total_amount: Decimal4 | None
     settled_amount: Decimal4
     outstanding_amount: Decimal4
+    # Service bills: what the lines charge to shipments and orders, and the rest (tax included).
+    # Null on goods bills.
+    allocated_amount: Decimal4 | None = None
+    unallocated_amount: Decimal4 | None = None
     status_reason: str | None
     approved_at: datetime | None
     approved_by: uuid.UUID | None
@@ -553,7 +748,7 @@ class PurchasingSettingsUpdate(StrictModel):
     price_tolerance_pct: Percent
     amount_tolerance_pct: Percent
     over_receipt_pct: Percent
-    default_match_type: MatchType
+    default_match_type: GoodsMatchType
     expiry_alert_days: Annotated[int, Field(ge=0, le=365)]
 
 
