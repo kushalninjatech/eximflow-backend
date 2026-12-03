@@ -696,3 +696,85 @@ class NoRule(PackFact):
         if self.topic not in NO_RULE_TOPICS:
             raise ValueError(f"a no-rule topic is a tier row: {self.topic!r}")
         _text(self.statement, "a no-rule statement")
+
+
+# --- #109 export-control contracts
+# Export-control regimes (ADR 0284): the control list a country's licensing authority keeps, the
+# shape of its codes and the version in force. Which destinations need a licence is not data here:
+# per shipment a person decides it, with a catch-all questionnaire for items not on the list.
+
+# Column widths of `export_control_classifications` / `export_licences` (migration 0355).
+EXPORT_CONTROL_REGIME_MAX: Final = 24
+EXPORT_CONTROL_CODE_MAX: Final = 32
+EXPORT_CONTROL_LIST_VERSION_MAX: Final = 120
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExportControlRegime(PackFact):
+    """A control list products are classified against: US EAR (ECCN or EAR99), the EU dual-use
+    Annex I, the UK Strategic Export Control List, India's SCOMET, China's dual-use list, Japan's
+    Appended Table 1, Korea's strategic items.
+
+    `code_pattern` is applied with `re.match` (anchored at the start; end it with `$` to forbid
+    trailing text). `not_listed_code` is the regime's own "not on the list" code (EAR99), never
+    one the pattern accepts. `general_licences` name the open or general licences usable as a
+    licence (UK OGELs, India's GAET); `legend_treatment` is the code of a `TaxTreatment` of kind
+    `export_control` whose legend controlled shipments print (the US DCS)."""
+
+    code: str  # "EAR", "EU_DUAL_USE", "UK_SECL", "SCOMET", "CN_DUAL_USE", "JP_ETCO", ...
+    name: str
+    authority: str  # "BIS", "DGFT", "ECJU", ...
+    list_name: str  # "Commerce Control List", "Annex I of Regulation (EU) 2021/821"
+    list_version: str  # "Delegated Regulation (EU) 2025/2003", "SCOMET list as on 23 Sep 2025"
+    code_pattern: re.Pattern[str]
+    not_listed_code: str | None  # "EAR99"; None where the regime has no such code
+    general_licences: tuple[str, ...] = ()
+    legend_treatment: str | None = None
+    notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        PackFact.__post_init__(self)
+        _code(self.code, "a regime code")
+        if len(self.code) > EXPORT_CONTROL_REGIME_MAX:
+            raise ValueError(f"a regime code is at most {EXPORT_CONTROL_REGIME_MAX} characters")
+        for value, what in (
+            (self.name, "a regime name"),
+            (self.authority, "an authority"),
+            (self.list_name, "a list name"),
+            (self.list_version, "a list version"),
+        ):
+            _text(value, what)
+        if len(self.list_version) > EXPORT_CONTROL_LIST_VERSION_MAX:
+            raise ValueError(
+                f"a list version is at most {EXPORT_CONTROL_LIST_VERSION_MAX} characters"
+            )
+        if not isinstance(self.code_pattern, re.Pattern) or not isinstance(
+            self.code_pattern.pattern, str
+        ):
+            raise ValueError("a code pattern is a compiled str pattern")
+        if not self.code_pattern.pattern or self.code_pattern.match("") is not None:
+            raise ValueError("a code pattern doesn't accept an empty code")
+        if self.not_listed_code is not None:
+            _text(self.not_listed_code, "a not-listed code")
+            if len(self.not_listed_code) > EXPORT_CONTROL_CODE_MAX:
+                raise ValueError(
+                    f"a not-listed code is at most {EXPORT_CONTROL_CODE_MAX} characters"
+                )
+            if self.code_pattern.match(self.not_listed_code) is not None:
+                raise ValueError("the not-listed code can't look like a listed one")
+        for licence in self.general_licences:
+            _text(licence, "a general licence")
+        _unique(self.general_licences, "general licences")
+        if self.legend_treatment is not None:
+            _code(self.legend_treatment, "a legend treatment code")
+
+    def is_listed_code(self, code: str) -> bool:
+        """`code` has the shape of an entry on the list (not whether that entry exists)."""
+        return len(code) <= EXPORT_CONTROL_CODE_MAX and self.code_pattern.match(code) is not None
+
+    def accepts(self, code: str) -> bool:
+        """`code` is a listed code's shape or the regime's not-listed code."""
+        return code == self.not_listed_code or self.is_listed_code(code)
+
+
+# --- end #109

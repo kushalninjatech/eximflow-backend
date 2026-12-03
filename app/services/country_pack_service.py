@@ -247,6 +247,7 @@ class CountryPackService:
             residency=facts.residency,
             document_languages=facts.document_languages,
             numbering=facts.numbering,
+            export_control_regimes=facts.export_control_regimes,  # --- #109 (ADR 0284)
             fiscal_year_start_month=pack.fiscal_year_start_month,
             tariff=pack.tariff.name,
             tax_ids=[NamedCode(code=t.code, name=t.name) for t in pack.tax_ids],

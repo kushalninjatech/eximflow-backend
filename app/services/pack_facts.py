@@ -13,6 +13,7 @@ from app.packs.facts import (
     DocumentLanguageRule,
     EInvoiceScheme,
     EvidenceRule,
+    ExportControlRegime,  # --- #109
     ImportLevy,
     NumberingRule,
     PackCalendar,
@@ -31,6 +32,7 @@ from app.schemas.country_pack import (
     EInvoicePhaseRead,
     EInvoiceSchemeRead,
     EvidenceRead,
+    ExportControlRegimeRead,  # --- #109
     FactRead,
     FilingDeadlineRead,
     ImportLevyRead,
@@ -257,4 +259,27 @@ def pack_facts(pack: CountryPack, today: date) -> PackFactsRead:
         residency=residency(pack.residency, today),
         document_languages=[document_language(d, today) for d in pack.document_languages],
         numbering=[numbering_rule(n, today) for n in pack.numbering],
+        export_control_regimes=[  # --- #109
+            export_control_regime(r, today) for r in pack.export_control_regimes
+        ],
     )
+
+
+# --- #109 export-control contracts
+def export_control_regime(r: ExportControlRegime, today: date) -> ExportControlRegimeRead:
+    return ExportControlRegimeRead(
+        **_fact(r, today).model_dump(),
+        code=r.code,
+        name=r.name,
+        authority=r.authority,
+        list_name=r.list_name,
+        list_version=r.list_version,
+        code_pattern=r.code_pattern.pattern,
+        not_listed_code=r.not_listed_code,
+        general_licences=list(r.general_licences),
+        legend_treatment=r.legend_treatment,
+        notes=list(r.notes),
+    )
+
+
+# --- end #109
