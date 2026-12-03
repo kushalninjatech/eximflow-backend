@@ -76,6 +76,9 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("BR", "CNPJ", _fixed("12.345.678/0001-95"), TaxIdStatus.VERIFIED),
     ("BR", "CNPJ", _fixed("12.ABC.345/01DE-35"), TaxIdStatus.VERIFIED),
     ("BR", "CPF", _fixed("123.456.789-09"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #68 CH pack: the BFS's own example UID (UIDV commentary), modulus 11 check (UNOFFICIAL)
+    ("CH", "UID", _fixed("CHE-999.999.996"), TaxIdStatus.FORMAT_CHECKED),
+    ("CH", "VAT", _fixed("CHE-999.999.996 MWST"), TaxIdStatus.FORMAT_CHECKED),
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -120,6 +123,9 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #49 BR pack
     ("BR", "CNPJ", "12ABC34501DE3"),
     ("BR", "CPF", "1234567890"),
+    # --- #68 CH pack
+    ("CH", "UID", "CHE-999.999.99"),
+    ("CH", "VAT", "CHE-999.999.996 VAT"),
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -130,6 +136,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("GB", "VAT", _fixed("GB123456782"), _bump_last_digit),
     # --- #49 BR pack
     ("BR", "CPF", _fixed("123.456.789-09"), _bump_last_digit),
+    # --- #68 CH pack
+    ("CH", "UID", _fixed("CHE999999996"), _bump_last_digit),
+    ("CH", "VAT", _fixed("CHE999999996MWST"), lambda v: v.replace("996", "997")),
 ]
 
 
