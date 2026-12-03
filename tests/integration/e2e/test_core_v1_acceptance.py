@@ -2,7 +2,8 @@
 the HTTP API, on a freshly signed-up workspace, as the people a real team would use (owner, sales,
 operations, finance), with every AI feature switched off. Plan: docs/plans/C-acceptance.md.
 
-The same trade runs for two exporters (global from day one, ADR 0003):
+The same trade runs for every home country with a case file in `acceptance/cases/` (global from
+day one, ADR 0003; "Deep" = this test passes with the country as home). Today:
 
 - `IN`: an Indian exporter (the IN pack: IEC/GSTIN/AD code/LUT, shipping bill + LEO + EGM, IRM,
   e-BRC, RoDTEP and IGST refund).
@@ -10,10 +11,15 @@ The same trade runs for two exporters (global from day one, ADR 0003):
   (MRN) released and exited; no realisation regime, no export incentive to claim). Where the pack
   has no equivalent of a step, the step asserts it is correctly not required.
 
+The steps read everything jurisdiction-specific from the case (`acceptance/case.py`, documented in
+`acceptance/README.md`); a new country adds only its own case file. `ACCEPTANCE_CASES=HK,IN` runs
+some of them.
+
 Each step is its own test so a gap is one precise failure. Steps run in order and share one
-`Journey` per pack; a step whose prerequisites failed is skipped (the first failure is the one to
-read). A step waiting on work in flight is marked with `xfail(...)` (strict, with the gap's id in
-docs/plans/C-acceptance-gaps.md), so it fails the run the moment the work lands; today none is.
+`Journey` per case; a step whose prerequisites failed is skipped (the first failure is the one to
+read). A step waiting on work in flight is marked by its case (`step_marks`, `xfail(gap_id)`:
+strict, with the gap's id in docs/plans/C-acceptance-gaps.md), so it fails the run the moment the
+work lands; today none is.
 
 All companies, people, numbers and documents are synthetic.
 """
@@ -25,10 +31,11 @@ import io
 import json
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 import pytest
@@ -52,21 +59,20 @@ from app.db.session import tenant_session
 from app.repositories.export import export_scope
 from app.services.compose.agreement import extract_fields
 from app.services.export_service import ExportJobs, ExportSettings
-from tests.access_support import (
-    AD_CODE,
-    DE_BIC,
-    DE_EORI,
-    DE_IBAN,
-    DE_VAT,
-    GSTIN,
-    IEC,
-    IN_ACCOUNT,
-    IN_IFSC,
-    IN_SWIFT,
-    jpeg,
-    png,
-)
+from tests.access_support import jpeg, png
 from tests.integration.conftest import Workspace
+from tests.integration.e2e.acceptance.case import (
+    Certificate,
+    PackCase,
+    pack_fact_problems,
+)
+from tests.integration.e2e.acceptance.cases import CASES
+from tests.integration.e2e.acceptance.marks import (
+    check_step_marks,
+    is_not_required,
+    pytest_marks,
+    step_of,
+)
 from tests.integration.e2e.support import dispatch, sys_ctx
 from tests.synthetic_documents import pdf as synthetic_pdf
 
@@ -86,110 +92,9 @@ AI_TABLES = (
 )
 
 
-# ============================================================================ the two exporters
+# ============================================================================ the exporters
 
-
-@dataclass(frozen=True)
-class Registration:
-    type_code: str
-    number: str
-    scope: str | None = None
-    valid_to: str | None = None
-
-
-@dataclass(frozen=True)
-class PackCase:
-    """What differs between the two exporters: everything jurisdiction-specific comes from the
-    workspace's country pack; the trade itself is the same."""
-
-    code: str  # the test id
-    country: str
-    base_currency: str
-    pack: str  # the pack the country resolves to
-    fiscal_year_start_month: int
-    timezone: str
-    legal_name: str
-    address: dict[str, str]
-    registrations: tuple[Registration, ...]
-    # Registrations another jurisdiction has: refused by this pack (not required here).
-    foreign_registrations: tuple[Registration, ...]
-    bank_account: dict[str, Any]
-    port: str  # port of loading (UN/LOCODE)
-    buyer_country: str
-    buyer_port: str
-    buyer_city: str
-    fx_rate: str  # 1 USD in the base currency
-    # Customs: the pack's export declaration and the events that clear and exit it.
-    declaration_type: str
-    # Proceeds and incentives: does the pack track realisation, and which credits are claimed.
-    realisation: bool
-    incentives: tuple[str, ...]
-
-
-IN_CASE = PackCase(
-    code="IN",
-    country="IN",
-    base_currency="INR",
-    pack="IN",
-    fiscal_year_start_month=4,
-    timezone="Asia/Kolkata",
-    legal_name="Synthetic Solvents Exports Private Limited",
-    address={"line1": "Plot 12, GIDC Estate", "city": "Vapi", "postal_code": "396195",
-             "country": "IN"},
-    registrations=(
-        Registration("IEC", IEC),
-        Registration("GSTIN", GSTIN, scope="Maharashtra"),
-        Registration("AD_CODE", AD_CODE, scope="INNSA1"),
-        Registration("LUT", "AD2704260012345", valid_to="2027-03-31"),
-    ),
-    foreign_registrations=(Registration("VAT", DE_VAT), Registration("EORI", DE_EORI)),
-    bank_account={
-        "label": "USD EEFC", "kind": "eefc", "currency": "USD", "country": "IN",
-        "account_holder": "Synthetic Solvents Exports Pvt Ltd", "bank_name": "Synthetic Bank Ltd",
-        "bank_address": "Fort, Mumbai", "account_number": IN_ACCOUNT, "swift_bic": IN_SWIFT,
-        "routing_code": IN_IFSC, "routing_type": "IFSC", "ad_code": AD_CODE, "is_default": True,
-    },
-    port="INNSA",
-    buyer_country="DE",
-    buyer_port="DEHAM",
-    buyer_city="Hamburg",
-    fx_rate="84.00",
-    declaration_type="SHIPPING_BILL",
-    realisation=True,
-    incentives=("RODTEP", "IGST_REFUND"),
-)  # fmt: skip
-
-DE_CASE = PackCase(
-    code="DE",
-    country="DE",
-    base_currency="EUR",
-    pack="EU",
-    fiscal_year_start_month=1,
-    timezone="Europe/Berlin",
-    legal_name="Synthetic Chemiehandel GmbH",
-    address={"line1": "Am Sandtorkai 7", "city": "Hamburg", "postal_code": "20457",
-             "country": "DE"},
-    registrations=(Registration("VAT", DE_VAT), Registration("EORI", DE_EORI)),
-    foreign_registrations=(Registration("IEC", IEC), Registration("AD_CODE", AD_CODE)),
-    bank_account={
-        "label": "USD account", "currency": "USD", "country": "DE",
-        "account_holder": "Synthetic Chemiehandel GmbH", "bank_name": "Synthetic Bank AG",
-        "bank_address": "Jungfernstieg 1, Hamburg", "iban": DE_IBAN, "swift_bic": DE_BIC,
-        "is_default": True,
-    },
-    port="DEHAM",
-    buyer_country="US",
-    buyer_port="USNYC",
-    buyer_city="New York",
-    fx_rate="0.92",
-    declaration_type="EXPORT_DECLARATION",
-    realisation=False,
-    incentives=(),
-)  # fmt: skip
-
-CASES = {c.code: c for c in (IN_CASE, DE_CASE)}
-
-# The trade (the same for both): 16 t of acetone, USD 1.25/kg FOB = USD 20,000.00;
+# The trade (the same for every case): 16 t of acetone, USD 1.25/kg FOB = USD 20,000.00;
 # 30% advance against the proforma, 70% under a sight LC.
 QTY = "16000"
 PRICE = "1.2500"
@@ -249,18 +154,27 @@ def journey(
     )
 
 
-def packs(**marks: pytest.MarkDecorator) -> pytest.MarkDecorator:
-    """Run a step for both exporters; `IN=` / `DE=` mark one of them (xfail)."""
-    return pytest.mark.parametrize(
-        "journey",
-        [pytest.param(code, id=code, marks=marks.get(code, ())) for code in CASES],
-        indirect=True,
-        scope="module",
-    )
+Step = TypeVar("Step", bound=Callable[..., Any])
+STEPS: list[str] = []  # every step's name (`step_11`), in order
 
 
-def xfail(reason: str) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(reason=reason, strict=True)
+def packs() -> Callable[[Step], Step]:
+    """Run a step for every case (test id = the case's code), with the marks the case puts on
+    this step (`step_marks`: a strict xfail for a gap)."""
+
+    def parametrise(test: Step) -> Step:
+        step = step_of(test.__name__)
+        STEPS.append(step)
+        params = [
+            pytest.param(code, id=code, marks=pytest_marks(case, step))
+            for code, case in CASES.items()
+        ]
+        marked: Step = pytest.mark.parametrize("journey", params, indirect=True, scope="module")(
+            test
+        )
+        return marked
+
+    return parametrise
 
 
 @pytest.fixture(scope="module")
@@ -555,16 +469,12 @@ class Counterpart:
     tax_id: str = ""
 
 
-COUNTRY_NAMES = {"IN": "India", "DE": "Germany", "US": "USA", "DK": "Denmark"}
-
-
 def counterparts(case: PackCase) -> list[Counterpart]:
     """The people the trade needs, first in the party file."""
-    home, abroad = COUNTRY_NAMES[case.country], COUNTRY_NAMES[case.buyer_country]
-    buyer_tax = "DE987654328" if case.buyer_country == "DE" else "12-3456789"
+    home, abroad = case.country_name, case.buyer_country_name
     return [
         Counterpart("buyer", f"Meridian Synthetic Coatings {case.code}", "Customer", abroad,
-                    "Greta Purchasing", buyer_tax),
+                    "Greta Purchasing", case.buyer_tax_id),
         Counterpart("notify", f"Nordkap Synthetic Notify {case.code}", "Notify party", abroad,
                     "Nils Notify"),
         Counterpart("supplier", f"Solvent Synthetic Works {case.code}", "Supplier", home,
@@ -656,7 +566,7 @@ def product_rows(case: PackCase) -> list[dict[str, str]]:
         {
             "sku": f"SYN-{case.code}-{n + 1:03d}", "name": name, "description": f"Synthetic {name}",
             "category": category, "hs_code": hs, "unit": unit, "origin_country":
-            COUNTRY_NAMES[case.country], "default_packing": "160 kg drums" if n == 0 else "Cartons",
+            case.country_name, "default_packing": "160 kg drums" if n == 0 else "Cartons",
             "is_dg": "Yes" if n == 0 else "No",
         }
         for n, (name, hs, unit, category) in enumerate(PRODUCTS)
@@ -786,12 +696,6 @@ def day_first(offset: int) -> str:
     return f"{TODAY + timedelta(days=offset):%d/%m/%Y}"
 
 
-# The customer whose business predates EximFlow: a party of the step-2 file in another country
-# than the exporter (Aurora, Germany, for the Indian exporter; Juniper, UK, for the German one).
-OPEN_BUYER = {"IN": ("Aurora Textiles Synthetic IN", "DEHAM", "Germany"),
-              "DE": ("Juniper Ceramics Synthetic DE", "GBFXT", "United Kingdom")}  # fmt: skip
-
-
 @packs()
 async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey: Journey) -> None:
     """The open book a new workspace starts with, through the wizard's open-balance kinds (ADRs
@@ -802,7 +706,9 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
     j.needs("step_02")
     api = Api(client, j)
     code, case = j.case.code, j.case
-    buyer, pod, country = OPEN_BUYER[code]
+    # The customer whose business predates EximFlow: a party of the step-2 file in another
+    # country than the exporter (the case names it).
+    buyer, pod, country = case.open_buyer.name, case.open_buyer.pod, case.open_buyer.country
     sku = f"SYN-{code}-002"  # toluene, not the product the 13-step trade sells
     order, shipment, invoice, lc = (f"OB-{x}-{code}-1" for x in ("SO", "EXP", "INV", "LC"))
 
@@ -817,9 +723,9 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
          "unit_price": "1.10", "shipped_quantity": "2000"},
     ], as_="sales", created=1)  # fmt: skip
     await import_open(api, "open_shipments", [
-        {"shipment_number": shipment, "trade_direction": "Export", "buyer": buyer,
-         "order_number": order, "mode": "Sea", "pol": case.port, "pod": pod,
-         "origin_country": COUNTRY_NAMES[case.country], "destination_country": country,
+        {"shipment_number": shipment, "trade_direction": case.trade_direction.title(),
+         "buyer": buyer, "order_number": order, "mode": "Sea", "pol": case.port, "pod": pod,
+         "origin_country": case.country_name, "destination_country": country,
          "incoterm": "FOB", "incoterm_place": case.port, "payment_method": "CAD",
          "etd": day_first(-12), "eta": day_first(16), "container_numbers": "MSCU1234566",
          "bl_number": f"MEDU{code}OB1", "ops_state": "Sailed", "documents_state": "In progress",
@@ -933,19 +839,19 @@ async def email(
 
 async def costs(api: Api, j: Journey) -> list[dict[str, Any]]:
     """The cost elements up to FOB, in the exporter's own currency."""
-    big = j.case.base_currency == "INR"
+    cost = j.case.costing
     return [
-        {"code": "inland_origin", "basis": "per_lot", "amount": "25000" if big else "300",
+        {"code": "inland_origin", "basis": "per_lot", "amount": cost.inland_origin,
          "currency": j.case.base_currency},
-        {"code": "export_clearance", "basis": "per_lot", "amount": "8000" if big else "150",
+        {"code": "export_clearance", "basis": "per_lot", "amount": cost.export_clearance,
          "currency": j.case.base_currency},
-        {"code": "origin_terminal", "basis": "per_lot", "amount": "12000" if big else "250",
+        {"code": "origin_terminal", "basis": "per_lot", "amount": cost.origin_terminal,
          "currency": j.case.base_currency},
     ]  # fmt: skip
 
 
 def unit_cost(j: Journey) -> str:
-    return "80" if j.case.base_currency == "INR" else "0.85"
+    return j.case.costing.unit_cost
 
 
 @packs()
@@ -1218,7 +1124,7 @@ def lc_terms(j: Journey) -> dict[str, Any]:
         "lc_number": f"SYNLC{j.case.code}{uuid.uuid4().hex[:6].upper()}",
         "issue_date": (TODAY - timedelta(days=2)).isoformat(),
         "expiry_date": (TODAY + timedelta(days=90)).isoformat(),
-        "expiry_place": COUNTRY_NAMES[case.country].upper(),
+        "expiry_place": case.country_name.upper(),
         "issuing_bank": f"SYNTHETIC BANK, {case.buyer_city.upper()}",
         "applicant": f"MERIDIAN SYNTHETIC COATINGS {case.code}",
         "beneficiary": case.legal_name.upper(),
@@ -1426,13 +1332,6 @@ async def test_step_06_shipment_booking_containers_packing_list_vgm_and_si(
 
 # ============================================================================ step 7: documents
 
-# Documents the manufacturer provides (uploaded as received) and filings other parties make.
-RECEIVED = {"SDS": "SAFETY DATA SHEET", "REACH_CONF": "REACH CONFORMITY DECLARATION"}
-FILED_BY_OTHERS = {
-    "ENS": "Entry summary declaration: filed by the carrier in ICS2",
-    "ISF": "Importer Security Filing: filed by the importer of record (10+2)",
-}
-
 
 @packs()
 async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_revised(
@@ -1467,6 +1366,11 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     ci_data = await api.get(f"/documents/{generated['CI']['document_id']}/data", as_=ops)
     lc = await api.get(f"/letters-of-credit/{j.ids['lc']}", as_=ops)
     assert lc["lc_number"] in json.dumps(ci_data["data"])
+    # What the case expects the pack to state for the CI (its export tax treatment and that
+    # treatment's evidence, the languages it must be in); only when the case states it.
+    if j.case.states_pack_facts:
+        pack = await api.get(f"/country-packs/{j.case.country}")
+        assert pack_fact_problems(j.case, pack) == []
 
     for doc_type, gen in generated.items():
         done = await api.post(f"/documents/{gen['document_id']}/finalize", as_=ops)
@@ -1493,17 +1397,20 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     assert [(v["version"], v["locked_at"] is not None) for v in versions] == [(2, True), (1, True)]
 
     # ---- the rest of the shipment's required documents, worked through by hand: the DG
-    # declaration generated from the product's DG data, the SDS and (EU) the REACH declaration
-    # received from the manufacturer, and the filings other parties make waived with a reason.
+    # declaration generated from the product's DG data, the documents the manufacturer provides
+    # (the SDS; the REACH declaration into the EU) uploaded as received, and the advance filings
+    # other parties make waived with a reason (both lists come from the case).
     dgd = await api.post("/documents/generate", {"type": "DGD", "shipment_id": sid}, as_=ops,
                          code=201)  # fmt: skip
     assert dgd["status"] == "proposed", dgd["findings"]
     await api.post(f"/documents/{dgd['document_id']}/finalize", as_=ops)
     j.documents["dg_declaration"] = dgd["document_id"]
+    received = {d.code: d.title for d in j.case.supplier_documents}
+    filed_by_others = {f.code: f.reason for f in j.case.advance_filings}
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
     for code in checklist["outstanding_for_customs"]:
-        if code in RECEIVED:
-            title = RECEIVED[code]
+        if code in received:
+            title = received[code]
             got = await api.upload(
                 "/documents", f"{code.lower()}.pdf", synthetic_pdf([[title, "Acetone 99.5%"]]),
                 "application/pdf", {"shipment_id": sid, "document_type_code": code}, as_=ops,
@@ -1513,7 +1420,7 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
             j.documents[code.lower()] = got["id"]
         else:
             await api.post(f"{SHIP}/{sid}/requirements/{code}/waive",
-                           {"reason": FILED_BY_OTHERS[code]}, as_=ops)  # fmt: skip
+                           {"reason": filed_by_others[code]}, as_=ops)  # fmt: skip
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
     assert checklist["outstanding_for_customs"] == []
 
@@ -1569,46 +1476,22 @@ async def test_step_07b_paid_advance_deducted_and_only_the_balance_drawn_under_t
 
 
 def declaration_body(j: Journey) -> dict[str, Any]:
-    """The pack's export declaration for this shipment, as the customs broker filed it."""
-    case, sid = j.case, j.ids["shipment"]
-    line = {
-        "description": "Acetone 99.5% min, 160 kg drums",
-        "tariff_code": "29141100",
-        "quantity": QTY,
-        "quantity_unit": "KGM",
-        "value": f"{TOTAL:.2f}",
-    }
-    body: dict[str, Any] = {
-        "shipment_id": sid,
-        "type_code": case.declaration_type,
-        "declaration_date": TODAY.isoformat(),
-        "currency": "USD",
-        "value": f"{TOTAL:.2f}",
-    }
-    if case.code == "IN":
-        return {
-            **body,
-            "number": f"{uuid.uuid4().int % 10_000_000:07d}",
-            "customs_office": "INNSA1",
-            "exchange_rate": "84.10",
-            "data": {"sb_type": "drawback", "igst_status": "lut", "lut_arn": "AD2704260012345"},
-            "lines": [{**line, "data": {"scheme_code": "19", "rodtep": True,
-                                        "drawback_serial_no": "291401"}}],
-        }  # fmt: skip
-    return {
-        **body,
-        "number": f"26DE{uuid.uuid4().int % 10**12:012d}E8",  # an MRN
-        "customs_office": "DE004851",
-        "exchange_rate": "0.92",
-        "lines": [line],
-    }
-
-
-# (event kind, the declaration's status after it) — the pack's own event kinds.
-CUSTOMS_EVENTS = {
-    "IN": (("leo", "cleared"), ("egm", "completed")),
-    "DE": (("release", "cleared"), ("exit", "completed")),
-}
+    """The pack's export declaration for this shipment, as the customs broker filed it: the
+    trade's facts here, the declaration's own fields (number, office, rate, tariff digits, the
+    pack's header and line data) from the case."""
+    return j.case.declaration.payload(
+        shipment_id=j.ids["shipment"],
+        type_code=j.case.declaration_type,
+        on=TODAY,
+        currency="USD",
+        value=f"{TOTAL:.2f}",
+        line={
+            "description": "Acetone 99.5% min, 160 kg drums",
+            "quantity": QTY,
+            "quantity_unit": "KGM",
+            "value": f"{TOTAL:.2f}",
+        },
+    )
 
 
 @packs()
@@ -1657,7 +1540,7 @@ async def test_step_08_bl_draft_approved_and_issued_customs_declaration_cleared_
 
     # ---- the customs broker's job and the declaration the pack defines
     types = await api.get("/customs-declaration-types", as_=ops, country=case.country,
-                          direction="export")  # fmt: skip
+                          direction=case.trade_direction)  # fmt: skip
     assert case.declaration_type in {t["code"] for t in types}
     await api.put(
         f"{SHIP}/{sid}/customs-job",
@@ -1672,7 +1555,8 @@ async def test_step_08_bl_draft_approved_and_issued_customs_declaration_cleared_
     j.ids["declaration"] = declaration["id"]
     j.records["customs_declaration"] = ("customs_declaration", declaration["id"])
     assert tracks(await api.get(f"{SHIP}/{sid}", as_=ops))["regulatory"] == "filed"
-    for n, (kind, status) in enumerate(CUSTOMS_EVENTS[case.code]):
+    # The pack's own event kinds (LEO and EGM, release and exit), each with the status after it.
+    for n, (kind, status) in enumerate((e.kind, e.status) for e in case.customs_events):
         event = await api.post(
             f"/customs-declarations/{declaration['id']}/events",
             {"kind": kind, "date": TODAY.isoformat(), "ref": f"{kind.upper()}-{case.code}-{n}"},
@@ -1683,7 +1567,7 @@ async def test_step_08_bl_draft_approved_and_issued_customs_declaration_cleared_
     assert [d["status"] for d in register["items"]] == ["completed"]
     # The broker's copy of the declaration (the shipping bill, the EAD) is the document the
     # checklist asks for: uploaded to the shipment and filed on the declaration record too.
-    title = "SHIPPING BILL" if case.code == "IN" else "EXPORT ACCOMPANYING DOCUMENT"
+    title = case.declaration.copy_title
     copy_ = await api.upload(
         "/documents", "declaration.pdf",
         synthetic_pdf([[title, declaration["number"]]]), "application/pdf",
@@ -1900,7 +1784,8 @@ async def test_step_10b_the_advance_applied_and_the_buyers_account_settled(
 # ============================================================================ step 11: closing
 
 
-SB_FACTS = {"invoice_value": f"{TOTAL:.2f}", "invoice_currency": "USD"}
+# The declaration's facts every incentive claim carries (the case adds the programme's own).
+DECLARATION_FACTS = {"invoice_value": f"{TOTAL:.2f}", "invoice_currency": "USD"}
 
 
 async def close(api: Api, sid: str) -> httpx.Response:
@@ -1912,13 +1797,52 @@ async def close(api: Api, sid: str) -> httpx.Response:
     )
 
 
+def step_11_has_nothing_to_do(case: PackCase) -> bool:
+    """Step 11's not-required form: no realisation regime and no incentive to claim."""
+    return not case.realisation and not case.incentives
+
+
+async def no_realisation_regime(api: Api, j: Journey, pack: dict[str, Any]) -> None:
+    """Nothing to realise here: the pack has no regime, the remittance and certificate screens
+    refuse, nothing is pending."""
+    fin = "finance"
+    assert pack["realisation"] is None
+    assert pack["remittance"] is None
+    refused = await api.raw(
+        "POST", "/irms",
+        {"reference": f"SYNIRM-{j.case.code}-1", "remittance_date": TODAY.isoformat(),
+         "currency": "USD", "amount": "1.00", "purpose_code": "P0102", "bank_code": "X",
+         "branch_code": "Y"},
+        as_=fin,
+    )  # fmt: skip
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["details"]["code"] == "remittances_not_in_pack"
+    no_certificates = await api.client.post(
+        f"{API}/ebrcs/import",
+        files={"file": ("ebrc.json", io.BytesIO(b"[]"), "application/octet-stream")},
+        headers=j.h(fin),
+    )
+    assert no_certificates.status_code == 422, no_certificates.text
+    assert no_certificates.json()["details"]["code"] == "certificates_not_in_pack"
+    sid = j.ids["shipment"]
+    assert (await api.get(f"/realisations?shipment_id={sid}", as_=fin))["items"] == []
+
+
+async def no_incentives(api: Api, j: Journey) -> None:
+    """Nothing to claim here."""
+    claims = await api.get("/incentives", as_="finance", shipment_id=j.ids["shipment"])
+    assert claims["items"] == []
+
+
 @packs()
 async def test_step_11_irm_ebrc_incentives_recorded_and_the_shipment_closed(
     client: httpx.AsyncClient, journey: Journey
 ) -> None:
     """Map the IRM, record the e-BRC, record RoDTEP and IGST refund credits; close the shipment.
     For a pack with no realisation regime or export incentive, none of it is required: the
-    remittance and certificate screens say so and the shipment closes once it is paid."""
+    remittance and certificate screens say so and the shipment closes once it is paid. (The
+    case supplies the proceeds evidence and the incentives; `not_required` marks the step's
+    not-required form.)"""
     j = journey
     j.needs("step_10")
     api = Api(client, j)
@@ -1929,119 +1853,17 @@ async def test_step_11_irm_ebrc_incentives_recorded_and_the_shipment_closed(
         await api.post(f"{SHIP}/{sid}/milestones", {"code": code, "actual_at": at(0)}, as_=ops)
 
     pack = await api.get(f"/country-packs/{case.country}", as_=fin)
-    if not case.realisation:
+    if is_not_required(case, "step_11"):
         # ---- nothing to realise or claim here: the pack has no regime, the screens say so
-        assert pack["realisation"] is None
-        assert pack["remittance"] is None
-        refused = await api.raw(
-            "POST", "/irms",
-            {"reference": "SYNIRM-DE-1", "remittance_date": TODAY.isoformat(), "currency": "USD",
-             "amount": "1.00", "purpose_code": "P0102", "bank_code": "X", "branch_code": "Y"},
-            as_=fin,
-        )  # fmt: skip
-        assert refused.status_code == 422, refused.text
-        assert refused.json()["details"]["code"] == "remittances_not_in_pack"
-        no_certificates = await client.post(
-            f"{API}/ebrcs/import",
-            files={"file": ("ebrc.json", io.BytesIO(b"[]"), "application/octet-stream")},
-            headers=j.h(fin),
-        )
-        assert no_certificates.status_code == 422, no_certificates.text
-        assert no_certificates.json()["details"]["code"] == "certificates_not_in_pack"
-        assert (await api.get("/incentives", as_=fin, shipment_id=sid))["items"] == []
-        assert (await api.get(f"/realisations?shipment_id={sid}", as_=fin))["items"] == []
-        s = await api.get(f"{SHIP}/{sid}", as_=ops)
-        assert tracks(s)["regulatory"] == "complete"
-        r = await close(api, sid)
-        assert r.status_code == 200, r.text
-        assert (r.json()["status"], r.json()["phase"]) == ("closed", "closed")
-        await assert_ai_off(j)
-        j.done.add("step_11")
-        return
-
-    # ---- India: the IRMs mapped to the invoice and the shipping bill
-    decl = await api.get(f"/customs-declarations/{j.ids['declaration']}", as_=fin)
-    sb_ref, sb_date = decl["number"], decl["declaration_date"]
-    for key, amount in (("advance_payment", ADVANCE), ("balance_payment", BALANCE - BANK_CHARGES)):
-        made = await api.post(
-            "/irms",
-            {"reference": f"SYNIRM{uuid.uuid4().hex[:10].upper()}",
-             "remittance_date": TODAY.isoformat(), "currency": "USD", "amount": f"{amount:.2f}",
-             "purpose_code": "P0102", "bank_code": "SYNB0001234", "branch_code": "1234567",
-             "payment_id": j.ids[key], "customer_id": j.ids["buyer"]},
-            as_=fin, code=201,
-        )  # fmt: skip
-        mapped = await api.post(
-            f"/irms/{made['id']}/allocations",
-            {"lines": [{"amount": f"{amount:.2f}", "invoice_id": j.ids["invoice"],
-                        "declaration_ref": sb_ref, "declaration_date": sb_date,
-                        "port_code": "INNSA1"}]},
-            as_=fin, version=made["version"],
-        )  # fmt: skip
-        assert mapped["status"] == "allocated"
-        j.records[f"irm_{key}"] = ("inward_remittance", made["id"])
-    register = await api.get("/realisations", as_=fin, shipment_id=sid)
-    assert register["items"]
-    assert {r["declaration_ref"] for r in register["items"]} == {sb_ref}
-
-    # ---- the incentive claims on the shipping bill
-    claims = {}
-    for programme, expected, facts in (
-        ("RODTEP", "8715.00", {"rodtep_claimed": True}),
-        ("IGST_REFUND", "188244.00", {"egm_filed": True}),
-    ):
-        claims[programme] = await api.post(
-            "/incentives",
-            {"shipment_id": sid, "programme_code": programme, "declaration_ref": sb_ref,
-             "declaration_date": sb_date, "declaration_data": {**SB_FACTS, **facts},
-             "currency": "INR", "expected_amount": expected},
-            as_=fin, code=201,
-        )  # fmt: skip
-        assert claims[programme]["status"] == "eligible", claims[programme]
-
-    # ---- an early close is refused, naming what's missing
-    r = await close(api, sid)
-    assert r.status_code == 409
-    missing = r.json()["details"]["missing"]
-    assert {"realisation_certificate", "incentive_claims"} <= set(missing)
-
-    # ---- the e-BRC data file from DGFT, imported and matched
-    ebrc = [{
-        "eBRCNumber": f"SYNB0001234A{uuid.uuid4().int % 10**8:08d}",
-        "eBRCDate": TODAY.strftime("%d%m%Y"), "eBRCStatus": "F", "billNo": j.ids["invoice_ref"],
-        "sbCumInvoiceNumber": sb_ref, "sbCumInvoiceDate": None,
-        "realisedValueFCC": f"{ADVANCE + BALANCE - BANK_CHARGES:.2f}", "currencyCode": "USD",
-        "realizationDt": TODAY.strftime("%d%m%Y"), "brcUtilStatus": "Available",
-    }]  # fmt: skip
-    result = await api.upload("/ebrcs/import", "ebrc.json", json.dumps(ebrc).encode(),
-                              "application/octet-stream", as_=fin)  # fmt: skip
-    assert (result["matched"], result["unmatched"]) == (1, 0)
-    j.records["ebrc"] = ("realisation_certificate", result["created"][0]["id"])
-    register = await api.get("/realisations", as_=fin, shipment_id=sid)
-    assert {(r["status"], r["current_stage"]) for r in register["items"]} == {
-        ("complete", "ebrc_issued")
-    }
-
-    # ---- RoDTEP scrip and IGST refund credited
-    for programme, scroll in (("RODTEP", "SYN-SCRIP-1"), ("IGST_REFUND", "SYN-SCROLL-1")):
-        claim = claims[programme]
-        claimed = await api.patch(
-            f"/incentives/{claim['id']}",
-            {"status": "claimed", "claimed_amount": claim["expected_amount"]},
-            as_=fin, version=claim["version"],
-        )  # fmt: skip
-        credited = await api.patch(
-            f"/incentives/{claim['id']}",
-            {"status": "received", "received_amount": claim["expected_amount"],
-             "scrip_ref": scroll},
-            as_=fin, version=claimed["version"],
-        )  # fmt: skip
-        assert credited["status"] == "received"
-        j.records[f"incentive_{programme}"] = ("incentive_claim", claim["id"])
+        await no_realisation_regime(api, j, pack)
+        await no_incentives(api, j)
+    else:
+        await realise_and_claim(api, j, pack)
 
     # ---- closed
     s = await api.get(f"{SHIP}/{sid}", as_=ops)
-    assert tracks(s)["money"] == "realised"
+    if case.realisation:
+        assert tracks(s)["money"] == "realised"
     assert tracks(s)["regulatory"] == "complete"
     r = await close(api, sid)
     assert r.status_code == 200, r.text
@@ -2053,6 +1875,110 @@ async def test_step_11_irm_ebrc_incentives_recorded_and_the_shipment_closed(
 
     await assert_ai_off(j)
     j.done.add("step_11")
+
+
+async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
+    """Step 11 where the pack has a realisation regime, incentives, or both: the remittances
+    mapped, the claims made, an early close refused, the certificate matched, the credits in."""
+    fin, sid, case = "finance", j.ids["shipment"], j.case
+    decl = await api.get(f"/customs-declarations/{j.ids['declaration']}", as_=fin)
+    decl_ref, decl_date = decl["number"], decl["declaration_date"]
+
+    # ---- the remittances (IRMs in India) mapped to the invoice and the declaration
+    if case.proceeds is None:
+        await no_realisation_regime(api, j, pack)
+    else:
+        for key, amount in (
+            ("advance_payment", ADVANCE),
+            ("balance_payment", BALANCE - BANK_CHARGES),
+        ):
+            made = await api.post(
+                "/irms",
+                {"reference": f"SYNIRM{uuid.uuid4().hex[:10].upper()}",
+                 "remittance_date": TODAY.isoformat(), "currency": "USD",
+                 "amount": f"{amount:.2f}", **case.proceeds.remittance,
+                 "payment_id": j.ids[key], "customer_id": j.ids["buyer"]},
+                as_=fin, code=201,
+            )  # fmt: skip
+            mapped = await api.post(
+                f"/irms/{made['id']}/allocations",
+                {"lines": [{"amount": f"{amount:.2f}", "invoice_id": j.ids["invoice"],
+                            "declaration_ref": decl_ref, "declaration_date": decl_date,
+                            **case.proceeds.allocation}]},
+                as_=fin, version=made["version"],
+            )  # fmt: skip
+            assert mapped["status"] == "allocated"
+            j.records[f"irm_{key}"] = ("inward_remittance", made["id"])
+        register = await api.get("/realisations", as_=fin, shipment_id=sid)
+        assert register["items"]
+        assert {r["declaration_ref"] for r in register["items"]} == {decl_ref}
+
+    # ---- the incentive claims on the declaration (RoDTEP and the IGST refund in India)
+    claims = {}
+    for incentive in case.incentives:
+        claims[incentive.programme] = await api.post(
+            "/incentives",
+            {"shipment_id": sid, "programme_code": incentive.programme,
+             "declaration_ref": decl_ref, "declaration_date": decl_date,
+             "declaration_data": {**DECLARATION_FACTS, **incentive.facts},
+             "currency": case.base_currency, "expected_amount": incentive.expected_amount},
+            as_=fin, code=201,
+        )  # fmt: skip
+        assert claims[incentive.programme]["status"] == "eligible", claims[incentive.programme]
+    if not case.incentives:
+        await no_incentives(api, j)
+
+    # ---- an early close is refused, naming what's missing
+    r = await close(api, sid)
+    assert r.status_code == 409
+    missing = r.json()["details"]["missing"]
+    expected = {"realisation_certificate"} if case.realisation else set()
+    expected |= {"incentive_claims"} if case.incentives else set()
+    assert expected <= set(missing)
+
+    # ---- the realisation certificate (the e-BRC data file from DGFT), imported and matched
+    if case.proceeds is not None:
+        file = case.proceeds.certificate(
+            Certificate(
+                invoice_ref=j.ids["invoice_ref"],
+                declaration_ref=decl_ref,
+                amount=ADVANCE + BALANCE - BANK_CHARGES,
+                currency="USD",
+                on=TODAY,
+            )
+        )
+        result = await api.upload("/ebrcs/import", file.name, file.content, file.media_type,
+                                  as_=fin)  # fmt: skip
+        assert (result["matched"], result["unmatched"]) == (1, 0)
+        j.records["ebrc"] = ("realisation_certificate", result["created"][0]["id"])
+        register = await api.get("/realisations", as_=fin, shipment_id=sid)
+        assert {(r["status"], r["current_stage"]) for r in register["items"]} == {
+            ("complete", case.proceeds.certified_stage)
+        }
+
+    # ---- the credits in (the RoDTEP scrip and the IGST refund scroll in India)
+    for incentive in case.incentives:
+        claim = claims[incentive.programme]
+        claimed = await api.patch(
+            f"/incentives/{claim['id']}",
+            {"status": "claimed", "claimed_amount": claim["expected_amount"]},
+            as_=fin, version=claim["version"],
+        )  # fmt: skip
+        credited = await api.patch(
+            f"/incentives/{claim['id']}",
+            {"status": "received", "received_amount": claim["expected_amount"],
+             "scrip_ref": incentive.credit_ref},
+            as_=fin, version=claimed["version"],
+        )  # fmt: skip
+        assert credited["status"] == "received"
+        j.records[f"incentive_{incentive.programme}"] = ("incentive_claim", claim["id"])
+
+
+# Steps with a not-required form, and the case facts under which the step has nothing to do
+# (a case marks it `not_required(reason)` exactly then).
+NOT_REQUIRED_STEPS: dict[str, Callable[[PackCase], bool]] = {
+    "step_11": step_11_has_nothing_to_do,
+}
 
 
 # ============================================================================ step 12: reports
@@ -2141,8 +2067,6 @@ HISTORY_ACTORS = {
     "invoice": "finance",
     "advance_payment": "finance",
     "balance_payment": "finance",
-    "incentive_RODTEP": "finance",
-    "incentive_IGST_REFUND": "finance",
 }
 
 
@@ -2155,6 +2079,8 @@ async def test_step_13_every_step_is_in_the_records_history_and_every_document_d
     j.needs("step_11")
     api = Api(client, j)
     sid = j.ids["shipment"]
+    # The incentive claims (step 11) are finance's work too.
+    actors = HISTORY_ACTORS | {f"incentive_{i.programme}": "finance" for i in j.case.incentives}
 
     # ---- each record's history: who did what, nothing done by AI
     for name, (subject_type, subject_id) in sorted(j.records.items()):
@@ -2163,9 +2089,9 @@ async def test_step_13_every_step_is_in_the_records_history_and_every_document_d
         entries = history["items"]
         assert entries, name
         assert all(e["actor_type"] != "ai" and e["ai_run_id"] is None for e in entries), name
-        if name in HISTORY_ACTORS:
-            actors = {e["actor_id"] for e in entries}
-            assert j.ids[f"user_{HISTORY_ACTORS[name]}"] in actors, name
+        if name in actors:
+            did = {e["actor_id"] for e in entries}
+            assert j.ids[f"user_{actors[name]}"] in did, name
 
     # ---- the shipment's own timeline and status history tell the story end to end
     timeline = await api.get(f"{SHIP}/{sid}/timeline", limit=200)
@@ -2192,8 +2118,8 @@ async def test_step_13_every_step_is_in_the_records_history_and_every_document_d
         if doc["mime_type"] == "application/pdf":
             assert got.content.startswith(b"%PDF"), name
         assert doc["mime_type"] in ("application/pdf", "text/html"), (name, doc["mime_type"])
-    generated = [d for d in j.documents if d not in ("buyer_po", "bl_draft", "bl", "sds",
-                                                       "reach_conf")]  # fmt: skip
+    received = {"buyer_po", "bl_draft", "bl"} | {d.code.lower() for d in j.case.supplier_documents}
+    generated = [d for d in j.documents if d not in received]
     if isinstance(renderer, WeasyPrintRenderer):
         for name in generated:
             assert (await api.get(f"/documents/{j.documents[name]}"))["mime_type"] == (
@@ -2202,3 +2128,8 @@ async def test_step_13_every_step_is_in_the_records_history_and_every_document_d
 
     await assert_ai_off(j)
     j.done.add("step_13")
+
+
+# A case's step marks name real steps, and `not_required` only where the step has that form and
+# the case's facts say it has nothing to do (checked once every step is defined).
+check_step_marks(CASES.values(), STEPS, NOT_REQUIRED_STEPS)
