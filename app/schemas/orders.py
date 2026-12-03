@@ -26,7 +26,7 @@ from pydantic import (
 from app.core import copy
 from app.core.access_policy import FieldClass
 from app.core.buying_constants import DutySource, ReceiptStatus
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.order_constants import (
     CostSource,
     EvidenceSource,
@@ -517,6 +517,8 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency
     incoterm: IncotermCode
     incoterm_place: ShortText | None = None
@@ -529,6 +531,8 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
 
 
 class SalesOrderUpdate(_Charges, _SalesOrderTerms):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -583,6 +587,8 @@ class SalesOrderOpening(StrictModel):
 
 
 class SalesOrderRead(_PricedRead):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
     payment_term_id: uuid.UUID | None = None
@@ -710,6 +716,8 @@ class PurchaseOrderCreate(_Charges, _ImportFields):
     entity_id: uuid.UUID | None = None
     ship_to_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -722,6 +730,8 @@ class PurchaseOrderCreate(_Charges, _ImportFields):
 
 
 class PurchaseOrderUpdate(_Charges, _ImportFields):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -754,6 +764,8 @@ class PurchaseOrderLineRead(_PricedLineRead):
 
 
 class PurchaseOrderRead(_PricedRead):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     status: PurchaseOrderStatus
     ship_to_location_id: uuid.UUID | None = None
     # Null when the caller's role hides suppliers (ADR 0145).

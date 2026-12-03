@@ -22,7 +22,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, MembershipStatus, TimerStatus, TradeDirection
+from app.core.constants import (
+    AuditAction,
+    MembershipStatus,
+    TimerStatus,
+    TradeDirection,
+    TradeFlow,
+)
 from app.core.diff import changes_between
 from app.core.exceptions import (
     BadRequestError,
@@ -99,6 +105,7 @@ from app.services.shipments.proposals import (
 )
 from app.services.shipments.requirements import FACT_FIELDS, RequirementSync, SyncResult
 from app.services.shipments.terms import with_incoterm_defaults
+from app.services.trade_flow import ensure_trade_flow_countries
 
 SUBJECT = "shipment"
 # Milestones reported as "actual" can't be further in the future than this (clock skew).
@@ -167,6 +174,9 @@ class ShipmentCoordinator(ExecutionHandlers):
             await self._require_member(data.owner_user_id)
         await self._check_ports(data.pol, data.pod)
         await self._check_links(data.sales_order_id, data.lc_id)
+        await self._check_trade_flow(  # --- #38 trade flow
+            data.trade_flow, origin=data.origin_country, destination=data.destination_country
+        )
         if ref is None:
             assert self._numbering is not None
             series = (
@@ -532,6 +542,21 @@ class ShipmentCoordinator(ExecutionHandlers):
             self._realises = {d: d in directions for d in ("export", "import")}
         return self._realises.get(str(trade_direction), False)
 
+    # --- #38 trade flow (ADR 0301)
+    async def _check_trade_flow(
+        self, flow: TradeFlow, *, origin: str | None, destination: str | None
+    ) -> None:
+        """422 `trade_flow_countries` when the countries don't suit the flow; `direct` needs no
+        check (and no lookup)."""
+        if flow is TradeFlow.DIRECT:
+            return
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        ensure_trade_flow_countries(
+            flow, origin=origin, destination=destination, home=tenant.country if tenant else None
+        )
+
+    # --- end #38
+
     # ---------------------------------------------------------------- details
 
     async def _update_details(self, s: Shipment, p: DetailsUpdated) -> _Outcome:
@@ -557,6 +582,22 @@ class ShipmentCoordinator(ExecutionHandlers):
             await self._require_member(values["owner_user_id"])
         await self._check_ports(values.get("pol"), values.get("pod"))
         await self._check_links(values.get("sales_order_id"), values.get("lc_id"))
+        # --- #38 trade flow (ADR 0301)
+        if "trade_flow" in values:
+            values["trade_flow"] = values["trade_flow"].value
+            if values[
+                "trade_flow"
+            ] != s.trade_flow and await self._r.track_facts.declaration_exists(s.id):
+                raise ConflictError(
+                    copy.TRADE_FLOW["locked"], details={"code": "trade_flow_locked"}
+                )
+        if {"trade_flow", "origin_country", "destination_country"} & set(values):
+            await self._check_trade_flow(
+                TradeFlow(values.get("trade_flow", s.trade_flow)),
+                origin=values.get("origin_country", s.origin_country),
+                destination=values.get("destination_country", s.destination_country),
+            )
+        # --- end #38
         before = {k: _jsonable(getattr(s, k)) for k in values}
         problem = check_incoterm(
             values.get("incoterm", s.incoterm),

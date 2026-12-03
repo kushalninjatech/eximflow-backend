@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from app.core import copy
-from app.core.constants import ActorType, ProductCategory, TradeDirection
+from app.core.constants import ActorType, ProductCategory, TradeDirection, TradeFlow
 from app.core.copy import MILESTONE_LABELS
 from app.core.execution_constants import FreightTerms, InsuranceResponsibility, VgmMassUnit
 from app.core.shipment_constants import (
@@ -133,6 +133,8 @@ def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
 
 class ShipmentCreate(StrictModel):
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -179,6 +181,9 @@ _REQUIRED_ON_UPDATE = ("customer_id", "destination_country", "incoterm", "paymen
 class ShipmentUpdate(StrictModel):
     """Everything but the status tracks (use transitions), the reference and the direction."""
 
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; locked once a customs
+    # declaration exists (409 trade_flow_locked).
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     customer_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -300,6 +305,8 @@ class ShipmentRead(BaseModel):
     id: uuid.UUID
     ref: str
     trade_direction: TradeDirection
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None

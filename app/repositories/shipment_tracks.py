@@ -16,6 +16,7 @@ from app.core.bank_constants import LODGED_STATUSES
 from app.core.customs_constants import (
     CLEARED_DECLARATION_STATUSES,
     LIVE_DECLARATION_STATUSES,
+    DeclarationStatus,
 )
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -156,6 +157,18 @@ class TrackFactsRepository:
             )
         ).one()
         return CustomsFacts(filed=int(row[0]) > 0, cleared=int(row[1]) > 0)
+
+    # --- #38 trade flow (ADR 0301)
+    async def declaration_exists(self, shipment_id: uuid.UUID) -> bool:
+        """Any customs declaration on the shipment that wasn't cancelled (drafts included): the
+        trade flow is locked from then on."""
+        stmt = select(func.count(CustomsDeclaration.id)).where(
+            CustomsDeclaration.shipment_id == shipment_id,
+            CustomsDeclaration.status != DeclarationStatus.CANCELLED.value,
+        )
+        return int((await self.db.execute(stmt)).scalar_one()) > 0
+
+    # --- end #38
 
     async def documents_lodged(self, shipment_id: uuid.UUID) -> bool:
         """A bill covering the shipment went to the bank (ADR 0101: documents `released`)."""
