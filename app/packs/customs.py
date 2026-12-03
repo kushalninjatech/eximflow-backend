@@ -159,8 +159,13 @@ def schema_for(dtype: DeclarationType) -> DeclarationSchema:
 
 
 def declaration_type(pack: CountryPack, code: str) -> DeclarationType | None:
+    """The type a user files as `code` under `pack`: one of its own, else a `_global` generic one
+    when the pack declares none (`registry.declarations_of`)."""
+    # Local import: the registry imports the packs, and some packs import this module.
+    from app.packs.registry import declarations_of
+
     key = code.strip().upper()
-    return next((d for d in pack.declarations if d.code == key), None)
+    return next((d for d in declarations_of(pack) if d.code == key), None)
 
 
 # ---------------------------------------------------------------------------------------------
