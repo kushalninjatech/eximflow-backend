@@ -378,7 +378,7 @@ class RequirementSync:
             wanted,
             get_pack(tenant.country if tenant else None),
             TradeDirection(s.trade_direction),
-            TradeFlow(s.trade_flow),
+            TradeFlow(s.trade_flow or TradeFlow.DIRECT),
         )
         documents = await self.documents(s.id)
         existing = {r.document_type_code: r for r in await self._r.requirements.for_shipment(s.id)}

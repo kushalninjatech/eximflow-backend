@@ -131,6 +131,12 @@ def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
 # ---------------------------------------------------------------- shipment
 
 
+# --- #38 trade flow (ADR 0301): a row read before its first flush has no flow yet: `direct`.
+TradeFlowRead = Annotated[
+    TradeFlow, BeforeValidator(lambda v: TradeFlow.DIRECT if v is None else v)
+]
+
+
 class ShipmentCreate(StrictModel):
     trade_direction: TradeDirection = TradeDirection.EXPORT
     # --- #38 trade flow (ADR 0301)
@@ -306,7 +312,7 @@ class ShipmentRead(BaseModel):
     ref: str
     trade_direction: TradeDirection
     # --- #38 trade flow (ADR 0301)
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None

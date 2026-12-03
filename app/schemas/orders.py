@@ -90,6 +90,12 @@ Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 PoNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
+# --- #38 trade flow (ADR 0301): a row read before its first flush has no flow yet: `direct`.
+TradeFlowRead = Annotated[
+    TradeFlow, BeforeValidator(lambda v: TradeFlow.DIRECT if v is None else v)
+]
+
+
 class _ReadModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -588,7 +594,7 @@ class SalesOrderOpening(StrictModel):
 
 class SalesOrderRead(_PricedRead):
     # --- #38 trade flow (ADR 0301)
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
     payment_term_id: uuid.UUID | None = None
@@ -765,7 +771,7 @@ class PurchaseOrderLineRead(_PricedLineRead):
 
 class PurchaseOrderRead(_PricedRead):
     # --- #38 trade flow (ADR 0301)
-    trade_flow: TradeFlow = TradeFlow.DIRECT
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     status: PurchaseOrderStatus
     ship_to_location_id: uuid.UUID | None = None
     # Null when the caller's role hides suppliers (ADR 0145).
