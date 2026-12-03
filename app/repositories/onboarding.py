@@ -90,3 +90,45 @@ class OnboardingRepository(BaseRepository[OnboardingStepMark]):
     async def mark_for_update(self, step: str) -> OnboardingStepMark | None:
         stmt = select(OnboardingStepMark).where(OnboardingStepMark.step == step).with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+# --- #37 getting started
+import uuid  # noqa: E402
+
+from app.models.compose import GeneratedDocument  # noqa: E402
+from app.models.orders import Quotation  # noqa: E402
+from app.models.shipment import Shipment  # noqa: E402
+
+
+@dataclass(frozen=True, slots=True)
+class GettingStartedFacts:
+    """What the getting-started checklist is computed from (never stored)."""
+
+    has_quotation: bool  # any status
+    has_shipment: bool
+    has_issued_document: bool  # a generated document finalised at least once (`issued_at` set)
+    pending_invitations: int  # open invitations only (accepted ones are people, counted as members)
+
+
+class GettingStartedRepository(OnboardingRepository):
+    """The checklist's extra facts and the caller's own dismissal (on their membership)."""
+
+    async def getting_started_facts(self) -> GettingStartedFacts:
+        open_statuses = [s.value for s in OPEN_INVITATION_STATUSES]
+        stmt = select(
+            exists().where(Quotation.id.is_not(None)),
+            exists().where(Shipment.id.is_not(None)),
+            exists().where(GeneratedDocument.issued_at.is_not(None)),
+            select(func.count())
+            .select_from(Invitation)
+            .where(Invitation.status.in_(open_statuses))
+            .scalar_subquery(),
+        )
+        row = (await self.db.execute(stmt)).one()
+        return GettingStartedFacts(bool(row[0]), bool(row[1]), bool(row[2]), int(row[3]))
+
+    async def membership_of(self, user_id: uuid.UUID, *, lock: bool = False) -> Membership | None:
+        stmt = select(Membership).where(Membership.user_id == user_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()

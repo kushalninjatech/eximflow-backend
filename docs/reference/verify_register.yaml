@@ -1150,6 +1150,524 @@ items:
     anchors:
       - {path: app/clients/screening_lists/ca_sema.py, text: "the id is regime + schedule + item"}
       - {path: docs/adr/0234-*.md, text: "uniqueness; repeats get"}
+  # ------------------------------------------------------------------------- APAC skeleton packs (#25)
+  - id: HK-TARIFF-DIGITS
+    country: HK
+    topic: Hong Kong tariff digit count
+    assumed: The Hong Kong tariff is 8 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Hong Kong.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: C&ED / C&SD Hong Kong Imports and Exports Classification List.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/hk/pack.py, text: "TODO(verify): digit count"}
+  - id: TW-TARIFF-DIGITS
+    country: TW
+    topic: Taiwan tariff digit count
+    assumed: The Taiwan tariff is 10 digits, 11 with the check digit; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Taiwan.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Customs Administration (MOF) Customs Import Tariff, CCC code.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/pack.py, text: "TODO(verify): digit count"}
+  - id: SG-TARIFF-DIGITS
+    country: SG
+    topic: Singapore tariff digit count
+    assumed: The Singapore tariff is 8 digits (AHTN); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Singapore.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Singapore Customs, ASEAN Harmonised Tariff Nomenclature.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sg/pack.py, text: "TODO(verify): digit count"}
+  - id: MY-TARIFF-DIGITS
+    country: MY
+    topic: Malaysia tariff digit count
+    assumed: The Malaysia tariff is 10 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Malaysia.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: JKDM Customs Duties Order.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/pack.py, text: "TODO(verify): digit count"}
+  - id: PH-TARIFF-DIGITS
+    country: PH
+    topic: Philippines tariff digit count
+    assumed: The Philippines tariff is 8 digits (AHTN); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Philippines.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Tariff Commission AHTN tariff book / BOC.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ph/pack.py, text: "TODO(verify): digit count"}
+  - id: LK-TARIFF-DIGITS
+    country: LK
+    topic: Sri Lanka tariff digit count
+    assumed: The Sri Lanka tariff is 8 digits; taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Sri Lanka.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: Sri Lanka Customs tariff guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/pack.py, text: "TODO(verify): digit count"}
+  - id: AU-TARIFF-DIGITS
+    country: AU
+    topic: Australia tariff digit count
+    assumed: The Australia tariff is 8-digit tariff classification plus 2-digit statistical code (10); taken from the orchestrator's reading, no official page opened stated it.
+    used_in: HS code checks on items and declarations for Australia.
+    why: A wrong digit count rejects valid codes or accepts a truncated one.
+    source: ABF Working Tariff / Schedule 3 Customs Tariff; exports are classified under AHECC (8 digits), so export_digits (8, 10) is probably too wide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/pack.py, text: "TODO(verify): digit count"}
+  # --- #27 GB pack
+  # ---- United Kingdom
+  - id: GB-VAT-HA-NUMBERS
+    country: GB
+    topic: Health authority VAT numbers ("HA" + 3 digits)
+    assumed: Only GB + 9 or 12 digits and GBGD + 3 digits are accepted; the "GBHA" + 3 digits form other sources list is refused (HMRC's manual gives health authorities 9-digit numbers starting 654).
+    used_in: GB VAT registration number validation (company registrations, party tax ids).
+    why: If HMRC still issues HA numbers, a health body's real VAT number would be refused.
+    source: HMRC VAT Government and Public Bodies manual VATGPB9400 (https://www.gov.uk/hmrc-internal-manuals/vat-government-and-public-bodies/vatgpb9400, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: 'the "HA" + 3 digits health-authority'}
+  - id: GB-EORI-LENGTH
+    country: GB
+    topic: GB EORI number length
+    assumed: A GB EORI is GB + exactly 12 digits.
+    used_in: EORI registration validation for UK companies; printed on trade documents.
+    why: gov.uk's EORI guidance says 12 digits, but HMRC's design pattern hint says "12 or 15 digits"; a longer GB EORI would be refused.
+    source: https://www.gov.uk/guidance/economic-operators-registration-and-identification-eori/introduction and https://design.tax.service.gov.uk/hmrc-design-patterns/eori-numbers/ (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "GB EORI length"}
+  - id: GB-UTR-13-DIGITS
+    country: GB
+    topic: 13-digit Unique Taxpayer References
+    assumed: Only the 10-digit UTR (optionally with a leading or trailing k) is accepted; the 13-digit form HMRC's design pattern mentions is refused.
+    used_in: UTR validation (company registrations, party tax ids).
+    why: A taxpayer who copies the 13-digit form from HMRC correspondence gets a format error.
+    source: HMRC design pattern for the UTR (https://design.tax.service.gov.uk/hmrc-design-patterns/unique-taxpayer-reference/, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "which digits a 13-digit UTR drops"}
+  - id: GB-FISCAL-YEAR
+    country: GB
+    topic: Default fiscal year start
+    assumed: The pack's default fiscal year starts in April (the corporation tax financial year runs 1 April to 31 March); companies choose their own accounting reference date.
+    used_in: The workspace's default fiscal year (numbering series, reports).
+    why: Most UK companies' year end follows their incorporation month, so the default may not match their books.
+    source: https://www.gov.uk/government/statistics/corporation-tax-statistics-2026/background-and-guidance-to-interpreting-corporation-tax-statistics-2026 and https://www.gov.uk/change-your-companys-year-end (read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/gb/pack.py, text: "the fiscal year start"}
+  - id: GB-WORKING-WEEK
+    country: GB
+    topic: Working week and bank holidays
+    assumed: Saturday and Sunday are the weekend; England and Wales bank holidays (python-holidays, GB-ENG) are the default; Scotland and Northern Ireland differ.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday set moves every deadline counted in working days.
+    source: https://www.gov.uk/bank-holidays (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {data: "pack:GB:calendar"}
+  - id: GB-DATA-TRANSFERS
+    country: GB
+    topic: Personal data leaving the UK, and the EU cell
+    assumed: No rule keeps UK personal data in the UK; transfers to the EEA rely on UK adequacy regulations; the EU's renewed adequacy decisions (19 Dec 2025, to 27 Dec 2031) let data flow back, so eu-1 is suggested.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: If the Data (Use and Access) Act 2025 changes the transfer test or adequacy lapses, UK tenants in eu-1 would need safeguards.
+    source: ICO international transfers guidance and the Data (Use and Access) Act 2025 page (ico.org.uk, read 2026-12-03); Commission adequacy decisions for the UK (Official Journal).
+    expert: lawyer
+    anchors:
+      - {data: "pack:GB:residency:UK_GDPR_TRANSFERS"}
+      - {data: "pack:GB:residency:EU_ADEQUACY_FOR_UK"}
+  - id: GB-INVOICE-NUMBER
+    country: GB
+    topic: VAT invoice number
+    assumed: A full VAT invoice needs a sequential number in one or more series that uniquely identifies it, with no format or length rule.
+    used_in: Invoice numbering rules (invoice-tax, ADR 0231).
+    why: A series that breaks the rule makes the VAT invoice non-compliant.
+    source: VAT Notice 700/21 §4.1 and VAT Notice 700 §16.3.1 (gov.uk, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:GB:numbering:CI"}
+  - id: GB-INVOICE-LANGUAGE
+    country: GB
+    topic: Invoice language
+    assumed: Invoices may be in any language; the supplier gives HMRC an English translation of specific invoices within 30 days of a request. Recorded as English for invoices.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: Recording English as the invoice language could be read as "English required on the invoice", which the law doesn't say.
+    source: VAT Notice 700 §16.2.4 (https://www.gov.uk/guidance/vat-guide-notice-700, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:GB:document_language:CI"}
+
+  # --- #49 BR pack
+  # ------------------------------------------------------------------------- Brazil
+  - id: BR-CPF-CHECK-DIGIT
+    country: BR
+    topic: CPF check digits
+    assumed: The CPF's two check digits are modulus 11 with weights 10..2 and 11..2 (remainder 0 or 1 gives 0); no Receita Federal page publishes the algorithm, so a mismatch only warns.
+    used_in: Party and company tax ids (CPF), registration types.
+    why: If Receita publishes the algorithm, a wrong CPF should be refused rather than warned about; if it differs, real CPFs get a warning.
+    source: Receita Federal (CPF rules, IN RFB 2.172/2024) or a Receita/Serpro technical note with the CPF check-digit algorithm.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "a Receita Federal publication of the CPF check-digit algorithm"}
+  - id: BR-REPEATED-DIGITS
+    country: BR
+    topic: CPF and CNPJ made of one repeated digit
+    assumed: A CPF or CNPJ whose characters are all the same (000.000.000-00, 111.111.111-11, 00.000.000/0000-00) is probably never issued, so it gets a warning, not an error; the only source is the federal SIPREV validation rules (Dataprev, RV_01 and RV_02), not Receita Federal.
+    used_in: CPF and CNPJ validation (parties, company registrations).
+    why: If Receita never issues such numbers, they should be refused rather than warned about.
+    source: Receita Federal CPF and CNPJ issuing rules (IN RFB 2.172/2024 for CPF, IN RFB 2.119/2022 for CNPJ).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "a Receita Federal source that it never issues a CPF or CNPJ of one repeated digit"}
+  - id: BR-RADAR-MODALITIES
+    country: BR
+    topic: Siscomex habilitação (RADAR) modalities and limits
+    assumed: The modalities are Expressa, Limitada (imports up to USD 50,000 or 150,000 per six months by estimated financial capacity) and Ilimitada (IN RFB 1.984/2020 arts. 16-17); twelve months without operations disables it (art. 47). Read on a consolidated secondary copy, not on Receita's own text.
+    used_in: Company registrations (RADAR modality and its hint, SET-11 / ONB-02).
+    why: A wrong modality list or limit misleads a company about how much it may import.
+    source: IN RFB 1.984/2020 on normas.receita.fazenda.gov.br (as amended to IN RFB 2.292/2025).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/br/tax_ids.py, text: "the RADAR modalities, the USD 50,000 / 150,000 six-month limits"}
+  - id: BR-FISCAL-YEAR
+    country: BR
+    topic: Default fiscal-year start
+    assumed: January, since corporate income tax closes its periods on 31 March, 30 June, 30 September and 31 December and annual real profit on 31 December (Lei 9.430/1996 arts. 1, 2 §3); the exercício social is set by the bylaws (Lei 6.404/1976 art. 175).
+    used_in: New workspace default fiscal year (tenants may override).
+    why: A wrong default puts reports and numbering series in the wrong year.
+    source: Lei 9.430/1996 and Lei 6.404/1976 (planalto.gov.br).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/pack.py, text: "January as the default fiscal-year start for Brazilian companies"}
+  - id: BR-INVOICE-NUMBERING
+    country: BR
+    topic: Commercial invoice numbering
+    assumed: No rule numbers the export commercial invoice apart from the NF-e, whose numbering belongs to the NF-e scheme; the pack states no numbering rule.
+    used_in: Invoice numbering checks (invoice-tax, ADR 0231).
+    why: If a rule exists, invoices could be numbered in a way the tax authority refuses.
+    source: Receita Federal / SEFAZ rules on export documents (Ajuste SINIEF 07/2005 for the NF-e).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/br/facts.py, text: "whether any rule numbers the export commercial invoice"}
+  - id: BR-WORKING-WEEK
+    country: BR
+    topic: Working week and holidays
+    assumed: Saturday and Sunday are the weekend; national holidays come from python-holidays (BR); state and municipal holidays differ.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or a missed local holiday moves deadlines counted in working days.
+    source: The national holiday law (Lei 662/1949, Lei 6.802/1980) and the state and municipal holiday laws.
+    expert: customs broker
+    anchors:
+      - {data: "pack:BR:calendar"}
+  - id: BR-DATA-TRANSFERS
+    country: BR
+    topic: Data residency and international transfers (LGPD)
+    assumed: No localisation rule; personal data may leave Brazil only under an LGPD art. 33 mechanism (adequacy, standard contractual clauses per Resolução CD/ANPD 19/2024, consent...). The suggested cell is us-1 (no cell is in Brazil).
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Hosting Brazilian tenants abroad without a valid art. 33 mechanism breaches the LGPD.
+    source: Lei 13.709/2018 art. 33 and Resolução CD/ANPD 19/2024.
+    expert: lawyer
+    anchors:
+      - {data: "pack:BR:residency:LGPD_INTERNATIONAL_TRANSFER"}
+  - id: BR-RECORDS-LANGUAGE
+    country: BR
+    topic: Language of the books
+    assumed: Books are kept in Portuguese and in Brazilian reais (Código Civil art. 1.183); whether translations alongside are accepted is an open question for the expert.
+    used_in: Document languages for records (doc-languages, ADR 0243).
+    why: Records kept only in another language may not count as the company's books.
+    source: Lei 10.406/2002 (Código Civil) art. 1.183.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:BR:document_language:RECORDS"}
+  # --- #68 CH pack
+  # ---- Switzerland
+  - id: CH-UID-CHECK-WEIGHTS
+    country: CH
+    topic: UID check digit weights
+    assumed: The UID check digit is 11 minus (the sum of the first eight digits weighted 5, 4, 3, 2, 7, 6, 5, 4, modulo 11), 0 when the remainder is 0, and a result of 10 is never issued. A mismatch is a warning (UNOFFICIAL), not an error.
+    used_in: UID and VAT number validation (company tax ids, party tax ids, registrations).
+    why: The BFS names "Modulo 11" and publishes the example CHE-999.999.996 but not the weights; they come from eCH-0097 v5.2.0, now repealed. If the BFS confirms them, mismatches can become errors (ChecksumStatus.VERIFIED); if they were wrong, real numbers would be flagged.
+    source: UIDV commentary on Art. 5 (https://www.bfs.admin.ch/bfsstatic/dam/assets/241934/master) and eCH-0097 v5.2.0 §2.4.2 (https://www.ech.ch/sites/default/files/imce/eCH-Dossier/eCH-Dossier_PDF_Publikationen/Hauptdokument/STAN_d_NUL_2021-07-02_eCH-0097_V5.2.0_Datenstandard%20Unternehmensidentifikation.pdf), both read 2026-12-03; ask the UID register (uid@bfs.admin.ch).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the UID check digit weights"}
+  - id: CH-PASSAR-BP-ID-FORMAT
+    country: CH
+    topic: Passar business partner ID (BP ID / GP-ID) format
+    assumed: The BP ID is kept as free text (up to 64 characters, no shape check); one BP ID per UID or BUR ID; not printed on trade documents.
+    used_in: Company registrations (PASSAR_BP), later the Passar declaration tickets.
+    why: BAZG says registering in the ePortal creates the BP ID, which replaces the ZAZ account, but publishes no format; a typo is not caught until customs rejects it.
+    source: https://www.bazg.admin.ch/en/passar-import and https://www.bazg.admin.ch/de/passar-abloesung-zaz-konto-durch-gp-id (read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the Passar business partner ID's format"}
+  - id: CH-FISCAL-YEAR
+    country: CH
+    topic: Default fiscal year start
+    assumed: Companies choose their business year; the calendar year (January) is the default.
+    used_in: The workspace's default fiscal year (numbering series, reports).
+    why: A company whose business year starts in another month would see the wrong default.
+    source: Code of Obligations, SR 220, Art. 958 para. 3 (the annual report is due within six months of the end of the business year; no provision fixes the business year's start or ties it to the calendar year), fedlex PDF export of the version in force on 1 October 2026 (https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/27/317_321_377/20261001/de/pdf-a/fedlex-data-admin-ch-eli-cc-27-317_321_377-20261001-de-pdf-a.pdf, read 2026-12-03); research note docs/product/research/global/europe.md §3. That the calendar year is the common choice is not from a primary source.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "the Swiss fiscal year start"}
+  - id: CH-LIECHTENSTEIN
+    country: CH
+    topic: Liechtenstein and the CH pack
+    assumed: LI stays on the _global pack, as the ticket asks when no primary source confirms routing it to CH. It is part of the Swiss customs territory (customs treaty of 1923, Art. 1). Whether it issues its own VAT numbers (not CHE...MWST) and sets its own holidays is unconfirmed (secondary sources only; llv.li returned 403); if so, the CH pack's UID and VAT validation would refuse its companies' numbers.
+    used_in: Pack resolution (get_pack("LI")), the tax ids offered to Liechtenstein parties and tenants.
+    why: A Liechtenstein exporter gets no Swiss tariff or customs data; routing it to CH instead could refuse its own VAT number.
+    source: Customs treaty Switzerland-Liechtenstein, SR 0.631.112.514 (https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/39/551_565_576/20260916/de/pdf-a/fedlex-data-admin-ch-eli-cc-39-551_565_576-20260916-de-pdf-a.pdf, read 2026-12-03); Liechtenstein VAT number format on llv.li (not reachable, 403).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ch/pack.py, text: "TODO(verify): Liechtenstein"}
+  - id: CH-WORKING-WEEK
+    country: CH
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; python-holidays' national CH set applies when no canton is chosen (only 1 August is federal; the cantons set the other holidays).
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: Cantonal holidays differ, so a deadline counted in working days can be a day off in the tenant's canton.
+    source: Federal Office of Justice, "Gesetzliche Feiertage und Tage, die in der Schweiz wie gesetzliche Feiertage behandelt werden" (https://www.bj.admin.ch/dam/de/sd-web/MW4dthCLc4Nv/kant-feiertage.pdf, read 2026-12-03).
+    expert: customs broker
+    anchors:
+      - {data: "pack:CH:calendar"}
+  - id: CH-DATA-TRANSFERS
+    country: CH
+    topic: Personal data leaving Switzerland, and the EU cell
+    assumed: No rule keeps Swiss personal data in Switzerland; the EU and EEA states are on the Federal Council's adequacy list (DPO Annex 1) and the EU finds Switzerland adequate, so eu-1 is suggested. The tenant tells data subjects about the disclosure abroad.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: If Annex 1 or the EU adequacy decision changes, Swiss tenants in eu-1 would need safeguards (FDPIC-recognised clauses).
+    source: FDPIC pages on cross-border transfers and adequacy (edoeb.admin.ch), DPO Art. 8 and Annex 1 (fedlex), the Commission's adequacy list (commission.europa.eu), read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {data: "pack:CH:residency:FADP_TRANSFERS"}
+      - {data: "pack:CH:residency:EU_ADEQUACY_FOR_CH"}
+  - id: CH-INVOICE-NUMBER
+    country: CH
+    topic: VAT invoice numbering
+    assumed: No numbering rule is stated for Swiss invoices.
+    used_in: Invoice numbering rules (invoice-tax, ADR 0231).
+    why: ESTV's list of what an invoice should contain (Art. 26 MWSTG) names no invoice number; if practice requires one, the pack should state it.
+    source: ESTV MWST-Info 16 §2.2 "Form und Inhalt der Rechnungen" (gate.estv.admin.ch, read 2026-12-03).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/facts.py, text: "Swiss VAT invoice numbering"}
+  - id: CH-INVOICE-LANGUAGE
+    country: CH
+    topic: Invoice language
+    assumed: No invoice language is stated; German, French and Italian are official languages, with no mandate assumed.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: If the ESTV can require a translation of invoices in other languages, the pack should say so.
+    source: Not found in ESTV MWST-Info 16 §2.2 (read 2026-12-03); check MWST-Info 16 in full and MWSTV Art. 57.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ch/facts.py, text: "the language of Swiss invoices"}
+  # --- #79 TR pack
+  # ------------------------------------------------------------------------- Turkey
+  - id: TR-TAX-ID-CHECK-DIGITS
+    country: TR
+    topic: VKN and TCKN check digits
+    assumed: The VKN's 10th digit and the TCKN's last two follow Annex C of the Vergi Denetim Kurulu SBK technical guide (read on a copy hosted by the Tekirdağ chamber of accountants), and a TCKN never starts with 0; neither GİB nor NVİ publishes them, so a mismatch only warns (ChecksumStatus.UNOFFICIAL).
+    used_in: Party and company tax ids (VKN, TCKN) in the Türkiye pack; tax-id assessment (ADR 0119).
+    why: A wrong algorithm warns on every real id; a published one could make a mismatch an error (VERIFIED) and catch typos before documents go out.
+    source: GİB (gib.gov.tr) for the VKN algorithm; NVİ (nvi.gov.tr) for the TCKN, which says the algorithm is shared with public institutions only.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "GİB's own VKN check-digit algorithm"}
+  - id: TR-MERSIS-NUMBER
+    country: TR
+    topic: MERSIS number format
+    assumed: The MERSIS number is 16 digits with no public check digit (Ministry of Trade FAQ), and need not be printed on trade documents.
+    used_in: Company registrations in the Türkiye pack (MERSIS).
+    why: A wrong length refuses a real number; if trade documents must carry it, invoices and letters miss a required field.
+    source: Ticaret Sicili Yönetmeliği (mevzuat.gov.tr) and TTK art. 39 on what business documents print.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "the MERSIS number's 16 digits"}
+  - id: TR-RECORD-RETENTION
+    country: TR
+    topic: Record retention after a workspace is deleted
+    assumed: Trade documents are kept 10 years from the end of their calendar year (TTK art. 82(5)-(6)), which covers VUK art. 253's 5 years. The deletion rule counts whole years from the issue date, so the pack sets 11 years, which always reaches 31 December of the record's year plus ten.
+    used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
+    why: Deleting too early breaks a legal duty; the extra year keeps some documents up to a year longer than required, until the core counts from the end of the calendar year.
+    source: Türk Ticaret Kanunu 6102 art. 82; Vergi Usul Kanunu 213 art. 253 (mevzuat.gov.tr).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "legal review. VUK art. 253"}
+      - {data: "pack:TR:retention:TTK_COMMERCIAL_RECORDS"}
+  - id: TR-VUK-RETENTION-START
+    country: TR
+    topic: Start of the VUK five-year retention
+    assumed: VUK art. 253's five years run from 1 January of the year after the record's year, so a 2026 record is kept until 31 December 2031 (the end of the record's calendar year plus five years).
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes tax records early or keeps them a year too long.
+    source: Vergi Usul Kanunu 213 art. 253 (mevzuat.gov.tr) and GİB guidance on the retention period.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TR:retention:VUK_BOOKS_AND_DOCUMENTS"}
+  - id: TR-TARIFF-DIGITS
+    country: TR
+    topic: GTİP tariff digits
+    assumed: The Turkish customs tariff schedule (GTİP) uses 12 digits for imports and exports.
+    used_in: Tariff codes on products and declarations for Türkiye.
+    why: A wrong length refuses valid tariff codes or accepts incomplete ones.
+    source: Ministry of Trade, Türk Gümrük Tarife Cetveli (ticaret.gov.tr).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tr/pack.py, text: "GTİP is 12 digits"}
+  - id: TR-WORKING-WEEK
+    country: TR
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; Law 2429 makes only Sunday the weekly holiday (from Saturday 13:00). Holidays come from python-holidays (TR), whose religious holiday dates are computed.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday date moves every deadline counted in working days.
+    source: Law 2429 (mevzuat.gov.tr) and the yearly holiday announcements.
+    expert: customs broker
+    anchors:
+      - {data: "pack:TR:calendar"}
+  - id: TR-KVKK-TRANSFERS
+    country: TR
+    topic: Personal data transfers abroad (KVKK art. 9)
+    assumed: Hosting a Turkish tenant in the EU cell is a transfer abroad needing an appropriate safeguard (no adequacy decision found); a standard contract is notified to the Authority within five business days.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Without a valid safeguard the transfer is unlawful; a late notification is a breach.
+    source: KVKK Law 6698 art. 9 as amended by Law 7499 (mevzuat.gov.tr); KVKK Board decisions (kvkk.gov.tr).
+    expert: lawyer
+    anchors:
+      - {data: "pack:TR:residency:KVKK_TRANSFERS_ABROAD:2024-06-01.."}
+  - id: TR-BOOKS-LANGUAGE
+    country: TR
+    topic: Language of books and records
+    assumed: Books and records are kept in Turkish, with other-language entries allowed alongside (TTK art. 65(1), VUK art. 215(1)); nothing is assumed about trade documents.
+    used_in: Document language rules (doc-languages, ADR 0243).
+    why: If invoices or other trade documents must be in Turkish too, documents in English only are non-compliant.
+    source: Türk Ticaret Kanunu 6102 art. 65; Vergi Usul Kanunu 213 art. 215 (mevzuat.gov.tr).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TR:document_language:RECORDS"}
+
+  # --- #92 SA pack
+  # ------------------------------------------------------------------------- Saudi Arabia
+  - id: SA-VAT-NUMBER
+    country: SA
+    topic: VAT registration number shape
+    assumed: A VAT (or group VAT) registration number is 15 digits whose first and last digits are 3 (e-invoice rule BR-KSA-40); ZATCA publishes no check digit, so the shape is all that is checked.
+    used_in: Party and company tax ids; the seller and buyer VAT numbers on trade documents.
+    why: A wrong shape refuses real VAT numbers or lets typos through onto tax invoices.
+    source: ZATCA Electronic Invoice XML Implementation Standard v1.2 (BR-KSA-40, BR-KSA-44), zatca.gov.sa, read 2026-12-03.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "the VAT number shape is ZATCA's"}
+  - id: SA-CR-NUMBER
+    country: SA
+    topic: Commercial registration (CR) number shape
+    assumed: A CR number is 10 digits (legacy CRs such as 1010..., and the 700 numbers that replaced them since 2025).
+    used_in: Company and party registrations; the seller id (scheme CRN) on trade documents.
+    why: A wrong length refuses real CR numbers, which FASAH registration and e-invoices need.
+    source: Ministry of Commerce, Commercial Register Law (2025) and its implementing regulation; SAMA circular 42007290 (rulebook.sama.gov.sa), read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "CR number length of 10 digits"}
+  - id: SA-UNIFIED-NUMBER
+    country: SA
+    topic: Unified national number (700) shape
+    assumed: The unified national number of an establishment is ten digits starting with 7 (SAMA circular 42007290, 28/9/2020).
+    used_in: Company and party registrations.
+    why: A wrong shape refuses the number that now identifies every establishment.
+    source: Ministry of Commerce (Commercial Register Law 2025); SAMA rulebook circular 42007290, read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "the unified number shape"}
+  - id: SA-FASAH-REGISTRATION
+    country: SA
+    topic: FASAH customs registration number
+    assumed: FASAH registers an importer or exporter by its CR or ID number and publishes no registration number format, so the value is kept as entered.
+    used_in: Company registrations (FASAH), later the SA customs declarations.
+    why: If FASAH issues its own id, customs documents need that id, not the CR number.
+    source: ZATCA e-service "Register as an Importer or Exporter" (eServices-234) and the FASAH platform, read 2026-12-03.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "the FASAH registration number has no published shape"}
+  - id: SA-FISCAL-YEAR
+    country: SA
+    topic: Default fiscal year
+    assumed: New Saudi workspaces default to a fiscal year starting in January (Gregorian calendar year); a Hijri financial year is also accepted by ZATCA.
+    used_in: Workspace fiscal year default, document numbering by fiscal year.
+    why: A wrong default puts numbering and reports in the wrong year for Hijri-year companies.
+    source: ZATCA Income Tax and Zakat regulations (financial year, Hijri or Gregorian); ZATCA FAQ 176, read 2026-12-03.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "the fiscal year defaults to the Gregorian calendar year"}
+  - id: SA-TARIFF-DIGITS
+    country: SA
+    topic: Saudi tariff code digits
+    assumed: The Saudi schedule of the GCC tariff uses 12-digit codes for imports and exports.
+    used_in: Product classification, customs declarations.
+    why: Shorter or longer codes would be refused or accepted wrongly on declarations.
+    source: ZATCA Integrated Customs Tariff (zatca.gov.sa, Integrated-Tarrifs page), read 2026-12-03.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sa/pack.py, text: "the Saudi integrated tariff uses 12-digit codes"}
+  - id: SA-VAT-RECORDS-RETENTION
+    country: SA
+    topic: VAT record retention
+    assumed: VAT invoices, books, records and accounting documents (including import, export and shipping documents) are kept 6 years from the end of the tax period; the pack counts from the filing deadline of that period's VAT return, and workspace deletion keeps them 7 years from issue (6 years plus a tax period of at most 12 months).
+    used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
+    why: Counting from the wrong date deletes statutory records early.
+    source: ZATCA VAT Implementing Regulations art. 66(1); Guideline for Tax Invoicing and Records under VAT Provisions v3 §8.3.3, read 2026-12-03.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SA:retention:VAT_RECORDS"}
+      - {path: app/packs/sa/pack.py, text: "workspace deletion counts from the issue date, the law from the end of the"}
+  - id: SA-WORKING-WEEK
+    country: SA
+    topic: Working week and public holidays
+    assumed: Friday and Saturday are the weekend (Royal Order of 23 June 2013); public holidays come from python-holidays (SA), with the Eids on the Hijri calendar.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend moves every deadline counted in working days.
+    source: The Royal Order on the weekly holiday and the official holiday announcements; moh.gov.sa and Arab News reports, read 2026-12-03.
+    expert: customs broker
+    anchors:
+      - {data: "pack:SA:calendar"}
+  - id: SA-RECORDS-IN-KINGDOM
+    country: SA
+    topic: VAT records kept in the Kingdom
+    assumed: VAT records are kept in the Kingdom (paper or electronic via a terminal in the Kingdom); a resident's server is in the Kingdom; a permanent establishment may use a central system abroad with a workstation in the Kingdom.
+    used_in: Residency notes and the suggested sa-1 cell (retention-residency, ADR 0233).
+    why: Hosting a Saudi tenant's VAT records outside the Kingdom may breach art. 66(3).
+    source: ZATCA VAT Implementing Regulations art. 66(3); Guideline for Tax Invoicing and Records v3 §8.3.1, read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {data: "pack:SA:residency:VAT_RECORDS_IN_KINGDOM"}
+  - id: SA-PDPL-TRANSFERS
+    country: SA
+    topic: Personal data leaving the Kingdom
+    assumed: Transfers abroad follow PDPL art. 29 (listed purposes, no harm to national security, adequate protection, minimum data) and the Transfer Regulation (safeguards such as SDAIA's standard contractual clauses, risk assessment).
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Hosting or processing Saudi tenants' personal data outside the Kingdom without a lawful basis breaches the PDPL.
+    source: PDPL (Royal Decree M/19 of 9/2/1443H) art. 29; SDAIA Regulation on Personal Data Transfer outside the Kingdom (sdaia.gov.sa), read 2026-12-03.
+    expert: lawyer
+    anchors:
+      - {data: "pack:SA:residency:PDPL_TRANSFERS"}
+  - id: SA-RECORDS-LANGUAGE
+    country: SA
+    topic: Records kept in Arabic
+    assumed: Records are kept in Arabic, and records kept electronically are entered in Arabic as far as practicable.
+    used_in: Document language rules (doc-languages, ADR 0243).
+    why: Records only in English may not meet the VAT record-keeping rule at an audit.
+    source: ZATCA VAT Implementing Regulations art. 66(2)-(3); Guideline for Tax Invoicing and Records v3 §8.3.2, read 2026-12-03.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SA:document_language:RECORDS"}
+  # --- end #92
 
   - id: COMPOSE-AR-LABELS
     country: global

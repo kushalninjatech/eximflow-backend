@@ -5946,6 +5946,19 @@ AUTONOMY_GATE_ERRORS: Final[dict[str, str]] = {
     "not_met": "This can't run on its own yet. Still missing: {missing}.",
 }
 
+# --- #24 skip imported
+TALLY_SYNC_ERRORS.update(
+    {
+        "imported_opening_balance": (
+            "Imported as an opening balance, so it is already in your Tally books. "
+            "EximFlow won't send it."
+        ),
+        "invoice_imported": (
+            "{ref} came in as an opening balance, so post this entry in Tally by hand."
+        ),
+    }
+)
+
 
 # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
 PAYMENTS.update(
@@ -6064,3 +6077,16 @@ TEMPLATE_BUYER_VARIANTS: Final[dict[str, str]] = {
     "wording_too_long": "is longer than {limit} characters",
     "wording_syntax": "contains template syntax",
 }
+
+
+# --- #37 getting started
+SETUP.update(
+    {
+        "getting_started_first_quote": "Send your first quotation",
+        "getting_started_first_shipment": "Create your first shipment",
+        "getting_started_first_document": "Generate your first document",
+        "getting_started_invite_team": "Invite your team",
+        "getting_started_dismissed": "Getting-started checklist dismissed",
+        "getting_started_restored": "Getting-started checklist restored",
+    }
+)
