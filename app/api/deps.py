@@ -3143,3 +3143,15 @@ def get_automation_readiness_service(
 ) -> AutomationReadinessService:
     """Readiness of each automation's actions to run on their own (ADR 0210 §5.4). Reads only."""
     return AutomationReadinessService(ctx, ApprovalRepositories.on(db))
+
+
+# --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+from app.services.invoice_tax.service import InvoiceTaxService  # noqa: E402
+
+
+async def get_invoice_tax_service(
+    db: AsyncSession = DB,
+    receivables: ReceivablesService = Depends(get_receivables_service),
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> InvoiceTaxService:
+    return InvoiceTaxService.on(ctx, db, receivables)
