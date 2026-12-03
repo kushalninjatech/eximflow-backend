@@ -3111,3 +3111,22 @@ async def get_fx_contract_service(
         await get_numbering_service(db, ctx),
         permissions=current.permissions,
     )
+
+
+# --- #17 nav counts
+from app.repositories.approval import ApprovalRepository  # noqa: E402
+from app.services.nav_count_service import NavCountService  # noqa: E402
+
+
+def get_nav_count_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+) -> NavCountService:
+    return NavCountService(
+        ctx,
+        ApprovalRepository(db),
+        MessageThreadRepository(db),
+        TaskRecordRepository(db),
+        access,
+    )

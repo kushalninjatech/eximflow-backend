@@ -107,6 +107,31 @@ class TaskRecordRepository(BaseRepository[Task]):
         last = rows[-1]
         return rows, encode_cursor((last.due_at or NO_DUE, last.id))
 
+    # --- #17 nav counts
+    async def count(self, filters: TaskFilters) -> int:
+        """How many tasks `search(filters)` would list in total. The filters repeat the ones in
+        `search`: keep them in step."""
+        stmt = select(func.count(Task.id))
+        if not filters.include_archived:
+            stmt = stmt.where(Task.archived_at.is_(None))
+        if filters.assignee_id is not None:
+            stmt = stmt.where(Task.assignee_user_id == filters.assignee_id)
+        if filters.unassigned:
+            stmt = stmt.where(Task.assignee_user_id.is_(None))
+        if filters.statuses:
+            stmt = stmt.where(Task.status.in_(list(filters.statuses)))
+        if filters.open_only:
+            stmt = stmt.where(Task.status.in_([s.value for s in OPEN_TASK_STATUSES]))
+        if filters.due_before is not None:
+            stmt = stmt.where(Task.due_at < filters.due_before)
+        if filters.record_type is not None:
+            stmt = stmt.where(Task.record_type == filters.record_type)
+        if filters.record_id is not None:
+            stmt = stmt.where(Task.record_id == filters.record_id)
+        if filters.record_types is not None:
+            stmt = stmt.where(Task.record_type.in_(list(filters.record_types)))
+        return int((await self.db.execute(stmt)).scalar_one())
+
     async def by_dedupe_key(self, key: str) -> Task | None:
         stmt = select(Task).where(Task.dedupe_key == key)
         return (await self.db.execute(stmt)).scalar_one_or_none()
