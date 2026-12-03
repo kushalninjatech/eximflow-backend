@@ -1,7 +1,7 @@
 """entity_e_invoice_scopes: which e-invoicing schemes a legal entity is in scope of
 
 Revision ID: 0353
-Revises: 0461
+Revises: 0352
 Create Date: 2026-12-03
 
 One row per (entity, scheme code), tenant-stated (EximFlow can't know a tenant's turnover). Forced
@@ -18,7 +18,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0353"
-down_revision: str | None = "0461"
+down_revision: str | None = "0352"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
