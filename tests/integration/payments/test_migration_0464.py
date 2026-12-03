@@ -1,5 +1,6 @@
 """Migration 0464 (ADR 0375): the three realisation-request tables arrive with forced RLS and the
-tenant policy, their CHECKs hold, and the downgrade removes exactly them."""
+tenant policy, their CHECKs hold, a request gets a legal entity (ADR 0130), and the downgrade
+removes exactly them."""
 
 from __future__ import annotations
 
@@ -89,7 +90,27 @@ def test_migration_0464_upgrades_and_downgrades_cleanly(empty_db: Config) -> Non
     assert set(rls) - set(before) == NEW_TABLES
 
     tenant = uuid.uuid4()
+    asyncio.run(
+        _run(
+            url,
+            "INSERT INTO tenants (id, name, slug, status, home_cell, country, base_currency, "
+            "timezone, locale, fiscal_year_start_month, trade_roles, signatories) VALUES "
+            f"('{tenant}', 'syn-in', 'syn-in-{tenant.hex[:8]}', 'active', 'it-1', 'IN', 'INR', "
+            "'Asia/Kolkata', 'en', 4, ARRAY['exporter'], '[]'::jsonb)",
+            tenant,
+        )
+    )
     _insert(url, tenant)
+    # A request without an entity gets the workspace's default one (ADR 0130 trigger).
+    [(entity_ok,)] = asyncio.run(
+        _run(
+            url,
+            "SELECT bool_and(r.entity_id = le.id) FROM realisation_requests r "
+            "JOIN legal_entities le ON le.tenant_id = r.tenant_id AND le.is_default",
+            tenant,
+        )
+    )
+    assert entity_ok is True
     # An extension needs its date; an amount request its amount; an approval its reference.
     bad: list[dict[str, str]] = [
         {"requested_date": "NULL"},

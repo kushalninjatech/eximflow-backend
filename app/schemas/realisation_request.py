@@ -119,6 +119,8 @@ class RealisationRequestRead(BaseModel):
     status: RealisationRequestStatus
     status_label: str
     pack_code: str
+    # The legal entity of its invoices (ADR 0130).
+    entity_id: uuid.UUID
     # Who decides, from the pack's rule.
     authority: str | None
     invoice_ids: list[uuid.UUID]

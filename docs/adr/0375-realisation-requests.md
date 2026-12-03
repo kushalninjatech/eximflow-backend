@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-12-03
 - Extends: ADR 0045 (realisation via packs), 0102 (credit notes), 0104 (e-BRC matching), 0105
-  (pack parameters with sources), 0127 (verify register); hard rules 2, 8 and 9
+  (pack parameters with sources), 0127 (verify register), 0130 (legal entities); hard rules 2, 8
+  and 9
 - Screens: RLS-05 · Build Map: BM-150 · Ticket: #283 (with the orchestrator's amendment, option A)
 
 ## Context
@@ -47,8 +48,9 @@ target invoices; realisation records are optional references.
      request carries `above_pack_limit`.
    Other packs have no rules yet (E07 pack tickets add them with this framework).
 4. **Requests target invoices.** `invoice_ids` (at least one, all in this workspace, open
-   (`open`/`partially_paid`) exports the pack tracks realisation for, one currency, else 422
-   `invoice_not_found` / `invoice_not_open` / `invoice_not_tracked` / `mixed_currency`).
+   (`open`/`partially_paid`) exports the pack tracks realisation for, one currency, one legal
+   entity, else 422 `invoice_not_found` / `invoice_not_open` / `invoice_not_tracked` /
+   `mixed_currency` / `mixed_entity`).
    `realisation_ids` are optional references: open (422 `realisation_not_open`), the workspace's
    pack (422 `realisation_other_pack`), of one of the invoices (422 `realisation_other_invoice`).
    An invoice or record already in a draft or sent request of the same kind is 409
@@ -65,7 +67,9 @@ target invoices; realisation records are optional references.
    withdrawn`; anything else 409 `invalid_transition`. Decided and withdrawn requests refuse edits
    (409 `request_closed`). The status is checked before the version (an old ETag still gets the
    409). `approved` needs `bank_reference` (422 `bank_reference_required`); `decided_on` defaults
-   to today and goes only with a decision (422 `decided_on_without_decision`). The approving write
+   to today, goes only with a decision (422 `decided_on_without_decision`) and can't be after
+   today (422 `decided_on_in_future`: it dates the credit notes). It may be before the request was
+   raised, which is often recorded after the bank answered. The approving write
    may change the date or amount at the same time (the bank granted less).
 7. **Effects of an approval.**
    - Extension: the request stores `extended_deadline`; each linked **open** realisation record
@@ -88,10 +92,15 @@ target invoices; realisation records are optional references.
    letter ticket, which adds the letter to the bank through an approval.
 9. **Contract.** Tables `realisation_requests` (VersionMixin, AuditMixin, archive column),
    `realisation_request_invoices`, `realisation_request_links`, all tenant data under forced RLS
-   (migration 0464). `GET/POST /realisation-requests` (`Idempotency-Key` on POST), `GET/PATCH
+   (migration 0464). `realisation_requests` is a transactional header, so it carries `entity_id`
+   (ADR 0130): its invoices' entity, given by the service (the `set_entity_id` trigger fills a
+   missing one from the caller's entity, else the default); its invoice and link rows follow it.
+   A member limited to some entities sees and changes only their requests (the ORM filter), and
+   the numbering uses the entity's own `realisation_request` series when it has one. `GET/POST /realisation-requests` (`Idempotency-Key` on POST), `GET/PATCH
    /realisation-requests/{id}` (`If-Match` on PATCH); `finance:read` / `finance:write`. Reads add
-   `invoice_ids`, `invoices` (with credit notes), `outstanding`, `extended_deadline`,
-   `decision_note`, `authority`, `credit_note_ids` and `updated_at` to the ticket's fields.
+   `entity_id`, `invoice_ids`, `invoices` (with credit notes), `outstanding`,
+   `extended_deadline`, `decision_note`, `authority`, `credit_note_ids` and `updated_at` to the
+   ticket's fields.
    `GET /country-packs/{code}` shows the rules under `realisation.requests`. Numbering series
    `realisation_request` → `RRQ/{fy}/{seq:4}`. Events `realisation_request.created`, `.updated`,
    `.sent`, `.approved`, `.rejected`, `.withdrawn`.

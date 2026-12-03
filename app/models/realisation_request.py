@@ -4,7 +4,8 @@ A request targets one or more invoices of the same currency (`realisation_reques
 may reference realisation records (`realisation_request_links`). Its outcome is recorded, never
 sent: an approved extension moves the linked open realisation records' deadlines; an approved
 write-off or reduction is booked as one internal credit note per invoice (ADR 0102), linked on
-the invoice row. All three tables are tenant data under forced RLS (migration 0464).
+the invoice row. All three tables are tenant data under forced RLS (migration 0464). The request
+belongs to its invoices' legal entity (ADR 0130); its invoice and link rows follow it.
 """
 
 from __future__ import annotations
@@ -28,11 +29,13 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 from app.packs.base import RealisationRequestKind
 from app.schemas.realisation_request import RealisationRequestStatus
 
 
 class RealisationRequest(
+    EntityScopedMixin,
     UUIDPrimaryKeyMixin,
     TenantMixin,
     TimestampMixin,

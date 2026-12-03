@@ -16,6 +16,7 @@ import pytest
 from app.core import clock
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
+from tests.integration.masters.support import default_entity, dubai_entity, member_headers
 from tests.integration.payments.money_support import (
     PACKS,
     allocate,
@@ -62,10 +63,13 @@ async def _receivable(
     currency: str = "USD",
     price: str = "12.4500",
     issue_date: str | None = None,
+    entity_id: str | None = None,
 ) -> dict[str, Any]:
-    """One export invoice on a shipment; `paid` of it received (one realisation record)."""
+    """One export invoice on a shipment; `paid` of it received (one realisation record). The
+    order (and so its shipment and invoice) is in `entity_id`, else the default entity."""
     cust = await customer(client, ws)
-    so = await sales_order(client, ws, cust, currency=currency, price=price)
+    so_kw: dict[str, Any] = {"entity_id": entity_id} if entity_id else {}
+    so = await sales_order(client, ws, cust, currency=currency, price=price, **so_kw)
     ship = await shipment(client, ws, cust, so["id"])
     body: dict[str, Any] = {"shipment_id": ship["id"], "amount": total}
     if issue_date:
@@ -854,6 +858,115 @@ async def test_admin_reads_but_only_finance_writes(
         f"{URL}/{req['id']}", json={"status": "sent"}, headers=if_match(finance, req["version"])
     )
     assert r.status_code == 200
+
+
+async def test_a_request_belongs_to_its_invoices_entity_and_never_spans_two(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    india = await default_entity(client, ws)
+    dxb = await dubai_entity(client, ws)
+    home = await _receivable(client, ws)
+    dubai = await _receivable(client, ws, entity_id=dxb["id"])
+    assert (
+        await scalar(
+            ws, "SELECT entity_id::text FROM invoices WHERE id = :id", id=dubai["invoice"]["id"]
+        )
+        == dxb["id"]
+    )
+    both = [home["invoice"]["id"], dubai["invoice"]["id"]]
+    for kind, extra in (("extension", {"requested_date": LATER}), ("write_off", {"amount": "1"})):
+        refused = await _create(client, ws, {"kind": kind, "invoice_ids": both, **extra}, code=422)
+        assert refused["details"]["code"] == "mixed_entity"
+    assert await scalar(ws, "SELECT count(*) FROM realisation_requests") == 0
+    mine = await _create(
+        client,
+        ws,
+        {"kind": "extension", "invoice_ids": [home["invoice"]["id"]], "requested_date": LATER},
+    )
+    theirs = await _create(
+        client,
+        ws,
+        {"kind": "extension", "invoice_ids": [dubai["invoice"]["id"]], "requested_date": LATER},
+    )
+    assert (mine["entity_id"], theirs["entity_id"]) == (india["id"], dxb["id"])
+
+
+async def test_a_member_limited_to_an_entity_sees_and_writes_only_its_requests(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    dxb = await dubai_entity(client, ws)
+    home = await _receivable(client, ws)
+    dubai = await _receivable(client, ws, entity_id=dxb["id"])
+    other = await _receivable(client, ws)
+    india_req = await _create(
+        client, ws, {"kind": "write_off", "invoice_ids": [home["invoice"]["id"]], "amount": "10"}
+    )
+    dubai_req = await _create(
+        client, ws, {"kind": "write_off", "invoice_ids": [dubai["invoice"]["id"]], "amount": "10"}
+    )
+    finance, member_id = await member_headers(client, ws, Role.FINANCE)
+    ok(
+        await client.put(
+            f"{API}/workspace/members/{member_id}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    # Reads: only the Dubai entity's request, by list, filter or id.
+    listed = await get(client, URL, finance)
+    assert [r["id"] for r in listed["items"]] == [dubai_req["id"]]
+    by_invoice = await get(client, f"{URL}?invoice_id={home['invoice']['id']}", finance)
+    assert by_invoice["items"] == []
+    assert (await client.get(f"{URL}/{india_req['id']}", headers=finance)).status_code == 404
+    seen = await get(client, f"{URL}/{dubai_req['id']}", finance)
+    assert (seen["entity_id"], seen["amount"]) == (dxb["id"], "10.0000")
+    # Writes: the other entity's request is not found; its invoices can't be named.
+    r = await client.patch(
+        f"{URL}/{india_req['id']}",
+        json={"status": "sent"},
+        headers=if_match(finance, india_req["version"]),
+    )
+    assert r.status_code == 404
+    refused = await _create(
+        client,
+        ws,
+        {"kind": "write_off", "invoice_ids": [other["invoice"]["id"]], "amount": "10"},
+        code=422,
+        headers=finance,
+    )
+    assert refused["details"]["code"] == "invoice_not_found"
+    r = await client.patch(
+        f"{URL}/{dubai_req['id']}",
+        json={"status": "sent"},
+        headers=if_match(finance, dubai_req["version"]),
+    )
+    assert ok(r)["status"] == "sent"
+    # Nothing of the India request changed.
+    assert (await get(client, f"{URL}/{india_req['id']}", ws.headers()))["status"] == "draft"
+
+
+async def test_a_decision_date_cannot_be_in_the_future(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    a = await _receivable(client, ws)
+    req = await _sent(
+        client,
+        ws,
+        await _create(
+            client, ws, {"kind": "write_off", "invoice_ids": [a["invoice"]["id"]], "amount": "5"}
+        ),
+    )
+    body = {"status": "approved", "bank_reference": "ADB/WO/1", "decided_on": "2026-12-02"}
+    future = await _patch(client, ws, req, body, code=422)
+    assert future["details"]["code"] == "decided_on_in_future"
+    rejected = await _patch(
+        client, ws, req, {"status": "rejected", "decided_on": "2026-12-02"}, code=422
+    )
+    assert rejected["details"]["code"] == "decided_on_in_future"
+    still = await get(client, f"{URL}/{req['id']}", ws.headers())
+    assert (still["status"], still["decided_on"], still["credit_note_ids"]) == ("sent", None, [])
+    done = await _patch(client, ws, req, {**body, "decided_on": "2026-12-01"})
+    assert (done["status"], done["decided_on"]) == ("approved", "2026-12-01")
 
 
 async def test_unknown_request_is_404(client: httpx.AsyncClient, ws: Workspace) -> None:

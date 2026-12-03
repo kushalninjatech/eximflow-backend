@@ -246,8 +246,9 @@ class RealisationRequestService:
     async def _invoices(
         self, pack: CountryPack, ids: Sequence[uuid.UUID]
     ) -> builtins.list[Invoice]:
-        """The request's invoices, locked, in allocation order: in this workspace, open, exports
-        the pack tracks realisation for, one currency."""
+        """The request's invoices, locked, in allocation order: in this workspace (and the
+        member's entities), open, exports the pack tracks realisation for, one currency, one
+        legal entity."""
         found = await self._r.requests.invoices(ids, lock=True)
         if len(found) != len(ids):
             raise _unprocessable("invoice_not_found")
@@ -263,6 +264,9 @@ class RealisationRequestService:
                 raise _unprocessable("invoice_not_tracked", ref=invoice.ref or "(draft)")
         if len({i.currency for i in invoices}) > 1:
             raise _unprocessable("mixed_currency")
+        # A request (and the credit notes it books) belongs to one legal entity (ADR 0130).
+        if len({i.entity_id for i in invoices}) > 1:
+            raise _unprocessable("mixed_entity")
         return invoices
 
     async def _records(
@@ -409,10 +413,12 @@ class RealisationRequestService:
                     "amount_exceeds_outstanding", outstanding=fmt(outstanding, currency)
                 )
         today = tenant_today(tenant)
+        entity_id = invoices[0].entity_id
         request = RealisationRequest(
             id=new_id(),
             tenant_id=self._ctx.tenant_id,
-            ref=await self._numbering.next(SERIES),
+            entity_id=entity_id,
+            ref=await self._numbering.next(SERIES, entity_id=entity_id),
             kind=kind.value,
             status=Status.DRAFT.value,
             pack_code=pack.code,
@@ -559,6 +565,10 @@ class RealisationRequestService:
                 )
 
         if target in DECIDED:
+            # A decision already taken: not in the future (it dates the credit notes). It may
+            # predate the request, which is often recorded after the bank answered.
+            if data.decided_on is not None and data.decided_on > today:
+                raise _unprocessable("decided_on_in_future", today=today.isoformat())
             request.decided_on = data.decided_on or today
         if approving and not request.bank_reference:
             raise _unprocessable("bank_reference_required")
@@ -733,6 +743,7 @@ class RealisationRequestService:
             status=Status(r.status),
             status_label=_status_label(r.status),
             pack_code=r.pack_code,
+            entity_id=r.entity_id,
             authority=rule.authority if rule is not None else None,
             invoice_ids=[i.invoice_id for i in invoices],
             invoices=[

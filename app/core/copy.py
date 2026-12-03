@@ -6339,6 +6339,9 @@ REALISATION_REQUESTS: Final[dict[str, str]] = {
         "Invoice {ref} isn't an export your country pack tracks realisation for."
     ),
     "mixed_currency": "The invoices are in different currencies. Raise one request per currency.",
+    "mixed_entity": (
+        "The invoices belong to different legal entities. Raise one request per entity."
+    ),
     "realisation_not_found": "One of the realisation records isn't in this workspace.",
     "realisation_not_open": "Realisation record of {ref} is {status}, not open.",
     "realisation_other_pack": (
@@ -6365,6 +6368,7 @@ REALISATION_REQUESTS: Final[dict[str, str]] = {
     "decided_on_without_decision": (
         "A decision date goes with approving or rejecting the request."
     ),
+    "decided_on_in_future": "The bank's decision date can't be after today ({today}).",
     "above_pack_limit": "{label}: {actual} is above {value} {unit}.",
     "limit_not_checked": "{label}: couldn't compare with {value} {unit}.",
     "created": "{kind} request {ref} raised",

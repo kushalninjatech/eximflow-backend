@@ -7,7 +7,9 @@ Create Date: 2026-12-03
 Written by hand (ADR 0375).
 
 New tenant tables (forced RLS):
-- `realisation_requests`: one request to the bank, numbered `RRQ/{fy}/{seq}`, with its decision;
+- `realisation_requests`: one request to the bank, numbered `RRQ/{fy}/{seq}`, with its decision.
+  A transactional header, so it carries `entity_id` (ADR 0130): the service gives its invoices'
+  entity; the `set_entity_id` trigger fills a missing one (caller's entity, else the default);
 - `realisation_request_invoices`: the invoices it covers in allocation order, each with the
   internal credit note an approved write-off or reduction booked on it (ADR 0102);
 - `realisation_request_links`: the realisation records it names (an approved extension moves
@@ -67,6 +69,7 @@ def upgrade() -> None:
             server_default=sa.text("'[]'::jsonb"),
             nullable=False,
         ),
+        sa.Column("entity_id", sa.Uuid(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
         sa.Column(
@@ -113,6 +116,12 @@ def upgrade() -> None:
             name=op.f(f"ck_{t}_extended_deadline_when_approved"),
         ),
         sa.ForeignKeyConstraint(
+            ["entity_id"],
+            ["legal_entities.id"],
+            name=op.f(f"fk_{t}_entity_id_legal_entities"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
             ["letter_document_id"],
             ["documents.id"],
             name=op.f(f"fk_{t}_letter_document_id_documents"),
@@ -127,11 +136,18 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f(f"pk_{t}")),
     )
     op.create_index(op.f(f"ix_{t}_tenant_id"), t, ["tenant_id"])
+    op.create_index(op.f(f"ix_{t}_entity_id"), t, ["entity_id"])
     op.create_index(op.f(f"ix_{t}_letter_document_id"), t, ["letter_document_id"])
     op.create_index(op.f(f"ix_{t}_approval_id"), t, ["approval_id"])
     op.create_index("uq_realisation_requests_tenant_ref", t, ["tenant_id", "ref"], unique=True)
     op.create_index("ix_realisation_requests_status", t, ["tenant_id", "status", "kind"])
     op.create_index("ix_realisation_requests_created", t, ["tenant_id", "created_at"])
+    # No parent row names the entity (the invoices are children), so a missing one comes from the
+    # caller's chosen entity, else the workspace default (ADR 0130 §2).
+    op.execute(
+        f"CREATE TRIGGER trg_{t}_entity BEFORE INSERT ON {t} "
+        "FOR EACH ROW EXECUTE FUNCTION set_entity_id()"
+    )
 
     # ---------------------------------------------------------------- invoices covered
     t = "realisation_request_invoices"
