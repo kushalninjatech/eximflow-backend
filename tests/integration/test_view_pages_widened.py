@@ -49,9 +49,9 @@ async def test_ac1_create_and_list_on_new_page(client: httpx.AsyncClient, ws: Wo
     assert r.json()["page"] == "vendor-bills"
     listed = await client.get(SAVED, params={"page": "vendor-bills"}, headers=ops)
     assert listed.status_code == 200, listed.text
-    assert [v["id"] for v in listed.json()["items"]] == [r.json()["id"]]
+    assert [v["id"] for v in listed.json()] == [r.json()["id"]]
     other_page = await client.get(SAVED, params={"page": "stock"}, headers=ops)
-    assert other_page.json()["items"] == []
+    assert other_page.json() == []
 
 
 @pytest.mark.parametrize("page", NEW_PAGES)
@@ -95,10 +95,10 @@ async def test_ac5_team_view_isolated(
     )
     assert r.status_code == 201, r.text
     mine = await client.get(SAVED, params={"page": "invoices"}, headers=ws.headers())
-    assert [v["name"] for v in mine.json()["items"]] == ["Team overdue"]
+    assert [v["name"] for v in mine.json()] == ["Team overdue"]
     theirs = await client.get(SAVED, params={"page": "invoices"}, headers=other_ws.headers())
     assert theirs.status_code == 200
-    assert theirs.json()["items"] == []
+    assert theirs.json() == []
 
 
 async def test_ac6_openapi_enum(client: httpx.AsyncClient) -> None:

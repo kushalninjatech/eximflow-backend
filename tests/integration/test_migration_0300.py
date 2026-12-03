@@ -119,8 +119,8 @@ def test_ac4_upgrade_downgrade_keeps_old_rows(db: tuple[Config, str, str]) -> No
 
     command.downgrade(cfg, "0352")
     assert _checks(owner) == before
-    assert asyncio.run(_rows(owner, "SELECT page FROM saved_views")) == [("shipments",)]
-    assert asyncio.run(_rows(owner, "SELECT page FROM view_preferences")) == [("orders",)]
+    assert asyncio.run(_rows(superuser, "SELECT page FROM saved_views")) == [("shipments",)]
+    assert asyncio.run(_rows(superuser, "SELECT page FROM view_preferences")) == [("orders",)]
     forced = asyncio.run(
         _rows(
             owner,
