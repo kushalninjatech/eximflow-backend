@@ -1,7 +1,7 @@
 """service bills: vendor bills without a purchase order, cost lines and allocations
 
 Revision ID: 0460
-Revises: 0439
+Revises: 0357
 Create Date: 2026-12-03
 
 ADR 0370. A vendor bill gains a `kind`: `goods` (ADR 0141, unchanged) or `service` (no purchase
@@ -29,7 +29,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0460"
-down_revision: str | None = "0439"
+down_revision: str | None = "0357"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
