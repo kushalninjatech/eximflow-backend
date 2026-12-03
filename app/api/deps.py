@@ -172,7 +172,7 @@ from app.repositories.messaging import (
 from app.repositories.money import OutgoingPaymentRepository, StatementRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.numbering import NumberingRepository
-from app.repositories.onboarding import GettingStartedRepository
+from app.repositories.onboarding import OnboardingRepository
 from app.repositories.operations import OperationsRepository
 from app.repositories.orders import (
     OrderLookupRepository,
@@ -339,7 +339,7 @@ from app.services.message_service import MessageService
 from app.services.message_template_service import MessageTemplateService
 from app.services.notification_service import NotificationService
 from app.services.numbering_service import NumberingService
-from app.services.onboarding_service import GettingStartedService
+from app.services.onboarding_service import OnboardingService
 from app.services.operations_service import OperationsService
 from app.services.order_support import Actor, OrderRepositories
 from app.services.outgoing_payment_service import OutgoingPaymentService
@@ -1038,10 +1038,10 @@ def get_dev_workspace_service(
 
 def get_onboarding_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
-) -> GettingStartedService:
-    return GettingStartedService(
+) -> OnboardingService:
+    return OnboardingService(
         ctx,
-        GettingStartedRepository(db),
+        OnboardingRepository(db),
         TenantRepository(db),
         AuditRepository(db),
         EventRepository(db),
@@ -3247,4 +3247,22 @@ def get_template_buyer_variant_service(
         AuditRepository(db),
         EventRepository(db),
         permissions=current.permissions,
+    )
+
+
+# --- #37 getting started checklist (ONB-08)
+from app.repositories.onboarding import GettingStartedRepository  # noqa: E402
+from app.services.onboarding_service import GettingStartedService  # noqa: E402
+
+
+def get_getting_started_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> GettingStartedService:
+    """Onboarding progress plus the checklist; serves every /onboarding route."""
+    return GettingStartedService(
+        ctx,
+        GettingStartedRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
     )

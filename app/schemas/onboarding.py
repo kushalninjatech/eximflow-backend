@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -39,10 +38,27 @@ class OnboardingStepRead(BaseModel):
     marked_by: uuid.UUID | None = None
 
 
+class OnboardingRead(BaseModel):
+    steps: list[OnboardingStepRead]
+    next_step: OnboardingStep | None = Field(
+        description="The first step still pending (where the wizard resumes); none when finished."
+    )
+    done: int
+    skipped: int
+    total: int
+    finished: bool = Field(description="Every step is done or skipped (ONB-07 shows the summary).")
+    # --- #37 getting started
+    checklist: ChecklistRead = Field(
+        description="The getting-started checklist (ONB-08) with the caller's dismissal."
+    )
+
+
+# --- #37 getting started (the field above refers to these; rebuilt once they exist)
+from typing import Literal  # noqa: E402
+
 ChecklistKey = Literal["first_quote", "first_shipment", "first_document", "invite_team"]
 
 
-# --- #37 getting started (ChecklistRead is defined before OnboardingRead, which uses it)
 class ChecklistItemRead(BaseModel):
     key: ChecklistKey
     label: str
@@ -57,17 +73,4 @@ class ChecklistRead(BaseModel):
     items: list[ChecklistItemRead]
 
 
-class OnboardingRead(BaseModel):
-    steps: list[OnboardingStepRead]
-    next_step: OnboardingStep | None = Field(
-        description="The first step still pending (where the wizard resumes); none when finished."
-    )
-    done: int
-    skipped: int
-    total: int
-    finished: bool = Field(description="Every step is done or skipped (ONB-07 shows the summary).")
-    # --- #37 getting started
-    checklist: ChecklistRead | None = Field(
-        default=None,
-        description="The getting-started checklist (ONB-08) with the caller's dismissal.",
-    )
+OnboardingRead.model_rebuild()

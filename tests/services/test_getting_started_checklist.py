@@ -22,7 +22,7 @@ def facts(*, members: int = 1, invitations: int = 0) -> OnboardingFacts:
     )
 
 
-NONE = GettingStartedFacts(False, False, False)
+NONE = GettingStartedFacts(False, False, False, 0)
 
 
 def test_empty_workspace_has_four_open_items_in_order() -> None:
@@ -47,11 +47,11 @@ def test_empty_workspace_has_four_open_items_in_order() -> None:
 @pytest.mark.parametrize(
     ("key", "extra", "base"),
     [
-        ("first_quote", GettingStartedFacts(True, False, False), facts()),
-        ("first_shipment", GettingStartedFacts(False, True, False), facts()),
-        ("first_document", GettingStartedFacts(False, False, True), facts()),
+        ("first_quote", GettingStartedFacts(True, False, False, 0), facts()),
+        ("first_shipment", GettingStartedFacts(False, True, False, 0), facts()),
+        ("first_document", GettingStartedFacts(False, False, True, 0), facts()),
         ("invite_team", NONE, facts(members=2)),
-        ("invite_team", NONE, facts(invitations=1)),
+        ("invite_team", GettingStartedFacts(False, False, False, 1), facts()),
     ],
 )
 def test_each_fact_marks_only_its_item(
@@ -63,5 +63,5 @@ def test_each_fact_marks_only_its_item(
 
 
 def test_all_done_and_dismissed_flag_is_passed_through() -> None:
-    c = checklist(facts(members=3), GettingStartedFacts(True, True, True), dismissed=True)
+    c = checklist(facts(members=3), GettingStartedFacts(True, True, True, 0), dismissed=True)
     assert (c.done, c.total, c.dismissed) == (4, 4, True)

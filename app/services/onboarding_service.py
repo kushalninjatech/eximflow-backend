@@ -25,24 +25,12 @@ from app.core.setup_constants import (
     OnboardingStep,
 )
 from app.core.tenancy import TenantContext
-from app.models.membership import Membership
 from app.models.onboarding import OnboardingStepMark
 from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository
-from app.repositories.onboarding import (
-    GettingStartedFacts,
-    GettingStartedRepository,
-    OnboardingFacts,
-    OnboardingRepository,
-)
-from app.schemas.onboarding import (
-    ChecklistItemRead,
-    ChecklistRead,
-    OnboardingMissing,
-    OnboardingRead,
-    OnboardingStepRead,
-)
+from app.repositories.onboarding import OnboardingFacts, OnboardingRepository
+from app.schemas.onboarding import OnboardingMissing, OnboardingRead, OnboardingStepRead
 
 # The ISO "unknown" codes a workspace created by the auth provider's webhook starts with.
 UNKNOWN_COUNTRY = "ZZ"
@@ -125,8 +113,12 @@ def evaluate(
     company: CompanyFacts,
     facts: OnboardingFacts,
     marks: Mapping[str, OnboardingStepMark],
+    getting_started: ChecklistRead | None = None,
 ) -> OnboardingRead:
-    """Every step's state, in wizard order (pure: the data wins over a person's mark)."""
+    """Every step's state, in wizard order (pure: the data wins over a person's mark).
+
+    `getting_started` is the checklist (ONB-08); without it the checklist is built from
+    `facts` alone with nothing else known (no quotation, shipment or document)."""
     steps: list[OnboardingStepRead] = []
     for step in ONBOARDING_ORDER:
         data = step_data(step, company, facts)
@@ -163,6 +155,8 @@ def evaluate(
         skipped=sum(1 for s in steps if s.state is OnboardingState.SKIPPED),
         total=len(steps),
         finished=not pending,
+        checklist=getting_started
+        or checklist(facts, GettingStartedFacts(False, False, False, 0), dismissed=False),
     )
 
 
@@ -267,6 +261,13 @@ class OnboardingService:
 
 # --- #37 getting started
 
+from app.models.membership import Membership  # noqa: E402
+from app.repositories.onboarding import (  # noqa: E402
+    GettingStartedFacts,
+    GettingStartedRepository,
+)
+from app.schemas.onboarding import ChecklistItemRead, ChecklistRead  # noqa: E402
+
 CHECKLIST: tuple[tuple[str, str, str], ...] = (
     ("first_quote", "getting_started_first_quote", "QUO-02"),
     ("first_shipment", "getting_started_first_shipment", "SHP-01"),
@@ -283,7 +284,7 @@ def checklist(
         "first_quote": extra.has_quotation,
         "first_shipment": extra.has_shipment,
         "first_document": extra.has_issued_document,
-        "invite_team": facts.members > 1 or facts.invitations > 0,
+        "invite_team": facts.members > 1 or extra.pending_invitations > 0,
     }
     items = [
         ChecklistItemRead.model_validate(
@@ -317,13 +318,14 @@ class GettingStartedService(OnboardingService):
 
     async def get(self) -> OnboardingRead:
         facts = await self._started.facts()
-        read = evaluate(CompanyFacts.of(await self._tenant()), facts, await self._started.marks())
         member = await self._member()
         dismissed = member is not None and member.getting_started_dismissed_at is not None
-        read.checklist = checklist(
-            facts, await self._started.getting_started_facts(), dismissed=dismissed
+        return evaluate(
+            CompanyFacts.of(await self._tenant()),
+            facts,
+            await self._started.marks(),
+            checklist(facts, await self._started.getting_started_facts(), dismissed=dismissed),
         )
-        return read
 
     async def dismiss(self) -> OnboardingRead:
         return await self._set_dismissed(True)

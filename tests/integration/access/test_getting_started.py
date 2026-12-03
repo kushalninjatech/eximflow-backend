@@ -17,7 +17,8 @@ from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.core.constants import Role
 from app.schemas.auth import CurrentUser
 from app.services.outbox_dispatcher import OutboxDispatcher
-from tests.integration.access.conftest import API, add_member
+from tests.integration.access.conftest import API, Directory, add_member
+from tests.integration.access.test_invitations_members import email, invite
 from tests.integration.compose.support import GENERATED, generate, world
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import create_quotation, line, master
@@ -84,6 +85,16 @@ async def test_ac2_items_done(client: httpx.AsyncClient, ws: Workspace, key: str
     if key in {"first_quote", "invite_team"}:
         assert done_keys(c) == {key}
     assert c["done"] == len(done_keys(c))
+
+
+async def test_ac2_pending_invitation_marks_invite_team_done(
+    client: httpx.AsyncClient, ws: Workspace, directory: Directory
+) -> None:
+    assert "invite_team" not in done_keys(await checklist_of(client, ws.headers()))
+    r = await invite(client, ws, email())
+    assert r.status_code == 201, r.text
+    c = await checklist_of(client, ws.headers())
+    assert done_keys(c) == {"invite_team"}
 
 
 async def test_ac2_generated_but_not_finalised_document_is_not_done(
