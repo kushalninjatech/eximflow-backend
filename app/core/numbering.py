@@ -203,3 +203,8 @@ def could_issue(
         return year > current_year
     next_value = series.next_value if series.period_label == current_label else 1
     return seq >= next_value
+
+
+# --- #283 realisation requests: extension, write-off and reduction requests (ADR 0375).
+DEFAULT_SERIES["realisation_request"] = ("RRQ/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #283

@@ -534,3 +534,14 @@ __all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisati
 from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
 
 __all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.models.realisation_request import (  # noqa: E402
+    RealisationRequest,
+    RealisationRequestInvoice,
+    RealisationRequestLink,
+)
+
+__all__ += ["RealisationRequest", "RealisationRequestInvoice", "RealisationRequestLink"]
+# --- end #283
