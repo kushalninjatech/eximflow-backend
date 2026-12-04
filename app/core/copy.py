@@ -6323,3 +6323,33 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #396 Outgoing payments settle supplier bills (ADR 0372)
+MONEY.update(
+    {
+        "vendor_bill_not_found": "We couldn't find that supplier bill.",
+        "vendor_bill_not_payable": (
+            "Supplier bill {ref} is {status}: pay a bill once it is approved and while money is "
+            "still owed on it."
+        ),
+        "vendor_bill_wrong_party": "Supplier bill {ref} is from another party than the payee.",
+        "vendor_bill_currency_mismatch": (
+            "Supplier bill {ref} is in {currency}; pay it in {currency}."
+        ),
+        "payment_exceeds_outstanding": (
+            "That is more than is still owed on supplier bill {ref} ({left} left to pay)."
+        ),
+    }
+)
+BUYING.update(
+    {
+        "vendor_bill_has_payments": (
+            "Payments are recorded against supplier bill {ref}. Cancel those payments first."
+        ),
+        "bill_settled_by": "Supplier bill {ref}: {amount} paid by {payment} ({outstanding} left)",
+        "bill_settlement_reversed": (
+            "Supplier bill {ref}: payment {payment} of {amount} cancelled ({outstanding} left)"
+        ),
+    }
+)
