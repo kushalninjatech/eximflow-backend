@@ -1,0 +1,104 @@
+# Lessons log: problems we hit and how we solved them
+
+Every orchestrator and build agent reads this before starting. **When you get stuck on something and solve it, add an entry** (newest first within its section): what happened, the fix, and the rule that prevents it. Keep entries short, concrete and reusable. Use this format:
+
+```
+### <short title> (<date>, <session or ticket>)
+- **Symptom:** what you saw (error text, failing test, stuck step)
+- **Cause:** why it happened
+- **Fix:** what solved it (commands, files)
+- **Rule:** what to do from now on
+```
+
+This file is append-only and not single-writer: any session or agent may add entries, in a docs PR or alongside a ticket's PR. Rules that build agents must follow every time also go into `docs/AGENT_BRIEF.md` "Lessons from review". Policies for orchestrators also go into `ORCHESTRATOR.md` §3.
+
+---
+
+## Coordination between parallel orchestrator sessions
+
+### Two sessions fixed the same dev breakage: dev ended up with neither copy (2026-12-04, s5 + f4)
+- **Symptom:** a train merge left the `# --- #40 AI runs API` block twice in `app/core/copy.py` (mypy: 8 `no-redef`). Session s5 opened #435 and session f4 opened #436, and each removed one copy. With both merged, mypy failed with `attr-defined` because the block was gone. #442 restored it.
+- **Cause:** both sessions saw dev red at the same time and neither checked for an open fix.
+- **Fix:** restore exactly one copy (#442).
+- **Rule:** when dev breaks, first run `gh pr list -R kushalninjatech/eximflow-backend --state open --search "fix in:title"` and check the other sessions (`ListAgents`, then `SendMessage`). If a fix PR already exists, comment on it; don't open a second one. Keep the hotfix PR to the fix only.
+
+### A merged train can leave an append-only block twice (2026-12-04, s5)
+- **Symptom:** an identical `# --- #<issue> …` block appears twice in a shared append-only file (`copy.py`, `deps.py`, `router.py`).
+- **Cause:** after a train merge, the conflict resolution kept "ours" for a hunk whose "theirs" already held the same block.
+- **Rule:** after every train merge, run `uv run mypy` (catches redefinitions) and `grep -c "# --- #<issue>" <file>` for each append-only block the train touched.
+
+---
+
+## Country-pack tickets (E07)
+
+### Deep-pack tickets stop on tests that pin today's pack contents (2026-12-04, #113 #129 #143 #159 #183 #114 #148)
+- **Symptom:** every builder stopped, correctly, because an existing test failed and the ticket forbids editing tests. Seen so far:
+  1. `tests/packs/test_pack_facts.py::test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts` lists packs that may only carry verified facts. A Deep ticket adds `to_verify` facts (TICKET_STANDARD §10).
+  2. `tests/packs/test_coverage.py` `EXPECTED[<cc>]`: the computed depth rises.
+  3. `tests/packs/test_programmes.py::test_us_drawback_types_follow_19_usc_1313` pinned the exact US parameter set.
+  4. `tests/packs/test_customs_schemas.py` used AE as its example of "a pack with no declaration schema".
+  5. A previous ticket's own test pinned the exact `keyed_facts()` of its pack (`test_mx.py`, `test_ae.py`).
+- **Fix:**
+  - 1, 3, 4 and 5: a test-only premise fix (its own PR, or its own branch at the head of the next train): remove the pack from the list, compare against a subset, move the example to `_global`.
+  - 2: an orchestrator commit on the ticket's branch with the computed row.
+- **Rule:**
+  - Build agents: never assert the exact set of a pack's facts, keys, parameters, notes, treatments or declarations. Assert that yours are present (`>=`), because later tickets for the same pack add more.
+  - If `test_coverage.py` EXPECTED or `tests/packs/pack_baseline.py` ROW_FLOOR fails only because your pack got deeper, don't stop and don't edit them. Report the new values in the PR. The orchestrator sets them.
+  - Put this sentence in every pack ticket's dispatch `extra`.
+
+### Computing the coverage row and tier rows for a pack (2026-12-04, s5)
+Run in the ticket's worktree (orchestrator; these values go into `test_coverage.py` EXPECTED and `pack_baseline.py` ROW_FLOOR, and a floor only ever goes up):
+```
+uv run python -c "import sys; from tests.packs.test_coverage import depths; print(' '.join(depths(sys.argv[1]).values()))" AE
+uv run python -c "import sys; from app.packs.registry import get_pack; from app.services.country_pack_service import tier_of; [print(r.row.value, r.depth.value) for r in tier_of(get_pack(sys.argv[1])).rows]" AE
+```
+
+### A pack can't express the law with today's core types: stop, then write a core ticket (2026-12-04, #166 → #444)
+- **Symptom:** South Africa charges import VAT on (customs value + 10 %) + duties. `ImportLevy.base` can only sum the customs value and earlier levies.
+- **Fix:** the builder stopped. The orchestrator wrote core ticket #444 (`base_uplift`, exempt origins, a pure `levy_base` helper) and noted on #93 and #166 how to use it.
+- **Rule:** never fake the law with a pseudo-levy (it lands in landed cost) or an invented rate. Stop, comment, and add a small core ticket.
+
+### Official sources that block automated reads (2026-12-04, #143 #148 #183 #190)
+- **Symptom:** the sites below don't answer automated reads:
+  - `sat.gob.mx` returns 504 and `diputados.gob.mx` times out.
+  - `ecfr.gov` redirects to a block page.
+  - EUR-Lex returns empty pages.
+- **Fix:**
+  - **Mexico:** cite the official URL **and** the Internet Archive copy that was actually read.
+  - **US:** use `govinfo.gov` / `federalregister.gov` for the CFR.
+  - **EU:** use `op.europa.eu` / `publications.europa.eu` for the Official Journal.
+- **Rule:** `law.cornell.edu` and other mirrors are not official sources (review rejects them). If no official copy is reachable, leave the fact out with `TODO(verify)` and a register entry.
+
+---
+
+## Merge trains and stacking
+
+### Stacking branches of different tickets: the expected conflicts (2026-12-04, s5)
+- `docs/reference/VERIFY.md`: generated. Take either side, then run `make verify-report`.
+- `tests/packs/test_coverage.py` EXPECTED: adjacent rows conflict. Keep "ours", then set each conflicting country's row to the value **computed on that branch** (snippet above). Never hard-code a row for a country whose ticket isn't on that branch yet: that made two intermediate dev commits fail `test_coverage[EU]`.
+- `docs/reference/verify_register.yaml`: two tickets appended blocks at the same spot. Keep both (`ours + theirs`), then check that the file still loads with `yaml.safe_load` and that each country's entry count matches its tickets.
+- `scripts/agents/train_resolve.py` can't do any of these: it stops on non-prefix hunks.
+
+### Build the next wave on the unmerged train tail (2026-12-04, s5)
+- **Problem:** waiting for a train's CI and its sequential merges (~35 min) before building the next ticket for the same country wastes time.
+- **Fix:** create the next wave's worktrees from the train tail branch (`git worktree add -b t/<n>-… <wt> origin/<tail-branch>`). Pass `base: "origin/<tail-branch>"` (or a sha) in the workflow's ticket args, so the checker and reviewer diff against the base and see only the ticket. After the train merges, the next train step merges the tail's final branch, then dev (`train_next.sh` does it).
+
+### Re-running review on a ticket that stopped after building (2026-12-04, s5)
+- **Problem:** the builder stopped on a test premise but the code is done. Re-running the workflow would rebuild it.
+- **Fix:** `batch-wave.workflow.js` takes `prebuilt: "<sha>"` per ticket. It then skips the build and runs check → review → fix.
+- **Rule:** in that ticket's `risks`, tell the checker and reviewer which commits are orchestrator-approved (premise fixes, coverage rows). Otherwise the checker reports them as scope violations, sets `pass=false`, and triggers a useless fix round.
+
+---
+
+## Tooling gotchas
+
+### A scratch file named after a stdlib module breaks Python (2026-12-04, s5)
+- **Symptom:** `ImportError: cannot import name 'copy' from 'copy' (/…/scratchpad/copy.py)` when running a helper from the scratchpad.
+- **Rule:** never save scratch files as `copy.py`, `json.py`, `types.py` or any other stdlib name next to a script you run. Keep helper scripts in their own folder.
+
+### macOS bash is 3.2 (2026-12-04, s5)
+- **Symptom:** `declare: -A: invalid option`.
+- **Rule:** no associative arrays or other bash-4 features in scripts. Use Python for anything non-trivial.
+
+### `uv run` warns about VIRTUAL_ENV in worktrees (known, harmless)
+- `warning: VIRTUAL_ENV=… does not match the project environment path .venv` appears in every worktree. Filter it with `grep -v VIRTUAL_ENV` when you parse output.

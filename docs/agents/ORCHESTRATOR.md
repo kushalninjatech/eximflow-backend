@@ -1,6 +1,6 @@
 # Orchestrator runbook (and current state)
 
-For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). The plan's entry point is the index issue **kushalninjatech/eximflow-backend#351**; the board is https://github.com/users/kushalninjatech/projects/1.
+For the lead Claude session that dispatches ticket agents, reviews, and merges. Read with `TICKET_STANDARD.md` (how tickets are written and verified) and `docs/AGENT_BRIEF.md` (what build agents follow). **Read `docs/agents/LESSONS.md` first** (problems already hit and solved; add an entry whenever you get stuck and solve something). The plan's entry point is the index issue **kushalninjatech/eximflow-backend#351**; the board is https://github.com/users/kushalninjatech/projects/1.
 
 ## 1. Paths
 
