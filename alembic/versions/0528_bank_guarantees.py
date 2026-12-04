@@ -194,11 +194,13 @@ def upgrade() -> None:
         op.create_index(op.f(f"ix_{t}_{column}"), t, [column])
     op.create_index("ix_bank_guarantees_status", t, ["tenant_id", "status", "expiry_date"])
     op.create_index("ix_bank_guarantees_created", t, ["tenant_id", "created_at", "id"])
-    # The legal entity comes from the caller's chosen entity, else the workspace default
-    # (ADR 0130 §2).
+    # The legal entity comes from the record the guarantee secures, else the caller's chosen
+    # entity, else the workspace default (ADR 0130 §2).
     op.execute(
         f"CREATE TRIGGER trg_{t}_entity BEFORE INSERT ON {t} "
-        "FOR EACH ROW EXECUTE FUNCTION set_entity_id()"
+        "FOR EACH ROW EXECUTE FUNCTION set_entity_id("
+        "'sales_orders', 'sales_order_id', 'purchase_orders', 'purchase_order_id', "
+        "'letters_of_credit', 'lc_id', 'customs_declarations', 'customs_declaration_id')"
     )
 
     e = "bank_guarantee_events"

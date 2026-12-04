@@ -217,3 +217,24 @@ def test_event_and_transition_bodies() -> None:
         GuaranteeTransitionBody.model_validate({"to": "cancelled", "reason": " why "}).reason
         == "why"
     )
+
+
+def test_paid_claims_draw_down_the_outstanding_amount() -> None:
+    from types import SimpleNamespace
+
+    from app.services.bank_guarantee_service import outstanding_amount, pending_claims
+
+    def ev(kind: str, amount: str, result: str | None = None) -> SimpleNamespace:
+        return SimpleNamespace(kind=kind, amount=D(amount), result=result)
+
+    events = [
+        ev("reduction", "12000.50"),
+        ev("claim", "5000", "pending"),
+        ev("claim", "5000", "paid"),
+    ]
+    assert outstanding_amount(D("30000"), events) == D("7000.50")  # type: ignore[arg-type]
+    assert pending_claims(events) == 0  # type: ignore[arg-type]
+    assert pending_claims(events[:2]) == 1  # type: ignore[arg-type]
+    assert (
+        outstanding_amount(D("100"), [ev("claim", "100", "paid"), ev("claim", "1", "refused")]) == 0
+    )  # type: ignore[arg-type]

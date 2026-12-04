@@ -27,7 +27,9 @@ class BankGuaranteeRepository(BaseRepository[BankGuarantee]):
     model = BankGuarantee
 
     async def get_one(self, guarantee_id: uuid.UUID, *, lock: bool = False) -> BankGuarantee | None:
-        stmt = select(BankGuarantee).where(BankGuarantee.id == guarantee_id)
+        stmt = select(BankGuarantee).where(
+            BankGuarantee.id == guarantee_id, BankGuarantee.archived_at.is_(None)
+        )
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()

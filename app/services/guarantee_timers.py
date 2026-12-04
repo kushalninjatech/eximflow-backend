@@ -27,6 +27,7 @@ from app.core.money_constants import (
     LIVE_GUARANTEE_STATUSES,
     GuaranteeDeadline,
     GuaranteeStatus,
+    guarantee_timer_key,
 )
 from app.core.permissions import Permission
 from app.core.record_constants import (
@@ -43,7 +44,10 @@ from app.repositories.identity import TenantRepository
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
 from app.repositories.records import MemberDirectory
 from app.repositories.reliability import OutboxRepository, TimerRepository
-from app.services.bank_guarantee_service import deadline_dates, label_of
+from app.services.bank_guarantee_service import (
+    deadline_dates,
+    label_of,
+)
 from app.services.notification_prefs import channels_for
 from app.services.payments.money import fmt
 from app.services.payments_support import tenant_today
@@ -68,11 +72,10 @@ async def handle_deadline(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) ->
         log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
         return
     on = str(job.payload.get("on", ""))
-    if (
-        g is None
-        or GuaranteeStatus(g.status) not in LIVE_GUARANTEE_STATUSES
-        or deadline_dates(g.expiry_date, g.claim_period_end)[threshold].isoformat() != on
-    ):
+    if g is None or GuaranteeStatus(g.status) not in LIVE_GUARANTEE_STATUSES:
+        log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
+        return
+    if deadline_dates(g.expiry_date, g.claim_period_end)[threshold].isoformat() != on:
         log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
         return
     if threshold == GuaranteeDeadline.LAPSE:
@@ -122,7 +125,7 @@ async def _alert(
     threshold: GuaranteeDeadline,
     on: date,
 ) -> None:
-    key = f"bank_guarantee:{g.id}:{threshold.value}:{on.isoformat()}"
+    key = guarantee_timer_key(g.id, threshold.value, on.isoformat())
     if await uow.repo(BankGuaranteeRepository).deadline_recorded(g.id, key):
         return
     amount = fmt(g.amount, g.currency)

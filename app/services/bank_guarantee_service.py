@@ -108,6 +108,31 @@ def current_amount(amount: Decimal, reductions: Sequence[Decimal]) -> Decimal:
     return min([amount, *reductions])
 
 
+def outstanding_amount(amount: Decimal, events: Sequence[BankGuaranteeEvent]) -> Decimal:
+    """What a claim may still draw: the amount after reductions, less every paid claim. Replays the
+    events oldest first (a reduction sets the new amount; a paid claim draws from it)."""
+    now = amount
+    for e in events:
+        if e.amount is None:
+            continue
+        if e.kind == GuaranteeEventKind.REDUCTION.value:
+            now = min(now, e.amount)
+        elif e.kind == GuaranteeEventKind.CLAIM.value and e.result == ClaimResult.PAID.value:
+            now = max(now - e.amount, Decimal(0))
+    return now
+
+
+def pending_claims(events: Sequence[BankGuaranteeEvent]) -> int:
+    """Claims still waiting for a result: each paid or refused result settles one pending claim."""
+    pending = sum(1 for e in events if e.kind == "claim" and e.result == ClaimResult.PENDING.value)
+    settled = sum(
+        1
+        for e in events
+        if e.kind == "claim" and e.result in (ClaimResult.PAID.value, ClaimResult.REFUSED.value)
+    )
+    return max(pending - settled, 0)
+
+
 def days_to_expiry(expiry: date, today: date) -> int:
     """Days from `today` to the expiry date; negative once it has passed."""
     return (expiry - today).days
@@ -201,7 +226,6 @@ class BankGuaranteeService:
     ) -> None:
         self._ctx = ctx
         self._r = repos
-        self._permissions = permissions
         self._tenant_row: Tenant | None = None
 
     async def _tenant(self) -> Tenant | None:
@@ -386,7 +410,8 @@ class BankGuaranteeService:
         allowed = {
             GuaranteeEventKind.REDUCTION: LIVE_GUARANTEE_STATUSES,
             GuaranteeEventKind.EXTENSION: LIVE_GUARANTEE_STATUSES,
-            GuaranteeEventKind.CLAIM: LIVE_GUARANTEE_STATUSES | {GuaranteeStatus.CLAIMED},
+            GuaranteeEventKind.CLAIM: LIVE_GUARANTEE_STATUSES
+            | {GuaranteeStatus.CLAIMED, GuaranteeStatus.EXPIRED},
             GuaranteeEventKind.RELEASE: frozenset(
                 s for s, to in GUARANTEE_TRANSITIONS.items() if GuaranteeTransition.RELEASED in to
             ),
@@ -398,9 +423,10 @@ class BankGuaranteeService:
             raise _unprocessable("event_before_issue")
         self._check_fields(data)
         history = (await self._r.guarantees.events([g.id])).get(g.id, [])
-        now_amount = current_amount(
-            g.amount, [e.amount for e in history if e.kind == "reduction" and e.amount]
-        )
+        if status == GuaranteeStatus.EXPIRED and pending_claims(history) == 0:
+            # A lapsed guarantee takes only the result of a claim made within the claim period.
+            raise _conflict("event_not_allowed", status=status.value, kind=kind.value)
+        now_amount = outstanding_amount(g.amount, history)
         if kind == GuaranteeEventKind.RELEASE:
             await self._release(g, data.on_date, data.note, event_note=data.note)
             return await self._fresh(g)
@@ -639,9 +665,7 @@ class BankGuaranteeService:
                     purpose=GuaranteePurpose(r.purpose),
                     rules=GuaranteeRules(r.rules),
                     amount=r.amount,
-                    current_amount=current_amount(
-                        r.amount, [e.amount for e in mine if e.kind == "reduction" and e.amount]
-                    ),
+                    current_amount=outstanding_amount(r.amount, mine),
                     currency=r.currency,
                     issue_date=r.issue_date,
                     expiry_date=r.expiry_date,

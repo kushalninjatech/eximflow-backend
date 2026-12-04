@@ -1020,3 +1020,77 @@ async def test_ac5_a_guarantee_is_a_record_with_comments_and_search(
         headers=ops,
     )
     assert denied.status_code in (403, 404)
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_ac2_paid_claims_count_against_the_outstanding_amount(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await activate(client, ws, await make(client, ws))
+    first = ok(await event(client, ws, made, "claim", amount="20000", result="paid"), 201)
+    assert (first["status"], first["current_amount"]) == ("claimed", "10000.0000")
+    over = await event(client, ws, first, "claim", amount="10000.01", result="paid")
+    assert (over.status_code, code(over)) == (422, "claim_exceeds_amount")
+    last = ok(await event(client, ws, first, "claim", amount="10000", result="paid"), 201)
+    assert last["current_amount"] == "0.0000"
+    again = await event(client, ws, last, "claim", amount="1", result="paid")
+    assert (again.status_code, code(again)) == (422, "claim_exceeds_amount")
+
+
+async def test_ac3_a_pending_claim_can_still_be_settled_after_the_lapse(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await activate(client, ws, await make(client, ws))
+    pending = ok(
+        await event(client, ws, made, "claim", "2027-04-10", amount="4000", result="pending"), 201
+    )
+    await _fire(ws, datetime(2027, 4, 16, 0, 5, tzinfo=UTC))
+    expired = await _get(client, ws, pending)
+    assert expired["status"] == "expired"
+    paid = ok(
+        await event(client, ws, expired, "claim", "2027-04-20", amount="4000", result="paid"), 201
+    )
+    assert (paid["status"], paid["current_amount"]) == ("claimed", "26000.0000")
+
+
+async def test_ac3_a_lapsed_guarantee_without_a_pending_claim_takes_no_claim(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await activate(client, ws, await make(client, ws))
+    await _fire(ws, datetime(2027, 4, 16, 0, 5, tzinfo=UTC))
+    expired = await _get(client, ws, made)
+    r = await event(client, ws, expired, "claim", "2027-04-20", amount="4000", result="paid")
+    assert (r.status_code, code(r)) == (409, "event_not_allowed")
+
+
+async def test_ac5_a_guarantee_takes_the_entity_of_the_record_it_secures(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    from app.models.orders import SalesOrder
+    from tests.integration.masters import support as masters
+
+    dxb = await dubai_entity(client, ws)
+    dubai_headers = {**ws.headers(), "X-Entity-Id": dxb["id"]}
+    so = await masters.sales_order(
+        client,
+        ws,
+        await masters.customer(client, ws),
+        await masters.acetone(client, ws),
+        headers=dubai_headers,
+    )
+    # Recorded under the default entity, but secures a Dubai order: it belongs to Dubai.
+    made = await make(client, ws, sales_order_id=so["id"])
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        mine = (
+            await s.execute(
+                select(BankGuarantee.entity_id).where(BankGuarantee.id == uuid.UUID(made["id"]))
+            )
+        ).scalar_one()
+        theirs = (
+            await s.execute(
+                select(SalesOrder.entity_id).where(SalesOrder.id == uuid.UUID(so["id"]))
+            )
+        ).scalar_one()
+    assert mine == theirs == uuid.UUID(dxb["id"])
