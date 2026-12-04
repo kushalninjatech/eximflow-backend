@@ -614,3 +614,21 @@ __all__ += ["ShareLink"]
 from app.models.bank_facility import BankFacility, FacilityDrawdown  # noqa: E402
 
 __all__ += ["BankFacility", "FacilityDrawdown"]
+
+
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq, SupplierRfqQuote  # noqa: E402
+
+__all__ += ["SupplierRfq", "SupplierRfqQuote"]
+
+
+# --- #233 si draft
+from app.models.si_draft import ShippingInstructionDraft  # noqa: E402
+
+__all__ += ["ShippingInstructionDraft"]
+
+
+# --- #173 external users
+from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
+
+__all__ += ["ExternalAccessGrant", "ExternalUser"]
