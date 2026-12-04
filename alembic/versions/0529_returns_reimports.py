@@ -1,7 +1,7 @@
 """returns and re-imports: goods a buyer rejected, their credit note and the re-import shipment
 
 Revision ID: 0529
-Revises: 0520
+Revises: 0528
 Create Date: 2026-12-05
 
 Written by hand (#294, BM-158, ADR 0413).
@@ -34,7 +34,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0529"
-down_revision: str | None = "0520"
+down_revision: str | None = "0528"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
