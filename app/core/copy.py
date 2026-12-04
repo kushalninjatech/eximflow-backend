@@ -6592,6 +6592,8 @@ OUTBOX_KIND_LABELS.update(
         "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
     }
 )
+
+
 # --- #40 AI runs API (screen AI-13)
 # AI activity: what a run did, in the words people see. Never model output.
 AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
