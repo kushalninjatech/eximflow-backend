@@ -274,6 +274,11 @@ class PaymentService:
         try:
             parsed = parse_statement(data, default_currency=default_currency)
         except StatementError as err:
+            if err.code in ("statement_unsupported", "statement_invalid"):
+                raise UnprocessableError(
+                    copy.PAYMENTS[err.code].format(detail=err.detail),
+                    details={"code": err.code, "reason": err.code},
+                ) from err
             raise UnprocessableError(
                 copy.PAYMENTS["statement_unreadable"].format(detail=err.detail),
                 details={"code": "statement_unreadable", "reason": err.code},
