@@ -30,9 +30,11 @@ from app.services.timer_handlers import TimerJob
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.customs.conftest import bank, create_submission
 from tests.integration.payments.money_support import ctx
-from tests.integration.payments.support import API, NOW, customer, if_match, ok, shipment
+from tests.integration.payments.support import API, customer, if_match, ok, shipment
 
 FACILITIES = f"{API}/bank-facilities"
+# The ticket's example day: money is drawn today.
+NOW = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +89,7 @@ async def repay(
     ws: Workspace,
     f: dict[str, Any],
     drawdown_id: str,
-    repaid_on: str = "2026-12-01",
+    repaid_on: str = "2026-12-03",
     *,
     version: int | None = None,
     headers: dict[str, str] | None = None,
@@ -400,7 +402,7 @@ async def test_ac2_drawdown_defaults_and_math(client: httpx.AsyncClient, ws: Wor
     [d] = drawn["drawdowns"]
     assert d["due_on"] == "2027-06-01"  # 3 Dec 2026 + the 180-day tenor
     assert d["status"] == "outstanding"
-    assert d["days_to_due"] == 182  # from the workspace's 1 Dec
+    assert d["days_to_due"] == 180
     assert (d["amount"], d["currency"]) == ("120000.0000", "USD")
     assert (d["shipment_id"], d["reference"], d["repaid_on"]) == (ship["id"], "EXP-0418", None)
     assert d["facility_id"] == made["id"]
@@ -409,7 +411,9 @@ async def test_ac2_drawdown_defaults_and_math(client: httpx.AsyncClient, ws: Wor
     assert timer.kind == "facility_drawdown_due"
     assert timer.status == "pending"
     assert timer.dedupe_key == f"facility_drawdown:{d['id']}:due"
-    assert timer.due_at == datetime(2027, 6, 1, 18, 30, tzinfo=UTC)  # 00:00 on 2 June in IST
+    assert timer.due_at == datetime(
+        2027, 6, 2, 0, 0, tzinfo=UTC
+    )  # the day after, 00:00 (UTC workspace)
     [_, created] = await _events(ws, made["id"])
     assert created.type == "facility_drawdown.created"
     assert created.payload["drawdown_id"] == d["id"]
@@ -509,7 +513,7 @@ async def test_ac3_limit_and_currency(client: httpx.AsyncClient, ws: Workspace) 
     assert over.status_code == 422
     assert code(over) == "facility_limit_exceeded"
     assert over.json()["details"]["available"] == "10000.0000"
-    assert "10,000.00" in over.json()["message"] or "10,000.00" in over.text
+    assert "10,000.00" in over.json()["detail"]
     # Exactly the headroom is fine.
     full = ok(await draw(client, ws, made, "10000"), 201)
     assert (full["available_amount"], full["utilised_pct"]) == ("0.0000", "100.00")
@@ -559,12 +563,13 @@ async def test_ac4_overdue_timer(client: httpx.AsyncClient, ws: Workspace) -> No
     [d] = drawn["drawdowns"]
 
     # On the due date itself it is still due, not overdue.
-    assert await _fire(ws, datetime(2027, 6, 1, 17, 0, tzinfo=UTC)) == 0
+    assert await _fire(ws, datetime(2027, 6, 1, 23, 0, tzinfo=UTC)) == 0
     assert (await _get(client, ws, made))["drawdowns"][0]["status"] == "outstanding"
 
-    at = datetime(2027, 6, 1, 18, 35, tzinfo=UTC)
+    at = datetime(2027, 6, 2, 0, 5, tzinfo=UTC)
     assert await _fire(ws, at) == 1
-    after = await _get(client, ws, made)
+    with clock.frozen_at(at):
+        after = await _get(client, ws, made)
     [od] = after["drawdowns"]
     assert od["status"] == "overdue"
     assert od["days_to_due"] == -1
@@ -625,7 +630,7 @@ async def test_ac4_repaid_before_the_due_date_raises_no_alert(
             kind="facility_drawdown_due",
             subject_type="facility_drawdown",
             subject_id=uuid.UUID(d["id"]),
-            due_at=datetime(2027, 6, 1, 18, 30, tzinfo=UTC),
+            due_at=datetime(2027, 6, 2, 0, 0, tzinfo=UTC),
             payload={"due_on": d["due_on"]},
         )
         await handle_drawdown_due(ctx(ws), UnitOfWork(s), job)
@@ -674,11 +679,11 @@ async def test_ac5_repay_and_archive(client: httpx.AsyncClient, ws: Workspace) -
     assert (blocked.status_code, code(blocked)) == (409, "facility_has_outstanding")
     assert blocked.json()["details"]["outstanding"] == 2
 
-    r = await repay(client, ws, made, first["id"], "2026-12-01")
+    r = await repay(client, ws, made, first["id"], "2026-12-03")
     repaid = ok(r)
     assert r.headers["ETag"] == f'W/"{two["version"] + 1}"'
     [one, other] = repaid["drawdowns"]
-    assert (one["status"], one["repaid_on"], one["days_to_due"]) == ("repaid", "2026-12-01", None)
+    assert (one["status"], one["repaid_on"], one["days_to_due"]) == ("repaid", "2026-12-03", None)
     assert other["status"] == "outstanding"
     assert repaid["drawn_amount"] == "30000.0000"
     assert repaid["available_amount"] == "70000.0000"  # restored
@@ -699,7 +704,7 @@ async def test_ac5_repay_and_archive(client: httpx.AsyncClient, ws: Workspace) -
     assert (still.status_code, code(still)) == (409, "facility_has_outstanding")
     assert still.json()["details"]["outstanding"] == 1
 
-    done = ok(await repay(client, ws, made, second["id"], "2026-12-01"))
+    done = ok(await repay(client, ws, made, second["id"], "2026-12-03"))
     assert (done["drawn_amount"], done["available_amount"]) == ("0.0000", "100000.0000")
 
     # An old ETag on the delete is a 412; the right one archives (204).
@@ -726,7 +731,7 @@ async def test_ac5_repay_and_archive(client: httpx.AsyncClient, ws: Workspace) -
     assert read["archived_at"] is not None
     for method, url, payload in (
         ("PATCH", f"{FACILITIES}/{made['id']}", {"notes": "x"}),
-        ("POST", f"{FACILITIES}/{made['id']}/drawdowns", {"amount": "1", "drawn_on": "2026-12-01"}),
+        ("POST", f"{FACILITIES}/{made['id']}/drawdowns", {"amount": "1", "drawn_on": "2026-12-03"}),
     ):
         r2 = await client.request(
             method, url, json=payload, headers=if_match(ws.headers(), read["version"])
