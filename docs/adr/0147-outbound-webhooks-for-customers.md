@@ -89,17 +89,19 @@ a customer point our servers at our own network.
 `SCHEMA_VERSION` is now `2026-12-04`. Eight public events join the catalogue; each is fed by an
 existing domain event and carries only allow-listed fields (never amounts, prices or margins):
 
-| Public event | Domain event | Subject, path | Needs |
-|---|---|---|---|
-| `vendor_bill.created` | `vendor_bill.created` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables |
-| `vendor_bill.matched` | `vendor_bill.matched` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables |
-| `payment_out.created` | `outgoing_payment.drafted` | `outgoing_payment`, `/outgoing-payments/{id}` | `finance:read`, payables |
-| `lot.allocated` | `lot.allocated` | `lot`, `/lots/{id}` | `trade:read` |
-| `lot.allocation_released` | `lot.allocation_released` | `lot`, `/lots/{id}` | `trade:read` |
-| `advance.applied` | `advance.applied` | `advance`, `/advances/{id}` | `finance:read` |
-| `advance.released` | `advance.released` | `advance`, `/advances/{id}` | `finance:read` |
-| `sample.dispatched` | `sample.dispatched` | `sample`, `/samples/{id}` | `trade:read` |
+| Public event | Domain event | Subject, path | Needs | Fields (besides `object`) |
+|---|---|---|---|---|
+| `vendor_bill.created` | `vendor_bill.created` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables | `ref`, `purchase_order_id`, `kind`, `match_status` |
+| `vendor_bill.matched` | `vendor_bill.matched` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables | `ref`, `match_status`, `from`, `to` |
+| `payment_out.created` | `outgoing_payment.drafted` | `outgoing_payment`, `/outgoing-payments/{id}` | `finance:read`, payables | `ref`, `status` |
+| `lot.allocated` | `lot.allocated` | `lot`, `/lots/{id}` | `trade:read` | `ref`, `allocation_id`, `target`, `target_ref`, `quantity`, `unit` |
+| `lot.allocation_released` | `lot.allocation_released` | `lot`, `/lots/{id}` | `trade:read` | `ref`, `allocation_id`, `target_ref`, `quantity`, `unit`, `reason` |
+| `advance.applied` | `advance.applied` | `advance`, `/advances/{id}` | `finance:read` | `advance_id`, `invoices` |
+| `advance.released` | `advance.released` | `advance`, `/advances/{id}` | `finance:read` | `advance_id` |
+| `sample.dispatched` | `sample.dispatched` | `sample`, `/samples/{id}` | `trade:read` | `courier`, `tracking_number`, `dispatched_on`, `feedback_due_on` |
 
+- Fields listed are the most a payload carries; a field absent from the domain event's payload is
+  omitted (`vendor_bill.created` has `kind` only for service bills and a null PO for them).
 - **Payables**: supplier bills and payments out show what we pay and to whom, so a subscription's
   role must see both cost and supplier on the resource (`payables_visible`, ADR 0145) to read
   them. `readable` enforces it, so such a subscription is refused at creation

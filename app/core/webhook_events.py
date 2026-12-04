@@ -46,7 +46,8 @@ class EventSpec:
     # Supplier-cost documents reach only roles that may open them (ADR 0025, 0145).
     cost_document: bool = False
     # What we pay suppliers (bills, payments out): only policies that see both cost and supplier
-    # on `resource` receive the event at all (ADR 0145, `payables_visible`).
+    # on `resource` receive the event at all (ADR 0145, `payables_visible`). This is the gate for
+    # vendor bills; `cost_document` does not apply to them (it resolves ids through `Document`).
     payables: bool = False
     # Payload key holding the id of the object to link when the domain event's subject is another
     # record (an advance event is logged on the receipt that holds the advance).
@@ -161,7 +162,6 @@ CATALOGUE: Final[tuple[EventSpec, ...]] = (
         fields=("ref", "purchase_order_id", "kind", "match_status"),
         path="/vendor-bills/{id}",
         resource=SensitiveResource.VENDOR_BILL,
-        cost_document=True,
         payables=True,
     ),
     EventSpec(
@@ -172,7 +172,6 @@ CATALOGUE: Final[tuple[EventSpec, ...]] = (
         fields=("ref", "match_status", "from", "to"),
         path="/vendor-bills/{id}",
         resource=SensitiveResource.VENDOR_BILL,
-        cost_document=True,
         payables=True,
     ),
     EventSpec(
@@ -267,9 +266,8 @@ def project(
     if spec.resource is not None:
         data = redact(policy, spec.resource, data)
     if spec.subject_from is not None:
-        linked = _as_uuid(payload.get(spec.subject_from))
-        if linked is not None:
-            subject_id = linked
+        # Never fall back to the logged subject (the receipt): a wrong link is worse than none.
+        subject_id = _as_uuid(payload.get(spec.subject_from))
     obj: dict[str, Any] = {"type": spec.subject_type, "id": str(subject_id) if subject_id else None}
     if spec.path and subject_id is not None:
         obj["url"] = api_prefix + spec.path.format(id=subject_id)

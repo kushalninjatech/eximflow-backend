@@ -15,13 +15,26 @@ from app.db.session import tenant_session
 from app.models.audit import DomainEvent
 from app.repositories.event_hooks import HookScope
 from app.services.webhooks.fanout import fan_out
-from tests.integration.buying.support import masters
+from tests.integration.buying.support import (
+    BILLS,
+    LOTS,
+    TODAY,
+    import_po,
+    masters,
+    opening_lot,
+    post,
+    receipt_line,
+    receive,
+    sales_order,
+)
 from tests.integration.conftest import Workspace
 from tests.integration.money.support import outgoing
+from tests.integration.orders_support import master as sales_master
 from tests.integration.platform_access.support import (
     API,
     DELIVERIES,
     HOOKS,
+    ROLES,
     create_role,
     ok,
     problem,
@@ -210,3 +223,137 @@ async def test_the_event_list_names_them(client: httpx.AsyncClient, ws: Workspac
     listed = await ok(await client.get(f"{API}/webhook-events", headers=ws.headers()))
     keys = {e["key"] for e in listed}
     assert keys >= {c[0] for c in CASES} | {"advance.applied", "advance.released"}
+
+
+async def subscribe_custom(
+    client: httpx.AsyncClient, ws: Workspace, role_id: str
+) -> dict[str, Any]:
+    body = {
+        "url": URL,
+        "event_types": ["vendor_bill.created", "lot.allocated"],
+        "custom_role_id": role_id,
+    }
+    data: dict[str, Any] = await ok(await client.post(HOOKS, json=body, headers=ws.headers()), 201)
+    return data
+
+
+async def test_a_role_narrowed_after_subscribing_stops_receiving_supplier_side_events(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    role = await create_role(
+        client,
+        ws,
+        {"name": "Buyer sees all", "permissions": ["tenant:read", "trade:read", "finance:read"]},
+    )
+    sub = await subscribe_custom(client, ws, role["id"])
+    subject = uuid.uuid4()
+    assert await fire(ws, "vendor_bill.created", subject, {"ref": "VB-1"}) == 1
+    narrowed = await ok(
+        await client.patch(
+            f"{ROLES}/{role['id']}",
+            json={"hidden_fields": [{"field_class": "supplier"}]},
+            headers={**ws.headers(), "If-Match": f'W/"{role["version"]}"'},
+        )
+    )
+    assert narrowed["hidden_fields"]
+    assert await fire(ws, "vendor_bill.created", subject, {"ref": "VB-2"}) == 0
+    assert await fire(ws, "lot.allocated", subject, {"ref": "L-1"}) == 1
+    items = await deliveries(client, ws, sub["id"])
+    assert sorted(i["event_type"] for i in items) == ["lot.allocated", "vendor_bill.created"]
+
+
+async def test_a_vendor_bill_created_through_the_api_is_delivered(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    m = await masters(client, ws)
+    po = await import_po(client, ws, m)
+    await receive(client, ws, po, [receipt_line(po["lines"][0]["id"], "400")])
+    sub = await subscribe(client, ws, ["vendor_bill.created"], "finance")
+    bill = await post(
+        client,
+        BILLS,
+        {
+            "purchase_order_id": po["id"],
+            "supplier_bill_number": f"INV-{uuid.uuid4().hex[:6]}",
+            "bill_date": TODAY.isoformat(),
+            "lines": [
+                {
+                    "purchase_order_line_id": po["lines"][0]["id"],
+                    "quantity": "400",
+                    "unit_price": "2.5000",
+                }
+            ],
+        },
+        ws.headers(),
+    )
+    data = await data_of(client, ws, sub["id"])
+    assert data["object"] == {
+        "type": "vendor_bill",
+        "id": bill["id"],
+        "url": f"{API}/vendor-bills/{bill['id']}",
+    }
+    assert data["ref"] == bill["ref"]
+    assert data["purchase_order_id"] == po["id"]
+    assert data["match_status"] == bill["match_status"]
+    assert not {"total_amount", "unit_price", "supplier_id"} & set(data)
+
+
+async def test_a_lot_allocation_through_the_api_is_delivered(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    m = await masters(client, ws)
+    lot = await opening_lot(client, ws, m.sorbitol, "1000")
+    so = await sales_order(client, ws, m, m.sorbitol, "500")
+    sub = await subscribe(client, ws, ["lot.allocated"])
+    await post(
+        client,
+        f"{LOTS}/{lot['id']}/allocations",
+        {"sales_order_line_id": so["lines"][0]["id"], "quantity": "300"},
+        ws.headers(),
+    )
+    data = await data_of(client, ws, sub["id"])
+    assert data["object"] == {"type": "lot", "id": lot["id"], "url": f"{API}/lots/{lot['id']}"}
+    assert data["ref"] == lot["ref"]
+    assert data["target"] == "sales_order_line"
+    assert data["target_ref"] == f"{so['ref']} · line 1"
+    assert (data["quantity"], data["unit"]) == ("300", lot["unit"])
+    assert "allocation_id" in data
+
+
+async def test_a_sample_dispatch_through_the_api_is_delivered(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    m = await sales_master(client, ws)
+    body = {
+        "customer_id": m.customer,
+        "purpose": "Pre-order quality approval",
+        "ship_to": "Rhein Chemie Synthetic, Werkstrasse 1, Hamburg",
+        "lines": [
+            {
+                "product_id": m.acetone,
+                "description": "Acetone 99.5% sample",
+                "quantity": "2",
+                "unit": "KGM",
+            }
+        ],
+        "cost_currency": "INR",
+        "goods_cost": "450.00",
+    }
+    created = await ok(await client.post(f"{API}/samples", json=body, headers=ws.headers()), 201)
+    sub = await subscribe(client, ws, ["sample.dispatched"])
+    await ok(
+        await client.post(
+            f"{API}/samples/{created['id']}/dispatch",
+            json={"courier_name": "Synthetic Courier", "tracking_number": "SC123456789IN"},
+            headers={**ws.headers(), "If-Match": f'W/"{created["version"]}"'},
+        )
+    )
+    data = await data_of(client, ws, sub["id"])
+    assert data["object"] == {
+        "type": "sample",
+        "id": created["id"],
+        "url": f"{API}/samples/{created['id']}",
+    }
+    assert (data["courier"], data["tracking_number"]) == ("Synthetic Courier", "SC123456789IN")
+    assert {"dispatched_on", "feedback_due_on"} <= set(data)
+    assert not {"goods_cost", "cost_currency"} & set(data)

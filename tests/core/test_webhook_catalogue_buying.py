@@ -47,7 +47,6 @@ def test_no_field_names_a_cost_margin_or_amount(key: str) -> None:
 def test_bills_and_payments_out_need_cost_and_supplier_visibility() -> None:
     for key in ("vendor_bill.created", "vendor_bill.matched", "payment_out.created"):
         assert BY_KEY[key].payables
-    assert BY_KEY["vendor_bill.created"].cost_document
     assert BY_KEY["vendor_bill.created"].requires is Permission.TRADE_READ
     viewer = AccessPolicy.for_role(Role.VIEWER)
     assert not readable(BY_KEY["vendor_bill.created"], viewer)
@@ -98,3 +97,17 @@ def test_samples_and_schema_version() -> None:
     assert SCHEMA_VERSION >= "2026-12-04"
     for key in NEW:
         assert sample(BY_KEY[key])["object"]["type"] == NEW[key][1]
+
+
+def test_an_advance_event_without_a_usable_advance_id_links_nothing() -> None:
+    receipt = uuid.uuid4()
+    for payload in ({}, {"advance_id": "not-a-uuid"}):
+        data = project(
+            BY_KEY["advance.released"],
+            source_type="advance.released",
+            subject_id=receipt,
+            payload=payload,
+            policy=OWNER,
+            api_prefix="/api/v1",
+        )
+        assert data["object"] == {"type": "advance", "id": None}
