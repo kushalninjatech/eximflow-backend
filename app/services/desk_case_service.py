@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 from pydantic import JsonValue
 
 from app.ai.desks.registry import DeskRegistry, desks
+from app.ai.desks.runtime import day_start
 from app.core import clock, copy
 from app.core.ai_features import disabled_error
 from app.core.constants import AuditAction
@@ -363,9 +364,7 @@ class DeskCaseService:
         ids = [r.id for r in rows]
         links = await self._r.links.for_cases(ids)
         spent = await self._r.turns.costs_since(ids, _month_start())
-        today = await self._r.turns.ran_since_many(
-            ids, now.replace(hour=0, minute=0, second=0, microsecond=0)
-        )
+        today = await self._r.turns.ran_since_many(ids, day_start(now))
         latest = await self._r.turns.newest_completed(ids)
         approvals = await self._r.turns.approvals_for_cases(ids)
         tasks = await self._r.turns.tasks_for_cases(ids)

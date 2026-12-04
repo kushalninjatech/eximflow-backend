@@ -309,6 +309,11 @@ def test_dedupe_keys_parse_only_for_their_own_case() -> None:
         f"ai:logistics_desk:si:propose_approval:{HEX}",
     ):
         assert parse_desk_dedupe(bad, CASE) is None, bad
+    # Keys are stored cut to 200 characters (ADR 0451): a long item key loses its digest, so the
+    # row attaches to no step rather than to the wrong one.
+    long_key = "x" * 160
+    assert len(dedupe(long_key, CandidateKind.PROPOSE_APPROVAL)) > 200
+    assert parse_desk_dedupe(dedupe(long_key, CandidateKind.PROPOSE_APPROVAL)[:200], CASE) is None
 
 
 def test_newest_row_per_item_wins_and_other_cases_never_attach() -> None:

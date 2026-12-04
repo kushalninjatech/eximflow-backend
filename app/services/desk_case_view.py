@@ -105,7 +105,7 @@ def _selected_for(turn: DeskTurn | None, key: str) -> tuple[dict[str, Any], dict
     if turn is None or not turn.selection:
         return None
     candidates = _candidates(turn)
-    for entry in turn.selection.get("selected", []):
+    for entry in _entries(turn.selection.get("selected", [])):
         candidate = candidates.get(str(entry.get("candidate_id")))
         if candidate is not None and candidate.get("item_key") == key:
             return entry, candidate
@@ -154,7 +154,10 @@ def item_state(
         defer_until = _when(entry.get("defer_until"))
         if defer_until is not None and defer_until > now:
             return OpenItemState.SCHEDULED, defer_until
-        if outcome == CandidateOutcome.WAITING.value and candidate.get("kind") == "wait":
+        if (
+            outcome == CandidateOutcome.WAITING.value
+            and candidate.get("kind") == CandidateKind.WAIT.value
+        ):
             until = _when(candidate.get("until"))
             if until is not None and until > now:
                 return OpenItemState.SCHEDULED, until

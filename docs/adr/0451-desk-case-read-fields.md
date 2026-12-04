@@ -81,3 +81,9 @@ planning, selection or wake logic; an index on `tasks.dedupe_key`; backfilling `
 - `done_items` grows only through the runtime; a person can't edit it.
 - `tasks_for_cases` scans by dedupe-key prefix within the tenant; if desks ever create many tasks,
   an index on `tasks.dedupe_key` (text_pattern_ops) is the follow-up.
+- Dedupe keys are at most 200 characters (`approvals.dedupe_key` and `tasks.dedupe_key` are
+  `String(200)`; the runtime stores an approval's as `dedupe[:200]`), and the `desk:<case_id>:`
+  prefix takes 42. A candidate id longer than 158 characters (an unusually long item key) is cut,
+  its digest no longer parses, and the step reads with no approval or task (`open`,
+  `proposed_by_desk: false`) rather than attaching to the wrong step. Item keys are short slugs
+  today; a desk that needs long ones has to shorten them before this matters.

@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import any_, case, func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB, array, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.core.constants import TimerStatus
 from app.core.desk_constants import (
@@ -288,12 +289,26 @@ class DeskTurnRepository(BaseRepository[DeskTurn]):
     async def approvals_for_cases(
         self, case_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, builtins.list[Approval]]:
-        """Approvals the cases' turns proposed (any status), in one query."""
+        """Approvals the cases' turns proposed (any status), in one query. Only the columns a
+        step's state reads are loaded (not the payload JSON); touching another one raises."""
         out: dict[uuid.UUID, builtins.list[Approval]] = {c: [] for c in case_ids}
         if not case_ids:
             return out
-        stmt = select(Approval).where(
-            Approval.desk_case_id.in_(list(case_ids)), Approval.dedupe_key.is_not(None)
+        stmt = (
+            select(Approval)
+            .options(
+                load_only(
+                    Approval.id,
+                    Approval.desk_case_id,
+                    Approval.dedupe_key,
+                    Approval.status,
+                    Approval.route,
+                    Approval.decided_by,
+                    Approval.created_at,
+                    raiseload=True,
+                )
+            )
+            .where(Approval.desk_case_id.in_(list(case_ids)), Approval.dedupe_key.is_not(None))
         )
         for row in (await self.db.execute(stmt)).scalars():
             if row.desk_case_id is not None:
@@ -303,15 +318,22 @@ class DeskTurnRepository(BaseRepository[DeskTurn]):
     async def tasks_for_cases(
         self, case_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, builtins.list[Task]]:
-        """Tasks the cases' turns created (dedupe key `desk:<case_id>:...`), in one query."""
+        """Tasks the cases' turns created (dedupe key `desk:<case_id>:...`), in one query. Only
+        the columns a step's state reads are loaded; touching another one raises."""
         out: dict[uuid.UUID, builtins.list[Task]] = {c: [] for c in case_ids}
         if not case_ids:
             return out
         prefixes = {f"desk:{c}:": c for c in case_ids}
-        stmt = select(Task).where(Task.dedupe_key.like(any_(array([f"{p}%" for p in prefixes]))))
+        stmt = (
+            select(Task)
+            .options(
+                load_only(Task.id, Task.dedupe_key, Task.status, Task.created_at, raiseload=True)
+            )
+            .where(Task.dedupe_key.like(any_(array([f"{p}%" for p in prefixes]))))
+        )
         for row in (await self.db.execute(stmt)).scalars():
             key = row.dedupe_key or ""
-            case_id = prefixes.get(key[: len("desk:") + 37])
+            case_id = next((c for p, c in prefixes.items() if key.startswith(p)), None)
             if case_id is not None:
                 out[case_id].append(row)
         return out
