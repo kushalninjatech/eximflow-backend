@@ -184,3 +184,34 @@ class CommissionAgreementStatus(StrEnum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
     ENDED = "ended"
+
+
+# --- #235 supplier rfqs
+class SupplierRfqStatus(StrEnum):
+    """A request for quotation sent to suppliers (RFQ-01); the buyer's RFQs are `requirements`."""
+
+    DRAFT = "draft"
+    SENT = "sent"
+    QUOTED = "quoted"
+    AWARDED = "awarded"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+# Where a supplier RFQ may go next. `cancelled` and `closed` are terminal; `cancelled` is allowed
+# from every non-terminal state (ticket #235), an awarded one included.
+SUPPLIER_RFQ_TRANSITIONS: dict[SupplierRfqStatus, frozenset[SupplierRfqStatus]] = {
+    SupplierRfqStatus.DRAFT: frozenset({SupplierRfqStatus.SENT, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.SENT: frozenset({SupplierRfqStatus.QUOTED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.QUOTED: frozenset({SupplierRfqStatus.AWARDED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.AWARDED: frozenset({SupplierRfqStatus.CLOSED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.CLOSED: frozenset(),
+    SupplierRfqStatus.CANCELLED: frozenset(),
+}
+# Statuses that accept no more changes: quotes, PATCH and award answer 409 `not_editable`.
+SUPPLIER_RFQ_LOCKED: frozenset[SupplierRfqStatus] = frozenset(
+    {SupplierRfqStatus.AWARDED, SupplierRfqStatus.CLOSED, SupplierRfqStatus.CANCELLED}
+)
+SUPPLIER_RFQ_SERIES = "supplier_rfq"
+SUPPLIER_RFQ_SUBJECT = "supplier_rfq"
+SUPPLIER_RFQ_MAX_SUPPLIERS = 20
