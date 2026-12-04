@@ -11,20 +11,27 @@ MX customs (pedimento schemas, levies) and MX tax (IVA, CFDI) add their own cons
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Final
 
+from app.core.constants import TradeDirection
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
     CUSTOMS_VALUE,
     RECORDS,
     CustomsValueRule,
+    Destination,
     DocumentLanguageRule,
+    EInvoiceScheme,
+    EvidenceRule,
     HolidaySource,
     ImportLevy,
     PackCalendar,
     RetentionRule,
     StartEvent,
+    TaxEffect,
+    TaxTreatment,
     ValueBasis,
     Weekday,
     to_verify,
@@ -282,3 +289,152 @@ CUSTOMS_VALUE_RULES: Final = (
     ),
 )
 # --- end #148
+
+# --- #151 MX tax: export IVA at 0% and the CFDI whose folio fiscal the export invoice records
+# (consumer: invoice-tax, epic #7; EximFlow records the folio fiscal, it never stamps or cancels a
+# CFDI). sat.gob.mx and diputados.gob.mx timed out on 2026-12-04, so the texts were read that day
+# on the Internet Archive's copies of the official URLs:
+# - Ley del IVA art. 29 fr. I (last reform DOF 12-11-2021): companies resident in Mexico apply 0%
+#   to goods exported definitively under the Ley Aduanera;
+# - CFF arts. 29, 29 Bis and 29-A (last reform DOF 09-04-2026): the CFDI, stamped by SAT or an
+#   authorised certification provider (PAC), who validates it, assigns its folio and adds SAT's
+#   seal; exports of goods not sold, or given free, need a CFDI too;
+# - RMF 2026 rule 2.7.1.19 (DOF 28-12-2025): the CFDI of a definitive export with pedimento clave
+#   A1 carries the complement SAT publishes (Comercio Exterior), with the tax id of the buyer's
+#   country of residence and, where needed, the consignee's;
+# - RGCE 2026 rule 3.1.38 (DOF 27-12-2025): an A1 export that is a sale (CFF art. 14) sends the
+#   CFDI and states its folios fiscales on the pedimento;
+# - Timbre Fiscal Digital 1.1 XSD: the folio fiscal is the 36-character UUID (RFC 4122), pattern
+#   [a-f0-9A-F]{8}-[a-f0-9A-F]{4}-[a-f0-9A-F]{4}-[a-f0-9A-F]{4}-[a-f0-9A-F]{12};
+# - CFDI 4.0 and Comercio Exterior 2.0 XSDs: the current versions.
+_RMF_2026: Final = (
+    "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/"
+    "RMF_2026-DOF-28122025.pdf"
+)
+_RMF_2026_COPY: Final = (
+    "https://web.archive.org/web/20261107050623/https://www.sat.gob.mx/minisitio/"
+    "NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf"
+)
+_RGCE_2026: Final = (
+    "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/"
+    "ReglasGeneralesComercioExteriorpara2026.pdf"
+)
+_RGCE_2026_COPY: Final = (
+    "https://web.archive.org/web/20260325022337/https://www.sat.gob.mx/minisitio/"
+    "NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf"
+)
+_TFD_XSD: Final = (
+    "https://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd"
+)
+_TFD_XSD_COPY: Final = (
+    "https://web.archive.org/web/20261031191630/https://www.sat.gob.mx/sitio_internet/cfd/"
+    "TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd"
+)
+_CFDI40_XSD: Final = "https://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd"
+_CFDI40_XSD_COPY: Final = (
+    "https://web.archive.org/web/20261031202629/http://www.sat.gob.mx/sitio_internet/cfd/4/"
+    "cfdv40.xsd"
+)
+_CCE20_XSD: Final = (
+    "https://www.sat.gob.mx/sitio_internet/cfd/ComercioExterior20/ComercioExterior20.xsd"
+)
+_CCE20_XSD_COPY: Final = (
+    "https://web.archive.org/web/20240909053805/http://www.sat.gob.mx/sitio_internet/cfd/"
+    "ComercioExterior20/ComercioExterior20.xsd"
+)
+# The folio fiscal (Timbre Fiscal Digital 1.1, attribute UUID). `^...$` keeps the string usable by
+# other regex engines (the API serves it); in Python `$` also matches before a trailing newline, so
+# check a value with `fullmatch`.
+_CFDI_UUID: Final = r"^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
+_CFDI_COMERCIO_EXTERIOR: Final = "cfdi_comercio_exterior"
+
+E_INVOICE: Final = (
+    EInvoiceScheme(
+        code="CFDI",
+        name="CFDI 4.0 (with Complemento de Comercio Exterior for exports)",
+        issued_through="Authorised certification provider (PAC) stamping for SAT",
+        destinations=(Destination.ABROAD, Destination.DOMESTIC),
+        reference_label="Folio fiscal (UUID)",
+        reference_pattern=re.compile(_CFDI_UUID),
+        notes=(
+            "Before it is issued, SAT or an authorised certification provider (PAC) validates "
+            "the CFDI, assigns its folio fiscal and adds SAT's digital seal (CFF arts. 29 fr. IV "
+            "and 29 Bis).",
+            "The folio fiscal is the 36-character UUID of the Timbre Fiscal Digital.",
+            "Exports of goods that are not sold, or are given free, also need a CFDI covering "
+            "the operation (CFF art. 29).",
+            "A definitive export with pedimento clave A1 carries the Complemento de Comercio "
+            "Exterior (version 2.0) with the tax id of the buyer's country of residence and, "
+            "where needed, the consignee's (RMF 2026 rule 2.7.1.19).",
+        ),
+        provenance=to_verify(
+            *sources(
+                CFF,
+                CFF_COPY,
+                _RMF_2026,
+                _RMF_2026_COPY,
+                _TFD_XSD,
+                _TFD_XSD_COPY,
+                _CFDI40_XSD,
+                _CFDI40_XSD_COPY,
+                _CCE20_XSD,
+                _CCE20_XSD_COPY,
+            ),
+            what=(
+                "Tax adviser, Mexico: confirm that every sale, domestic or export, is invoiced "
+                "with a CFDI 4.0 stamped by SAT or a PAC (CFF arts. 29, 29 Bis), that its folio "
+                "fiscal is the Timbre Fiscal Digital's 36-character UUID, and that RMF 2026 rule "
+                "2.7.1.19 (the Comercio Exterior 2.0 complement on A1 exports) is unchanged by "
+                "the 2026 amendments to the RMF."
+            ),
+        ),
+    ),
+)
+
+TAX_TREATMENTS: Final = (
+    TaxTreatment(
+        code="EXPORT_ZERO_RATE",
+        name="Export of goods (IVA 0%)",
+        applies_when=(
+            "A company resident in Mexico sells goods exported definitively under the Ley Aduanera"
+        ),
+        legal_basis="Ley del IVA art. 29 fr. I",
+        destinations=(Destination.ABROAD,),
+        effect=TaxEffect.ZERO_RATED,
+        direction=TradeDirection.EXPORT,
+        e_invoice="CFDI",
+        invoice_fields=(_CFDI_COMERCIO_EXTERIOR,),
+        notes=(
+            "The export CFDI carries the Complemento de Comercio Exterior when the export is "
+            "definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19).",
+            "When the A1 export is a sale, the CFDI is sent with the pedimento and its folio "
+            "fiscal is stated on it (RGCE 2026 rule 3.1.38).",
+        ),
+        # The pedimento proves the definitive export LIVA art. 29 fr. I zero-rates, and carries the
+        # CFDI's folio fiscal (RGCE 2026 rule 3.1.38). No source read gives a deadline for it.
+        evidence=EvidenceRule(
+            documents=("CUSTOMS_DEC",),
+            deadline=None,
+            provenance=to_verify(
+                *sources(LIVA, LIVA_COPY, _RGCE_2026, _RGCE_2026_COPY),
+                what=(
+                    "Tax adviser, Mexico: confirm that the export pedimento (clave A1), stating "
+                    "the CFDI's folio fiscal, is the proof of the definitive export that LIVA "
+                    "art. 29 fr. I taxes at 0% (RGCE 2026 rule 3.1.38), and whether any deadline "
+                    "applies to obtaining it."
+                ),
+            ),
+        ),
+        provenance=to_verify(
+            *sources(LIVA, LIVA_COPY, _RMF_2026, _RMF_2026_COPY, _RGCE_2026, _RGCE_2026_COPY),
+            what=(
+                "Tax adviser, Mexico: confirm that goods exported definitively by a company "
+                "resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I), that the export "
+                "CFDI needs the Comercio Exterior complement (RMF 2026 rule 2.7.1.19) with its "
+                "folio fiscal stated on the A1 pedimento (RGCE 2026 rule 3.1.38), and that no "
+                "legend is required on the invoice."
+            ),
+        ),
+    ),
+)
+# --- end #151
