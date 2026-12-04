@@ -371,8 +371,11 @@ CUSTOMS_VALUE_RULES: Final = (
 # TODO(verify): Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider
 # appointment for revenue of AED 50 million or more to 30 Oct 2026 (go-live 1 Jan 2027 unchanged)
 # and Ministerial Decision No. 197 of 2026 (in force 1 Oct 2026) amends Decision 243's exclusions
-# and storage; the verified UAE_E_INVOICE phase scope and notes still say 31 Jul 2026 and the
-# 2025 exclusions, so an expert updates that verified row.
+# (adds same-tax-group transactions for 24 months from 1 Jan 2027) and storage; the verified
+# UAE_E_INVOICE phase scope and notes still say 31 Jul 2026 and the 2025 exclusions, so an expert
+# updates that verified row (raised with the owner on #126; ticket §11). Both read 2026-12-04:
+# https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf
+# https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf
 
 VAT_LAW_EXPORT_READ: Final = (
     f"Federal Decree-Law No. 8 of 2017 (VAT) as amended, arts. 3 (5% standard rate) and 45(1) "
@@ -383,11 +386,14 @@ VAT_REGULATION_EXPORT_READ: Final = (
     f"Decision 100/2024 from 15 Nov 2024), art. 30(1), (3), (4), (7) and (9), accessed {ACCESSED}"
 )
 
-# Art. 30(1)(b): a customs declaration with Commercial Evidence, or a Shipping Certificate with
-# Official Evidence. Commercial Evidence (art. 30(4)(b)) is a sea, air or land carrier's document
+# Art. 30(1)(b): a customs declaration with Commercial Evidence, a Shipping Certificate with
+# Official Evidence, or (goods put into customs suspension) a customs declaration proving the
+# suspension of customs duties. Commercial Evidence (art. 30(4)(b)) is a sea, air or land carrier's document
 # proving the goods' transfer and departure, including air waybills, sea waybills and land
 # waybills (CMR); a bill of lading is the sea carrier's document of that kind. Official Evidence
 # (art. 30(4)(a)) is customs' export (exit) certificate, recorded on the export declaration (#114).
+# TODO(verify): "BL" is inferred: art. 30(4)(b) lists air, sea and land waybills and manifests, not
+# bills of lading; kept as the sea carrier's document until the FTA's export guide confirms it.
 EXPORT_EVIDENCE: Final = ("CUSTOMS_DEC", "BL", "SWB", "AWB", "CMR")
 
 TAX_TREATMENTS: Final = (
@@ -413,8 +419,10 @@ TAX_TREATMENTS: Final = (
                 rule=(
                     "The goods are exported, or put into customs suspension, within 90 days of "
                     "the date of supply, and the exporter keeps the customs declaration with "
-                    "commercial evidence, or a shipping certificate with official evidence; the "
-                    "FTA may extend the 90 days on a written application (art. 30(7))"
+                    "commercial evidence, a shipping certificate with official evidence, or, "
+                    "for goods put into customs suspension, the customs declaration proving the "
+                    "suspension of customs duties (art. 30(1)(b)); the FTA may extend the 90 "
+                    "days on a written application (art. 30(7))"
                 ),
             ),
             consequence=(
@@ -435,9 +443,10 @@ TAX_TREATMENTS: Final = (
         ),
         notes=(
             "Evidence: the customs declaration and commercial evidence (air, sea or land waybill "
-            "or manifest), or a shipping certificate and official evidence (customs' export or "
-            "exit certificate, or the destination authority's entry certificate) (art. 30(1)(b) "
-            "and (4)).",
+            "or manifest), a shipping certificate and official evidence (customs' export or "
+            "exit certificate, or the destination authority's entry certificate), or, for goods "
+            "put into customs suspension, the customs declaration proving the suspension of "
+            "customs duties (art. 30(1)(b) and (4)).",
             "The evidence identifies the supplier, the consignor, the goods, the value, the "
             "destination, and the mode of transport and route (art. 30(5)).",
             "An indirect export (the overseas customer exports) is zero-rated on the same 90 "

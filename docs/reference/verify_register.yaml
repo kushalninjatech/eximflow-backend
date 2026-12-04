@@ -575,13 +575,14 @@ items:
   - id: AE-EXPORT-EVIDENCE
     country: AE
     topic: Export evidence and its 90 days
-    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps the customs declaration with commercial evidence (air, sea or land waybill or manifest; a bill of lading counted as the sea carrier's document) or a shipping certificate with official evidence (customs' exit certificate); otherwise VAT is charged at 5% (art. 30(9))."
+    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps the customs declaration with commercial evidence (air, sea or land waybill or manifest; a bill of lading counted as the sea carrier's document) a shipping certificate with official evidence (customs' exit certificate), or, for goods put into customs suspension, the customs declaration proving the suspension of customs duties (art. 30(1)(b)(3)); otherwise VAT is charged at 5% (art. 30(9))."
     used_in: Export evidence deadline and documents on AE export invoices and shipments.
     why: A wrong deadline or document list lets the zero rate lapse unnoticed, or chases documents the FTA doesn't need.
     source: VAT Executive Regulation art. 30(1), (4), (7) and (9) as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
     expert: tax adviser
     anchors:
       - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED:evidence"}
+      - {path: app/packs/ae/facts.py, text: "is inferred: art. 30(4)(b) lists air, sea and land waybills"}
   - id: AE-DESIGNATED-ZONE-VAT
     country: AE
     topic: Supplies into Designated Zones
@@ -598,14 +599,14 @@ items:
     assumed: "The verified UAE_E_INVOICE row keeps Decisions 243 and 244 of 2025 as published: phase 1 (revenue AED 50 million or more) says the Accredited Service Provider is appointed by 31 Jul 2026; Decision 66/2026 moved that to 30 Oct 2026 (go-live 1 Jan 2027 unchanged) and Decision 197/2026 (from 1 Oct 2026) amends Decision 243's exclusions and storage."
     used_in: E-invoice scheme shown on the AE country pack; the e-invoice reference an in-scope AE export invoice needs.
     why: The scheme's scope text and exclusions are out of date, though its implementation dates and thresholds are unchanged.
-    source: Ministerial Decision No. 66 of 2026 amending Decision 244 of 2025 (mof.gov.ae, May 2026); Ministerial Decision No. 197 of 2026 amending Decision 243 of 2025 (mof.gov.ae, Oct 2026), read 2026-12-04.
+    source: "Ministerial Decision No. 66 of 2026 amending Decision 244 of 2025, art. 1 (https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf); Ministerial Decision No. 197 of 2026 amending Decision 243 of 2025, arts. 2 (new art. 4 exclusions, incl. same-tax-group transactions for 24 months from 1 Jan 2027; new art. 11 storage) and 4 (in force 1 Oct 2026) (https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf); both read 2026-12-04. Raised with the owner on #126 (ticket §11: verified e-invoice fields are not edited here)."
     expert: tax adviser
     anchors:
       - {path: app/packs/ae/facts.py, text: "Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider"}
   - id: AE-MOFA-ATTESTATION
     country: AE
     topic: MoFA attestation of import documents
-    assumed: A commercial invoice for goods imported into the UAE valued at AED 10,000 or more is attested by the Ministry of Foreign Affairs through eDAS (AED 150, paid within 14 days of the customs declaration; AED 500 fine per invoice after that), in every emirate; the certificate of origin is attested with it.
+    assumed: A commercial invoice for goods imported into the UAE valued at AED 10,000 or more is attested by the Ministry of Foreign Affairs through eDAS (AED 150, paid within 14 days of the customs declaration; AED 500 fine per invoice after that), in every emirate, unless exempt (GCC-made goods, goods discharged in a free zone); the certificate of origin is attested with it only where the relevant authority requires it (the MoFA FAQ is inconsistent on whether that is every import).
     used_in: Declarations printed on commercial invoices and certificates of origin a UAE company issues on its imports (ADR 0124).
     why: Unattested import invoices are fined per invoice; a certificate of origin attested when not required costs a fee for nothing.
     source: Dubai Customs Notice 11/2022 (dubaicustoms.gov.ae, under Cabinet Decision 38/2022 as amended by 94/2022, in force 1 Feb 2023); MoFA eDAS 2.0 service page and FAQs (mofa.gov.ae), read 2026-12-04.

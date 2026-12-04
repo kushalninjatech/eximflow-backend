@@ -17,6 +17,11 @@ engine, `app/rules/starter/packs`), which this pack does not write.
 Read on 2026-12-04 (every datum stays to verify until a UAE customs broker signs it off).
 TODO(verify): MoFA attestation of import invoices and certificates of origin: the AED 10,000
 threshold, the 14 days, and whether a certificate of origin must be attested on every import.
+The FAQ is not consistent on the last point: one answer makes the certificate of origin upload
+optional "upon the compliance requirement from the related Authority", another charges a
+"Mandatory COO Payment" per declaration. So the certificate-of-origin wording says "where the
+relevant authority requires it" until a broker settles it, and both declarations name the FAQ's
+exemptions (GCC-made goods; goods discharged in a free zone).
 """
 
 from __future__ import annotations
@@ -46,7 +51,8 @@ DOCUMENT_DECLARATIONS: Final = (
         document_types=frozenset({"CI"}),
         text=(
             "Commercial invoice for import into the UAE: to be attested by the UAE Ministry of "
-            "Foreign Affairs (eDAS) when the goods are valued at AED 10,000 or more."
+            "Foreign Affairs (eDAS) when the goods are valued at AED 10,000 or more, unless "
+            "exempt (goods made in the GCC, or goods discharged in a free zone)."
         ),
         directions=(TradeDirection.IMPORT,),
         sources=SOURCES,
@@ -56,8 +62,10 @@ DOCUMENT_DECLARATIONS: Final = (
         code="ae.coo.mofa_attestation",
         document_types=frozenset({"COO"}),
         text=(
-            "Certificate of origin for import into the UAE: to be attested by the UAE Ministry of "
-            "Foreign Affairs (eDAS) with the commercial invoice."
+            "Certificate of origin for import into the UAE: where the relevant authority requires "
+            "it, to be attested by the UAE Ministry of Foreign Affairs (eDAS) with a commercial "
+            "invoice for goods valued at AED 10,000 or more, unless exempt (goods made in the "
+            "GCC, or goods discharged in a free zone)."
         ),
         directions=(TradeDirection.IMPORT,),
         sources=SOURCES,

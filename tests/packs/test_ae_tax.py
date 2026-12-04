@@ -81,6 +81,12 @@ def test_ac1_export_zero_rated_90_days() -> None:
         90,
         None,
     )
+    # All three art. 30(1)(b) routes, the third for goods put into customs suspension.
+    assert "commercial evidence" in ev.deadline.rule
+    assert "shipping certificate with official evidence" in ev.deadline.rule
+    assert "customs declaration proving the suspension of customs duties" in ev.deadline.rule
+    [evidence_note] = [n for n in t.notes if n.startswith("Evidence:")]
+    assert "proving the suspension of customs duties" in evidence_note
     assert ev.consequence is not None
     assert ev.consequence.startswith("Standard rate (5%) applies")
     assert "art. 30(9)" in ev.consequence
@@ -131,6 +137,11 @@ def test_ac2_e_invoice_phases_sourced() -> None:
     entry = _entry("AE-E-INVOICE-AMENDMENTS")
     assert entry.expert == "tax adviser"
     assert "30 Oct 2026" in entry.assumed
+    # Both amending decisions are cited by their official PDF.
+    md_66 = "https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026"
+    md_197 = "https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026"
+    assert md_66 in entry.source
+    assert md_197 in entry.source
 
 
 # ---------------------------------------------------------------------------------------------
@@ -156,6 +167,13 @@ def test_ac3_mofa_attestation_on_imports() -> None:
         assert d.label is None
         assert d.placeholders() == ()
     assert "AED 10,000" in by_code[MOFA_CI].text
+    # The FAQ's exemptions qualify both sentences, and the COO one is conditional: the FAQ does
+    # not settle whether a COO is attested on every import.
+    for code in (MOFA_CI, MOFA_COO):
+        text = by_code[code].text
+        assert "unless exempt (goods made in the GCC, or goods discharged in a free zone)" in text
+    assert "where the relevant authority requires it" in by_code[MOFA_COO].text
+    assert "AED 10,000" in by_code[MOFA_COO].text
 
     # A UAE company's import invoice and certificate of origin print them, after the global one.
     ci = [d.code for d in declarations_for("AE", _facts("CI", IMPORT))]
