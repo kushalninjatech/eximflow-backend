@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #233 si draft
+from app.models.si_draft import ShippingInstructionDraft  # noqa: E402
+
+__all__ += ["ShippingInstructionDraft"]
