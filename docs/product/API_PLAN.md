@@ -69,10 +69,10 @@ Rules added by this plan:
 | `GET /tasks?assignee=&status=&due_before=&subject_type=&subject_id=` | My tasks, team tasks and a record's tasks | TSK-01, SHP-03k | C2 | main |
 | `POST /tasks` · `GET/PATCH/DELETE /tasks/{id}` · `POST /tasks/{id}/restore` · `POST /tasks/{id}/checklist-items` · `PATCH/DELETE /tasks/{id}/checklist-items/{id}` | Tasks on any record: create, open, edit, archive, restore, checklist (shipment tasks go through the coordinator) | TSK-02, SHP-03k | C2 | main |
 | `GET/POST /comments?subject_type=&subject_id=` · `PATCH/DELETE /comments/{id}` · `GET /comments/{id}/revisions` | Notes with @mentions; edit history | W-08 | P1 | main |
-| `POST /interactions` · `GET /interactions?subject…` | Log a call, meeting or follow-up | ENQ-05, INB-05 | C1 | main |
+| `POST /interactions` · `GET /interactions?subject_type=&subject_id=&created_by=&kind=&from=&to=&contact_id=` · `GET/PATCH/DELETE /interactions/{id}` | Log a call, meeting or follow-up (optionally with a follow-up task); my calls across records; edit by the author within 7 days; archive | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | new (`/shipments/calendar` covers shipments only) |
-| `GET/POST /playbooks` · `PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | new |
+| `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
 
 ## 2. Access, workspace and settings (A, B, Q)
 
@@ -322,7 +322,7 @@ Rules added by this plan:
 | `GET /realisations` · `POST /realisations/{id}/stages` | Register; record stages (FIRA, e-BRC) | RLS-01, RLS-04 | C6 | main |
 | `GET/POST /irms` · `GET /irms/{id}` · `POST /irms/{id}/allocations` · `DELETE /irms/{id}/allocations/{aid}` | Inward remittances and mapping to SB/invoices; undo a mapping | RLS-02/03 | C6 | main |
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
-| `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | new |
+| `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | main |
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
@@ -351,6 +351,7 @@ Rules added by this plan:
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
 | `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
+| `/dashboards` CRUD · `POST /dashboards/{id}/restore` | Saved dashboards: sets of report widgets, personal or team, one team default (ADR 0392) | RPT-01, RPT-15 | C7 | main |
 | `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
 | `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
@@ -364,7 +365,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | new |
+| `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |
 | `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |
@@ -401,14 +402,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **716 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **740 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 672 |
-| `change` (exists in part, or needs work) | 33 |
-| `new` | 81 |
-| **Total the screens need** | **786** |
+| `main` (exists, serves the screen) | 684 |
+| `change` (exists in part, or needs work) | 44 |
+| `new` | 68 |
+| **Total the screens need** | **796** |
 
 New endpoints by phase:
 
@@ -423,11 +424,11 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 0 |
 | **Core v1 (C0–C7)** | **2** |
-| P1 | 53 |
+| P1 | 40 |
 | P2 | 23 |
 | AI | 3 |
 
-Live routes no row maps: **27** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
+Live routes no row maps: **28** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
 
 <details><summary>Unmapped routes</summary>
 
@@ -441,6 +442,7 @@ Live routes no row maps: **27** (health, reference data, webhooks, AI governance
 - `GET /healthz`
 - `DELETE /licences/{licence_id}/links/{link_id}`
 - `GET /readyz`
+- `GET /realisation-requests/{request_id}`
 - `GET /reference/container-types`
 - `GET /reference/countries`
 - `GET /reference/currencies`

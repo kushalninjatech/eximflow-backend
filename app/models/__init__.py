@@ -534,3 +534,32 @@ __all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisati
 from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
 
 __all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.models.realisation_request import (  # noqa: E402
+    RealisationRequest,
+    RealisationRequestInvoice,
+    RealisationRequestLink,
+)
+
+__all__ += ["RealisationRequest", "RealisationRequestInvoice", "RealisationRequestLink"]
+# --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.models.claim import Claim, ClaimEvent  # noqa: E402
+
+__all__ += ["Claim", "ClaimEvent"]
+
+
+# --- #185 playbooks
+from app.models.playbook import Playbook  # noqa: E402
+
+__all__ += ["Playbook"]
+
+
+# --- #253 dashboards
+from app.models.dashboard import Dashboard  # noqa: E402
+
+__all__ += ["Dashboard"]
