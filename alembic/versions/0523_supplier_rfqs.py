@@ -1,7 +1,7 @@
 """supplier RFQs: requests for quotation sent to suppliers, their quotes and the award
 
 Revision ID: 0523
-Revises: 0499
+Revises: 0581
 Create Date: 2026-12-04
 
 Written by hand (#235, BM-73).
@@ -34,7 +34,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0523"
-down_revision: str | None = "0499"
+down_revision: str | None = "0581"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
