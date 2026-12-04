@@ -650,3 +650,9 @@ __all__ += ["DocumentSet", "DocumentSetItem"]
 from app.models.origin import OriginWorksheet  # noqa: E402
 
 __all__ += ["OriginWorksheet"]
+
+
+# --- #308 cases
+from app.models.case import Case, CaseLink, CaseSettings  # noqa: E402
+
+__all__ += ["Case", "CaseLink", "CaseSettings"]

@@ -389,6 +389,13 @@ from app.api.v1.endpoints import origin  # noqa: E402
 api_router.include_router(origin.router)
 
 
+# --- #308 cases
+from app.api.v1.endpoints import cases  # noqa: E402
+
+api_router.include_router(cases.router)
+api_router.include_router(cases.settings_router)
+
+
 # --- #74 data-residency notes
 from app.api.v1.endpoints import residency  # noqa: E402
 

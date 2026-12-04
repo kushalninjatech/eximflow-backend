@@ -239,6 +239,11 @@ KINDS[SubjectType.SUPPLIER_RFQ] = _Kind(
     SupplierRfq, SupplierRfq.id, SupplierRfq.ref, None, SupplierRfq.archived_at
 )
 
+# --- #308 cases
+from app.models.case import Case  # noqa: E402
+
+KINDS[SubjectType.CASE] = _Kind(Case, Case.id, Case.ref, Case.subject, Case.archived_at)
+
 
 def _null_text() -> ColumnElement[str]:
     return cast(literal(None), String)
@@ -537,6 +542,12 @@ _SOURCES[SubjectType.CLAIM] = [
 
 # --- #235 supplier rfqs
 _SOURCES[SubjectType.SUPPLIER_RFQ] = [_own(SubjectType.SUPPLIER_RFQ, "ref", SupplierRfq.ref)]
+
+# --- #308 cases
+_SOURCES[SubjectType.CASE] = [
+    _own(SubjectType.CASE, "ref", Case.ref),
+    _own(SubjectType.CASE, "subject", Case.subject),
+]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
