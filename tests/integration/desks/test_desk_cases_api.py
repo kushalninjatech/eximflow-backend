@@ -48,8 +48,17 @@ async def test_list_and_get_a_case_with_its_next_steps(
     assert item["last_turn_status"] == "completed"
     assert [i["key"] for i in item["open_items"]] == ["booking"]
     assert item["open_items"][0]["provenance_label"] == "Worked out from your records"
+    shipment_ref = (
+        await client.get(f"/api/v1/shipments/{shipment_id}", headers=ws.headers())
+    ).json()["ref"]
     assert item["links"] == [
-        {"subject_type": "shipment", "subject_id": shipment_id, "role": "subject"}
+        {
+            "subject_type": "shipment",
+            "subject_id": shipment_id,
+            "role": "subject",
+            "ref": shipment_ref,
+            "label": None,
+        }
     ]
     assert item["budget_usd_month"] == "0.5000"
     r = await client.get(f"{URL}/{case_id}", headers=ws.headers())
