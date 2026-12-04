@@ -6627,3 +6627,4 @@ SUPPLIER_RFQ_EVENTS: Final[dict[str, str]] = {
     "supplier_rfq.cancelled": "Request for quotation cancelled",
     "supplier_rfq.closed": "Request for quotation closed",
 }
+SUBJECT_LABELS.update({"supplier_rfq": "Request for quotation"})
