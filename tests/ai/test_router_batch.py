@@ -15,7 +15,7 @@ import pytest
 
 from app.ai.router.batch import MAX_BATCH_ITEMS, BatchInput, BatchTicket
 from app.ai.router.router import Reason, RunContext
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import (
     LLMMessage,
     LLMUsage,
@@ -59,12 +59,12 @@ def reply(**kw: Any) -> FakeReply:
 
 async def submit(h: ExtHarness, ctx: TenantContext, n: int = 3, **kw: Any) -> BatchTicket:
     return await h.router.submit_batch(
-        ctx, "intent_batch", items=items(n), output_type=MessageIntent, meta=META, **kw
+        ctx, "intent_batch", items=items(n), output_type=IntakeClassification, meta=META, **kw
     )
 
 
 async def collect(h: ExtHarness, ctx: TenantContext, ticket: BatchTicket) -> Any:
-    return await h.router.collect_batch(ctx, ticket, output_type=MessageIntent)
+    return await h.router.collect_batch(ctx, ticket, output_type=IntakeClassification)
 
 
 # ================================================================ AI on
@@ -97,7 +97,7 @@ async def test_batch_results_become_ai_runs_rows_with_mode_batch_and_batch_costs
     assert set(collection.results) == {"item-0", "item-1", "item-2"}
     for result in collection.results.values():
         assert result.ok
-        assert result.output == MessageIntent.model_validate(VALID_INTENT)
+        assert result.output == IntakeClassification.model_validate(VALID_INTENT)
         assert result.cost_usd == BATCH_COST
         assert result.usage == USAGE
     for finish in h.recorder.finished.values():
@@ -366,7 +366,7 @@ async def test_batch_judge_excludes_the_generators_family(
             tenant_a,
             "judge_batch",
             items=items(1),
-            output_type=MessageIntent,
+            output_type=IntakeClassification,
             meta=META,
             feature=AIFeature.SMART_INBOX,
         )
@@ -374,7 +374,7 @@ async def test_batch_judge_excludes_the_generators_family(
         tenant_a,
         "judge_batch",
         items=items(1),
-        output_type=MessageIntent,
+        output_type=IntakeClassification,
         meta=META,
         feature=AIFeature.SMART_INBOX,
         exclude_family="anthropic",
@@ -458,7 +458,7 @@ async def test_batch_calls_are_checked(tmp_path: Path, tenant_a: TenantContext) 
     h = make_ext(tmp_path)
     with pytest.raises(ValueError, match="not a batch task"):
         await h.router.submit_batch(
-            tenant_a, "message_intent", items=items(1), output_type=MessageIntent, meta=META
+            tenant_a, "intake_classify", items=items(1), output_type=IntakeClassification, meta=META
         )
     with pytest.raises(ValueError, match="at least one item"):
         await submit(h, tenant_a, 0)
@@ -467,14 +467,14 @@ async def test_batch_calls_are_checked(tmp_path: Path, tenant_a: TenantContext) 
             tenant_a,
             "intent_batch",
             items=[*items(1), *items(1)],
-            output_type=MessageIntent,
+            output_type=IntakeClassification,
             meta=META,
         )
     with pytest.raises(ValueError, match="at most"):
         await submit(h, tenant_a, MAX_BATCH_ITEMS + 1)
     from app.ai.schemas.intake import ReplyDraft
 
-    with pytest.raises(TypeError, match=r"produces message_intent\.v1"):
+    with pytest.raises(TypeError, match=r"produces intake_classification\.v1"):
         await h.router.submit_batch(
             tenant_a, "intent_batch", items=items(1), output_type=ReplyDraft, meta=META
         )
@@ -508,7 +508,7 @@ async def test_ai_off_shared_batch_task_raises_for_the_callers_feature(
             tenant_a,
             "judge_batch",
             items=items(1),
-            output_type=MessageIntent,
+            output_type=IntakeClassification,
             meta=META,
             feature=AIFeature.DOCUMENT_READING,
             exclude_family="anthropic",

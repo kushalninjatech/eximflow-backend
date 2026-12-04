@@ -23,11 +23,11 @@ from app.clients.speech.fake import FakeSpeechToText
 from app.core.constants import ModelTier
 from tests.ai.conftest import spec, task
 
-# Test-only tasks reuse the message-intent schema and get their own prompt files.
+# Test-only tasks reuse the intake-classification schema and get their own prompt files.
 EXTRA_PROMPTS = {
-    "judge_intent": ("message_intent.v1", "Judge another model's intent classification."),
-    "judge_batch": ("message_intent.v1", "Judge intent classifications in bulk."),
-    "intent_batch": ("message_intent.v1", "Classify inbound messages in bulk."),
+    "judge_intent": ("intake_classification.v1", "Judge another model's intent classification."),
+    "judge_batch": ("intake_classification.v1", "Judge intent classifications in bulk."),
+    "intent_batch": ("intake_classification.v1", "Classify inbound messages in bulk."),
     "note_transcribe": ("transcript.v1", "Transcribe a voice note. Trade vocabulary: CIF, FOB."),
 }
 
@@ -72,7 +72,7 @@ def transcribe_task(**kw: Any) -> TaskSpec:
 
 def ext_config(**overrides: TaskSpec) -> RouterConfig:
     tasks: dict[str, TaskSpec] = {
-        "message_intent": task(),
+        "intake_classify": task(),
         "judge_intent": task(feature=None, feature_from_caller=True, exclude_family=True),
         "intent_batch": batch_task(),
         "judge_batch": batch_task(feature=None, feature_from_caller=True, exclude_family=True),

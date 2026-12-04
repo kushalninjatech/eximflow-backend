@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.ai.router.router import Reason, RunContext
 from app.ai.router.selector import narrow_choices
 from app.ai.schemas import OUTPUT_SCHEMAS
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMMessage, ProviderUnavailableError
 from app.core.ai_features import AIFeature
 from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus
@@ -28,10 +28,10 @@ MSG = [LLMMessage.user("Please quote 500 kg of cumin seeds CIF Hamburg.")]
 
 
 async def classify(
-    h: ExtHarness, ctx: TenantContext, task_name: str = "message_intent", **kw: Any
+    h: ExtHarness, ctx: TenantContext, task_name: str = "intake_classify", **kw: Any
 ) -> Any:
     return await h.router.run(
-        ctx, task_name, messages=MSG, output_type=MessageIntent, meta=META, **kw
+        ctx, task_name, messages=MSG, output_type=IntakeClassification, meta=META, **kw
     )
 
 
@@ -47,7 +47,7 @@ async def test_candidate_outside_the_cells_regions_is_skipped_with_the_reason(
 ) -> None:
     # Cell "eu": a-1 is global-only, o-1 processes in the EU.
     h = make_ext(tmp_path, regions=("eu",))
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
     result = await classify(h, tenant_a)
     assert result.ok
     assert result.model == "o-1"
@@ -74,7 +74,7 @@ async def test_global_models_are_admitted_only_when_the_cell_lists_global(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
     h = make_ext(tmp_path, regions=("in", "global"))
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     assert (await classify(h, tenant_a)).model == "a-1"
 
 
@@ -82,7 +82,7 @@ async def test_no_cell_regions_means_no_residency_restriction(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
     h = make_ext(tmp_path, regions=())
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     result = await classify(h, tenant_a)
     assert result.model == "a-1"
     assert skips(result) == []
@@ -93,8 +93,8 @@ async def test_region_skip_and_unavailable_provider_still_defers(
 ) -> None:
     # a-1 outside the region; o-1 and g-1 down: providers may come back, so the run is deferred.
     h = make_ext(tmp_path, regions=("eu", "in"))
-    h.o.push("message_intent", ProviderUnavailableError("openai", "o-1", "503"))
-    h.g.push("message_intent", ProviderUnavailableError("google", "g-1", "503"))
+    h.o.push("intake_classify", ProviderUnavailableError("openai", "o-1", "503"))
+    h.g.push("intake_classify", ProviderUnavailableError("google", "g-1", "503"))
     result = await classify(h, tenant_a)
     assert result.status is AIRunStatus.DEFERRED
     assert result.reason == Reason.PROVIDERS_UNAVAILABLE
@@ -105,7 +105,7 @@ async def test_region_and_cost_ceiling_together_need_review_as_no_eligible_model
 ) -> None:
     from decimal import Decimal
 
-    cfg = ext_config(message_intent=task(cost_ceiling_usd=Decimal("0.000001")))
+    cfg = ext_config(intake_classify=task(cost_ceiling_usd=Decimal("0.000001")))
     h = make_ext(tmp_path, cfg, regions=("eu",))
     result = await classify(h, tenant_a)
     assert result.status is AIRunStatus.NEEDS_REVIEW
@@ -155,7 +155,7 @@ async def test_same_family_judge_is_skipped_and_another_family_judges(
 async def test_only_same_family_candidates_need_review_and_call_nothing(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
-    cfg = ext_config(message_intent=task(primary="a-1", fallbacks=()))
+    cfg = ext_config(intake_classify=task(primary="a-1", fallbacks=()))
     h = make_ext(tmp_path, cfg)
     result = await classify(h, tenant_a, exclude_family="anthropic")
     assert result.status is AIRunStatus.NEEDS_REVIEW
@@ -176,7 +176,7 @@ async def test_any_structured_task_may_exclude_a_family(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
     h = make_ext(tmp_path)
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
     result = await classify(h, tenant_a, exclude_family="anthropic")
     assert result.model == "o-1"
 
@@ -184,11 +184,11 @@ async def test_any_structured_task_may_exclude_a_family(
 async def test_second_opinion_after_a_fallback_comes_from_a_third_family(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
-    cfg = ext_config(message_intent=task(second_opinion=True))
+    cfg = ext_config(intake_classify=task(second_opinion=True))
     h = make_ext(tmp_path, cfg)
-    h.a.push("message_intent", ProviderUnavailableError("anthropic", "a-1", "503"))
-    h.o.push("message_intent", VALID_INTENT)  # the answer comes from openai
-    h.a.push("message_intent", ProviderUnavailableError("anthropic", "a-1", "503"))
+    h.a.push("intake_classify", ProviderUnavailableError("anthropic", "a-1", "503"))
+    h.o.push("intake_classify", VALID_INTENT)  # the answer comes from openai
+    h.a.push("intake_classify", ProviderUnavailableError("anthropic", "a-1", "503"))
     result = await classify(h, tenant_a)
     second = [c for c in h.calls() if c.purpose is LLMCallPurpose.SECOND_OPINION]
     # The configured second opinion (o-1, first non-anthropic) would have judged itself.
@@ -243,7 +243,7 @@ async def test_fixed_task_refuses_another_feature(tmp_path: Path, tenant_a: Tena
     h = make_ext(tmp_path)
     with pytest.raises(ValueError, match="runs under smart_inbox"):
         await classify(h, tenant_a, feature=AIFeature.PURSER)
-    assert h.router.resolve_feature("message_intent", AIFeature.SMART_INBOX) is (
+    assert h.router.resolve_feature("intake_classify", AIFeature.SMART_INBOX) is (
         AIFeature.SMART_INBOX
     )
 
@@ -319,5 +319,5 @@ async def test_router_refuses_a_type_unrelated_to_the_tasks_schema(
     h = make_ext(tmp_path, selection_config())
     with pytest.raises(TypeError, match=r"produces test_selection\.v1"):
         await h.router.run(
-            tenant_a, selection_task, messages=MSG, output_type=MessageIntent, meta=META
+            tenant_a, selection_task, messages=MSG, output_type=IntakeClassification, meta=META
         )

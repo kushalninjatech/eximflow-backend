@@ -14,7 +14,7 @@ from pydantic import SecretStr
 
 from app.ai.router.config import get_router_config
 from app.ai.router.router import ModelRouter, Reason, RouterResult, RunContext
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMMessage
 from app.core.ai_features import AIFeature
 from app.core.config import Settings
@@ -44,7 +44,7 @@ async def judge(
         task_name,
         generated=Generated(model=generator),
         messages=MSG,
-        output_type=MessageIntent,
+        output_type=IntakeClassification,
         meta=META,
         **kw,
     )
@@ -78,11 +78,11 @@ async def test_another_family_judges_and_the_generators_is_skipped(
 async def test_the_harness_excludes_the_family_even_when_the_task_does_not_ask(
     tmp_path: Path, tenant_a: TenantContext
 ) -> None:
-    """`message_intent` isn't marked `exclude_family`; as a judge it still never answers from
+    """`intake_classify` isn't marked `exclude_family`; as a judge it still never answers from
     the generator's family."""
     h = make_ext(tmp_path)
-    h.o.push("message_intent", VALID_INTENT)
-    result = await judge(h, tenant_a, "message_intent", "a-1")
+    h.o.push("intake_classify", VALID_INTENT)
+    result = await judge(h, tenant_a, "intake_classify", "a-1")
     assert result.model == "o-1"
     assert h.a.calls == []
 
@@ -134,7 +134,7 @@ class SameFamilyRouter:
         self.asked.append(kw.get("exclude_family"))
         return RouterResult(
             status=AIRunStatus.SUCCEEDED,
-            output=MessageIntent.model_validate(VALID_INTENT),
+            output=IntakeClassification.model_validate(VALID_INTENT),
             run=AIRunRef(id=uuid.uuid4(), created_at=datetime(2026, 12, 2, tzinfo=UTC)),
             trace_id="t",
             task=task_name,
@@ -156,7 +156,7 @@ async def test_a_verdict_from_the_generators_family_is_refused(
             "judge_intent",
             generated=Generated(model="a-1"),
             messages=MSG,
-            output_type=MessageIntent,
+            output_type=IntakeClassification,
             meta=META,
             feature=AIFeature.SMART_INBOX,
         )
