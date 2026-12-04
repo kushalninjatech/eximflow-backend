@@ -112,6 +112,7 @@ SERIES: dict[ComposeDocType, str] = {
     # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
     ComposeDocType.LC_TERMS: "lc_terms_sheet",
     ComposeDocType.COA: "certificate_of_analysis",
+    ComposeDocType.CLP: "container_load_plan",  # --- #274
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -322,6 +323,8 @@ class ComposeService:
         if not stored.created:
             existing = await self._r.generated.by_document(document.id)
             if existing is not None:
+                # --- #233 si draft
+                await _record_si_drafted(self._r, self._ctx, loaded, document.id, existing)
                 return await self._read(existing)
 
         await self._supersede(document.lineage_id, keep=document.id)
@@ -356,6 +359,8 @@ class ComposeService:
                 updated_by=self._ctx.actor_id,
             )
         )
+        # --- #233 si draft
+        await _record_si_drafted(self._r, self._ctx, loaded, document.id, gen)
         await self._check(gen, ctx, printed)
         await self._propose(gen)
         await self._r.audit.record(
@@ -942,3 +947,31 @@ class ComposeService:
             issued_at=gen.issued_at,
             created_at=gen.created_at,
         )
+
+
+# --- #233 si draft (ADR 0353)
+async def _record_si_drafted(
+    repos: ComposeRepositories,
+    ctx: TenantContext,
+    loaded: Loaded,
+    document_id: uuid.UUID,
+    gen: GeneratedDocument,
+) -> None:
+    """A shipping instructions document records which draft version it was drafted from."""
+    if gen.document_type_code != ComposeDocType.SI.value or loaded.shipment is None:
+        return
+    from app.repositories.si_draft import SiDraftRepository
+    from app.services.si_draft_service import record_drafted
+
+    await record_drafted(
+        SiDraftRepository(repos.templates.db),
+        ctx,
+        shipment_id=loaded.shipment.id,
+        version=loaded.si_draft_version,
+        document_id=document_id,
+        generated_document_id=gen.id,
+        doc_number=gen.doc_number,
+    )
+
+
+# --- end #233

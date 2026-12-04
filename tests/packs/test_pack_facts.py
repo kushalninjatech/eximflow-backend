@@ -232,9 +232,12 @@ def test_us_filings_value_and_retention() -> None:
 
 def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() -> None:
     """Standard packs load verified facts; a row is `to_verify` only where its start event (or
-    edition) wasn't stated, and it says so."""
-    for code in ("AE", "CN", "JP", "KR", "MX", "CA", "ZA", "VN", "TH", "ID", "EG", "KE", "NG",
-                 "MA", "BD"):  # fmt: skip
+    edition) wasn't stated, and it says so.
+
+    A pack leaves this list when its Deep tickets start: TICKET_STANDARD §10 makes every new fact
+    `to_verify` until an expert signs it off (AE, CA, MX, ZA left on 2026-12-04; GB, BR, TR, SA
+    were never on it)."""
+    for code in ("CN", "JP", "KR", "VN", "TH", "ID", "EG", "KE", "NG", "MA", "BD"):  # fmt: skip
         for fact in get_pack(code).facts():
             if fact.status is FactStatus.TO_VERIFY:
                 assert isinstance(fact, RetentionRule), (code, fact)

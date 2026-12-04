@@ -21,7 +21,13 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.bank_constants import LCLinkType, ScrutinyDecision
-from app.core.rules_constants import LCAmendmentStatus, LCConditionKind, LCStatus, ShipmentTerm
+from app.core.rules_constants import (
+    LCAmendmentStatus,
+    LCConditionKind,
+    LCRole,
+    LCStatus,
+    ShipmentTerm,
+)
 from app.db.base import (
     ArchiveMixin,
     AuditMixin,
@@ -63,6 +69,18 @@ class LetterOfCredit(
             "opening_settled_amount >= 0 AND opening_settled_amount <= opening_drawn_amount",
             name="opening_utilisation_range",
         ),
+        # --- #349 import lc (ADR 0397): the role, its links, and no LC number before issue.
+        enum_check("role", LCRole),
+        CheckConstraint(
+            "role = 'applicant' OR (purchase_order_id IS NULL AND beneficiary_party_id IS NULL)",
+            name="applicant_links",
+        ),
+        CheckConstraint("role = 'beneficiary' OR sales_order_id IS NULL", name="beneficiary_links"),
+        CheckConstraint(
+            "lc_number IS NOT NULL OR (role = 'applicant'"
+            " AND status IN ('application_draft', 'applied', 'cancelled'))",
+            name="number_when_issued",
+        ),
     )
 
     # RESTRICT: an LC is a bank record; it is never cascaded away (ADR 0040).
@@ -73,7 +91,8 @@ class LetterOfCredit(
         ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None
     )
     status: Mapped[str] = mapped_column(String(24), default=LCStatus.RECEIVED)
-    lc_number: Mapped[str] = mapped_column(String(35))  # 20
+    # None only on an applicant LC the bank hasn't issued yet (ADR 0397 §2).
+    lc_number: Mapped[str | None] = mapped_column(String(35))  # 20
     sequence: Mapped[str | None] = mapped_column(String(10), default=None)  # 27
     form: Mapped[str | None] = mapped_column(String(100), default=None)  # 40A
     issue_date: Mapped[date | None] = mapped_column(default=None)  # 31C
@@ -133,6 +152,18 @@ class LetterOfCredit(
     )
     # The scrutiny's own ETag (`GET/PUT /letters-of-credit/{id}/scrutiny`).
     scrutiny_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # --- #349 import lc (ADR 0397): beneficiary (export LC received) or applicant (import LC we
+    # apply for), the import purchase order it pays for and the supplier it favours.
+    role: Mapped[str] = mapped_column(
+        String(12), default=LCRole.BENEFICIARY, server_default=text("'beneficiary'")
+    )
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="RESTRICT"), default=None
+    )
+    beneficiary_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    # --- end #349
 
 
 class LCLink(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, Base):

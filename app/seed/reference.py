@@ -222,6 +222,9 @@ class ContainerTypeRow(SeedRow):
     is_reefer: bool
     is_open_top: bool
     is_tank: bool
+    # --- #274 typical capacity (ADR 0356); empty = unknown
+    max_payload_kg: Decimal | None = Field(default=None, gt=0, le=100000, decimal_places=2)
+    internal_volume_cbm: Decimal | None = Field(default=None, gt=0, le=200, decimal_places=3)
 
     def to_record(self) -> Record:
         record = super().to_record()

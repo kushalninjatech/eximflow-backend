@@ -66,12 +66,13 @@ Rules added by this plan:
 | `PATCH /me` | Profile: name, phone, time zone, language | SH-07 | C0 | main |
 | `PUT /me/signature` | Upload signature image used on documents | SH-07 | C0 | main |
 | `POST /support/requests` | Contact support: a message to the EximFlow team with the error reference (10 per member per hour) | ST-02, SH-05 | C0 | main |
+| `POST /access-requests` | Ask for access: tell the workspace owners and admins the member could not open a page (notification only; one per page per 24 h) | ST-03 | C0 | main |
 | `GET /tasks?assignee=&status=&due_before=&subject_type=&subject_id=` | My tasks, team tasks and a record's tasks | TSK-01, SHP-03k | C2 | main |
 | `POST /tasks` · `GET/PATCH/DELETE /tasks/{id}` · `POST /tasks/{id}/restore` · `POST /tasks/{id}/checklist-items` · `PATCH/DELETE /tasks/{id}/checklist-items/{id}` | Tasks on any record: create, open, edit, archive, restore, checklist (shipment tasks go through the coordinator) | TSK-02, SHP-03k | C2 | main |
 | `GET/POST /comments?subject_type=&subject_id=` · `PATCH/DELETE /comments/{id}` · `GET /comments/{id}/revisions` | Notes with @mentions; edit history | W-08 | P1 | main |
 | `POST /interactions` · `GET /interactions?subject_type=&subject_id=&created_by=&kind=&from=&to=&contact_id=` · `GET/PATCH/DELETE /interactions/{id}` | Log a call, meeting or follow-up (optionally with a follow-up task); my calls across records; edit by the author within 7 days; archive | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
-| `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | new (`/shipments/calendar` covers shipments only) |
+| `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
 | `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
 
 ## 2. Access, workspace and settings (A, B, Q)
@@ -127,6 +128,8 @@ Rules added by this plan:
 | `GET /parties/{id}/merge-preview?into_party_id=` · `POST /parties/{id}/merge {into_party_id}` | Preview, then merge duplicates: every reference re-pointed, redirect kept, verified bank accounts re-verified (ADR 0131) | PTY-09 | P1 | main |
 | `GET/POST /parties/{id}/credit-limits` · `GET/PATCH/DELETE /parties/{id}/credit-limits/{id}` · `GET /parties/{id}/exposure` | Internal and credit-insurer limits; exposure (open orders + shipped-not-invoiced + unpaid invoices) in base currency (ADR 0132) | PTY-03e, PTY-11, SO-08 | P1 | main |
 | `POST /orders/sales-orders/{id}/credit-approval {decision, note}` | Approve (and confirm) or refuse an order held over the credit limit; confirming over the limit answers 202 with the hold (ADR 0132) | SO-08 | P1 | main |
+| `/commission-agreements` CRUD | Commission agreements with sales representatives (party role `agent`): scope, basis, rate or fixed amount, when earned; terms hidden without cost visibility (ADR 0411) | PTY-03l | P1 | main |
+| `PUT /orders/sales-orders/{id}/agent {agent_id, commission_agreement_id?}` | Set the order's sales representative; the matching agreement is picked, or chosen when several match (ADR 0411) | SO-02a | P1 | main |
 | `GET/POST /parties/{id}/kyc-documents` · `GET/PATCH/DELETE /parties/{id}/kyc-documents/{id}` · `GET /kyc-documents?status=` | KYC files with expiry, status and reminders; the party's KYC status (ADR 0131) | PTY-03i, PTY-13 | P1 | main |
 | `GET /parties/{id}/memory` · `POST /memory/{id}/confirm, /reject` | AI-learned facts | PTY-12 | AI | main |
 
@@ -200,7 +203,7 @@ Rules added by this plan:
 | `/vendor-bills` CRUD + `/match` `/transitions` | Supplier bills against purchase orders, matched 2-way or 3-way within tolerances; payables (ADR 0141) | CST-01/02, PO-02 | P1 | main |
 | `GET/POST /inspections` · `GET/PATCH …/{id}` | QC and inspection records against a spec version; results per parameter judged deterministically; complete, cancel, disposition | QC-01 | P1 | main |
 | `GET/PATCH /inspections/{id}` | Certificate of analysis screen: spec vs results; the CoA itself is generated with `POST /documents/generate {type: COA, inspection_id}` (§10) | QC-02 | P1 | main |
-| `/purchasing/rfqs` CRUD + `/quotes` + `/award` | Supplier RFQs | RFQ-01 | P2 | new |
+| `GET/POST /purchasing/rfqs` · `GET/PATCH /purchasing/rfqs/{id}` · `POST /purchasing/rfqs/{id}/send` · `POST /purchasing/rfqs/{id}/quotes` · `POST /purchasing/rfqs/{id}/award` · `POST /purchasing/rfqs/{id}/transitions` | Supplier RFQs: send to suppliers (one approval each), record and replace quotes, award with an optional draft PO, cancel or close (#235; a request is cancelled, not deleted) | RFQ-01 | P2 | main |
 
 ## 7. Shipments (H)
 
@@ -215,6 +218,7 @@ Rules added by this plan:
 | `POST /shipments/{id}/bookings/{bid}/cancel` | Cancel a booking | SHP-06 | C2 | main |
 | `/shipments/{id}/containers` list/create/patch + `POST …/contents` | Containers and contents | SHP-03e, SHP-09/10 | C2 | main |
 | `DELETE /shipments/{id}/containers/{cid}` · `PATCH/DELETE …/contents/{content_id}` | Remove a container, re-allocate cargo | SHP-09/10 | C2 | main |
+| `GET /shipments/{id}/load-plan` | Container load plan: packages, weights and volumes per container against typical capacity, with warnings; `POST /documents/generate {type: CLP}` drafts the document (ADR 0356) | SHP-03e | C2 | main |
 | `POST /shipments/{id}/containers/{cid}/vgm {method, weights, signatory}` | VGM calculation; creates the VGM declaration document | SHP-12 | C2 | main |
 | `GET/PUT /shipments/{id}/packing-list` · `POST …/packing-list/finalize` | Package ranges, weights, CBM, marks, batches; totals; consistency with lines and containers; finalize drafts the PL document (ADR 0092) | SHP-11 | C2 | main |
 | `GET/POST /shipments/{id}/transport-documents` · `GET/PATCH …/{tid}` | BL/AWB record | SHP-14 | C2 | main |
@@ -223,17 +227,19 @@ Rules added by this plan:
 | `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` · `POST …/{code}/reference` | Required documents checklist (destination references, ADR 0285) | SHP-03f | C2 | main |
 | `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | main |
 | `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | main |
+| `GET/PUT /shipments/{id}/shipping-instructions` | Editable shipping instructions: master data plus a person's corrections (consignee, notify, B/L form, originals, freight payable at, LC clauses...), reset to master data, drafted and sent state; the SI document prints it (ADR 0353) | SHP-13 | C2 | main |
 | `POST /shipments/{id}/send-shipping-instructions` | Send the SI to the shipment's forwarder: its contact from master data, the current SI document attached, through `POST /messages` (the person's send is the approval, ADR 0096) | SHP-13 | C2 | main |
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
-| `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | new |
-| `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-18 | P1 | new |
+| `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change — missing: `POST /shipments/{id}/split`, `POST /shipments/merge` |
+| `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-03a, SHP-18 | P1 | main |
 | `GET/POST /freight-quotes` · `GET/PUT /freight-quotes/{id}` · `POST …/{id}/confirm` · `POST …/{id}/select` · `POST …/{id}/request-booking` · `POST /freight-quotes/requests` · `POST /freight-quotes/compare` | Freight quotes for a shipment (`?shipment_id=`): request, enter by hand, compare landed cost, select → booking | SHP-19 | P1 | change |
 | `POST /freight-quotes/{id}/parse-reply` | Read a forwarder's reply into the quote (AI; manual twin: `PUT /freight-quotes/{id}`) | SHP-19 | AI | main |
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
-| `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | new |
+| `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
+| `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
 
 ## 8. Customs (J)
 
@@ -253,6 +259,7 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `GET /letters-of-credit` · `GET /letters-of-credit/{id}` | Register and record | LC-01, LC-03 | C4 | main |
 | `POST /letters-of-credit` | Create by hand (MT700-shaped fields) or from MT700 text | LC-02 | C4 | main |
+| `POST /letters-of-credit/from-purchase-order/{id}` | Import LC application (we are the applicant) drafted from an import purchase order (ADR 0397) | LC-02 | C4 | main |
 | `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
 | `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | main |
@@ -263,7 +270,7 @@ Rules added by this plan:
 | `GET/POST /bank-submissions` · `GET/PATCH /bank-submissions/{id}` · `POST …/transitions` | Bills under LC, D/P, D/A or direct; FBN; status | BNK-01, BNK-02, LC-03f | C4 | main |
 | `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | main |
 | `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | main |
-| `/bank-facilities` CRUD + `/drawdowns` | Packing credit, PCFC, discounting | BNK-05 | P2 | new |
+| `/bank-facilities` CRUD · `POST /bank-facilities/{id}/drawdowns` · `POST /bank-facilities/{id}/drawdowns/{drawdown_id}/repay` | Packing credit, PCFC, discounting | BNK-05 | P2 | main |
 
 ## 10. Documents and templates (I, U)
 
@@ -326,7 +333,7 @@ Rules added by this plan:
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
-| `GET /compliance/calendar` | Renewals and obligations due | CMP-01 | P1 | new |
+| `GET /compliance/calendar` | Renewals and obligations due | CMP-01 | P1 | main |
 
 ## 13. Messages and inbox (N)
 
@@ -381,14 +388,15 @@ Rules added by this plan:
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
-| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) | Purser | AI-01 | AI | main |
+| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
 | `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | new |
 | Intake (webhook-driven, no new routes) | Inbox classification and linking | INB-06 | AI | main |
 | `GET /inbox/threads/{id}/analysis` · `POST /inbox/threads/{id}/draft-reply` | Smart inbox card; reply drafted by AI into Approvals | INB-06 | AI | main |
 | `POST /orders/requirements/{id}/analyse` · `GET …/analysis` | AI analysis of an enquiry (manual twin: edit the enquiry's lines) | ENQ-06 | AI | main |
 | `POST /inbox/messages/{id}/suggest-payment` | Payment suggested from a bank advice email (manual twin: `POST /payments`) | RCP-02 | AI | main |
 | `GET /ai/features` · `PUT /ai/features/{key}` | AI switches: each feature's effective state and mode (`off`, `shadow`, `on`), why, and the manual way; owners and admins turn features off or set them to measure in the background (ADR 0212) | AI-06, SET-01 | AI | main |
-| `GET /ai/accuracy` · `GET /ai/accuracy/{job}/samples` | Accuracy dashboard: per AI job, shadow comparisons with what people did, match rates with n and a Wilson interval, critical errors; examples of what AI would have done (ADR 0212) | AI-12 | AI | main |
+| `GET /ai/accuracy` · `GET /ai/accuracy/{job}/samples` · `POST /ai/accuracy/samples/{sample_id}/review` | Accuracy dashboard: per AI job, shadow comparisons with what people did, match rates with n and a Wilson interval, critical errors; examples of what AI would have done; a reviewer's note on a sample, filter by reviewed (ADR 0212) | AI-12 | AI | main |
+| `GET /ai/runs` · `GET /ai/runs/{id}` · `GET /ai/activity` | AI activity (#40): every model run with its job, outcome, model, prompt version, tokens, cost (hidden from members who may not see costs) and provider calls; the runs about one record. Read-only, never what the run read or produced | AI-13 | AI | main |
 | `GET /memory` · `GET /memory/{id}` | Learned facts awaiting confirmation | AI-07 | AI | main |
 | `GET /ai/usage` · `GET /ai/usage/export` · `PUT /ai/usage/allowances/{id}` | AI usage and allowances (ADR 0214): this month's usage per meter against the plan's allowance, overage and what is paused; the usage rows as CSV; what happens at 100% (pause or continue). Meters only, no prices | AI-14 | AI | main |
 | `GET /desk-cases` · `GET …/{id}` · `POST …/{id}/pause` · `POST …/{id}/resume` · `POST …/{id}/wake` | Desk cases (ADR 0211): a desk's open items on a record; pause, resume, look now (wake needs the desk's AI switch) | AI-10, AI-11 | AI | main |
@@ -401,14 +409,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **743 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **780 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 686 |
-| `change` (exists in part, or needs work) | 44 |
-| `new` | 63 |
-| **Total the screens need** | **793** |
+| `main` (exists, serves the screen) | 719 |
+| `change` (exists in part, or needs work) | 47 |
+| `new` | 47 |
+| **Total the screens need** | **813** |
 
 New endpoints by phase:
 
@@ -423,11 +431,11 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 0 |
 | **Core v1 (C0–C7)** | **2** |
-| P1 | 40 |
-| P2 | 18 |
+| P1 | 32 |
+| P2 | 10 |
 | AI | 3 |
 
-Live routes no row maps: **29** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
+Live routes no row maps: **30** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
 
 <details><summary>Unmapped routes</summary>
 
@@ -451,6 +459,8 @@ Live routes no row maps: **29** (health, reference data, webhooks, AI governance
 - `GET /reference/ports`
 - `GET /reference/ports/{unlocode}`
 - `GET /reference/units`
+- `GET /share-links`
+- `GET /share-links/{share_link_id}`
 - `GET /skills`
 - `POST /skills`
 - `GET /skills/{skill_id}`
@@ -459,7 +469,6 @@ Live routes no row maps: **29** (health, reference data, webhooks, AI governance
 - `POST /skills/{skill_id}/versions/{version_no}/activate`
 - `POST /skills/{skill_id}/versions/{version_no}/evaluate`
 - `POST /webhooks/composio`
-- `POST /workspace/external-users/{external_user_id}/resend-invite`
 
 </details>
 

@@ -365,7 +365,8 @@ class OpeningLookupRepository:
 
     async def lc_numbers(self) -> builtins.list[tuple[uuid.UUID, str]]:
         stmt = select(LetterOfCredit.id, LetterOfCredit.lc_number)
-        return [(r[0], r[1]) for r in (await self.db.execute(stmt)).tuples()]
+        # #349: an import LC application has no number yet (ADR 0397): nothing to match.
+        return [(i, n) for i, n in (await self.db.execute(stmt)).tuples() if n is not None]
 
     async def series(self) -> builtins.list[SeriesFact]:
         stmt = select(

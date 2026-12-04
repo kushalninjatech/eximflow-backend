@@ -151,3 +151,67 @@ class OrderGroupBy(StrEnum):
 class PurchaseOrderGroupBy(StrEnum):
     STAGE = "stage"
     SUPPLIER = "supplier"
+
+
+# --- #255 commissions (ADR 0411)
+class CommissionBasis(StrEnum):
+    """What a commission is calculated on: a percentage of the order's FOB or invoice value, or a
+    fixed amount per unit shipped or per order."""
+
+    FOB_VALUE = "fob_value"
+    INVOICE_VALUE = "invoice_value"
+    FIXED_PER_UNIT = "fixed_per_unit"
+    FIXED_PER_ORDER = "fixed_per_order"
+
+
+# Bases priced as a percentage (`rate_pct`) or as a fixed amount (`amount` + `currency`).
+COMMISSION_RATE_BASES: frozenset[CommissionBasis] = frozenset(
+    {CommissionBasis.FOB_VALUE, CommissionBasis.INVOICE_VALUE}
+)
+COMMISSION_FIXED_BASES: frozenset[CommissionBasis] = frozenset(
+    {CommissionBasis.FIXED_PER_UNIT, CommissionBasis.FIXED_PER_ORDER}
+)
+
+
+class CommissionEarnedOn(StrEnum):
+    """When the commission is earned: the invoice is finalised, or the buyer has paid."""
+
+    INVOICE_FINALISED = "invoice_finalised"
+    PAYMENT_RECEIVED = "payment_received"
+
+
+class CommissionAgreementStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    ENDED = "ended"
+
+
+# --- #235 supplier rfqs
+class SupplierRfqStatus(StrEnum):
+    """A request for quotation sent to suppliers (RFQ-01); the buyer's RFQs are `requirements`."""
+
+    DRAFT = "draft"
+    SENT = "sent"
+    QUOTED = "quoted"
+    AWARDED = "awarded"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+# Where a supplier RFQ may go next. `cancelled` and `closed` are terminal; `cancelled` is allowed
+# from every non-terminal state (ticket #235), an awarded one included.
+SUPPLIER_RFQ_TRANSITIONS: dict[SupplierRfqStatus, frozenset[SupplierRfqStatus]] = {
+    SupplierRfqStatus.DRAFT: frozenset({SupplierRfqStatus.SENT, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.SENT: frozenset({SupplierRfqStatus.QUOTED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.QUOTED: frozenset({SupplierRfqStatus.AWARDED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.AWARDED: frozenset({SupplierRfqStatus.CLOSED, SupplierRfqStatus.CANCELLED}),
+    SupplierRfqStatus.CLOSED: frozenset(),
+    SupplierRfqStatus.CANCELLED: frozenset(),
+}
+# Statuses that accept no more changes: quotes, PATCH and award answer 409 `not_editable`.
+SUPPLIER_RFQ_LOCKED: frozenset[SupplierRfqStatus] = frozenset(
+    {SupplierRfqStatus.AWARDED, SupplierRfqStatus.CLOSED, SupplierRfqStatus.CANCELLED}
+)
+SUPPLIER_RFQ_SERIES = "supplier_rfq"
+SUPPLIER_RFQ_SUBJECT = "supplier_rfq"
+SUPPLIER_RFQ_MAX_SUPPLIERS = 20

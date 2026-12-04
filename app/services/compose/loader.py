@@ -130,6 +130,9 @@ class Loaded:
     purchase_order: PurchaseOrder | None = None
     # The quality check a certificate of analysis is drafted from (ADR 0135).
     inspection: Inspection | None = None
+    # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
+    # (None: the shipment had no draft yet).
+    si_draft_version: int | None = None
 
 
 class SnapshotLoader:
@@ -321,7 +324,8 @@ class SnapshotLoader:
             )
         loaded = await self.company_extras(doc_type, loaded)
         loaded = await self.bill_extras(doc_type, loaded, language)
-        return await self.document_extras(doc_type, loaded, language)
+        loaded = await self.document_extras(doc_type, loaded, language)
+        return await self.si_draft(doc_type, loaded)  # --- #233
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -360,6 +364,10 @@ class SnapshotLoader:
         """A beneficiary certificate's statements and a shipment advice's transport document
         (ADR 0124), both from master data only."""
         shipment = loaded.shipment
+        # --- #274 Container load plan dispatch (the one line that cannot sit at the end)
+        if doc_type is ComposeDocType.CLP and shipment is not None:
+            return await self._load_plan_extras(loaded, shipment)
+        # --- end #274
         if doc_type not in (ComposeDocType.BC, ComposeDocType.SHIPPING_ADVICE) or shipment is None:
             return loaded
         number, on = await self._invoice(shipment.id)
@@ -393,6 +401,56 @@ class SnapshotLoader:
                 lc_clauses=[c.text for c in (*clauses, *conditions) if code in c.types],
             )
         return replace(loaded, master=loaded.master.model_copy(update=update))
+
+    async def _load_plan_extras(self, loaded: Loaded, shipment: Shipment) -> Loaded:
+        """--- #274 The container load plan (ADR 0356), computed from the packing list the way the
+        read endpoint does; refused while there is no packing list."""
+        from app.repositories.reference import ContainerTypeRepository
+        from app.services.compose.context import ContainerLoadSnap, LoadLineSnap, LoadPlanSnap
+        from app.services.load_plan_service import compute_for_shipment
+
+        result = await compute_for_shipment(
+            self._r.shipments,
+            self._r.product_dg,
+            ContainerTypeRepository(self._r.lookups.db),
+            shipment,
+        )
+        if result.packing_list is None:
+            raise ConflictError(
+                copy.LOAD_PLAN["no_packing_list"], details={"code": "no_packing_list"}
+            )
+        plan = result.plan
+        snap = LoadPlanSnap(
+            containers=[
+                ContainerLoadSnap(
+                    number=c.container_number,
+                    size_type=c.size_type,
+                    packages=c.packages,
+                    gross_weight_kg=c.gross_weight_kg,
+                    volume_cbm=c.volume_cbm,
+                    max_payload_kg=c.max_payload_kg,
+                    internal_volume_cbm=c.internal_volume_cbm,
+                    payload_utilisation_pct=c.payload_utilisation_pct,
+                    volume_utilisation_pct=c.volume_utilisation_pct,
+                    lines=[
+                        LoadLineSnap(
+                            line_no=x.line_no,
+                            description=x.description,
+                            packages=x.packages,
+                            gross_weight_kg=x.gross_weight_kg,
+                            volume_cbm=x.volume_cbm,
+                            imdg_class=x.imdg_class,
+                        )
+                        for x in c.lines
+                    ],
+                    warnings=[w.detail for w in c.warnings],
+                )
+                for c in plan.containers
+            ],
+            unassigned_packages=plan.unassigned_packages,
+            warnings=[w.detail for w in plan.warnings],
+        )
+        return replace(loaded, master=loaded.master.model_copy(update={"load_plan": snap}))
 
     async def _lc_clauses(
         self, lc_id: uuid.UUID | None
@@ -1148,6 +1206,23 @@ class SnapshotLoader:
                 for d in required
             ],
         )
+
+    # --- #233 si draft (ADR 0353)
+    async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The shipping instructions print the shipment's draft: master data with the person's
+        corrections over it. Every other document, and an SI nobody edited, is as loaded."""
+        if doc_type is not ComposeDocType.SI or loaded.shipment is None:
+            return loaded
+        from app.repositories.si_draft import SiDraftRepository
+        from app.services.si_draft_service import apply_edits
+
+        draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
+        if draft is None:
+            return loaded
+        master = apply_edits(loaded.master, dict(draft.edits))
+        return replace(loaded, master=master, si_draft_version=draft.version)
+
+    # --- end #233
 
 
 def _plain(value: Decimal) -> str:

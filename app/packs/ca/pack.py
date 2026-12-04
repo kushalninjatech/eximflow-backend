@@ -17,10 +17,13 @@ from app.packs.base import (
 )
 from app.packs.ca.facts import (
     ADVANCE_FILINGS,
+    CALENDAR,
+    DOCUMENT_LANGUAGES,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.ca.registrations import REGISTRATIONS
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
@@ -46,6 +49,11 @@ PACK = CountryPack(
     code="CA",
     name="Canada",
     default_currency="CAD",
+    # TODO(verify): the fiscal year defaults to the calendar year; a corporation chooses its tax
+    # year (at most 53 weeks) and individuals report business income on a calendar-year basis
+    # unless they elect otherwise. CRA, read 2026-12-04:
+    # https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/corporations/corporation-income-tax-return/when-file-your-corporation-income-tax-return/determining-your-corporation-s-tax-year.html
+    # https://www.canada.ca/en/revenue-agency/services/tax/businesses/small-businesses-self-employed-income/business-income-tax-reporting/fiscal-period-income-tax-purposes.html
     fiscal_year_start_month=1,
     tariff=TariffSchedule(
         name="Customs Tariff",
@@ -96,4 +104,7 @@ PACK = CountryPack(
     retention=RETENTION,
     advance_filings=ADVANCE_FILINGS,
     residency=RESIDENCY,
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    document_languages=DOCUMENT_LANGUAGES,
 )

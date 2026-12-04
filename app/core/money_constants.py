@@ -143,3 +143,37 @@ class ProceedsSource(StrEnum):
     INVOICE = "invoice"
     # Paid, but the realisation (certificate) is not complete.
     REALISATION = "realisation"
+
+
+# --- #241 bank facilities
+class FacilityKind(StrEnum):
+    """Trade-finance lines a bank sanctions. Jurisdiction-neutral in the core (rule 9): the
+    workspace's country pack gives the local name (India: "Packing credit", "PCFC")."""
+
+    PRE_SHIPMENT = "pre_shipment"
+    PRE_SHIPMENT_FC = "pre_shipment_fc"
+    BILL_DISCOUNTING = "bill_discounting"
+    BILL_NEGOTIATION = "bill_negotiation"
+    OVERDRAFT = "overdraft"
+    IMPORT_LOAN = "import_loan"
+    TRADE_LOAN = "trade_loan"
+
+
+class DrawdownStatus(StrEnum):
+    """`outstanding` until repaid; `overdue` once the due date has passed unpaid (timer)."""
+
+    OUTSTANDING = "outstanding"
+    REPAID = "repaid"
+    OVERDUE = "overdue"
+
+
+# Drawdowns that still count against the limit.
+OPEN_DRAWDOWN_STATUSES = frozenset({DrawdownStatus.OUTSTANDING, DrawdownStatus.OVERDUE})
+
+FACILITY_SUBJECT = "bank_facility"
+DRAWDOWN_SUBJECT = "facility_drawdown"
+FACILITY_DRAWDOWN_TIMER = "facility_drawdown_due"
+
+
+def drawdown_timer_key(drawdown_id: object) -> str:
+    return f"facility_drawdown:{drawdown_id}:due"

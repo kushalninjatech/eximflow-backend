@@ -431,6 +431,61 @@ class AnalysisSnap(_Frozen):
     remarks: str | None = None
 
 
+# --- #274 container load plan (ADR 0356): what the CLP document prints
+class LoadLineSnap(_Frozen):
+    line_no: int
+    description: str
+    packages: int
+    gross_weight_kg: Decimal
+    volume_cbm: Decimal | None = None
+    imdg_class: str | None = None
+
+
+class ContainerLoadSnap(_Frozen):
+    number: str | None = None
+    size_type: str | None = None
+    packages: int
+    gross_weight_kg: Decimal
+    volume_cbm: Decimal | None = None
+    max_payload_kg: Decimal | None = None
+    internal_volume_cbm: Decimal | None = None
+    payload_utilisation_pct: Decimal | None = None
+    volume_utilisation_pct: Decimal | None = None
+    lines: list[LoadLineSnap] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class LoadPlanSnap(_Frozen):
+    containers: list[ContainerLoadSnap] = Field(default_factory=list)
+    unassigned_packages: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+# --- end #274
+
+
+# --- #233 si draft (ADR 0353)
+class SiParticularsSnap(_Frozen):
+    """What a person corrected on the shipping instructions that has no other place in the
+    snapshot (edited consignee, notify and places print through their own fields). A value that
+    is not set prints nothing: an SI nobody edited renders exactly as before."""
+
+    shipper_lines: list[str] | None = None
+    also_notify_lines: list[str] = Field(default_factory=list)
+    transport_document_type: str | None = None
+    bl_form: str | None = None
+    originals_count: int | None = None
+    copies_count: int | None = None
+    freight_terms: str | None = None
+    freight_payable_at: str | None = None
+    shipping_marks_lines: list[str] = Field(default_factory=list)
+    lc_clauses_lines: list[str] = Field(default_factory=list)
+    special_instructions_lines: list[str] = Field(default_factory=list)
+
+
+# --- end #233
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -509,6 +564,11 @@ class MasterSnapshot(_Frozen):
     analysis: AnalysisSnap | None = None
     # --- #128: statements destination requirements print on documents (ADR 0285).
     requirement_statements: list[RequirementStatementSnap] = Field(default_factory=list)
+    # --- #274 the container load plan (CLP)
+    load_plan: LoadPlanSnap | None = None
+    # --- #233 si draft: the shipping instructions' own particulars; None on every other document
+    # and on an SI nobody edited.
+    si: SiParticularsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -826,6 +886,7 @@ def build_view(
         ),
         "advice": _advice_view(m.advice),
         "analysis": _analysis_view(m.analysis, words),
+        "load_plan": _load_plan_view(m.load_plan),  # --- #274
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -884,7 +945,52 @@ def build_view(
             if lc
             else None
         ),
+        "si": _si_view(m.si, words),  # --- #233
     }
+
+
+# --- #233 si draft (ADR 0353)
+def _si_view(si: SiParticularsSnap | None, words: catalog.Labels) -> dict[str, Any] | None:
+    """The shipping instructions' B/L particulars, pre-formatted; every value is empty when it is
+    not set, so the template prints only what a person set."""
+    if si is None:
+        return None
+    labels = words["si"]
+    document_type = si.transport_document_type
+    form = si.bl_form
+    freight = si.freight_terms
+    view: dict[str, Any] = {
+        "shipper": list(si.shipper_lines) if si.shipper_lines else [],
+        "also_notify": list(si.also_notify_lines),
+        "transport_document": str(labels[f"document_type_{document_type.lower()}"])
+        if document_type
+        else "",
+        "bl_form": str(labels[f"bl_form_{form}"]) if form else "",
+        "originals": str(si.originals_count) if si.originals_count is not None else "",
+        "copies": str(si.copies_count) if si.copies_count is not None else "",
+        "freight": str(words["terms"][f"freight_{freight}"]) if freight else "",
+        "freight_payable_at": si.freight_payable_at or "",
+        "marks": list(si.shipping_marks_lines),
+        "lc_clauses": list(si.lc_clauses_lines),
+        "instructions": list(si.special_instructions_lines),
+    }
+    view["particulars"] = any(
+        view[key]
+        for key in (
+            "transport_document",
+            "bl_form",
+            "originals",
+            "copies",
+            "freight_payable_at",
+            "marks",
+            "lc_clauses",
+            "instructions",
+        )
+    )
+    return view
+
+
+# --- end #233
 
 
 # Catalog keys (section `coa`) of a result's conformity and of the batch's conclusion.
@@ -1122,3 +1228,42 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
                 if c[key]:
                     out[f"containers.{i}.{key}"] = c[key]
     return {k: v for k, v in out.items() if v != ""}
+
+
+# --- #274 container load plan (ADR 0356)
+def _load_plan_view(plan: LoadPlanSnap | None) -> dict[str, Any] | None:
+    if plan is None:
+        return None
+    return {
+        "containers": [
+            {
+                "number": c.number or "",
+                "size_type": c.size_type or "",
+                "packages": str(c.packages),
+                "gross_kg": _measure(c.gross_weight_kg),
+                "volume_cbm": _measure(c.volume_cbm),
+                "max_payload_kg": _measure(c.max_payload_kg),
+                "capacity_cbm": _measure(c.internal_volume_cbm),
+                "payload_pct": _measure(c.payload_utilisation_pct),
+                "volume_pct": _measure(c.volume_utilisation_pct),
+                "lines": [
+                    {
+                        "line_no": str(x.line_no),
+                        "description": x.description,
+                        "packages": str(x.packages),
+                        "gross_kg": _measure(x.gross_weight_kg),
+                        "volume_cbm": _measure(x.volume_cbm),
+                        "imdg_class": x.imdg_class or "",
+                    }
+                    for x in c.lines
+                ],
+                "warnings": list(c.warnings),
+            }
+            for c in plan.containers
+        ],
+        "unassigned_packages": str(plan.unassigned_packages) if plan.unassigned_packages else "",
+        "warnings": list(plan.warnings),
+    }
+
+
+# --- end #274

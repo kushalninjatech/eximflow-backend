@@ -3,21 +3,29 @@ mode against what people did by hand. Reads history only, so it works with AI of
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 
-from app.api.deps import get_accuracy_service, require
+from app.api.deps import get_accuracy_review_service, get_accuracy_service, require, require_any
 from app.api.screens import screens
 from app.core.permissions import Permission
 from app.core.shadow import ShadowJob
-from app.schemas.shadow import AccuracyRead, SampleVerdictFilter, ShadowSamplePage
+from app.schemas.shadow import (
+    AccuracyRead,
+    SampleReviewCreate,
+    SampleVerdictFilter,
+    ShadowSamplePage,
+    ShadowSampleRead,
+)
 from app.services.shadow.accuracy import AccuracyService
 
 router = APIRouter(prefix="/ai/accuracy", tags=["ai accuracy"])
 
 Service = Annotated[AccuracyService, Depends(get_accuracy_service)]
+ReviewService = Annotated[AccuracyService, Depends(get_accuracy_review_service)]
 DateFrom = Annotated[
     date | None, Query(alias="from", description="First day (UTC, by the AI run's date).")
 ]
@@ -59,6 +67,9 @@ async def list_accuracy_samples(
     action_type: Annotated[str | None, Query(max_length=40)] = None,
     date_from: DateFrom = None,
     date_to: DateTo = None,
+    reviewed: Annotated[
+        bool | None, Query(description="Only samples a reviewer has noted (true) or not (false).")
+    ] = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> ShadowSamplePage:
@@ -71,6 +82,25 @@ async def list_accuracy_samples(
         action_type=action_type,
         date_from=date_from,
         date_to=date_to,
+        reviewed=reviewed,
         cursor=cursor,
         limit=limit,
     )
+
+
+@router.post(
+    "/samples/{sample_id}/review",
+    response_model=ShadowSampleRead,
+    operation_id="review_accuracy_sample",
+    dependencies=[Depends(require_any(Permission.SETTINGS_MANAGE, Permission.APPROVALS_DECIDE))],
+    openapi_extra=screens("AI-12"),
+)
+async def review_accuracy_sample(
+    service: ReviewService,
+    sample_id: Annotated[uuid.UUID, Path(description="The sample (shadow run) id.")],
+    body: SampleReviewCreate,
+) -> ShadowSampleRead:
+    """Note why a compared sample came out as it did ("the person was right, the draft was
+    outdated"). The verdict and the accuracy numbers don't change. Reviewing again replaces the
+    note; the audit log keeps the earlier ones."""
+    return await service.review(sample_id, body.note)

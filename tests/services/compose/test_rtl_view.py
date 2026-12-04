@@ -46,6 +46,8 @@ ENGLISH_SNAPSHOT = {
     "SHIPPING_ADVICE": "2c397c4c88552e309a7d580dd8eaca44834ba2569e7e2f03fd0c6ac14594f900",
     "LC_TERMS": "430c60054518dc94d939b020004841e686b829b8270bb601eb5b33076e3b8cbf",
     "COA": "f88a0189fc76f22e068e29fd868aab5abda6fc54bda73d66cc2f74043e8104ac",
+    # --- #274 (new type: no earlier output to keep)
+    "CLP": "bf7f8325e04468f25a88912adee65ea7b777ffc91d2b9cf959f44f8544e94373",
 }
 
 

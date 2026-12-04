@@ -215,12 +215,29 @@ from app.models.scrip import Scrip  # noqa: E402
 KINDS[SubjectType.SCRIP] = _Kind(
     Scrip, Scrip.id, Scrip.number, Scrip.programme_code, Scrip.archived_at
 )
+# --- #255 commissions (ADR 0411): an agreement is named, it has no reference number.
+from app.models.commission import CommissionAgreement  # noqa: E402
+
+KINDS[SubjectType.COMMISSION_AGREEMENT] = _Kind(
+    CommissionAgreement,
+    CommissionAgreement.id,
+    None,
+    CommissionAgreement.name,
+    CommissionAgreement.archived_at,
+)
 
 
 # --- #318 claims (ADR 0378)
 from app.models.claim import Claim  # noqa: E402
 
 KINDS[SubjectType.CLAIM] = _Kind(Claim, Claim.id, Claim.ref, Claim.title, Claim.archived_at)
+
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq  # noqa: E402
+
+KINDS[SubjectType.SUPPLIER_RFQ] = _Kind(
+    SupplierRfq, SupplierRfq.id, SupplierRfq.ref, None, SupplierRfq.archived_at
+)
 
 
 def _null_text() -> ColumnElement[str]:
@@ -517,6 +534,9 @@ _SOURCES[SubjectType.CLAIM] = [
     _own(SubjectType.CLAIM, "ref", Claim.ref),
     _own(SubjectType.CLAIM, "title", Claim.title),
 ]
+
+# --- #235 supplier rfqs
+_SOURCES[SubjectType.SUPPLIER_RFQ] = [_own(SubjectType.SUPPLIER_RFQ, "ref", SupplierRfq.ref)]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
