@@ -27,12 +27,19 @@ from app.packs.base import (
     IncentiveFacts,
     IncentiveProgram,
     ProgrammeKind,
+    RealisationRequestKind,
+    RequestFacts,
+    RequestInvoice,
+    RequestLimitMeasure,
     StageRecorder,
     add_months,
+    check_request,
+    request_rule,
 )
 from app.packs.registry import get_pack
 from app.packs.za.payments import MANUAL
 from app.schemas.auth import CurrentUser
+from app.schemas.country_pack import request_rules_info
 from app.services.country_pack_service import CountryPackService, tier_of
 from scripts import verify_report as vr
 from tests.packs.pack_contents import problems
@@ -137,6 +144,65 @@ def test_ac1_periods_parameters_and_notes_are_registered() -> None:
     assert {o.path for o in notes} == set(files)
     for note in notes:
         assert any(path == note.path and text in note.text for path, text in texts), note
+
+
+def test_ac1_goods_sale_parameter_is_sourced() -> None:
+    goods = {p.key: p for p in ZA.parameters}["export_goods_sale_months"]
+    assert (goods.value, goods.unit) == ("6", "months")
+    assert MANUAL in goods.sources
+    assert "B.18(B)(i)(a)" in (goods.applies_to or "")
+    assert (goods.verify or "").startswith(BANKER)
+    assert "B.18(B)(i)(a)" in (goods.verify or "")
+
+
+def test_ac1_dealer_credit_is_a_sourced_extension_rule() -> None:
+    scheme = ZA.realisation
+    assert scheme is not None
+    rule = request_rule(scheme, RealisationRequestKind.EXTENSION)
+    assert rule is not None
+    assert rule.authority == "Authorised dealer"
+    assert rule.sources == (MANUAL,)
+    assert rule.accessed_on == date(2026, 12, 4)
+    assert not rule.verified
+    assert (rule.verify or "").startswith(BANKER)
+    assert "B.18(B)(i)(b)" in (rule.verify or "")
+    assert rule.required_documents
+    # The Manual's B.18 states no write-off or reduction: those requests are refused.
+    assert request_rule(scheme, RealisationRequestKind.WRITE_OFF) is None
+    assert request_rule(scheme, RealisationRequestKind.REDUCTION) is None
+    (limit,) = rule.limits
+    assert (limit.key, limit.measure, limit.value) == (
+        "credit_up_to_12_months",
+        RequestLimitMeasure.EXTENSION_MONTHS,
+        Decimal(6),
+    )
+    assert (limit.sources, limit.accessed_on, limit.verified) == (
+        (MANUAL,),
+        date(2026, 12, 4),
+        False,
+    )
+    assert (limit.verify or "").startswith(BANKER)
+    # Exported 2026-12-01: due 2027-06-01; 12 months from shipment is 2027-12-01 (no warning),
+    # a month later is above the limit (advisory: still recorded).
+    invoice = RequestInvoice(ref="INV-ZA-0001", currency="USD", total=Decimal("1000.00"))
+    deadline = add_months(date(2026, 12, 1), 6)
+
+    def facts(requested: date) -> RequestFacts:
+        return RequestFacts(
+            on=date(2026, 12, 4),
+            currency="USD",
+            invoices=(invoice,),
+            requested_date=requested,
+            current_deadline=deadline,
+        )
+
+    assert check_request(rule, facts(date(2027, 12, 1))) == []
+    (above,) = check_request(rule, facts(date(2028, 1, 1)))
+    assert (above.code, above.limit, above.actual) == ("above_pack_limit", limit, Decimal(7))
+    # The endpoint's realisation shows the rule.
+    (shown,) = request_rules_info("ZA")
+    assert (shown.kind, shown.authority) == ("extension", "Authorised dealer")
+    assert (shown.limits[0].value, shown.limits[0].unit) == ("6", "months")
 
 
 # ---------------------------------------------------------------------------------------------

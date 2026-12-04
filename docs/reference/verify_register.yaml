@@ -2186,7 +2186,7 @@ items:
   - id: ZA-EXPORT-PROCEEDS-PERIOD
     country: ZA
     topic: Export proceeds realisation period (exchange control)
-    assumed: The full foreign currency proceeds of goods exported for sale abroad are received within six months from the date of shipment; EximFlow counts from the invoice date (never later than shipment); the period has no start date because the Manual states none; credit of up to 12 months an authorised dealer allowed is not applied automatically.
+    assumed: The full foreign currency proceeds of goods exported for sale abroad are received within six months from the date of shipment; EximFlow counts from the invoice date (never later than shipment); the period has no start date because the Manual states none; credit of up to 12 months an authorised dealer allowed is not applied automatically; it is recorded as an extension request (ZA-REALISATION-EXTENSION).
     used_in: Realisation deadline of South African export invoices (realisation tracker, RLS-*).
     why: A wrong period shows exporters a proceeds deadline that is too late (a breach of Exchange Control Regulation 6) or too early.
     source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
@@ -2194,6 +2194,16 @@ items:
     anchors:
       - {data: "pack:ZA:period:..:all"}
       - {path: app/packs/za/payments.py, text: "six months from the date of shipment (B.18(B)(i)(b)); the Manual gives no start"}
+  - id: ZA-REALISATION-EXTENSION
+    country: ZA
+    topic: Credit of up to 12 months, recorded as an extension of the realisation period
+    assumed: An authorised dealer may authorise an exporter to grant a foreign importer credit of up to 12 months when the credit is necessary in the trade or protects or captures an export market; the 12 months count from the date of shipment, so an extension request is checked (advisory) against six months past the six-month deadline; the scheme has no write-off or reduction rule.
+    used_in: Realisation requests (ZA extension rule and its limit `credit_up_to_12_months`, ADR 0375, ADR 0331).
+    why: If the 12 months count from another date, or the dealer's authority must come before shipment, the warning shows on the wrong requests and a deadline moves when it should not.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {path: app/packs/za/payments.py, text: "the 12-month credit an authorised dealer may authorise"}
   - id: ZA-EXPORT-PROCEEDS-PARAMETERS
     country: ZA
     topic: Export credit, sale of proceeds and sale of goods exported

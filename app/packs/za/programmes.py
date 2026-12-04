@@ -45,7 +45,6 @@ CE15 = (
     "drawback-procedures"
 )
 SC_DT_C_13 = "https://www.sars.gov.za/sc-dt-c-13-refunds-and-drawbacks-external-policy"
-ACCESSED = "2026-12-04"
 
 _NOTE_3 = "Schedule 4 Part 3, rebate item 470.00 Note 3"
 _BROKER = "Customs broker (ZA)"
@@ -142,7 +141,8 @@ REBATE_SCHEDULE_4 = IncentiveProgram(
 DRAWBACK_ITEM = "drawback_item_declared"
 
 # TODO(verify): six months from the date of export to lodge a drawback (SARS guide CE15 §4, which
-# has no binding legal effect); the Act's limits are ss.75(14), 76(4) and 76B.
+# has no binding legal effect); the Act's limits are ss.75(14) and 76(4) read with s.76B
+# (SC-DT-C-13 §2(r)), which a broker checks: no source read shows they give six months.
 DRAWBACK_SCHEDULE_5 = IncentiveProgram(
     "SCHEDULE_5_DRAWBACK",
     "Schedule 5 drawbacks",
@@ -166,7 +166,7 @@ DRAWBACK_SCHEDULE_5 = IncentiveProgram(
             anchor=DeadlineAnchor.EXPORT_DATE,
             months=6,
             basis="drawback applications lodged within six months of the date of export "
-            "(SARS guide CE15 §4; Customs and Excise Act s.76B)",
+            "(SARS guide CE15 §4)",
             sources=(CE15, SC_DT_C_13),
             verified=False,
             verify=f"{_BROKER}: confirm the six months from the date of export to lodge a "

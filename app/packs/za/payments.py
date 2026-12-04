@@ -17,19 +17,30 @@ Control Regulations 6, 10 and 11 to:
 
 B.18(D): the Financial Surveillance Department monitors the receipt of export proceeds through an
 electronic monitoring system; the transactions are reported by authorised dealers (with the
-customs client numbers and unique consignment references) on the FinSurv Reporting System.
+customs client numbers and unique consignment references). Section J and the Manual's
+definitions name the system authorised dealers report on: the FinSurv Reporting System.
+
+An exporter whose authorised dealer allowed the 12-month credit of B.18(B)(i)(b) records it as an
+extension request (ADR 0375), checked against a limit of six months past the six-month deadline.
 
 Nothing here reports or files anything: a person records what the authorised dealer did.
 """
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 from app.core.constants import TradeDirection
 from app.packs.base import (
     PackParameter,
     RealisationPeriod,
+    RealisationRequestKind,
+    RealisationRequestRule,
     RealisationScheme,
     RealisationStage,
+    RequestLimit,
+    RequestLimitMeasure,
     StageRecorder,
 )
 
@@ -39,7 +50,7 @@ MANUAL = (
     "financial-surveillance-documents/2026/Currency%20and%20Exchanges%20Manual%20for%20"
     "Authorised%20Dealers.pdf"
 )
-MANUAL_ACCESSED = "2026-12-04"
+MANUAL_ACCESSED = date(2026, 12, 4)
 B18 = "Currency and Exchanges Manual for Authorised Dealers, section B.18"
 AD_REFERENCE = "Authorised dealer reference"
 
@@ -53,6 +64,41 @@ PERIODS = (
         verify="Banker (ZA): confirm the six months from the date of shipment in B.18(B)(i)(b) "
         "of the current Manual, that EximFlow may count it from the invoice date (never later "
         "than shipment), and any credit of up to 12 months your authorised dealer allowed",
+    ),
+)
+
+# TODO(verify): the 12-month credit an authorised dealer may authorise (B.18(B)(i)(b)), recorded
+# as an extension of at most six months past the six-month deadline.
+CREDIT_LIMIT = RequestLimit(
+    key="credit_up_to_12_months",
+    label="Months past the six-month deadline: credit of up to 12 months from the date of "
+    "shipment, when your authorised dealer authorised it",
+    measure=RequestLimitMeasure.EXTENSION_MONTHS,
+    value=Decimal(6),
+    sources=(MANUAL,),
+    accessed_on=MANUAL_ACCESSED,
+    verify="Banker (ZA): confirm the credit of up to 12 months in B.18(B)(i)(b) counts from the "
+    "date of shipment, so at most six months past the six-month deadline",
+)
+
+REQUEST_RULES = (
+    RealisationRequestRule(
+        kind=RealisationRequestKind.EXTENSION,
+        authority="Authorised dealer",
+        sources=(MANUAL,),
+        accessed_on=MANUAL_ACCESSED,
+        limits=(CREDIT_LIMIT,),
+        required_documents=(
+            "Your authorised dealer's authority to grant the foreign importer credit of up to "
+            "12 months",
+        ),
+        notes=(
+            "B.18(B)(i)(b): an authorised dealer may authorise credit of up to 12 months to a "
+            "foreign importer when it is satisfied the credit is necessary in the particular "
+            "trade, or protects an existing export market or captures a new one.",
+        ),
+        verify="Banker (ZA): confirm the authorised dealer's authority for credit of up to 12 "
+        "months under B.18(B)(i)(b) and that it moves the proceeds deadline",
     ),
 )
 
@@ -77,9 +123,12 @@ REALISATION = RealisationScheme(
         "Tell your authorised dealer in writing if the full proceeds have not arrived in time "
         "(B.18(B)(i)(e)).",
         "Your authorised dealer reports the transaction to the Financial Surveillance Department "
-        "on the FinSurv Reporting System; record its reference here. Nothing is reported for you "
-        "(B.18(D)).",
+        "(B.18(D)), on the FinSurv Reporting System (section J); record its reference here. "
+        "Nothing is reported for you.",
+        "If your authorised dealer allowed credit of up to 12 months, record it as an extension "
+        "request (B.18(B)(i)(b)).",
     ),
+    requests=REQUEST_RULES,
 )
 
 # TODO(verify): the 12-month credit, the 30-day sale and the six-month sale of the goods of
