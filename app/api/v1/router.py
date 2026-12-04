@@ -387,3 +387,9 @@ api_router.include_router(document_sets.router)
 from app.api.v1.endpoints import origin  # noqa: E402
 
 api_router.include_router(origin.router)
+
+
+# --- #74 data-residency notes
+from app.api.v1.endpoints import residency  # noqa: E402
+
+api_router.include_router(residency.router)
