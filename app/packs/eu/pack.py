@@ -31,7 +31,9 @@ from app.packs.eu.facts import (
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.eu.registrations import REGISTRATIONS
 from app.packs.eu.relief import INWARD_PROCESSING, PARAMETERS
+from app.packs.eu.retention import MEMBER_STATE_RETENTION
 from app.packs.eu.vat import (
     MEMBER_STATES,
     NON_EURO_CURRENCIES,
@@ -99,7 +101,7 @@ PACK = CountryPack(
         ),
     ),
     parameters=(*PARAMETERS, *LOW_VALUE_DUTY),  # --- #197 the EUR 3 low-value duty
-    registrations=(CBAM_DECLARANT,),  # --- #197
+    registrations=(CBAM_DECLARANT, *REGISTRATIONS),  # --- #197 CBAM declarant; #218 AEO, REX, BTI
     customs_systems=(
         "AES",
         "ICS2",
@@ -124,7 +126,7 @@ PACK = CountryPack(
     # place of the union row it shadows (`CountryPack.narrowed_to`).
     tax_treatments=(*TAX_TREATMENTS, *MEMBER_STATE_TREATMENTS),
     e_invoice=(*E_INVOICE, *MEMBER_STATE_E_INVOICE),
-    retention=RETENTION,
+    retention=(*RETENTION, *MEMBER_STATE_RETENTION),  # --- #218 member-state retention
     # --- #197: each member state's own row (import VAT) after the union-wide one; a member
     # state's pack puts its own first (`for_member_state`).
     customs_value=(*CUSTOMS_VALUE_RULES, *IMPORT_CUSTOMS_VALUE_RULES),
