@@ -5865,6 +5865,15 @@ WEBHOOK_EVENT_LABELS: Final[dict[str, str]] = {
     "quotation.created": "A quotation was created",
     "sales_order.created": "A sales order was created",
     "webhook.test": "A test event you sent yourself",
+    # --- #111 buying-side webhook events
+    "vendor_bill.created": "A supplier bill was recorded",
+    "vendor_bill.matched": "A supplier bill's match status changed",
+    "payment_out.created": "A payment to a supplier was created",
+    "lot.allocated": "Stock from a lot was allocated",
+    "lot.allocation_released": "A lot allocation was released",
+    "advance.applied": "An advance was applied to invoices",
+    "advance.released": "An advance was released",
+    "sample.dispatched": "A sample was dispatched",
 }
 
 OUTBOX_ERRORS.update(
@@ -7232,3 +7241,17 @@ EVENT_LINES.update(
         "external_user.archived": "Outside person's portal access removed",
     }
 )
+
+
+# --- #259 origin detention alerts (selected by free_time_kind)
+TRACKING_ALERTS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "{ref}: free time at origin ends in {hours} h",
+    "free_days_expired": "{ref}: free time at origin has ended — charges are accruing",
+}
+
+TRACKING_ALERT_DETAILS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "Container {container}: free time ends {at} UTC. Gate the laden container"
+    " in at the port before then.",
+    "free_days_expired": "Container {container}: free time ended {at} UTC. Gate the laden"
+    " container in at the port to stop the charges.",
+}
