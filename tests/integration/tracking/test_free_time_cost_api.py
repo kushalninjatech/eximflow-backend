@@ -140,6 +140,60 @@ async def test_ac2_gate_in_stops_and_destination_unchanged(
     assert body["free_time_ends"]["kind"] == "combined"
 
 
+async def test_ac2_destination_unchanged_when_the_gate_in_is_never_reported(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    s, sid = await tracked(client, ws, per_diem={"amount": "75.00", "currency": "USD"})
+    loaded = PICKED + timedelta(days=3)
+    arrived = PICKED + timedelta(days=30)
+    await ingest(
+        ws,
+        sid,
+        [
+            event("PICK", PICKED, role=ORIG, empty=EMPTY),
+            event("LOAD", loaded, role=ORIG),
+            event("DEPA", loaded + timedelta(days=1), role=ORIG),
+            event("DISC", arrived, role=D),
+        ],
+        at=arrived,
+        reg=registry(),
+    )
+    body = await view(client, ws, s, arrived + timedelta(days=1))
+    clk = origin(body)
+    assert clk["running"] is False
+    assert clk["days_over"] == 0
+    assert body["free_time_ends"]["kind"] == "combined"
+    timers = await rows(
+        ws,
+        "SELECT dedupe_key FROM timers WHERE subject_id = :id AND kind = 'tracking.free_time'",
+        id=uuid.UUID(s["id"]),
+    )
+    assert timers
+    assert all(":combined:" in t[0] for t in timers)
+
+
+async def test_cost_total_sums_more_than_one_clock(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    s, sid = await tracked(client, ws, per_diem={"amount": "75.00", "currency": "USD"})
+    arrived = PICKED + timedelta(days=10)
+    await ingest(
+        ws,
+        sid,
+        [event("PICK", PICKED, role=ORIG, empty=EMPTY), event("DISC", arrived, role=D)],
+        at=arrived,
+        reg=registry(),
+    )
+    # Origin: still running, last free day May 5. Combined: 5 days from the discharge day.
+    body = await view(client, ws, s, arrived + timedelta(days=7))
+    costs = [c["cost_so_far"] for c in body["free_time"]]
+    assert all(c is not None for c in costs)
+    assert len(costs) == 2
+    expected = sum(float(c["amount"]) for c in costs)
+    assert float(body["free_time_cost_total"]["amount"]) == expected
+    assert expected > float(origin(body)["cost_so_far"]["amount"])
+
+
 async def test_ac3_cost_so_far_and_total(client: httpx.AsyncClient, ws: Workspace) -> None:
     s, sid = await tracked(client, ws, per_diem={"amount": "75.00", "currency": "USD"})
     await pick_up(ws, sid)

@@ -646,15 +646,13 @@ class TrackingService:
 
     async def _selected_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
         """The freight quote chosen for the shipment (selected, or with a booking request)."""
-        rows, _ = await FreightQuoteRepository(self._s.shipments.db).search(
-            QuoteFilters(shipment_id=shipment_id), cursor=None, limit=200
-        )
-        chosen = [
-            q
-            for q in rows
-            if q.status
-            in (FreightQuoteStatus.SELECTED.value, FreightQuoteStatus.BOOKING_REQUESTED.value)
-        ]
+        repo = FreightQuoteRepository(self._s.shipments.db)
+        chosen: list[FreightQuote] = []
+        for status in (FreightQuoteStatus.SELECTED, FreightQuoteStatus.BOOKING_REQUESTED):
+            rows, _ = await repo.search(
+                QuoteFilters(shipment_id=shipment_id, status=status.value), cursor=None, limit=50
+            )
+            chosen.extend(rows)
         return max(chosen, key=lambda q: (q.updated_at, q.id), default=None)
 
     @staticmethod
@@ -780,10 +778,12 @@ class TrackingService:
             "container": d.get("container_number") or "-",
             "at": str(d.get("expires_at", ""))[:16].replace("T", " "),
         }
-        title = copy.TRACKING_ALERTS[alert.kind.value].format(**values)
+        titles, details = copy.TRACKING_ALERTS, copy.TRACKING_ALERT_DETAILS
         if d.get("free_time_kind") == FreeTimeKind.ORIGIN_DETENTION.value:  # --- #259
-            title = title.replace("free time at destination", "free time at origin")
-        detail_tpl = copy.TRACKING_ALERT_DETAILS.get(alert.kind.value)
+            titles = {**titles, **copy.TRACKING_ALERTS_ORIGIN}
+            details = {**details, **copy.TRACKING_ALERT_DETAILS_ORIGIN}
+        title = titles[alert.kind.value].format(**values)
+        detail_tpl = details.get(alert.kind.value)
         return title[:300], detail_tpl.format(**values) if detail_tpl else None
 
     async def _raise(self, shipment: Shipment, alert: Alert, *, now: datetime) -> bool:

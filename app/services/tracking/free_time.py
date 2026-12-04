@@ -163,8 +163,14 @@ def governing_clock(clocks: Sequence[FreeTimeClock]) -> FreeTimeClock | None:
 
 
 def alert_key(shipment_id: uuid.UUID, clock: FreeTimeClock, hours_before: int) -> str:
+    # The destination kinds keep their original key shape (no container): a live timer that has
+    # already fired must not be planned again under a new key. Origin clocks (#259) are new, so
+    # they carry the container number (ADR 0355).
+    container = (
+        f"{clock.container_number or '-'}:" if clock.kind is FreeTimeKind.ORIGIN_DETENTION else ""
+    )
     return (
-        f"shipment:{shipment_id}:freetime:{clock.kind.value}:{clock.container_number or '-'}:"
+        f"shipment:{shipment_id}:freetime:{clock.kind.value}:{container}"
         f"{int(clock.expires_at.timestamp())}:{hours_before}h"
     )
 
@@ -214,15 +220,21 @@ def _origin_start(events: Sequence[TrackedEvent]) -> datetime | None:
 
 
 def _origin_stop(events: Sequence[TrackedEvent]) -> datetime | None:
-    """The laden container gated in at the port of loading."""
+    """The laden container gated in at the port of loading, or (many feeds never report that
+    gate-in) the earliest actual LOAD or DEPA at origin, or the discharge at destination."""
     hits = [
         e.event_at
         for e in events
         if e.actual
-        and e.event_code == EquipmentEventCode.GTIN.value
-        and e.empty is EmptyIndicator.LADEN
         and e.role is LocationRole.ORIGIN
+        and (
+            (e.event_code == EquipmentEventCode.GTIN.value and e.empty is EmptyIndicator.LADEN)
+            or e.event_code in (EquipmentEventCode.LOAD.value, TransportEventCode.DEPA.value)
+        )
     ]
+    discharged = _discharge(events)
+    if discharged is not None:
+        hits.append(discharged)
     return min(hits) if hits else None
 
 
