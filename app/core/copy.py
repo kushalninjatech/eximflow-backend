@@ -7232,3 +7232,17 @@ EVENT_LINES.update(
         "external_user.archived": "Outside person's portal access removed",
     }
 )
+
+
+# --- #259 origin detention alerts (selected by free_time_kind)
+TRACKING_ALERTS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "{ref}: free time at origin ends in {hours} h",
+    "free_days_expired": "{ref}: free time at origin has ended — charges are accruing",
+}
+
+TRACKING_ALERT_DETAILS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "Container {container}: free time ends {at} UTC. Gate the laden container"
+    " in at the port before then.",
+    "free_days_expired": "Container {container}: free time ended {at} UTC. Gate the laden"
+    " container in at the port to stop the charges.",
+}
