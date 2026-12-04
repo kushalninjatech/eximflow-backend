@@ -1,7 +1,7 @@
 """outgoing payments: link to the supplier bill they settle
 
 Revision ID: 0474
-Revises: 0468
+Revises: 0430
 Create Date: 2026-12-04
 
 ADR 0372 (extends ADR 0122 §1). A payment out may name the supplier bill it pays:
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0474"
-down_revision: str | None = "0468"
+down_revision: str | None = "0430"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
