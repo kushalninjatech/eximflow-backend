@@ -18,6 +18,7 @@ from app.packs.base import (
     TaxIdType,
 )
 from app.packs.eu.customs import EXPORT_SCHEMA
+from app.packs.eu.einvoice import MEMBER_STATE_E_INVOICE, MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
@@ -110,8 +111,10 @@ PACK = CountryPack(
         "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
         "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02013R0952-20221212",
     ),
-    tax_treatments=TAX_TREATMENTS,
-    e_invoice=E_INVOICE,
+    # --- #211 member-state e-invoicing: member-state variants first, so a member state's
+    # invoice picks its own row (`invoice_tax.selection` takes the first applicable one).
+    tax_treatments=(*MEMBER_STATE_TREATMENTS, *TAX_TREATMENTS),
+    e_invoice=(*E_INVOICE, *MEMBER_STATE_E_INVOICE),
     retention=RETENTION,
     customs_value=CUSTOMS_VALUE_RULES,
     advance_filings=ADVANCE_FILINGS,
