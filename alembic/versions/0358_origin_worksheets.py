@@ -1,7 +1,7 @@
 """origin worksheets: FTA rules-of-origin evidence per product and agreement
 
 Revision ID: 0358
-Revises: 0433
+Revises: 0437
 Create Date: 2026-12-04
 
 Written by hand (ADR 0287).
@@ -23,7 +23,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0358"
-down_revision: str | None = "0433"
+down_revision: str | None = "0437"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
