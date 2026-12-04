@@ -1,7 +1,7 @@
 """realisation requests: extension, write-off and reduction requests for unrealised proceeds
 
 Revision ID: 0464
-Revises: 0301
+Revises: 0468
 Create Date: 2026-12-03
 
 Written by hand (ADR 0375).
@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0464"
-down_revision: str | None = "0301"
+down_revision: str | None = "0468"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

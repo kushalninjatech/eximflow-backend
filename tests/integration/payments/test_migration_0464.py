@@ -78,7 +78,7 @@ def test_migration_0464_upgrades_and_downgrades_cleanly(empty_db: Config) -> Non
     dsn = empty_db.attributes["dsn"]
     assert isinstance(dsn, SecretStr)
     url = dsn.get_secret_value()
-    assert PARENT == "0301"
+    assert PARENT == "0468"
     command.upgrade(empty_db, PARENT)
     before = _rls(url)
     assert not NEW_TABLES & set(before)
