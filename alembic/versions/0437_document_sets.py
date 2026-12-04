@@ -1,7 +1,7 @@
 """document sets: documents of a shipment, ordered, merged into one PDF and sent
 
 Revision ID: 0437
-Revises: 0433
+Revises: 0441
 Create Date: 2026-12-04
 
 Written by hand (ADR 0357).
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0437"
-down_revision: str | None = "0433"
+down_revision: str | None = "0441"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
