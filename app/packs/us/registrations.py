@@ -4,20 +4,22 @@
   files Form 5106 with its first formal entry. The number is the IRS employer identification
   number (24.5(b)(1)); a 2-character suffix may be added for each branch office or vessel, numeric,
   alphabetic or both but never I, O or Z, and a blank suffix is assigned "00" (24.5(d)).
-  https://www.law.cornell.edu/cfr/text/19/24.5 (eCFR mirror; ecfr.gov blocks automated reads).
+  https://www.ecfr.gov/current/title-19/part-24/section-24.5 (read 2026-12-04).
   TODO(verify): importer numbers built on an SSN, or assigned by CBP (24.5(b)(2), (c)).
 - Customs bond (CBP Form 301): goods are not released from CBP custody without a single entry or
   continuous bond (19 CFR 142.4(a)). A single transaction bond is effective on the date of the
   transaction, a continuous bond on the date on Form 301 (19 CFR 113.26); per Form 301 a continuous
   bond runs for one year from that date and each succeeding annual period until terminated
-  (19 CFR 113.27). https://www.law.cornell.edu/cfr/text/19/142.4,
-  https://www.law.cornell.edu/cfr/text/19/113.26,
+  (19 CFR 113.27). https://www.ecfr.gov/current/title-19/part-142/section-142.4,
+  https://www.ecfr.gov/current/title-19/part-113/section-113.26,
+  https://www.ecfr.gov/current/title-19/part-113/section-113.27 (read 2026-12-04),
   https://www.cbp.gov/sites/default/files/2024-05/cbp_form_301.pdf.
   TODO(verify): the bond number's shape; recorded as issued by the surety.
 - FDA food facility registration (21 CFR 1.225, 1.230): facilities that manufacture, process,
   pack or hold food for consumption in the US register before they start, and renew between
   1 October and 31 December of each even-numbered year (1.230(b)). The registration number is
-  assigned by FDA. https://www.law.cornell.edu/cfr/text/21/1.230.
+  assigned by FDA. https://www.ecfr.gov/current/title-21/part-1/section-1.225,
+  https://www.ecfr.gov/current/title-21/part-1/section-1.230 (read 2026-12-04).
   TODO(verify): the FDA food facility registration number's shape (no FDA page states it).
 """
 

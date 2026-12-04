@@ -281,7 +281,8 @@ RESIDENCY: Final = Residency(
 
 
 # --- #183 US registrations, de minimis, no-VAT and no-proceeds facts, destination requirements
-# Sources read 2026-12-04. Registrations live in `app/packs/us/registrations.py`.
+# Sources read 2026-12-04 on ecfr.gov, govinfo.gov and cbp.gov. Registrations live in
+# `app/packs/us/registrations.py`.
 
 _FR: Final = "https://www.govinfo.gov/content/pkg"
 FR_EO_14324: Final = f"{_FR}/FR-2025-08-05/pdf/2025-14897.pdf"  # 90 FR 37775
@@ -306,8 +307,9 @@ DE_MINIMIS_PARAMETERS: Final = (
         ),
         verify=(
             "Customs broker (US): confirm the suspension has applied without a gap since "
-            "29 August 2025 (E.O. 14324, continued by E.O. 14388, codified by CBP Dec. 26-12 "
-            "in 19 CFR 10.151(b) and 145.31(b) from 24 June 2026) and that no notice has lifted it."
+            "29 August 2025 (E.O. 14324, continued by E.O. 14388; codified from 24 June 2026 by "
+            "CBP Dec. 26-12 in 19 CFR 10.151(b) for non-postal modes and by CBP Dec. 26-13 in "
+            "145.31(b) for the international postal network) and that no notice has lifted it."
         ),
     ),
     PackParameter(
@@ -335,7 +337,7 @@ DOCUMENT_LANGUAGES: Final = (
         ),
         translations_allowed=True,
         provenance=to_verify(
-            "https://www.law.cornell.edu/cfr/text/19/141.86",
+            f"{ECFR}/title-19/part-141/section-141.86#p-141.86(d)",
             what=(
                 "Customs broker (US): confirm 19 CFR 141.86(d) is the language rule for import "
                 "invoices and that a translation attached to a foreign-language invoice suffices."
@@ -347,11 +349,11 @@ DOCUMENT_LANGUAGES: Final = (
         languages=("en",),
         rule=(
             "The commodity description on the Electronic Export Information is reported in "
-            "English (15 CFR 30.6(b)(13)); entries are filed in ACE in English."
+            "English (15 CFR 30.6(a)(13))."
         ),
         translations_allowed=False,
         provenance=to_verify(
-            "https://www.law.cornell.edu/cfr/text/15/30.6",
+            f"{ECFR}/title-15/part-30/section-30.6#p-30.6(a)(13)",
             what=(
                 "Customs broker (US): confirm EEI descriptions must be in English and that import "
                 "entries (CBP Forms 3461 and 7501) are filed in English only."
@@ -374,15 +376,20 @@ NO_PROCEEDS_REGIME_NOTE: Final = (
     "apply to the payments."
 )
 DESTINATION_NOTES: Final = (
-    # 19 CFR 149.2 and 21 CFR 1.279 (ADVANCE_FILINGS above).
+    # https://www.ecfr.gov/current/title-19/part-149/section-149.2 and
+    # https://www.ecfr.gov/current/title-21/part-1/section-1.279 (read 2026-12-04; ADVANCE_FILINGS).
+    # TODO(verify): the ISF and FDA prior notice summary (ISF for vessel cargo only; FDA timing
+    # varies by mode, 2 to 8 hours before arrival, and mail before dispatch).
     "Goods entering the US: an Importer Security Filing is due 24 hours before loading on the "
     "vessel abroad, and food needs FDA prior notice before arrival (see the advance filings).",
-    # https://www.law.cornell.edu/uscode/text/16/3372 (read 2026-12-04).
+    # https://www.govinfo.gov/content/pkg/USCODE-2024-title16/html/USCODE-2024-title16-chap53-sec3372.htm
+    # (16 USC 3372(f), 2024 edition, read 2026-12-04).
     # TODO(verify): which HTS chapters CBP/APHIS currently enforce the Lacey Act declaration for.
     "Plants and plant products (Lacey Act, 16 USC 3372(f)): the importer files a declaration on "
     "import with each plant's genus and species, the value, the quantity and the country of "
     "harvest.",
     # https://www.cbp.gov/trade/forced-labor/UFLPA (last modified 14 Sep 2026, read 2026-12-04).
+    # TODO(verify): the UFLPA rebuttable presumption at entry and its start on 21 June 2022.
     "Goods made wholly or in part in Xinjiang, or by an entity on the UFLPA Entity List, are "
     "presumed made with forced labour and refused entry unless the importer shows otherwise by "
     "clear and convincing evidence (Uyghur Forced Labor Prevention Act, since 21 June 2022).",

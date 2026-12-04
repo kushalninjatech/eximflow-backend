@@ -5,6 +5,7 @@ in-memory repositories with auth overridden, as in `tests/api/test_country_packs
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -260,13 +261,29 @@ def test_destination_notes_cite_their_rules() -> None:
     assert any("Importer Security Filing" in n and "prior notice" in n for n in notes)
     assert any("16 USC 3372(f)" in n for n in notes)
     assert any("Uyghur Forced Labor Prevention Act" in n for n in notes)
+    # Each destination note is a TODO(verify) with its own register entry.
+    register = vr.load_register(REGISTER)
+    ids = {item.id for item in register.items}
+    assert {"US-ISF-FDA-PRIOR-NOTICE-NOTE", "US-LACEY-ACT-SCOPE", "US-UFLPA-PRESUMPTION"} <= ids
     assert not any(pack_contents.AGENT_WORD.search(n) for n in notes)
 
 
 # ------------------------------------------------------------------------------------- AC5
 
 
+# The US constants that existed before #183, and the SHA-256 of their repr on `dev` at the time
+# (the repr is stable across hash seeds: no sets, no addresses). Editing any of them, or a type
+# they are built from, changes it; refresh the digest only with a reviewed change to those facts.
+_EXISTING_US_CONSTANTS = (
+    "ECFR", "TRADE_RECORDS", "DCS_LEGEND", "TAX_TREATMENTS", "RETENTION", "CUSTOMS_VALUE_RULES",
+    "ADVANCE_FILINGS", "CALENDAR", "RESIDENCY",
+)  # fmt: skip
+_EXISTING_US_DIGEST = "c81235571215d31b73332bf20b8aab07bb4c10ac0f1dea14b9a398640a6e343c"
+
+
 def test_ac5_existing_facts_unchanged() -> None:
+    existing = repr(tuple(getattr(facts, name) for name in _EXISTING_US_CONSTANTS))
+    assert hashlib.sha256(existing.encode()).hexdigest() == _EXISTING_US_DIGEST
     pack = get_pack("US")
     # The verified constants are the pack's, untouched and in place.
     assert pack.tax_treatments is facts.TAX_TREATMENTS
