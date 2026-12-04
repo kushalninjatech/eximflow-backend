@@ -545,3 +545,9 @@ from app.models.realisation_request import (  # noqa: E402
 
 __all__ += ["RealisationRequest", "RealisationRequestInvoice", "RealisationRequestLink"]
 # --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.models.claim import Claim, ClaimEvent  # noqa: E402
+
+__all__ += ["Claim", "ClaimEvent"]

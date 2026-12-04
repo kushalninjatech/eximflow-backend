@@ -3390,3 +3390,31 @@ async def get_realisation_request_service(
 
 
 # --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.repositories.claim import ClaimRepository  # noqa: E402
+from app.services.claim_service import ClaimRepositories, ClaimService  # noqa: E402
+
+
+async def get_claim_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ClaimService:
+    """Claims register (ADR 0378): received-claim amounts follow the margin rule (ADR 0145)."""
+    return ClaimService(
+        ctx,
+        ClaimRepositories(
+            claims=ClaimRepository(db),
+            fx_rates=FxRateRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        permissions=current.permissions,
+        amounts_visible=field_visible(
+            current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
+        ),
+    )
