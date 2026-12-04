@@ -143,9 +143,7 @@ def preferential(w: World, **overrides: Any) -> dict[str, Any]:
         "form_code": "SYN-PREF",
         "form_name": "Synthetic preferential certificate",
         "agreement_code": "SYN-FTA",
-        "lines": [
-            {"shipment_line_id": line["id"], "origin_criterion": "WO"} for line in w.lines
-        ],
+        "lines": [{"shipment_line_id": line["id"], "origin_criterion": "WO"} for line in w.lines],
     }
     data.update(overrides)
     return body(w, **data)
