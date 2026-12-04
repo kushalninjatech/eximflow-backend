@@ -7296,6 +7296,7 @@ SHIPMENT.update(
         "merge_has_children": (
             "Shipment {ref} still has {kinds}, which would stay behind. Remove them first."
         ),
+        "line_reserved": "Line {line_no} still has {kinds}. Release or reverse it first.",
         "merged_into": "Merged into {ref}: {reason}",
         "split_created": "Created shipment {ref}, split from {source}",
         "split_audit": "{ref}: lines split off to {created}",
@@ -7315,5 +7316,10 @@ SPLIT_MERGE_CHILD_LABELS: Final[dict[str, str]] = {
     "container": "containers",
     "document": "documents",
     "task": "open tasks",
+    "licence_drawdown": "export licence drawdowns",
+}
+SPLIT_MERGE_RESERVATION_LABELS: Final[dict[str, str]] = {
+    "lot_allocation": "stock reserved from a lot",
+    "licence_drawdown": "an export licence drawdown",
 }
 # --- end #199

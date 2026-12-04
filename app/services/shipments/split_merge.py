@@ -34,7 +34,10 @@ SPLITTABLE_OPS = frozenset({OpsState.PLANNING, OpsState.BOOKED, OpsState.CARGO_R
 MERGE_TARGET_OPS = SPLITTABLE_OPS
 MERGE_SOURCE_OPS = frozenset({OpsState.PLANNING})
 # What a merge source may not have: it would stay behind on the cancelled source.
-CHILD_KINDS = ("booking", "container", "document", "task")
+CHILD_KINDS = ("booking", "container", "document", "task", "licence_drawdown")
+# What a line to move may not hold: it points at the line and its shipment, and a part line
+# would be over-reserved (a lot allocation) or a drawdown left on the wrong shipment.
+RESERVATION_KINDS = ("lot_allocation", "licence_drawdown")
 # Fields that must agree for shipments to be merged, in the order they are reported.
 MERGE_FIELDS = ("customer", "consignee", "trade_direction", "currency", "incoterm", "entity")
 
@@ -186,34 +189,68 @@ def merge_source_ok(status: str, ops: str) -> bool:
 
 @dataclass(frozen=True)
 class MergeKey:
-    """What must agree between the merge target and each source. A shipment without a cargo
-    value has no currency yet and agrees with any."""
+    """What must agree between the merge target and each source.
+
+    `consignee` is the consignee party's id, or (no party) its normalised free-text block
+    (`consignee_label`), so two different typed consignees never merge silently. `currency` is
+    the currency of the shipment's valued lines; a shipment with no valued line has none yet."""
 
     customer: uuid.UUID
-    consignee: uuid.UUID | None
+    consignee: uuid.UUID | str | None
     trade_direction: str
     currency: str | None
     incoterm: str
     entity: uuid.UUID
 
 
+def consignee_label(party_id: uuid.UUID | None, text: str | None) -> uuid.UUID | str | None:
+    """The consignee to compare: the party, else the free text with case and spacing ignored."""
+    if party_id is not None:
+        return party_id
+    folded = " ".join((text or "").split()).casefold()
+    return folded or None
+
+
 def incompatible_fields(target: MergeKey, sources: Iterable[MergeKey]) -> list[str]:
-    """The fields (of `MERGE_FIELDS`) on which any source differs from the target."""
+    """The fields (of `MERGE_FIELDS`) on which the shipments disagree. Each field but currency
+    is compared between the target and every source. Currency is compared across all of them
+    together: one merged shipment carries one currency, so two sources in different currencies
+    are incompatible even when the target has no value yet."""
+    keys = list(sources)
     found: set[str] = set()
-    for source in sources:
+    for source in keys:
         for name in MERGE_FIELDS:
-            mine, theirs = getattr(target, name), getattr(source, name)
-            if name == "currency" and (mine is None or theirs is None):
-                continue
-            if mine != theirs:
+            if name != "currency" and getattr(target, name) != getattr(source, name):
                 found.add(name)
+    currencies = {key.currency for key in (target, *keys) if key.currency is not None}
+    if len(currencies) > 1:
+        found.add("currency")
     return [name for name in MERGE_FIELDS if name in found]
 
 
-def child_kinds(*, bookings: int, containers: int, documents: int, open_tasks: int) -> list[str]:
+def child_kinds(
+    *,
+    bookings: int,
+    containers: int,
+    documents: int,
+    open_tasks: int,
+    licence_drawdowns: int = 0,
+) -> list[str]:
     """The kinds of records a merge source still has (each would stay on the cancelled source)."""
-    counts = dict(zip(CHILD_KINDS, (bookings, containers, documents, open_tasks), strict=True))
+    counts = dict(
+        zip(
+            CHILD_KINDS,
+            (bookings, containers, documents, open_tasks, licence_drawdowns),
+            strict=True,
+        )
+    )
     return [kind for kind in CHILD_KINDS if counts[kind] > 0]
+
+
+def reservation_kinds(*, lot_allocations: int, licence_drawdowns: int) -> list[str]:
+    """What still points at a line to move: active lot allocations, unreversed drawdowns."""
+    counts = dict(zip(RESERVATION_KINDS, (lot_allocations, licence_drawdowns), strict=True))
+    return [kind for kind in RESERVATION_KINDS if counts[kind] > 0]
 
 
 def lock_order(ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:

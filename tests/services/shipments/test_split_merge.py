@@ -23,11 +23,13 @@ from app.services.shipments.split_merge import (
     SplitQuantityProblem,
     check_requested_lines,
     child_kinds,
+    consignee_label,
     incompatible_fields,
     lock_order,
     merge_source_ok,
     proportional_split,
     quantity_places,
+    reservation_kinds,
     split_refusal,
     takes_everything,
 )
@@ -291,6 +293,50 @@ def test_merge_incompatible_lists_each_differing_field_once_in_order() -> None:
         "incoterm",
         "entity",
     }
+
+
+def test_merge_currency_is_compared_across_all_sources_not_only_with_the_target() -> None:
+    # A target without valued lines has no currency, but one shipment holds one currency.
+    no_value = _key(currency=None)
+    assert incompatible_fields(no_value, [_key(currency="USD"), _key(currency="EUR")]) == [
+        "currency"
+    ]
+    assert incompatible_fields(no_value, [_key(currency="USD"), _key(currency=None)]) == []
+    assert incompatible_fields(no_value, [_key(currency="USD"), _key(currency="USD")]) == []
+    assert incompatible_fields(_key(currency="EUR"), [_key(currency=None)]) == []
+
+
+def test_merge_entity_alone_is_reported() -> None:
+    assert incompatible_fields(_key(), [_key(entity=uuid.UUID(int=10))]) == ["entity"]
+
+
+def test_free_text_consignees_are_compared_by_their_text() -> None:
+    party = uuid.UUID(int=3)
+    assert consignee_label(party, "ignored") == party
+    assert consignee_label(None, "  Synthetic  Consignee BV ") == "synthetic consignee bv"
+    assert consignee_label(None, "   ") is None
+    assert consignee_label(None, None) is None
+    a = _key(consignee=consignee_label(None, "Synthetic Consignee BV"))
+    b = _key(consignee=consignee_label(None, "synthetic   consignee bv"))
+    c = _key(consignee=consignee_label(None, "Another Consignee Ltd"))
+    assert incompatible_fields(a, [b]) == []
+    assert incompatible_fields(a, [c]) == ["consignee"]
+    assert incompatible_fields(a, [_key(consignee=None)]) == ["consignee"]
+
+
+def test_licence_drawdowns_are_children_of_a_merge_source() -> None:
+    assert child_kinds(
+        bookings=0, containers=0, documents=0, open_tasks=0, licence_drawdowns=1
+    ) == ["licence_drawdown"]
+
+
+def test_reservation_kinds_report_what_points_at_a_line() -> None:
+    assert reservation_kinds(lot_allocations=0, licence_drawdowns=0) == []
+    assert reservation_kinds(lot_allocations=2, licence_drawdowns=0) == ["lot_allocation"]
+    assert reservation_kinds(lot_allocations=1, licence_drawdowns=1) == [
+        "lot_allocation",
+        "licence_drawdown",
+    ]
 
 
 def test_child_kinds_reports_what_would_stay_behind() -> None:

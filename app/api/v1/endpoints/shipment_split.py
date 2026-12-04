@@ -45,8 +45,9 @@ async def merge_shipments(
     """Append the cargo lines of `from_shipment_ids` to `into_shipment_id` (numbered after its
     last line) and cancel each source with the reason, pointing it at the target. Sources must be
     in planning, with the same customer, consignee, trade direction, currency, Incoterm and legal
-    entity as the target, and no booking, container, document or open task. `into_version` is
-    the target's version you last saw (412 when it changed)."""
+    entity as the target (one currency across all of them), and no booking, container,
+    document, open task or export licence drawdown; their lines must be unpacked and hold no
+    lot allocation. `into_version` is the target's version you last saw (412 when it changed)."""
     result = await idempotency.run(
         idempotency_key,
         method="POST",
@@ -81,8 +82,9 @@ async def split_shipment(
 ) -> ShipmentSplitResult:
     """Move the chosen lines, whole or part of their quantity, to a new planning shipment that
     copies the source's parties, route, terms and sales order link. A part takes its share of
-    packages, weights, volume and value; the rest stays on the source. Needs `If-Match` with the
-    source's ETag. The response's ETag is the new shipment's."""
+    packages, weights, volume and value; the rest stays on the source. A line to move must be
+    unpacked and hold no lot allocation or export licence drawdown (409 `line_reserved`). Needs
+    `If-Match` with the source's ETag. The response's ETag is the new shipment's."""
     expected = parse_if_match(if_match)
     result = await idempotency.run(
         idempotency_key,

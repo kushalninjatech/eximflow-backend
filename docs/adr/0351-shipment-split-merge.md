@@ -53,14 +53,30 @@ calls.
      issued (finalised) generated document.
    - `line_packed` `{line_id, line_no, container_ids}`: a line to move is packed in a live
      container or on the packing list. Unpack first.
+   - `line_reserved` `{shipment_id, line_id, line_no, kinds}` (`kinds` of `lot_allocation`,
+     `licence_drawdown`): a line to move has an active lot allocation or an unreversed export
+     licence drawdown. Both records carry the line **and** its shipment, and a part line would
+     keep the whole line's reservation (100 KGM reserved on a 60 KGM line breaks "never reserve
+     more than the line needs"). Neither is moved or divided silently: a person releases the
+     allocation or reverses the drawdown, splits or merges, then reserves or draws again. A
+     shipment-level drawdown (no line) stays with a split source; on a merge source it is a
+     child (below), because the source is cancelled.
    - `split_quantity_invalid` (422, `problem`): quantity not above zero, above the line's, finer
      than the unit allows, a package count that doesn't fit, an unknown or repeated line.
    - `split_takes_everything` (422): every line would move whole, leaving an empty source.
    - `merge_source_not_planning` `{shipment_id}`: a source is not open/on hold in ops `planning`.
    - `merge_incompatible` `{fields}`: customer, consignee, trade direction, currency, Incoterm or
-     legal entity differ (a shipment with no cargo value has no currency yet and agrees with any).
-   - `merge_has_children` `{shipment_id, kinds}`: a source has a booking (in any status), a live
-     container, a current document or an open task. They would stay on the cancelled source.
+     legal entity differ. Each field is compared between the target and every source, except
+     currency, which is compared across all of them together: one shipment holds one currency
+     (the line rule), so a USD source and a EUR source are incompatible even when the target has
+     no valued line yet. A shipment's currency is its lines' `value_currency`; a shipment with
+     none has no currency yet and agrees with any. The consignee is the party, or, for a
+     free-text consignee, the text with case and spacing ignored, so two different typed
+     consignees never merge silently.
+   - `merge_has_children` `{shipment_id, kinds}` (`booking`, `container`, `document`, `task`,
+     `licence_drawdown`): a source has a booking (in any status), a live container, a current
+     document, an open task or an unreversed export licence drawdown. They would stay on the
+     cancelled source.
    - 404 for an unknown shipment or one of another workspace (RLS), anywhere in the request.
 5. **Events.** `shipment.split {source_id, created_id, line_ids}` on the source and on the new
    shipment (which also gets `shipment.created`); `shipment.merged {into_id, from_ids}` on the

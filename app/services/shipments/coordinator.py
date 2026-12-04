@@ -1760,6 +1760,7 @@ class ShipmentCoordinator(ExecutionHandlers):
                 raise self._split_quantity_invalid(exc, row) from exc
             plan.append((row, parts))
         await self._ensure_unpacked([row for row, _ in plan])
+        await self._ensure_unreserved([row for row, _ in plan])
         if split_merge.takes_everything((parts for _, parts in plan), source_line_count=len(rows)):
             raise UnprocessableError(
                 copy.SHIPMENT["split_takes_everything"],
@@ -1863,8 +1864,11 @@ class ShipmentCoordinator(ExecutionHandlers):
                         "ops_state": src.ops_state,
                     },
                 )
+        source_lines = {src.id: await self._r.lines.for_shipment(src.id) for src in sources}
+        target_lines = await self._r.lines.for_shipment(target.id)
         fields = split_merge.incompatible_fields(
-            self._merge_key(target), [self._merge_key(src) for src in sources]
+            self._merge_key(target, target_lines),
+            [self._merge_key(src, source_lines[src.id]) for src in sources],
         )
         if fields:
             labels = ", ".join(copy.SPLIT_MERGE_FIELD_LABELS[f] for f in fields)
@@ -1886,8 +1890,9 @@ class ShipmentCoordinator(ExecutionHandlers):
                         "kinds": kinds,
                     },
                 )
-        source_lines = {src.id: await self._r.lines.for_shipment(src.id) for src in sources}
-        await self._ensure_unpacked([row for rows in source_lines.values() for row in rows])
+        moving = [row for rows in source_lines.values() for row in rows]
+        await self._ensure_unpacked(moving)
+        await self._ensure_unreserved(moving)
         ensure_version(expected_version, target.version)
 
         line_no = await self._r.lines.next_line_no(target.id)
@@ -2010,20 +2015,25 @@ class ShipmentCoordinator(ExecutionHandlers):
 
     async def _merge_children(self, s: Shipment) -> list[str]:
         lookups = ComposeLookupRepository(self._r.shipments.db)
+        drawdowns = await ExportLicenceDrawdownRepository(self._r.shipments.db).for_shipment(s.id)
         return split_merge.child_kinds(
             bookings=len(await self._r.bookings.for_shipment(s.id)),
             containers=len(await self._r.containers.for_shipment(s.id)),
             documents=len(await lookups.current_documents(s.id)),
             open_tasks=len(await self._r.tasks.for_shipment(s.id, open_only=True)),
+            licence_drawdowns=sum(1 for d in drawdowns if d.reversed_at is None),
         )
 
     @staticmethod
-    def _merge_key(s: Shipment) -> split_merge.MergeKey:
+    def _merge_key(s: Shipment, rows: list[LineRow]) -> split_merge.MergeKey:
+        """The shipment's merge key. Currency comes from its lines (`_check_currency` keeps them
+        to one); the header's derived `value_currency` only covers lines with an amount."""
+        currencies = {row.value_currency for row in rows if row.value_currency is not None}
         return split_merge.MergeKey(
             customer=s.customer_id,
-            consignee=s.consignee_id,
+            consignee=split_merge.consignee_label(s.consignee_id, s.consignee_text),
             trade_direction=s.trade_direction,
-            currency=s.value_currency,
+            currency=currencies.pop() if len(currencies) == 1 else s.value_currency,
             incoterm=s.incoterm,
             entity=s.entity_id,
         )
@@ -2041,6 +2051,37 @@ class ShipmentCoordinator(ExecutionHandlers):
                         "line_id": str(row.id),
                         "line_no": row.line_no,
                         "container_ids": container_ids,
+                    },
+                )
+
+    async def _ensure_unreserved(self, rows: list[LineRow]) -> None:
+        """409 `line_reserved` when a line to move still has an active lot allocation or an
+        unreversed export licence drawdown: both point at the line and its shipment, and a part
+        line would keep the whole line's reservation. Release or reverse them first."""
+        db = self._r.shipments.db
+        allocations = LotAllocationRepository(db)
+        drawn: dict[uuid.UUID, int] = {}
+        for shipment_id in {row.shipment_id for row in rows}:
+            for d in await ExportLicenceDrawdownRepository(db).for_shipment(shipment_id):
+                if d.reversed_at is None and d.shipment_line_id is not None:
+                    drawn[d.shipment_line_id] = drawn.get(d.shipment_line_id, 0) + 1
+        for row in sorted(rows, key=lambda r: (str(r.shipment_id), r.line_no)):
+            kinds = split_merge.reservation_kinds(
+                lot_allocations=len(await allocations.active_for_target(shipment_line_id=row.id)),
+                licence_drawdowns=drawn.get(row.id, 0),
+            )
+            if kinds:
+                raise ConflictError(
+                    copy.SHIPMENT["line_reserved"].format(
+                        line_no=row.line_no,
+                        kinds=" and ".join(copy.SPLIT_MERGE_RESERVATION_LABELS[k] for k in kinds),
+                    ),
+                    details={
+                        "code": "line_reserved",
+                        "shipment_id": str(row.shipment_id),
+                        "line_id": str(row.id),
+                        "line_no": row.line_no,
+                        "kinds": kinds,
                     },
                 )
 
@@ -2193,7 +2234,9 @@ def hold_back(
 
 # --- #199 split merge (ADR 0351): module-level part (imports used by the methods above)
 from app.core.compose_constants import GeneratedStatus  # noqa: E402
+from app.repositories.buying import LotAllocationRepository  # noqa: E402
 from app.repositories.compose import ComposeLookupRepository  # noqa: E402
+from app.repositories.export_controls import ExportLicenceDrawdownRepository  # noqa: E402
 from app.repositories.reference import UnitRepository  # noqa: E402
 from app.services.shipments import split_merge  # noqa: E402
 from app.services.shipments.proposals import ShipmentsMerged, ShipmentSplit  # noqa: E402

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -14,10 +15,14 @@ from sqlalchemy import select, text
 from app.clients.messaging.fake import FakeMessagingSender
 from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.core.constants import Role
+from app.core.export_control_constants import LicenceKind
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.document import Document
+from app.models.export_controls import ExportLicence, ExportLicenceDrawdown
 from app.services.outbox_dispatcher import OutboxDispatcher
+from tests.integration.buying.support import LOTS, opening_lot
+from tests.integration.buying.support import product as make_product
 from tests.integration.compose.support import generate, world
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
@@ -521,17 +526,31 @@ async def test_ac5_merge_guards(client: httpx.AsyncClient, ws: Workspace) -> Non
     )
     await add_line(client, ws, fob_eur["id"], value_currency="EUR")
     imported = await make_shipment(client, ws, customer, trade_direction="import")
+    elsewhere = await make_shipment(client, ws, customer)
+    await in_second_entity(client, ws, elsewhere["id"])
 
     r = await merge(
         client,
         ws,
         target["id"],
-        [other_customer["id"], other_consignee["id"], fob_eur["id"], imported["id"]],
+        [
+            other_customer["id"],
+            other_consignee["id"],
+            fob_eur["id"],
+            imported["id"],
+            elsewhere["id"],
+        ],
     )
     assert r.status_code == 409, r.text
     assert code(r) == "merge_incompatible"
-    fields = r.json()["details"]["fields"]
-    assert {"customer", "consignee", "trade_direction", "currency", "incoterm"} <= set(fields)
+    assert r.json()["details"]["fields"] == [
+        "customer",
+        "consignee",
+        "trade_direction",
+        "currency",
+        "incoterm",
+        "entity",
+    ]
 
     booked = await make_shipment(client, ws, customer)
     await sql(ws, "UPDATE shipments SET ops_state = 'booked' WHERE id = :id", id=booked["id"])
@@ -581,6 +600,204 @@ async def test_ac5_merge_guards(client: httpx.AsyncClient, ws: Workspace) -> Non
     # Nothing moved and nothing was cancelled.
     assert len(await lines_of(client, ws, target["id"])) == 1
     for sid in (other_customer["id"], booked["id"], busy["id"]):
+        assert (await detail(client, ws, sid))["status"] == "open"
+
+
+async def in_second_entity(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> str:
+    """Move a shipment to a second legal entity of the workspace (shipments are created in the
+    default one; no endpoint changes a shipment's entity)."""
+    made = await client.post(
+        "/api/v1/entities",
+        json={
+            "code": f"E{uuid.uuid4().hex[:6].upper()}",
+            "legal_name": "Synthetic Trading FZE",
+            "country": "AE",
+            "base_currency": "AED",
+        },
+        headers=ws.headers(),
+    )
+    assert made.status_code == 201, made.text
+    entity_id = str(made.json()["id"])
+    await sql(ws, "UPDATE shipments SET entity_id = :e WHERE id = :id", e=entity_id, id=shipment_id)
+    return entity_id
+
+
+async def test_ac5_merge_incompatible_entity(client: httpx.AsyncClient, ws: Workspace) -> None:
+    customer = await make_party(client, ws)
+    target = await make_shipment(client, ws, customer)
+    await add_line(client, ws, target["id"])
+    src = await make_shipment(client, ws, customer)
+    await add_line(client, ws, src["id"])
+    await in_second_entity(client, ws, src["id"])
+
+    r = await merge(client, ws, target["id"], [src["id"]])
+
+    assert r.status_code == 409, r.text
+    assert code(r) == "merge_incompatible"
+    assert r.json()["details"]["fields"] == ["entity"]
+    assert (await detail(client, ws, src["id"]))["status"] == "open"
+
+
+async def test_ac5_merge_currency_across_sources_when_the_target_has_no_value(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """One shipment carries one currency: two sources in USD and EUR can't both join a target
+    that has no valued line yet."""
+    customer = await make_party(client, ws)
+    target = await make_shipment(client, ws, customer)
+    await add_line(client, ws, target["id"], value_amount=None, value_currency=None)
+    usd = await make_shipment(client, ws, customer)
+    await add_line(client, ws, usd["id"])
+    eur = await make_shipment(client, ws, customer)
+    await add_line(client, ws, eur["id"], value_currency="EUR")
+    assert (await detail(client, ws, target["id"]))["value_currency"] is None
+
+    r = await merge(client, ws, target["id"], [usd["id"], eur["id"]])
+
+    assert r.status_code == 409, r.text
+    assert code(r) == "merge_incompatible"
+    assert r.json()["details"]["fields"] == ["currency"]
+    assert len(await lines_of(client, ws, target["id"])) == 1
+    for sid in (usd["id"], eur["id"]):
+        assert (await detail(client, ws, sid))["status"] == "open"
+
+    # One currency among them merges, and the target takes it.
+    ok = await merge(client, ws, target["id"], [usd["id"]])
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["shipment"]["value_currency"] == "USD"
+
+
+async def test_ac5_merge_free_text_consignees_must_agree(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    customer = await make_party(client, ws)
+    target = await make_shipment(client, ws, customer, consignee_text="Synthetic Consignee BV")
+    await add_line(client, ws, target["id"])
+    other = await make_shipment(client, ws, customer, consignee_text="Another Consignee Ltd")
+    await add_line(client, ws, other["id"])
+    same = await make_shipment(client, ws, customer, consignee_text="synthetic consignee  BV")
+    await add_line(client, ws, same["id"])
+
+    r = await merge(client, ws, target["id"], [other["id"]])
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["fields"] == ["consignee"]
+    ok = await merge(client, ws, target["id"], [same["id"]])
+    assert ok.status_code == 200, ok.text
+
+
+async def reserved_line(
+    client: httpx.AsyncClient, ws: Workspace, shipment_id: str
+) -> dict[str, Any]:
+    """A 100 KGM line of a stocked product, with all 100 KGM reserved from a lot."""
+    product_id = await make_product(client, ws)
+    line = await add_line(client, ws, shipment_id, **line_a(product_id=product_id))
+    lot = await opening_lot(client, ws, product_id, "1000")
+    made = await client.post(
+        f"{LOTS}/{lot['id']}/allocations",
+        json={"shipment_line_id": line["id"], "quantity": "100"},
+        headers=ws.headers(),
+    )
+    assert made.status_code == 201, made.text
+    return line
+
+
+async def draw_licence(ws: Workspace, shipment_id: str, line_id: str | None) -> None:
+    """An unreversed export licence drawdown on the shipment (or one of its lines)."""
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        entity_id = (
+            await s.execute(
+                text("SELECT entity_id FROM shipments WHERE id = :id"), {"id": shipment_id}
+            )
+        ).scalar_one()
+        licence = ExportLicence(
+            tenant_id=ws.tenant_id,
+            entity_id=entity_id,
+            regime="EAR",
+            authority="BIS",
+            number=f"D{uuid.uuid4().hex[:7].upper()}",
+            kind=LicenceKind.INDIVIDUAL,
+            valid_from=date(2026, 1, 1),
+            valid_to=date(2027, 12, 31),
+            quantity_cap=D(1000),
+            quantity_unit="KGM",
+        )
+        s.add(licence)
+        await s.flush()
+        s.add(
+            ExportLicenceDrawdown(
+                tenant_id=ws.tenant_id,
+                licence_id=licence.id,
+                shipment_id=uuid.UUID(shipment_id),
+                shipment_line_id=uuid.UUID(line_id) if line_id else None,
+                quantity=D(10),
+            )
+        )
+
+
+async def test_ac3_reserved_lines_are_refused(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """A line holding a lot allocation or a licence drawdown doesn't move: a part would keep the
+    whole line's reservation, and the record would point at the wrong shipment."""
+    source = await make_shipment(client, ws)
+    reserved = await reserved_line(client, ws, source["id"])
+    free = await add_line(client, ws, source["id"])
+
+    for quantity in ("60", "100"):
+        r = await split_now(
+            client, ws, source["id"], {"lines": [{"line_id": reserved["id"], "quantity": quantity}]}
+        )
+        assert r.status_code == 409, r.text
+        assert code(r) == "line_reserved"
+        details = r.json()["details"]
+        assert (details["line_id"], details["kinds"]) == (reserved["id"], ["lot_allocation"])
+    assert [figures(ln) for ln in await lines_of(client, ws, source["id"])] == [
+        figures(reserved),
+        figures(free),
+    ]
+
+    drawn = await make_shipment(client, ws)
+    a = await add_line(client, ws, drawn["id"], **line_a())
+    await add_line(client, ws, drawn["id"])
+    await draw_licence(ws, drawn["id"], a["id"])
+    r = await split_now(
+        client, ws, drawn["id"], {"lines": [{"line_id": a["id"], "quantity": "40"}]}
+    )
+    assert r.status_code == 409, r.text
+    assert code(r) == "line_reserved"
+    assert r.json()["details"]["kinds"] == ["licence_drawdown"]
+
+    # Unreserved lines of the same shipments still split.
+    ok = await split_now(
+        client, ws, source["id"], {"lines": [{"line_id": free["id"], "quantity": "10"}]}
+    )
+    assert ok.status_code == 201, ok.text
+
+
+async def test_ac5_merge_refuses_reserved_lines_and_drawn_sources(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    customer = await make_party(client, ws)
+    target = await make_shipment(client, ws, customer)
+    await add_line(client, ws, target["id"])
+
+    allocated = await make_shipment(client, ws, customer)
+    line = await reserved_line(client, ws, allocated["id"])
+    r = await merge(client, ws, target["id"], [allocated["id"]])
+    assert r.status_code == 409, r.text
+    assert code(r) == "line_reserved"
+    details = r.json()["details"]
+    assert (details["shipment_id"], details["line_id"]) == (allocated["id"], line["id"])
+    assert details["kinds"] == ["lot_allocation"]
+
+    drawn = await make_shipment(client, ws, customer)
+    await add_line(client, ws, drawn["id"])
+    await draw_licence(ws, drawn["id"], None)
+    r = await merge(client, ws, target["id"], [drawn["id"]])
+    assert r.status_code == 409, r.text
+    assert code(r) == "merge_has_children"
+    assert r.json()["details"]["kinds"] == ["licence_drawdown"]
+
+    assert len(await lines_of(client, ws, target["id"])) == 1
+    for sid in (allocated["id"], drawn["id"]):
         assert (await detail(client, ws, sid))["status"] == "open"
 
 
