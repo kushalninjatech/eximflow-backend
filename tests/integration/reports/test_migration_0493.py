@@ -20,7 +20,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0301"
+PARENT = "0491"
 INSERT = (
     "INSERT INTO dashboards (id, tenant_id, name, scope, is_default, archived_at, version)"
     " VALUES (:id, :tid, :name, :scope, :is_default, :archived_at, 1)"
