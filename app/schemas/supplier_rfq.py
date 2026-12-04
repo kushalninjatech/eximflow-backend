@@ -72,9 +72,10 @@ class SupplierRfqTransition(StrictModel):
 class SupplierRfqQuoteRead(BaseModel):
     id: uuid.UUID
     supplier_id: uuid.UUID
-    supplier_name: str
+    # Null when the role may not see suppliers or costs (see `costs_visible` on the request).
+    supplier_name: str | None
     supplier_country: str | None
-    unit_price: Decimal4
+    unit_price: Decimal4 | None
     currency: str
     lead_time_days: int | None
     valid_until: date | None
@@ -104,6 +105,8 @@ class SupplierRfqRead(BaseModel):
     entity_id: uuid.UUID | None = None
     created_at: datetime
     version: int
+    costs_visible: bool = True
+    suppliers_visible: bool = True
 
 
 @dataclass(frozen=True)

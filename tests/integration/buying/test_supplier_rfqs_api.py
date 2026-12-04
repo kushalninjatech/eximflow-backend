@@ -728,7 +728,7 @@ async def test_cancelling_needs_a_reason_and_withdraws_unapproved_emails(
         problem(r, 409, "invalid_transition")
 
 
-async def test_a_draft_can_be_cancelled_but_not_closed_and_an_awarded_one_only_closes(
+async def test_a_draft_cannot_be_closed_and_an_awarded_one_can_be_cancelled_or_closed(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     m = await setup(client, ws)
@@ -741,23 +741,37 @@ async def test_a_draft_can_be_cancelled_but_not_closed_and_an_awarded_one_only_c
     )
     assert ok(r)["status"] == "cancelled"
 
-    rfq = await awardable(client, ws, m)
-    awarded = ok(
+    async def award_one() -> dict[str, Any]:
+        rfq = await awardable(client, ws, m)
+        return ok(
+            await client.post(
+                f"{RFQS}/{rfq['id']}/award",
+                json={"quote_id": rfq["quotes"][0]["id"]},
+                headers=if_match(ws.headers(), rfq["version"]),
+            )
+        )
+
+    awarded = await award_one()
+    cancelled = ok(
         await client.post(
-            f"{RFQS}/{rfq['id']}/award",
-            json={"quote_id": rfq["quotes"][0]["id"]},
-            headers=if_match(ws.headers(), rfq["version"]),
+            f"{RFQS}/{awarded['id']}/transitions",
+            json={"to": "cancelled", "reason": "Changed our mind"},
+            headers=if_match(ws.headers(), awarded["version"]),
         )
     )
-    r = await client.post(
-        f"{RFQS}/{rfq['id']}/transitions",
-        json={"to": "cancelled", "reason": "Changed our mind"},
-        headers=if_match(ws.headers(), awarded["version"]),
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["status_reason"] == "Changed our mind"
+    again = await client.post(
+        f"{RFQS}/{awarded['id']}/transitions",
+        json={"to": "closed", "reason": "Too late"},
+        headers=if_match(ws.headers(), cancelled["version"]),
     )
-    problem(r, 409, "invalid_transition")
+    problem(again, 409, "invalid_transition")
+
+    awarded = await award_one()
     closed = ok(
         await client.post(
-            f"{RFQS}/{rfq['id']}/transitions",
+            f"{RFQS}/{awarded['id']}/transitions",
             json={"to": "closed", "reason": "Order placed"},
             headers=if_match(ws.headers(), awarded["version"]),
         )
@@ -891,10 +905,19 @@ async def test_ac6_isolation_and_permissions(
     async with tenant_session(ctx(ws), ws.sessions) as s:
         assert (await s.execute(select(func.count()).select_from(SupplierRfq))).scalar_one() == 1
 
-    # A viewer reads but can't write; so does anyone without a role in the workspace.
+    # A viewer reads but can't write; so does anyone who is not signed in.
     viewer = await ws.add_member(Role.VIEWER)
     assert ok(await client.get(url, headers=viewer))["id"] == rfq["id"]
     assert len(ok(await client.get(RFQS, headers=viewer))["items"]) == 1
+    # A role whose policy hides costs and suppliers sees the quotes without prices or names.
+    seen = ok(await client.get(url, headers=viewer))
+    assert seen["costs_visible"] is False
+    assert seen["suppliers_visible"] is False
+    assert seen["quotes"]
+    for q in seen["quotes"]:
+        assert q["unit_price"] is None
+        assert q["supplier_name"] is None
+        assert q["supplier_country"] is None
     writes: list[tuple[str, str, dict[str, Any]]] = [
         ("POST", RFQS, rfq_body(m.product, [m.s1])),
         ("PATCH", url, {"quantity": "1"}),

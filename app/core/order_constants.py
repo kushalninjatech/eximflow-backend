@@ -165,13 +165,13 @@ class SupplierRfqStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-# Where a supplier RFQ may go next. `cancelled` and `closed` are terminal; an awarded RFQ only
-# closes (it may already have a purchase order).
+# Where a supplier RFQ may go next. `cancelled` and `closed` are terminal; `cancelled` is allowed
+# from every non-terminal state (ticket #235), an awarded one included.
 SUPPLIER_RFQ_TRANSITIONS: dict[SupplierRfqStatus, frozenset[SupplierRfqStatus]] = {
     SupplierRfqStatus.DRAFT: frozenset({SupplierRfqStatus.SENT, SupplierRfqStatus.CANCELLED}),
     SupplierRfqStatus.SENT: frozenset({SupplierRfqStatus.QUOTED, SupplierRfqStatus.CANCELLED}),
     SupplierRfqStatus.QUOTED: frozenset({SupplierRfqStatus.AWARDED, SupplierRfqStatus.CANCELLED}),
-    SupplierRfqStatus.AWARDED: frozenset({SupplierRfqStatus.CLOSED}),
+    SupplierRfqStatus.AWARDED: frozenset({SupplierRfqStatus.CLOSED, SupplierRfqStatus.CANCELLED}),
     SupplierRfqStatus.CLOSED: frozenset(),
     SupplierRfqStatus.CANCELLED: frozenset(),
 }

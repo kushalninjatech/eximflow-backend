@@ -49,7 +49,7 @@ S = SupplierRfqStatus
         ("quoted", "cancelled", True),
         ("quoted", "closed", False),
         ("awarded", "closed", True),
-        ("awarded", "cancelled", False),
+        ("awarded", "cancelled", True),
         ("closed", "cancelled", False),
         ("closed", "draft", False),
         ("cancelled", "closed", False),

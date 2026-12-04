@@ -6628,3 +6628,5 @@ SUPPLIER_RFQ_EVENTS: Final[dict[str, str]] = {
     "supplier_rfq.closed": "Request for quotation closed",
 }
 SUBJECT_LABELS.update({"supplier_rfq": "Request for quotation"})
+# The activity feed reads `EVENT_LINES`, not a payload label.
+EVENT_LINES.update(SUPPLIER_RFQ_EVENTS)

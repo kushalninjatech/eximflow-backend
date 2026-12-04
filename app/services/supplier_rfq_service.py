@@ -59,6 +59,7 @@ from app.schemas.supplier_rfq import (
 )
 from app.services.approval_service import ApprovalService
 from app.services.numbering_service import NumberingService
+from app.services.order_support import costs_hidden_error
 from app.services.purchase_order_service import PurchaseOrderService
 from app.validators.iso import validate_currency
 
@@ -164,7 +165,14 @@ class SupplierRfqService:
         numbering: NumberingService,
         approvals: ApprovalService,
         purchase_orders: PurchaseOrderService,
+        *,
+        costs_visible: bool = True,
+        suppliers_visible: bool = True,
     ) -> None:
+        # Roles whose policy hides costs or suppliers get quote prices and supplier names as null,
+        # as freight quotes and samples do (ADR 0025, ADR 0145).
+        self._costs_visible = costs_visible
+        self._suppliers_visible = suppliers_visible
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
@@ -195,8 +203,8 @@ class SupplierRfqService:
         suppliers = await self._r.rfqs.suppliers(supplier_ids)
         return [self._read(r, quotes[r.id], products, suppliers) for r in rows]
 
-    @staticmethod
     def _read(
+        self,
         rfq: SupplierRfq,
         quotes: Sequence[SupplierRfqQuote],
         products: dict[uuid.UUID, ProductLabel],
@@ -210,9 +218,13 @@ class SupplierRfqService:
                 SupplierRfqQuoteRead(
                     id=q.id,
                     supplier_id=q.supplier_id,
-                    supplier_name=supplier.name if supplier else "",
-                    supplier_country=supplier.country if supplier else None,
-                    unit_price=q.unit_price,
+                    supplier_name=(supplier.name if supplier else "")
+                    if self._suppliers_visible
+                    else None,
+                    supplier_country=supplier.country
+                    if supplier and self._suppliers_visible
+                    else None,
+                    unit_price=q.unit_price if self._costs_visible else None,
                     currency=q.currency,
                     lead_time_days=q.lead_time_days,
                     valid_until=q.valid_until,
@@ -239,6 +251,8 @@ class SupplierRfqService:
             entity_id=rfq.entity_id,
             created_at=rfq.created_at,
             version=rfq.version,
+            costs_visible=self._costs_visible,
+            suppliers_visible=self._suppliers_visible,
         )
 
     async def _fresh(self, rfq: SupplierRfq) -> SupplierRfqRead:
@@ -351,6 +365,9 @@ class SupplierRfqService:
             await self._approvals.propose(
                 ProposalCreate(
                     # Unstated provenance: such a proposal always waits for a person (ADR 0213).
+                    # Open product question (see PR): no automation key fits a send a person starts, and a new key
+                    # needs the approvals CHECK (outside Owns). FOLLOW_UPS shows these approvals in
+                    # the follow-ups inbox and counts them in its earned-autonomy figures.
                     automation=AutomationKey.FOLLOW_UPS,
                     action_type=ActionType.SEND_MESSAGE,
                     summary=subject,
@@ -389,6 +406,8 @@ class SupplierRfqService:
     # ================================================================ quotes
 
     async def add_quote(self, rfq_id: uuid.UUID, data: SupplierRfqQuoteIn) -> SupplierRfqRead:
+        if not self._costs_visible:
+            raise costs_hidden_error()
         rfq = await self._locked(rfq_id)
         self._ensure_editable(rfq)
         if rfq.status == SupplierRfqStatus.DRAFT:

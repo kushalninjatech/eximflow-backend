@@ -3480,6 +3480,7 @@ async def get_supplier_rfq_service(
     ctx: TenantContext = Depends(get_tenant_context),
     approvals: ApprovalService = Depends(get_approval_service),
     purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> SupplierRfqService:
     """Supplier RFQs: sending proposes approvals; awarding can draft a purchase order."""
     return SupplierRfqService(
@@ -3492,4 +3493,10 @@ async def get_supplier_rfq_service(
         await get_numbering_service(db, ctx),
         approvals,
         purchase_orders,
+        costs_visible=field_visible(
+            current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER
+        ),
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
+        ),
     )
