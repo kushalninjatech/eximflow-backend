@@ -641,3 +641,35 @@ async def access_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
 
 
 RULES["access.requested"] = access_requested
+
+
+# --- #316 leads
+async def lead_received(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A lead became an enquiry: the source's default owner is told in the app (no email by
+    default); a source without an owner tells the workspace's owners and admins. The texts name
+    the source and the enquiry, never the lead's own (untrusted) words beyond the buyer's name."""
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    owner = _uuid(payload.get("default_owner_id"))
+    if owner is not None:
+        recipients = [owner]
+    else:
+        recipients = [m.user_id for m in await rc.members.with_roles([Role.OWNER, Role.ADMIN])]
+    return [
+        Draft(
+            NotificationKind.LEAD_RECEIVED,
+            recipients,
+            SubjectType.REQUIREMENT.value,
+            event.subject_id,
+            key=f"lead_received:{event.subject_id}",
+            params={
+                "source": str(payload.get("lead_source_name") or ""),
+                "record": str(payload.get("ref") or ""),
+                "who": str(payload.get("who") or ""),
+            },
+        )
+    ]
+
+
+RULES["lead.received"] = lead_received

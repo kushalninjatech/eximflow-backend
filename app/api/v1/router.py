@@ -366,3 +366,11 @@ api_router.include_router(external_users.router)
 from app.api.v1.endpoints import residency  # noqa: E402
 
 api_router.include_router(residency.router)
+
+
+# --- #316 leads
+from app.api.v1.endpoints import lead_sources  # noqa: E402
+from app.api.webhooks import lead_intake  # noqa: E402
+
+api_router.include_router(lead_sources.router)
+api_router.include_router(lead_intake.router)
