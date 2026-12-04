@@ -227,6 +227,22 @@ dgd:
   flash_point: "Flash point °C"
   ems: "EmS"
   declaration: "I hereby declare that the contents of this consignment are fully and accurately described above by the proper shipping name, and are classified, packaged, marked and labelled/placarded and are in all respects in proper condition for transport according to the applicable international and national governmental regulations."
+  # --- #220 dg declaration (ADR 0352)
+  limited_quantity: "Limited qty"
+  net_quantity: "Net qty of DG"
+  emergency_contact: "24-hour emergency contact"
+  emergency_phone: "Emergency telephone"
+  additional_information: "Additional information"
+  packing_certificate: "CONTAINER/VEHICLE PACKING CERTIFICATE"
+  # TODO(verify): wording of the container/vehicle packing certificate box of the IMDG Code's
+  # multimodal dangerous goods form (5.4.2 and 5.4.5), against the current amendment.
+  packing_certificate_text: "I hereby declare that the goods described above have been packed/loaded into the container/vehicle identified above in accordance with the applicable provisions."
+  packed_by: "Name of the person responsible for packing/loading"
+  shipper_declaration: "SHIPPER'S DECLARATION"
+  signatory: "Name of the person signing"
+  signatory_position: "Position"
+  place_and_date: "Place and date"
+  # --- end #220
 
 ins:
   heading: "INSURANCE DECLARATION"

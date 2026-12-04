@@ -10,9 +10,9 @@
   {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th>{{ t.transport.pod }}</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }}{% endif %}</td></tr>{% endif %}
 </table>
 <table class="grid">
-  <tr><th>{{ t.dgd.un_no }}</th><th>{{ t.dgd.proper_shipping_name }}</th><th>{{ t.dgd.hazard_class }}</th><th>{{ t.dgd.subsidiary_risk }}</th><th>{{ t.dgd.packing_group }}</th><th>{{ t.dgd.marine_pollutant }}</th><th>{{ t.dgd.flash_point }}</th><th>{{ t.dgd.ems }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.net }}</th><th class="num">{{ t.goods.gross }}</th></tr>
-  {% for l in lines %}{% if l.dg %}{% set i = loop.index0 %}
-  <tr><td>UN{{ m.f("lines." ~ i ~ ".un_number", l.dg.un_number) }}</td><td>{{ l.dg.proper_shipping_name }}</td><td>{{ m.f("lines." ~ i ~ ".imdg_class", l.dg.imdg_class) }}</td><td>{{ l.dg.subsidiary_risks | join(", ") }}</td><td>{{ l.dg.packing_group or "" }}</td><td>{{ t.common.answer_yes if l.dg.marine_pollutant else t.common.answer_no }}</td><td>{{ l.dg.flash_point_c or "" }}</td><td>{{ l.dg.ems or "" }}</td><td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.net_weight }} {{ l.weight_unit }}</td><td class="num">{{ l.gross_weight }} {{ l.weight_unit }}</td></tr>
+  <tr><th>{{ t.dgd.un_no }}</th><th>{{ t.dgd.proper_shipping_name }}</th><th>{{ t.dgd.hazard_class }}</th><th>{{ t.dgd.subsidiary_risk }}</th><th>{{ t.dgd.packing_group }}</th><th>{{ t.dgd.marine_pollutant }}</th><th>{{ t.dgd.flash_point }}</th><th>{{ t.dgd.ems }}</th>{% if dg_declaration %}<th>{{ t.dgd.limited_quantity }}</th><th class="num">{{ t.dgd.net_quantity }}</th><th>{{ t.goods.container }}</th>{% endif %}<th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.net }}</th><th class="num">{{ t.goods.gross }}</th></tr>
+  {% for l in lines %}{% if l.dg %}{% set i = loop.index0 %}{% set d = dg_declaration.lines[l.no ~ ""] if dg_declaration and (l.no ~ "") in dg_declaration.lines else none %}
+  <tr><td>UN{{ m.f("lines." ~ i ~ ".un_number", l.dg.un_number) }}</td><td>{{ l.dg.proper_shipping_name }}{% if d and d.technical_name %} ({{ d.technical_name }}){% endif %}</td><td>{{ m.f("lines." ~ i ~ ".imdg_class", l.dg.imdg_class) }}</td><td>{{ l.dg.subsidiary_risks | join(", ") }}</td><td>{{ l.dg.packing_group or "" }}</td><td>{{ t.common.answer_yes if l.dg.marine_pollutant else t.common.answer_no }}</td><td>{{ l.dg.flash_point_c or "" }}</td><td>{{ l.dg.ems or "" }}</td>{% if dg_declaration %}<td>{{ d.limited_quantity if d else "" }}</td><td class="num">{{ d.net_quantity if d else "" }}</td><td>{{ d.containers if d else "" }}</td>{% endif %}<td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.net_weight }} {{ l.weight_unit }}</td><td class="num">{{ l.gross_weight }} {{ l.weight_unit }}</td></tr>
   {% endif %}{% endfor %}
 </table>
 <table class="grid" style="margin-top:3mm">
@@ -20,4 +20,14 @@
   {% for c in containers %}<tr><td>{{ c.number }}</td><td>{{ c.size_type }}</td><td>{{ c.seals }}</td></tr>{% endfor %}
 </table>
 <p class="declaration">{{ t.dgd.declaration }}</p>
+{% if dg_declaration %}
+<table class="meta" style="margin-top:3mm">
+  <tr><th>{{ t.dgd.emergency_contact }}</th><td>{{ dg_declaration.emergency_contact_name }}</td><th>{{ t.dgd.emergency_phone }}</th><td>{{ dg_declaration.emergency_contact_phone }}</td></tr>
+  {% if dg_declaration.additional_information %}<tr><th>{{ t.dgd.additional_information }}</th><td colspan="3">{% for x in dg_declaration.additional_information %}{{ x }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>{{ t.dgd.packing_certificate }}</h3><p>{{ t.dgd.packing_certificate_text }}</p><table class="meta"><tr><th>{{ t.dgd.packed_by }}</th><td>{{ dg_declaration.packing_certificate_name }}</td></tr></table></div>
+  <div class="party"><h3>{{ t.dgd.shipper_declaration }}</h3><table class="meta"><tr><th>{{ t.dgd.signatory }}</th><td>{{ dg_declaration.signatory_name }}</td></tr>{% if dg_declaration.signatory_position %}<tr><th>{{ t.dgd.signatory_position }}</th><td>{{ dg_declaration.signatory_position }}</td></tr>{% endif %}<tr><th>{{ t.dgd.place_and_date }}</th><td>{{ dg_declaration.place_of_signing }}, {{ doc.date }}</td></tr></table></div>
+</div>
+{% endif %}
 {% endblock %}
