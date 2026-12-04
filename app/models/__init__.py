@@ -644,3 +644,9 @@ __all__ += ["DgDeclaration"]
 from app.models.document_set import DocumentSet, DocumentSetItem  # noqa: E402
 
 __all__ += ["DocumentSet", "DocumentSetItem"]
+
+
+# --- #146 FTA origin worksheets
+from app.models.origin import OriginWorksheet  # noqa: E402
+
+__all__ += ["OriginWorksheet"]

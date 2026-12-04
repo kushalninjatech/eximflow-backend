@@ -381,3 +381,9 @@ api_router.include_router(dg_declarations.router)
 from app.api.v1.endpoints import document_sets  # noqa: E402
 
 api_router.include_router(document_sets.router)
+
+
+# --- #146 FTA origin worksheets (ADR 0287)
+from app.api.v1.endpoints import origin  # noqa: E402
+
+api_router.include_router(origin.router)

@@ -153,6 +153,7 @@ Rules added by this plan:
 | `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | main |
 | `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | main |
 | `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | main |
+| `GET /origin/agreements` · `GET/POST /products/{id}/origin-worksheets` · `GET/PATCH /origin-worksheets/{id}` · `POST /origin-worksheets/{id}/confirm` | FTA origin worksheets: bill of materials, EXW/FOB price and HS code checked against the agreement's product-specific rule (CTH, CTSH, CC, RVC, WO, CTH or RVC; de minimis, cumulation); pass/fail with reasons recomputed on every edit; a person confirms a pass, which locks it (edits create a new revision) (ADR 0287) | ORG-01 | P1 | main |
 
 ## 5. Sales (F)
 
