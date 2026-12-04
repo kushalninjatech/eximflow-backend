@@ -20,11 +20,12 @@ from typing import Any
 from pydantic import JsonValue
 
 from app.core import clock, copy
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.shadow import JOB_FEATURE, MetricKey, ShadowJob, ShadowRunStatus, Verdict
 from app.core.stats import DEFAULT_CONFIDENCE, rate
 from app.core.tenancy import TenantContext
 from app.models.shadow import ShadowMatch, ShadowRun
+from app.repositories.activity import AuditRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.shadow import MetricRow, SampleFilters, ShadowRepositories
 from app.schemas.shadow import (
@@ -98,6 +99,7 @@ class AccuracyService:
         features: AIFeatureService,
         *,
         cost_documents: CostDocumentRepository | None = None,
+        audit: AuditRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -105,6 +107,7 @@ class AccuracyService:
         # Set for readers who may not see supplier-cost documents (ADR 0145): what the AI read
         # from such a document, and what the person did with it, stay out of the samples.
         self._cost_documents = cost_documents
+        self._audit = audit
 
     async def overview(
         self,
@@ -204,6 +207,7 @@ class AccuracyService:
         action_type: str | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
+        reviewed: bool | None = None,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> ShadowSamplePage:
@@ -213,6 +217,7 @@ class AccuracyService:
             pending=verdict == "pending",
             critical_only=critical_only,
             action_type=action_type,
+            reviewed=reviewed,
             created_from=datetime.combine(date_from, time(0), tzinfo=UTC) if date_from else None,
             created_to=datetime.combine(date_to + timedelta(days=1), time(0), tzinfo=UTC)
             if date_to
@@ -232,6 +237,49 @@ class AccuracyService:
                 read = read.model_copy(update={"output": {}, "match": None})
             items.append(read)
         return ShadowSamplePage(items=items, next_cursor=next_cursor)
+
+    async def review(self, sample_id: uuid.UUID, note: str) -> ShadowSampleRead:
+        """Note why a compared sample came out as it did. The verdict, the critical flag and the
+        metrics are untouched (ADR 0212); a second review replaces the note, and the audit log
+        keeps what it replaced."""
+        if self._audit is None:  # pragma: no cover - wiring error, not a request error
+            raise RuntimeError("AccuracyService.review needs an audit repository")
+        run = await self._r.runs.get_run(sample_id)
+        if run is None or await self._hidden(run):
+            raise NotFoundError(
+                copy.SHADOW["sample_not_found"], details={"code": "accuracy_sample_not_found"}
+            )
+        match = await self._r.matches.for_run_for_update(run.id)
+        if match is None:
+            raise ConflictError(
+                copy.SHADOW["sample_not_compared"],
+                details={"code": "accuracy_sample_not_compared"},
+            )
+        prior_note, prior_at = match.review_note, match.reviewed_at
+        match.review_note = note
+        match.reviewed_at = clock.now()
+        match.reviewed_by = self._ctx.actor_id
+        await self._audit.record(
+            self._ctx,
+            action="shadow.sample_reviewed",
+            subject_type="shadow_run",
+            subject_id=run.id,
+            summary=copy.SHADOW["sample_reviewed"],
+            changes={
+                "review_note": {"from": prior_note, "to": note},
+                "reviewed_at": {
+                    "from": prior_at.isoformat() if prior_at else None,
+                    "to": match.reviewed_at.isoformat(),
+                },
+            },
+        )
+        return sample_read(run, match)
+
+    async def _hidden(self, run: ShadowRun) -> bool:
+        """Samples the reader may not see (supplier-cost documents) don't exist for them."""
+        if self._cost_documents is None or run.subject_type != "document":
+            return False
+        return run.subject_id in await self._cost_documents.cost_bearing([run.subject_id])
 
 
 def _masked(output: dict[str, Any]) -> dict[str, JsonValue]:
@@ -264,6 +312,10 @@ def sample_read(run: ShadowRun, match: ShadowMatch | None) -> ShadowSampleRead:
         status=ShadowRunStatus(run.status),
         observe_until=run.observe_until,
         match=_match_read(run, match) if match is not None else None,
+        reviewed=match is not None and match.reviewed_at is not None,
+        review_note=match.review_note if match is not None else None,
+        reviewed_at=match.reviewed_at if match is not None else None,
+        reviewed_by=match.reviewed_by if match is not None else None,
     )
 
 

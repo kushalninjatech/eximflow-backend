@@ -73,6 +73,7 @@ _NAMES = {
     ComposeDocType.SHIPPING_ADVICE: "Shipment advice",
     ComposeDocType.LC_TERMS: "LC terms sheet",
     ComposeDocType.COA: "Certificate of analysis",
+    ComposeDocType.CLP: "Container load plan",  # --- #274
 }
 
 

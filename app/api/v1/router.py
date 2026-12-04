@@ -278,3 +278,69 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.api.v1.endpoints import ai_runs  # noqa: E402
+
+api_router.include_router(ai_runs.router)
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.api.v1.endpoints import calendar  # noqa: E402
+
+api_router.include_router(calendar.router)
+
+
+# --- #45 exceptions across shipments
+from app.api.v1.endpoints import exceptions  # noqa: E402
+
+api_router.include_router(exceptions.router)
+
+
+# --- #46 compliance calendar (CMP-01).
+from app.api.v1.endpoints import compliance  # noqa: E402
+
+api_router.include_router(compliance.router)
+
+
+# --- #210 duplicate shipment
+from app.api.v1.endpoints import shipment_duplicate  # noqa: E402
+
+api_router.include_router(shipment_duplicate.router)
+
+
+# --- #36 access requests
+from app.api.v1.endpoints import access_requests  # noqa: E402
+
+api_router.include_router(access_requests.router)
+
+
+# --- #186 inland trips (ADR 0350)
+from app.api.v1.endpoints import inland_trips  # noqa: E402
+
+api_router.include_router(inland_trips.router)
+
+
+# --- #255 commissions: commission agreements with sales representatives (ADR 0411).
+from app.api.v1.endpoints import commission_agreements  # noqa: E402
+
+api_router.include_router(commission_agreements.router)
+
+
+# --- #214 share links (ADR 0391)
+from app.api.v1.endpoints import share_links  # noqa: E402
+
+api_router.include_router(share_links.router)
+
+
+# --- #274 container load plan (ADR 0356)
+from app.api.v1.endpoints import load_plan  # noqa: E402
+
+api_router.include_router(load_plan.router)
+
+
+# --- #241 bank facilities
+from app.api.v1.endpoints import bank_facilities  # noqa: E402
+
+api_router.include_router(bank_facilities.router)
