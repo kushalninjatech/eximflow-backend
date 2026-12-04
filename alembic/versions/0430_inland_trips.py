@@ -1,7 +1,7 @@
 """inland trips: the truck or rail legs of a shipment and the containers they carry
 
 Revision ID: 0430
-Revises: 0468
+Revises: 0325
 Create Date: 2026-12-04
 
 Written by hand (ADR 0350). New tenant tables with forced RLS: `inland_trips` and
@@ -18,7 +18,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0430"
-down_revision: str | None = "0468"
+down_revision: str | None = "0325"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
