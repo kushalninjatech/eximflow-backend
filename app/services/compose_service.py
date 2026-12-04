@@ -969,7 +969,7 @@ async def _record_si_drafted(
         version=loaded.si_draft_version,
         document_id=document_id,
         generated_document_id=gen.id,
-        doc_number=gen.doc_number[:40],
+        doc_number=gen.doc_number,
     )
 
 

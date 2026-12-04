@@ -176,7 +176,7 @@ async def test_ac4_send_marks_sent(client: httpx.AsyncClient, ws: Workspace) -> 
     assert final["sent_message_id"] == second["id"] != message["id"]
 
 
-async def test_sending_without_a_draft_row_is_unchanged(
+async def test_sending_a_generated_si_marks_it_sent(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     w = await world(client, ws)
@@ -185,3 +185,19 @@ async def test_sending_without_a_draft_row_is_unchanged(
     message = await send(client, ws, w)
     assert message["approval_id"]
     assert (await si_of(client, ws, sid))["status"] == "sent"
+
+
+async def test_generating_again_with_no_change_keeps_the_sent_state(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    await generate(client, ws, "SI", shipment_id=sid)
+    message = await send(client, ws, w)
+    assert (await si_of(client, ws, sid))["status"] == "sent"
+    # Nothing changed: the same document comes back, and it was already sent.
+    await generate(client, ws, "SI", shipment_id=sid)
+    after = await si_of(client, ws, sid)
+    assert after["status"] == "sent"
+    assert after["sent_message_id"] == message["id"]
+    assert after["sent_at"] is not None

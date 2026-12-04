@@ -46,7 +46,7 @@ class ShippingInstructionDraft(
     # `generated_documents` would need are longer than Postgres allows.
     document_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     generated_document_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    doc_number: Mapped[str | None] = mapped_column(String(40), default=None)
+    doc_number: Mapped[str | None] = mapped_column(String(100), default=None)
     drafted_version: Mapped[int | None] = mapped_column(default=None)
     sent_message_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

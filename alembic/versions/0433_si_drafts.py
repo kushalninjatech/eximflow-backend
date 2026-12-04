@@ -43,7 +43,7 @@ def upgrade() -> None:
         ),
         sa.Column("document_id", sa.Uuid(), nullable=True),
         sa.Column("generated_document_id", sa.Uuid(), nullable=True),
-        sa.Column("doc_number", sa.String(length=40), nullable=True),
+        sa.Column("doc_number", sa.String(length=100), nullable=True),
         sa.Column("drafted_version", sa.Integer(), nullable=True),
         sa.Column("sent_message_id", sa.Uuid(), nullable=True),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),

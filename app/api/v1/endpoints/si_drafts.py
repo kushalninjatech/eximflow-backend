@@ -33,6 +33,8 @@ Service = Annotated[SiDraftService, Depends(get_si_draft_service)]
         " from the shipment, `edited_fields` and `master_values` (what master data says for each"
         ' edited field, for "reset to master data"), and where the draft stands: `draft`'
         " (edited since the last SI document), `drafted`, `sent`. Created on the first read."
+        " Master values are built like the SI document's: a shipment with no cargo lines answers"
+        " 409 `no_lines`, one with mixed line currencies 409 `mixed_currency`."
     ),
     openapi_extra=screens("SHP-13"),
 )

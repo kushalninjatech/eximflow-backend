@@ -279,7 +279,7 @@ async def test_ac6_concurrency_tenant_permissions(
     assert (await put_si(client, other_ws, sid, {"originals_count": 2}, 2)).status_code == 404
     assert (await client.get(si_url(NIL), headers=ws.headers())).status_code == 404
     assert (await put_si(client, ws, NIL, {"originals_count": 2}, 1)).status_code == 404
-    # Without cargo there is nothing to print: the SI can't be drafted yet.
+    # Master values are built like the SI document's (documented 409 `no_lines` on the endpoint).
     bare = await make_shipment(client, ws, await make_party(client, ws, name="Synthetic Bare Ltd"))
     r = await get_si(client, ws, str(bare["id"]))
     assert r.status_code == 409

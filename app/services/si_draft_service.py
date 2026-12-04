@@ -201,13 +201,15 @@ async def record_drafted(
     draft = await drafts.ensure(
         shipment_id, tenant_id=ctx.tenant_id, actor_id=ctx.actor_id, lock=True
     )
+    # Only a different document has not been sent yet: generating again with nothing changed
+    # returns the same document, and that one may well have gone out.
+    if draft.document_id != document_id:
+        draft.sent_message_id = None
+        draft.sent_at = None
     draft.document_id = document_id
     draft.generated_document_id = generated_document_id
     draft.doc_number = doc_number
     draft.drafted_version = version if version else draft.version
-    # A new document has not been sent yet.
-    draft.sent_message_id = None
-    draft.sent_at = None
     await drafts.flush()
 
 
@@ -311,6 +313,8 @@ class SiDraftService:
     async def _master(self, shipment: Shipment) -> tuple[MasterSnapshot, str | None]:
         """The shipment as the SI document would print it from master data (the compose loader's
         own party, route and booking building), and the packing list's shipping marks."""
+        # COO, not SI: the loader's SI path requires a booking, and the screen must open before
+        # one exists. Any COO-specific loading added later changes what SHP-13 shows.
         loaded = await SnapshotLoader(self._r, self._ctx.tenant_id).shipment(
             shipment, ComposeDocType.COO, ()
         )

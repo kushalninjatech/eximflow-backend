@@ -38,7 +38,8 @@ corrections had nowhere to live.
 5. **Status** is derived: `draft` (the current SI document was not drafted from this `version`),
    `drafted` (`drafted_version == version`), `sent` (drafted and the same document was sent). Any
    PUT bumps `version`, so it makes a drafted or sent draft `draft` again; generating a new SI
-   document clears the earlier send.
+   document clears the earlier send; generating again with nothing changed returns the same
+   document and keeps its sent state.
 6. **The SI document prints the draft.** Generating `SI` applies the merged values: edited
    consignee, notify and places replace the snapshot's own; the rest travels in a new optional
    `MasterSnapshot.si`. The template prints a "B/L particulars" block (transport document type,
