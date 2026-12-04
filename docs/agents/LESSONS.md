@@ -71,6 +71,22 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ---
 
+## Build tickets (core modules)
+
+### A new precondition on an existing flow breaks a test outside the ticket's paths (2026-12-04, #220)
+- **Symptom:** #220 makes `POST /documents/generate {type: DGD}` need a complete DG declaration (409 `dg_declaration_incomplete`). `tests/integration/e2e/test_core_v1_acceptance.py` step 07 generates a DGD straight from product data and expects 201. The e2e file is not in the ticket's verification paths, so the ticket's own commands stay green.
+- **Cause:** the ticket deliberately changes the flow's premise. Scoped runs only cover the ticket's own tests.
+- **Fix:** the builder left the test alone, finished the ticket, and listed the test with the exact setup it now needs under "Premise fixes needed" in the PR.
+- **Rule:** when a ticket adds a guard to an existing flow (a new 409/422 before an action that used to succeed), run `grep -rn '<the flow's key, e.g. "DGD">' tests` and read every hit, e2e included. Report each conflict as a premise fix; don't edit it.
+
+### Extending a built-in compose template without changing other documents' bytes (2026-12-04, #220, #233)
+- **Symptom:** `tests/services/compose/test_rtl_view.py` pins the sha256 of every English built-in rendered on the sample data. A new block in a template changes that hash.
+- **Cause:** the Jinja environment uses `trim_blocks` and `lstrip_blocks`.
+- **Fix:** put new sections on their own lines between `{% if x %}` … `{% endif %}`. With the value absent, those lines vanish completely. Inline additions go in the middle of an existing line, never at its end: a block tag at the end of a line also removes that line's newline. Give the view the key always (`None` when absent), because `StrictUndefined` fails on a missing key.
+- **Rule:** after changing a built-in template, run `tests/services/compose` and keep a copy of the old template as a constant in your test, to prove that output without your data is byte for byte unchanged (see `tests/services/test_si_draft_service.py`, `tests/services/test_dg_declaration_service.py`).
+
+---
+
 ## Merge trains and stacking
 
 ### Stacking branches of different tickets: the expected conflicts (2026-12-04, s5)
