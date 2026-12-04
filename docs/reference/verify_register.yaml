@@ -320,6 +320,79 @@ items:
     expert: customs broker
     anchors:
       - {path: app/packs/mx/immex.py, text: "the text of RGCE rule 4.3.1"}
+  # --- #143 MX identity
+  - id: MX-PADRON-REGISTRATIONS
+    country: MX
+    topic: Padrón de importadores, sector padrones and e.firma
+    assumed: The Padrón de Importadores is keyed to the RFC (no number of its own); a sector padrón is recorded as the RFC with a sector number of RGCE 2026 Anexo 10 (16 import sectors in part I, 15 export sectors in part II), one registration per sector; each padrón is active or suspended, and a suspension is recorded by ending or archiving the registration (no status field); an e.firma certificate lasts at most four years (CFF art. 17-D). Read on Internet Archive copies of the official URLs (sat.gob.mx and diputados.gob.mx didn't answer).
+    used_in: Company registrations in the Mexico pack (SET-11, ONB-02, PTY-03).
+    why: A wrong sector list refuses a real sector registration or accepts one SAT doesn't have; a wrong e.firma validity misses the renewal reminder.
+    source: Ley Aduanera art. 59 fr. IV and art. 144 fr. XXXVI (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf); RGCE 2026 Anexo 10, DOF 14-01-2026, and later amendments (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo10delasRGCEpara2026.pdf); SAT Padrón de Importadores y Exportadores (https://www.sat.gob.mx/minisitio/PadronImportadoresExportadores/index.html); CFF art. 17-D (https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf). All read 2026-12-04 on Internet Archive copies.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/registrations.py, text: "the padrón registrations (keyed to the RFC"}
+  - id: MX-FISCAL-YEAR
+    country: MX
+    topic: Default fiscal-year start
+    assumed: January, since fiscal years coincide with the calendar year (CFF art. 11); a company starting after 1 January has an irregular first year ending 31 December.
+    used_in: New workspace default fiscal year (tenants may override).
+    why: A wrong default puts reports and numbering series in the wrong year.
+    source: Código Fiscal de la Federación art. 11 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/mx/pack.py, text: "January as the fiscal-year start for Mexican companies"}
+  - id: MX-RECORD-RETENTION
+    country: MX
+    topic: Record retention after a workspace is deleted
+    assumed: Trade documents and the documents of the pedimento's electronic file (letters of credit and insurance included) are kept 10 years from their date (Código de Comercio art. 38), which covers CFF art. 30's five years from the related return (at most six years and three months from a document's date, the annual return being due within three months of the year end, LISR art. 9), and the pedimento file kept for those periods (Ley Aduanera art. 59 fr. V).
+    used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
+    why: Deleting too early breaks a legal duty; if art. 38's ten years run from a later date, documents are deleted early.
+    source: Código de Comercio art. 38; CFF art. 30; LISR art. 9; Ley Aduanera art. 59 fr. V (diputados.gob.mx).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/mx/pack.py, text: "ten years from the document's date as the Mexican record retention"}
+      - {data: "pack:MX:retention:COMMERCIAL_RECORDS"}
+  - id: MX-TAX-RECORDS-RETENTION
+    country: MX
+    topic: Tax records retention (CFF art. 30)
+    assumed: The accounting and the documents behind it are kept five years from the date the related returns were filed or were due (counted from the due date); longer for acts with lasting tax effects, records under appeal, and for the life of the company for deeds, capital changes and returns.
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes tax records early.
+    source: Código Fiscal de la Federación art. 30 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:retention:TAX_RECORDS"}
+  - id: MX-CUSTOMS-RECORDS-RETENTION
+    country: MX
+    topic: Pedimento electronic file retention
+    assumed: The electronic file of each pedimento (pedimento, annexes, acknowledgements, CFDIs, commercial invoices, payments, transport and insurance costs, contracts) is kept as part of the accounting for CFF art. 30's periods (Ley Aduanera art. 59 fr. V, as amended DOF 19-11-2025).
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Customs can ask for the file during an audit; deleting it early leaves the importer without proof of origin or value.
+    source: Ley Aduanera art. 59 fr. V (diputados.gob.mx); RGCE rules on the expediente electrónico.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:retention:CUSTOMS_RECORDS"}
+  - id: MX-WORKING-WEEK
+    country: MX
+    topic: Working week and holidays for deadlines
+    assumed: Saturday and Sunday are the weekend; holidays come from python-holidays (MX). CFF art. 12 also skips 5 May, names 1 December for the change of President (python-holidays has 1 October from 2024), and skips the SAT's general holiday periods except for filing and paying.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A missed holiday moves deadlines counted in working days by a day.
+    source: Código Fiscal de la Federación art. 12; Ley Federal del Trabajo art. 74; SAT's yearly general holiday announcement (DOF).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:calendar"}
+  - id: MX-RECORDS-LANGUAGE
+    country: MX
+    topic: Language of the accounting records
+    assumed: Accounting records are kept in Spanish even by a foreign merchant (Código de Comercio art. 37); nothing is assumed about CFDI or trade documents (the MX tax ticket covers CFDI).
+    used_in: Document languages for records (doc-languages, ADR 0243).
+    why: Records kept only in another language risk a fine and a sworn translation at the company's cost.
+    source: Código de Comercio art. 37 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:document_language:RECORDS"}
+  # --- end #143
 
   # ------------------------------------------------------------------------- UAE
   - id: AE-TRN-PREFIX
@@ -343,6 +416,79 @@ items:
     anchors:
       - {path: app/packs/ae/pack.py, text: "GCC Common Customs Tariff moved to 12-digit"}
       - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
+  # --- #113 UAE identity and record keeping
+  - id: AE-CUSTOMS-CLIENT-CODE
+    country: AE
+    topic: Customs client codes per emirate
+    assumed: A company holds one customs client code per emirate it clears goods in (scope = the emirate's ISO 3166-2 code, a hint only, not checked); codes are kept as issued (no shape check), expire with the licence, and Abu Dhabi codes follow the same rule as Dubai's.
+    used_in: Company registrations (settings), renewal reminders.
+    why: A wrong shape would refuse real codes; an Abu Dhabi code that doesn't expire with the licence would get needless reminders.
+    source: Dubai Customs Policies Booklet, "Client Registration for Acquiring Customs Code" arts. 2(d), 5, 6 (dubaicustoms.gov.ae); Abu Dhabi Customs "Create Customs Profile" service, customs registration number (tamm.abudhabi IssuingImporterNumberRequest, linked from adcustoms.gov.ae), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/registrations.py, text: "the shape of a Dubai client code"}
+  - id: AE-TRADE-LICENCE
+    country: AE
+    topic: Trade licence numbers
+    assumed: Trade licences are issued by each emirate's economic department or by a free-zone authority, a company may hold several, each expires and is renewed (usually yearly); numbers are kept as issued.
+    used_in: Company registrations (settings), renewal reminders.
+    why: A shape check would refuse licences from issuers we haven't seen.
+    source: ADDED licensing requirements (added.gov.ae), DDA licence renewal (dda.gov.ae), Ajman DED renew trade licence (ajmanded.ae), read 2026-12-04.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ae/registrations.py, text: "no federal licence-number shape"}
+  - id: AE-FISCAL-YEAR
+    country: AE
+    topic: Default fiscal year
+    assumed: New UAE workspaces default to a financial year starting in January; the corporate tax period is the Gregorian calendar year or the company's 12-month financial-statement period.
+    used_in: Workspace fiscal year default, document numbering by fiscal year.
+    why: A wrong default puts numbering and reports in the wrong year.
+    source: Federal Decree-Law No. 47 of 2022 arts. 57-58 (mof.gov.ae English translation), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/pack.py, text: "January as the default financial-year start"}
+  - id: AE-TAX-RECORDS-RETENTION
+    country: AE
+    topic: Tax record retention (tax procedures)
+    assumed: Accounting records, commercial books and supporting documents are kept 5 years following the tax period (non-taxable persons 5 years from the end of the calendar year), longer during disputes, audits and pending refunds; the pack counts from the filing deadline of the period's return.
+    used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
+    why: Counting from the wrong date deletes statutory records early.
+    source: Cabinet Decision No. 74 of 2023 (Tax Procedures Executive Regulation) arts. 2-3, as amended by Cabinet Decision No. 17 of 2026 (tax.gov.ae), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:retention:TAX_RECORDS"}
+  - id: AE-CT-RECORDS-RETENTION
+    country: AE
+    topic: Corporate tax record retention
+    assumed: Records supporting a corporate tax return are kept 7 years following the end of the tax period (counted from the filing deadline of the period's return, 9 months after it ends); no tax period (first, changed under art. 58 or transitional) runs longer than 18 months, so workspace deletion keeps trade records 9 years from issue (7 years plus a tax period of up to 24 months).
+    used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
+    why: The longest UAE tax retention period; counting from the wrong date, or a tax period longer than assumed, deletes statutory records early.
+    source: Federal Decree-Law No. 47 of 2022 arts. 53, 56-58 (mof.gov.ae English translation); FTA Decision No. 5 of 2023 on the Conditions for Change in Tax Period (tax.gov.ae, extension to at most 18 months), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:retention:CORPORATE_TAX_RECORDS"}
+      - {path: app/packs/ae/pack.py, text: "workspace deletion counts from the issue date (ADR 0068), the law from the end"}
+  - id: AE-WORKING-WEEK
+    country: AE
+    topic: Working week
+    assumed: Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); holidays come from python-holidays (AE).
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend moves every deadline counted in working days.
+    source: u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:AE:calendar:2022-01-01.."}
+  - id: AE-RECORDS-LANGUAGE
+    country: AE
+    topic: Language of tax records
+    assumed: No record or tax-invoice language rule is modelled. The FTA may accept records in English and ask for an Arabic translation (art. 5), which is not a requirement to keep records in Arabic; whether tax invoices must carry Arabic was not read on a primary source.
+    used_in: Document language rules shown on the country pack (none for AE).
+    why: If records or tax invoices must be in Arabic, documents in English only would not comply; an Arabic rule the source doesn't state would make users translate for nothing.
+    source: Cabinet Decision No. 74 of 2023 art. 5 (tax.gov.ae), read 2026-12-04; Tax Procedures Law (Federal Decree-Law No. 28 of 2022) language article.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "whether UAE tax records or tax invoices must be kept or issued in Arabic"}
+  # --- end #113
 
   # ------------------------------------------------------------------------- others
   - id: BD-STAT-SUFFIX
@@ -407,16 +553,6 @@ items:
     anchors:
       - {path: app/packs/za/pack.py, text: "tariff lines carry a check digit"}
       - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
-  - id: ZA-CLIENT-NUMBER
-    country: ZA
-    topic: Customs client number format
-    assumed: The SARS customs client number is free text (not validated).
-    used_in: Company registrations.
-    why: Typos aren't caught.
-    source: SARS customs registration and licensing guide.
-    expert: customs broker
-    anchors:
-      - {path: app/packs/za/pack.py, text: "customs client number format"}
   - id: GLOBAL-RECORD-RETENTION
     country: global
     topic: Default record retention per jurisdiction
@@ -533,6 +669,97 @@ items:
     expert: customs broker
     anchors:
       - {data: "pack:EU:calendar"}
+  # --- #190 EU export declaration schema
+  - id: EU-EXPORT-MRN-CHECK-DIGIT
+    country: EU
+    topic: MRN check character
+    assumed: The 18th character of the MRN is a check digit over the whole MRN; Annex B gives no algorithm, so only its shape (a letter or digit) is checked.
+    used_in: "EU export declarations (CUS-04): the MRN field."
+    why: A wrong algorithm would refuse real MRNs; without one a mistyped MRN is accepted.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); the AES/DDNTA functional specification (DG TAXUD).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the MRN check digit algorithm"}
+  - id: EU-EXPORT-MRN-PROCEDURE-LETTER
+    country: EU
+    topic: MRN procedure identifier
+    assumed: "The 17th MRN character is the procedure identifier (Annex B D.E. 12 01 001 000 table: A B C D E J K L M P R S T U V W Z): A export only, B export + exit summary, E dispatch to special fiscal territories (B4) are export declarations; E goes with declaration type CO."
+    used_in: "EU export declarations (CUS-04): MRN check and the procedure_identifier fact."
+    why: A wrong table refuses a real export MRN or accepts an exit summary MRN as an export.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447, the letter table) and Annex II (Annex C, the dataset columns of A, B and E), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the MRN procedure identifier table"}
+  - id: EU-EXPORT-DECLARATION-TYPE
+    country: EU
+    topic: Export declaration type codes
+    assumed: An export declaration's type (D.E. 11 01) is EX (B1, B2, C1) or CO (B3, B4); EU is not in the Annex B code list, so it is refused.
+    used_in: "EU export declarations (CUS-04): declaration_type field and the procedure-letter rule."
+    why: A missing code refuses a valid declaration; a stale one records a type customs rejects.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); Irish Revenue AES Code Lists v7.30, CL231.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "declaration types EX and CO for an export"}
+  - id: EU-EXPORT-PROCEDURE-CODES
+    country: EU
+    topic: Export procedure codes
+    assumed: The procedure (D.E. 11 09) is 4 digits (requested 11 09 001 + previous 11 09 002, e.g. 1000); requested procedures 10, 11, 21, 22, 23, 31, 76 and 77 are export ones, others are a warning.
+    used_in: "EU export declarations (CUS-04): header and line procedure codes."
+    why: A wrong list warns on valid exports or misses an import procedure filed as an export.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); Irish Revenue AES Trader Guide - UCC Final Mode v1.0 §3 and AES Code Lists CL092/CL093.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the requested procedures an export declaration takes"}
+  - id: EU-EXPORT-CODE-SHAPES
+    country: EU
+    topic: Additional procedure and supporting document codes
+    assumed: Additional procedure codes are 3 letters or digits (Union Axx-Fxx or national); supporting document types are 4 letters or digits.
+    used_in: "EU export declarations (CUS-04): additional procedures (header) and supporting documents (lines)."
+    why: A wrong shape refuses codes the broker filed.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 11 10, 12 03); Irish Revenue AES Trader Guide v1.0.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "additional procedure and supporting document code shapes"}
+  - id: EU-EXPORT-CUSTOMS-OFFICES
+    country: EU
+    topic: Customs office references
+    assumed: "Office of export (D.E. 17 02) and office of exit (D.E. 17 01) references are an8: the country code (2 letters) then 6 letters or digits (e.g. DE004851)."
+    used_in: "EU export declarations (CUS-04): customs office, office of export, office of exit."
+    why: A wrong shape refuses a real office or accepts a typo.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 17 01, 17 02); EU customs office list (COL).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "customs office reference numbers are 2 letters + 6"}
+  - id: EU-EXPORT-DELIVERY-TERMS
+    country: EU
+    topic: Delivery terms codes
+    assumed: Delivery terms take the Incoterms 2020 codes, DAT (Incoterms 2010) and XXX for other terms.
+    used_in: "EU export declarations (CUS-04): delivery terms field."
+    why: A missing code refuses a declaration's real terms.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 14 01 035).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the Incoterm codes Annex B accepts"}
+  - id: EU-EXPORT-GOODS-ITEMS
+    country: EU
+    topic: Goods item data and location of goods
+    assumed: "Per goods item: CN code 8 digits, net mass in kg, statistical value; location of goods is recorded as the broker wrote it."
+    used_in: "EU export declarations (CUS-04): line fields and location of goods."
+    why: Wrong shapes refuse real declarations or let unusable data through.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 18 09, 18 01, 99 06, 16 15); Irish Revenue AES Trader Guide v1.0.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "goods item data (CN 8 digits"}
+  - id: EU-EXPORT-EVENTS
+    country: EU
+    topic: Release and exit events
+    assumed: Release for export (IE529) clears the declaration; the exit results (IE599, identified by the MRN) mark the exit and are the VAT export evidence; exit needs a reference.
+    used_in: EU export declarations (CUS-04/05), the regulatory track and the art. 146 evidence task.
+    why: Without the exit results the export exemption has no evidence; a wrong event clears the track early.
+    source: Irish Revenue AES Message Structures v7.32 (IE529, IE599); European Commission AES page (read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "release and exit results as the declaration's events"}
   - id: US-WORKING-WEEK
     country: US
     topic: Working week for federal deadlines
@@ -1920,6 +2147,144 @@ items:
     anchors:
       - {path: app/packs/us/facts.py, text: "the UFLPA rebuttable presumption at entry"}
   # --- end #183
+  # --- #159 ZA identity
+  # ------------------------------------------------------------------------- South Africa
+  - id: ZA-CUSTOMS-CLIENT-SHAPE
+    country: ZA
+    topic: SARS customs client number shape
+    assumed: The customs client number is 8 digits (importer and exporter code "N 8" on goods declarations), one number covers both client types (importer 4A1, exporter 4A2), and the general code 70707070 is not a registration.
+    used_in: Company registrations (CUSTOMS_CLIENT), printed as the seller's id on trade documents; later the ZA customs declarations.
+    why: A wrong shape refuses real client numbers or lets typos through onto declarations; if importing and exporting get separate numbers, one registration isn't enough.
+    source: SARS SC-CF-55-A01 Completion of Goods Declarations rev 6 (effective 14 Aug 2026) §1.15.1 and the exporter code; SC-CF-23 DA 185/DA 186 completion manual; SARS RLA page; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/registrations.py, text: "the customs client number is 8 digits"}
+  - id: ZA-FISCAL-YEAR
+    country: ZA
+    topic: Default fiscal year
+    assumed: New South African workspaces default to a fiscal year starting in March, because a company's financial year ends on the last day of February unless the Commissioner approves another date.
+    used_in: Workspace fiscal year default, document numbering by fiscal year.
+    why: A wrong default puts numbering and reports in the wrong year.
+    source: Income Tax Act s.1(1) ("financial year", "year of assessment"); SARS Interpretation Note 90 issue 3 §4.1, read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/za/pack.py, text: "the default fiscal year starts in March"}
+  - id: ZA-TAX-RECORDS-RETENTION
+    country: ZA
+    topic: Tax record retention
+    assumed: Records kept under a tax Act are kept 5 years from the submission of the return (TAA s.29(3)(a)); the row counts from the return's filing deadline, and workspace deletion keeps the trade record types 7 years from issue (5 years plus an ITR14 due within 12 months after a financial year of up to 12 months).
+    used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
+    why: Counting from the wrong date deletes statutory records early.
+    source: Tax Administration Act 28 of 2011 ss.29-32 (gazetted text, gov.za); SARS record keeping page; SARS ITR14 FAQ; read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:ZA:retention:TAX_RECORDS"}
+      - {path: app/packs/za/pack.py, text: "workspace deletion counts from the issue date, the Tax Administration Act from"}
+  - id: ZA-CUSTOMS-RECORDS-RETENTION
+    country: ZA
+    topic: Customs record retention
+    assumed: Books, accounts and documents of imported and exported goods are kept at least 5 years from the date of importation (counted from entry) or exportation; longer for warehoused goods.
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes customs records early.
+    source: SARS guide Recordkeeping - Imported and Exported Goods (Customs and Excise Act s.101 and its rules), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:retention:CUSTOMS_IMPORT_RECORDS"}
+      - {data: "pack:ZA:retention:CUSTOMS_EXPORT_RECORDS"}
+  - id: ZA-WORKING-WEEK
+    country: ZA
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; public holidays come from python-holidays (ZA), which moves a Sunday holiday to the Monday and adds election days as declared.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday list moves every deadline counted in working days.
+    source: gov.za public holidays page and the Public Holidays Act 36 of 1994; python-holidays documentation; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:calendar"}
+  - id: ZA-RECORDS-IN-REPUBLIC
+    country: ZA
+    topic: Records kept in the Republic
+    assumed: Customs records are kept in the Republic unless the Controller authorises otherwise; tax records kept electronically outside South Africa need a senior SARS official's authorisation (TAA s.30).
+    used_in: Residency notes and the suggested eu-1 cell (retention-residency, ADR 0233).
+    why: Hosting a South African tenant's records in the eu-1 cell without authorisation may breach s.101 or s.30.
+    source: SARS guide Recordkeeping - Imported and Exported Goods; SARS record keeping page; Tax Administration Act s.30; read 2026-12-04.
+    expert: lawyer
+    anchors:
+      - {data: "pack:ZA:residency:RECORDS_IN_REPUBLIC"}
+  - id: ZA-POPIA-TRANSFERS
+    country: ZA
+    topic: Personal information leaving South Africa
+    assumed: Transfers to a third party abroad need one of the POPIA s.72(1) grounds (adequate protection by law, binding corporate rules or agreement; consent; contract necessity; the data subject's benefit); special or children's personal information to a country without adequate protection needs the Information Regulator's prior authorisation (s.57(1)(d)).
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
+    why: Hosting or processing South African tenants' personal information abroad without a s.72 ground breaches POPIA.
+    source: Protection of Personal Information Act 4 of 2013 ss.57, 72 (gazetted text, gov.za), read 2026-12-04.
+    expert: lawyer
+    anchors:
+      - {data: "pack:ZA:residency:POPIA_TRANSFERS"}
+  # --- end #159
+  # --- #129 Canada identity
+  # ------------------------------------------------------------------------- Canada
+  - id: CA-RM-ACCOUNT
+    country: CA
+    topic: Import-export (RM) program account shape and printing
+    assumed: The RM account is the 9-digit BN + RM + a 4-digit reference number (e.g. 123456789RM0001); the BN part is checked like the BN (a check-digit mismatch is a warning); several RM accounts may be live at once (the reference number tells them apart); it prints as the seller's id on trade documents.
+    used_in: Company registrations (CA RM account), the seller's ids printed on PI and invoices.
+    why: A wrong shape blocks recording the account customs knows the importer by, or prints a wrong number on documents.
+    source: CRA "Program accounts you may need" (https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/business-registration/business-number-program-account/need-program-accounts.html; program account number = BN + program identifier + reference number; RM administered by the CBSA since 21 October 2024) and CBSA "Register for or modify an import-export program account" (https://www.canada.ca/en/border-services-agency/services/carm/register-modify-account.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the RM program account shape is BN + RM + 4 digits"}
+  - id: CA-RT-ACCOUNT
+    country: CA
+    topic: GST/HST (RT) program account shape
+    assumed: The GST/HST account is the 9-digit BN + RT + a 4-digit reference number (e.g. 123456789RT0001); several RT accounts may be live at once (the reference number tells them apart).
+    used_in: Company registrations (CA GST/HST account).
+    why: A wrong shape blocks recording the GST/HST number a Canadian invoice carries.
+    source: CRA "Program accounts you may need" (https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/business-registration/business-number-program-account/need-program-accounts.html; example 123456789 RT 0001; the 4-digit reference number tells accounts of the same type apart), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the RT program account shape is BN + RT + 4 digits"}
+  - id: CA-CARM-REGISTRATION
+    country: CA
+    topic: CARM Client Portal registration value
+    assumed: A business registers in the CARM Client Portal with its BN and links its RM account; the CBSA describes no separate registration number, so the registration's value is the linked RM account.
+    used_in: Company registrations (CA CARM registration).
+    why: If the portal issues its own number, the registration records the wrong identifier.
+    source: CBSA "Get started with CARM" (https://www.canada.ca/en/border-services-agency/services/carm/register.html; BN9, RM account, program identification number), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the CARM registration is identified by the RM account linked in the portal"}
+  - id: CA-FISCAL-YEAR
+    country: CA
+    topic: Default fiscal year
+    assumed: New Canadian workspaces default to a fiscal year starting in January; a corporation chooses its tax year (at most 53 weeks) and individuals report on a calendar-year basis unless they elect otherwise.
+    used_in: The workspace's fiscal year (document numbering, period reports).
+    why: A wrong default starts numbering series and period reports in the wrong month.
+    source: CRA "Determining your corporation's tax year" (https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/corporations/corporation-income-tax-return/when-file-your-corporation-income-tax-return/determining-your-corporation-s-tax-year.html) and "Fiscal period for income tax purposes" (https://www.canada.ca/en/revenue-agency/services/tax/businesses/small-businesses-self-employed-income/business-income-tax-reporting/fiscal-period-income-tax-purposes.html), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/pack.py, text: "the fiscal year defaults to the calendar year"}
+  - id: CA-WORKING-WEEK
+    country: CA
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; with no province, the holidays observed across Canada apply (python-holidays, CA national); provinces add their own.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday list moves every deadline counted in working days.
+    source: Canada.ca, "Annual vacations and general holidays for employees working for federally regulated employers" (https://www.canada.ca/en/services/jobs/workplace/federal-labour-standards/vacations-holidays.html; ten general holidays under the Canada Labour Code), read 2026-12-04; provincial employment standards for each province's own list.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:calendar"}
+  - id: CA-QC-INVOICE-LANGUAGE
+    country: CA
+    topic: French invoices in Quebec
+    assumed: Nothing is stated; no federal rule binds the language of B2B trade documents. Quebec's Charter of the French Language s.57 has invoices drawn up in French (secondary sources), but its primary text could not be read and the language rules carry no province.
+    used_in: Document language rules (CA pack, none stated).
+    why: A Quebec business issuing English-only invoices may breach the Charter.
+    source: Charter of the French Language (CQLR c C-11) s.57, https://www.legisquebec.gouv.qc.ca/en/document/cs/c-11 (refused automated access on 2026-12-04, so not read).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
+  # --- end #129
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
