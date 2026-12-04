@@ -193,7 +193,7 @@ async def test_ac1_list_filters_pagination(
     assert first["job"] == "smart_inbox"
     assert first["job_label"] == "Smart inbox"
     assert first["task"] == "intake_classify"
-    assert first["summary"] == "Sorted an incoming message"
+    assert first["summary"] == "Read an incoming message"
     assert first["mode"] == "on"
 
     by_job = await get(client, ws, "/ai/runs", job="smart_inbox")
@@ -303,7 +303,7 @@ async def test_ac4_activity_for_record(
     assert subject["type"] == "shipment"
     assert subject["id"] == str(shipment)
     assert subject["ref"]
-    assert page["items"][0]["summary"] == f"Sorted an incoming message · {subject['ref']}"
+    assert page["items"][0]["summary"] == f"Read an incoming message · {subject['ref']}"
     # The same filter is on the list, and a subject given by references matches too.
     listed = await get(client, ws, "/ai/runs", subject_type="shipment", subject_id=str(shipment))
     assert ids(listed) == ids(page)
