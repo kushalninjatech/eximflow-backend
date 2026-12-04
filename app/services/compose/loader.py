@@ -431,7 +431,7 @@ class SnapshotLoader:
                 packing_marks=master.packing.shipping_marks if master.packing else None,
             )
         except LabelsError as exc:
-            message = copy.LABELS[exc.code].format(**exc.params)
+            message = copy.LABEL_SHEETS[exc.code].format(**exc.params)
             if exc.code == "no_packing_list":
                 raise ConflictError(message, details={"code": exc.code}) from exc
             raise UnprocessableError(message, details={"code": exc.code}) from exc

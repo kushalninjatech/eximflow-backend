@@ -7042,7 +7042,7 @@ LOAD_PLAN: Final[dict[str, str]] = {
 
 
 # --- #324 package labels (ADR 0360)
-LABELS: Final[dict[str, str]] = {
+LABEL_SHEETS: Final[dict[str, str]] = {
     "no_packing_list": "Save the packing list before printing labels.",
     "labels_too_many": "That makes {count} labels, over the limit of {limit}. Ask for a range of"
     " packages, for example 1-500.",
