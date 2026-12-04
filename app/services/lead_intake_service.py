@@ -114,9 +114,11 @@ def sign(secret: str, body: bytes) -> str:
 
 
 def signature_valid(secret: str, body: bytes, header: str | None) -> bool:
+    """Compared as bytes: Starlette decodes headers as latin-1, so a header may hold non-ASCII
+    characters, which `compare_digest` refuses (TypeError) on `str` values."""
     if not header:
         return False
-    return hmac.compare_digest(sign(secret, body), header.strip().lower())
+    return hmac.compare_digest(sign(secret, body).encode(), header.strip().lower().encode())
 
 
 def _secret_aad(tenant_id: uuid.UUID) -> bytes:
@@ -225,6 +227,17 @@ def email_ok(value: str) -> bool:
     return bool(_EMAIL.match(value))
 
 
+def readable_lead(payload: Mapping[str, Any], field_map: Mapping[str, str]) -> dict[LeadField, str]:
+    """The lead as stored: mapped, an invalid email dropped, and only then checked for something
+    worth an enquiry (an email, phone, message or product), else a 400 `lead_empty`."""
+    values = map_lead(payload, field_map)
+    if LeadField.EMAIL in values and not email_ok(values[LeadField.EMAIL]):
+        values.pop(LeadField.EMAIL)
+    if not any(f in values for f in MEANINGFUL):
+        raise BadRequestError(copy.LEADS["lead_empty"], details={"code": "lead_empty"})
+    return values
+
+
 def channel_for(kind: str | None) -> RequirementSource:
     """A marketplace source's enquiries are `marketplace`; website and other sources `website`.
     A CSV import without a source is `marketplace` (marketplaces that only export files)."""
@@ -241,10 +254,12 @@ def find_match(
     now: datetime,
 ) -> tuple[LeadKey, str] | None:
     """The key this lead duplicates and why (`source_ref` or `email_product`): the in-memory
-    twin of `LeadEnquiries.duplicate_of`, for imports."""
+    twin of `LeadEnquiries.duplicate_of`, for imports. A reference matches the same reference
+    from the same source; a row without a source matches other source-less rows (a marketplace
+    export imported without naming its source)."""
     keys = list(keys)
     ref = values.get(LeadField.SOURCE_REF)
-    if source_id is not None and ref:
+    if ref:
         for k in keys:
             if k.lead_source_id == source_id and k.source_ref == ref:
                 return k, "source_ref"
@@ -399,11 +414,7 @@ class LeadIntakeService:
             if source is None or source.archived_at is not None or not source.enabled:
                 raise _unknown_source()
             self._authenticate(source, body, signature)
-            values = map_lead(parse_body(body, content_type), source.field_map)
-            if not any(f in values for f in MEANINGFUL):
-                raise BadRequestError(copy.LEADS["lead_empty"], details={"code": "lead_empty"})
-            if LeadField.EMAIL in values and not email_ok(values[LeadField.EMAIL]):
-                values.pop(LeadField.EMAIL)
+            values = readable_lead(parse_body(body, content_type), source.field_map)
             enquiries = await LeadEnquiries.on(ctx, db)
             ref = SourceRef(source.id, source.name, source.kind)
             source.last_lead_at = clock.now()

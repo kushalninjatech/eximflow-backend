@@ -2,7 +2,11 @@
 (ticket #316).
 
 The intake token (in the URL) and the signing secret are long random values. The secret is stored
-encrypted and returned only by create and rotate; reads say whether one exists. Every change is
+encrypted and returned only by create and rotate; reads say whether one exists. The token is stored
+in plain text (it is looked up by value) and every read returns it in `intake_path`, so in `token`
+mode, where the token is the only credential, anyone with `settings:manage` can post leads to the
+source: reads are sent `Cache-Control: no-store`, and archiving the source is how a leaked token
+is stopped. Every change is
 audited and logged as an event; archiving a source stops its intake URL (404) and keeps the
 enquiries its leads made.
 """
@@ -114,6 +118,7 @@ class LeadSourceService:
     # ------------------------------------------------------------ writes
 
     async def create(self, data: LeadSourceCreate) -> LeadSourceSecret:
+        self._check_marketplace(data.kind.value, data.marketplace)
         await self._check_name(data.name)
         await self._check_owner(data.default_owner_id)
         if data.field_map is not None:
@@ -155,6 +160,11 @@ class LeadSourceService:
         self._ensure_live(source)
         ensure_version(expected_version, source.version)
         changes = data.model_dump(exclude_unset=True)
+        kind = str(changes.get("kind", source.kind))
+        if changes.get("marketplace") is not None:
+            self._check_marketplace(kind, changes["marketplace"])
+        elif kind != LeadSourceKind.MARKETPLACE.value and source.marketplace is not None:
+            changes["marketplace"] = None  # a source that is no longer a marketplace names none
         if "name" in changes:
             await self._check_name(changes["name"], exclude=source.id)
         if changes.get("default_owner_id") is not None:
@@ -234,6 +244,13 @@ class LeadSourceService:
         if source.archived_at is not None:
             raise ConflictError(
                 copy.RECORDS["subject_archived"], details={"code": "subject_archived"}
+            )
+
+    @staticmethod
+    def _check_marketplace(kind: str, marketplace: str | None) -> None:
+        if marketplace is not None and kind != LeadSourceKind.MARKETPLACE.value:
+            raise UnprocessableError(
+                copy.LEADS["marketplace_kind"], details={"code": "lead_marketplace_kind"}
             )
 
     async def _check_name(self, name: str, *, exclude: uuid.UUID | None = None) -> None:

@@ -7270,6 +7270,7 @@ LEADS: Final[dict[str, str]] = {
     "too_many": "Too many leads for this source. Try again in {seconds} seconds.",
     "name_taken": "A lead source named '{name}' already exists.",
     "owner_not_member": "The default owner must be an active member of this workspace.",
+    "marketplace_kind": "Only a marketplace source can name a marketplace.",
 }
 NOTIFICATION_KIND_LABELS["lead_received"] = "New leads"
 NOTIFICATION_TEXT["lead_received"] = {
@@ -7289,7 +7290,10 @@ IMPORT_FIELD_NOTES["leads"] = {
         "The name of one of your lead sources (Settings, Lead sources). Leave it empty for a "
         "marketplace export without a source."
     ),
-    "lead_reference": "The marketplace's own id of the lead. The same id twice is a duplicate.",
+    "lead_reference": (
+        "The marketplace's own id of the lead. The same id twice from the same lead source (or "
+        "twice with no lead source) is a duplicate."
+    ),
     "contact_name": "The buyer's name, as the lead gave it. Not checked.",
     "legal_name": "The buyer's company, as the lead gave it. No party is created from it.",
     "email": "The buyer's email. The same email and product within 14 days is a duplicate.",

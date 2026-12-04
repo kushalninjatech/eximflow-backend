@@ -28,6 +28,7 @@ from app.services.lead_intake_service import (
     map_lead,
     parse_body,
     preset_field_map,
+    readable_lead,
     sign,
     signature_valid,
     token_shape_ok,
@@ -278,3 +279,40 @@ def test_lead_text_key() -> None:
     assert lead_text_key("  Cumin\tSEEDS  ") == "cumin seeds"
     assert lead_text_key("   ") is None
     assert lead_text_key(None) is None
+
+
+# ---------------------------------------------------------------- review round
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["sha256=\xe9" + "0" * 63, "sha256=caf\xe9", "\xff\xfe"],
+)
+def test_a_non_ascii_signature_header_is_refused_not_an_error(header: str) -> None:
+    # Starlette decodes headers as latin-1, so a header can hold non-ASCII characters.
+    assert not signature_valid("lss_secret", b"{}", header)
+
+
+def test_an_invalid_email_is_dropped_before_the_lead_is_checked_for_content() -> None:
+    with pytest.raises(BadRequestError) as caught:
+        readable_lead({"email": "not-an-email"}, GENERIC)
+    assert (caught.value.details or {}).get("code") == "lead_empty"
+    with pytest.raises(BadRequestError):
+        readable_lead({"email": "not-an-email", "name": "Only A Name"}, GENERIC)
+    kept = readable_lead({"email": "not-an-email", "phone": "+971 4 000 0000"}, GENERIC)
+    assert kept == {LeadField.PHONE: "+971 4 000 0000"}
+    assert readable_lead({"email": "Omar@SynthFoods.example"}, GENERIC) == {
+        LeadField.EMAIL: "omar@synthfoods.example"
+    }
+
+
+def test_a_reference_without_a_source_matches_only_other_rows_without_a_source() -> None:
+    sourceless = _key(lead_source_id=None, source_ref="Q-9", email=None, product=None)
+    sourced = _key(source_ref="Q-9", email=None, product=None)
+    values = {LeadField.SOURCE_REF: "Q-9"}
+    assert find_match([sourceless], source_id=None, values=values, now=NOW) == (
+        sourceless,
+        "source_ref",
+    )
+    assert find_match([sourced], source_id=None, values=values, now=NOW) is None
+    assert find_match([sourceless], source_id=SOURCE, values=values, now=NOW) is None

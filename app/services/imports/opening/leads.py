@@ -2,10 +2,14 @@
 
 Each valid row makes the same enquiry the public intake makes: no customer, the lead block stored
 as untrusted data, `source_channel` from its lead source (`marketplace` when the row names none).
-A row repeating a lead (the same source and lead reference, or the same email and product text
-within 14 days, in the workspace or earlier in the file) is a duplicate pointing at that enquiry;
-the import never counts it on the enquiry, since confirming an import again decides its
-duplicates again.
+A row repeating a lead (the same source and lead reference, both rows without a source and the
+same lead reference, or the same email and product text within 14 days, in the workspace or
+earlier in the file) is a duplicate pointing at that enquiry.
+
+Two deliberate departures from the intake URL (recorded in the PR for the orchestrator): the
+import never increments the enquiry's `lead_duplicates`, since confirming an import decides its
+DUPLICATE rows again (`commit_rows`) and counting there would not be idempotent; and it raises no
+`lead.received` notification, since the importing member is the actor and already sees the rows.
 """
 
 from __future__ import annotations

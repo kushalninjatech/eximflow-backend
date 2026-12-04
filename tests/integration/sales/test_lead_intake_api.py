@@ -634,3 +634,92 @@ async def test_archived_sources_are_hidden_unless_asked_by_an_admin(
     # Archived: read-only.
     r = await client.post(f"{SOURCES}/{source['id']}/rotate-secret", headers=ws.headers())
     _problem(r, 409, "subject_archived")
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_ac1_a_lead_whose_only_value_is_an_invalid_email_is_a_400(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    source = await _source(client, ws)
+    _problem(await _post_lead(client, source, {"email": "not-an-email"}), 400, "lead_empty")
+    _problem(
+        await _post_lead(client, source, {"email": "not-an-email", "name": "Only A Name"}),
+        400,
+        "lead_empty",
+    )
+    assert await _lead_enquiries(client, ws) == []
+    events = await _rows(ws, "SELECT count(*) FROM domain_events WHERE type = 'lead.received'")
+    assert events[0][0] == 0
+
+
+async def test_ac2_a_non_ascii_signature_header_is_a_401(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    source = await _source(client, ws)
+    body = json.dumps(LEAD).encode()
+    r = await client.post(
+        f"{API}{source['intake_path']}",
+        content=body,
+        headers=[
+            (b"Content-Type", b"application/json"),
+            (b"X-EximFlow-Signature", b"sha256=\xe9" + b"0" * 63),
+        ],
+    )
+    _problem(r, 401, "lead_signature_invalid")
+    assert await _lead_enquiries(client, ws) == []
+
+
+async def test_ac5_a_reference_without_a_source_is_a_duplicate_of_the_same_reference(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await _source(client, ws, name="TradeIndia", kind="marketplace", auth_mode="token")
+    data = _csv(
+        [
+            HEADER,
+            ["", "TI-7", "Ana Synthetic", "", "ana@spice.example", "", "", "Turmeric", "", ""],
+            ["", "TI-7", "Ana Again", "", "", "+34 600 000 001", "", "", "", ""],
+            ["TradeIndia", "TI-7", "Ana Sourced", "", "", "+34 600 000 002", "", "", "", ""],
+        ]
+    )  # fmt: skip
+    _, rows = await _import(client, ws, data)
+    assert {n: rows[n]["status"] for n in rows} == {2: "created", 3: "duplicate", 4: "created"}
+    assert rows[3]["entity_id"] == rows[2]["entity_id"]
+    assert "Same lead reference" in (rows[3]["duplicate_reason"] or "")
+    # The same file again: every referenced row is now a duplicate of what it made.
+    _, again = await _import(client, ws, data)
+    assert {n: again[n]["status"] for n in again} == {2: "duplicate", 3: "duplicate",
+                                                      4: "duplicate"}  # fmt: skip
+    assert again[4]["entity_id"] == rows[4]["entity_id"]
+
+
+async def test_only_a_marketplace_source_names_a_marketplace(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    r = await client.post(
+        SOURCES,
+        json={"name": "Site", "kind": "website", "marketplace": "indiamart"},
+        headers=ws.headers(),
+    )
+    _problem(r, 422, "lead_marketplace_kind")
+    market = await _source(client, ws, name="IndiaMART", kind="marketplace",
+                           marketplace="indiamart")  # fmt: skip
+    url = f"{SOURCES}/{market['id']}"
+    current = {**ws.headers(), "If-Match": f'W/"{market["version"]}"'}
+    both = {"kind": "other", "marketplace": "tradeindia"}
+    _problem(await client.patch(url, json=both, headers=current), 422, "lead_marketplace_kind")
+    r = await client.patch(url, json={"kind": "website"}, headers=current)
+    assert r.status_code == 200, r.text
+    assert r.json()["kind"] == "website"
+    assert r.json()["marketplace"] is None
+
+
+async def test_reads_carrying_the_intake_token_are_not_cached(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    source = await _source(client, ws)
+    got = await client.get(f"{SOURCES}/{source['id']}", headers=ws.headers())
+    listed = await client.get(SOURCES, headers=ws.headers())
+    assert got.headers["Cache-Control"] == "no-store"
+    assert listed.headers["Cache-Control"] == "no-store"
