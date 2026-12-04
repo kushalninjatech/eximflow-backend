@@ -91,6 +91,70 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
   - Coverage: the EU export declaration row is now Deep, and so is the EU customs capability
     (`tests/packs/test_coverage.py` EXPECTED["EU"] customs: standard → deep).
 
+### Member-state retention, #218
+
+- **Rows per member state** live in `app/packs/eu/retention.py` (`MEMBER_STATE_RETENTION`) and are
+  appended after the union, DE, FR and NL rows (`PACK.retention = (*RETENTION,
+  *MEMBER_STATE_RETENTION)`); those four stay as they were. Each row carries `member_state`, so
+  `narrowed_to` shows a tenant only the union rows and its own state's, and where several rows
+  cover a document type the longest wins (ADR 0230 §3).
+- **Sources**: each row was read on 2026-12-04 on the state's legislation portal (Normattiva, BOE,
+  RIS, Riksdagen, Legilux, likumi.lv, Narodne novine, legislation.mt, the Sejm's ELI API, AADE's
+  legal library) or its tax or finance authority's guidance (Skattestyrelsen, Rahandusministeerium,
+  suomi.fi/Vero, Revenue, Finanční správa, Finančná správa, Portal das Finanças, ANAF, SPOT). Every
+  row is `to_verify`, names a tax adviser in that state as the check, and has a register entry
+  (`EU-<state>-RECORD-RETENTION`).
+- **Coverage**: 19 states gained rows (AT, CZ, DK, EE, ES, FI, GR, HR, IE, IT, LU, LV, MT, PL, PT,
+  RO, SE, SI, SK); with DE, FR and NL, 22 of 27 have their own. BE, BG, CY, HU and LT have none:
+  their portals refused automated reads (bot checks, timeouts). They keep the union default until
+  sourced, each with a register entry (`EU-<state>-RECORD-RETENTION-UNSOURCED`).
+- **Document types**: a statute about books and accounting vouchers maps to the vouchers EximFlow
+  holds (CI, freight invoice, payment advice); one about all business records or tax records
+  (AT, ES, IE, PL) maps to every trade record type, customs declarations included; a VAT invoice
+  rule (CZ, SI) maps to invoices issued and received. Books and statements EximFlow doesn't hold
+  as documents (FI, LV registers) have no document types.
+- **Starts the enum lacks**: `StartEvent` has no "last entry in the books", "end of the VAT
+  period" or "end of the year the tax fell due". A row uses the nearest start and says so in its
+  notes: the close of the financial year for the last entry (ES, IT); the end of the calendar year
+  for the end of the VAT period (CZ, never earlier). Poland keeps tax books until the liability is
+  time-barred, five years from the end of the year the tax fell due (Ordynacja podatkowa arts.
+  70, 86); the tax on a year's records falls due that year or the next, so the row keeps them six
+  years from the end of the record's calendar year, the safer reading for a calendar financial
+  year. Where a statute states no start (LV, PT), the row assumes one and its check says so.
+  Ireland counts from the completion of the transaction (TCA s. 886), so its row starts at
+  `TRANSACTION_END`, not the invoice date. AT, FI (vouchers) and SE count from the end of the
+  calendar year in which the financial year closes; with a non-calendar financial year that can be
+  the year after the record's, so those rows keep one year more than the statute's period (AT 8, FI
+  7, SE 8) from the end of the record's calendar year: never earlier, one year more than needed
+  for a calendar financial year, and each check asks whether that year can be dropped.
+- **Registrations** (`app/packs/eu/registrations.py`, appended to `PACK.registrations`): `AEO`
+  (country code + AEOC/AEOS/AEOF + national number, checked for that shape; does not expire, DG
+  TAXUD AEO guidelines), `REX` (country code + REX + up to 30 letters or digits, checked; not
+  limited in time, DG TAXUD REX guidance 2022), `BTI` (free text, several at once, expiring: a
+  decision is valid 3 years, UCC art. 33(3)). They are union-wide, so every member state offers
+  them. The national part of an AEO number, the REX number shape and validity, and the BTI
+  reference shape stay to verify (`EU-AEO-NUMBER`, `EU-REX-NUMBER`, `EU-BTI-REFERENCE`).
+- **Consequences**:
+  - An Italian, Spanish or Polish tenant's pack now shows its own statutory period per record type
+    (IT 10, ES 6, PL 6 years) beside the union's customs row; retention-residency (ADR 0233) reads
+    these rows.
+  - **Workspace deletion does not use these rows yet.** It applies `CountryPack.record_retention`
+    through `registry.record_retention`; the EU pack sets none, so every member state falls back
+    to `_global`'s 7 years from issue (ADR 0230 §6: retention-residency derives `record_retention`
+    from `retention` and raises the default; until then coverage describes `record_retention`).
+    Counting a year for a start at the end of a year, that is shorter than a sourced row in AT, CZ,
+    EE, HR, IT, LU, PT, RO, SE, SI and SK, as it already was in DE, FR and NL. This ticket doesn't
+    derive it: deriving it in `for_member_state` would give the member states a pack-level
+    `record_retention` and so a Standard record-keeping depth, which `tests/packs/test_coverage.py`
+    pins (member states share the EU coverage; EU record retention Basic), and the deletion engine
+    is a non-goal here. The retention-residency ticket must take the longest row per document type
+    (plus a year for an end-of-year start) and assert `record_retention(state).years` covers every
+    sourced row.
+  - The EU registrations capability becomes Standard (`tests/packs/test_coverage.py` EXPECTED["EU"]
+    registrations: basic → standard); record retention stays Basic.
+  - Tests that pinned the exact EU retention states or a member state's registration list need the
+    new rows and types added.
+
 ### Member-state e-invoicing, #211
 
 - **Schemes** live in `app/packs/eu/einvoice.py` (`MEMBER_STATE_E_INVOICE`) as `EInvoiceScheme`
