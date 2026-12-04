@@ -132,6 +132,7 @@ class OutgoingPayment(
         ),
         CheckConstraint("status <> 'recorded' OR recorded_at IS NOT NULL", name="recorded_at"),
         Index("ix_outgoing_payments_status", "tenant_id", "status", "payment_date"),
+        Index("ix_outgoing_payments_vendor_bill", "tenant_id", "vendor_bill_id"),
     )
 
     ref: Mapped[str] = mapped_column(String(64))
@@ -166,3 +167,8 @@ class OutgoingPayment(
     recorded_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
     cancel_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # The supplier bill this payment pays (ADR 0372): recording it settles the bill, cancelling a
+    # recorded one reverses that. Same payee and currency as the bill.
+    vendor_bill_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("vendor_bills.id", ondelete="RESTRICT"), default=None
+    )
