@@ -21,7 +21,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0301"
+PARENT = "0469"
 TENANT = uuid.uuid4()
 
 

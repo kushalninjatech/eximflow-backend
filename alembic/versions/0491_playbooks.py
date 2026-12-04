@@ -1,7 +1,7 @@
 """playbooks: task templates with dates relative to a shipment's anchors
 
 Revision ID: 0491
-Revises: 0301
+Revises: 0469
 Create Date: 2026-12-03
 
 ADR 0390. `playbooks` (tenant RLS, versioned, archivable; steps as a JSONB array) and the task
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0491"
-down_revision: str | None = "0301"
+down_revision: str | None = "0469"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
