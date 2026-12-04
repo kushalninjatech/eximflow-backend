@@ -189,7 +189,7 @@ async def test_ac3_transitions(client: httpx.AsyncClient, ws: Workspace) -> None
 
     r = await patch_trip(client, ws, sid, in_transit, {"status": "planned"})
     assert r.status_code == 409
-    assert r.json()["code"] == "trip_transition_invalid"
+    assert r.json()["details"]["code"] == "trip_transition_invalid"
 
     r = await patch_trip(client, ws, sid, in_transit, {"status": "delivered"})
     assert r.status_code == 200
@@ -199,7 +199,7 @@ async def test_ac3_transitions(client: httpx.AsyncClient, ws: Workspace) -> None
     for target in ("in_transit", "planned", "cancelled"):
         r = await patch_trip(client, ws, sid, delivered, {"status": target})
         assert r.status_code == 409, target
-        assert r.json()["code"] == "trip_transition_invalid"
+        assert r.json()["details"]["code"] == "trip_transition_invalid"
 
 
 async def test_ac3_explicit_times_win_and_cancel_is_final(
@@ -221,7 +221,7 @@ async def test_ac3_explicit_times_win_and_cancel_is_final(
 
     r = await patch_trip(client, ws, sid, cancelled, {"status": "dispatched"})
     assert r.status_code == 409
-    assert r.json()["code"] == "trip_transition_invalid"
+    assert r.json()["details"]["code"] == "trip_transition_invalid"
 
 
 async def test_ac3_invalid_move_answers_before_a_stale_version(
@@ -235,7 +235,7 @@ async def test_ac3_invalid_move_answers_before_a_stale_version(
     # Repeating the move with the old ETag gets the meaningful 409, not 412.
     r = await patch_trip(client, ws, sid, trip, {"status": "cancelled"})
     assert r.status_code == 409
-    assert r.json()["code"] == "trip_transition_invalid"
+    assert r.json()["details"]["code"] == "trip_transition_invalid"
 
 
 async def test_ac3_a_patch_that_changes_nothing_bumps_nothing(
@@ -288,7 +288,7 @@ async def test_ac4_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
         f"{URL}/{sid}/trips", json=trip_body(container_ids=[foreign]), headers=ws.headers()
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_container_foreign"
+    assert r.json()["details"]["code"] == "trip_container_foreign"
 
     r = await client.post(
         f"{URL}/{sid}/trips",
@@ -296,13 +296,13 @@ async def test_ac4_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
         headers=ws.headers(),
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_container_foreign"
+    assert r.json()["details"]["code"] == "trip_container_foreign"
 
     r = await client.post(
         f"{URL}/{sid}/trips", json=trip_body(transporter_name=None), headers=ws.headers()
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_transporter_missing"
+    assert r.json()["details"]["code"] == "trip_transporter_missing"
 
     customer = await make_party(client, ws, name="Synthetic Buyer", roles=["customer"])
     r = await client.post(
@@ -311,7 +311,7 @@ async def test_ac4_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
         headers=ws.headers(),
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_transporter_invalid"
+    assert r.json()["details"]["code"] == "trip_transporter_invalid"
 
     r = await client.post(
         f"{URL}/{sid}/trips",
@@ -319,7 +319,7 @@ async def test_ac4_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
         headers=ws.headers(),
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_transporter_invalid"
+    assert r.json()["details"]["code"] == "trip_transporter_invalid"
 
     forwarder = await make_party(
         client, ws, name="Synthetic Forwarding", roles=["freight_forwarder"]
@@ -342,12 +342,12 @@ async def test_ac4_a_patch_cannot_leave_the_trip_without_a_transporter(
 
     r = await patch_trip(client, ws, sid, trip, {"transporter_name": None})
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_transporter_missing"
+    assert r.json()["details"]["code"] == "trip_transporter_missing"
 
     customer = await make_party(client, ws, name="Synthetic Buyer", roles=["customer"])
     r = await patch_trip(client, ws, sid, trip, {"transporter_party_id": customer})
     assert r.status_code == 422
-    assert r.json()["code"] == "trip_transporter_invalid"
+    assert r.json()["details"]["code"] == "trip_transporter_invalid"
 
 
 async def test_ac5_if_match_and_idempotency(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -441,4 +441,4 @@ async def test_a_closed_shipment_takes_no_more_trips(
     r = await client.post(f"{URL}/{sid}/trips", json=trip_body(), headers=ws.headers())
 
     assert r.status_code == 409
-    assert r.json()["code"] == "shipment_closed"
+    assert r.json()["details"]["code"] == "shipment_closed"

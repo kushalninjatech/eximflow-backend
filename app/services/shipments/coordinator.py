@@ -47,6 +47,7 @@ from app.core.shipment_constants import (
     TERMINAL_STATUSES,
     TRACK_PATHS,
     TRIP_DEPARTED,
+    TRIP_FINAL,
     BookingStatus,
     CutoffKind,
     DocumentsState,
@@ -1593,7 +1594,9 @@ class ShipmentCoordinator(ExecutionHandlers):
         current = TripStatus(trip.status)
         target = TripStatus(values["status"]) if "status" in values else current
         # Status before version: a repeated move with the old ETag still gets the meaningful 409.
-        if target is not current and not trip_transition_allowed(current, target):
+        if (target is not current or current in TRIP_FINAL) and not trip_transition_allowed(
+            current, target
+        ):
             raise ConflictError(
                 copy.TRIPS["transition_invalid"].format(current=current.value, target=target.value),
                 details={
