@@ -102,7 +102,7 @@ class FakeLLMProvider:
         return self.provider_name
 
     def push(self, key: str, *items: ScriptItem) -> FakeLLMProvider:
-        """Queue replies for a task (`"message_intent"`) or one model (`"message_intent@m"`)."""
+        """Queue replies for a task (`"intake_classify"`) or one model (`"intake_classify@m"`)."""
         self.script[key].extend(items)
         return self
 

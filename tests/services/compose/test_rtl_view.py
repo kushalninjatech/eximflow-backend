@@ -48,6 +48,7 @@ ENGLISH_SNAPSHOT = {
     "COA": "f88a0189fc76f22e068e29fd868aab5abda6fc54bda73d66cc2f74043e8104ac",
     # --- #274 (new type: no earlier output to keep)
     "CLP": "bf7f8325e04468f25a88912adee65ea7b777ffc91d2b9cf959f44f8544e94373",
+    "LABELS": "eac0ad34f1d9236e90b3ca9984b055639eeffa4d7b2ebbe4cf5660f5b5f858df",
 }
 
 

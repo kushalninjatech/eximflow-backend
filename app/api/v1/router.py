@@ -362,6 +362,40 @@ api_router.include_router(si_drafts.router)
 from app.api.v1.endpoints import external_users  # noqa: E402
 
 api_router.include_router(external_users.router)
+
+
+# --- #199 split merge (ADR 0351)
+from app.api.v1.endpoints import shipment_split  # noqa: E402
+
+api_router.include_router(shipment_split.router)
+# --- end #199
+
+
+# --- #220 dg declaration (ADR 0352)
+from app.api.v1.endpoints import dg_declarations  # noqa: E402
+
+api_router.include_router(dg_declarations.router)
+
+
+# --- #285 document sets (ADR 0357)
+from app.api.v1.endpoints import document_sets  # noqa: E402
+
+api_router.include_router(document_sets.router)
+
+
+# --- #146 FTA origin worksheets (ADR 0287)
+from app.api.v1.endpoints import origin  # noqa: E402
+
+api_router.include_router(origin.router)
+
+
+# --- #308 cases
+from app.api.v1.endpoints import cases  # noqa: E402
+
+api_router.include_router(cases.router)
+api_router.include_router(cases.settings_router)
+
+
 # --- #74 data-residency notes
 from app.api.v1.endpoints import residency  # noqa: E402
 
@@ -374,3 +408,29 @@ from app.api.webhooks import lead_intake  # noqa: E402
 
 api_router.include_router(lead_sources.router)
 api_router.include_router(lead_intake.router)
+
+
+# --- #294 returns (ADR 0413)
+from app.api.v1.endpoints import returns  # noqa: E402
+
+api_router.include_router(returns.router)
+# --- end #294
+
+
+# --- #317 origin certificates (ADR 0359)
+from app.api.v1.endpoints import origin_certificates  # noqa: E402
+
+api_router.include_router(origin_certificates.router)
+
+
+# --- #325 legalisation (ADR 0361)
+from app.api.v1.endpoints import legalisations  # noqa: E402
+
+api_router.include_router(legalisations.router)
+# --- end #325
+
+
+# --- #284 guarantees
+from app.api.v1.endpoints import bank_guarantees  # noqa: E402
+
+api_router.include_router(bank_guarantees.router)

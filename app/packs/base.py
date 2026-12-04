@@ -1077,6 +1077,17 @@ class CountryPack:
 
     # --- end #241
 
+    # --- #294 returns: duty relief on goods re-imported after export (ADR 0413). Empty: the
+    # pack states none, so `reimport_relief` is None (the `_global` default; no relief invented).
+    reimport_reliefs: tuple[ReimportRelief, ...] = ()
+
+    def reimport_relief(self, facts: ReimportFacts) -> ReimportRelief | None:
+        """The pack's relief (declaration type, relief code) for these re-imported goods, the first
+        that applies; None when the pack states none."""
+        return next((r for r in self.reimport_reliefs if r.applies(facts)), None)
+
+    # --- end #294
+
 
 # ---------------------------------------------------------------------------------------------
 # Helpers for writing tax-id validators
@@ -1397,3 +1408,56 @@ GENERIC_FACILITY_LABELS: dict[str, str] = {
     "trade_loan": "Trade loan",
 }
 # --- end #241
+
+
+# --- #294 returns
+# Goods that come back after export usually re-enter free of duty, on conditions (proof of export,
+# a time limit, no processing abroad). The pack says which declaration type and relief code apply;
+# the core only passes the facts of the return (ADR 0413, hard rule 9).
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReimportFacts:
+    """What a pack needs to decide a re-import relief. Countries are ISO alpha-2; the export
+    declaration is the original shipment's latest live one (None when none was recorded)."""
+
+    importing_country: str
+    exported_to: str | None
+    export_declaration_number: str | None
+    export_declaration_date: date | None
+    reimported_on: date
+    resolution: str
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReimportRelief:
+    """A pack's relief for returned goods: its code, the import declaration type (a
+    `DeclarationType.code` of the pack) and the conditions a person checks. `within_months`
+    bounds the time since the export declaration (None: no limit stated)."""
+
+    code: str
+    name: str
+    declaration_type: str | None = None
+    within_months: int | None = None
+    conditions: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.code.strip() or not self.name.strip():
+            raise ValueError("a re-import relief has a code and a name")
+        if self.within_months is not None and not 1 <= self.within_months <= 240:
+            raise ValueError("within_months is between 1 and 240")
+        if not self.sources or not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("a re-import relief cites its sources as https links")
+
+    def applies(self, facts: ReimportFacts) -> bool:
+        if self.within_months is None:
+            return True
+        exported = facts.export_declaration_date
+        return exported is not None and facts.reimported_on <= add_months(
+            exported, self.within_months
+        )
+
+
+# --- end #294

@@ -67,6 +67,7 @@ from app.schemas.common import (
 )
 from app.schemas.orders import TradeFlowRead  # --- #38 trade flow
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
+from app.schemas.trade_return import ReimportOfRead  # --- #294 returns
 from app.validators.container import validate_container_number, validate_container_type
 from app.validators.incoterms import TransportMode as IncotermMode
 from app.validators.incoterms import validate_incoterm
@@ -354,6 +355,14 @@ class ShipmentRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    # --- #294 returns: what a re-import shipment brings back (ADR 0413); null on others.
+    reimport_of: ReimportOfRead | None = None
+    # --- end #294
+
+    # --- #199 split merge (ADR 0351): lineage.
+    split_from_shipment_id: uuid.UUID | None = None
+    merged_into_shipment_id: uuid.UUID | None = None
+    # --- end #199
 
     @model_validator(mode="before")
     @classmethod

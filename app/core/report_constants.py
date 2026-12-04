@@ -16,6 +16,9 @@ class ReportKey(StrEnum):
     REALISATION_PENDING = "realisation-pending"
     INCENTIVES_PENDING = "incentives-pending"
     EXPORT_REGISTER = "export-register"
+    # --- #295 lc report
+    LC = "lc"
+    # --- end #295
 
 
 class ColumnType(StrEnum):

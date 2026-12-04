@@ -399,6 +399,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 |---|---|---|---|---|---|---|
 | CLM-01 | Claims | Page | /claims | Quality, quantity, transit and credit-insurance claims with status and amount | P1 | New |
 | CLM-02 | Claim record | Page | /claims/[id] | Evidence, survey report, root cause, settlement, linked credit note and recovery | P1 | New |
+| CAS-01 | Cases | Page | /cases | Complaints and requests from buyers and suppliers: owner, priority, due date, overdue flag; response targets per priority | P1 | New |
+| CAS-02 | Case record | Page | /cases/[id] | Linked orders, shipments and invoices, the conversation it came from, comments, files, tasks, resolve and reopen | P1 | New |
 | INS-01 | Insurance policies | Page | /settings/insurance | Marine and credit policies; per-shipment declarations | P1 | New |
 | SCR-01 | Screening log | Page | /compliance/screening | Screening checks across parties and shipments | P1 | New |
 

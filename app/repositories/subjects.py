@@ -239,6 +239,19 @@ KINDS[SubjectType.SUPPLIER_RFQ] = _Kind(
     SupplierRfq, SupplierRfq.id, SupplierRfq.ref, None, SupplierRfq.archived_at
 )
 
+# --- #308 cases
+from app.models.case import Case  # noqa: E402
+
+KINDS[SubjectType.CASE] = _Kind(Case, Case.id, Case.ref, Case.subject, Case.archived_at)
+
+
+# --- #284 guarantees
+from app.models.bank_guarantee import BankGuarantee  # noqa: E402
+
+KINDS[SubjectType.BANK_GUARANTEE] = _Kind(
+    BankGuarantee, BankGuarantee.id, None, BankGuarantee.our_ref, BankGuarantee.archived_at
+)
+
 
 def _null_text() -> ColumnElement[str]:
     return cast(literal(None), String)
@@ -538,6 +551,18 @@ _SOURCES[SubjectType.CLAIM] = [
 # --- #235 supplier rfqs
 _SOURCES[SubjectType.SUPPLIER_RFQ] = [_own(SubjectType.SUPPLIER_RFQ, "ref", SupplierRfq.ref)]
 
+# --- #308 cases
+_SOURCES[SubjectType.CASE] = [
+    _own(SubjectType.CASE, "ref", Case.ref),
+    _own(SubjectType.CASE, "subject", Case.subject),
+]
+
+# --- #284 guarantees
+_SOURCES[SubjectType.BANK_GUARANTEE] = [
+    _own(SubjectType.BANK_GUARANTEE, "our_ref", BankGuarantee.our_ref),
+    _own(SubjectType.BANK_GUARANTEE, "bank_reference", BankGuarantee.bank_ref),
+]
+
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
     return [s for t in types for s in _SOURCES.get(t, [])]
@@ -545,3 +570,13 @@ def _sources(types: Sequence[SubjectType]) -> list[_Source]:
 
 def searchable_types() -> frozenset[SubjectType]:
     return frozenset(_SOURCES)
+
+
+# --- #294 returns (ADR 0413): a return is found by its reference.
+from app.models.trade_return import TradeReturn  # noqa: E402
+
+KINDS[SubjectType.RETURN] = _Kind(
+    TradeReturn, TradeReturn.id, TradeReturn.ref, None, TradeReturn.archived_at
+)
+_SOURCES[SubjectType.RETURN] = [_own(SubjectType.RETURN, "ref", TradeReturn.ref)]
+# --- end #294

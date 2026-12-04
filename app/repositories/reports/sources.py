@@ -37,6 +37,7 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.bank_constants import DRAWN_STATUSES, LCLinkType
 from app.core.constants import TradeDirection
 from app.core.customs_constants import DeclarationStatus
 from app.core.payment_constants import (
@@ -52,7 +53,9 @@ from app.core.shipment_constants import (
     RequiredDocStatus,
     ShipmentStatus,
 )
+from app.models.bank_submission import BankSubmission
 from app.models.customs import CustomsDeclaration
+from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.party import Party
 from app.models.payments import IncentiveClaim, Invoice, RealisationCertificate, RealisationRecord
@@ -625,6 +628,84 @@ def export_register(ctx: ReportSqlContext) -> Source:
     )
 
 
+# --- #295 lc report (ADR 0394)
+
+
+def _first_line(text: Any) -> ColumnElement[Any]:
+    """The first non-blank line of a free-text field (MT700 50 and 51a), trimmed; NULL if none."""
+    trimmed = func.btrim(text, " \r\n\t")
+    return func.nullif(func.btrim(func.split_part(trimmed, "\n", 1), " \r\t"), "")
+
+
+def _lc_utilised(lc: Any) -> Any:
+    """Drawn against the LC as `GET /letters-of-credit/{id}/utilisation` computes it
+    (`LCTradeRepository.totals` plus the opening drawn amount): bank submissions in a drawn
+    status, whatever else they cover."""
+    sub = aliased(BankSubmission, name="bsub")
+    drawn = [s.value for s in DRAWN_STATUSES]
+    return (
+        select(func.coalesce(func.sum(sub.amount).filter(sub.status.in_(drawn)), 0).label("drawn"))
+        .where(sub.lc_id == lc.id)
+        .lateral("drw")
+    )
+
+
+def lc_register(ctx: ReportSqlContext) -> Source:
+    lc = LetterOfCredit
+    so = aliased(SalesOrder, name="lso")
+    cust = aliased(Party, name="lcust")
+    link = aliased(LCLink, name="llink")
+    drw = _lc_utilised(lc)
+    linked_order = (
+        select(link.sales_order_id)
+        .where(
+            link.lc_id == lc.id,
+            link.link_type == LCLinkType.SALES_ORDER.value,
+            link.archived_at.is_(None),
+        )
+        .order_by(link.created_at, link.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    applicant = _first_line(lc.applicant)
+    utilised = drw.c.drawn + lc.opening_drawn_amount
+    balance = lc.amount - utilised
+    return (
+        select(
+            lc.id.label("row_id"),
+            lc.id.label("lc_id"),
+            lc.lc_number.label("lc"),
+            cust.id.label("buyer_id"),
+            func.coalesce(_name(cust), applicant).label("buyer"),
+            func.coalesce(cast(cust.id, String), "applicant:" + func.lower(applicant)).label(
+                "buyer_key"
+            ),
+            _first_line(lc.issuing_bank).label("bank"),
+            lc.currency.label("currency"),
+            # The currency group's key is an expression of its own: grouped by the very column
+            # that splits the money sums, GROUPING SETS would fold the group into the total.
+            func.upper(lc.currency).label("currency_group"),
+            lc.amount.label("amount"),
+            utilised.label("utilised"),
+            balance.label("balance"),
+            to_base(ctx, balance, lc.currency).label("balance_base"),
+            base_exact(ctx, balance, lc.currency).label("balance_base_exact"),
+            lc.latest_shipment_date.label("latest_shipment"),
+            lc.expiry_date.label("expiry"),
+            month_of(lc.expiry_date).label("expiry_month"),
+            lc.presentation_days.label("presentation_days"),
+            lc.status.label("status"),
+        )
+        .select_from(lc)
+        .join(drw, true())
+        .outerjoin(so, so.id == func.coalesce(lc.sales_order_id, linked_order))
+        .outerjoin(cust, cust.id == so.customer_id)
+    )
+
+
+# --- end #295
+
+
 SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.ORDER_BOOK: order_book,
     ReportKey.SHIPMENT_REGISTER: shipment_register,
@@ -633,4 +714,7 @@ SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.REALISATION_PENDING: realisation_pending,
     ReportKey.INCENTIVES_PENDING: incentives_pending,
     ReportKey.EXPORT_REGISTER: export_register,
+    # --- #295 lc report
+    ReportKey.LC: lc_register,
+    # --- end #295
 }

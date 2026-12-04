@@ -73,7 +73,7 @@ def every_mode(cfg: RouterConfig) -> RouterConfig:
                 feature="smart_inbox",
                 mode="batch",
                 prompt_version="v1",
-                output_schema="message_intent.v1",
+                output_schema="intake_classification.v1",
                 primary=batch_model,
                 fallbacks=(),
                 max_tokens=512,
@@ -156,7 +156,7 @@ async def test_the_same_harness_does_reach_the_provider_with_ai_on(tenant_a: Ten
         providers=providers,
         speech=speech,
         recorder=recorder,
-        tasks=["message_intent"],
+        tasks=["intake_classify"],
     )
     assert outcome.error is None
     assert outcome.provider_calls == 1

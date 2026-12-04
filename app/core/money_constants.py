@@ -177,3 +177,101 @@ FACILITY_DRAWDOWN_TIMER = "facility_drawdown_due"
 
 def drawdown_timer_key(drawdown_id: object) -> str:
     return f"facility_drawdown:{drawdown_id}:due"
+
+
+# --- #284 guarantees
+class GuaranteeDirection(StrEnum):
+    """`issued`: our bank issued it for us in favour of someone; `received`: in our favour."""
+
+    ISSUED = "issued"
+    RECEIVED = "received"
+
+
+class GuaranteeInstrument(StrEnum):
+    GUARANTEE = "guarantee"
+    STANDBY_LC = "standby_lc"
+
+
+class GuaranteePurpose(StrEnum):
+    ADVANCE_PAYMENT = "advance_payment"
+    PERFORMANCE = "performance"
+    BID = "bid"
+    CUSTOMS = "customs"
+    PAYMENT = "payment"
+    WARRANTY = "warranty"
+    OTHER = "other"
+
+
+class GuaranteeRules(StrEnum):
+    """The rules the instrument is governed by."""
+
+    URDG_758 = "urdg_758"
+    ISP98 = "isp98"
+    UCP600 = "ucp600"
+    LOCAL_LAW = "local_law"
+    NONE = "none"
+
+
+class GuaranteeStatus(StrEnum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    REDUCED = "reduced"
+    CLAIMED = "claimed"
+    RELEASED = "released"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+
+
+class GuaranteeTransition(StrEnum):
+    """The moves a person may ask for; `reduced`, `claimed` and `expired` happen by themselves."""
+
+    ACTIVE = "active"
+    RELEASED = "released"
+    CANCELLED = "cancelled"
+
+
+class GuaranteeEventKind(StrEnum):
+    REDUCTION = "reduction"
+    CLAIM = "claim"
+    RELEASE = "release"
+    EXTENSION = "extension"
+
+
+class ClaimResult(StrEnum):
+    PAID = "paid"
+    REFUSED = "refused"
+    PENDING = "pending"
+
+
+# The state machine, as a table: where each status may go by a person's request.
+GUARANTEE_TRANSITIONS: dict[GuaranteeStatus, frozenset[GuaranteeTransition]] = {
+    GuaranteeStatus.DRAFT: frozenset({GuaranteeTransition.ACTIVE, GuaranteeTransition.CANCELLED}),
+    GuaranteeStatus.ACTIVE: frozenset(
+        {GuaranteeTransition.RELEASED, GuaranteeTransition.CANCELLED}
+    ),
+    GuaranteeStatus.REDUCED: frozenset(
+        {GuaranteeTransition.RELEASED, GuaranteeTransition.CANCELLED}
+    ),
+    GuaranteeStatus.CLAIMED: frozenset({GuaranteeTransition.RELEASED}),
+    GuaranteeStatus.RELEASED: frozenset(),
+    GuaranteeStatus.EXPIRED: frozenset(),
+    GuaranteeStatus.CANCELLED: frozenset(),
+}
+# Statuses in which the guarantee is in force: it can be reduced, extended, claimed and it times out.
+LIVE_GUARANTEE_STATUSES = frozenset({GuaranteeStatus.ACTIVE, GuaranteeStatus.REDUCED})
+
+GUARANTEE_SUBJECT = "bank_guarantee"
+GUARANTEE_DEADLINE_TIMER = "guarantee_deadline"
+
+
+class GuaranteeDeadline(StrEnum):
+    """The timers armed for a live guarantee (dedupe per guarantee and threshold)."""
+
+    EXPIRY_30 = "expiry_30"
+    EXPIRY_7 = "expiry_7"
+    CLAIM_END = "claim_end"
+    LAPSE = "lapse"
+
+
+def guarantee_timer_key(guarantee_id: object, threshold: str, on: object) -> str:
+    return f"bank_guarantee:{guarantee_id}:{threshold}:{on}"
