@@ -5865,6 +5865,15 @@ WEBHOOK_EVENT_LABELS: Final[dict[str, str]] = {
     "quotation.created": "A quotation was created",
     "sales_order.created": "A sales order was created",
     "webhook.test": "A test event you sent yourself",
+    # --- #111 buying-side webhook events
+    "vendor_bill.created": "A supplier bill was recorded",
+    "vendor_bill.matched": "A supplier bill's match status changed",
+    "payment_out.created": "A payment to a supplier was created",
+    "lot.allocated": "Stock from a lot was allocated",
+    "lot.allocation_released": "A lot allocation was released",
+    "advance.applied": "An advance was applied to invoices",
+    "advance.released": "An advance was released",
+    "sample.dispatched": "A sample was dispatched",
 }
 
 OUTBOX_ERRORS.update(

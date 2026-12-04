@@ -83,3 +83,30 @@ a customer point our servers at our own network.
 - `TODO(verify)`: DNS-rebinding protection relies on httpcore's `sni_hostname` request extension
   (checked in httpcore 1.0.9's source); production cells should also restrict egress at the
   network layer (ADR 0069).
+
+## Amendment 1 (2026-12-04): buying-side events
+
+`SCHEMA_VERSION` is now `2026-12-04`. Eight public events join the catalogue; each is fed by an
+existing domain event and carries only allow-listed fields (never amounts, prices or margins):
+
+| Public event | Domain event | Subject, path | Needs | Fields (besides `object`) |
+|---|---|---|---|---|
+| `vendor_bill.created` | `vendor_bill.created` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables | `ref`, `purchase_order_id`, `kind`, `match_status` |
+| `vendor_bill.matched` | `vendor_bill.matched` | `vendor_bill`, `/vendor-bills/{id}` | `trade:read`, payables | `ref`, `match_status`, `from`, `to` |
+| `payment_out.created` | `outgoing_payment.drafted` | `outgoing_payment`, `/outgoing-payments/{id}` | `finance:read`, payables | `ref`, `status` |
+| `lot.allocated` | `lot.allocated` | `lot`, `/lots/{id}` | `trade:read` | `ref`, `allocation_id`, `target`, `target_ref`, `quantity`, `unit` |
+| `lot.allocation_released` | `lot.allocation_released` | `lot`, `/lots/{id}` | `trade:read` | `ref`, `allocation_id`, `target_ref`, `quantity`, `unit`, `reason` |
+| `advance.applied` | `advance.applied` | `advance`, `/advances/{id}` | `finance:read` | `advance_id`, `invoices` |
+| `advance.released` | `advance.released` | `advance`, `/advances/{id}` | `finance:read` | `advance_id` |
+| `sample.dispatched` | `sample.dispatched` | `sample`, `/samples/{id}` | `trade:read` | `courier`, `tracking_number`, `dispatched_on`, `feedback_due_on` |
+
+- Fields listed are the most a payload carries; a field absent from the domain event's payload is
+  omitted (`vendor_bill.created` has `kind` only for service bills and a null PO for them).
+- **Payables**: supplier bills and payments out show what we pay and to whom, so a subscription's
+  role must see both cost and supplier on the resource (`payables_visible`, ADR 0145) to read
+  them. `readable` enforces it, so such a subscription is refused at creation
+  (`event_not_readable`) and skipped at fan-out if its role is narrowed later.
+- **Advance subject**: advance domain events are logged on the receipt that holds the advance;
+  the spec's `subject_from` takes the advance id from the payload so the link is `/advances/{id}`.
+- `payment_out.created` fires on `outgoing_payment.drafted`, which every new payment emits once
+  (`outgoing_payment.recorded` follows for immediately recorded ones and would double-fire).
