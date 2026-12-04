@@ -259,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #46 compliance calendar (CMP-01).
+from app.api.v1.endpoints import compliance  # noqa: E402
+
+api_router.include_router(compliance.router)
