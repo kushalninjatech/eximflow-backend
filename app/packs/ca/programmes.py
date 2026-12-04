@@ -63,10 +63,13 @@ SOR_96_42 = _LAWS + "regulations/SOR-96-42/FullText.html"
 SOR_96_44 = _LAWS + "regulations/SOR-96-44/FullText.html"
 SOR_86_1011 = _LAWS + "regulations/SOR-86-1011/FullText.html"
 ETA_S273_1 = _LAWS + "acts/E-15/section-273.1.html"
-_D_MEMO = "https://www.cbsa-asfc.gc.ca/publications/dm-md/d7/"
-D7_4_1 = _D_MEMO + "d7-4-1-eng.html"
-D7_4_2 = _D_MEMO + "d7-4-2-eng.html"
-D7_4_3 = _D_MEMO + "d7-4-3-eng.html"
+# The memoranda are cited by their PDFs: the 2024 text (and its paragraph numbers) is only there.
+# The d7-4-1 HTML page still shows the 2015 text, and the d7-4-2 HTML page is a stub linking to
+# the d7/ PDF (read 2026-12-04).
+_D_MEMO = "https://www.cbsa-asfc.gc.ca/publications/dm-md/"
+D7_4_1 = _D_MEMO + "pdf/d7-4-1-eng.pdf"
+D7_4_2 = _D_MEMO + "d7/d7-4-2-eng.pdf"
+D7_4_3 = _D_MEMO + "pdf/d7-4-3-eng.pdf"
 CRA_B088 = (
     "https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/b-088/"
     "export-distribution-centre-program.html"
@@ -114,7 +117,10 @@ DRAWBACK_CLAIM_TYPES = (
         "SAME_CONDITION",
         "Exported in the same condition",
         "Customs Tariff ss.89(1)(a), 113(1)(a)",
-        notes=("Not used in Canada except for display or demonstration (D7-4-2 para. 2).",),
+        notes=(
+            "Not used in Canada except for display or demonstration, or in developing or "
+            "producing goods for export (D7-4-2 para. 2).",
+        ),
     ),
     ClaimType(
         "PROCESSED",

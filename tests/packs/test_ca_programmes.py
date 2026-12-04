@@ -252,9 +252,8 @@ def test_ac3_no_realisation_note() -> None:
     assert CA.realisation_for(TradeDirection.EXPORT) is None
     assert "No export-proceeds or exchange-control regime." in CA.notes
     anchors = register_anchors()
+    # The anchor's text is found in pack.py by `make verify-report-check`.
     assert "Canada has no export-proceeds or exchange-control regime" in anchors["CA-NO-PROCEEDS"]
-    pack_source = (ROOT / "app" / "packs" / "ca" / "pack.py").read_text(encoding="utf-8")
-    assert "TODO(verify): Canada has no export-proceeds or exchange-control regime" in pack_source
 
 
 # ------------------------------------------------------------------ AC4
