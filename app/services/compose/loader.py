@@ -130,6 +130,9 @@ class Loaded:
     purchase_order: PurchaseOrder | None = None
     # The quality check a certificate of analysis is drafted from (ADR 0135).
     inspection: Inspection | None = None
+    # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
+    # (None: the shipment had no draft yet).
+    si_draft_version: int | None = None
 
 
 class SnapshotLoader:
@@ -321,7 +324,8 @@ class SnapshotLoader:
             )
         loaded = await self.company_extras(doc_type, loaded)
         loaded = await self.bill_extras(doc_type, loaded, language)
-        return await self.document_extras(doc_type, loaded, language)
+        loaded = await self.document_extras(doc_type, loaded, language)
+        return await self.si_draft(doc_type, loaded)  # --- #233
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -1148,6 +1152,23 @@ class SnapshotLoader:
                 for d in required
             ],
         )
+
+    # --- #233 si draft (ADR 0353)
+    async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The shipping instructions print the shipment's draft: master data with the person's
+        corrections over it. Every other document, and an SI nobody edited, is as loaded."""
+        if doc_type is not ComposeDocType.SI or loaded.shipment is None:
+            return loaded
+        from app.repositories.si_draft import SiDraftRepository
+        from app.services.si_draft_service import apply_edits
+
+        draft = await SiDraftRepository(self._r.templates.db).for_shipment(loaded.shipment.id)
+        if draft is None:
+            return loaded
+        master = apply_edits(loaded.master, dict(draft.edits))
+        return replace(loaded, master=master, si_draft_version=draft.version)
+
+    # --- end #233
 
 
 def _plain(value: Decimal) -> str:

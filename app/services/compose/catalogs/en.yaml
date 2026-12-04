@@ -167,6 +167,23 @@ pl:
 
 si:
   heading: "SHIPPING INSTRUCTIONS"
+  also_notify: "Also notify"
+  bl_particulars: "B/L particulars"
+  transport_document: "Transport document"
+  document_type_bl: "Bill of lading"
+  document_type_awb: "Air waybill"
+  document_type_cmr: "Road consignment note (CMR)"
+  document_type_cim: "Rail consignment note (CIM)"
+  bl_form: "B/L form"
+  bl_form_order: "To order (negotiable)"
+  bl_form_straight: "Straight (named consignee, not negotiable)"
+  bl_form_sea_waybill: "Sea waybill (not negotiable)"
+  originals: "Originals"
+  copies: "Copies"
+  freight_payable_at: "Freight payable at"
+  shipping_marks: "Shipping marks"
+  lc_clauses: "LC clauses for the B/L"
+  special_instructions: "Special instructions"
 
 vgm:
   heading: "VERIFIED GROSS MASS DECLARATION (SOLAS VI/2)"

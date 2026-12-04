@@ -431,6 +431,28 @@ class AnalysisSnap(_Frozen):
     remarks: str | None = None
 
 
+# --- #233 si draft (ADR 0353)
+class SiParticularsSnap(_Frozen):
+    """What a person corrected on the shipping instructions that has no other place in the
+    snapshot (edited consignee, notify and places print through their own fields). A value that
+    is not set prints nothing: an SI nobody edited renders exactly as before."""
+
+    shipper_lines: list[str] | None = None
+    also_notify_lines: list[str] = Field(default_factory=list)
+    transport_document_type: str | None = None
+    bl_form: str | None = None
+    originals_count: int | None = None
+    copies_count: int | None = None
+    freight_terms: str | None = None
+    freight_payable_at: str | None = None
+    shipping_marks_lines: list[str] = Field(default_factory=list)
+    lc_clauses_lines: list[str] = Field(default_factory=list)
+    special_instructions_lines: list[str] = Field(default_factory=list)
+
+
+# --- end #233
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -509,6 +531,9 @@ class MasterSnapshot(_Frozen):
     analysis: AnalysisSnap | None = None
     # --- #128: statements destination requirements print on documents (ADR 0285).
     requirement_statements: list[RequirementStatementSnap] = Field(default_factory=list)
+    # --- #233 si draft: the shipping instructions' own particulars; None on every other document
+    # and on an SI nobody edited.
+    si: SiParticularsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -884,7 +909,52 @@ def build_view(
             if lc
             else None
         ),
+        "si": _si_view(m.si, words),  # --- #233
     }
+
+
+# --- #233 si draft (ADR 0353)
+def _si_view(si: SiParticularsSnap | None, words: catalog.Labels) -> dict[str, Any] | None:
+    """The shipping instructions' B/L particulars, pre-formatted; every value is empty when it is
+    not set, so the template prints only what a person set."""
+    if si is None:
+        return None
+    labels = words["si"]
+    document_type = si.transport_document_type
+    form = si.bl_form
+    freight = si.freight_terms
+    view: dict[str, Any] = {
+        "shipper": list(si.shipper_lines) if si.shipper_lines else [],
+        "also_notify": list(si.also_notify_lines),
+        "transport_document": str(labels[f"document_type_{document_type.lower()}"])
+        if document_type
+        else "",
+        "bl_form": str(labels[f"bl_form_{form}"]) if form else "",
+        "originals": str(si.originals_count) if si.originals_count is not None else "",
+        "copies": str(si.copies_count) if si.copies_count is not None else "",
+        "freight": str(words["terms"][f"freight_{freight}"]) if freight else "",
+        "freight_payable_at": si.freight_payable_at or "",
+        "marks": list(si.shipping_marks_lines),
+        "lc_clauses": list(si.lc_clauses_lines),
+        "instructions": list(si.special_instructions_lines),
+    }
+    view["particulars"] = any(
+        view[key]
+        for key in (
+            "transport_document",
+            "bl_form",
+            "originals",
+            "copies",
+            "freight_payable_at",
+            "marks",
+            "lc_clauses",
+            "instructions",
+        )
+    )
+    return view
+
+
+# --- end #233
 
 
 # Catalog keys (section `coa`) of a result's conformity and of the batch's conclusion.
