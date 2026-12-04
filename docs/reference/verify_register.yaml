@@ -347,10 +347,10 @@ items:
   - id: AE-CUSTOMS-CLIENT-CODE
     country: AE
     topic: Customs client codes per emirate
-    assumed: A company holds one customs client code per emirate it clears goods in (scope = the emirate's ISO 3166-2 code); codes are kept as issued (no shape check), expire with the licence, and Abu Dhabi codes follow the same rule as Dubai's.
+    assumed: A company holds one customs client code per emirate it clears goods in (scope = the emirate's ISO 3166-2 code, a hint only, not checked); codes are kept as issued (no shape check), expire with the licence, and Abu Dhabi codes follow the same rule as Dubai's.
     used_in: Company registrations (settings), renewal reminders.
     why: A wrong shape would refuse real codes; an Abu Dhabi code that doesn't expire with the licence would get needless reminders.
-    source: Dubai Customs Policies Booklet, "Client Registration for Acquiring Customs Code" arts. 2(d), 5, 6 (dubaicustoms.gov.ae); Abu Dhabi Customs "Importer - Issue Customs Registration Number" (adcustoms.gov.ae), read 2026-12-04.
+    source: Dubai Customs Policies Booklet, "Client Registration for Acquiring Customs Code" arts. 2(d), 5, 6 (dubaicustoms.gov.ae); Abu Dhabi Customs "Create Customs Profile" service, customs registration number (tamm.abudhabi IssuingImporterNumberRequest, linked from adcustoms.gov.ae), read 2026-12-04.
     expert: customs broker
     anchors:
       - {path: app/packs/ae/registrations.py, text: "the shape of a Dubai client code"}
@@ -387,33 +387,34 @@ items:
   - id: AE-CT-RECORDS-RETENTION
     country: AE
     topic: Corporate tax record retention
-    assumed: Records supporting a corporate tax return are kept 7 years following the end of the tax period (counted from the close of the financial year); workspace deletion keeps trade records 8 years from issue (7 years plus a tax period of at most 12 months).
+    assumed: Records supporting a corporate tax return are kept 7 years following the end of the tax period (counted from the filing deadline of the period's return, 9 months after it ends); no tax period (first, changed under art. 58 or transitional) runs longer than 18 months, so workspace deletion keeps trade records 9 years from issue (7 years plus a tax period of up to 24 months).
     used_in: Retention rows and the documents a deleted workspace keeps (ADR 0068, 0233).
-    why: The longest UAE tax retention period; counting from the wrong date deletes statutory records early.
-    source: Federal Decree-Law No. 47 of 2022 arts. 56-57 (mof.gov.ae English translation), read 2026-12-04.
+    why: The longest UAE tax retention period; counting from the wrong date, or a tax period longer than assumed, deletes statutory records early.
+    source: Federal Decree-Law No. 47 of 2022 arts. 53, 56-58 (mof.gov.ae English translation); FTA Decision No. 5 of 2023 on the Conditions for Change in Tax Period (tax.gov.ae, extension to at most 18 months), read 2026-12-04.
     expert: tax adviser
     anchors:
       - {data: "pack:AE:retention:CORPORATE_TAX_RECORDS"}
+      - {path: app/packs/ae/pack.py, text: "workspace deletion counts from the issue date (ADR 0068), the law from the end"}
   - id: AE-WORKING-WEEK
     country: AE
     topic: Working week
     assumed: Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); holidays come from python-holidays (AE).
     used_in: Working-day deadlines (calendars, ADR 0232).
     why: A wrong weekend moves every deadline counted in working days.
-    source: u.ae, working hours in the public sector, read 2026-12-04; official holiday announcements.
+    source: u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04.
     expert: customs broker
     anchors:
       - {data: "pack:AE:calendar:2022-01-01.."}
   - id: AE-RECORDS-LANGUAGE
     country: AE
     topic: Language of tax records
-    assumed: The FTA accepts records in English and may ask for an Arabic translation; no Arabic requirement for tax invoices is modelled.
-    used_in: Document language rules shown on the country pack.
-    why: If records or tax invoices must be in Arabic, documents in English only would not comply.
+    assumed: No record or tax-invoice language rule is modelled. The FTA may accept records in English and ask for an Arabic translation (art. 5), which is not a requirement to keep records in Arabic; whether tax invoices must carry Arabic was not read on a primary source.
+    used_in: Document language rules shown on the country pack (none for AE).
+    why: If records or tax invoices must be in Arabic, documents in English only would not comply; an Arabic rule the source doesn't state would make users translate for nothing.
     source: Cabinet Decision No. 74 of 2023 art. 5 (tax.gov.ae), read 2026-12-04; Tax Procedures Law (Federal Decree-Law No. 28 of 2022) language article.
     expert: tax adviser
     anchors:
-      - {data: "pack:AE:document_language:RECORDS"}
+      - {path: app/packs/ae/facts.py, text: "whether UAE tax records or tax invoices must be kept or issued in Arabic"}
   # --- end #113
 
   # ------------------------------------------------------------------------- others

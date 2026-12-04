@@ -2,8 +2,11 @@
 
 - Customs client code: customs is run per emirate, so a company holds one code per emirate it
   clears goods in (Dubai: Dubai Customs through Dubai Trade / Mirsal 2; Abu Dhabi: Abu Dhabi
-  Customs through ATLP, its "Customs Registration Number"). The emirate is the registration's
-  `scope`, as its ISO 3166-2 code (`EMIRATES`). Dubai Customs' client registration policy:
+  Customs through ATLP, its "customs registration number", issued by the "Create Customs
+  Profile" service). The emirate is the registration's `scope`, as its ISO 3166-2 code
+  (`EMIRATES`). The scope is a hint only: `RegistrationType` has no scope vocabulary, so nothing
+  refuses a code without a scope or with an unknown one ("Dubai"); `EMIRATES` documents the
+  values the hint asks for. Dubai Customs' client registration policy:
   the code is issued against a valid licence, is valid as long as that licence and expires
   with it, is suspended if not renewed within 60 days of expiry, and is suspended after six
   months without a customs transaction (Customs Policies Booklet, "Client Registration for
@@ -28,7 +31,12 @@ from app.packs.base import RegistrationType
 CUSTOMS_POLICIES: Final = (
     "https://www.dubaicustoms.gov.ae/en/OpenData/Publications/Customs_Policies_Booklet_EN.pdf"
 )
-AD_CUSTOMS: Final = "https://www.adcustoms.gov.ae/"
+# Abu Dhabi Customs' "Create Customs Profile" service (customs registration number), on TAMM,
+# linked from adcustoms.gov.ae.
+AD_CUSTOMS: Final = (
+    "https://www.tamm.abudhabi/en/life-events/business/Manage-your-Business/Import-Export/"
+    "IssuingImporterNumberRequest"
+)
 AD_LICENSING: Final = (
     "https://added.gov.ae/en/set-up/establish-your-business/licensing-requirements"
 )
@@ -46,7 +54,8 @@ SOURCES: Final = (
     ISO_3166_2_AE,
 )
 
-# The seven emirates (ISO 3166-2:AE): the `scope` of a customs client code.
+# The seven emirates (ISO 3166-2:AE): the `scope` the customs client code's hint asks for (not
+# enforced: see the module docstring).
 EMIRATES: Final = {
     "AE-AZ": "Abu Dhabi",
     "AE-AJ": "Ajman",

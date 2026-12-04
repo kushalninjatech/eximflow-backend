@@ -9,7 +9,6 @@ from typing import Final
 
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
-    RECORDS,
     Destination,
     DocumentLanguageRule,
     EInvoicePhase,
@@ -74,11 +73,22 @@ RESIDENCY: Final = Residency(suggested_cells=("me-1",))
 ACCESSED: Final = "2026-12-04"
 
 # Federal Decree-Law No. 47 of 2022 on the Taxation of Corporations and Businesses (MoF English
-# translation), arts. 56 (record keeping) and 57 (tax period = financial year).
+# translation), arts. 53 (return due 9 months after the tax period), 56 (record keeping), 57 (tax
+# period = financial year) and 58 (the FTA may approve a different tax period).
 CT_LAW: Final = (
     "https://mof.gov.ae/wp-content/uploads/2022/12/Federal-Decree-Law-No.-47-of-2022-EN.pdf"
 )
-CT_LAW_READ: Final = f"Federal Decree-Law No. 47 of 2022 arts. 56-57, accessed {ACCESSED}"
+CT_LAW_READ: Final = f"Federal Decree-Law No. 47 of 2022 arts. 53 and 56-58, accessed {ACCESSED}"
+# FTA Decision No. 5 of 2023 on the Conditions for Change in Tax Period (art. 58): a current tax
+# period may be extended to at most 18 months, a next one shortened to 6-12 months.
+TAX_PERIOD_CHANGE: Final = (
+    "https://tax.gov.ae/Datafolder/Files/Legislation/Corporate%20Tax/26%20april%20leg%20CT/"
+    "FTA%20Decision%20No.%205%20of%202023%20on%20the%20Conditions%20for%20Change%20in%20Tax%20"
+    "Period%20-%20for%20publishing.pdf"
+)
+TAX_PERIOD_CHANGE_READ: Final = (
+    f"FTA Decision No. 5 of 2023 (change in tax period, at most 18 months), accessed {ACCESSED}"
+)
 # Cabinet Decision No. 74 of 2023 (Executive Regulation of the Tax Procedures Law, Federal
 # Decree-Law No. 28 of 2022) as amended by Cabinet Decision No. 17 of 2026, FTA consolidation.
 TP_REGULATION: Final = (
@@ -99,6 +109,11 @@ WORKING_WEEK_READ: Final = (
     f"u.ae, working hours in the public sector (Saturday-Sunday weekend from 1 Jan 2022), "
     f"accessed {ACCESSED}"
 )
+# The official list of UAE public holidays; python-holidays (AE) is the data EximFlow loads.
+PUBLIC_HOLIDAYS: Final = (
+    "https://u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays"
+)
+PUBLIC_HOLIDAYS_READ: Final = f"u.ae, public holidays, accessed {ACCESSED}"
 HOLIDAYS: Final = "https://holidays.readthedocs.io/en/latest/"
 HOLIDAYS_READ: Final = f"python-holidays supported countries (AE), accessed {ACCESSED}"
 
@@ -144,26 +159,35 @@ RETENTION: Final = (
         code="CORPORATE_TAX_RECORDS",
         name="Records and documents supporting a corporate tax return",
         years=7,
-        # Art. 56 counts from the end of the tax period, which art. 57 makes the financial year
-        # (or part of it): the close of the record's financial year is never earlier.
-        start=StartEvent.END_OF_FISCAL_YEAR,
+        # Art. 56 counts from the end of the tax period. Art. 57 makes it the financial year (or
+        # part of it), but art. 58 lets the FTA approve a different one, up to 18 months (FTA
+        # Decision 5/2023), so the close of a 12-month fiscal year can come before the period's
+        # end. `StartEvent` has no "end of tax period": the pack counts from the filing deadline
+        # of that period's return (9 months after it ends, art. 53(1)), never earlier, as
+        # TAX_RECORDS does.
+        start=StartEvent.FILING_DEADLINE,
         legal_basis="Federal Decree-Law No. 47 of 2022 (Corporate Tax) art. 56(1)",
         document_types=TAX_RECORD_TYPES,
         notes=(
             "The law keeps them 7 years following the end of the tax period they relate to, "
-            "notwithstanding the Tax Procedures Law; the tax period is the financial year or "
-            "part of it (art. 57).",
+            "notwithstanding the Tax Procedures Law; EximFlow counts from the filing deadline of "
+            "that period's return (9 months after it ends, art. 53(1)), which is never earlier.",
+            "The tax period is the financial year or part of it (art. 57); the FTA may approve a "
+            "different one (art. 58), extended to at most 18 months (FTA Decision 5/2023).",
             "An exempt person keeps the records showing its exempt status for the same 7 years "
             "(art. 56(2)).",
         ),
         provenance=to_verify(
             CT_LAW,
             CT_LAW_READ,
+            TAX_PERIOD_CHANGE,
+            TAX_PERIOD_CHANGE_READ,
             what=(
                 "Tax adviser, United Arab Emirates: confirm the 7 years following the end of the "
-                "tax period (art. 56, against the Arabic text and later amendments), that a tax "
-                "period never ends after the close of the financial year it belongs to, and that "
-                "the trade record types are the records art. 56 covers."
+                "tax period (art. 56, against the Arabic text and later amendments), that counting "
+                "from the filing deadline of the period's corporate tax return is never earlier, "
+                "that no tax period (first, changed or transitional) runs longer than 18 months, "
+                "and that the trade record types are the records art. 56 covers."
             ),
         ),
     ),
@@ -185,6 +209,8 @@ CALENDAR: Final = (
         provenance=to_verify(
             WORKING_WEEK,
             WORKING_WEEK_READ,
+            PUBLIC_HOLIDAYS,
+            PUBLIC_HOLIDAYS_READ,
             HOLIDAYS,
             HOLIDAYS_READ,
             what=(
@@ -192,31 +218,19 @@ CALENDAR: Final = (
                 "1 Jan 2022, federal government) applies to customs (Dubai Customs, Abu Dhabi "
                 "Customs) and banks for working-day deadlines, how Sharjah's Friday-Sunday "
                 "weekend and the Friday half day should count, and that python-holidays' AE list "
-                "matches the official holiday announcements."
+                "matches the official u.ae public holidays and each year's announcements."
             ),
         ),
     ),
 )
 
-DOCUMENT_LANGUAGES: Final = (
-    DocumentLanguageRule(
-        document=RECORDS,
-        languages=("ar",),
-        rule=(
-            "The Federal Tax Authority may accept records and other tax documents in English and "
-            "may ask for an Arabic translation of some or all of them, approved under the State's "
-            "translation law, within the period it sets."
-        ),
-        translations_allowed=True,
-        provenance=to_verify(
-            TP_REGULATION,
-            TP_REGULATION_READ,
-            what=(
-                "Tax adviser, United Arab Emirates: confirm art. 5 of the regulation (English "
-                "accepted, Arabic translation on request) against the Tax Procedures Law's own "
-                "language article, and whether tax invoices must carry Arabic."
-            ),
-        ),
-    ),
-)
+# Record languages: none modelled. Art. 5 of the Tax Procedures Executive Regulation lets the FTA
+# accept records and other tax documents in English and ask for an Arabic translation of some or
+# all of them, approved under the State's translation law; it requires no language to keep
+# records in. `DocumentLanguageRule.languages` means the languages records must be kept in, so an
+# "ar" row would overstate the source. Tax-invoice language (VAT Executive Regulation) unread.
+# TODO(verify): whether UAE tax records or tax invoices must be kept or issued in Arabic (Tax
+# Procedures Law language article, VAT Executive Regulation); art. 5 only allows a translation on
+# request.
+DOCUMENT_LANGUAGES: Final[tuple[DocumentLanguageRule, ...]] = ()
 # --- end #113

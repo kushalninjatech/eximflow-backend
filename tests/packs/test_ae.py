@@ -22,12 +22,18 @@ from app.core.permissions import permissions_for
 from app.core.tenancy import TenantContext
 from app.models.company import CompanyRegistration
 from app.packs.ae import PACK
-from app.packs.ae.facts import ACCESSED, CT_LAW, TP_REGULATION, WORKING_WEEK
+from app.packs.ae.facts import (
+    ACCESSED,
+    CT_LAW,
+    PUBLIC_HOLIDAYS,
+    TAX_PERIOD_CHANGE,
+    TP_REGULATION,
+    WORKING_WEEK,
+)
 from app.packs.ae.registrations import EMIRATES, SOURCES
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
     ISO_SUBDIVISION,
-    RECORDS,
     FactStatus,
     HolidaySource,
     StartEvent,
@@ -186,7 +192,8 @@ async def test_ac1_customs_client_codes_per_emirate() -> None:
     assert dubai.type_name == "Customs client code (per emirate)"
     assert (abu_dhabi.scope, abu_dhabi.number) == ("AE-AZ", "ATLP-SYNTH-0042")
     assert {r.scope for r in registrations.rows} == {"AE-DU", "AE-AZ"}
-    assert all(r.scope in EMIRATES for r in registrations.rows)
+    # The emirate scope is a hint only: `RegistrationType` has no scope vocabulary (base.py), so
+    # the service stores what it is given and does not refuse a missing or unknown emirate.
     # Both expire, so both get renewal reminders (60, 30, 7, 0 days before).
     assert sum(str(dubai.id) in k for k in timers.keys) == 4
     assert sum(str(abu_dhabi.id) in k for k in timers.keys) == 4
@@ -274,6 +281,7 @@ def test_ac3_weekend_sat_sun() -> None:
     assert cal.effective_from == date(2022, 1, 1)
     assert cal.status is FactStatus.TO_VERIFY
     assert WORKING_WEEK in cal.provenance.sources
+    assert PUBLIC_HOLIDAYS in cal.provenance.sources  # the official list, beside python-holidays
     assert any("Sharjah" in n for n in cal.notes)
     assert PACK.calendar_on(date(2026, 12, 4)) is cal
     assert PACK.calendar_on(date(2021, 12, 31)) is None  # before the change: not stated
@@ -307,9 +315,13 @@ def test_ac4_retention_longest() -> None:
     assert tax.provenance.sources[0] == TP_REGULATION
 
     assert ct.years == 7
-    assert ct.start is StartEvent.END_OF_FISCAL_YEAR  # the tax period is the financial year
+    # The end of the tax period has no StartEvent, and a tax period may run past the close of a
+    # 12-month financial year (art. 58): counted from the return's filing deadline (art. 53(1)).
+    assert ct.start is StartEvent.FILING_DEADLINE
+    assert "following the end of the tax period" in ct.notes[0]
     assert ct.legal_basis == "Federal Decree-Law No. 47 of 2022 (Corporate Tax) art. 56(1)"
     assert ct.provenance.sources[0] == CT_LAW
+    assert TAX_PERIOD_CHANGE in ct.provenance.sources
 
     for row in (tax, ct):
         assert row.status is FactStatus.TO_VERIFY
@@ -321,22 +333,27 @@ def test_ac4_retention_longest() -> None:
     rule = record_retention("AE")
     assert rule is PACK.record_retention
     assert rule is not record_retention(None)
-    # Counted from issue: 7 years after the end of a tax period of up to 12 months is 8 years.
-    assert rule.years == longest.years + 1 == 8
     assert rule.years >= record_retention(None).years
     assert rule.document_types == frozenset(ct.document_types)
     assert "art. 56" in rule.basis
-    assert rule.sources == (CT_LAW, TP_REGULATION)
-    assert rule.retain_until("CI", date(2026, 1, 1)) == date(2034, 1, 1)
-    # A record issued on the first day of a financial year is kept past FY end + 7 years.
-    kept = rule.retain_until("CUSTOMS_DEC", date(2026, 1, 1))
+    assert rule.sources == (CT_LAW, TP_REGULATION, TAX_PERIOD_CHANGE)
+    # The sourced worst case, counted from issue: a record made on the first day of the longest
+    # tax period the FTA may approve (extended to 18 months, FTA Decision 5/2023) is kept at least
+    # 7 years after that period ends (art. 56(1)).
+    first_day, period_end = date(2026, 1, 1), date(2027, 6, 30)
+    for doc in ("CI", "CUSTOMS_DEC"):
+        kept = rule.retain_until(doc, first_day)
+        assert kept is not None
+        assert kept >= period_end.replace(year=period_end.year + longest.years)
+    # A 12-month period (art. 57) is covered too.
+    kept = rule.retain_until("CI", date(2026, 1, 1))
     assert kept is not None
-    assert kept >= date(2033, 12, 31)
+    assert kept >= date(2026 + longest.years, 12, 31)
     assert rule.retain_until("QUOTATION", date(2026, 1, 1)) is None
 
-    (lang,) = PACK.document_languages
-    assert (lang.document, lang.languages, lang.translations_allowed) == (RECORDS, ("ar",), True)
-    assert "English" in lang.rule
+    # Art. 5 of the regulation lets the FTA ask for an Arabic translation; it sets no language
+    # records must be kept in, so no rule is modelled (register entry AE-RECORDS-LANGUAGE).
+    assert PACK.document_languages == ()
     assert PACK.fiscal_year_start_month == 1
 
 
@@ -382,7 +399,6 @@ async def test_ac5_ae_contents_and_endpoint(client: httpx.AsyncClient, ae_home: 
         "retention:TAX_RECORDS",
         "retention:CORPORATE_TAX_RECORDS",
         "calendar:2022-01-01..",
-        "document_language:RECORDS",
     ]
     for key, fact in pack.keyed_facts():
         if key == "e_invoice:UAE_E_INVOICE":  # existing, verified on the decisions
@@ -406,6 +422,6 @@ async def test_ac5_ae_contents_and_endpoint(client: httpx.AsyncClient, ae_home: 
     assert [x["code"] for x in body["retention"]] == ["TAX_RECORDS", "CORPORATE_TAX_RECORDS"]
     assert [x["years"] for x in body["retention"]] == [5, 7]
     assert all(x["status"] == "to_verify" for x in body["retention"])
-    assert body["document_languages"][0]["languages"] == ["ar"]
+    assert body["document_languages"] == []  # none sourced (AE-RECORDS-LANGUAGE)
     assert body["residency"]["suggested_cells"] == ["me-1"]  # existing facts unchanged
     assert body["e_invoice"][0]["code"] == "UAE_E_INVOICE"
