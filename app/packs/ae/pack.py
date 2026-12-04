@@ -103,7 +103,9 @@ PACK = CountryPack(
         # --- #126 UAE VAT: no exchange control
         # TODO(verify): that the UAE has no exchange control and no rule to repatriate or
         # surrender export proceeds (Ministry of Economy, free repatriation of profits; CBUAE,
-        # open capital account), read 2026-12-04.
+        # open capital account), read 2026-12-04:
+        # https://www.moet.gov.ae/en/-/no-income-tax-and-full-profit-transfer
+        # https://centralbank.ae/media/q5aj3jyv/cbuae_working_paper_no_4.pdf
         "No exchange control and no rule to repatriate or surrender export proceeds: the dirham "
         "is pegged to the US dollar with an open capital account, and profits can be repatriated "
         "in full.",
