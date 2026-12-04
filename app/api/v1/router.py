@@ -290,3 +290,9 @@ api_router.include_router(ai_runs.router)
 from app.api.v1.endpoints import calendar  # noqa: E402
 
 api_router.include_router(calendar.router)
+
+
+# --- #45 exceptions across shipments
+from app.api.v1.endpoints import exceptions  # noqa: E402
+
+api_router.include_router(exceptions.router)
