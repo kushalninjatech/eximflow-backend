@@ -760,6 +760,199 @@ items:
     expert: customs broker
     anchors:
       - {path: app/packs/eu/customs.py, text: "release and exit results as the declaration's events"}
+  # --- #197 EU import: H1 schema, import VAT, EUR 3 low-value duty, CBAM declarant
+  - id: EU-IMPORT-MRN-LETTERS
+    country: EU
+    topic: Import MRN procedure letter
+    assumed: "An H1 import declaration's MRN carries procedure letter R (import declaration only) or S (import and entry summary declaration); other letters are refused."
+    used_in: "EU import declarations (CUS-04): the MRN field."
+    why: A wrong letter set refuses a real import MRN or accepts an export or transit MRN as an import.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 12 01 001 000 and Annex II, the dataset columns of R and S).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "an H1 import MRN carries procedure letter R or S"}
+  - id: EU-IMPORT-PROCEDURE-CODES
+    country: EU
+    topic: Import procedure codes
+    assumed: The procedure (D.E. 11 09) is 4 digits, e.g. 4000; requested procedures 01, 07, 40, 42-46, 48, 61, 63 and 68 release goods for free circulation (H1), others are a warning.
+    used_in: "EU import declarations (CUS-04): the procedure code."
+    why: A wrong list warns on valid imports or misses a declaration filed under the wrong procedure.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 11 09, list of procedures for coding purposes).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the requested procedures an H1 import declaration takes"}
+  - id: EU-IMPORT-OFFICE
+    country: EU
+    topic: Customs office of import
+    assumed: "The office where the H1 declaration is lodged is the customs office of presentation (D.E. 17 09), an8: country code then 6 letters or digits."
+    used_in: "EU import declarations (CUS-04): customs office and office of import."
+    why: A wrong shape refuses a real office or accepts a typo.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 17 09, 17 01 001 000).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the office of import is the customs office of presentation"}
+  - id: EU-IMPORT-GOODS-ITEMS
+    country: EU
+    topic: Import goods item data
+    assumed: "Per goods item: the TARIC code is 10 digits (HS 6 + CN 2 + TARIC 2) and required; preference is 3 digits (first digit 1-4); quantity and supplementary units are numbers."
+    used_in: "EU import declarations (CUS-04): line fields."
+    why: Wrong shapes refuse real declarations or let unusable data through.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 18 09, 14 11, 18 02).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "H1 goods item data (TARIC 10 digits"}
+  - id: EU-IMPORT-REPRESENTATIVE
+    country: EU
+    topic: Representative status
+    assumed: "The representative status (D.E. 13 06 030 000) is 2 (direct) or 3 (indirect representation); an importer declaring in its own name gives none."
+    used_in: "EU import declarations (CUS-04): representative status field."
+    why: A missing code refuses how the broker actually acted; indirect representatives share liability for the debt.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 13 06 030 000).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "representative status codes 2 and 3 on an import declaration"}
+  - id: EU-IMPORT-POSTPONED-VAT
+    country: EU
+    topic: Postponed import VAT
+    assumed: "Member states may let importers account for import VAT in the VAT return instead of paying it at import (Directive 2006/112/EC art. 211; payment code G); the declaration records whether it was used."
+    used_in: EU import declarations (postponed_vat field and fact) and import VAT in landed cost (import-core, ADR 0236).
+    why: If postponed accounting isn't available, import VAT is a cash cost at import, not a return entry.
+    source: Directive 2006/112/EC art. 211 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04); each member state's rules on postponed accounting.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "postponed import VAT (art. 211) is a member-state option"}
+  - id: EU-IMPORT-EVENTS
+    country: EU
+    topic: Import release event
+    assumed: "Release for free circulation clears an H1 declaration; amendments are recorded with their reference."
+    used_in: EU import declarations (CUS-04/05) and the regulatory track.
+    why: A wrong event clears the track early or never.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); each member state's import system messages.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "release for free circulation as the H1 declaration's clearing event"}
+  - id: EU-IMPORT-VAT-RATES
+    country: EU
+    topic: Import VAT standard rate per member state
+    assumed: "Import VAT is levied at each member state's standard rate (AT 20, BE 21, BG 20, CY 19, CZ 21, DE 19, DK 25, EE 24 from 2025-07-01, ES 21, FI 25.5 from 2024-09-01, FR 20, GR 24, HR 25, HU 27, IE 23, IT 22, LT 21, LU 17, LV 21, MT 18, NL 21, PL 23, PT 23, RO 21 from 2025-08-01, SE 25, SI 22, SK 23 from 2025-01-01) on the customs value plus customs duty (Directive 2006/112/EC arts. 85, 86, 94(2)); goods with a reduced rate enter their own. Where no start date is given the date the rate took effect is not loaded. Northern Ireland (XI) gets no row."
+    used_in: Import levies per member state (get_pack of a member state) and landed cost (import-core, ADR 0236).
+    why: A wrong rate misstates import VAT, the landed cost and the VAT to recover.
+    source: Your Europe, VAT rates applied in EU member countries (last checked 13/07/2026, read 2026-12-04); national tax authorities (DE UStG §12, EMTA, AEAT, Vero, BOFiP, Agenzia Entrate, Belastingdienst, podatki.gov.pl, ANAF, Financna sprava); the Taxes in Europe Database (TEDB).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:customs_value:AT:levy:IMPORT_VAT:AT"}
+      - {data: "pack:EU:customs_value:BE:levy:IMPORT_VAT:BE"}
+      - {data: "pack:EU:customs_value:BG:levy:IMPORT_VAT:BG"}
+      - {data: "pack:EU:customs_value:CY:levy:IMPORT_VAT:CY"}
+      - {data: "pack:EU:customs_value:CZ:levy:IMPORT_VAT:CZ"}
+      - {data: "pack:EU:customs_value:DE:levy:IMPORT_VAT:DE"}
+      - {data: "pack:EU:customs_value:DK:levy:IMPORT_VAT:DK"}
+      - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:IMPORT_VAT:EE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES:levy:IMPORT_VAT:ES"}
+      - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:IMPORT_VAT:FI:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FR:levy:IMPORT_VAT:FR"}
+      - {data: "pack:EU:customs_value:GR:levy:IMPORT_VAT:GR"}
+      - {data: "pack:EU:customs_value:HR:levy:IMPORT_VAT:HR"}
+      - {data: "pack:EU:customs_value:HU:levy:IMPORT_VAT:HU"}
+      - {data: "pack:EU:customs_value:IE:levy:IMPORT_VAT:IE"}
+      - {data: "pack:EU:customs_value:IT:levy:IMPORT_VAT:IT"}
+      - {data: "pack:EU:customs_value:LT:levy:IMPORT_VAT:LT"}
+      - {data: "pack:EU:customs_value:LU:levy:IMPORT_VAT:LU"}
+      - {data: "pack:EU:customs_value:LV:levy:IMPORT_VAT:LV"}
+      - {data: "pack:EU:customs_value:MT:levy:IMPORT_VAT:MT"}
+      - {data: "pack:EU:customs_value:NL:levy:IMPORT_VAT:NL"}
+      - {data: "pack:EU:customs_value:PL:levy:IMPORT_VAT:PL"}
+      - {data: "pack:EU:customs_value:PT:levy:IMPORT_VAT:PT"}
+      - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:IMPORT_VAT:RO:2025-08-01.."}
+      - {data: "pack:EU:customs_value:SE:levy:IMPORT_VAT:SE"}
+      - {data: "pack:EU:customs_value:SI:levy:IMPORT_VAT:SI"}
+      - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:IMPORT_VAT:SK:2025-01-01.."}
+  - id: EU-IMPORT-DUTY-AND-VALUE
+    country: EU
+    topic: Import levies and their order per member state
+    assumed: "Each member state's customs value row is CIF with two levies in order: customs duty at the goods' TARIC rate on the customs value, then import VAT on the customs value plus the duty (incidental expenses to the first place of destination are added to the value as entered)."
+    used_in: Import levies per member state and landed cost (import-core, ADR 0236).
+    why: A wrong base or order misstates import VAT on every import.
+    source: Directive 2006/112/EC arts. 85-86 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04); Regulation (EU) 952/2013 arts. 70-71.
+    expert: customs broker
+    anchors:
+      - {data: "pack:EU:customs_value:AT"}
+      - {data: "pack:EU:customs_value:AT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:BE"}
+      - {data: "pack:EU:customs_value:BE:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:BG"}
+      - {data: "pack:EU:customs_value:BG:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:CY"}
+      - {data: "pack:EU:customs_value:CY:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:CZ"}
+      - {data: "pack:EU:customs_value:CZ:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:DE"}
+      - {data: "pack:EU:customs_value:DE:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:DK"}
+      - {data: "pack:EU:customs_value:DK:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:EE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES"}
+      - {data: "pack:EU:customs_value:ES:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:FI:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:CUSTOMS_DUTY:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FR"}
+      - {data: "pack:EU:customs_value:FR:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:GR"}
+      - {data: "pack:EU:customs_value:GR:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:HR"}
+      - {data: "pack:EU:customs_value:HR:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:HU"}
+      - {data: "pack:EU:customs_value:HU:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:IE"}
+      - {data: "pack:EU:customs_value:IE:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:IT"}
+      - {data: "pack:EU:customs_value:IT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:LT"}
+      - {data: "pack:EU:customs_value:LT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:LU"}
+      - {data: "pack:EU:customs_value:LU:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:LV"}
+      - {data: "pack:EU:customs_value:LV:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:MT"}
+      - {data: "pack:EU:customs_value:MT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:NL"}
+      - {data: "pack:EU:customs_value:NL:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:PL"}
+      - {data: "pack:EU:customs_value:PL:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:PT"}
+      - {data: "pack:EU:customs_value:PT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:RO:2025-08-01.."}
+      - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:CUSTOMS_DUTY:2025-08-01.."}
+      - {data: "pack:EU:customs_value:SE"}
+      - {data: "pack:EU:customs_value:SE:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:SI"}
+      - {data: "pack:EU:customs_value:SI:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:SK:2025-01-01.."}
+      - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:CUSTOMS_DUTY:2025-01-01.."}
+  - id: EU-LOW-VALUE-DUTY
+    country: EU
+    topic: EUR 3 duty per item on low-value consignments
+    assumed: "From 1 July 2026 until 1 July 2028 (read as inclusive) a customs duty of EUR 3 per item applies to consignments of intrinsic value up to EUR 150 instead of the deleted duty relief; an item is goods sharing tariff classification, description and origin (one H1 line: 5 T-shirts EUR 3, a T-shirt and a watch EUR 6). Art. 2 limits it to IOSS imports and postal consignments; the Commission's guidance applies it to every distance sale whatever the VAT scheme."
+    used_in: Pack parameters low_value_duty_per_item and low_value_duty_max_consignment, read by import-core (ADR 0236) for low-value imports.
+    why: A wrong scope or item count over- or under-charges duty on every small consignment; the end date may be extended (art. 3(2)).
+    source: Council Regulation (EU) 2026/382 art. 2 (EU Publications Office copy of OJ L 2026/382, 18.2.2026, read 2026-12-04); European Commission guidance of 8 June 2026 and the access2markets news on the EUR 3 duty per item.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/facts.py, text: "the EUR 3 low-value duty's scope, item count and end date"}
+      - {data: "pack:EU:parameter:low_value_duty_per_item"}
+      - {data: "pack:EU:parameter:low_value_duty_max_consignment"}
+  - id: EU-CBAM-DECLARANT
+    country: EU
+    topic: Authorised CBAM declarant
+    assumed: "From 1 January 2026 importers of CBAM goods need the authorised CBAM declarant status unless their CBAM goods stay at or below 50 tonnes net mass per calendar year (Regulation (EU) 2023/956 art. 2a, Annex VII, as amended by Regulation (EU) 2025/2083; hydrogen and electricity are outside the threshold); applications made by 31 March 2026 allow imports until the decision. The CBAM account number is free text. IOSS is not modelled as a registration (it is for sellers of low-value goods to consumers, not B2B importers)."
+    used_in: Company registrations (SET-03) for EU importers.
+    why: Importing CBAM goods above the threshold without the status means the goods are refused at import and penalties apply.
+    source: Regulation (EU) 2025/2083 amending Regulation (EU) 2023/956 (EU Publications Office copy of OJ L 2025/2083, 17.10.2025, read 2026-12-04); the Commission's CBAM pages.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/facts.py, text: "CBAM authorised declarant status and the 50 tonne threshold"}
+  # --- end #197
   - id: US-WORKING-WEEK
     country: US
     topic: Working week for federal deadlines
