@@ -333,6 +333,9 @@ class SnapshotLoader:
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         return await self.label_extras(doc_type, loaded, options)  # --- #324
 
+
+        return await self.dg_declaration(doc_type, loaded)  # --- #220
+
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
     ) -> Loaded:
