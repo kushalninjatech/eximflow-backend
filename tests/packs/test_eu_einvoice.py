@@ -13,6 +13,7 @@ import pytest
 from app.core.constants import TradeDirection
 from app.packs.base import CountryPack
 from app.packs.eu import einvoice
+from app.packs.eu import vat as eu_vat
 from app.packs.eu.einvoice import (
     MEMBER_STATE_E_INVOICE,
     MEMBER_STATE_TREATMENTS,
@@ -26,6 +27,7 @@ from app.services.invoice_tax.selection import (
     default_treatment,
     e_invoice_problem,
     known_treatment,
+    select,
 )
 from tests.packs.pack_contents import problems
 
@@ -72,8 +74,15 @@ def test_ac1_sdi_reference_and_scope() -> None:
     assert set(sdi.destinations) == {Destination.DOMESTIC, Destination.UNION, Destination.ABROAD}
     assert sdi.required_from == date(2019, 1, 1)
     assert [p.starts for p in sdi.phases] == [date(2019, 1, 1), date(2022, 7, 1), date(2024, 1, 1)]
-    assert "XXXXXXX" in sdi.phases[1].scope
-    assert "bolletta doganale" in sdi.phases[1].scope
+    # The cross-border obligation has no threshold; EUR 25,000 gates only flat-rate taxpayers,
+    # so it is in the scope text, not the phase's `threshold` (one phase per start date).
+    cross_border = sdi.phases[1]
+    assert "XXXXXXX" in cross_border.scope
+    assert "bolletta doganale" in cross_border.scope
+    assert (cross_border.threshold, cross_border.currency) == (None, None)
+    assert "flat-rate taxpayers" in cross_border.scope
+    assert "EUR 25,000" in cross_border.scope
+    assert all(p.threshold is None for p in sdi.phases)
     pack = get_pack("IT")
     assert e_invoice_problem(pack, "SDI", SDI_ID, on=TODAY) == (sdi, None)
     assert e_invoice_problem(pack, "sdi", " 1a2B3c ", on=TODAY)[1] is None
@@ -166,6 +175,11 @@ def test_ac3_it_export_requires_sdi_de_does_not() -> None:
         Decimal("800000"),
         "EUR",
     )
+    # The BMF letters are the primary sources for the phases, the threshold and the scope.
+    de_sources = " ".join(de_scheme.provenance.sources)
+    assert "bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/" in de_sources
+    for letter in ("2024-10-15-obligatorische-elektronische-rechnung", "2025-10-15-einfuehrung"):
+        assert letter in de_sources
     de_treatments = get_pack("DE").tax_treatments
     assert all(t.e_invoice is None for t in de_treatments)
 
@@ -209,8 +223,62 @@ def test_ac3_variants_keep_the_union_rows_contents() -> None:
         scheme = next(s for s in MEMBER_STATE_E_INVOICE if s.code == variant.e_invoice)
         assert scheme.member_state == variant.member_state
         assert set(variant.destinations) <= set(scheme.destinations)
-    # Member-state variants come first, so the member state's invoice picks its own row.
-    assert PACK.tax_treatments[: len(MEMBER_STATE_TREATMENTS)] == MEMBER_STATE_TREATMENTS
+    # Appended after the union rows (append-only); the plain EU pack still finds the union rows.
+    assert PACK.tax_treatments[-len(MEMBER_STATE_TREATMENTS) :] == MEMBER_STATE_TREATMENTS
+    for code in union:
+        assert get_pack("EU").tax_treatment(code) is union[code]
+
+
+def test_ac3_narrowing_puts_the_variant_in_place_of_the_union_row() -> None:
+    union_codes = [t.code for t in TAX_TREATMENTS if t.member_state is None]
+    for member_state in ("IT", "PL"):
+        pack = get_pack(member_state)
+        own = {t.code: t for t in MEMBER_STATE_TREATMENTS if t.member_state == member_state}
+        # Same codes in the same order as the union rows; each shadowed row is the variant.
+        assert [t.code for t in pack.tax_treatments] == union_codes
+        for t in pack.tax_treatments:
+            assert t is own.get(t.code, t)
+            assert t.member_state in (None, member_state)
+        for code, variant in own.items():
+            assert pack.tax_treatment(code) is variant
+    # A member state without variants keeps the union rows as they are.
+    assert get_pack("DE").tax_treatments == tuple(
+        t for t in TAX_TREATMENTS if t.member_state in (None, "DE")
+    )
+
+
+def _member_states() -> list[str]:
+    return sorted({*eu_vat.MEMBER_STATES, "XI"})
+
+
+@pytest.mark.parametrize("member_state", _member_states())
+def test_ac3_invoice_options_have_unique_codes(member_state: str) -> None:
+    """The invoice-tax API lists one option per code: a member-state variant replaces the union
+    row it shadows rather than appearing beside it."""
+    pack = get_pack(member_state)
+    for direction in TradeDirection:
+        for dest in Destination:
+            for ids in ((), ("VAT",), ("VAT", "EORI")):
+                selection = select(
+                    pack, direction=direction, on=TODAY, dest=dest, buyer_id_types=ids
+                )
+                codes = [o.treatment.code for o in selection.options]
+                assert len(codes) == len(set(codes)), (member_state, direction, dest, ids, codes)
+                if selection.default is not None:
+                    chosen = known_treatment(
+                        pack, selection.default.code, direction=direction, on=TODAY
+                    )
+                    assert chosen is selection.default
+
+
+def test_ac3_it_intra_eu_options_name_sdi_once() -> None:
+    selection = select(
+        get_pack("IT"), direction=EXPORT, on=TODAY, dest=Destination.UNION, buyer_id_types=["VAT"]
+    )
+    intra = [o for o in selection.options if o.treatment.code == "INTRA_EU_SUPPLY"]
+    assert len(intra) == 1
+    assert intra[0].applicable
+    assert (intra[0].treatment.member_state, intra[0].treatment.e_invoice) == ("IT", "SDI")
 
 
 def test_ac3_spain_and_belgium_schemes() -> None:

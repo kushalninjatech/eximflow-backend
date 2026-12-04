@@ -116,20 +116,35 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
     intra-EU supplies and exports are issued in KSeF; the foreign buyer gets them outside KSeF.
   - Germany, Belgium and Spain: no links. E-Rechnung and Peppol cover domestic B2B only;
     VERI*FACTU records every invoice but gives it no reference to record.
-- **Order.** The EU pack lists the member-state variants before the union rows. Narrowing keeps
-  the pack's order, and invoice-tax takes the first applicable treatment as the default and the
-  first one with a code as the chosen one (ADR 0281 §5), so an Italian or Polish invoice gets its
-  own row. Consequence: on the un-narrowed `EU` pack (shown on SET-11, never an invoice's seller
-  pack), `tax_treatment("EXPORT_EXEMPT")` finds Poland's variant first. A narrowed pack also
-  lists the shadowed union row as a second option with the same code; making `narrowed_to` drop
-  a union row that a member-state row of the same key replaces is a core change left to a
-  follow-up.
+- **Shadowing, not ordering.** The EU pack appends the member-state variants after the union
+  rows (append-only), so the un-narrowed `EU` pack's `tax_treatment("EXPORT_EXEMPT")` and
+  `tax_treatment("INTRA_EU_SUPPLY")` still find the union rows. `CountryPack.narrowed_to` puts a
+  member state's own treatment in place of the union row with the same code, direction and
+  validity window (`app/packs/base.py`, a `# --- #211` block; review round): an Italian or Polish
+  pack lists one row per code, at the union row's position, so invoice-tax offers one option per
+  code and its default and chosen treatment (ADR 0281 §5) are the variant. Treatments only; other
+  member-state facts use their own codes and keep plain filtering.
+- **Italy's 1 Jul 2022 phase** states two rules: the cross-border data obligation (art.
+  1(3-bis), no threshold) and flat-rate taxpayers joining e-invoicing above EUR 25,000 (art.
+  1(3)). `EInvoiceScheme` allows one phase per start date, so the phase has no `threshold` and
+  the EUR 25,000 is in its scope text, never a gate on the cross-border obligation.
 - **References.** Identificativo SdI: alphanumeric, 1 to 36 characters (Specifiche tecniche,
   `IdentificativoSdI_Type`). Numer KSeF: 35 characters, `NIP-YYYYMMDD-` + 12 upper-case hex +
-  `-` + a 2-character CRC-8 checksum; the checksum is checked for its shape only.
+  `-` + a 2-character CRC-8 checksum; the checksum is checked for its shape only. The shape is
+  from KSeF's own leaflet (ksef.podatki.gov.pl); the hex character set only from the Ministry of
+  Finance IT centre's KSeF 2.0 documentation on GitHub.
+- **Germany's sources** are the BMF-Schreiben of 15 Oct 2024 (Rn. 13, 16, 62 to 65: scope,
+  receiving from 2025, EUR 800,000 and the 2027/2028 transition) and 15 Oct 2025 (UStAE 14.1 (4)
+  and (6)), with the BMF FAQ as a secondary source. The test is where both businesses are
+  established: a tax-exempt supply between two businesses established in Germany still needs an
+  e-invoice, a supply to a customer established abroad does not.
 - **Left out.** Spain's mandatory B2B e-invoicing (Real Decreto 238/2026) starts 12 or 24 months
-  after a ministerial order whose date wasn't confirmed: no row, a verify note and register
-  entry `EU-ES-B2B-E-INVOICE`. Italy's foreign-buyer tax-id placeholders were not sourced.
+  after Orden HAC/1028/2026 (BOE-A-2026-20587, in force 6 Oct 2026), so from 6 Oct 2027 and
+  6 Oct 2028 per the Agencia Tributaria; Real Decreto-ley 43/2026 ties the VERI*FACTU deadline
+  to the last of these. The dates are in the VERI*FACTU row's note; no row yet, because the
+  decree's scope (which supplies and destinations) wasn't read. Next step: read RD 238/2026
+  (https://www.boe.es/eli/es/rd/2026/03/25/238) and add the row; register entry
+  `EU-ES-B2B-E-INVOICE`. Italy's foreign-buyer tax-id placeholders were not sourced.
 - **Consequences**: an Italian intra-EU invoice and a Polish export or intra-EU invoice ask for
   the scheme's reference (when the entity is in scope on SET-04); German, Belgian, Spanish and
   French export invoices never do. The EU pack's e-invoicing rows go up by five, which can raise

@@ -764,10 +764,10 @@ items:
   - id: EU-IT-SDI
     country: EU
     topic: Italy's SDI e-invoicing and cross-border data
-    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters."
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
     why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
-    source: Agenzia delle Entrate circolare 26/E of 13 Jul 2022 and 13/E of 2 Jul 2018; Specifiche tecniche (Allegato A) v1.6; Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (all read 2026-12-04).
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Specifiche tecniche (Allegato A) v1.6 (https://www.agenziaentrate.gov.it/portale/documents/20143/2370834/Allegato+A+-+Specifiche+tecniche+vers+1.6.pdf/a9917ec2-29a3-4f4a-a7d0-93af96fcaad5); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203). All read 2026-12-04."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:SDI:IT"}
@@ -778,7 +778,7 @@ items:
     assumed: "Issuing in KSeF is mandatory from 1 Feb 2026 for taxpayers whose 2024 sales (tax included) exceeded PLN 200 m, from 1 Apr 2026 for the rest, and from 1 Jan 2027 for those invoicing at most PLN 10,000 gross a month; sellers without a Polish seat or fixed establishment are out of scope; exports and intra-EU supplies are issued in KSeF; the KSeF number is 35 characters (NIP-date-12 hex-2 hex checksum)."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Poland's export and intra-EU supply treatments.
     why: A wrong phase or scope asks for a KSeF number too early or never; a wrong shape refuses real KSeF numbers.
-    source: ksef.podatki.gov.pl "Zakres obowiązkowego KSeF", "Wystawianie i otrzymywanie faktur" and "Numer KSeF" (PDF); Ministry of Finance KSeF 2.0 documentation (CIRFMF/ksef-docs, numer-ksef) (all read 2026-12-04).
+    source: "ksef.podatki.gov.pl: Zakres obowiązkowego KSeF (https://ksef.podatki.gov.pl/informacje-ogolne-ksef-20/zakres-obowiazkowego-ksef/), Wystawianie i otrzymywanie faktur (https://ksef.podatki.gov.pl/ksef-news/wystawianie-i-otrzymywanie-faktur/) and the leaflet on the KSeF number, the primary source for its shape (https://ksef.podatki.gov.pl/media/pebnjq5y/ksef-numer-ksef.pdf); secondary, for the upper-case hex character set only, the Ministry of Finance IT centre's KSeF 2.0 documentation (https://github.com/CIRFMF/ksef-docs/blob/main/faktury/numer-ksef.md). All read 2026-12-04."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:KSEF:PL"}
@@ -787,20 +787,20 @@ items:
   - id: EU-PL-EXPORT-EVIDENCE
     country: EU
     topic: Proof of export for Poland's export treatment
-    assumed: Poland's export treatment takes the union row's evidence (the AES exit confirmation); what Poland accepts is its own rule.
+    assumed: "Poland's export treatment takes the union row's evidence (the AES exit confirmation). Poland applies 0% to an export only if the document confirming the goods left the EU (in particular the electronic document from the export-declaration system, or a customs-confirmed printout) is in hand before the VAT return deadline for the period; otherwise the supply moves to the next period, then the domestic rate applies, with a correction once the document arrives (VAT Act art. 41 ust. 6, 6a, 7 and 9)."
     used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0281).
-    why: Without evidence Poland accepts, the 0% export rate is lost.
-    source: The Polish VAT Act's rules on proof of export; the union row's sources.
+    why: Without evidence Poland accepts, in time, the 0% export rate is lost.
+    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 41 ust. 6 to 9, consolidated text in Dz.U. 2026 poz. 1263 (https://eli.gov.pl/eli/DU/2026/1263/ogl/pol/pdf), read 2026-12-04; the union row's sources."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:PL:evidence"}
   - id: EU-DE-E-RECHNUNG
     country: EU
     topic: Germany's E-Rechnung scope and phases
-    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year turnover above EUR 800,000) or 1 Jan 2028; only supplies between domestic businesses are covered, so exports and intra-EU supplies need no e-invoice reference.
+    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
     used_in: E-invoicing scope (SET-04); German export invoices ask for no reference.
     why: If supplies abroad were covered, German exporters' invoices would be non-compliant.
-    source: Bundesministerium der Finanzen, FAQ E-Rechnung (read 2026-12-04).
+    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:DE_E_RECHNUNG:DE"}
@@ -810,7 +810,7 @@ items:
     assumed: From 1 Jan 2026 invoices between Belgian enterprises liable to VAT are structured e-invoices over Peppol; VAT-registered persons not established in Belgium are not subject; supplies to customers abroad are not covered.
     used_in: E-invoicing scope (SET-04); Belgian export invoices ask for no reference.
     why: A wrong scope misses an obligation for Belgian sellers or invents one for their exports.
-    source: FPS Finance, einvoice.belgium.be FAQ "General questions on the B2B obligation" (read 2026-12-04).
+    source: FPS Finance, einvoice.belgium.be FAQ "General questions on the B2B obligation" (https://einvoice.belgium.be/en/FAQ/general-questions-b2b), read 2026-12-04.
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:BE_PEPPOL:BE"}
@@ -820,17 +820,17 @@ items:
     assumed: Businesses established in Spain must have adapted their invoicing systems before 6 Oct 2028 (Real Decreto-ley 43/2026); SII filers and the Basque and Navarre foral regimes are excluded; every invoice, exports and intra-EU supplies included, is recorded.
     used_in: E-invoicing scope (SET-04).
     why: A wrong date or scope tells a Spanish exporter it is (or isn't) in scope when it isn't (or is).
-    source: Agencia Tributaria, nota informativa on the extended deadline and FAQ "ámbitos de aplicación"; BOE Real Decreto-ley 43/2026 (all read 2026-12-04).
+    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:ES_VERIFACTU:ES"}
   - id: EU-ES-B2B-E-INVOICE
     country: EU
     topic: Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)
-    assumed: "No row: the obligation applies 12 months (turnover above EUR 8 m) and 24 months (everyone else) after a ministerial order whose date wasn't confirmed; until then the pack states nothing about it."
+    assumed: "No row yet. The obligation applies 12 months (turnover above EUR 8 m) and 24 months (everyone else) after the ministerial order on the public e-invoicing solution, Orden HAC/1028/2026, in force 6 Oct 2026: from 6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria (Real Decreto-ley 43/2026 ties the VERI*FACTU deadline to the last of these). The dates are only in the VERI*FACTU row's note; next step: read RD 238/2026 for its scope and add the row."
     used_in: E-invoicing scope (SET-04) for Spanish entities.
     why: Spanish B2B sellers won't see the obligation until a row is added.
-    source: Agencia Tributaria news "Facturación electrónica obligatoria" (31 Mar 2026); BOE Real Decreto 238/2026 and the ministerial order it refers to.
+    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238); BOE Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587); Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html). All read 2026-12-04."
     expert: tax adviser
     anchors:
       - {path: app/packs/eu/einvoice.py, text: "Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)"}
