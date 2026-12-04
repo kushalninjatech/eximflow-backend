@@ -1,63 +1,50 @@
 # 0410 · External identities and portal scoping
 
-- Status: proposed (blocked: see §0, the invitation path needs a change outside #173's *Owns*)
+- Status: accepted (the §0 prerequisite landed with #410 / ADR 0450)
 - Date: 2026-12-04
 - Implements: #173 (E11, Build Map BM-169); screens SET-06b (outside people), POR-02…06 (consumers)
 - Extends: ADR 0009 (identity), 0037 (Clerk webhooks), 0077 (roles, invitations), 0145 (field
   policy), 0146 (non-member principals), 0262 (just-in-time provisioning)
 
-## 0. Finding that blocks the build (read first)
+## 0. Prerequisite: an invitation that never makes a member (resolved by #410, ADR 0450)
 
-#173 says an outside person is invited "through the auth provider's invitation (the outbox kind
-the member invitations already use, `app/clients/auth/sender.py`)" **and** that an outside person
-is never a member. On today's `dev` (d4dc8ceb) those two decisions can't both hold:
+#173 says an outside person is invited through the auth provider's invitation **and** that an
+outside person is never a member. When #173 was first picked up (`dev` d4dc8ceb) those two
+decisions couldn't both hold:
 
-1. The only invitation the auth directory can send is an **organization** invitation.
-   `OrganizationDirectory.create_invitation` (`app/clients/auth/base.py`) has no other form, and
-   `ClerkOrganizationDirectory.create_invitation` (`app/clients/auth/clerk.py`) calls
-   `POST /v1/organizations/{organization_id}/invitations` with `role: "org:member"`. The outbox
-   kind `auth.invitation.create` (`AuthOutboxKind.INVITE`, `app/core/access_constants.py`) is
-   carried out only by that call (`OrganizationActionSender`).
-2. Accepting an organization invitation makes the person a member of the Clerk organization. That
-   reaches us as `organizationMembership.created`, and `ClerkSyncService._membership` →
-   `ensure_membership` (`app/services/clerk_sync_service.py`) creates a `Membership` in the tenant
-   with the role of the person's open member invitation, **else `viewer`** (ADR 0077 §2, ADR 0037).
-   The same happens on their first request through just-in-time provisioning (ADR 0262 §1), and
-   their Clerk session then carries the workspace's organization, so every member route accepts it.
-3. So an outside person invited this way would become a `viewer` member: listed in `/members`,
-   counted as a seat, able to read every record a viewer can (costs, suppliers, bank details), and
-   shown the workspace in Clerk's organization switcher. That breaks the first decision of #173
-   and the field-hiding rule in §4 below.
+1. The only invitation the auth directory could send was an **organization** invitation
+   (`OrganizationDirectory.create_invitation` → Clerk `POST /v1/organizations/{id}/invitations`
+   with `role: "org:member"`, outbox kind `auth.invitation.create`).
+2. Accepting it makes the person a member of the Clerk organization: `organizationMembership.created`
+   → `ClerkSyncService._membership` → `ensure_membership` creates a `Membership` (the open member
+   invitation's role, else `viewer`), and just-in-time provisioning (ADR 0262) does the same.
+3. So an outside person invited that way would have become a `viewer` member: listed in
+   `/members`, a seat, able to read costs, suppliers and bank details.
 
-Making it work needs one of the changes in §0.1, each outside #173's *Owns*
-(`app/clients/auth/{base,clerk,fake,sender}.py`, `app/core/access_constants.py`, or
-`app/services/{clerk_sync_service,access_service}.py`). Per the ticket's stop conditions this ADR
-records the finding and the build stops before code.
+Three options were weighed: **A**, an application-level Clerk invitation (`POST /v1/invitations`,
+no organization); B, tag an organization invitation and skip it in the webhook and JIT (rejected:
+the person is still a Clerk organization member, so one missed check makes them a member); C, our
+own email (rejected: a second invitation channel, the account is still a Clerk account).
 
-### 0.1 Options
+**Resolution.** Option A shipped as the prerequisite #410 (PR #412, ADR 0450): the outbox kinds
+`auth.external_invitation.create` / `auth.external_invitation.revoke`, carried out by
+`OrganizationActionSender` through `OrganizationDirectory.create_user_invitation` /
+`revoke_user_invitation`. ADR 0450 §5 proves end to end that an accepted external invitation
+creates no membership. #173 uses only those kinds and never `auth.invitation.*`:
 
-| | Option | Files outside #173's *Owns* | Verdict |
-|---|---|---|---|
-| A | **Application-level invitation.** Add `create_user_invitation` (and `revoke_user_invitation`) to the directory; Clerk: `POST /v1/invitations` (`email_address`, `public_metadata`, `redirect_url`, `expires_in_days`, `notify`, `ignore_existing`), which invites the person to sign up to the Clerk instance without joining any organization. New outbox kinds `auth.external_invitation.create` / `.revoke` in `AuthOutboxKind`, carried out by `OrganizationActionSender`. | `app/clients/auth/base.py`, `clerk.py`, `fake.py`, `sender.py`; `app/core/access_constants.py` (+ their tests, and the outbox-kind inventory test if one lists auth kinds) | **Recommended.** No Clerk membership, so no webhook or JIT ever creates a `Membership`; a Clerk session without an organization is already refused by every member route (`AuthService.resolve`: "Choose a workspace to continue."). |
-| B | Keep the organization invitation, tag it (`public_metadata.eximflow_external_user_id`), and teach `ensure_membership` / JIT to skip tagged memberships. | `app/services/clerk_sync_service.py`, `auth_service.py`, `access_service.py` | Rejected: the person is still a Clerk organization member (Clerk's own seat count, organization switcher, `org_id` in their token), so one missed check anywhere turns them into a member. Unsafe by default. |
-| C | Our own email with a sign-in link, through the email outbox. | A new outbox kind + template; still needs a Clerk sign-up path | Rejected for now: a second invitation channel, and the account would still be created through Clerk. |
-
-Option A as a small prerequisite ticket (directory method + Clerk adapter + fake + sender + outbox
-kinds, with adapter tests against an `httpx.MockTransport`), then #173 as written but enqueueing
-`auth.external_invitation.create` instead of `auth.invitation.create`. To verify in that
-ticket (and note in its code and the verify register): the snake_case body fields of `POST /v1/invitations` (Clerk's SDK reference,
-clerk.com/docs/reference/backend/invitations/create-invitation, checked 2026-12-04, shows the
-endpoint, `email_address` and the camelCase options `expiresInDays`, `ignoreExisting`, `notify`,
-`publicMetadata`, `redirectUrl`, `templateSlug`); whether it answers 4xx when the address already
-has a Clerk user (a broker who is also a member elsewhere) and `ignore_existing` is false, and what
-the person then receives; and the revoke endpoint (`POST /v1/invitations/{id}/revoke`).
-
-Accepting an application invitation creates a Clerk user, so `user.created` still creates a
-`users` row and auth identity (ADR 0037). That is harmless: a user without a membership sees no
-workspace, appears in no `/members` list and takes no seat. The portal resolver (§5) links that
-identity to the `external_users` row.
-
-Everything below is the design #173 and the portal tickets of #12 follow once §0 is resolved.
+- **Invite** (create, resend): one `auth.external_invitation.create` item with payload
+  `{"email", "external_user_id", "redirect_url": null, "expires_in_days", "summary"}`,
+  idempotency key `external-user:<id>:invite:<n>` (n = 1 for the first invitation, +1 per
+  resend), subject `external_user` / id. `expires_in_days` is the workspace invitation lifetime
+  (`INVITATION_EXPIRY_DAYS`, 7 by default) and `invite_expires_at` = now + that lifetime.
+  `redirect_url` stays null (Clerk's hosted sign-up) until the portal sign-in ticket gives the
+  portal its own address.
+- **Withdraw** (resend, archive while `invited`): the previous invite item is cancelled if still
+  pending; if it was already sent with a provider id, one `auth.external_invitation.revoke` item
+  (`{"external_id", "summary"}`, key `external-user:<id>:revoke:<n>`) withdraws it. A sent item
+  without a provider id (the address already had a Clerk user, ADR 0450 §3) has nothing to revoke.
+- `external_users.invitation_external_id` records the provider's invitation id whenever a write
+  sees it on the sent item; the outbox item stays the source of truth.
 
 ## 1. External identity: an account that is never a member
 
@@ -79,7 +66,17 @@ Everything below is the design #173 and the portal tickets of #12 follow once §
   (hard rule 4) with idempotency key `external-user:<id>:invite:<n>`.
 - Status: `invited` → `active` (first sign-in, set by the resolver) ↔ `suspended` (by a member).
   `DELETE` archives: `archived_at` set, status `suspended`, grants kept for history, the pending
-  provider invitation revoked through the outbox. One live row per (tenant, lower(email)).
+  provider invitation withdrawn through the outbox (§0). One live row per (tenant, lower(email)).
+- A member changes status only between "can use the portal" and "suspended": PATCH
+  `status=suspended` suspends an `invited` or `active` row; PATCH `status=active` lifts a
+  suspension, back to `active` if the person has signed in (`auth_subject` set) and back to
+  `invited` if not (only the sign-in resolver makes a row `active` for the first time). `active`
+  on a row that isn't suspended changes nothing. `resend-invite` is for `invited` rows only (409
+  `external_user_not_invited`): it withdraws the previous invitation, sends a new one and moves
+  `invite_expires_at`. An archived row takes no PATCH or resend (409 `subject_archived`).
+- The address is stored trimmed and lower-cased in `varchar(320)` (as `invitations.email`), and
+  the live-address index is on `lower(email)`. The ticket's `citext` would add a Postgres
+  extension the database doesn't have yet for no gain over that index.
 - Every write is audited and emits `external_user.invited`, `external_user.updated` or
   `external_user.archived`. PATCH/DELETE take `If-Match`; POST takes `Idempotency-Key`.
 
@@ -91,6 +88,17 @@ Everything below is the design #173 and the portal tickets of #12 follow once §
   `purchase_order`, `subject_id`). Each id must be a live record of that party in the role that
   matches the kind, else 422 `access_record_not_found`; PATCH replaces the whole set in one
   transaction. Switching to `all_for_party` deletes the set.
+- What a selected id must be (checked on create and on every access change, live records only):
+
+  | kind | `shipment_ids` | `purchase_order_ids` |
+  |---|---|---|
+  | `cha` | `shipments.cha_id` = the party | none allowed |
+  | `forwarder` | `shipments.forwarder_id` = the party | none allowed |
+  | `buyer` | `shipments.customer_id` = the party | none allowed (a buyer never sees purchase orders, §4) |
+  | `supplier` | `shipments.shipper_id` = the party | `purchase_orders.supplier_id` = the party |
+
+  Anything else, including an archived record or another tenant's id, is 422
+  `access_record_not_found` with the offending ids. Repeated ids are stored once.
 - What each kind can reach:
   - `cha`, `forwarder`: shipments where the party is the customs broker / forwarder, and the
     documents on them a member has shared to the portal.
@@ -145,9 +153,8 @@ on `ExternalUserRead` counts them (0 until the uploads ticket). Uploaded content
 
 ## Consequences
 
-- #173 can't ship as written; it needs the §0.1 option A prerequisite (or a re-scope that adds
-  those files to its *Owns*). The tables, `ExternalUserRead`, the routes and the rules above don't
-  change.
-- One more provider call kind and one more outbox kind to monitor.
+- #173 builds on #410's external invitation kinds; the tables, `ExternalUserRead`, the routes and
+  the rules above are the contract the portal tickets of #12 rely on.
+- One more provider call kind and one more outbox kind to monitor (ADR 0450).
 - Member and portal identities never share a resolution path, so a bug in one can't widen the
   other.
