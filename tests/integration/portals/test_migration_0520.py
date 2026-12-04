@@ -21,7 +21,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0499"
+PARENT = "0433"
 TABLES = ("external_users", "external_access_grants")
 PARTY = (
     "INSERT INTO parties (id, tenant_id, legal_name, roles, country, tax_ids, email_domains,"
