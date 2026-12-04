@@ -35,6 +35,16 @@ async def test_the_sender_mails_the_configured_inbox() -> None:
     assert mailer.sent["k1"] == SystemEmail(to=INBOX, subject=PAYLOAD["subject"], body_text="Body")
 
 
+async def test_replies_go_to_the_requesting_member() -> None:
+    mailer = FakeSystemMailer()
+    sender = SupportEmailSender(mailer, INBOX)
+    await sender.send(
+        CTX, SUPPORT_EMAIL_KIND, {**PAYLOAD, "reply_to": "member@example.test"}, idempotency_key="r"
+    )
+    assert mailer.sent["r"].to == INBOX
+    assert mailer.sent["r"].reply_to == "member@example.test"
+
+
 async def test_a_recipient_in_the_payload_is_never_used() -> None:
     mailer = FakeSystemMailer()
     sender = SupportEmailSender(mailer, INBOX)
@@ -154,6 +164,7 @@ async def test_the_service_queues_one_email_keyed_by_the_row_and_keeps_the_subje
     assert item["kind"] == SUPPORT_EMAIL_KIND
     assert item["idempotency_key"] == f"support-request:{read.id}"
     assert "to" not in item["payload"]
+    assert item["payload"]["reply_to"] == "member@example.test"
     assert "\n" not in item["payload"]["subject"]
     assert "Page: (none)" in item["payload"]["body_text"]
     assert repo.added[0].user_agent is None

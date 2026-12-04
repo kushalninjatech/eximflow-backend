@@ -279,9 +279,16 @@ class Settings(BaseSettings):
     rate_limiter: str = "redis"
 
     # Record framework (ADRs 0074-0076). Notification emails to members go through the outbox to
-    # the system mailer: fake (development/test only) or none (no notification email).
+    # the system mailer: resend, fake (development/test only) or none (no notification email).
     mailer_provider: str = "fake"
+    # From on every system email (notifications, digests, support requests), shown as
+    # "EximFlow <notifications@eximflow.online>". Sign-in email is Clerk's own (ADR 0452).
+    mailer_from_name: str = "EximFlow"
     mailer_from_address: str = "notifications@eximflow.online"
+    # Default Reply-To for system email; empty = none.
+    mailer_reply_to: str = "hello@eximflow.online"
+    resend_api_key: SecretStr | None = None
+    resend_api_url: str = "https://api.resend.com"
     # --- #55 support requests
     # Where "Contact support" mail goes (outbox kind `support.email`), and how many requests one
     # member may send per hour.

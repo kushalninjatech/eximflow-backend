@@ -103,6 +103,7 @@ class SupportRequestService:
                     error_reference=row.error_reference or none,
                     message=row.message,
                 ),
+                "reply_to": self._member_email,
                 "summary": copy.SUPPORT["email_summary"].format(reference=row.reference),
             },
             idempotency_key=f"support-request:{row.id}",

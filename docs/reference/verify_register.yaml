@@ -1912,18 +1912,16 @@ items:
       - {path: docs/adr/0067-*.md, text: "an `aws_kms` adapter"}
       - {path: docs/security/ASVS-L2.md, text: "AWS KMS adapter is"}
       - {path: deploy/terraform/cells/ap-south-1/main.tf, text: "the setting name ADR 0067 uses"}
-  - id: ENG-MAILER
+  - id: ENG-RESEND-ERRORS
     country: global
-    topic: Production mailer
-    assumed: A transactional mailer (Amazon SES v2) will be wired per cell; MAILER_PROVIDER=none until then.
-    used_in: Member notifications and export links (ADR 0076).
-    why: Notification emails aren't sent in production until wired.
-    source: Amazon SES v2 SendEmail API.
+    topic: Resend error body
+    assumed: Resend's error body carries `name` and `message`; retries are decided by HTTP status alone (409/429/5xx retry, other 4xx don't).
+    used_in: System email (member notifications, digests, support requests) through MAILER_PROVIDER=resend (ADR 0452).
+    why: A failure's logged reason may be the raw body instead of a clean message; retry decisions don't depend on it.
+    source: Resend API reference, errors page (https://resend.com/docs/api-reference/errors).
     expert: engineer
     anchors:
-      - {path: app/clients/mailer/factory.py, text: "the production transactional mailer"}
-      - {path: .env.example, text: "a production transactional mailer"}
-      - {path: docs/adr/0076-*.md, text: "the production mailer"}
+      - {path: app/clients/mailer/resend.py, text: "error body format"}
   - id: ENG-MULTIPART-UPLOAD
     country: global
     topic: Multipart uploads for large exports

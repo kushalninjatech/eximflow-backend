@@ -29,8 +29,8 @@
    outbox (idempotency key per member and day) and plans the next one.
 5. **Hard rule 2 does not apply**: these emails go to the workspace's own members, from EximFlow,
    about their own work; nothing reaches a trade partner. Recipients come from membership data.
-   TODO(verify): the production mailer (Amazon SES, ADR 0069) is not wired; `MAILER_PROVIDER=none`
-   turns email off (in-app only) until it is.
+   The production mailer is Resend (ADR 0452, which replaces the SES plan of ADR 0069);
+   `MAILER_PROVIDER=none` turns email off (in-app only).
 
 ## Exports
 
