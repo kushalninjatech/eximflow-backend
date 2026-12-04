@@ -596,3 +596,9 @@ def _encrypt_accounting_credentials() -> None:
 
 _encrypt_accounting_credentials()
 # --- end #323
+
+
+# --- #255 commissions (ADR 0411)
+from app.models.commission import CommissionAgreement  # noqa: E402
+
+__all__ += ["CommissionAgreement"]

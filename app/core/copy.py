@@ -6592,6 +6592,42 @@ OUTBOX_KIND_LABELS.update(
         "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
     }
 )
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
+AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
+    "message_intent": "Sorted an incoming message",
+    "message_translate": "Translated a message",
+    "intake_classify": "Read an incoming message",
+    "requirement_extract": "Read an enquiry",
+    "reply_draft": "Drafted a reply",
+    "import_column_mapping": "Matched spreadsheet columns",
+    "document_type": "Recognised a document",
+    "document_fields": "Read a document",
+    "buyer_po_extraction": "Read a buyer's purchase order",
+    "coa_reading": "Read a certificate of analysis",
+    "document_fields_payment": "Read a payment document",
+    "document_fields_vision": "Read a scanned document",
+    "document_fields_second_opinion": "Double-checked a document reading",
+    "name_equivalence": "Checked a name difference between documents",
+    "purser_chat": "Answered a question in chat",
+    "purser_planner": "Planned an action in chat",
+    "compose_assist": "Suggested wording for a document",
+    "freight_quote_extraction": "Read a freight quote",
+    "payment_advice_extraction": "Read a payment advice",
+    "recovery_wording": "Worded a shipment update",
+}
+AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
+AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
+AI_RUN_ERRORS: Final[dict[str, str]] = {
+    "not_found": "That AI run doesn't exist.",
+    "subject_pair": "Send both subject_type and subject_id, or neither.",
+}
 
 
 # --- #40 AI runs API (screen AI-13)
@@ -6837,3 +6873,77 @@ ACCOUNTING_EVENTS: Final[dict[str, str]] = {
 }
 TIMER_KIND_LABELS.update({"accounting.reconcile": "an accounting sync update"})
 # --- end #323
+
+
+# --- #255 commissions: sales representatives and commission agreements (ADR 0411). Never the
+# word for an AI program: the party role reads "Sales representative".
+COMMISSIONS: Final[dict[str, str]] = {
+    "agent_not_found": "Choose the sales representative from your parties.",
+    "party_role_mismatch": (
+        "{name} isn't set up as a sales representative. Add that role to the party first."
+    ),
+    "rate_needed": "A commission on the {basis} needs a rate (a percentage), not an amount.",
+    "amount_needed": (
+        "A commission {basis} needs an amount and its currency, not a rate (a percentage)."
+    ),
+    "rate_range": "The commission rate must be more than 0% and at most 100%.",
+    "amount_range": "The commission amount must be more than 0.",
+    "currency_invalid": "Choose an ISO 4217 currency for the commission amount.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "agreement_dates": "The agreement can't end before it starts.",
+    "scope_buyer_invalid": "Choose the buyers this agreement covers from your customers.",
+    "scope_country_invalid": "{country} isn't an ISO 3166 country code.",
+    "agreement_not_found": "We couldn't find that commission agreement.",
+    "agreement_in_use": (
+        "Open sales orders use this commission agreement ({refs}). Choose another agreement on "
+        "them, or close them, before archiving it."
+    ),
+    "agreement_ambiguous": (
+        "More than one active commission agreement with {name} covers this order. Choose the "
+        "one that applies."
+    ),
+    "agreement_not_applicable": (
+        "{agreement} doesn't cover this order: check its sales representative, buyers, "
+        "countries, dates and status."
+    ),
+    "agreement_needs_party": "Choose the sales representative before the commission agreement.",
+    "no_agreement": (
+        "No active commission agreement with {name} covers this order's buyer, destination and "
+        "date, so no commission is set. Add or pick an agreement later."
+    ),
+    "created": "Commission agreement {name} added for {representative}",
+    "updated": "Commission agreement {name} changed",
+    "archived": "Commission agreement {name} archived",
+    "order_agent_set": "Sales representative on sales order {ref} set to {representative}",
+    "order_agent_cleared": "Sales representative removed from sales order {ref}",
+}
+COMMISSION_BASIS_LABELS: Final[dict[str, str]] = {
+    "fob_value": "FOB value",
+    "invoice_value": "Invoice value",
+    "fixed_per_unit": "per unit",
+    "fixed_per_order": "per order",
+}
+COMMISSION_EARNED_ON_LABELS: Final[dict[str, str]] = {
+    "invoice_finalised": "When the invoice is finalised",
+    "payment_received": "When the buyer pays",
+}
+COMMISSION_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Active",
+    "suspended": "Suspended",
+    "ended": "Ended",
+}
+COMMISSION_EVENTS: Final[dict[str, str]] = {
+    "commission_agreement.created": "Commission agreement added",
+    "commission_agreement.updated": "Commission agreement changed",
+    "commission_agreement.archived": "Commission agreement archived",
+    "sales_order.agent_set": "Sales representative changed",
+}
+EVENT_LINES.update(COMMISSION_EVENTS)
+SUBJECT_LABELS.update({"commission_agreement": "Commission agreement"})
+# --- #410 application-level external invitations
+OUTBOX_KIND_LABELS.update(
+    {
+        "auth.external_invitation.create": "Invite an outside person",
+        "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
+    }
+)

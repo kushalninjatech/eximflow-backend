@@ -320,3 +320,9 @@ api_router.include_router(access_requests.router)
 from app.api.v1.endpoints import inland_trips  # noqa: E402
 
 api_router.include_router(inland_trips.router)
+
+
+# --- #255 commissions: commission agreements with sales representatives (ADR 0411).
+from app.api.v1.endpoints import commission_agreements  # noqa: E402
+
+api_router.include_router(commission_agreements.router)
