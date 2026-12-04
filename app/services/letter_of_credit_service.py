@@ -13,11 +13,24 @@ from typing import Any, Protocol
 
 from app.core import clock, copy
 from app.core.bank_constants import DRAWN_STATUSES, BankSubmissionStatus, LCLinkType
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, PartyRole, TradeDirection
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
-from app.core.rules_constants import LC_ENDED_STATUSES, LCAmendmentStatus, LCStatus, ShipmentTerm
+from app.core.order_constants import PurchaseOrderStatus
+from app.core.permissions import Permission
+from app.core.rules_constants import (
+    LC_ENDED_STATUSES,
+    LCAmendmentStatus,
+    LCRole,
+    LCStatus,
+    ShipmentTerm,
+)
 from app.core.sell_constants import TermsSheetStatus
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
@@ -29,6 +42,7 @@ from app.models.letter_of_credit import (
     LCScrutinyItem,
     LetterOfCredit,
 )
+from app.models.orders import PurchaseOrder
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.archive import Dependents
 from app.repositories.letter_of_credit import (
@@ -100,7 +114,7 @@ _TERM_FIELDS = {"partial_shipments", "transhipment"}
 def terms_of(lc: LetterOfCredit) -> LCTerms:
     """The LC terms document checks compare against."""
     return LCTerms(
-        lc_number=lc.lc_number,
+        lc_number=lc.lc_number or "",  # #349: an import LC application has no number yet
         currency=lc.currency,
         amount=lc.amount,
         tolerance_plus_pct=lc.tolerance_plus_pct,
@@ -199,6 +213,8 @@ class LetterOfCreditService:
         self._shipments = shipments
         # Deviations from the terms sheet we sent the buyer, flagged in scrutiny (ADR 0137).
         self._terms_sheets = terms_sheets
+        # #349: the member's permissions (ADR 0397 §6); None for internal callers (no checks).
+        self._permissions: frozenset[Permission] | None = None
 
     async def list_lcs(
         self,
@@ -207,9 +223,14 @@ class LetterOfCreditService:
         status: str | None = None,
         cursor: str | None = None,
         limit: int | None = None,
+        role: LCRole | None = None,
     ) -> Page[LCRead]:
         rows, next_cursor = await self._lcs.search(
-            shipment_id=shipment_id, status=status, cursor=cursor, limit=limit
+            shipment_id=shipment_id,
+            status=status,
+            cursor=cursor,
+            limit=limit,
+            roles=self._listed_roles(role),
         )
         return Page(items=await self._enrich(rows), next_cursor=next_cursor)
 
@@ -223,6 +244,9 @@ class LetterOfCreditService:
         """`opening`: an LC that was in use before the workspace started (an open-balance
         import, ADR 0114 §4): what was drawn and settled on it before, then the legal lifecycle
         moves to its status, each audited."""
+        if data.role is LCRole.APPLICANT:  # --- #349 import lc
+            return await self._create_from_body(data)
+        self._ensure_allowed(LCRole.BENEFICIARY, write=True)
         fields, raw, tags, warnings, risky = (
             self._from_mt700(data.mt700) if data.mt700 is not None else self._from_terms(data)
         )
@@ -385,7 +409,7 @@ class LetterOfCreditService:
                 action=AuditAction.UPDATE,
                 subject_type=SUBJECT,
                 subject_id=lc.id,
-                summary=copy.LC_LIFECYCLE["updated"].format(number=lc.lc_number),
+                summary=copy.LC_LIFECYCLE["updated"].format(number=_number(lc)),
                 changes=diff,
             )
             await self._events.append(
@@ -404,6 +428,12 @@ class LetterOfCreditService:
         ensure_version(expected_version, lc.version)
         live, open_ = await self._need_trade().drawing_counts(lc.id)
         current = LCStatus(lc.status)
+        role = LCRole(lc.role)
+        if role is LCRole.APPLICANT and data.to is LCStatus.APPLIED:
+            # #349: submitting an application is an approval (ImportLCService), never a move.
+            raise ConflictError(
+                copy.LC_LIFECYCLE["approval_required"], details={"code": "approval_required"}
+            )
         try:
             lifecycle.check_transition(
                 current,
@@ -412,6 +442,9 @@ class LetterOfCreditService:
                 expiry_date=lc.expiry_date,
                 today=clock.now().date(),
                 drawings=lifecycle.LCDrawingCounts(live=live, open=open_),
+                role=role,
+                lc_number=lc.lc_number,
+                issue_date=lc.issue_date,
             )
         except lifecycle.LCTransitionError as exc:
             if exc.code == "has_drawings":
@@ -439,7 +472,7 @@ class LetterOfCreditService:
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=lc.id,
-            summary=copy.LC_LIFECYCLE["moved"].format(number=lc.lc_number, status=label)
+            summary=copy.LC_LIFECYCLE["moved"].format(number=_number(lc), status=label)
             + (f": {data.reason}" if data.reason else ""),
             changes={"status": {"from": current.value, "to": data.to.value}},
         )
@@ -537,7 +570,7 @@ class LetterOfCreditService:
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=lc.id,
-            summary=copy.LC_LIFECYCLE["scrutiny_saved"].format(number=lc.lc_number, **counts),
+            summary=copy.LC_LIFECYCLE["scrutiny_saved"].format(number=_number(lc), **counts),
             changes=diff or None,
         )
         await self._events.append(
@@ -554,6 +587,11 @@ class LetterOfCreditService:
     async def add_link(self, lc_id: uuid.UUID, data: LCLinkCreate) -> LCLinkRead:
         lc = await self.require(lc_id, lock=True)
         _ensure_open(lc)
+        if lc.role == LCRole.APPLICANT:  # #349: import LCs link their PO only (ADR 0397 §8)
+            raise UnprocessableError(
+                copy.LC_LIFECYCLE["link_not_for_applicant"],
+                details={"code": "link_not_for_applicant"},
+            )
         link = await self._link(lc, data.subject_type, data.subject_id)
         refs = await self._refs([link])
         return _link_read(link, refs)
@@ -586,7 +624,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["unlinked"].format(
-                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link.link_type].lower()
+                number=_number(lc), kind=copy.SUBJECT_LABELS[link.link_type].lower()
             ),
             changes={f"links.{link.link_type}": {"from": str(target), "to": None}},
         )
@@ -633,7 +671,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["linked"].format(
-                number=lc.lc_number, kind=copy.SUBJECT_LABELS[link_type.value].lower()
+                number=_number(lc), kind=copy.SUBJECT_LABELS[link_type.value].lower()
             ),
             changes={f"links.{link_type.value}": {"from": None, "to": str(target)}},
         )
@@ -745,7 +783,7 @@ class LetterOfCreditService:
             action=AuditAction.CREATE,
             subject_type=SUBJECT,
             subject_id=lc.id,
-            summary=f"LC {lc.lc_number}: amendment {number} received",
+            summary=f"LC {_number(lc)}: amendment {number} received",
             changes=changes,
         )
         await self._events.append(
@@ -789,6 +827,8 @@ class LetterOfCreditService:
         lc = await (self._lcs.locked(lc_id) if lock else self._lcs.get(lc_id))
         if lc is None:
             raise NotFoundError(copy.LETTERS_OF_CREDIT["not_found"], context={"lc_id": str(lc_id)})
+        # #349: reading needs the role's read permissions, a locked (write) load its write one.
+        self._ensure_allowed(LCRole(lc.role), write=lock)
         return lc
 
     async def _pending_amendment(self, lc: LetterOfCredit, amendment_id: uuid.UUID) -> LCAmendment:
@@ -820,7 +860,7 @@ class LetterOfCreditService:
             action=AuditAction.APPROVE if accepted else AuditAction.REJECT,
             subject_type=SUBJECT,
             subject_id=lc.id,
-            summary=f"LC {lc.lc_number}: amendment {amendment.amendment_no} {status.value}",
+            summary=f"LC {_number(lc)}: amendment {amendment.amendment_no} {status.value}",
             changes=amendment.changes if accepted else None,
         )
         await self._events.append(
@@ -876,6 +916,9 @@ class LetterOfCreditService:
                 expiry_date=lc.expiry_date,
                 today=clock.now().date(),
                 drawings=lifecycle.LCDrawingCounts(live=live, open=open_),
+                role=LCRole(lc.role),
+                lc_number=lc.lc_number,
+                issue_date=lc.issue_date,
             )
         return read.model_copy(update=update)
 
@@ -883,6 +926,7 @@ class LetterOfCreditService:
         """Register rows (LC-01): utilised, balance, countdowns and links, one query each."""
         totals = await self._trade.totals([r.id for r in rows]) if self._trade else {}
         links = await self._links_of(rows) if self._links and self._trade else {}
+        po_refs, party_names = await self._applicant_refs(rows)
         today = clock.now().date()
         out: list[LCRead] = []
         for lc in rows:
@@ -892,6 +936,13 @@ class LetterOfCreditService:
                 "days_to_expiry": (lc.expiry_date - today).days,
                 "days_to_latest_shipment": days_until(lc.latest_shipment_date, today),
                 "links": links.get(lc.id, []),
+                # #349 import lc
+                "purchase_order_ref": po_refs.get(lc.purchase_order_id)
+                if lc.purchase_order_id
+                else None,
+                "beneficiary_party_name": party_names.get(lc.beneficiary_party_id)
+                if lc.beneficiary_party_id
+                else None,
             }
             if self._trade is not None:
                 u = _utilisation(lc, totals.get(lc.id, DrawnTotals()))
@@ -1066,12 +1117,263 @@ class LetterOfCreditService:
     def _need_trade(self) -> LCTradeRepository:
         return self._need(self._trade)
 
+    # --- #349 import lc (ADR 0397): permissions, applicant creation and the approved submission
+
+    def for_member(self, permissions: frozenset[Permission]) -> LetterOfCreditService:
+        """Check every read and write against the member's permissions (ADR 0397 §6)."""
+        self._permissions = permissions
+        return self
+
+    def can_read(self, role: LCRole) -> bool:
+        if self._permissions is None:
+            return True
+        need = _READ_NEEDS[role]
+        return need <= self._permissions
+
+    def _ensure_allowed(self, role: LCRole, *, write: bool) -> None:
+        if self._permissions is None:
+            return
+        need = _WRITE_NEEDS[role] if write else _READ_NEEDS[role]
+        if not need <= self._permissions:
+            raise PermissionDeniedError(
+                copy.LC_LIFECYCLE["finance_only"]
+                if role is LCRole.APPLICANT
+                else "You don't have permission to do that.",
+                context={"permissions": sorted(p.value for p in need), "role": role.value},
+            )
+
+    def _listed_roles(self, role: LCRole | None) -> list[str] | None:
+        if role is not None:
+            self._ensure_allowed(role, write=False)
+            return [role.value]
+        if self._permissions is None:
+            return None
+        return [r.value for r in LCRole if self.can_read(r)]
+
+    async def _applicant_refs(
+        self, rows: list[LetterOfCredit]
+    ) -> tuple[dict[uuid.UUID, str], dict[uuid.UUID, str]]:
+        """PO refs and supplier names of the applicant LCs on a page: one query each."""
+        if self._trade is None:
+            return {}, {}
+        orders = [r.purchase_order_id for r in rows if r.purchase_order_id is not None]
+        parties = [r.beneficiary_party_id for r in rows if r.beneficiary_party_id is not None]
+        return (
+            await self._trade.purchase_order_refs(orders),
+            await self._trade.party_names(parties),
+        )
+
+    async def read_of(self, lc: LetterOfCredit) -> LCRead:
+        return await self._read(lc, detail=True)
+
+    async def _create_from_body(self, data: LCCreate) -> LCRead:
+        """`POST /letters-of-credit` with `role: applicant`: terms by hand or an MT700 copy."""
+        self._ensure_allowed(LCRole.APPLICANT, write=True)  # before the body is parsed
+        fields, raw, tags, warnings, _ = (
+            self._from_mt700(data.mt700) if data.mt700 is not None else self._from_terms(data)
+        )
+        lc = await self.create_application(
+            fields,
+            purchase_order_id=data.purchase_order_id,
+            beneficiary_party_id=data.beneficiary_party_id,
+            raw=raw,
+            tags=tags,
+            warnings=warnings,
+        )
+        return await self._read(lc)
+
+    async def check_applicant_links(
+        self, purchase_order_id: uuid.UUID | None, beneficiary_party_id: uuid.UUID | None
+    ) -> tuple[PurchaseOrder | None, uuid.UUID | None]:
+        """The import PO (422 `purchase_order_not_import`, 409 `purchase_order_cancelled`) and the
+        supplier (422 `beneficiary_not_supplier`; the PO's supplier when none is given)."""
+        trade = self._need_trade()
+        po: PurchaseOrder | None = None
+        if purchase_order_id is not None:
+            po = await trade.purchase_order(purchase_order_id)
+            if po is None:
+                raise UnprocessableError(
+                    copy.LETTERS_OF_CREDIT["purchase_order_not_found"],
+                    details={"code": "purchase_order_not_found"},
+                )
+            if po.trade_direction != TradeDirection.IMPORT.value:
+                raise UnprocessableError(
+                    copy.LETTERS_OF_CREDIT["purchase_order_not_import"].format(ref=po.ref),
+                    details={
+                        "code": "purchase_order_not_import",
+                        "trade_direction": po.trade_direction,
+                    },
+                )
+            if po.status == PurchaseOrderStatus.CANCELLED.value:
+                raise ConflictError(
+                    copy.LETTERS_OF_CREDIT["purchase_order_cancelled"].format(ref=po.ref),
+                    details={"code": "purchase_order_cancelled"},
+                )
+            if beneficiary_party_id is None:
+                beneficiary_party_id = po.supplier_id
+        if beneficiary_party_id is not None:
+            party = await trade.party(beneficiary_party_id)
+            if party is None or PartyRole.SUPPLIER.value not in party.roles:
+                raise UnprocessableError(
+                    copy.LETTERS_OF_CREDIT["beneficiary_not_supplier"],
+                    details={"code": "beneficiary_not_supplier"},
+                )
+        return po, beneficiary_party_id
+
+    async def create_application(
+        self,
+        fields: dict[str, Any],
+        *,
+        purchase_order_id: uuid.UUID | None,
+        beneficiary_party_id: uuid.UUID | None,
+        raw: str | None = None,
+        tags: dict[str, Any] | None = None,
+        warnings: list[str] | None = None,
+    ) -> LetterOfCredit:
+        """An applicant LC in `application_draft` (ADR 0397 §4), audited."""
+        self._ensure_allowed(LCRole.APPLICANT, write=True)
+        po, party_id = await self.check_applicant_links(purchase_order_id, beneficiary_party_id)
+        number = fields.get("lc_number")
+        if number is not None and await self._lcs.get_by_number(number) is not None:
+            raise ConflictError(
+                copy.LETTERS_OF_CREDIT["number_taken"].format(number=number),
+                details={"lc_number": number},
+            )
+        if raw is None:
+            _check_dates(fields)
+        lc = await self._lcs.add(
+            LetterOfCredit(
+                tenant_id=self._ctx.tenant_id,
+                role=LCRole.APPLICANT.value,
+                status=LCStatus.APPLICATION_DRAFT.value,
+                purchase_order_id=po.id if po is not None else None,
+                beneficiary_party_id=party_id,
+                raw_text=raw,
+                tags=tags or {},
+                parse_warnings=warnings or [],
+                status_changed_at=clock.now(),
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                # The LC belongs to the legal entity that placed the order (ADR 0130).
+                **({"entity_id": po.entity_id} if po is not None else {}),
+                **fields,
+            )
+        )
+        await self._write_clauses(
+            lc,
+            documents=lc.documents_required_text,
+            conditions=lc.additional_conditions_text,
+        )
+        ref = await self.application_ref(lc)
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            summary=copy.LC_LIFECYCLE["application_created"].format(
+                ref=ref, currency=lc.currency, amount=f"{lc.amount:f}"
+            ),
+        )
+        await self._events.append(
+            self._ctx,
+            type="letter_of_credit.application_created",
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            payload={
+                "lc_number": lc.lc_number,
+                "purchase_order_id": str(lc.purchase_order_id) if lc.purchase_order_id else None,
+                "beneficiary_party_id": str(party_id) if party_id else None,
+                "source": "mt700" if raw is not None else "manual",
+            },
+        )
+        return lc
+
+    async def application_ref(self, lc: LetterOfCredit) -> str:
+        """How an application is named before it has an LC number: its purchase order."""
+        if lc.lc_number:
+            return lc.lc_number
+        if lc.purchase_order_id is not None and self._trade is not None:
+            refs = await self._trade.purchase_order_refs([lc.purchase_order_id])
+            if lc.purchase_order_id in refs:
+                return f"for {refs[lc.purchase_order_id]}"
+        return _number(lc)
+
+    async def record_submission(self, lc: LetterOfCredit, approval_id: uuid.UUID) -> None:
+        """Audit + event: the application went to Approvals (the LC doesn't move yet)."""
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            summary=copy.LC_LIFECYCLE["application_submitted"].format(
+                ref=await self.application_ref(lc)
+            ),
+        )
+        await self._events.append(
+            self._ctx,
+            type="letter_of_credit.application_submitted",
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            payload={"approval_id": str(approval_id), "version": lc.version},
+        )
+
+    async def apply_submission(
+        self, lc_id: uuid.UUID, *, version: int, approval_id: uuid.UUID
+    ) -> None:
+        """The approved `submit_lc_application`: `application_draft → applied`, only at the
+        version the approver saw (409 `application_changed` otherwise)."""
+        lc = await self.require(lc_id, lock=True)
+        if (
+            lc.role != LCRole.APPLICANT.value
+            or lc.status != LCStatus.APPLICATION_DRAFT.value
+            or lc.version != version
+        ):
+            raise ConflictError(
+                copy.LC_LIFECYCLE["application_changed"],
+                details={"code": "application_changed", "status": lc.status},
+            )
+        lc.status = LCStatus.APPLIED.value
+        lc.status_reason = None
+        lc.status_changed_at = clock.now()
+        lc.version += 1
+        lc.updated_by = self._ctx.actor_id
+        await self._lcs.flush()
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            summary=copy.LC_LIFECYCLE["application_approved"].format(
+                ref=await self.application_ref(lc)
+            ),
+            changes={
+                "status": {
+                    "from": LCStatus.APPLICATION_DRAFT.value,
+                    "to": LCStatus.APPLIED.value,
+                }
+            },
+        )
+        await self._events.append(
+            self._ctx,
+            type="letter_of_credit.status_changed",
+            subject_type=SUBJECT,
+            subject_id=lc.id,
+            payload={
+                "lc_number": lc.lc_number,
+                "from": LCStatus.APPLICATION_DRAFT.value,
+                "to": LCStatus.APPLIED.value,
+                "approval_id": str(approval_id),
+            },
+        )
+
+    # --- end #349
+
 
 def _ensure_open(lc: LetterOfCredit) -> None:
     if lc.status in {s.value for s in LC_ENDED_STATUSES}:
         raise ConflictError(
             copy.LC_LIFECYCLE["lc_closed"].format(
-                number=lc.lc_number, status=copy.LC_STATUS_LABELS.get(lc.status, lc.status)
+                number=_number(lc), status=copy.LC_STATUS_LABELS.get(lc.status, lc.status)
             ),
             details={"code": "lc_closed", "status": lc.status},
         )
@@ -1126,3 +1428,33 @@ class CoordinatorShipmentLC:
             )
         except ConflictError:
             return
+
+
+# --- #349 import lc (ADR 0397)
+_READ_NEEDS: dict[LCRole, frozenset[Permission]] = {
+    LCRole.BENEFICIARY: frozenset({Permission.TRADE_READ}),
+    LCRole.APPLICANT: frozenset({Permission.TRADE_READ, Permission.FINANCE_READ}),
+}
+_WRITE_NEEDS: dict[LCRole, frozenset[Permission]] = {
+    LCRole.BENEFICIARY: frozenset({Permission.TRADE_WRITE}),
+    LCRole.APPLICANT: frozenset({Permission.FINANCE_WRITE}),
+}
+
+
+def _number(lc: LetterOfCredit) -> str:
+    """The LC number, or how an application without one reads in summaries."""
+    return lc.lc_number or copy.LC_LIFECYCLE["no_number"]
+
+
+def transition_conflict(code: str, current: LCStatus, to: LCStatus) -> ConflictError:
+    """The 409 a refused move answers (`details.code` = the lifecycle's code)."""
+    return ConflictError(
+        copy.LC_LIFECYCLE[code].format(
+            status=copy.LC_STATUS_LABELS.get(current.value, current.value),
+            to=copy.LC_STATUS_LABELS.get(to.value, to.value),
+        ),
+        details={"code": code, "from": current.value, "to": to.value},
+    )
+
+
+# --- end #349

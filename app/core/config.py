@@ -444,6 +444,11 @@ class Settings(BaseSettings):
 
     # --- end #18
 
+    # --- #323 accounting sync (ADR 0395): the vendors' own APIs, or the in-memory fake
+    # (development and test only; the factory refuses it elsewhere).
+    accounting_provider_mode: Literal["live", "fake"] = "live"
+    # --- end #323
+
     # --- #214 share links
     # Where the web app is served: share links are `{web_app_url}/s/{token}` (ADR 0391).
     web_app_url: str = "http://localhost:3000"

@@ -81,6 +81,11 @@ def _init_process(**_: Any) -> None:
     from app.services.webhooks.fanout import install as install_webhooks
 
     install_webhooks()  # webhook deliveries from domain events (ADR 0147)
+    # --- #323 accounting sync items from money and party events (ADR 0395)
+    from app.services.accounting.hooks import install as install_accounting_sync
+
+    install_accounting_sync()
+    # --- end #323
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
