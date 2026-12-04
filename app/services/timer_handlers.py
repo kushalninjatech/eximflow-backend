@@ -411,6 +411,12 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.case_timers import register_case_timers
 
     register_case_timers(registry)
+
+    # --- #325 legalisation: the reminder before a job's needed-by date (ADR 0361).
+    from app.services.legalisation_service import register_legalisation_timers
+
+    register_legalisation_timers(registry)
+    # --- end #325
     return registry
 
 

@@ -662,3 +662,14 @@ __all__ += ["Case", "CaseLink", "CaseSettings"]
 from app.models.origin_certificate import OriginCertificate, OriginCertificateLine  # noqa: E402
 
 __all__ += ["OriginCertificate", "OriginCertificateLine"]
+
+
+# --- #325 legalisation (ADR 0361)
+from app.models.legalisation import (  # noqa: E402
+    LegalisationJob,
+    LegalisationJobDocument,
+    LegalisationStepRow,
+)
+
+__all__ += ["LegalisationJob", "LegalisationJobDocument", "LegalisationStepRow"]
+# --- end #325
