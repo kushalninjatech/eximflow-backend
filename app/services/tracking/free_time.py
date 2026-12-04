@@ -43,6 +43,8 @@ class FreeTimeClock:
     expires_at: datetime
     # When the clock stopped (container gated out / empty returned), if it has.
     stopped_at: datetime | None = None
+    # Free days the clock was counted from (None for the provider's own last free day).
+    free_days: int | None = None
 
     @property
     def running(self) -> bool:
@@ -77,6 +79,8 @@ def _discharge(events: Sequence[TrackedEvent]) -> datetime | None:
 
 
 def _stop(events: Sequence[TrackedEvent], kind: FreeTimeKind) -> datetime | None:
+    if kind is FreeTimeKind.ORIGIN_DETENTION:
+        return _origin_stop(events)
     if kind is FreeTimeKind.DEMURRAGE:
         code, empty = EquipmentEventCode.GTOT.value, EmptyIndicator.LADEN
     else:
@@ -94,8 +98,9 @@ def free_time_clocks(
     *,
     free_days_destination: int | None,
     provider_last_free_days: Mapping[str, date] | None = None,
+    free_days_origin: int | None = None,
 ) -> list[FreeTimeClock]:
-    """One or two clocks per container seen in the events (or one for the whole shipment when the
+    """One to three clocks per container seen in the events (or one for the whole shipment when the
     provider names no containers)."""
     lfds = {k.upper(): v for k, v in (provider_last_free_days or {}).items()}
     by_container: dict[str | None, list[TrackedEvent]] = {}
@@ -139,8 +144,13 @@ def free_time_clocks(
                     last,
                     end_of_day(last),
                     _stop(group, FreeTimeKind.COMBINED),
+                    free_days_destination,
                 )
             )
+        # --- #259 origin detention
+        origin = origin_clock(number, group, free_days_origin)
+        if origin is not None:
+            clocks.append(origin)
     return clocks
 
 
@@ -154,7 +164,7 @@ def governing_clock(clocks: Sequence[FreeTimeClock]) -> FreeTimeClock | None:
 
 def alert_key(shipment_id: uuid.UUID, clock: FreeTimeClock, hours_before: int) -> str:
     return (
-        f"shipment:{shipment_id}:freetime:{clock.kind.value}:"
+        f"shipment:{shipment_id}:freetime:{clock.kind.value}:{clock.container_number or '-'}:"
         f"{int(clock.expires_at.timestamp())}:{hours_before}h"
     )
 
@@ -183,3 +193,54 @@ def plan_free_time_alerts(
             )
         )
     return plan
+
+
+# --- #259 origin detention (ADR 0355)
+
+
+def _origin_start(events: Sequence[TrackedEvent]) -> datetime | None:
+    """The empty container leaving the depot: PICK, or an empty gate-out, at origin."""
+    hits = [
+        e.event_at
+        for e in events
+        if e.actual
+        and e.role is LocationRole.ORIGIN
+        and (
+            (e.event_code == EquipmentEventCode.PICK.value and e.empty is not EmptyIndicator.LADEN)
+            or (e.event_code == EquipmentEventCode.GTOT.value and e.empty is EmptyIndicator.EMPTY)
+        )
+    ]
+    return min(hits) if hits else None
+
+
+def _origin_stop(events: Sequence[TrackedEvent]) -> datetime | None:
+    """The laden container gated in at the port of loading."""
+    hits = [
+        e.event_at
+        for e in events
+        if e.actual
+        and e.event_code == EquipmentEventCode.GTIN.value
+        and e.empty is EmptyIndicator.LADEN
+        and e.role is LocationRole.ORIGIN
+    ]
+    return min(hits) if hits else None
+
+
+def origin_clock(
+    number: str | None, events: Sequence[TrackedEvent], free_days: int | None
+) -> FreeTimeClock | None:
+    """Detention at origin: from the empty pick-up (day 1, the stricter convention) to the laden
+    gate-in at the port of loading. No clock without a pick-up or without known free days."""
+    if free_days is None:
+        return None
+    started = _origin_start(events)
+    if started is None:
+        return None
+    first = started.astimezone(UTC).date()
+    last = first - timedelta(days=1) if free_days == 0 else first + timedelta(days=free_days - 1)
+    stopped = _origin_stop(events)
+    if stopped is not None and stopped < started:
+        stopped = None
+    return FreeTimeClock(
+        FreeTimeKind.ORIGIN_DETENTION, number, started, last, end_of_day(last), stopped, free_days
+    )
