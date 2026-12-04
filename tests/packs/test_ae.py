@@ -394,12 +394,13 @@ async def test_ac5_ae_contents_and_endpoint(client: httpx.AsyncClient, ae_home: 
     pack = get_pack("AE")
     assert pack is PACK
     assert problems(pack) == []
-    assert [k for k, _ in pack.keyed_facts()] == [
+    # #113's keys are present; later AE tickets (#114 customs value, #126 VAT) add keys of their own.
+    assert {k for k, _ in pack.keyed_facts()} >= {
         "e_invoice:UAE_E_INVOICE",
         "retention:TAX_RECORDS",
         "retention:CORPORATE_TAX_RECORDS",
         "calendar:2022-01-01..",
-    ]
+    }
     for key, fact in pack.keyed_facts():
         if key == "e_invoice:UAE_E_INVOICE":  # existing, verified on the decisions
             assert fact.status is FactStatus.VERIFIED
