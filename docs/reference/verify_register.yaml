@@ -2667,6 +2667,19 @@ items:
       - {path: app/packs/ca/pack.py, text: "Canada has no export-proceeds or exchange-control regime"}
   # --- end #140
 
+  # --- #249 CAMT.053 statements
+  - id: GLOBAL-CAMT053-PATHS
+    country: global
+    topic: ISO 20022 camt.053 element paths per message version
+    assumed: Entries, amounts, booking status (`Sts` text in .02, `Sts/Cd` later), value date, references and payer name (`Dbtr/Nm`, `Dbtr/Pty/Nm` from .08) sit at the paths in the statement parser docstring for versions .02 to .13; a batched entry's per-transaction amount is `TxDtls/Amt` or `AmtDtls/TxAmt/Amt`.
+    used_in: Bank statement import (camt.053 parser), receipts created from credits.
+    why: A wrong path silently drops a payer name, a reference or a whole line from a real bank file, so receipts fail to match.
+    source: ISO 20022 message definitions, camt.053.001 Bank-to-Customer Statement (iso20022.org); the catalogue refused our fetch on 2026-12-04.
+    expert: banker
+    anchors:
+      - {path: app/services/payments/statements.py, text: "paths are not re-checked against the catalogue"}
+  # --- end #249
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
