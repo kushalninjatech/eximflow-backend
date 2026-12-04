@@ -3340,3 +3340,53 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.repositories.realisation_request import RealisationRequestRepository  # noqa: E402
+from app.services.realisation_request_service import (  # noqa: E402
+    RealisationRequestRepositories,
+    RealisationRequestService,
+)
+
+
+async def get_realisation_request_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> RealisationRequestService:
+    """Extension, write-off and reduction requests: finance data, recorded only. An approved
+    write-off or reduction books credit notes through the invoice-note service (ADR 0102); an
+    approved extension moves realisation deadlines through the realisation service."""
+    repos, lookups, signals = _payment_parts(db, ctx)
+    numbering = await get_numbering_service(db, ctx)
+    receivables = ReceivablesService(
+        ctx,
+        repos,
+        lookups,
+        numbering,
+        amounts_visible=_amounts_visible(current),
+        signals=signals,
+    )
+    return RealisationRequestService(
+        ctx,
+        RealisationRequestRepositories(
+            requests=RealisationRequestRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        numbering,
+        InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals),
+        RealisationService(
+            ctx,
+            repos,
+            lookups,
+            amounts_visible=True,
+            signals=signals,
+            shipping_bills=get_shipping_bills(db, ctx),
+        ),
+    )
+
+
+# --- end #283

@@ -259,3 +259,10 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.api.v1.endpoints import realisation_requests  # noqa: E402
+
+api_router.include_router(realisation_requests.router)
+# --- end #283
