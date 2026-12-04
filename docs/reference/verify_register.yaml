@@ -320,6 +320,79 @@ items:
     expert: customs broker
     anchors:
       - {path: app/packs/mx/immex.py, text: "the text of RGCE rule 4.3.1"}
+  # --- #143 MX identity
+  - id: MX-PADRON-REGISTRATIONS
+    country: MX
+    topic: Padrón de importadores, sector padrones and e.firma
+    assumed: The Padrón de Importadores is keyed to the RFC (no number of its own); the sector padrones are recorded by the sector numbers of RGCE 2026 Anexo 10 (16 import sectors in fr. I, 15 export sectors in fr. II), one registration per sector; each padrón is active or suspended; an e.firma certificate lasts at most four years (CFF art. 17-D). Read on Internet Archive copies of the official URLs (sat.gob.mx and diputados.gob.mx didn't answer).
+    used_in: Company registrations in the Mexico pack (SET-11, ONB-02, PTY-03).
+    why: A wrong sector list refuses a real sector registration or accepts one SAT doesn't have; a wrong e.firma validity misses the renewal reminder.
+    source: Ley Aduanera art. 59 fr. IV and art. 144 fr. XXXVI; RGCE 2026 Anexo 10 (DOF 14-01-2026, and later amendments); SAT Padrón de Importadores y Exportadores minisite; CFF art. 17-D.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/registrations.py, text: "the padrón registrations (keyed to the RFC"}
+  - id: MX-FISCAL-YEAR
+    country: MX
+    topic: Default fiscal-year start
+    assumed: January, since fiscal years coincide with the calendar year (CFF art. 11); a company starting after 1 January has an irregular first year ending 31 December.
+    used_in: New workspace default fiscal year (tenants may override).
+    why: A wrong default puts reports and numbering series in the wrong year.
+    source: Código Fiscal de la Federación art. 11 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/mx/pack.py, text: "January as the fiscal-year start for Mexican companies"}
+  - id: MX-RECORD-RETENTION
+    country: MX
+    topic: Record retention after a workspace is deleted
+    assumed: Trade documents are kept 10 years from their date (Código de Comercio art. 38), which covers CFF art. 30's five years from the related return (at most six years and three months from a document's date, the annual return being due within three months of the year end, LISR art. 9).
+    used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
+    why: Deleting too early breaks a legal duty; if art. 38's ten years run from a later date, documents are deleted early.
+    source: Código de Comercio art. 38; CFF art. 30; LISR art. 9 (diputados.gob.mx).
+    expert: lawyer
+    anchors:
+      - {path: app/packs/mx/facts.py, text: "ten years from the document's date as the Mexican record retention"}
+      - {data: "pack:MX:retention:COMMERCIAL_RECORDS"}
+  - id: MX-TAX-RECORDS-RETENTION
+    country: MX
+    topic: Tax records retention (CFF art. 30)
+    assumed: The accounting and the documents behind it are kept five years from the date the related returns were filed or were due (counted from the due date); longer for acts with lasting tax effects, records under appeal, and for the life of the company for deeds, capital changes and returns.
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes tax records early.
+    source: Código Fiscal de la Federación art. 30 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:retention:TAX_RECORDS"}
+  - id: MX-CUSTOMS-RECORDS-RETENTION
+    country: MX
+    topic: Pedimento electronic file retention
+    assumed: The electronic file of each pedimento (pedimento, annexes, acknowledgements, CFDIs, commercial invoices, payments, transport and insurance costs, contracts) is kept as part of the accounting for CFF art. 30's periods (Ley Aduanera art. 59 fr. V, as amended DOF 19-11-2025).
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Customs can ask for the file during an audit; deleting it early leaves the importer without proof of origin or value.
+    source: Ley Aduanera art. 59 fr. V (diputados.gob.mx); RGCE rules on the expediente electrónico.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:retention:CUSTOMS_RECORDS"}
+  - id: MX-WORKING-WEEK
+    country: MX
+    topic: Working week and holidays for deadlines
+    assumed: Saturday and Sunday are the weekend; holidays come from python-holidays (MX). CFF art. 12 also skips 5 May, names 1 December for the change of President (python-holidays has 1 October from 2024), and skips the SAT's general holiday periods except for filing and paying.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A missed holiday moves deadlines counted in working days by a day.
+    source: Código Fiscal de la Federación art. 12; Ley Federal del Trabajo art. 74; SAT's yearly general holiday announcement (DOF).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:calendar"}
+  - id: MX-RECORDS-LANGUAGE
+    country: MX
+    topic: Language of the accounting records
+    assumed: Accounting records are kept in Spanish even by a foreign merchant (Código de Comercio art. 37); nothing is assumed about CFDI or trade documents (the MX tax ticket covers CFDI).
+    used_in: Document languages for records (doc-languages, ADR 0243).
+    why: Records kept only in another language risk a fine and a sworn translation at the company's cost.
+    source: Código de Comercio art. 37 (diputados.gob.mx).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:document_language:RECORDS"}
+  # --- end #143
 
   # ------------------------------------------------------------------------- UAE
   - id: AE-TRN-PREFIX
