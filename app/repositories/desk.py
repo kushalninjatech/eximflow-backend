@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import any_, case, func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array, insert
+from sqlalchemy.dialects.postgresql import JSONB, array, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TimerStatus
@@ -280,7 +280,7 @@ class DeskTurnRepository(BaseRepository[DeskTurn]):
                 DeskTurn.case_id.in_(list(case_ids)),
                 DeskTurn.status == TurnStatus.COMPLETED.value,
             )
-            .distinct(DeskTurn.case_id)
+            .ext(distinct_on(DeskTurn.case_id))
             .order_by(DeskTurn.case_id, DeskTurn.created_at.desc(), DeskTurn.id.desc())
         )
         return {t.case_id: t for t in (await self.db.execute(stmt)).scalars()}
