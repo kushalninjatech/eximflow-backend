@@ -6,6 +6,7 @@ import re
 
 from app.core.constants import TradeDirection
 from app.packs.ae import customs
+from app.packs.ae.documents import DOCUMENT_DECLARATIONS
 from app.packs.ae.facts import (
     CALENDAR,
     CT_LAW,
@@ -16,6 +17,7 @@ from app.packs.ae.facts import (
     RETENTION,
     TAX_PERIOD_CHANGE,
     TAX_RECORD_TYPES,
+    TAX_TREATMENTS,
     TP_REGULATION,
 )
 from app.packs.ae.registrations import REGISTRATIONS
@@ -100,6 +102,16 @@ PACK = CountryPack(
         "Corporate tax period defaults to the Gregorian calendar year or the company's "
         "12-month accounting period; changes need FTA approval.",
         "Each emirate issues its own customs client / importer code.",
+        # --- #126 UAE VAT: no exchange control
+        # TODO(verify): that the UAE has no exchange control and no rule to repatriate or
+        # surrender export proceeds (Ministry of Economy, free repatriation of profits; CBUAE,
+        # open capital account), read 2026-12-04:
+        # https://www.moet.gov.ae/en/-/no-income-tax-and-full-profit-transfer
+        # https://centralbank.ae/media/q5aj3jyv/cbuae_working_paper_no_4.pdf
+        "No exchange control and no rule to repatriate or surrender export proceeds: the dirham "
+        "is pegged to the US dollar with an open capital account, and profits can be repatriated "
+        "in full.",
+        # --- end #126
     ),
     sources=(
         "https://taxsummaries.pwc.com/united-arab-emirates/corporate/tax-administration",
@@ -133,4 +145,8 @@ PACK = CountryPack(
     # --- #114 UAE customs
     customs_value=CUSTOMS_VALUE_RULES,
     # --- end #114
+    # --- #126 UAE VAT on exports
+    tax_treatments=TAX_TREATMENTS,
+    document_declarations=DOCUMENT_DECLARATIONS,
+    # --- end #126
 )
