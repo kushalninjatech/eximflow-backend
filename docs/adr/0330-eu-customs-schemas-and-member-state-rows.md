@@ -91,6 +91,65 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
   - Coverage: the EU export declaration row is now Deep, and so is the EU customs capability
     (`tests/packs/test_coverage.py` EXPECTED["EU"] customs: standard → deep).
 
+### Member-state e-invoicing, #211
+
+- **Schemes** live in `app/packs/eu/einvoice.py` (`MEMBER_STATE_E_INVOICE`) as `EInvoiceScheme`
+  rows with `member_state`, appended to the union-wide `E_INVOICE` in `app/packs/eu/pack.py`:
+  `SDI` (IT), `KSEF` (PL), `DE_E_RECHNUNG` (DE), `BE_PEPPOL` (BE) and `ES_VERIFACTU` (ES).
+  `get_pack("IT")` shows SDI; `get_pack("DE")` doesn't. Every row is to verify, sourced on the
+  national tax authority's pages and documents (read 2026-12-04).
+- **France keeps its one row.** The existing, verified `E_INVOICING_REPORTING` (FR) already
+  states e-invoicing (domestic B2B) and e-reporting (exports and intra-EU supplies) with the
+  2026/2027 phases, so no second French scheme is added (it would repeat the same law). E-reporting
+  gives an invoice no reference, so no French treatment links a scheme.
+- **Treatment links only where the scheme's law covers the supply.** A link
+  (`TaxTreatment.e_invoice`) means "this invoice needs that scheme's reference". It is a
+  member-state variant of the union row (same code, legend, destinations and evidence, plus the
+  link), never an edit of the union row:
+  - Italy, `INTRA_EU_SUPPLY` → `SDI`. Since 1 Jul 2022 cross-border supplies' data goes through
+    SDI by the invoice deadline (d.lgs. 127/2015 art. 1(3-bis); circolare 26/E/2022).
+  - Italy, **no** `EXPORT_EXEMPT` link. The same article excludes operations with a customs bill
+    (bolletta doganale), and a non-EU export always has its export declaration, so the law doesn't
+    require the SDI identifier on an export invoice (sending it is allowed and can be recorded).
+    The ticket expected the link "if sourced"; the source says otherwise.
+  - Poland, `EXPORT_EXEMPT` and `INTRA_EU_SUPPLY` → `KSEF`. KSeF's own pages say invoices for
+    intra-EU supplies and exports are issued in KSeF; the foreign buyer gets them outside KSeF.
+  - Germany, Belgium and Spain: no links. E-Rechnung and Peppol cover domestic B2B only;
+    VERI*FACTU records every invoice but gives it no reference to record.
+- **Shadowing, not ordering.** The EU pack appends the member-state variants after the union
+  rows (append-only), so the un-narrowed `EU` pack's `tax_treatment("EXPORT_EXEMPT")` and
+  `tax_treatment("INTRA_EU_SUPPLY")` still find the union rows. `CountryPack.narrowed_to` puts a
+  member state's own treatment in place of the union row with the same code, direction and
+  validity window (`app/packs/base.py`, a `# --- #211` block; review round): an Italian or Polish
+  pack lists one row per code, at the union row's position, so invoice-tax offers one option per
+  code and its default and chosen treatment (ADR 0281 §5) are the variant. Treatments only; other
+  member-state facts use their own codes and keep plain filtering.
+- **Italy's 1 Jul 2022 phase** states two rules: the cross-border data obligation (art.
+  1(3-bis), no threshold) and flat-rate taxpayers joining e-invoicing above EUR 25,000 (art.
+  1(3)). `EInvoiceScheme` allows one phase per start date, so the phase has no `threshold` and
+  the EUR 25,000 is in its scope text, never a gate on the cross-border obligation.
+- **References.** Identificativo SdI: alphanumeric, 1 to 36 characters (Specifiche tecniche,
+  `IdentificativoSdI_Type`). Numer KSeF: 35 characters, `NIP-YYYYMMDD-` + 12 upper-case hex +
+  `-` + a 2-character CRC-8 checksum; the checksum is checked for its shape only. The shape is
+  from KSeF's own leaflet (ksef.podatki.gov.pl); the hex character set only from the Ministry of
+  Finance IT centre's KSeF 2.0 documentation on GitHub.
+- **Germany's sources** are the BMF-Schreiben of 15 Oct 2024 (Rn. 13, 16, 62 to 65: scope,
+  receiving from 2025, EUR 800,000 and the 2027/2028 transition) and 15 Oct 2025 (UStAE 14.1 (4)
+  and (6)), with the BMF FAQ as a secondary source. The test is where both businesses are
+  established: a tax-exempt supply between two businesses established in Germany still needs an
+  e-invoice, a supply to a customer established abroad does not.
+- **Left out.** Spain's mandatory B2B e-invoicing (Real Decreto 238/2026) starts 12 or 24 months
+  after Orden HAC/1028/2026 (BOE-A-2026-20587, in force 6 Oct 2026), so from 6 Oct 2027 and
+  6 Oct 2028 per the Agencia Tributaria; Real Decreto-ley 43/2026 ties the VERI*FACTU deadline
+  to the last of these. The dates are in the VERI*FACTU row's note; no row yet, because the
+  decree's scope (which supplies and destinations) wasn't read. Next step: read RD 238/2026
+  (https://www.boe.es/eli/es/rd/2026/03/25/238) and add the row; register entry
+  `EU-ES-B2B-E-INVOICE`. Italy's foreign-buyer tax-id placeholders were not sourced.
+- **Consequences**: an Italian intra-EU invoice and a Polish export or intra-EU invoice ask for
+  the scheme's reference (when the entity is in scope on SET-04); German, Belgian, Spanish and
+  French export invoices never do. The EU pack's e-invoicing rows go up by five, which can raise
+  its computed depth in `tests/packs/test_coverage.py`.
+
 ### Import declaration (H1), import VAT, low-value duty and CBAM declarant, #197
 
 - **Schema** (`IMPORT_SCHEMA` in `app/packs/eu/customs.py`, on `IMPORT_DECLARATION`): the MRN of

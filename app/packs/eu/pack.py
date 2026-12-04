@@ -18,6 +18,7 @@ from app.packs.base import (
     TaxIdType,
 )
 from app.packs.eu.customs import EXPORT_SCHEMA, IMPORT_SCHEMA
+from app.packs.eu.einvoice import MEMBER_STATE_E_INVOICE, MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
@@ -119,8 +120,10 @@ PACK = CountryPack(
         "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
         "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02013R0952-20221212",
     ),
-    tax_treatments=TAX_TREATMENTS,
-    e_invoice=E_INVOICE,
+    # --- #211 member-state e-invoicing: member-state variants appended; narrowing puts each in
+    # place of the union row it shadows (`CountryPack.narrowed_to`).
+    tax_treatments=(*TAX_TREATMENTS, *MEMBER_STATE_TREATMENTS),
+    e_invoice=(*E_INVOICE, *MEMBER_STATE_E_INVOICE),
     retention=RETENTION,
     # --- #197: each member state's own row (import VAT) after the union-wide one; a member
     # state's pack puts its own first (`for_member_state`).
