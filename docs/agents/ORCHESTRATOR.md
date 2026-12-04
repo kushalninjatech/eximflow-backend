@@ -59,6 +59,16 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 - **Waves stop on real ticket gaps (4 of 15 this session: #128, #196, #283, and #55 earlier).** Answer with an amendment comment: decide, widen *Owns* minimally, re-scope ACs, split out a new ticket if needed (#396). Then resume in the next wave with `extra: "RESUMING: read the LATEST issue comment"`.
 - **Wave cost:** a 5-ticket Opus wave ≈ 2.5M subagent tokens and 45–90 min. A 4-ticket mixed wave ≈ 0.8M and 12 min.
 
+## 3d. Policies learned (orchestrator session 4, 2026-12-04)
+
+- **Run mypy before every push of a merged branch.** A keep-both conflict resolution appended an identical block twice (`AI_RUN_*` in copy.py); lint, heads and tests/scripts all passed and dev's `static` job went red. `scripts/agents/train_step.sh` now runs `uv run mypy` too.
+- **`train_resolve.py` keeps one side of `docs/product/API_PLAN.md`,** which has hand-written rows; it silently dropped #45's `GET /exceptions` row. After any merge, run tests/scripts (test_api_coverage catches it) and restore the row. Better: take the other side, re-add the ticket's own rows, regenerate.
+- **A train PR that conflicts with dev gets no CI.** Before relying on a stacked train's tail CI, merge the predecessor's final branch and dev into every branch, push, then wait for the tail run on that head.
+- **Each squash merge to dev starts a full dev run;** older dev runs are cancelled by the workflow's concurrency, so only the newest counts.
+- **Never edit a bash script while a background job runs it:** bash reads scripts as it executes, and the running copies break. Copy to a new file instead.
+- **Parallel orchestrators:** say which tickets and migration ids each owns; when dev breaks, check for an open fix PR and message the other sessions before opening one. A PR's green CI ran on its old base, so two fixes for the same breakage can both merge and cancel out (#435 + #436 → #442). Details in `docs/agents/LESSONS.md`.
+- **CI image pulls flake** (`ImageNotFound redis:…`): `gh run rerun <id> --failed`, then merge.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -94,58 +104,32 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
 
 ## 7. Current state (update before every restart)
 
-*As of 2026-12-03 13:45 IST (end of orchestrator session 3).*
+*As of 2026-12-05 01:15 IST (end of orchestrator session 4). Three orchestrator sessions ran in parallel from ~18:40: this one (trains 5–7 + singles), eximflow-b5 (country packs) and eximflow-de (E08/E10/E11/E12 backend batch). Each owns its tickets; see #351 for theirs.*
 
-- **Backend `dev`** = `130a4a2` (+ #395 if merged); Alembic head **0468**; `dev-contract` refreshed at 130a4a2. CI on `dev` pushes is the full gate (no local full gate this session).
-- **Merged this session (backend):**
-  - docs #393; #392 = #24.
-  - **#394**: test-only fix for stale "country without a pack" premises.
-  - **train 2**: #384 #25 (+ a fix so skeleton packs fall back to `_global` declaration types, `registry.declarations_of`), #385 #27, #386 #49, #387 #68, #388 #79, #389 #92, #390 #19, #391 #37.
-  - **#403**: fixed the XLSX template byte-stability flake (openpyxl stamps `dcterms:modified` on save).
-  - **train 3**: #397 #55, #398 #31, #399 #128 (+ a fix: one `FactStatus` enum), #400 #196, #401 #297, #402 #315.
-
-  All of these issues are closed.
-- **Merged (frontend):** #174 = #74, #175 = #6 (issues closed).
-- **Open:** **#395 = #141 Arabic documents**. Dev (with train 3) is merged in; the conflict in `compose/context.py` was resolved by keeping both `lang/dir/font_faces` (#141) and `statements` (#128). CI is running: merge when green, close #141, refresh `dev-contract`. The frontend may need a typed-client regen for the `languages` field change.
-- **Built, reviewed, re-checked, NOT pushed (train 4, next session's first job):**
-  - #283 realisation requests (0464)
-  - #318 claims register (0469)
-  - #185 playbooks (0491)
-  - #253 dashboards (0493)
-  - #319 calls/meetings log (0499)
-
-  Worktrees are `eximflow-wt/t-<n>` on `t/<n>-…`; the PR text is in `.scratch/PR.md`. All five were built on dev `91675e1`, with `down_revision` 0301. Train builder: rebase each onto the previous one (never pushed, so rebase is allowed) in the order 283 → 318 → 185 → 253 → 319. Re-chain 0464→0468, 0469→0464, 0491→0469, 0493→0491, 0499→0493. Then open PRs, let only the tail's CI run, and merge with `scripts/agents/train_next.sh`.
-- **Ready next:**
-  - **#396** outgoing payments settle supplier bills (new this session; risk:high, opus; #196 is merged, so it is unblocked).
-  - E10 wave 0 rest: #214 share links, #323 accounting sync framework, #349 import LC (all risk:high, opus).
-  - E11 wave 0: #173 outside people (risk:high), #255 sales agents.
-  - Frontend #44–#46, #61, #136.
-- **Orchestrator decisions taken this session (the owner may revisit; each is in the issue comments):**
-  - #141: Amiri font instead of Noto Naskh Arabic; a language guard (Arabic only for CI/PI/PL when explicitly asked for).
-  - #128: `ready_to_ship` → the `docs` stage; derived requirement codes `REF_/REG_/STMT_`; manual moves get 409, derived moves are held back.
-  - #196: settlement split out to #396.
-  - #283: option A. Write-offs and reductions become internal credit notes on the invoices; timer re-arm was dropped until E06 deadline alerts.
+- **Backend `dev`**: Alembic head **0520** after this session's merges. CI on `dev` pushes is the full gate.
+- **Merged this session (backend), all issues closed:**
+  - **train 4**: #283 (#405), #318 (#406; orchestrator test amendment: the `{claim_id}` ban dropped, `claims` is a resource), #185 (#407), #253 (#408), #319 (#409).
+  - **#410** external invitations in the auth directory (#412; ADR 0450). Owner item: Clerk's "Membership required" must be off before portal sign-in.
+  - **train 5**: #40 (#413), #41 (#414), #45 (#415), #46 (#416), #51 (#417), #210 (#418), #36 (#419), #50 (#420), #186 (#421), #396 (#422), #323 (#423), #255 (#424).
+  - **train 6**: #349 (#426), #214 (#427, option C: 403 `share_link_needs_approver`, no new action type), #274 (#428), #241 (#429), #411 (#430; ADR 0451, migration 0581).
+  - **train 7**: #235 (#432), #233 (#433).
+  - **singles**: #249 (#425), #173 (#445; migration 0520 re-chained onto 0433), #259 (#434), #111 (#431).
+  - **fixes**: #436 + #442 (copy.py duplicate block, see LESSONS), #443 (RFQ tests read events by type).
+- **Merged (frontend), issues closed:** #45 (#176), typed-client sync (#177), #7 (#178), #46 (#179), #61 (#180), #136 (#181), #44 (#182).
+- **Open / not merged:** nothing from this session's queue (train 4, #396, E10, E11 and frontend #44–46 #61 #136 are all merged). Open backend PRs at stop belong to eximflow-b5 (packs: #457–#463) and eximflow-de (#455; its in-progress tickets are #324 #308 #295 #285 #220 #199 #146 #74). No open frontend PRs.
+- **Orchestrator decisions this session (in the issue comments; the owner may revisit):**
+  - #318: `/claims/{claim_id}` allowed (claims is its own resource).
+  - #214: share links take option C (members without `approvals:decide` asking for commercial values or downloads get 403 `share_link_needs_approver`).
+  - #233: option (a), B/L particulars block renders only when set; the compose_service hooks were accepted.
+  - FE #44: backend shape wins; desk accuracy moved desk-local; scope widening accepted.
+  - FE #46: `DesksApi.wake` keeps a placeholder `DeskTurn` from the 202.
+  - #111: copy.py labels + one appended inventory test accepted.
 - **Follow-ups to ticket:**
-  - **New this session:**
-    - Arabic PDF bytes are not deterministic on Linux CI (the test was dropped from #141), so regenerating an Arabic document always creates a new version.
-    - #55: with `MAILER_PROVIDER=none` the support email item fails visibly as `no_handler`.
-    - #31: a stored zone that came from the country fallback reads `exact=True` (there is no provenance column).
-    - #283: an approved extension blocks undoing that record's payment allocation; a payment matched after an extension gets the pack's deadline, not the extended one; India's `above_pack_limit` compares invoice totals.
-    - #318: received-claim audit withholds amounts; reopening keeps `rejection_reason`.
-    - #253: team widgets on personal saved views need a rule.
-    - #128: `fact_status` reads `to_verify` on every legacy document rule.
-    - #128/#141: other services still count non-document requirement rows (#128's review: `shipment_summary_service`, `operations_service`; partly fixed).
-  - **Carried over:**
-    - FE: the production bundle still ships mock code (`scripts/check-prod-bundle.mjs`); FE e2e failures on main; FE `approvals/http.ts` doesn't send the reject `reason_code`; es/fr/ar strings from the sync PR need translator review; FE `demoted_reason` lacks `gate_reset`; report keys differ between FE and the contract.
-    - BE:
-      - `POST /outbox/{id}/report-wrong` is missing from the contract.
-      - `invoice.imported` is not in the Tally hook's EVENT_SOURCES.
-      - Flaky `test_ai_assist.py::test_a_verbatim_quote_and_an_offered_variant_are_used`.
-      - The EU XI VAT check is VERIFIED while GB's is UNOFFICIAL.
-      - The demo seed sets `always_ask` for every automation.
-      - ADR 0301 §6 and ADR 0280 roll-forward.
-      - `test_exceptions_api.py` tie order.
-      - Golden eval suites.
-      - `PLANNED_KINDS` drift.
-      - The roles matrix lacks `screening:*`.
-- **Owner decisions open:** `docs/product/DECISIONS.md` and #351; ADR 0250 decision 9; ADR 0301 §6; the decisions listed above. Note: `eximflow-backend` is a **public** repository.
+  - #235: RFQ sending proposes with `automation=FOLLOW_UPS`; a dedicated automation key needs an approvals CHECK migration.
+  - #233: with no incoterm `master_values.freight_terms` is null but si.html.j2 prints "Collect".
+  - #173: no index on `external_access_grants (tenant_id, subject_type, subject_id)`; `redirect_url` is null until the portal sign-in ticket.
+  - FE #46: `wake` should return `DeskWakeRead`; `turnsOf` should take the cap; `GET /desks` is still mocked (backend #67).
+  - FE #44: desks accuracy http stub; `?job=` validation; `pendingCount` ICU plural.
+  - #40: no indexes on its date-range queries. #61 FE: the http e2e suite has not been run (needs a seeded backend). FE sync: `trade_flow` hardcoded "direct"; mock rule engine skips rules without a document type; 7 operations have no screen. #396: events carry no amounts; `payments:write` → `finance:write`. #255 route sits under /orders/sales-orders.
+  - Carried over from session 3: see git history of this section (PR #404).
+- **Owner decisions open:** `docs/product/DECISIONS.md` and #351; ADR 0250 decision 9; ADR 0301 §6; the decisions above. `eximflow-backend` is a **public** repository.
