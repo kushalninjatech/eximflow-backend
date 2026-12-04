@@ -1,7 +1,7 @@
 """si drafts: the editable shipping instructions of a shipment
 
 Revision ID: 0433
-Revises: 0499
+Revises: 0523
 Create Date: 2026-12-04
 
 Written by hand (ADR 0353).
@@ -24,7 +24,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0433"
-down_revision: str | None = "0499"
+down_revision: str | None = "0523"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
