@@ -12,7 +12,12 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
-from app.clients.auth.base import DirectoryError, InvitationRequest, OrganizationDirectory
+from app.clients.auth.base import (
+    DirectoryError,
+    InvitationRequest,
+    OrganizationDirectory,
+    UserInvitationRequest,
+)
 from app.clients.channels.base import SendError, SendResult
 from app.core.access_constants import AuthOutboxKind
 from app.core.tenancy import TenantContext
@@ -31,6 +36,20 @@ class RevokePayload(_Payload):
 class RemoveMemberPayload(_Payload):
     org_external_id: str
     user_subject: str
+
+
+class ExternalInvitePayload(_Payload):
+    """`auth.external_invitation.create` (ADR 0450). The tenant and the invitation key come
+    from the outbox item, never from here: a `tenant_id` or `invitation_key` is ignored."""
+
+    email: str
+    external_user_id: str
+    redirect_url: str | None = None
+    expires_in_days: int | None = None
+
+
+class ExternalRevokePayload(_Payload):
+    external_id: str
 
 
 class OrganizationActionSender:
@@ -69,6 +88,23 @@ class OrganizationActionSender:
                         remove.org_external_id, remove.user_subject
                     )
                     return SendResult(provider=None, provider_message_id=None)
+                case AuthOutboxKind.EXTERNAL_INVITE:
+                    invite = ExternalInvitePayload.model_validate(dict(payload))
+                    user_invitation = UserInvitationRequest(
+                        email=invite.email,
+                        tenant_id=str(ctx.tenant_id),
+                        external_user_id=invite.external_user_id,
+                        invitation_key=idempotency_key,
+                        redirect_url=invite.redirect_url,
+                        expires_in_days=invite.expires_in_days,
+                    )
+                    created = await self._directory.create_user_invitation(user_invitation)
+                    # None for an existing user: no invitation exists, nothing to revoke later.
+                    return SendResult(provider=None, provider_message_id=created.external_id)
+                case AuthOutboxKind.EXTERNAL_REVOKE:
+                    withdraw = ExternalRevokePayload.model_validate(dict(payload))
+                    await self._directory.revoke_user_invitation(withdraw.external_id)
+                    return SendResult(provider=None, provider_message_id=withdraw.external_id)
         except ValidationError as exc:
             raise SendError("malformed auth outbox payload", retryable=False) from exc
         except DirectoryError as exc:
