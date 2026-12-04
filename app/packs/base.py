@@ -556,6 +556,9 @@ class RealisationScheme:
     periods: tuple[RealisationPeriod, ...] = ()
     # The certificate people import to complete realisation (ADR 0104), if the pack has one.
     certificate: CertificateFormat | None = None
+    # --- #283 realisation requests: what the pack allows (ADR 0375); none -> request_not_in_pack.
+    requests: tuple[RealisationRequestRule, ...] = ()
+    # --- end #283
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
@@ -1143,3 +1146,215 @@ class ScripTerms:
         """The default expiry: `validity_months` after the scrip's creation (a 29 Feb creation
         expires on the 28th in a common year)."""
         return add_months(issued_on, self.validity_months)
+
+
+# --- #283 realisation requests
+# Extension, write-off and reduction requests for unrealised export proceeds (ADR 0375). The pack
+# says which kinds its regulator allows, who decides and the limits it publishes. Limits are
+# advisory: a request above one is still recorded, with an `above_pack_limit` warning, because
+# the bank decides. A pack without a rule for a kind refuses it (never a generic fallback).
+
+
+class RealisationRequestKind(StrEnum):
+    EXTENSION = "extension"  # more time to realise the proceeds
+    WRITE_OFF = "write_off"  # nothing more will be realised of an amount
+    REDUCTION = "reduction"  # the export value is reduced (claim, discount, short payment)
+
+
+class RequestLimitMeasure(StrEnum):
+    """What a limit is compared with."""
+
+    # Whole months from the latest current deadline to the requested date.
+    EXTENSION_MONTHS = "extension_months"
+    # The requested amount as a percentage of the invoices' total value.
+    PERCENT_OF_EXPORT_VALUE = "percent_of_export_value"
+    # Each invoice's value (per invoice / shipping bill), in the limit's currency.
+    EXPORT_VALUE = "export_value"
+    # The requested amount, in the limit's currency.
+    AMOUNT = "amount"
+
+
+_MONEY_MEASURES = frozenset({RequestLimitMeasure.EXPORT_VALUE, RequestLimitMeasure.AMOUNT})
+_HUNDRED = Decimal(100)
+
+
+@dataclass(frozen=True, slots=True)
+class RequestLimit:
+    """A limit the regulator publishes for a request kind, effective-dated, with its sources."""
+
+    key: str
+    label: str
+    measure: RequestLimitMeasure
+    value: Decimal
+    sources: tuple[str, ...]
+    # When the sources were read (the citation's access date).
+    accessed_on: date | None = None
+    currency: str | None = None  # money measures only
+    effective_from: date | None = None  # inclusive
+    effective_to: date | None = None  # inclusive
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.value <= 0:
+            raise ValueError("a request limit is positive")
+        if (self.measure in _MONEY_MEASURES) != (self.currency is not None):
+            raise ValueError("money limits carry a currency; other limits don't")
+        if self.effective_from and self.effective_to and self.effective_to < self.effective_from:
+            raise ValueError("a limit can't end before it starts")
+        if not self.sources:
+            raise ValueError("a request limit cites its sources")
+
+    @property
+    def unit(self) -> str:
+        if self.measure is RequestLimitMeasure.EXTENSION_MONTHS:
+            return "months"
+        if self.measure is RequestLimitMeasure.PERCENT_OF_EXPORT_VALUE:
+            return "percent"
+        assert self.currency is not None
+        return self.currency
+
+    def applies(self, on: date) -> bool:
+        if self.effective_from is not None and on < self.effective_from:
+            return False
+        return self.effective_to is None or on <= self.effective_to
+
+
+@dataclass(frozen=True, slots=True)
+class RealisationRequestRule:
+    """What the pack's regulator allows for one kind of request."""
+
+    kind: RealisationRequestKind
+    authority: str  # who decides, e.g. "Authorised Dealer (AD) bank"
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    limits: tuple[RequestLimit, ...] = ()
+    required_documents: tuple[str, ...] = ()
+    # The letter template the letter ticket renders (a key, not a file).
+    letter_template: str | None = None
+    notes: tuple[str, ...] = ()
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.sources:
+            raise ValueError("a request rule cites its sources")
+        keys = [limit.key for limit in self.limits]
+        if len(keys) != len(set(keys)):
+            raise ValueError("request limit keys must be unique within a rule")
+
+    def limits_on(self, on: date) -> tuple[RequestLimit, ...]:
+        return tuple(limit for limit in self.limits if limit.applies(on))
+
+
+def request_rule(
+    scheme: RealisationScheme | None, kind: RealisationRequestKind
+) -> RealisationRequestRule | None:
+    """The scheme's rule for `kind`, or None when the pack has none (409 request_not_in_pack)."""
+    if scheme is None:
+        return None
+    return next((r for r in scheme.requests if r.kind is kind), None)
+
+
+@dataclass(frozen=True, slots=True)
+class RequestInvoice:
+    """One invoice of a request as the limit checks read it."""
+
+    ref: str
+    currency: str
+    total: Decimal
+    # The invoice's value in the workspace's base currency at its booked rate, when it has one.
+    base_currency: str | None = None
+    base_total: Decimal | None = None
+
+    def value_in(self, currency: str) -> Decimal | None:
+        if currency == self.currency:
+            return self.total
+        if currency == self.base_currency and self.base_total is not None:
+            return self.base_total
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class RequestFacts:
+    on: date  # the day the request is checked
+    currency: str
+    invoices: tuple[RequestInvoice, ...]
+    amount: Decimal | None = None
+    requested_date: date | None = None
+    current_deadline: date | None = None  # the latest deadline the request moves
+
+
+@dataclass(frozen=True, slots=True)
+class RequestFinding:
+    """`above_pack_limit` (the request is above the limit) or `limit_not_checked` (the facts
+    can't be compared with it, e.g. no rate to the limit's currency)."""
+
+    code: str
+    limit: RequestLimit
+    actual: Decimal | None = None
+    invoice_ref: str | None = None
+
+
+def _months_later(day: date, months: int) -> date:
+    month = day.month - 1 + months
+    year = day.year + month // 12
+    month = month % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _whole_months(start: date, end: date) -> int:
+    """The fewest whole months after `start` that reach `end`."""
+    months = (end.year - start.year) * 12 + end.month - start.month
+    months = max(months, 0)
+    while _months_later(start, months) < end:
+        months += 1
+    return months
+
+
+def check_request(rule: RealisationRequestRule, facts: RequestFacts) -> list[RequestFinding]:
+    """Compare a request with the rule's limits in force on `facts.on` (advisory only)."""
+    out: list[RequestFinding] = []
+    for limit in rule.limits_on(facts.on):
+        if limit.measure is RequestLimitMeasure.EXTENSION_MONTHS:
+            if facts.requested_date is None:
+                continue
+            if facts.current_deadline is None:
+                out.append(RequestFinding("limit_not_checked", limit))
+                continue
+            months = _whole_months(facts.current_deadline, facts.requested_date)
+            if months > limit.value:
+                out.append(RequestFinding("above_pack_limit", limit, Decimal(months)))
+        elif limit.measure is RequestLimitMeasure.PERCENT_OF_EXPORT_VALUE:
+            if facts.amount is None:
+                continue
+            total = sum((i.total for i in facts.invoices), Decimal(0))
+            if total <= 0:
+                out.append(RequestFinding("limit_not_checked", limit))
+                continue
+            percent = facts.amount * _HUNDRED / total
+            if percent > limit.value:
+                out.append(
+                    RequestFinding("above_pack_limit", limit, percent.quantize(Decimal("0.01")))
+                )
+        elif limit.measure is RequestLimitMeasure.EXPORT_VALUE:
+            assert limit.currency is not None
+            for invoice in facts.invoices:
+                value = invoice.value_in(limit.currency)
+                if value is None:
+                    out.append(RequestFinding("limit_not_checked", limit, invoice_ref=invoice.ref))
+                elif value > limit.value:
+                    out.append(
+                        RequestFinding("above_pack_limit", limit, value, invoice_ref=invoice.ref)
+                    )
+        else:  # AMOUNT
+            if facts.amount is None:
+                continue
+            if limit.currency != facts.currency:
+                out.append(RequestFinding("limit_not_checked", limit))
+            elif facts.amount > limit.value:
+                out.append(RequestFinding("above_pack_limit", limit, facts.amount))
+    return out
+
+
+# --- end #283

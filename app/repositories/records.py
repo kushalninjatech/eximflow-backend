@@ -301,6 +301,21 @@ class FileLinkRepository(BaseRepository[FileLink]):
         return rows, encode_cursor((last.created_at, last.id))
 
 
+# --- #319 interactions
+@dataclass(frozen=True)
+class InteractionFilters:
+    subject_type: str | None = None
+    subject_id: uuid.UUID | None = None
+    # The subject types the caller may read (None: a single record was asked for).
+    subject_types: Sequence[str] | None = None
+    created_by: uuid.UUID | None = None
+    kinds: Sequence[str] = ()
+    occurred_from: datetime | None = None
+    occurred_before: datetime | None = None
+    contact_id: uuid.UUID | None = None
+    include_archived: bool = False
+
+
 class InteractionRepository(BaseRepository[Interaction]):
     model = Interaction
 
@@ -322,6 +337,45 @@ class InteractionRepository(BaseRepository[Interaction]):
             limit=limit,
             descending=True,
         )
+
+    # --- #319 interactions
+    async def search(
+        self,
+        filters: InteractionFilters,
+        *,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[Interaction], str | None]:
+        """Interactions newest first; archived ones only with `include_archived`."""
+        stmt = select(Interaction)
+        if not filters.include_archived:
+            stmt = stmt.where(Interaction.archived_at.is_(None))
+        if filters.subject_type is not None:
+            stmt = stmt.where(Interaction.subject_type == filters.subject_type)
+        if filters.subject_id is not None:
+            stmt = stmt.where(Interaction.subject_id == filters.subject_id)
+        if filters.subject_types is not None:
+            stmt = stmt.where(Interaction.subject_type.in_(filters.subject_types))
+        if filters.created_by is not None:
+            stmt = stmt.where(Interaction.created_by == filters.created_by)
+        if filters.kinds:
+            stmt = stmt.where(Interaction.kind.in_(filters.kinds))
+        if filters.occurred_from is not None:
+            stmt = stmt.where(Interaction.occurred_at >= filters.occurred_from)
+        if filters.occurred_before is not None:
+            stmt = stmt.where(Interaction.occurred_at < filters.occurred_before)
+        if filters.contact_id is not None:
+            stmt = stmt.where(Interaction.contact_id == filters.contact_id)
+        return await self.page(
+            stmt,
+            sort=[Interaction.occurred_at, Interaction.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    async def get_locked(self, interaction_id: uuid.UUID) -> Interaction | None:
+        return await self.get_for_update(interaction_id)
 
 
 @dataclass(frozen=True)
