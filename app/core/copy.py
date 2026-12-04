@@ -6579,3 +6579,14 @@ EVENT_LINES.update(
         "interaction.archived": RECORD_EVENT_LINES["interaction.archived"],
     }
 )
+
+
+# --- #411 desk item states
+DESK_ITEM_STATE_LABELS: Final[dict[str, str]] = {
+    "done": "Done",
+    "waiting_for_you": "Waiting for you",
+    "scheduled": "Scheduled",
+    "in_progress": "In progress",
+    "blocked": "Blocked",
+    "open": "Open",
+}
