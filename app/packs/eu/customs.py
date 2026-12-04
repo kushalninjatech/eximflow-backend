@@ -10,15 +10,17 @@ customs broker filed and what customs did; nothing here files anything.
 
 Read on 2026-12-04 (every datum below stays `to_verify` until a customs broker signs it off):
 - Implementing Regulation (EU) 2021/235, Annex I (= Annex B to Implementing Regulation (EU)
-  2015/2447, formats and codes): the MRN layout (D.E. 12 01, previous document) and its procedure
-  identifier table, declaration types (D.E. 11 01), procedure codes (1/10: requested + previous,
-  2 + 2 digits), additional procedure (D.E. 11 10), delivery terms (D.E. 14 01), location of goods
-  (D.E. 16 15) and the customs office reference (D.E. 17 01, an8). EUR-Lex returned empty pages;
-  the text was read from the EU Publications Office copy of the Official Journal (L 63, 23.2.2021).
+  2015/2447, formats and codes): the MRN layout (D.E. 12 01 001 000, previous document) and its
+  procedure identifier table, declaration types (D.E. 11 01), procedure (D.E. 11 09: requested
+  procedure 11 09 001 + previous procedure 11 09 002, 2 + 2 digits), additional procedure
+  (D.E. 11 10), delivery terms (D.E. 14 01), location of goods (D.E. 16 15) and the customs offices
+  of exit (D.E. 17 01) and of export (D.E. 17 02), whose reference numbers are an8. Its Annex II
+  (= Annex C, the transitional formats) gives the dataset columns each procedure letter belongs
+  to. EUR-Lex returned empty pages; the text was read from the EU Publications Office copy of the
+  Official Journal (L 63, 23.2.2021).
 - Irish Revenue, AES Trader Guide - UCC Final Mode v1.0 (06/08/2026), AES Code Lists v7.30 and AES
   Message Structures v7.32: a member state's B1 implementation of the same EUCDM data (formats,
   requested procedures per dataset, IE529 release for export, IE599 export notification).
-- Italian customs (ADM), FAQ Table 50: the procedure identifier codes used by AES-P1.
 - European Commission, AES page: the office of exit informs the office of export of the exit.
 """
 
@@ -61,14 +63,13 @@ AES_MESSAGES: Final = (
     "https://www.revenue.ie/en/online-services/support/software-developers/documents/aes/"
     f"aes-message-structures.pdf (AES Message Structures v7.32: IE529, IE599; {READ_ON})"
 )
-ADM_TABLE_50: Final = f"https://adm.gov.it/portale/faq-domande-e-risposte (Table 50; {READ_ON})"
 EC_AES: Final = (
     "https://taxation-customs.ec.europa.eu/online-services/online-services-and-databases-customs/"
     f"automated-export-system-aes_en ({READ_ON})"
 )
 
 # ---------------------------------------------------------------------------------------------
-# The MRN (Annex B, D.E. 12 01): year n2 + country a2 + unique id an12 + procedure identifier a1 +
+# The MRN (Annex B, D.E. 12 01 001 000): year n2 + country a2 + unique id an12 + procedure identifier a1 +
 # check digit an1. National administrations may put their office reference in the first six
 # characters of the unique id. The annex says the check digit covers the whole MRN but doesn't
 # give the algorithm, so the 18th character is checked for its shape only.
@@ -79,7 +80,8 @@ MRN_HINT: Final = (
     "letter and a check character, e.g. 26DE123456789012A3"
 )
 
-# Annex B, codes for field 4 (procedure identifier) and the datasets they belong to.
+# Annex B, D.E. 12 01 001 000: "Codes to be used in field 4 Procedure identifier", every letter of
+# the table as it stands (OJ L 63, 23.2.2021). Any other letter isn't a procedure identifier.
 # TODO(verify): the MRN procedure identifier table against the consolidated Annex B.
 PROCEDURE_IDENTIFIERS: Final[dict[str, str]] = {
     "A": "export only",
@@ -90,13 +92,20 @@ PROCEDURE_IDENTIFIERS: Final[dict[str, str]] = {
     "J": "transit declaration only",
     "K": "transit declaration and exit summary declaration",
     "L": "transit declaration and entry summary declaration",
-    "M": "proof of the customs status of Union goods or customs goods manifest",
+    "M": "transit declaration and exit summary declaration and entry summary declaration",
+    "P": "proof of the customs status of Union goods or customs goods manifest",
     "R": "import declaration only",
     "S": "import declaration and entry summary declaration",
     "T": "entry summary declaration only",
+    "U": "temporary storage declaration",
     "V": "introduction of goods in relation with special fiscal territories",
+    "W": "temporary storage declaration and entry summary declaration",
+    "Z": "arrival notification",
 }
-# A (B1, B2, B3, C1), B (those combined with an exit summary) and E (B4) are export declarations.
+# The export letters and their datasets (Annex B to DA 2015/2446): A export only (B1, B2, B3, C1),
+# B the same combined with an exit summary (A1 or A2), E dispatch to special fiscal territories
+# (B4). The dataset columns are those the transitional table gives for the same letters (Annex C,
+# IR 2021/235 Annex II); its A, B and E read the same as Annex B's.
 EXPORT_LETTERS: Final = frozenset("ABE")
 # Declaration type (D.E. 11 01): EX for B1, B2 and C1; CO for B3 and B4. A and B cover both
 # (B3 is CO); E is B4 only, so it goes with CO.
@@ -110,7 +119,8 @@ DECLARATION_TYPES: Final = (
     ("CO", "CO: Union goods to or from special fiscal territories, or warehoused for refunds"),
 )
 
-# Procedure (1/10): requested procedure (2 digits) followed by the previous one (2 digits).
+# Procedure (D.E. 11 09): requested procedure (11 09 001, 2 digits) followed by the previous
+# procedure (11 09 002, 2 digits).
 # Requested procedures per export dataset (AES Trader Guide §3): B1 and C1 10, 11, 23, 31; B2 21,
 # 22; B3 76, 77; B4 10. Others are a warning, not an error: national lists may add codes.
 # TODO(verify): the requested procedures an export declaration takes.
@@ -131,8 +141,9 @@ EXPORT_REQUESTED_PROCEDURES: Final[dict[str, str]] = {
 ADDITIONAL_PROCEDURE: Final = re.compile(r"[A-Z0-9]{3}")
 SUPPORTING_DOCUMENT: Final = re.compile(r"[A-Z0-9]{4}")
 
-# Customs office reference (D.E. 17 01, also used for the office of export): an8, the country
-# (2 letters) then six characters for the office, e.g. DE004851.
+# Customs office references: office of exit D.E. 17 01, office of export D.E. 17 02. Both reference
+# numbers (17 01 001 000, 17 02 001 000) are an8 with the structure Title II gives under
+# 17 01 001 000: the country (2 letters) then six characters for the office, e.g. DE004851.
 # TODO(verify): customs office reference numbers are 2 letters + 6 letters or digits.
 OFFICE: Final = r"[A-Z]{2}[A-Z0-9]{6}"
 OFFICE_HINT: Final = "8 characters: country code + 6 letters or digits, e.g. DE004851"
@@ -166,7 +177,6 @@ PROVENANCE: Final[dict[str, Provenance]] = {
     "mrn_layout": to_verify(
         ANNEX_B,
         ANNEX_B_ELI,
-        ADM_TABLE_50,
         what=(
             "Customs broker (EU): the 18-character MRN layout (year, country, 12-character unique "
             "id, procedure letter, check character) against the consolidated Annex B."
@@ -174,10 +184,10 @@ PROVENANCE: Final[dict[str, Provenance]] = {
     ),
     "procedure_identifier": to_verify(
         ANNEX_B,
-        ADM_TABLE_50,
+        ANNEX_B_ELI,
         what=(
             "Customs broker (EU): procedure letters A, B and E mark export declarations, E goes "
-            "with declaration type CO, and the full letter table is current."
+            "with declaration type CO, and the full letter table of D.E. 12 01 001 000 is current."
         ),
     ),
     "check_character": to_verify(
@@ -200,8 +210,8 @@ PROVENANCE: Final[dict[str, Provenance]] = {
         AES_TRADER_GUIDE,
         AES_CODE_LISTS,
         what=(
-            "Customs broker (EU): the procedure is requested + previous procedure (4 digits, "
-            "e.g. 1000) and the requested procedures per export dataset."
+            "Customs broker (EU): the procedure (D.E. 11 09) is requested + previous procedure "
+            "(4 digits, e.g. 1000) and the requested procedures per export dataset."
         ),
     ),
     "additional_procedure": to_verify(
@@ -216,8 +226,8 @@ PROVENANCE: Final[dict[str, Provenance]] = {
         ANNEX_B,
         AES_TRADER_GUIDE,
         what=(
-            "Customs broker (EU): office of export and office of exit references are an8, the "
-            "country code followed by 6 characters."
+            "Customs broker (EU): office of export (D.E. 17 02) and office of exit (D.E. 17 01) "
+            "references are an8, the country code followed by 6 characters."
         ),
     ),
     "location_of_goods": to_verify(

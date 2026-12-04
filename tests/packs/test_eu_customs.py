@@ -194,12 +194,38 @@ def test_ac2_mrn_shape_is_refused(number: str) -> None:
     assert _errors(_export(number=number)) == ["number_format"]
 
 
-@pytest.mark.parametrize("letter", ["C", "D", "J", "R", "T", "V", "Z"])
+@pytest.mark.parametrize("letter", ["C", "D", "J", "M", "P", "R", "T", "U", "V", "W", "Z", "F"])
 def test_ac2_mrn_shape_and_procedure_letter(letter: str) -> None:
     number = f"26DE123456789012{letter}3"
     assert len(number) == 18
     issues = _issues(_export(number=number))
     assert issues == [("number", "mrn_procedure_letter", IssueSeverity.ERROR)]
+
+
+def test_ac2_the_letter_table_is_annex_b_d_e_12_01_001() -> None:
+    """Every letter of the Annex B table (OJ L 63, 23.2.2021), with Annex B's meaning for M."""
+    assert set(PROCEDURE_IDENTIFIERS) == set("ABCDEJKLMPRSTUVWZ")
+    assert PROCEDURE_IDENTIFIERS["M"] == (
+        "transit declaration and exit summary declaration and entry summary declaration"
+    )
+    assert PROCEDURE_IDENTIFIERS["P"].startswith("proof of the customs status")
+
+
+@pytest.mark.parametrize(
+    ("letter", "said"),
+    [
+        ("M", "marks transit declaration and exit summary declaration and entry summary"),
+        ("P", "marks proof of the customs status of Union goods"),
+        ("U", "marks temporary storage declaration."),
+        ("W", "marks temporary storage declaration and entry summary declaration."),
+        ("Z", "marks arrival notification."),
+        ("F", "isn't a procedure letter."),
+    ],
+)
+def test_ac2_letter_message_follows_annex_b(letter: str, said: str) -> None:
+    number = f"26DE123456789012{letter}3"
+    issues, _, _ = validate_declaration(EU, _type(), _export(number=number))
+    assert said in issues[0].message
 
 
 @pytest.mark.parametrize(

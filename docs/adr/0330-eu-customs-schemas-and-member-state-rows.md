@@ -6,7 +6,7 @@
   provenance), ADR 0012 (pack shape)
 - Screens: CUS-01…CUS-07, SHP-03, SET-11
 - Shared by the `[PACK-EU]` tickets: this one (#190, the export declaration) writes it; the others
-  append their own section below.
+  append their own section at the end, under "Per-ticket sections".
 
 ## Context
 
@@ -37,23 +37,38 @@ v1.0 of 06/08/2026, AES Code Lists v7.30, AES Message Structures v7.32).
 3. **Pack fields are optional.** We record what the broker filed; the shapes and rules run on what
    is given. A declaration with only its MRN, date and office is valid (the DE acceptance case).
 
+## Consequences
+
+- Each EU declaration type that gets a schema makes the EU pack's customs capability Deep (a schema
+  with fields, rules and events), the same for every member state.
+- Member states share the union-level schema; a national difference is a pack fact with
+  `member_state`, so adding one never changes core code.
+
+## Per-ticket sections
+
+Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions and consequences.
+
 ### Export declaration (AES), #190
 
-- **MRN** (Annex B, D.E. 12 01): year n2 + country a2 + unique id an12 + procedure identifier a1 +
-  check digit an1, pattern `\d{2}[A-Z]{2}[A-Z0-9]{12}[A-Z][A-Z0-9]`. Annex B says the check digit
-  covers the whole MRN but gives no algorithm, so the 18th character is checked for its shape only
-  and stays to verify.
-- **Procedure identifier** (17th character): A export only, B export + exit summary declaration,
-  E dispatch to special fiscal territories (B4) are export declarations; C (exit summary only), D
-  (re-export notification) and the transit, import and entry letters are refused
-  (`mrn_procedure_letter`). With a declaration type given, E goes with CO, not EX
-  (`mrn_procedure_letter_mismatch`).
+- **MRN** (Annex B, D.E. 12 01 001 000): year n2 + country a2 + unique id an12 + procedure
+  identifier a1 + check digit an1, pattern `\d{2}[A-Z]{2}[A-Z0-9]{12}[A-Z][A-Z0-9]`. Annex B
+  says the check digit covers the whole MRN but gives no algorithm, so the 18th character is
+  checked for its shape only and stays to verify.
+- **Procedure identifier** (17th character, the Annex B table A B C D E J K L M P R S T U V W Z):
+  A export only, B export + exit summary declaration, E dispatch to special fiscal territories
+  (B4) are export declarations; C (exit summary only), D (re-export notification), the transit,
+  import, entry, proof-of-status, temporary storage and arrival letters, and any letter outside the
+  table are refused (`mrn_procedure_letter`). With a declaration type given, E goes with CO, not EX
+  (`mrn_procedure_letter_mismatch`). The letters' dataset columns (A: B1, B2, B3, C1; E: B4) are
+  read from the transitional table of Annex C (IR 2021/235 Annex II), whose A, B and E match
+  Annex B.
 - **Header fields**: declaration type EX or CO (D.E. 11 01: EX for B1, B2, C1; CO for B3, B4; the
-  former `EU` code is not in the Annex B list, so it is refused), procedure (4 digits, requested +
-  previous, e.g. 1000; "10 00" is accepted), additional procedures (3-character codes), customs
-  offices of export and of exit (an8: country code + 6), location of goods (as written), delivery
-  terms (Incoterms codes listed in D.E. 14 01, XXX for others), exporter EORI (the EU EORI
-  validator). The generic customs office takes the office shape too.
+  former `EU` code is not in the Annex B list, so it is refused), procedure (D.E. 11 09, 4 digits:
+  requested 11 09 001 + previous 11 09 002, e.g. 1000; "10 00" is accepted), additional
+  procedures (3-character codes), customs offices of export (D.E. 17 02) and of exit (D.E. 17 01)
+  (an8: country code + 6), location of goods (as written), delivery terms (Incoterms codes listed
+  in D.E. 14 01, XXX for others), exporter EORI (the EU EORI validator). The generic customs
+  office takes the office shape too.
 - **Line fields**: CN code (8 digits), procedure, net mass (kg), statistical value, supporting
   document type codes (4 characters).
 - **Warnings, never errors**: a requested procedure outside the export ones (10, 11, 21, 22, 23,
@@ -68,11 +83,10 @@ v1.0 of 06/08/2026, AES Code Lists v7.30, AES Message Structures v7.32).
   treatment asks for (what each member state accepts stays its own rule, EU-EXPORT-EVIDENCE).
 - **Exit summary** (`EXIT_SUMMARY`) stays on the generic schema; the oral and low-value export
   rules are not modelled (no primary text was reachable).
-
-## Consequences
-
-- An EU export with a valid MRN, its release and its exit (with the exit results reference) clears
-  the regulatory track; a malformed MRN or an exit summary MRN is refused on the form.
-- The API uppercases declaration numbers before the pack sees them, so a lowercase MRN typed in the
-  form is accepted once uppercased; the pack itself refuses lowercase.
-- Coverage: the EU export declaration row is now Deep (a schema with fields, rules and events).
+- **Consequences**:
+  - An EU export with a valid MRN, its release and its exit (with the exit results reference) clears
+    the regulatory track; a malformed MRN or an exit summary MRN is refused on the form.
+  - The API uppercases declaration numbers before the pack sees them, so a lowercase MRN typed in
+    the form is accepted once uppercased; the pack itself refuses lowercase.
+  - Coverage: the EU export declaration row is now Deep, and so is the EU customs capability
+    (`tests/packs/test_coverage.py` EXPECTED["EU"] customs: standard → deep).
