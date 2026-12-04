@@ -11,14 +11,21 @@ cover a document type, the longest wins. `StartEvent` has no "end of the VAT per
 the year the tax fell due": a row whose statute counts from one of those uses the nearest start
 that is never earlier and says so in its notes (as the AE pack does, ADR 0329).
 
-States without a row: their primary source didn't answer from here (bot checks, timeouts), so the
-union-wide row applies until each is sourced (register entries EU-*-RECORD-RETENTION-UNSOURCED):
+A statute that counts from the end of the calendar year in which the financial year closed (AT,
+FI vouchers, SE) is kept one year longer than its period, from the end of the record's calendar
+year: with a non-calendar financial year that calendar year can be the one after the record's.
+
+States without a row: their primary source didn't answer from here (bot checks, timeouts). Until
+each is sourced its tenants get only the union-wide customs row (3 years), and a workspace deletion
+keeps trade records for `_global`'s default, 7 years from issue (`registry.record_retention`, ADR
+0230 §6). Register entries EU-*-RECORD-RETENTION-UNSOURCED; the notes are below.
+"""
+
 # TODO(verify): Belgium record retention (Wetboek btw art. 60, Wetboek van economisch recht III.86).
 # TODO(verify): Bulgaria record retention (Zakon za schetovodstvoto art. 12).
 # TODO(verify): Cyprus record retention (VAT Law art. 43 and Tenth Annex; Companies Law).
 # TODO(verify): Hungary record retention (Szamviteli torveny 169. par.).
 # TODO(verify): Lithuania record retention (Finansines apskaitos istatymas; archive retention index).
-"""
 
 from __future__ import annotations
 
@@ -42,10 +49,20 @@ def _adviser(state: str, check: str) -> str:
 
 
 _FY_CALENDAR = (
-    "The statute counts from the end of the calendar year in which the financial year closed; "
-    "EximFlow counts from the end of the record's calendar year, the same for a calendar "
+    "The statute counts from the end of the calendar year in which the financial year closed. "
+    "With a non-calendar financial year that can be the calendar year after the record's, so "
+    "EximFlow keeps the record one year longer than the statute's period, from the end of the "
+    "record's calendar year: never earlier, and one year more than needed for a calendar "
     "financial year."
 )
+
+
+def _fy_calendar_check(years: int, rule: str) -> str:
+    return (
+        f"the {years} years of {rule}, and whether the extra year EximFlow adds (for a "
+        "non-calendar financial year) can be dropped for a calendar financial year"
+    )
+
 
 # --- Austria: Bundesabgabenordnung § 132(1), RIS consolidated text in force since 13.01.1999.
 AT_BAO: Final = "https://www.ris.bka.gv.at/Dokumente/Bundesnormen/NOR12057374/NOR12057374.html"
@@ -126,7 +143,7 @@ MEMBER_STATE_RETENTION: Final = (
         code="BOOKS_AND_RECORDS",
         member_state="AT",
         name="Books, records and their vouchers; business papers relevant to tax",
-        years=7,
+        years=8,
         start=StartEvent.END_OF_CALENDAR_YEAR,
         legal_basis=(
             "Bundesabgabenordnung § 132(1): seven years from the end of the calendar year of the "
@@ -137,16 +154,16 @@ MEMBER_STATE_RETENTION: Final = (
             "Longer while they matter to a pending tax procedure.",
             "Business papers relevant to tax 'should' be kept seven years; books, records and "
             "vouchers must.",
-            "With a financial year other than the calendar year, the periods run from the end of "
-            "the calendar year in which the financial year ends.",
+            _FY_CALENDAR,
         ),
         provenance=to_verify(
             AT_BAO,
             _read("Bundesabgabenordnung § 132 (RIS, version in force since 13.01.1999)"),
             what=_adviser(
                 "Austria",
-                "the 7 years of BAO § 132(1) and that trade documents (invoices, customs and "
-                "transport documents) are among the vouchers and business papers it covers",
+                _fy_calendar_check(7, "BAO § 132(1)")
+                + ", and that trade documents (invoices, customs and transport documents) are "
+                "among the vouchers and business papers it covers",
             ),
         ),
     ),
@@ -267,7 +284,7 @@ MEMBER_STATE_RETENTION: Final = (
         code="ACCOUNTING_VOUCHERS",
         member_state="FI",
         name="Vouchers, business correspondence and other accounting material",
-        years=6,
+        years=7,
         start=StartEvent.END_OF_CALENDAR_YEAR,
         legal_basis=(
             "Kirjanpitolaki 2 luku 10 § 2 mom.: six years from the end of the year in which the "
@@ -279,7 +296,7 @@ MEMBER_STATE_RETENTION: Final = (
             FI_SUOMI,
             FI_VERO,
             _read("suomi.fi kirjanpidon järjestäminen; Vero kirjanpito, tilikausi, verokausi"),
-            what=_adviser("Finland", "the 6 years of Kirjanpitolaki 2:10 on Finlex"),
+            what=_adviser("Finland", _fy_calendar_check(6, "Kirjanpitolaki 2:10 on Finlex")),
         ),
     ),
     RetentionRule(
@@ -334,13 +351,15 @@ MEMBER_STATE_RETENTION: Final = (
         member_state="IE",
         name="Records and linking documents (invoices, statements, receipts)",
         years=6,
-        start=StartEvent.ISSUE,
+        start=StartEvent.TRANSACTION_END,
         legal_basis=(
             "Taxes Consolidation Act 1997 s. 886: six years from the completion of the "
             "transactions, acts or operations they relate to"
         ),
         document_types=BUSINESS_RECORD_TYPES,
         notes=(
+            "Counted from the completion of the transaction the record relates to, which can be "
+            "later than the invoice date.",
             "Longer where a return was not made, or while an enquiry, audit or appeal is open.",
         ),
         provenance=to_verify(
@@ -348,8 +367,8 @@ MEMBER_STATE_RETENTION: Final = (
             _read("Revenue Tax and Duty Manual Part 38-03-17 (updated December 2024)"),
             what=_adviser(
                 "Ireland",
-                "the 6 years of TCA s. 886, counted here from the record's date rather than the "
-                "transaction's completion",
+                "the 6 years of TCA s. 886, counted from the completion of the transaction the "
+                "record relates to",
             ),
         ),
     ),
@@ -529,7 +548,7 @@ MEMBER_STATE_RETENTION: Final = (
         code="ACCOUNTING_RECORDS",
         member_state="SE",
         name="Accounting information (räkenskapsinformation)",
-        years=7,
+        years=8,
         start=StartEvent.END_OF_CALENDAR_YEAR,
         legal_basis=(
             "Bokföringslag (1999:1078) 7 kap. 2 §: until the end of the seventh year after the end "
@@ -540,7 +559,7 @@ MEMBER_STATE_RETENTION: Final = (
         provenance=to_verify(
             SE_BFL,
             _read("Bokföringslag (1999:1078) 7 kap. 2 § (Riksdagen, through SFS 2024:342)"),
-            what=_adviser("Sweden", "the 7 years of BFL 7:2"),
+            what=_adviser("Sweden", _fy_calendar_check(7, "BFL 7:2")),
         ),
     ),
     RetentionRule(

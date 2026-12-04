@@ -764,7 +764,7 @@ items:
   - id: EU-AT-RECORD-RETENTION
     country: EU
     topic: "Record retention in Austria"
-    assumed: "Books, records and their vouchers; business papers relevant to tax: 7 years from end of calendar year (Bundesabgabenordnung § 132(1): seven years from the end of the calendar year of the entries (vouchers and business papers: of the year they relate to))."
+    assumed: "Books, records and their vouchers; business papers relevant to tax: 8 years from end of calendar year (Bundesabgabenordnung § 132(1): seven years from the end of the calendar year of the entries (vouchers and business papers: of the year they relate to); one year added because, with a non-calendar financial year, the period runs from the end of the calendar year in which the financial year ends)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
     source: "Bundesabgabenordnung § 132(1) (RIS, ris.bka.gv.at), read 2026-12-04."
@@ -815,7 +815,7 @@ items:
   - id: EU-FI-RECORD-RETENTION
     country: EU
     topic: "Record retention in Finland"
-    assumed: "Financial statements, annual report, books and their lists: 10 years from end of fiscal year (Kirjanpitolaki 2 luku 10 § 1 mom.: ten years from the end of the financial year); Vouchers, business correspondence and other accounting material: 6 years from end of calendar year (Kirjanpitolaki 2 luku 10 § 2 mom.: six years from the end of the year in which the financial year ended)."
+    assumed: "Financial statements, annual report, books and their lists: 10 years from end of fiscal year (Kirjanpitolaki 2 luku 10 § 1 mom.: ten years from the end of the financial year); Vouchers, business correspondence and other accounting material: 7 years from end of calendar year (Kirjanpitolaki 2 luku 10 § 2 mom.: six years from the end of the year in which the financial year ended; one year added for a non-calendar financial year)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
     source: "Kirjanpitolaki 2 luku 10 § (suomi.fi and Vero guidance; Finlex), read 2026-12-04."
@@ -846,7 +846,7 @@ items:
   - id: EU-IE-RECORD-RETENTION
     country: EU
     topic: "Record retention in Ireland"
-    assumed: "Records and linking documents (invoices, statements, receipts): 6 years from issue (Taxes Consolidation Act 1997 s. 886: six years from the completion of the transactions, acts or operations they relate to)."
+    assumed: "Records and linking documents (invoices, statements, receipts): 6 years from the end of the transaction (Taxes Consolidation Act 1997 s. 886: six years from the completion of the transactions, acts or operations they relate to)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
     source: "Taxes Consolidation Act 1997 s. 886 (Revenue Tax and Duty Manual 38-03-17), read 2026-12-04."
@@ -927,7 +927,7 @@ items:
   - id: EU-SE-RECORD-RETENTION
     country: EU
     topic: "Record retention in Sweden"
-    assumed: "Accounting information (räkenskapsinformation): 7 years from end of calendar year (Bokföringslag (1999:1078) 7 kap. 2 §: until the end of the seventh year after the end of the calendar year in which the financial year closed)."
+    assumed: "Accounting information (räkenskapsinformation): 8 years from end of calendar year (Bokföringslag (1999:1078) 7 kap. 2 §: until the end of the seventh year after the end of the calendar year in which the financial year closed; one year added for a non-calendar financial year)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
     source: "Bokföringslag (1999:1078) 7 kap. 2 § (riksdagen.se), read 2026-12-04."
@@ -957,9 +957,9 @@ items:
   - id: EU-BE-RECORD-RETENTION-UNSOURCED
     country: EU
     topic: "Record retention in Belgium (no row yet)"
-    assumed: "No Belgium row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced (customs declarations 3 years; nothing for books and invoices)."
+    assumed: "No Belgium row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
-    why: "Without the national row a workspace may delete books and invoices the state requires it to keep."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
     source: "Wetboek btw art. 60 and Wetboek van economisch recht art. III.86 (ejustice.just.fgov.be; FOD Financiën)."
     expert: "tax adviser"
     anchors:
@@ -967,9 +967,9 @@ items:
   - id: EU-BG-RECORD-RETENTION-UNSOURCED
     country: EU
     topic: "Record retention in Bulgaria (no row yet)"
-    assumed: "No Bulgaria row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced (customs declarations 3 years; nothing for books and invoices)."
+    assumed: "No Bulgaria row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
-    why: "Without the national row a workspace may delete books and invoices the state requires it to keep."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
     source: "Zakon za schetovodstvoto art. 12 (minfin.bg; lex.bg)."
     expert: "tax adviser"
     anchors:
@@ -977,9 +977,9 @@ items:
   - id: EU-CY-RECORD-RETENTION-UNSOURCED
     country: EU
     topic: "Record retention in Cyprus (no row yet)"
-    assumed: "No Cyprus row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced (customs declarations 3 years; nothing for books and invoices)."
+    assumed: "No Cyprus row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
-    why: "Without the national row a workspace may delete books and invoices the state requires it to keep."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
     source: "VAT Law art. 43 and Tenth Annex (Tax Department, mof.gov.cy); Companies Law Cap. 113."
     expert: "tax adviser"
     anchors:
@@ -987,9 +987,9 @@ items:
   - id: EU-HU-RECORD-RETENTION-UNSOURCED
     country: EU
     topic: "Record retention in Hungary (no row yet)"
-    assumed: "No Hungary row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced (customs declarations 3 years; nothing for books and invoices)."
+    assumed: "No Hungary row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
-    why: "Without the national row a workspace may delete books and invoices the state requires it to keep."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
     source: "Számviteli törvény (2000. évi C.) 169. § (njt.hu)."
     expert: "tax adviser"
     anchors:
@@ -997,9 +997,9 @@ items:
   - id: EU-LT-RECORD-RETENTION-UNSOURCED
     country: EU
     topic: "Record retention in Lithuania (no row yet)"
-    assumed: "No Lithuania row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced (customs declarations 3 years; nothing for books and invoices)."
+    assumed: "No Lithuania row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
-    why: "Without the national row a workspace may delete books and invoices the state requires it to keep."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
     source: "Finansinės apskaitos įstatymas and the general document retention index (e-tar.lt; VMI)."
     expert: "tax adviser"
     anchors:
@@ -1014,6 +1014,16 @@ items:
     expert: "customs broker"
     anchors:
       - {path: app/packs/eu/registrations.py, text: "the national part of an AEO number"}
+  - id: EU-REX-NUMBER
+    country: EU
+    topic: "REX registered exporter number"
+    assumed: "A REX number is the ISO country code, REX, then up to 30 upper-case letters or digits; the registration is not limited in time."
+    used_in: "Company registrations (SET-13, ONB-02): the REX registration type and its validator."
+    why: "A wrong shape refuses a real registered exporter number (on statements on origin) or accepts a typo; a wrong validity drops or invents a renewal."
+    source: "DG TAXUD, Guidance relating to the Registered Exporter System (REX), May 2022, §4 points 2 and 4; REX system page, read 2026-12-04."
+    expert: "customs broker"
+    anchors:
+      - {path: app/packs/eu/registrations.py, text: "the REX number shape"}
   - id: EU-BTI-REFERENCE
     country: EU
     topic: "BTI decision reference"

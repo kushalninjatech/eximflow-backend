@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import pytest
 
+import app.packs.eu.registrations as registrations
 from app.packs.eu.pack import PACK, for_member_state
-from app.packs.eu.registrations import validate_aeo, validate_rex
+from app.packs.eu.registrations import (
+    AEO_GUIDELINES,
+    BTI_VALIDITY,
+    REX_GUIDANCE,
+    validate_aeo,
+    validate_rex,
+)
 from app.packs.eu.retention import MEMBER_STATE_RETENTION
 from app.packs.eu.vat import MEMBER_STATES
 from app.packs.facts import FactStatus, RetentionRule, StartEvent
@@ -17,12 +24,12 @@ from tests.packs.pack_contents import problems
 # The longest period that covers a commercial invoice (CI) for each state this ticket sourced, as
 # read on the state's primary source (see app/packs/eu/retention.py).
 LONGEST_FOR_INVOICES = {
-    "AT": 7,  # BAO § 132
+    "AT": 8,  # BAO § 132: 7, plus a year for a non-calendar financial year
     "CZ": 10,  # VAT act § 35 (accounting act: 5)
     "DK": 5,  # Bogføringsloven § 12
     "EE": 7,  # RPS § 12
     "ES": 6,  # Código de Comercio art. 30
-    "FI": 6,  # Kirjanpitolaki 2:10 vouchers (books: 10)
+    "FI": 7,  # Kirjanpitolaki 2:10 vouchers: 6, plus a year (books: 10)
     "GR": 5,  # Law 4308/2014 art. 7
     "HR": 11,  # Zakon o računovodstvu arts. 10, 13
     "IE": 6,  # TCA s. 886
@@ -33,7 +40,7 @@ LONGEST_FOR_INVOICES = {
     "PL": 6,  # Ordynacja podatkowa arts. 70, 86: 5 years from the end of the year tax fell due
     "PT": 10,  # CIRC art. 123(4)
     "RO": 10,  # Law 82/1991 art. 25
-    "SE": 7,  # BFL 7:2
+    "SE": 8,  # BFL 7:2: 7, plus a year for a non-calendar financial year
     "SI": 10,  # ZDDV-1 art. 86
     "SK": 10,  # zákon 431/2002 § 35
 }
@@ -137,6 +144,40 @@ def test_ac2_longest_keeps_customs_declarations_where_a_state_covers_them() -> N
     assert _longest_for("IT", "CUSTOMS_DEC") == 3
 
 
+def _row(code: str, state: str) -> RetentionRule:
+    (row,) = (r for r in MEMBER_STATE_RETENTION if (r.code, r.member_state) == (code, state))
+    return row
+
+
+def test_ireland_counts_from_the_completion_of_the_transaction() -> None:
+    # TCA s. 886 counts from completion, which can be later than the invoice date.
+    row = _row("TAX_RECORDS", "IE")
+    assert (row.years, row.start) == (6, StartEvent.TRANSACTION_END)
+    assert "completion of the" in row.legal_basis
+
+
+@pytest.mark.parametrize(
+    ("code", "state", "statute_years"),
+    [
+        ("BOOKS_AND_RECORDS", "AT", 7),
+        ("ACCOUNTING_VOUCHERS", "FI", 6),
+        ("ACCOUNTING_RECORDS", "SE", 7),
+    ],
+)
+def test_periods_from_the_year_the_financial_year_closes_add_a_year(
+    code: str, state: str, statute_years: int
+) -> None:
+    # The statute counts from the end of the calendar year in which the financial year closes; for
+    # a non-calendar financial year that is the year after the record's, so one year is added.
+    row = _row(code, state)
+    assert row.start is StartEvent.END_OF_CALENDAR_YEAR
+    assert row.years == statute_years + 1
+    assert any("one year longer than the statute's period" in n for n in row.notes)
+    assert row.provenance.verify is not None
+    assert f"the {statute_years} years of" in row.provenance.verify
+    assert "extra year" in row.provenance.verify
+
+
 def test_ac3_aeo_rex_bti() -> None:
     pack = get_pack("DE")
     aeo, rex, bti = (pack.registration_type(c) for c in ("AEO", "REX", "BTI"))
@@ -146,14 +187,33 @@ def test_ac3_aeo_rex_bti() -> None:
     assert (aeo.expires, aeo.multiple) == (False, False)
     assert (rex.expires, rex.multiple) == (False, False)
     assert (bti.expires, bti.multiple) == (True, True)
-    assert "AEOC, AEOS or AEOF" in aeo.hint
-    assert "REX" in rex.hint
-    assert "30" in rex.hint
-    assert "3 years" in bti.hint
+    assert aeo.hint == (
+        "country code + AEOC, AEOS or AEOF + the national authorisation number, e.g. IEAEOC00005827"
+    )
+    assert rex.hint == "country code + REX + up to 30 letters or digits, e.g. DEREX0123456789"
+    assert bti.hint == (
+        "the BTI decision reference as issued; a decision is valid 3 years, so record its end date"
+    )
+    # Each hint's example passes its own validator.
+    assert validate_aeo("IEAEOC00005827").ok
+    assert validate_rex("DEREX0123456789").ok
     # Union-wide: every member state and the plain EU pack offer them.
     for code in ("EU", "IT", "PL", "XI"):
         codes = {r.code for r in get_pack(code).registration_types()}
         assert {"AEO", "REX", "BTI"} <= codes, code
+
+
+def test_ac3_registrations_are_sourced_and_registered() -> None:
+    source = registrations.__doc__ or ""
+    for url in (AEO_GUIDELINES, REX_GUIDANCE, BTI_VALIDITY):
+        assert url.startswith("https://")
+    assert "AEO guidelines TAXUD/B2/047/2011" in source
+    assert "Guidance relating to the Registered Exporter System, May 2022" in source
+    assert "UCC art. 33" in source
+    register = {i.id: i for i in vr.load_register().items}
+    for item_id in ("EU-AEO-NUMBER", "EU-REX-NUMBER", "EU-BTI-REFERENCE"):
+        assert item_id in register, item_id
+    assert "not limited in time" in register["EU-REX-NUMBER"].assumed
 
 
 @pytest.mark.parametrize(

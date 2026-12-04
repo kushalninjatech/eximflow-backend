@@ -14,6 +14,7 @@ Sources, accessed 2026-12-04:
   code (2 letters), 'REX' (3 letters) and a string of up to 30 alphanumerical characters (letters
   in uppercase)"; "The validity of a registration number is not limited in time" (DG TAXUD,
   Guidance relating to the Registered Exporter System, May 2022, §4 points 2 and 4).
+  TODO(verify): the REX number shape (up to 30 letters or digits) and its unlimited validity.
 - BTI (binding tariff information, UCC art. 33): a decision "is generally valid for 3 years" and
   may be annulled or revoked before then (European Commission, BTI page); a holder has one per
   product classified, so several at once. The decision reference is recorded as issued.
