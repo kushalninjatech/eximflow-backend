@@ -7,17 +7,26 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 
-from app.api.deps import get_idempotency_service, get_letter_of_credit_service, require
+from app.api.deps import (
+    get_idempotency_service,
+    get_import_lc_service,
+    get_lc_member_service,
+    require,
+    require_any,
+)
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.core.rules_constants import LCStatus
+from app.core.rules_constants import LCRole, LCStatus
 from app.schemas.letter_of_credit import (
     LCAmendmentCreate,
     LCAmendmentDecision,
     LCAmendmentRead,
+    LCApplicationSubmitted,
     LCCreate,
+    LCFromPurchaseOrder,
     LCLinkCreate,
     LCLinkRead,
     LCRead,
@@ -29,13 +38,18 @@ from app.schemas.letter_of_credit import (
 )
 from app.schemas.pagination import Page
 from app.services.idempotency_service import IdempotencyService
+from app.services.import_lc_service import ImportLCService
 from app.services.letter_of_credit_service import LetterOfCreditService
 
 router = APIRouter(prefix="/letters-of-credit", tags=["letters of credit"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
-Service = Annotated[LetterOfCreditService, Depends(get_letter_of_credit_service)]
+# --- #349 import lc: export LCs need trade:write, import LCs finance:write; the service checks
+# the one the LC's role needs (ADR 0397 §6).
+ROLE_WRITE = [Depends(require_any(Permission.TRADE_WRITE, Permission.FINANCE_WRITE))]
+Service = Annotated[LetterOfCreditService, Depends(get_lc_member_service)]
+Imports = Annotated[ImportLCService, Depends(get_import_lc_service)]
 
 
 @router.post(
@@ -54,7 +68,9 @@ async def create_letter_of_credit(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> LCRead:
     """Paste the MT700 (`mt700`) or enter the terms by hand (`lc_number`, `expiry_date`,
-    `currency`, `amount` and the rest), not both. A shipment or sales order given here is linked."""
+    `currency`, `amount` and the rest), not both. A shipment or sales order given here is linked.
+    `role: "applicant"` records an import LC application (`finance:write`; the LC number is then
+    optional, ADR 0397)."""
     lc = await idempotency.run(
         idempotency_key,
         method="POST",
@@ -77,9 +93,12 @@ async def list_letters_of_credit(
     status_: Annotated[LCStatus | None, Query(alias="status")] = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    role: LCRole | None = None,
 ) -> Page[LCRead]:
+    """`role`: only export (`beneficiary`) or import (`applicant`) LCs; both by default (import LCs
+    only for members with `finance:read`)."""
     return await service.list_lcs(
-        shipment_id=shipment_id, status=status_, cursor=cursor, limit=limit
+        shipment_id=shipment_id, status=status_, cursor=cursor, limit=limit, role=role
     )
 
 
@@ -162,7 +181,7 @@ ITEM = "/{letter_of_credit_id}"
 @router.patch(
     ITEM,
     response_model=LCRead,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03a"),
 )
 async def update_letter_of_credit(
@@ -182,18 +201,29 @@ async def update_letter_of_credit(
 @router.post(
     f"{ITEM}/transitions",
     response_model=LCRead,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03a"),
+    responses={status.HTTP_202_ACCEPTED: {"model": LCApplicationSubmitted}},
 )
 async def transition_letter_of_credit(
     letter_of_credit_id: uuid.UUID,
     body: LCTransitionIn,
     response: Response,
     service: Service,
+    imports: Imports,
     if_match: Annotated[str | None, Header()] = None,
-) -> LCRead:
+) -> LCRead | JSONResponse:
     """Review moves, or end it: `closed` (no open drawing), `cancelled` (a reason, no live
-    drawing) or `expired` (after the expiry date)."""
+    drawing) or `expired` (after the expiry date). On an import LC, `applied` submits the
+    application to Approvals (202 with the approval; the LC moves when it is approved) and
+    `issued` needs the bank's LC number and issue date on the LC first."""
+    if body.to is LCStatus.APPLIED:
+        submitted = await imports.submit_application(
+            letter_of_credit_id, body, expected_version=parse_if_match(if_match)
+        )
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED, content=submitted.model_dump(mode="json")
+        )
     lc = await service.transition(
         letter_of_credit_id, body, expected_version=parse_if_match(if_match)
     )
@@ -275,3 +305,40 @@ async def get_lc_utilisation(letter_of_credit_id: uuid.UUID, service: Service) -
     """Drawings, drawn and settled amounts, balance within the tolerance (UCP 600 art. 30), linked
     orders and shipments, countdowns."""
     return await service.utilisation(letter_of_credit_id)
+
+
+# --- #349 import lc (ADR 0397)
+@router.post(
+    "/from-purchase-order/{purchase_order_id}",
+    response_model=LCRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require(Permission.FINANCE_WRITE))],
+    openapi_extra=screens("LC-02"),
+)
+async def create_import_lc_from_po(
+    purchase_order_id: uuid.UUID,
+    body: LCFromPurchaseOrder,
+    request: Request,
+    response: Response,
+    imports: Imports,
+    idempotency: Annotated[IdempotencyService, Depends(get_idempotency_service)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> LCRead:
+    """Draft an import LC application for an import purchase order: send the requested expiry;
+    amount, currency, beneficiary (the supplier), applicant, goods, ports and latest shipment date
+    come from the PO. 422 `purchase_order_not_import`, `purchase_order_not_priced`,
+    `beneficiary_not_supplier`."""
+    lc = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: imports.create_from_po(purchase_order_id, body),
+        model=LCRead,
+    )
+    response.headers["ETag"] = etag_for(lc.version)
+    return lc
+
+
+# --- end #349

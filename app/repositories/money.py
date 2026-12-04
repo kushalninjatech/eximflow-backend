@@ -243,7 +243,12 @@ class AdvanceRepository(BaseRepository[OrderAdvance]):
             .where(LCLink.sales_order_id == sales_order_id, LCLink.archived_at.is_(None))
             .order_by(LetterOfCredit.lc_number)
         )
-        return [LinkedLc(r[0], r[1], r[2]) for r in (await self.db.execute(stmt)).all()]
+        # #349: an import LC application has no number yet (ADR 0397); it is never linked here.
+        return [
+            LinkedLc(lc_id, number, status)
+            for lc_id, number, status in (await self.db.execute(stmt)).tuples()
+            if number is not None
+        ]
 
 
 class OutgoingPaymentRepository(BaseRepository[OutgoingPayment]):

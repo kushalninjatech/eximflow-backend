@@ -17,7 +17,13 @@ from pydantic import (
 )
 
 from app.core.bank_constants import BankRoute, BankSubmissionStatus, LCLinkType, ScrutinyDecision
-from app.core.rules_constants import LCAmendmentStatus, LCConditionKind, LCStatus, ShipmentTerm
+from app.core.rules_constants import (
+    LCAmendmentStatus,
+    LCConditionKind,
+    LCRole,
+    LCStatus,
+    ShipmentTerm,
+)
 from app.schemas.common import CurrencyCode, Decimal4, StrictModel, _no_float
 from app.schemas.lc_terms_sheet import DeviationRead, TermsSheetRef
 
@@ -130,7 +136,13 @@ class LCCreate(LCTermsIn):
     mt700: SwiftText | None = None
     shipment_id: uuid.UUID | None = None
     sales_order_id: uuid.UUID | None = None
-    status: Literal[LCStatus.DRAFT_RECEIVED, LCStatus.RECEIVED] = LCStatus.RECEIVED
+    # --- #349 import lc: an applicant LC starts as `application_draft` (the default for it).
+    status: Literal[LCStatus.DRAFT_RECEIVED, LCStatus.RECEIVED, LCStatus.APPLICATION_DRAFT] = (
+        LCStatus.RECEIVED
+    )
+    role: LCRole = LCRole.BENEFICIARY
+    purchase_order_id: uuid.UUID | None = None
+    beneficiary_party_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> LCCreate:
@@ -138,9 +150,33 @@ class LCCreate(LCTermsIn):
         if self.mt700 is not None and given:
             raise ValueError("Send the MT700 text or the terms by hand, not both.")
         if self.mt700 is None:
-            missing = [f for f in REQUIRED_TERMS if getattr(self, f) is None]
+            # An application has no LC number until the bank issues it (ADR 0397 §2).
+            optional = {"lc_number"} if self.role is LCRole.APPLICANT else set()
+            missing = [f for f in REQUIRED_TERMS if getattr(self, f) is None and f not in optional]
             if missing:
                 raise ValueError(f"Missing for an LC entered by hand: {', '.join(missing)}.")
+        return self
+
+    # --- #349 import lc
+    @model_validator(mode="after")
+    def _role_shape(self) -> LCCreate:
+        if self.role is LCRole.BENEFICIARY:
+            if self.purchase_order_id is not None or self.beneficiary_party_id is not None:
+                raise ValueError(
+                    "A purchase order and a beneficiary party belong on an import LC "
+                    "(role applicant)."
+                )
+            if self.status is LCStatus.APPLICATION_DRAFT:
+                raise ValueError("An export LC starts as draft_received or received.")
+            return self
+        if self.sales_order_id is not None or self.shipment_id is not None:
+            raise ValueError(
+                "An import LC is linked to its purchase order, not a sales order or shipment."
+            )
+        if "status" not in self.model_fields_set:
+            self.status = LCStatus.APPLICATION_DRAFT
+        elif self.status is not LCStatus.APPLICATION_DRAFT:
+            raise ValueError("An import LC starts as an application draft.")
         return self
 
 
@@ -225,7 +261,7 @@ class LCRead(BaseModel):
     shipment_id: uuid.UUID | None
     sales_order_id: uuid.UUID | None
     status: LCStatus
-    lc_number: str
+    lc_number: str | None  # None on an import LC the bank hasn't issued yet (ADR 0397)
     sequence: str | None
     form: str | None
     issue_date: date | None
@@ -288,6 +324,12 @@ class LCRead(BaseModel):
     days_to_latest_shipment: int | None = None
     links: list[LCLinkRead] = Field(default_factory=list)
     transitions: list[LCStatus] = Field(default_factory=list)
+    # --- #349 import lc (ADR 0397): which side we are, the import PO and the supplier.
+    role: LCRole = LCRole.BENEFICIARY
+    purchase_order_id: uuid.UUID | None = None
+    purchase_order_ref: str | None = None
+    beneficiary_party_id: uuid.UUID | None = None
+    beneficiary_party_name: str | None = None
 
 
 class LCLinkCreate(StrictModel):
@@ -380,7 +422,7 @@ class DrawingRead(BaseModel):
 
 class UtilisationRead(BaseModel):
     lc_id: uuid.UUID
-    lc_number: str
+    lc_number: str | None
     status: LCStatus
     currency: str
     amount: Decimal4
@@ -427,3 +469,23 @@ class LCAmendmentRead(BaseModel):
     decided_at: datetime | None
     decision_note: str | None
     created_at: datetime
+
+
+# --- #349 import lc (ADR 0397)
+class LCFromPurchaseOrder(StrictModel):
+    """An LC application for an import purchase order: the requested expiry; everything else is
+    pre-filled from the PO and the supplier."""
+
+    expiry_date: date
+    expiry_place: Short | None = None
+    latest_shipment_date: date | None = None
+
+
+class LCApplicationSubmitted(BaseModel):
+    """202 to `{to: "applied"}` on an import LC: the approval that will move it."""
+
+    approval_id: uuid.UUID
+    status: LCStatus
+
+
+# --- end #349
