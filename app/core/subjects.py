@@ -73,6 +73,9 @@ class SubjectType(StrEnum):
     # --- #235 supplier rfqs: a request for quotation sent to suppliers.
     SUPPLIER_RFQ = "supplier_rfq"
 
+    # --- #294 returns: goods the buyer rejected, their credit note and re-import (ADR 0413).
+    RETURN = "return"
+
     # --- #308 cases: a complaint or request from a buyer or supplier.
     CASE = "case"
 
@@ -156,6 +159,13 @@ SUBJECTS[SubjectType.CLAIM] = SubjectSpec(
 SUBJECTS[SubjectType.SUPPLIER_RFQ] = SubjectSpec(
     SubjectType.SUPPLIER_RFQ, Permission.TRADE_READ, Permission.TRADE_WRITE
 )
+
+# --- #294 returns: trade records (agreeing a credit note also needs finance:write).
+SUBJECTS[SubjectType.RETURN] = SubjectSpec(
+    SubjectType.RETURN, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+# --- end #294
+
 
 # --- #308 cases: trade records.
 SUBJECTS[SubjectType.CASE] = SubjectSpec(

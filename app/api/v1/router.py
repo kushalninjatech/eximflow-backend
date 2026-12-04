@@ -402,6 +402,13 @@ from app.api.v1.endpoints import residency  # noqa: E402
 api_router.include_router(residency.router)
 
 
+# --- #294 returns (ADR 0413)
+from app.api.v1.endpoints import returns  # noqa: E402
+
+api_router.include_router(returns.router)
+# --- end #294
+
+
 # --- #317 origin certificates (ADR 0359)
 from app.api.v1.endpoints import origin_certificates  # noqa: E402
 

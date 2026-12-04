@@ -3940,6 +3940,37 @@ def get_residency_service(
     return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
 
 
+# --- #294 returns (ADR 0413)
+from app.repositories.trade_return import TradeReturnRepository  # noqa: E402
+from app.services.return_service import ReturnRepositories, ReturnService  # noqa: E402
+
+
+async def get_return_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    credit_notes: InvoiceLifecycleService = Depends(get_invoice_lifecycle_service),
+) -> ReturnService:
+    """Returns: agreeing a credit-note return books its credit note through the invoice-note flow
+    (ADR 0102); the re-import shipment is created by the shipment coordinator (ADR 0002)."""
+    numbering = await get_numbering_service(db, ctx)
+    return ReturnService(
+        ctx,
+        ReturnRepositories(
+            returns=TradeReturnRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        numbering,
+        credit_notes,
+        ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db), numbering),
+        permissions=frozenset(current.permissions),
+    )
+
+
+# --- end #294
+
+
 # --- #317 origin certificates (ADR 0359)
 from app.repositories.origin_certificate import (  # noqa: E402
     OriginCertificateLineRepository,

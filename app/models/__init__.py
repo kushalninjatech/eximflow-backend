@@ -634,6 +634,13 @@ from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: 
 __all__ += ["ExternalAccessGrant", "ExternalUser"]
 
 
+# --- #294 returns
+from app.models.trade_return import TradeReturn, TradeReturnLine  # noqa: E402
+
+__all__ += ["TradeReturn", "TradeReturnLine"]
+# --- end #294
+
+
 # --- #220 dg declaration
 from app.models.dg_declaration import DgDeclaration  # noqa: E402
 
