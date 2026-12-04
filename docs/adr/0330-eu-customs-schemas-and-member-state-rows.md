@@ -149,3 +149,62 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
   the scheme's reference (when the entity is in scope on SET-04); German, Belgian, Spanish and
   French export invoices never do. The EU pack's e-invoicing rows go up by five, which can raise
   its computed depth in `tests/packs/test_coverage.py`.
+
+### Import declaration (H1), import VAT, low-value duty and CBAM declarant, #197
+
+- **Schema** (`IMPORT_SCHEMA` in `app/packs/eu/customs.py`, on `IMPORT_DECLARATION`): the MRN of
+  the export schema, whose procedure letter must be R (import declaration only) or S (import +
+  entry summary): Annex C gives R and S the H1 dataset (`mrn_procedure_letter`); the office takes
+  the an8 shape. Header: importer EORI (D.E. 13 04 017 000, the EU EORI validator), procedure
+  (D.E. 11 09, 4 digits, e.g. 4000), additional procedures (3 characters), office of import (the
+  customs office of presentation, D.E. 17 09, an8), representative status (D.E. 13 06 030 000:
+  2 direct, 3 indirect; empty when the importer declares in its own name) and `postponed_vat`
+  (yes/no: art. 211 of the VAT Directive lets a member state allow import VAT to be accounted
+  for in the VAT return; payment code G). Lines: TARIC code (D.E. 18 09, 10 digits), customs
+  value, preference (D.E. 14 11, n3), quantity, supplementary units (D.E. 18 02).
+- **Required fields, unlike decision 3**: the ticket (AC1) makes the importer EORI, the procedure
+  and each line's TARIC code required, the data every H1 carries. Everything else stays optional.
+- **Warnings, never errors**: a requested procedure outside the H1 ones (01, 07, 40, 42-46, 48,
+  61, 63, 68), an office of import that differs from the declaration's customs office, a TARIC
+  code that doesn't start with the line's tariff code.
+- **Events**: `release` (released for free circulation) → cleared; `amendment`. No exit.
+  **Facts**: `procedure_identifier`, `released`, `postponed_vat`.
+- **Import VAT per member state**: each member state gets its own customs value row
+  (`member_state` set, CIF) with two levies in order: `CUSTOMS_DUTY` (the tariff's rate, on the
+  value) and `IMPORT_VAT` (the state's standard rate, `member_state` set, on value + duty;
+  recoverable), per Directive 2006/112/EC arts. 85, 86 and 94(2). Rows are added, not merged into
+  the union-wide CIF row: that row has no window, so a second union-wide row would overlap it
+  (ADR 0230 §3), and its content is not this ticket's to change. The union-wide row stays first
+  in the EU pack; a member state's pack (`for_member_state`) lists its own rows first, so
+  `get_pack("FR").customs_value_on(day)` returns France's row with its levies, and the union-wide
+  row (no levies) only for a day France's rows don't cover. A rate is dated from the day it took
+  effect where a national source states it (EE, FI, RO, SK); elsewhere the row starts on
+  1 July 2025, the earliest date the rate was checked (the Taxes in Europe database as at that
+  date, via the EPRS briefing of January 2026, and Your Europe as at 13 July 2026 agree). Earlier
+  rates are not loaded rather than assumed: several states changed their rate within the
+  retention window, so an undated row would give a wrong rate for an older import. Northern
+  Ireland (XI) gets no row. Goods with a reduced rate enter their own rate. Customs duty cites
+  the Union Customs Code (art. 56: duty based on the Common Customs Tariff) and Regulation (EEC)
+  No 2658/87 (CN and TARIC rates).
+- **EUR 3 low-value duty**: Council Regulation (EU) 2026/382 art. 2 replaces the EUR 150 duty
+  relief from 1 July 2026 until 1 July 2028 with EUR 3 per item, for consignments up to EUR 150
+  imported VAT-exempt under IOSS or as postal consignments; the Commission's guidance applies it
+  to distance sales whatever the VAT scheme and counts an item as goods sharing tariff
+  classification, description and origin (one H1 line). `ImportLevy.rate` is a percentage, so the
+  duty is two dated parameters, `low_value_duty_per_item` (3, EUR) and
+  `low_value_duty_max_consignment` (150, EUR), whose `applies_to` states the scope; import-core
+  multiplies the amount by the number of items. 1 July 2028 is read as the last day (to verify).
+- **CBAM declarant**: `CBAM_DECLARANT` (free text: the CBAM account number has no public shape)
+  is an EU registration; its hint names the 50 tonne threshold (Regulation (EU) 2023/956 art. 2a
+  and Annex VII as amended by Regulation (EU) 2025/2083). IOSS is not a registration: it is for
+  sellers of low-value goods to consumers, not B2B importers.
+- **Consequences**:
+  - The EU import declaration row is Deep (schema + levies) and the EU registrations capability
+    is Standard, the same for every member state.
+  - Every datum is to verify, under `EU-IMPORT-*`, `EU-LOW-VALUE-DUTY` and `EU-CBAM-DECLARANT` in
+    the verify register.
+  - `CountryPack.customs_value_on` returns the first row in force: in a member state's pack that
+    is the state's own row (ordered in the EU pack's `for_member_state`, no core change); in the
+    EU pack it is the union-wide row.
+  - Imports dated before 1 July 2025 (or before a state's sourced start) get no import VAT row
+    until earlier rates are sourced and added as their own dated rows.

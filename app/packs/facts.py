@@ -18,12 +18,12 @@ Pure data: this module imports only `app.core`. The core reads these facts throu
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 from app.core.constants import TradeDirection
 from app.core.rules_constants import FactStatus as FactStatus  # re-export; see note below
@@ -392,17 +392,32 @@ class ValueBasis(StrEnum):
     FOB = "FOB"  # transport and insurance from the place of export excluded
 
 
+# When an `ImportLevy`'s base uplift is waived for goods from `uplift_exempt_origins`: the origin
+# alone, or the origin and the export country both (ZA VAT Act s.13(2)(b)).
+UpliftExemptWhen = Literal["origin", "origin_and_export"]
+UPLIFT_EXEMPT_WHEN: Final = ("origin", "origin_and_export")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImportLevy(PackFact):
     """A duty or tax on imports. Its base is the sum of `base` components: `CUSTOMS_VALUE` or the
     codes of levies listed before it. `rate` is a percentage of the base; None means the tariff
-    line's (or entered) rate."""
+    line's (or entered) rate.
+
+    `base_uplift` adds a percentage of the customs value to this levy's base only (ZA import VAT:
+    customs value + 10 %, VAT Act s.13(2)(a)). The uplift is not an amount anyone pays: it never
+    becomes a duty line or part of landed cost. Goods from `uplift_exempt_origins` get no uplift:
+    when `uplift_exempt_when` is "origin_and_export", the origin and the export country must both
+    be in the list; when "origin", the origin alone decides. `levy_base` applies it."""
 
     code: str
     name: str
     base: tuple[str, ...]
     rate: Decimal | None = None
     recoverable: bool | None = None  # creditable as input tax; None: the pack doesn't say
+    base_uplift: Decimal | None = None  # percent of CUSTOMS_VALUE added to this base; 0 < x <= 100
+    uplift_exempt_origins: tuple[str, ...] = ()  # ISO alpha-2, unique, upper-case
+    uplift_exempt_when: UpliftExemptWhen = "origin_and_export"
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
@@ -415,6 +430,50 @@ class ImportLevy(PackFact):
             raise ValueError("a levy can't be part of its own base")
         if self.rate is not None and not Decimal(0) <= self.rate <= Decimal(100):
             raise ValueError("a levy rate is a percentage")
+        if self.base_uplift is not None:
+            if CUSTOMS_VALUE not in self.base:
+                raise ValueError("a base uplift needs VALUE in the base")
+            if not Decimal(0) < self.base_uplift <= Decimal(100):
+                raise ValueError("a base uplift is a percentage above 0 and at most 100")
+        if self.uplift_exempt_origins and self.base_uplift is None:
+            raise ValueError("exempt origins need a base uplift")
+        if not all(ISO_COUNTRY.fullmatch(c) for c in self.uplift_exempt_origins):
+            raise ValueError("uplift exempt origins are ISO alpha-2 codes")
+        _unique(self.uplift_exempt_origins, "uplift exempt origins")
+        if self.uplift_exempt_when not in UPLIFT_EXEMPT_WHEN:
+            raise ValueError("uplift_exempt_when is 'origin' or 'origin_and_export'")
+
+
+def levy_base(
+    levy: ImportLevy,
+    *,
+    customs_value: Decimal,
+    earlier: Mapping[str, Decimal],
+    origin: str | None,
+    export_country: str | None,
+) -> Decimal:
+    """The amount `levy.rate` applies to: the customs value (if `VALUE` is in the base), plus the
+    base uplift unless the goods are exempt, plus the amounts of the earlier levies in the base.
+    Exact `Decimal`, no rounding (the caller rounds the levy amount). An unknown origin or export
+    country never exempts: the uplift applies."""
+    total = Decimal(0)
+    for component in levy.base:
+        if component == CUSTOMS_VALUE:
+            total += customs_value
+        elif component in earlier:
+            total += earlier[component]
+        else:
+            raise ValueError(f"levy {levy.code} needs the amount of {component}")
+    if levy.base_uplift is not None and not _uplift_exempt(levy, origin, export_country):
+        total += customs_value * levy.base_uplift / Decimal(100)
+    return total
+
+
+def _uplift_exempt(levy: ImportLevy, origin: str | None, export_country: str | None) -> bool:
+    exempt = levy.uplift_exempt_origins
+    if origin not in exempt:
+        return False
+    return levy.uplift_exempt_when == "origin" or export_country in exempt
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

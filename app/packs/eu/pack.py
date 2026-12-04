@@ -17,13 +17,16 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
-from app.packs.eu.customs import EXPORT_SCHEMA
+from app.packs.eu.customs import EXPORT_SCHEMA, IMPORT_SCHEMA
 from app.packs.eu.einvoice import MEMBER_STATE_E_INVOICE, MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
+    CBAM_DECLARANT,
     CUSTOMS_VALUE_RULES,
     E_INVOICE,
+    IMPORT_CUSTOMS_VALUE_RULES,
+    LOW_VALUE_DUTY,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
@@ -72,7 +75,12 @@ PACK = CountryPack(
             "EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES", EXPORT_SCHEMA
         ),
         DeclarationType("EXIT_SUMMARY", "Exit summary declaration", EXPORT),
-        DeclarationType("IMPORT_DECLARATION", "Customs declaration for release (H1)", IMPORT),
+        DeclarationType(
+            "IMPORT_DECLARATION",
+            "Customs declaration for release (H1)",
+            IMPORT,
+            schema=IMPORT_SCHEMA,
+        ),
         DeclarationType("ENTRY_SUMMARY", "Entry summary declaration (ENS)", IMPORT, "ICS2"),
         DeclarationType("TRANSIT", "Transit declaration", IMPORT, "NCTS"),
     ),
@@ -90,7 +98,8 @@ PACK = CountryPack(
             kind=ProgrammeKind.REFUND,
         ),
     ),
-    parameters=PARAMETERS,
+    parameters=(*PARAMETERS, *LOW_VALUE_DUTY),  # --- #197 the EUR 3 low-value duty
+    registrations=(CBAM_DECLARANT,),  # --- #197
     customs_systems=(
         "AES",
         "ICS2",
@@ -116,7 +125,9 @@ PACK = CountryPack(
     tax_treatments=(*TAX_TREATMENTS, *MEMBER_STATE_TREATMENTS),
     e_invoice=(*E_INVOICE, *MEMBER_STATE_E_INVOICE),
     retention=RETENTION,
-    customs_value=CUSTOMS_VALUE_RULES,
+    # --- #197: each member state's own row (import VAT) after the union-wide one; a member
+    # state's pack puts its own first (`for_member_state`).
+    customs_value=(*CUSTOMS_VALUE_RULES, *IMPORT_CUSTOMS_VALUE_RULES),
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
     residency=RESIDENCY,
@@ -149,6 +160,9 @@ def for_member_state(iso2: str) -> CountryPack:
         default_currency=NON_EURO_CURRENCIES.get(code, "GBP" if code == "XI" else "EUR"),
         tax_ids=(vat, eori),
         member_state=code,
+        # --- #197: the state's own customs value rows (import levies) before the union-wide one,
+        # so `customs_value_on` returns them; the union-wide row covers dates they don't.
+        customs_value=tuple(sorted(pack.customs_value, key=lambda r: r.member_state is None)),
         calendar=tuple(
             dataclasses.replace(c, holiday_country=country, holiday_subdivision=subdivision)
             if c.holiday_country is None
