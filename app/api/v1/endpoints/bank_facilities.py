@@ -1,4 +1,4 @@
-"""Bank facilities (ADR 0391, BNK-05) — thin.
+"""Bank facilities (BNK-05) — thin.
 
 The trade-finance lines a bank sanctioned, the drawdowns against them and their repayment. Reads
 need `finance:read`, writes `finance:write`. Versioned: PATCH and DELETE require `If-Match`; the

@@ -3467,7 +3467,7 @@ def get_dashboard_service(
     )
 
 
-# --- #241 bank facilities (ADR 0391)
+# --- #241 bank facilities
 from app.repositories.bank_facility import BankFacilityRepository  # noqa: E402
 from app.services.bank_facility_service import (  # noqa: E402
     BankFacilityRepositories,
@@ -3480,7 +3480,7 @@ def get_bank_facility_service(
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
 ) -> BankFacilityService:
-    """Trade-finance facilities and their drawdowns: finance data (ADR 0391)."""
+    """Trade-finance facilities and their drawdowns: finance data."""
     return BankFacilityService(
         ctx,
         BankFacilityRepositories(

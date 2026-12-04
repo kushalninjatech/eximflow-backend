@@ -1,5 +1,5 @@
 """Bank facilities: the trade-finance lines a bank sanctioned, drawdowns against them and their
-repayment (ADR 0391, BNK-05).
+repayment (BNK-05).
 
 A facility has a limit in one currency. A drawdown is money drawn against it, in that same
 currency (FX-linked lines are out of scope), optionally linked to the shipment or bill it
@@ -7,7 +7,7 @@ financed. `drawn` is the sum of drawdowns not yet repaid; `available` is the lim
 (never below zero). A drawdown above what is available is refused (422 `facility_limit_exceeded`)
 unless the caller confirms a temporary excess with `allow_excess`, which writes its own audit
 entry. The due date defaults to the draw date plus the facility's tenor; the due timer
-(`facility_timers`) marks an unpaid drawdown `overdue` the day after and alerts finance.
+(`facility_timers`) marks an unpaid drawdown `overdue` on its due date and alerts finance.
 
 Finance data: reads need `finance:read`, writes `finance:write`. Events carry names and ids, never
 amounts; audit entries carry them. Interest is informational: nothing is accrued.
@@ -110,9 +110,8 @@ def default_due_on(drawn_on: date, tenor_days: int | None) -> date | None:
 
 
 def timer_due_at(due_on: date, zone: tzinfo) -> datetime:
-    """The due timer fires at 00:00 in the workspace's zone on the day after `due_on` (the due
-    date is the last day to repay), as UTC."""
-    return datetime.combine(due_on + timedelta(days=1), time(0), tzinfo=zone).astimezone(UTC)
+    """The due timer fires at 00:00 in the workspace's zone on `due_on` itself, as UTC."""
+    return datetime.combine(due_on, time(0), tzinfo=zone).astimezone(UTC)
 
 
 def days_to_due(due_on: date | None, status: str, today: date) -> int | None:
@@ -326,6 +325,8 @@ class BankFacilityService:
         if data.currency is not None and data.currency != facility.currency:
             raise _unprocessable("drawdown_currency_mismatch", currency=facility.currency)
         self._check_amount(data.amount, facility.currency)
+        if data.drawn_on > tenant_today(await self._tenant()):
+            raise _unprocessable("drawn_in_future")
         due_on = data.due_on or default_due_on(data.drawn_on, facility.tenor_days)
         if due_on is not None and due_on < data.drawn_on:
             raise _unprocessable("due_before_drawn")

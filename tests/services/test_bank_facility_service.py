@@ -1,4 +1,4 @@
-"""Bank facilities, the pure rules (ADR 0391): availability and utilisation, the due date from
+"""Bank facilities, the pure rules: availability and utilisation, the due date from
 the tenor, when the due timer fires, days to due, the pack's names for the kinds and the schemas'
 input rules. Hermetic: no database. Synthetic data."""
 
@@ -92,13 +92,13 @@ def test_due_on_defaults_from_the_tenor(
     assert default_due_on(drawn_on, tenor) == due
 
 
-def test_the_due_timer_fires_at_local_midnight_after_the_due_date() -> None:
+def test_the_due_timer_fires_at_local_midnight_on_the_due_date() -> None:
     kolkata = timer_due_at(date(2027, 6, 1), ZoneInfo("Asia/Kolkata"))
-    assert kolkata == datetime(2027, 6, 1, 18, 30, tzinfo=UTC)  # 00:00 on 2 June in IST
+    assert kolkata == datetime(2027, 5, 31, 18, 30, tzinfo=UTC)  # 00:00 on 1 June in IST
     utc = timer_due_at(date(2027, 6, 1), ZoneInfo("UTC"))
-    assert utc == datetime(2027, 6, 2, 0, 0, tzinfo=UTC)
+    assert utc == datetime(2027, 6, 1, 0, 0, tzinfo=UTC)
     la = timer_due_at(date(2027, 6, 1), ZoneInfo("America/Los_Angeles"))
-    assert la == datetime(2027, 6, 2, 7, 0, tzinfo=UTC)
+    assert la == datetime(2027, 6, 1, 7, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(

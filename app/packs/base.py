@@ -1052,7 +1052,7 @@ class CountryPack:
 
     # --- end #109
 
-    # --- #241 bank facilities: the pack's names for the core's facility kinds (ADR 0391).
+    # --- #241 bank facilities: the pack's names for the core's facility kinds.
     # Pairs of (kind, label); a kind the pack doesn't name gets the generic English label.
     facility_labels: tuple[tuple[str, str], ...] = ()
 
@@ -1370,7 +1370,7 @@ def check_request(rule: RealisationRequestRule, facts: RequestFacts) -> list[Req
 # --- end #283
 
 
-# --- #241 bank facilities (ADR 0391)
+# --- #241 bank facilities
 # The `_global` default: jurisdiction-neutral English names for the core's facility kinds.
 GENERIC_FACILITY_LABELS: dict[str, str] = {
     "pre_shipment": "Pre-shipment credit",

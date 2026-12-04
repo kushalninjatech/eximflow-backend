@@ -1,4 +1,4 @@
-"""Bank facilities over HTTP (ADR 0391, BNK-05): a facility for a bank party with the pack's
+"""Bank facilities over HTTP (BNK-05): a facility for a bank party with the pack's
 name for its kind, drawdowns with the due date from the tenor and the availability maths, the
 limit and currency refusals and the audited excess, the due timer through the real dispatcher
 (overdue, one alert for finance, idempotent), repayment and archiving, concurrency and
@@ -406,14 +406,12 @@ async def test_ac2_drawdown_defaults_and_math(client: httpx.AsyncClient, ws: Wor
     assert (d["amount"], d["currency"]) == ("120000.0000", "USD")
     assert (d["shipment_id"], d["reference"], d["repaid_on"]) == (ship["id"], "EXP-0418", None)
     assert d["facility_id"] == made["id"]
-    # The due timer is scheduled for the day after the due date.
+    # The due timer is scheduled for the due date.
     [timer] = await _timers(ws, d["id"])
     assert timer.kind == "facility_drawdown_due"
     assert timer.status == "pending"
     assert timer.dedupe_key == f"facility_drawdown:{d['id']}:due"
-    assert timer.due_at == datetime(
-        2027, 6, 2, 0, 0, tzinfo=UTC
-    )  # the day after, 00:00 (UTC workspace)
+    assert timer.due_at == datetime(2027, 6, 1, 0, 0, tzinfo=UTC)  # 00:00 (UTC workspace)
     [_, created] = await _events(ws, made["id"])
     assert created.type == "facility_drawdown.created"
     assert created.payload["drawdown_id"] == d["id"]
@@ -562,17 +560,17 @@ async def test_ac4_overdue_timer(client: httpx.AsyncClient, ws: Workspace) -> No
     drawn = ok(await draw(client, ws, made, "120000"), 201)
     [d] = drawn["drawdowns"]
 
-    # On the due date itself it is still due, not overdue.
-    assert await _fire(ws, datetime(2027, 6, 1, 23, 0, tzinfo=UTC)) == 0
+    # The day before the due date it is still not overdue.
+    assert await _fire(ws, datetime(2027, 5, 31, 23, 0, tzinfo=UTC)) == 0
     assert (await _get(client, ws, made))["drawdowns"][0]["status"] == "outstanding"
 
-    at = datetime(2027, 6, 2, 0, 5, tzinfo=UTC)
+    at = datetime(2027, 6, 1, 0, 5, tzinfo=UTC)
     assert await _fire(ws, at) == 1
     with clock.frozen_at(at):
         after = await _get(client, ws, made)
     [od] = after["drawdowns"]
     assert od["status"] == "overdue"
-    assert od["days_to_due"] == -1
+    assert od["days_to_due"] == 0
     assert after["version"] == drawn["version"] + 1
     assert after["drawn_amount"] == "120000.0000"  # overdue money is still drawn
     [overdue] = await _events(ws, made["id"], "facility_drawdown.overdue")
@@ -630,7 +628,7 @@ async def test_ac4_repaid_before_the_due_date_raises_no_alert(
             kind="facility_drawdown_due",
             subject_type="facility_drawdown",
             subject_id=uuid.UUID(d["id"]),
-            due_at=datetime(2027, 6, 2, 0, 0, tzinfo=UTC),
+            due_at=datetime(2027, 6, 1, 0, 0, tzinfo=UTC),
             payload={"due_on": d["due_on"]},
         )
         await handle_drawdown_due(ctx(ws), UnitOfWork(s), job)
@@ -773,6 +771,13 @@ async def test_ac5_repayment_dates(
     r = await repay(client, ws, made, d["id"], repaid_on)
     assert (r.status_code, code(r)) == (422, error)
     assert (await _get(client, ws, made))["drawdowns"][0]["status"] == "outstanding"
+
+
+async def test_ac3_a_future_draw_date_is_refused(client: httpx.AsyncClient, ws: Workspace) -> None:
+    made = await make(client, ws)
+    r = await draw(client, ws, made, "5000", drawn_on="2026-12-25")
+    assert (r.status_code, code(r)) == (422, "drawn_in_future")
+    assert (await _get(client, ws, made))["drawdowns"] == []
 
 
 # ---------------------------------------------------------------- AC6

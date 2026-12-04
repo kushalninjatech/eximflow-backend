@@ -1,4 +1,4 @@
-"""Data access for bank facilities and their drawdowns (ADR 0391). Tenant-scoped by RLS and, for
+"""Data access for bank facilities and their drawdowns. Tenant-scoped by RLS and, for
 members limited to some legal entities, entity-scoped (the facility is entity data; drawdowns are
 reached through it). A page of facilities loads its drawdowns in one query."""
 

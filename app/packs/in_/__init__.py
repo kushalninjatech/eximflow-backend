@@ -5,7 +5,7 @@ from app.packs.in_.pack import PACK
 __all__ = ["PACK"]
 
 
-# --- #241 bank facilities: India's names for the facility kinds (ADR 0391).
+# --- #241 bank facilities: India's names for the facility kinds.
 from dataclasses import replace
 
 PACK = replace(

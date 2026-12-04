@@ -1,4 +1,4 @@
-"""Bank facilities and drawdowns (ADR 0391, BNK-05): field names match the frontend's
+"""Bank facilities and drawdowns (BNK-05): field names match the frontend's
 `BankFacility`, `FacilityDrawdown`, `BankFacilityCreate`, `DrawdownCreate` and `DrawdownRepay`
 (with the core's jurisdiction-neutral kinds).
 

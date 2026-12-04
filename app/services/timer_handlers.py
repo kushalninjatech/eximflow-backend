@@ -396,7 +396,7 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_claim_timers(registry)
 
-    # --- #241 bank facilities: a drawdown past its due date becomes overdue (ADR 0391).
+    # --- #241 bank facilities: a drawdown past its due date becomes overdue.
     from app.services.facility_timers import register_facility_timers
 
     register_facility_timers(registry)

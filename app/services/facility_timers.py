@@ -1,4 +1,4 @@
-"""Facility drawdown due dates (ADR 0391): the day after a drawdown's due date, if it is still
+"""Facility drawdown due dates: on a drawdown's due date, if it is still
 outstanding it becomes `overdue`, a `facility_drawdown.overdue` event is written on the facility
 and every finance member gets a deadline alert (the notification kind `expiry_reminder`, its
 texts and each member's channel preferences; email through the outbox).
@@ -50,18 +50,21 @@ FINANCE = Permission.FINANCE_READ
 
 async def handle_drawdown_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
     facilities = uow.repo(BankFacilityRepository)
-    drawdown = await facilities.drawdown_by_id(job.subject_id, lock=True)
     expected = str(job.payload.get("due_on", ""))
+    # Lock order is facility, then drawdown, as in the service (`repay`), so the two can't deadlock.
+    drawdown = await facilities.drawdown_by_id(job.subject_id)
+    if drawdown is None:
+        log.info("facility_drawdown_due_stale", timer_id=str(job.id))
+        return
+    facility = await facilities.get_one(drawdown.facility_id, lock=True)
+    drawdown = await facilities.drawdown_by_id(job.subject_id, lock=True)
     if (
-        drawdown is None
+        facility is None
+        or drawdown is None
         or drawdown.status != DrawdownStatus.OUTSTANDING.value
         or drawdown.due_on is None
         or drawdown.due_on.isoformat() != expected
     ):
-        log.info("facility_drawdown_due_stale", timer_id=str(job.id))
-        return
-    facility = await facilities.get_one(drawdown.facility_id, lock=True)
-    if facility is None:
         log.info("facility_drawdown_due_stale", timer_id=str(job.id))
         return
     drawdown.status = DrawdownStatus.OVERDUE.value

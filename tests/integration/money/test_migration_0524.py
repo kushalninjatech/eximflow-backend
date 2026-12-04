@@ -1,4 +1,4 @@
-"""Migration 0524 (ADR 0391): the two bank-facility tables arrive with forced RLS and the tenant
+"""Migration 0524: the two bank-facility tables arrive with forced RLS and the tenant
 policy, the facility gets its legal-entity trigger, the constraints that keep money and dates
 honest exist, and the downgrade removes the tables and the trigger and upgrades again."""
 

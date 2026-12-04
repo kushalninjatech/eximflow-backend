@@ -5,7 +5,7 @@ from app.packs._global.pack import PACK
 __all__ = ["PACK"]
 
 
-# --- #241 bank facilities: the generic names of the facility kinds (ADR 0391).
+# --- #241 bank facilities: the generic names of the facility kinds.
 from dataclasses import replace
 
 from app.packs.base import GENERIC_FACILITY_LABELS

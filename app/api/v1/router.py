@@ -280,7 +280,7 @@ from app.api.v1.endpoints import playbooks  # noqa: E402
 api_router.include_router(playbooks.router)
 
 
-# --- #241 bank facilities (ADR 0391)
+# --- #241 bank facilities
 from app.api.v1.endpoints import bank_facilities  # noqa: E402
 
 api_router.include_router(bank_facilities.router)

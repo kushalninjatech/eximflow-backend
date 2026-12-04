@@ -1,4 +1,4 @@
-"""Trade-finance facilities (ADR 0391, BNK-05): a limit a bank sanctioned (pre-shipment credit,
+"""Trade-finance facilities (BNK-05): a limit a bank sanctioned (pre-shipment credit,
 bill discounting, overdraft...), the drawdowns made against it and their repayment.
 
 Amounts are NUMERIC(18,4). A drawdown always has the facility's currency (a CHECK-free rule the

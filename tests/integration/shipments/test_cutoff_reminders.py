@@ -361,6 +361,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "scrip.expiry",
         # Reminders before a claim's time bar (ADR 0378).
         "claim.time_bar",
-        # A bank facility drawdown reaching its due date (ADR 0391).
+        # A bank facility drawdown reaching its due date.
         "facility_drawdown_due",
     }

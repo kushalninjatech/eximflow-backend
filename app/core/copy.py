@@ -6603,6 +6603,7 @@ BANK_FACILITIES: Final[dict[str, str]] = {
     "due_before_drawn": "The due date can't be before the day the money was drawn.",
     "repaid_before_drawn": "The repayment date can't be before the day the money was drawn.",
     "repaid_in_future": "The repayment date can't be in the future.",
+    "drawn_in_future": "The draw date can't be in the future.",
     "drawdown_already_repaid": "This drawdown was already repaid.",
     "shipment_not_found": "We couldn't find that shipment.",
     "bank_submission_not_found": "We couldn't find that bank submission.",

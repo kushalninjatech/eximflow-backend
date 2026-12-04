@@ -4,7 +4,7 @@ Revision ID: 0524
 Revises: 0499
 Create Date: 2026-12-04
 
-ADR 0391. Two new tenant tables (forced RLS): `bank_facilities` (a trade-finance line with a bank
+Two new tenant tables (forced RLS): `bank_facilities` (a trade-finance line with a bank
 party; entity-scoped, versioned, archivable) and `facility_drawdowns` (money drawn against a line,
 optionally linked to the shipment or bill it financed). Interest is informational only.
 
