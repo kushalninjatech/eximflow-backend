@@ -11,5 +11,6 @@ fi
 make api-coverage verify-report >/dev/null 2>&1; if [ -n "$(git status --porcelain docs)" ]; then git add docs && git commit -q -m "chore: regenerate API_PLAN/VERIFY after merging dev" ; fi
 uv run ruff check -q . 2>/dev/null && uv run ruff format --check -q . 2>/dev/null || { echo "STOP: lint"; exit 1; }
 heads=$(uv run alembic heads 2>/dev/null | wc -l | tr -d ' '); [ "$heads" = 1 ] || { echo "STOP: heads=$heads"; exit 1; }
+uv run mypy >/dev/null 2>&1 || { echo "STOP: mypy (a merge may have kept an append-only block twice)"; exit 1; }
 uv run pytest -q -p no:cacheprovider tests/scripts 2>&1 | tail -1
 git push -q origin "$2" && echo "pushed $2"

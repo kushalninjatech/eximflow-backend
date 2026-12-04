@@ -3811,3 +3811,13 @@ def get_dg_declaration_service(
 ) -> DgDeclarationService:
     """The shipment's DG declaration; its lines read the products' DG data fresh."""
     return DgDeclarationService(ctx, DgDeclarationRepository(db), repos)
+
+
+# --- #74 data-residency notes
+from app.services.residency_service import ResidencyService  # noqa: E402
+
+
+def get_residency_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ResidencyService:
+    return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
