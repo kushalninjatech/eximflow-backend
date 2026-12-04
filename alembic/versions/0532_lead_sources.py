@@ -1,7 +1,7 @@
 """lead sources: website and marketplace leads become enquiries
 
 Revision ID: 0532
-Revises: 0520
+Revises: 0529
 Create Date: 2026-12-05
 
 Written by hand (ticket #316).
@@ -35,7 +35,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import APP_ROLE, SCHEDULER_ROLE, tenant_rls_sql
 
 revision: str = "0532"
-down_revision: str | None = "0520"
+down_revision: str | None = "0529"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
