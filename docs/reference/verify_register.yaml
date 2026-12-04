@@ -408,8 +408,8 @@ items:
   - id: AE-GCC-TARIFF-DIGITS
     country: AE
     topic: GCC tariff digits
-    assumed: "Both 8- and 12-digit codes are accepted (#114): the 12-digit Integrated Customs Tariff (6 HS + 2 GCC + 4 national) is phased in from Aug 2025, Dubai Customs accepts 8-digit codes on every declaration until further notice (Customs Notice 02/2026), and free-zone declarations keep 8 digits permanently; an 8-digit line on a declaration not flagged free zone is a warning, never an error. Abu Dhabi (ATLP) is assumed to follow the same phases."
-    used_in: Product classification, customs declarations (AE export and import schemas, tariff_code_8_digits warning).
+    assumed: "Both 8- and 12-digit codes are accepted (#114): the 12-digit Integrated Customs Tariff (6 HS + 2 GCC + 4 national) is phased in from Aug 2025 for GCC trade and imports into the local market; 12-digit codes may not be used on free-zone declarations other than GCC trade, movements between or within free zones, transshipment, transit or local exports to the rest of the world (using them there may be penalised), which keep 8 digits; Dubai Customs accepts 8-digit codes on every declaration until further notice (Customs Notice 02/2026). A declaration marked gcc_trade, or an import not marked free_zone, takes 12 digits (an 8-digit line warns tariff_code_8_digits); any other declaration, including an export not marked gcc_trade, takes 8 digits (a 12-digit line warns tariff_code_12_digits). Neither length is ever an error. Abu Dhabi (ATLP) is assumed to follow the same phases."
+    used_in: Product classification, customs declarations (AE export and import schemas, tariff_code_8_digits and tariff_code_12_digits warnings).
     why: Refusing 8 digits would block declarations customs accepts (and exports to the rest of the world may not use 12 yet); accepting 8 after the flexibility ends lets wrong codes through.
     source: "Dubai Customs: phases of implementing the Integrated Customs Tariff (12 digit); compliance with Customs Notice 10/2025; Customs Notice 02/2026 (dubaicustoms.gov.ae), read 2026-12-04. Still to read: Abu Dhabi Customs' own notice and any Dubai notice after 02/2026 that ends the flexibility."
     expert: customs broker
@@ -526,10 +526,20 @@ items:
     assumed: Customs issues an exit (export) certificate with its own number once it has verified the goods left the State; recording it marks the export declaration exited, and it is the official evidence of export for VAT (Executive Regulation art. 30(4)(a)).
     used_in: "AE export declarations (CUS-04): exit_certificate event; VAT export evidence (AE tax ticket)."
     why: Without the certificate the export isn't proven for zero-rating; marking exit on another document could overstate the evidence.
-    source: Government of Dubai Media Office, Dubai Customs and DP World automate exit/entry certificates (mediaoffice.ae, 17 Jul 2021); VAT Executive Regulation art. 30 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    source: Dubai Customs Services Guide 2025 v9, Submit Refund Claim (exit/entry certificate as proof of export by sea, air or land; dubaicustoms.gov.ae); VAT Executive Regulation art. 30 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
     expert: customs broker
     anchors:
       - {path: app/packs/ae/customs.py, text: "customs' exit certificate, with its number, marks the export"}
+  - id: AE-TARIFF-FLOW-FLAGS
+    country: AE
+    topic: Free-zone and GCC-trade flags for tariff digits
+    assumed: "A declaration is a free-zone one (free_zone) when goods enter, leave, or move between or within free zones; an import from a free zone into the local market is not (it takes 12 digits under phase 2). GCC trade (gcc_trade) means goods going to, or coming from, another GCC state; the user sets both flags, nothing derives them."
+    used_in: "AE export and import declarations (CUS-04): free_zone, gcc_trade; the tariff-digit warnings."
+    why: A wrong flag turns the right tariff length into a warning, and the wrong one into silence.
+    source: Dubai Customs, compliance with Customs Notice 10/2025 and phases of implementing the Integrated Customs Tariff (dubaicustoms.gov.ae), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "which declarations count as free-zone ones for the 8-digit rule"}
   - id: AE-CUSTOMS-VALUE
     country: AE
     topic: Customs value of imports (CIF)

@@ -1,5 +1,6 @@
 """UAE export and import declaration schemas (#114): customs client code, 12-digit Integrated
-Customs Tariff lines (8 digits in free zones), the exit certificate, the importer's TRN, and the CIF
+Customs Tariff lines for GCC trade and imports, 8 digits for free zones and exports to the rest of
+the world (Dubai Customs Notice 10/2025 clarification), the exit certificate, the importer's TRN, and the CIF
 customs value with duty then import VAT. All numbers are synthetic."""
 
 from __future__ import annotations
@@ -91,8 +92,8 @@ def test_ac1_export_client_code_and_digits() -> None:
     dtype = _type("EXPORT_DECLARATION")
     assert dtype.schema is ae_customs.EXPORT_DECLARATION
     assert schema_for(dtype).number_label == "Declaration number"
-    # A valid export with a 12-digit line has no issue at all.
-    assert _validate("EXPORT_DECLARATION", _export()) == []
+    # A valid GCC export with a 12-digit line has no issue at all.
+    assert _validate("EXPORT_DECLARATION", _export(gcc_trade=True)) == []
     # The customs client code is required.
     assert ("data.customs_client_code", "field_required") in _errors(
         "EXPORT_DECLARATION", _export(customs_client_code=None)
@@ -100,8 +101,9 @@ def test_ac1_export_client_code_and_digits() -> None:
     assert ("data.customs_client_code", "field_required") in _errors(
         "EXPORT_DECLARATION", _export(customs_client_code="  ")
     )
-    # The ticket's examples: 12 digits valid, 10 digits refused.
+    # The ticket's examples: 12 digits valid (never an error), 10 digits refused.
     assert _errors("EXPORT_DECLARATION", _export(_line("290000000000"))) == []
+    assert _errors("EXPORT_DECLARATION", _export(_line("290000000000"), gcc_trade=True)) == []
     assert _errors("EXPORT_DECLARATION", _export(_line("2900000000"))) == [
         ("lines.1.tariff_code", "tariff_code")
     ]
@@ -116,55 +118,103 @@ def test_ac1_lengths_other_than_8_or_12_are_refused(code: str, digits: str) -> N
         assert ("lines.1.tariff_code", "tariff_code") in _errors(code, d)
 
 
-@pytest.mark.parametrize("code", ["EXPORT_DECLARATION", "IMPORT_DECLARATION"])
-def test_ac1_eight_digits_are_accepted_in_a_free_zone(code: str) -> None:
-    build = _export if code == "EXPORT_DECLARATION" else _import
-    assert _validate(code, build(_line("29000000"), free_zone=True)) == []
-    assert _validate(code, build(_line("2900.00.00"), free_zone=True)) == []
+# Flows that keep 8 digits (Notice 10/2025 clarification): free-zone declarations other than GCC
+# trade, and local exports to the rest of the world (an export not marked GCC trade).
+EIGHT_DIGIT_FLOWS = [
+    ("EXPORT_DECLARATION", {}),
+    ("EXPORT_DECLARATION", {"free_zone": False, "gcc_trade": False}),
+    ("EXPORT_DECLARATION", {"free_zone": True}),
+    ("IMPORT_DECLARATION", {"free_zone": True}),
+    ("IMPORT_DECLARATION", {"free_zone": True, "gcc_trade": False}),
+]
+# Flows the 12-digit tariff applies to: GCC trade (in or out of a free zone too) and imports into
+# the local market.
+TWELVE_DIGIT_FLOWS = [
+    ("EXPORT_DECLARATION", {"gcc_trade": True}),
+    ("EXPORT_DECLARATION", {"gcc_trade": True, "free_zone": True}),
+    ("IMPORT_DECLARATION", {}),
+    ("IMPORT_DECLARATION", {"free_zone": False}),
+    ("IMPORT_DECLARATION", {"gcc_trade": True, "free_zone": True}),
+]
 
 
-@pytest.mark.parametrize("code", ["EXPORT_DECLARATION", "IMPORT_DECLARATION"])
-def test_ac1_eight_digits_outside_a_free_zone_warn_but_never_block(code: str) -> None:
-    """Customs Notice 02/2026: 8-digit codes stay accepted on every declaration until further
-    notice, so outside a free zone they warn (12 digits apply to GCC trade and imports)."""
-    build = _export if code == "EXPORT_DECLARATION" else _import
-    for flag in ({}, {"free_zone": False}):
-        d = build(_line("29000000"), **flag)
-        assert _errors(code, d) == []
-        assert _warnings(code, d) == [("lines.1.tariff_code", "tariff_code_8_digits")]
-    warning = next(i for i in _validate(code, build(_line("29000000"))))
-    assert "12-digit" in warning.message
+def _build(code: str, *lines: LineInput, **data: Any) -> DeclarationInput:
+    return (_export if code == "EXPORT_DECLARATION" else _import)(*lines, **data)
+
+
+@pytest.mark.parametrize(("code", "flags"), EIGHT_DIGIT_FLOWS)
+def test_ac1_eight_digits_are_accepted_in_a_free_zone(code: str, flags: dict[str, bool]) -> None:
+    assert _validate(code, _build(code, _line("29000000"), **flags)) == []
+    assert _validate(code, _build(code, _line("2900.00.00"), **flags)) == []
+
+
+@pytest.mark.parametrize(("code", "flags"), EIGHT_DIGIT_FLOWS)
+def test_ac1_twelve_digits_warn_where_customs_forbids_them(
+    code: str, flags: dict[str, bool]
+) -> None:
+    """Notice 10/2025 clarification: 12-digit codes "cannot be used" for free-zone in/out other
+    than GCC or local exports to the rest of the world, and using them "may attract appropriate
+    penalties": accepted (never refused), with a warning."""
+    d = _build(code, _line("290000000000"), **flags)
+    assert _errors(code, d) == []
+    assert _warnings(code, d) == [("lines.1.tariff_code", "tariff_code_12_digits")]
+    warning = next(iter(_validate(code, d)))
+    assert "8-digit" in warning.message
     assert "free-zone" in warning.message
+    assert "rest of the world" in warning.message
+    assert "GCC trade" in warning.message
 
 
-def test_ac1_twelve_digits_never_warn_and_free_zone_takes_twelve_too() -> None:
-    assert _validate("EXPORT_DECLARATION", _export(_line("290000000000"), free_zone=True)) == []
-    assert _validate("IMPORT_DECLARATION", _import(_line("2900.00.00.0000"))) == []
+@pytest.mark.parametrize(("code", "flags"), TWELVE_DIGIT_FLOWS)
+def test_ac1_twelve_digits_never_warn_on_gcc_trade_or_imports(
+    code: str, flags: dict[str, bool]
+) -> None:
+    assert _validate(code, _build(code, _line("290000000000"), **flags)) == []
+    assert _validate(code, _build(code, _line("2900.00.00.0000"), **flags)) == []
 
 
-def test_ac1_free_zone_must_be_yes_or_no() -> None:
+@pytest.mark.parametrize(("code", "flags"), TWELVE_DIGIT_FLOWS)
+def test_ac1_eight_digits_on_gcc_trade_or_imports_warn_but_never_block(
+    code: str, flags: dict[str, bool]
+) -> None:
+    """Customs Notice 02/2026: 8-digit codes stay accepted on every declaration until further
+    notice, so where 12 digits apply they warn."""
+    d = _build(code, _line("29000000"), **flags)
+    assert _errors(code, d) == []
+    assert _warnings(code, d) == [("lines.1.tariff_code", "tariff_code_8_digits")]
+    warning = next(iter(_validate(code, d)))
+    assert "12-digit" in warning.message
+
+
+def test_ac1_free_zone_and_gcc_trade_must_be_yes_or_no() -> None:
     assert ("data.free_zone", "field_invalid") in _errors(
         "EXPORT_DECLARATION", _export(free_zone="yes")
     )
+    assert ("data.gcc_trade", "field_invalid") in _errors(
+        "IMPORT_DECLARATION", _import(gcc_trade="yes")
+    )
 
 
-def test_ac1_each_8_digit_line_is_flagged_once() -> None:
-    d = _export(
+def test_ac1_each_line_of_the_wrong_length_is_flagged_once() -> None:
+    lines = (
         LineInput(1, "Acetone", "290000000000"),
         LineInput(2, "Toluene", "29020000"),
         LineInput(3, "Xylene", "2902.41.00"),
         LineInput(4, "No code yet"),
     )
-    assert _warnings("EXPORT_DECLARATION", d) == [
+    assert _warnings("EXPORT_DECLARATION", _export(*lines, gcc_trade=True)) == [
         ("lines.2.tariff_code", "tariff_code_8_digits"),
         ("lines.3.tariff_code", "tariff_code_8_digits"),
+    ]
+    assert _warnings("EXPORT_DECLARATION", _export(*lines)) == [
+        ("lines.1.tariff_code", "tariff_code_12_digits"),
     ]
 
 
 def test_ac1_export_fields_and_lines() -> None:
     schema = ae_customs.EXPORT_DECLARATION
     keys = {f.key: f for f in schema.fields}
-    assert {"customs_client_code", "exit_point", "free_zone"} <= set(keys)
+    assert {"customs_client_code", "exit_point", "free_zone", "gcc_trade"} <= set(keys)
     assert keys["customs_client_code"].required is True
     assert keys["exit_point"].required is False
     assert "net_mass_kg" in {f.key for f in schema.line_fields}
@@ -256,7 +306,9 @@ def test_ac3_import_needs_the_client_code_and_keeps_its_line_customs_value() -> 
     )
     schema = ae_customs.IMPORT_DECLARATION
     assert schema.value_basis == "CIF"
-    assert {"customs_client_code", "importer_trn", "free_zone"} <= {f.key for f in schema.fields}
+    assert {"customs_client_code", "importer_trn", "free_zone", "gcc_trade"} <= {
+        f.key for f in schema.fields
+    }
     assert "customs_value" in {f.key for f in schema.line_fields}
 
 
@@ -284,11 +336,6 @@ def test_ac4_cif_duty_then_vat() -> None:
     assert vat.rate == Decimal("5")
     # The reverse charge for registrants is stated for the AE tax ticket to use.
     assert any("reverse-charges" in n for n in rule.notes)
-    # On AED 10,000 CIF: duty 500, VAT 5% of 10,500 = 525.
-    cif = Decimal("10000")
-    duty_amount = cif * duty.rate / 100
-    assert duty_amount == Decimal("500")
-    assert (cif + duty_amount) * vat.rate / 100 == Decimal("525")
     for fact in (rule, duty, vat):
         assert fact.status is FactStatus.TO_VERIFY
         sources = fact.provenance.sources
