@@ -13,6 +13,7 @@ from app.packs.base import (
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
+    RecordRetention,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -20,7 +21,18 @@ from app.packs.base import (
     normalize_tax_id,
 )
 from app.packs.facts import Residency
+from app.packs.mx.facts import (
+    CALENDAR,
+    CCOM,
+    CFF,
+    CUSTOMS_FILE,
+    DOCUMENT_LANGUAGES,
+    LADUA,
+    RETENTION,
+    TRADE_RECORDS,
+)
 from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
+from app.packs.mx.registrations import REGISTRATIONS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
 
@@ -73,10 +85,34 @@ def validate_rfc(raw: str) -> Result[str]:
     return result
 
 
+# --- #143 MX identity: what a deleted workspace keeps (ADR 0068). The deletion rule counts whole
+# years from the issue date, so the Código de Comercio's ten years, which also cover CFF art. 30
+# (at most six years and three months from a document's date) and the pedimento's electronic file
+# (Ley Aduanera art. 59 fr. V, kept for CFF art. 30's periods), are the rule. It keeps the trade
+# records and every document of the pedimento's file, letters of credit and insurance included.
+# TODO(verify): ten years from the document's date as the Mexican record retention a deleted
+# workspace keeps.
+_RECORD_RETENTION: Final = RecordRetention(
+    years=10,
+    document_types=frozenset((*TRADE_RECORDS, *CUSTOMS_FILE)),
+    basis=(
+        "Invoices, customs, transport, payment, letter of credit and insurance documents: at "
+        "least 10 years (Código de Comercio art. 38); the 5 years from the related return in the "
+        "tax code (CFF art. 30), which the pedimento's electronic file follows (Ley Aduanera "
+        "art. 59 fr. V), fall within them."
+    ),
+    sources=(CCOM, CFF, LADUA),
+)
+# --- end #143
+
 PACK = CountryPack(
     code="MX",
     name="Mexico",
     default_currency="MXN",
+    # #143: CFF art. 11, fiscal years are the calendar year (a company starting after 1 January
+    # has an irregular first year ending 31 December); read 2026-12-04 on the archived copy of
+    # https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf (last reform DOF 09-04-2026).
+    # TODO(verify): January as the fiscal-year start for Mexican companies (CFF art. 11).
     fiscal_year_start_month=1,
     tariff=TariffSchedule(name="TIGIE + NICO", import_digits=(10,), export_digits=(10,)),
     tax_ids=(
@@ -118,4 +154,11 @@ PACK = CountryPack(
         "https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf",
     ),
     residency=Residency(suggested_cells=("us-1",)),
+    # --- #143 MX identity
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    retention=RETENTION,
+    record_retention=_RECORD_RETENTION,
+    document_languages=DOCUMENT_LANGUAGES,
+    # --- end #143
 )

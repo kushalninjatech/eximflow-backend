@@ -3694,3 +3694,52 @@ def get_bank_facility_service(
         ),
         permissions=current.permissions,
     )
+
+
+# --- #235 supplier rfqs
+from app.repositories.supplier_rfq import SupplierRfqRepository  # noqa: E402
+from app.services.supplier_rfq_service import (  # noqa: E402
+    SupplierRfqRepositories,
+    SupplierRfqService,
+)
+
+
+async def get_supplier_rfq_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> SupplierRfqService:
+    """Supplier RFQs: sending proposes approvals; awarding can draft a purchase order."""
+    return SupplierRfqService(
+        ctx,
+        SupplierRfqRepositories(
+            rfqs=SupplierRfqRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        approvals,
+        purchase_orders,
+        costs_visible=field_visible(
+            current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER
+        ),
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
+        ),
+    )
+
+
+# --- #233 si draft (ADR 0353)
+from app.repositories.si_draft import SiDraftRepository  # noqa: E402
+from app.services.si_draft_service import SiDraftService  # noqa: E402
+
+
+def get_si_draft_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+) -> SiDraftService:
+    """The shipping instructions draft; its master values come from the compose loader."""
+    return SiDraftService(ctx, SiDraftRepository(db), repos)

@@ -17,6 +17,7 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.eu.customs import EXPORT_SCHEMA
 from app.packs.eu.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
@@ -66,7 +67,9 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES"),
+        DeclarationType(
+            "EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES", EXPORT_SCHEMA
+        ),
         DeclarationType("EXIT_SUMMARY", "Exit summary declaration", EXPORT),
         DeclarationType("IMPORT_DECLARATION", "Customs declaration for release (H1)", IMPORT),
         DeclarationType("ENTRY_SUMMARY", "Entry summary declaration (ENS)", IMPORT, "ICS2"),
