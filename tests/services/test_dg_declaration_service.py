@@ -274,4 +274,8 @@ def test_net_quantity_units_are_mass_or_volume(raw: str, code: str) -> None:
 def test_other_units_are_refused(raw: str) -> None:
     with pytest.raises(UnprocessableError) as caught:
         svc._unit(raw, 3, L1)
-    assert caught.value.details == {"code": "dg_line_invalid", "line_id": str(L1), "field": "net_quantity_unit"}
+    assert caught.value.details == {
+        "code": "dg_line_invalid",
+        "line_id": str(L1),
+        "field": "net_quantity_unit",
+    }
