@@ -76,7 +76,6 @@ class SubjectType(StrEnum):
     # --- #294 returns: goods the buyer rejected, their credit note and re-import (ADR 0413).
     RETURN = "return"
 
-
     # --- #308 cases: a complaint or request from a buyer or supplier.
     CASE = "case"
 
