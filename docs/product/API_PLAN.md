@@ -232,7 +232,7 @@ Rules added by this plan:
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
-| `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change — missing: `POST /shipments/{id}/split`, `POST /shipments/merge` |
+| `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change |
 | `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-03a, SHP-18 | P1 | main |
 | `GET/POST /freight-quotes` · `GET/PUT /freight-quotes/{id}` · `POST …/{id}/confirm` · `POST …/{id}/select` · `POST …/{id}/request-booking` · `POST /freight-quotes/requests` · `POST /freight-quotes/compare` | Freight quotes for a shipment (`?shipment_id=`): request, enter by hand, compare landed cost, select → booking | SHP-19 | P1 | change |
 | `POST /freight-quotes/{id}/parse-reply` | Read a forwarder's reply into the quote (AI; manual twin: `PUT /freight-quotes/{id}`) | SHP-19 | AI | main |

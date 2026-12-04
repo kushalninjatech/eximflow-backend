@@ -451,3 +451,32 @@ EXECUTION_PROPOSALS = (
     TransportDocumentIssued,
     TransportDocumentReleased,
 )
+
+
+# --- #199 split merge (ADR 0351)
+# Both span several shipments, so they aren't in `ShipmentProposal` (one shipment per `apply`):
+# `ShipmentCoordinator.split` and `ShipmentCoordinator.merge` apply them, locking every shipment
+# involved in ascending id order. Lines move under those locks; nothing else writes them.
+from app.schemas.shipment_split import ShipmentSplitLine  # noqa: E402
+
+
+class ShipmentSplit(StrictModel):
+    """Move some cargo lines (whole, or part of their quantity) to a new shipment copied from
+    the source's parties, route and terms."""
+
+    kind: Literal["shipment_split"] = "shipment_split"
+    lines: Annotated[list[ShipmentSplitLine], Field(min_length=1)]
+    reason: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ShipmentsMerged(StrictModel):
+    """Append the lines of `from_shipment_ids` to `into_shipment_id`, then cancel each source
+    through its normal transition, pointing it at the target."""
+
+    kind: Literal["shipments_merged"] = "shipments_merged"
+    into_shipment_id: uuid.UUID
+    from_shipment_ids: Annotated[list[uuid.UUID], Field(min_length=1)]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+# --- end #199

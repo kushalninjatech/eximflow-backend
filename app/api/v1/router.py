@@ -362,3 +362,10 @@ api_router.include_router(si_drafts.router)
 from app.api.v1.endpoints import external_users  # noqa: E402
 
 api_router.include_router(external_users.router)
+
+
+# --- #199 split merge (ADR 0351)
+from app.api.v1.endpoints import shipment_split  # noqa: E402
+
+api_router.include_router(shipment_split.router)
+# --- end #199
