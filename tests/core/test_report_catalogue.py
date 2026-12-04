@@ -96,7 +96,8 @@ def test_every_report_is_consistent(key: ReportKey) -> None:
 
 
 def test_seven_p0_reports_and_their_screens() -> None:
-    assert [r.screen for r in CATALOGUE.values()] == [f"RPT-0{n}" for n in range(3, 10)]
+    # The P0 reports come first, in screen order; P1 report tickets append theirs after them.
+    assert [r.screen for r in CATALOGUE.values()][:7] == [f"RPT-0{n}" for n in range(3, 10)]
 
 
 @pytest.mark.parametrize("role", list(Role))

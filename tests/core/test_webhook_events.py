@@ -47,6 +47,30 @@ def test_the_required_events_exist() -> None:
         assert key in BY_KEY
 
 
+def test_the_catalogue_is_exactly_these_events() -> None:
+    assert {s.key for s in CATALOGUE} == {
+        "shipment.created",
+        "shipment.track_changed",
+        "document.finalized",
+        "invoice.finalized",
+        "payment.received",
+        "approval.decided",
+        "goods_receipt.posted",
+        "party.created",
+        "party.updated",
+        "quotation.created",
+        "sales_order.created",
+        "vendor_bill.created",
+        "vendor_bill.matched",
+        "payment_out.created",
+        "lot.allocated",
+        "lot.allocation_released",
+        "advance.applied",
+        "advance.released",
+        "sample.dispatched",
+    }
+
+
 def test_projection_keeps_only_allow_listed_fields_and_links_the_object() -> None:
     spec = BY_KEY["shipment.track_changed"]
     data = project(
