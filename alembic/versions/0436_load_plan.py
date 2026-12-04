@@ -1,7 +1,7 @@
 """container load plan: typical capacities and the CLP document type
 
 Revision ID: 0436
-Revises: 0499
+Revises: 0492
 Create Date: 2026-12-04
 
 ADR 0356. `container_types` gains two nullable columns, `max_payload_kg` and
@@ -36,7 +36,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0436"
-down_revision: str | None = "0499"
+down_revision: str | None = "0492"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
