@@ -62,7 +62,7 @@ class ShippingInstructionsService:
                 subject = T["subject"].format(ref=s.ref, booking=booked)
             if body is None:
                 body = T["body"].format(name=name, ref=s.ref, booking=booked)
-        return await self._messages.send(
+        sent = await self._messages.send(
             MessageCreate(
                 subject_type=SubjectType.SHIPMENT,
                 subject_id=s.id,
@@ -77,6 +77,24 @@ class ShippingInstructionsService:
                 confirm_first_contact=data.confirm_first_contact,
             )
         )
+        await self._record_sent(s.id, document.id, sent.id)  # --- #233
+        return sent
+
+    # --- #233 si draft (ADR 0353)
+    async def _record_sent(
+        self, shipment_id: uuid.UUID, document_id: uuid.UUID, message_id: uuid.UUID
+    ) -> None:
+        from app.repositories.si_draft import SiDraftRepository
+        from app.services.si_draft_service import record_sent
+
+        await record_sent(
+            SiDraftRepository(self._r.shipments.db),
+            shipment_id=shipment_id,
+            document_id=document_id,
+            message_id=message_id,
+        )
+
+    # --- end #233
 
     async def _default_contact(
         self, party_id: uuid.UUID, data: ShippingInstructionsSend
