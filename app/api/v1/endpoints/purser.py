@@ -55,8 +55,32 @@ async def list_conversations(
     user: CurrentUser = Depends(MEMBER),
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    include_archived: bool = False,
 ) -> ConversationPage:
-    return await service.list_conversations(user, cursor=cursor, limit=limit)
+    return await service.list_conversations(
+        user, cursor=cursor, limit=limit, include_archived=include_archived
+    )
+
+
+# Tidying the list is not an AI action: it works with Purser switched off.
+@router.post(
+    "/conversations/{conversation_id}/archive",
+    response_model=ConversationRead,
+)
+async def archive_conversation(
+    conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationRead:
+    return await service.archive_conversation(user, conversation_id)
+
+
+@router.post(
+    "/conversations/{conversation_id}/restore",
+    response_model=ConversationRead,
+)
+async def restore_conversation(
+    conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationRead:
+    return await service.restore_conversation(user, conversation_id)
 
 
 @router.get(
