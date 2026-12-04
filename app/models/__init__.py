@@ -626,3 +626,9 @@ __all__ += ["SupplierRfq", "SupplierRfqQuote"]
 from app.models.si_draft import ShippingInstructionDraft  # noqa: E402
 
 __all__ += ["ShippingInstructionDraft"]
+
+
+# --- #173 external users
+from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
+
+__all__ += ["ExternalAccessGrant", "ExternalUser"]
