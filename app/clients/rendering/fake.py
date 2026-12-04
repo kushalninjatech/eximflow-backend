@@ -35,3 +35,33 @@ class FakeRenderer:
             raise RenderError(f"This file has {self.pages} pages; the limit is {limits.max_pages}.")
         for number in range(1, self.pages + 1):
             yield RenderedPage(number, BLANK_PNG, 1, 1, tuple(self.words.get(number, ())))
+
+    # --- #285 document sets
+    async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
+        """The files joined in order behind a marker, so a test can see what went in and in which
+        order (`split_merged` takes them apart again)."""
+        if not files:
+            raise RenderError(_NOTHING_TO_MERGE)
+        if any(BROKEN_MARKER in f for f in files):
+            raise RenderError(
+                "We couldn't read this file. It may be damaged; try exporting it again."
+            )
+        return MERGED_MARKER + MERGED_SEPARATOR.join(files)
+
+    # --- end #285
+
+
+# --- #285 document sets
+MERGED_MARKER = b"FAKE-MERGED\n"
+MERGED_SEPARATOR = b"\nFAKE-NEXT-FILE\n"
+_NOTHING_TO_MERGE = "There is nothing to merge."
+
+
+def split_merged(data: bytes) -> list[bytes]:
+    """The files a fake merge joined, in order."""
+    if not data.startswith(MERGED_MARKER):
+        raise ValueError("not a fake merge")
+    return data[len(MERGED_MARKER) :].split(MERGED_SEPARATOR)
+
+
+# --- end #285
