@@ -20,7 +20,7 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from app.core import copy
@@ -235,6 +235,7 @@ class OriginCertificateService:
             importing_country=(data.importing_country or shipment.destination_country).upper(),
             lines=data.lines,
         )
+        form, lines = await self._validated(shipment, form)
         cert = OriginCertificate(
             id=new_id(),
             tenant_id=self._ctx.tenant_id,
@@ -246,7 +247,6 @@ class OriginCertificateService:
             updated_by=self._ctx.actor_id,
             **self._form_columns(form),
         )
-        lines = await self._validated_lines(shipment, form)
         await self._r.certificates.add(cert)
         await self._r.lines.replace(cert.id, self._line_rows(cert.id, lines))
         await self._r.audit.record(
@@ -289,8 +289,7 @@ class OriginCertificateService:
         before = _snapshot(cert, current)
         new_lines: builtins.list[OriginCertificateLine] | None = None
         if sent & FORM_FIELDS:
-            form = self._merged(cert, current, data, sent)
-            lines = await self._validated_lines(shipment, form)
+            form, lines = await self._validated(shipment, self._merged(cert, current, data, sent))
             for key, value in self._form_columns(form).items():
                 setattr(cert, key, value)
             if "lines" in sent or "kind" in sent:
@@ -437,11 +436,13 @@ class OriginCertificateService:
             lines=lines,
         )
 
-    async def _validated_lines(
+    async def _validated(
         self, shipment: Shipment, form: _Form
-    ) -> builtins.list[tuple[uuid.UUID, str, str | None]]:
+    ) -> tuple[_Form, builtins.list[tuple[uuid.UUID, str, str | None]]]:
         """Check the form against the ticket's rules (ADR 0359) and resolve each line's origin.
-        Returns (shipment line id, origin country, criterion) per line, in the order given."""
+        Returns the form as stored (a listed form's own code and name: the pack is the source of
+        truth, hard rule 9) and (shipment line id, origin country, criterion) per line, in the
+        order given."""
         preferential = form.kind is OriginKind.PREFERENTIAL
         if preferential and not form.agreement_code:
             raise _unprocessable("agreement_required")
@@ -465,13 +466,21 @@ class OriginCertificateService:
         if foreign is not None:
             raise _unprocessable("certificate_line_foreign", line=str(foreign))
         listed = self._forms_for(form.exporting_country, form.importing_country)
-        if listed and find_form(listed, form.form_code, form.kind, form.agreement_code) is None:
-            raise _unprocessable(
-                "form_unknown",
-                form=form.form_code,
-                kind=copy.ORIGIN_KIND_LABELS[form.kind.value],
-                exporting=form.exporting_country,
-                importing=form.importing_country,
+        if listed:
+            spec = find_form(listed, form.form_code, form.kind, form.agreement_code)
+            if spec is None:
+                raise _unprocessable(
+                    "form_unknown",
+                    form=form.form_code,
+                    kind=copy.ORIGIN_KIND_LABELS[form.kind.value],
+                    exporting=form.exporting_country,
+                    importing=form.importing_country,
+                )
+            form = replace(
+                form,
+                form_code=spec.code,
+                form_name=spec.name,
+                agreement_code=spec.agreement_code,
             )
         products = await self._r.lookups.product_origins(
             {r.product_id for r in rows.values() if r.product_id is not None}
@@ -487,7 +496,7 @@ class OriginCertificateService:
             if not origin:
                 raise _unprocessable("origin_country_required", line=row.line_no)
             out.append((row.id, origin.upper(), line.origin_criterion))
-        return out
+        return form, out
 
     def _line_rows(
         self,
@@ -511,7 +520,7 @@ class OriginCertificateService:
             doc is None
             or doc.archived_at is not None
             or doc.document_type_code != ISSUED_DOCUMENT_TYPE
-            or (doc.shipment_id is not None and doc.shipment_id != shipment.id)
+            or doc.shipment_id != shipment.id
         ):
             raise _unprocessable("issued_document_invalid", document_id=str(document_id))
 

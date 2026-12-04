@@ -474,6 +474,20 @@ async def test_ac3_transitions_and_lock(w: World) -> None:
     assert await _code(service.transition(sid, cert.id, bad_doc, expected_version=2)) == (
         "issued_document_invalid"
     )
+    # An issued certificate filed on no shipment isn't this shipment's either.
+    loose = SimpleNamespace(
+        id=uuid.uuid4(), document_type_code="COO_CERT", shipment_id=None, archived_at=None
+    )
+    w.documents[loose.id] = loose
+    loose_doc = ToIssued(
+        to="issued",
+        certificate_no="SYN-1",
+        issued_on=date(2026, 12, 3),
+        issued_document_id=loose.id,
+    )
+    assert await _code(service.transition(sid, cert.id, loose_doc, expected_version=2)) == (
+        "issued_document_invalid"
+    )
     issued = await service.transition(
         sid,
         cert.id,
@@ -594,7 +608,7 @@ def test_ac4_requirement_codes() -> None:
     assert set(satisfied_codes("preferential")) >= {"COO", "COO_PREF"}
 
 
-async def test_ac4_requirement_satisfied(w: World) -> None:
+async def test_ac4_requirement_satisfied(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
     """The requirements hook turns issued certificates into approved COO facts."""
     from app.services.shipments import requirements
 
@@ -609,13 +623,9 @@ async def test_ac4_requirement_satisfied(w: World) -> None:
 
     import app.repositories.origin_certificate as repo_module
 
-    original = repo_module.OriginCertificateRepository
-    repo_module.OriginCertificateRepository = cast(Any, FakeRepo)
-    try:
-        repos = cast(Any, SimpleNamespace(requirements=SimpleNamespace(db=object())))
-        facts = await requirements.origin_certified(repos, uuid.uuid4())
-    finally:
-        repo_module.OriginCertificateRepository = original
+    monkeypatch.setattr(repo_module, "OriginCertificateRepository", FakeRepo)
+    repos = cast(Any, SimpleNamespace(requirements=SimpleNamespace(db=object())))
+    facts = await requirements.origin_certified(repos, uuid.uuid4())
     by_code = {f.document_type_code: f for f in facts}
     assert {"COO", "COO_PREF"} <= set(by_code)
     for fact in by_code.values():
@@ -658,8 +668,23 @@ async def test_ac5_forms_from_pack(w: World) -> None:
     assert await _code(service.create(sid, _pref(w, agreement_code="OTHER-FTA"))) == (
         "form_unknown"
     )
-    assert (await service.create(sid, _create(w, form_code="syn-np"))).form_code == "syn-np"
-    assert (await service.create(sid, _pref(w))).form_code == "SYN-PREF"
+    # A listed form is stored as the pack lists it, whatever code case and name were typed.
+    typed = await service.create(sid, _create(w, form_code="syn-np", form_name="my own words"))
+    assert (typed.form_code, typed.form_name) == ("SYN-NP", "Synthetic non-preferential form")
+    pref = await service.create(sid, _pref(w, form_code="syn-pref"))
+    assert (pref.form_code, pref.form_name, pref.agreement_code) == (
+        "SYN-PREF",
+        "Synthetic preferential form",
+        "SYN-FTA",
+    )
+    edited = await service.update(
+        sid,
+        typed.id,
+        OriginCertificateUpdate(form_name="Renamed by hand"),
+        expected_version=typed.version,
+    )
+    assert edited.form_name == "Synthetic non-preferential form"
+    assert edited.version == typed.version  # nothing actually changed
     # No forms listed for this destination: anything named is accepted.
     free = await service.create(sid, _create(w, importing_country="DE"))
     assert free.importing_country == "DE"
@@ -670,10 +695,12 @@ async def test_ac5_forms_from_pack(w: World) -> None:
 def test_ac5_global_default_and_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     assert provider_for(GLOBAL_PACK)("AE") == ()
     assert no_origin_forms("AE") == ()
-    assert origin_forms("IN", "AE") == ()  # no pack lists forms on dev yet
     assert origin_forms(None, "AE") == ()
     assert origin_forms("IN", "XXX") == ()
-    monkeypatch.setattr(origin, "_PROVIDERS", dict(origin._PROVIDERS))
+    # A pack that registers no provider gets `_global`'s empty default. Pinned to `_global` alone:
+    # country packs register their real forms as E07 lands them.
+    monkeypatch.setattr(origin, "_PROVIDERS", {GLOBAL_PACK: origin._PROVIDERS[GLOBAL_PACK]})
+    assert origin_forms("IN", "AE") == ()
 
     def provider(destination_iso2: str) -> tuple[OriginFormSpec, ...]:
         return SYN_FORMS if destination_iso2 == "AE" else ()

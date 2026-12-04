@@ -20,7 +20,7 @@ from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.packs import origin
-from app.packs.origin import OriginFormSpec, OriginKind
+from app.packs.origin import GLOBAL_PACK, OriginFormSpec, OriginKind, no_origin_forms
 from app.packs.registry import get_pack
 from tests.integration.conftest import Workspace
 from tests.integration.documents.conftest import uploaded
@@ -28,6 +28,14 @@ from tests.integration.masters.support import API, dubai_entity, member_headers
 
 SHIPMENTS = "/api/v1/shipments"
 TABLES = ("origin_certificates", "origin_certificate_lines")
+
+
+@pytest.fixture(autouse=True)
+def _no_pack_lists_forms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every pack lists no forms (the `_global` default) unless a test registers a synthetic
+    provider: these tests use synthetic form codes, and country packs register their real forms
+    as E07 lands them."""
+    monkeypatch.setattr(origin, "_PROVIDERS", {GLOBAL_PACK: no_origin_forms})
 
 
 @dataclass(frozen=True)
@@ -557,6 +565,30 @@ async def test_ac4_requirement_satisfied(client: httpx.AsyncClient, ws: Workspac
     assert after["current_document_id"] == doc["id"]
 
 
+async def test_ac4_only_the_certificates_own_shipment_is_satisfied(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    a = await make_world(client, ws)
+    b = await make_world(client, ws)
+    await ensure_requirement(client, ws, a, "COO")
+    b_before = await ensure_requirement(client, ws, b, "COO")
+    assert b_before["status"] != "approved"
+    cert = await create(client, ws, a)
+    applied = await move(client, ws, a, cert, {"to": "applied", "applied_on": "2026-12-01"})
+    await move(
+        client,
+        ws,
+        a,
+        applied,
+        {"to": "issued", "certificate_no": "SYN-COO-A", "issued_on": "2026-12-02"},
+    )
+    assert (await requirement(client, ws, a.sid, "COO") or {})["status"] == "approved"
+    b_after = await requirement(client, ws, b.sid, "COO")
+    assert b_after is not None
+    assert b_after["status"] == b_before["status"]
+    assert b_after["current_document_id"] == b_before["current_document_id"]
+
+
 async def test_ac4_a_preferential_certificate_also_satisfies_the_preferential_requirement(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
@@ -587,7 +619,13 @@ async def test_ac4_the_issued_document_must_be_an_issued_certificate(
     )
     cert = await create(client, ws, w)
     applied = await move(client, ws, w, cert, {"to": "applied", "applied_on": "2026-12-01"})
-    for document_id in (wrong_type["id"], other_shipment["id"], str(uuid.uuid4())):
+    no_shipment = await uploaded(client, ws, document_type_code="COO_CERT")
+    for document_id in (
+        wrong_type["id"],
+        other_shipment["id"],
+        no_shipment["id"],
+        str(uuid.uuid4()),
+    ):
         r = await client.post(
             f"{w.url}/{cert['id']}/transitions",
             json={
@@ -663,6 +701,12 @@ async def test_ac5_forms_from_pack(
     r = await client.post(w.url, json=body(w, form_code="SYN-PREF"), headers=ws.headers())
     expect(r, 422, "form_unknown")
     assert (await create(client, ws, w, body(w, form_code="SYN-NP")))["form_code"] == "SYN-NP"
+    # A listed form is stored as the pack lists it, whatever case and name were typed.
+    typed = await create(client, ws, w, body(w, form_code="syn-np", form_name="Our words"))
+    assert (typed["form_code"], typed["form_name"]) == (
+        "SYN-NP",
+        "Synthetic non-preferential form",
+    )
     assert (await create(client, ws, w, preferential(w)))["form_code"] == "SYN-PREF"
     # To a destination the pack lists nothing for, any named form goes.
     loose = await create(client, ws, w, body(w, importing_country="DE"))

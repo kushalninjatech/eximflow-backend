@@ -7,12 +7,22 @@ import html as html_lib
 from typing import Any
 
 import httpx
+import pytest
 
+from app.packs import origin
+from app.packs.origin import GLOBAL_PACK, no_origin_forms
 from tests.integration.compose.support import GENERATED, generate, party, post, world
 from tests.integration.conftest import Workspace
 
 SHIPMENTS = "/api/v1/shipments"
 SECTION = "6. Certificate applied for"
+
+
+@pytest.fixture(autouse=True)
+def _no_pack_lists_forms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every pack lists no forms (the `_global` default), so the synthetic form codes below are
+    accepted; country packs register their real forms as E07 lands them."""
+    monkeypatch.setattr(origin, "_PROVIDERS", {GLOBAL_PACK: no_origin_forms})
 
 
 async def html_of(client: httpx.AsyncClient, ws: Workspace, generated_id: str) -> str:

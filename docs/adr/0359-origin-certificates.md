@@ -29,7 +29,9 @@ certificate, under which agreement, for which lines, applied when, issued with w
    agreement_code, issuing_body_kind, verified)]`. `CountryPack` gets no field (the pack framework
    is E06's); `_global` registers the empty default. With no forms listed, any form code with a
    non-empty name is accepted; with forms listed, a code that isn't one of them (for that kind and
-   agreement) is 422 `form_unknown`. No country's forms are written here (E07 fills them, cited).
+   agreement) is 422 `form_unknown`, and a code that is one (matched ignoring case) is stored with
+   the pack's own code and name, whatever was typed. No country's forms are written here (E07
+   fills them, cited).
 3. **Origin is stated, not determined.** Each line's origin defaults from the shipment line, then
    its product; with neither, 422 `origin_country_required` (never guessed from the exporting
    country). The criterion is the agreement's own code, free text up to 10 characters, only on a
@@ -37,8 +39,9 @@ certificate, under which agreement, for which lines, applied when, issued with w
 4. **Lifecycle.** `draft -> applied -> issued`; `applied -> rejected` (reason); anything not issued
    `-> cancelled` (reason). Applied stamps the date and application reference; issued needs the
    certificate number and date (not before the application date), may link the uploaded certificate
-   (a document of the new type `COO_CERT`, of this shipment or of none), and locks the form and
-   lines (409 `certificate_issued_locked`). Form and lines change only in `draft` (409
+   (a document of the new type `COO_CERT` filed on this shipment, so the requirement's current
+   document is always one of the shipment's), and locks the form and lines (409
+   `certificate_issued_locked`). Form and lines change only in `draft` (409
    `certificate_not_draft` otherwise); a cancelled certificate doesn't change
    (409 `certificate_cancelled`). A wrong status is refused before a stale `If-Match`.
 5. **Required documents.** An issued certificate counts as an approved `COO` document in the
