@@ -1,14 +1,14 @@
 """claims: the claims register and each claim's timeline
 
 Revision ID: 0469
-Revises: 0301
+Revises: 0464
 Create Date: 2026-12-03
 
 Written by hand (ADR 0378).
 
-`down_revision` is "0301", not the "0075" the ticket reserved: "0075" was the head when the ticket
-was written, and the chain has moved on since; "0301" was the single head on `dev` when this
-branch started, so the chain keeps one head (ADR 0006).
+`down_revision` is "0464", not the "0075" the ticket reserved: "0075" was the head when the ticket
+was written, and the chain has moved on since; the branch was re-chained onto "0464" (#283) when it
+joined the merge train, so the chain keeps one head (ADR 0006).
 
 - New tenant tables (forced RLS): `claims` (a claim received from a buyer or filed with an insurer,
   a carrier or a supplier) and `claim_events` (the claim's own timeline).
@@ -33,7 +33,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0469"
-down_revision: str | None = "0301"
+down_revision: str | None = "0464"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
