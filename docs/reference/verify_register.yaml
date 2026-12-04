@@ -324,10 +324,10 @@ items:
   - id: MX-PADRON-REGISTRATIONS
     country: MX
     topic: Padrón de importadores, sector padrones and e.firma
-    assumed: The Padrón de Importadores is keyed to the RFC (no number of its own); the sector padrones are recorded by the sector numbers of RGCE 2026 Anexo 10 (16 import sectors in fr. I, 15 export sectors in fr. II), one registration per sector; each padrón is active or suspended; an e.firma certificate lasts at most four years (CFF art. 17-D). Read on Internet Archive copies of the official URLs (sat.gob.mx and diputados.gob.mx didn't answer).
+    assumed: The Padrón de Importadores is keyed to the RFC (no number of its own); a sector padrón is recorded as the RFC with a sector number of RGCE 2026 Anexo 10 (16 import sectors in part I, 15 export sectors in part II), one registration per sector; each padrón is active or suspended, and a suspension is recorded by ending or archiving the registration (no status field); an e.firma certificate lasts at most four years (CFF art. 17-D). Read on Internet Archive copies of the official URLs (sat.gob.mx and diputados.gob.mx didn't answer).
     used_in: Company registrations in the Mexico pack (SET-11, ONB-02, PTY-03).
     why: A wrong sector list refuses a real sector registration or accepts one SAT doesn't have; a wrong e.firma validity misses the renewal reminder.
-    source: Ley Aduanera art. 59 fr. IV and art. 144 fr. XXXVI; RGCE 2026 Anexo 10 (DOF 14-01-2026, and later amendments); SAT Padrón de Importadores y Exportadores minisite; CFF art. 17-D.
+    source: Ley Aduanera art. 59 fr. IV and art. 144 fr. XXXVI (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf); RGCE 2026 Anexo 10, DOF 14-01-2026, and later amendments (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo10delasRGCEpara2026.pdf); SAT Padrón de Importadores y Exportadores (https://www.sat.gob.mx/minisitio/PadronImportadoresExportadores/index.html); CFF art. 17-D (https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf). All read 2026-12-04 on Internet Archive copies.
     expert: customs broker
     anchors:
       - {path: app/packs/mx/registrations.py, text: "the padrón registrations (keyed to the RFC"}
@@ -344,13 +344,13 @@ items:
   - id: MX-RECORD-RETENTION
     country: MX
     topic: Record retention after a workspace is deleted
-    assumed: Trade documents are kept 10 years from their date (Código de Comercio art. 38), which covers CFF art. 30's five years from the related return (at most six years and three months from a document's date, the annual return being due within three months of the year end, LISR art. 9).
+    assumed: Trade documents and the documents of the pedimento's electronic file (letters of credit and insurance included) are kept 10 years from their date (Código de Comercio art. 38), which covers CFF art. 30's five years from the related return (at most six years and three months from a document's date, the annual return being due within three months of the year end, LISR art. 9), and the pedimento file kept for those periods (Ley Aduanera art. 59 fr. V).
     used_in: Tenant deletion (ADR 0068), retention of invoices, customs, transport and payment documents.
     why: Deleting too early breaks a legal duty; if art. 38's ten years run from a later date, documents are deleted early.
-    source: Código de Comercio art. 38; CFF art. 30; LISR art. 9 (diputados.gob.mx).
+    source: Código de Comercio art. 38; CFF art. 30; LISR art. 9; Ley Aduanera art. 59 fr. V (diputados.gob.mx).
     expert: lawyer
     anchors:
-      - {path: app/packs/mx/facts.py, text: "ten years from the document's date as the Mexican record retention"}
+      - {path: app/packs/mx/pack.py, text: "ten years from the document's date as the Mexican record retention"}
       - {data: "pack:MX:retention:COMMERCIAL_RECORDS"}
   - id: MX-TAX-RECORDS-RETENTION
     country: MX

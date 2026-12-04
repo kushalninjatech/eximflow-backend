@@ -46,6 +46,7 @@ def synth_rfc(body: str) -> str:
 
 
 COMPANY_RFC = synth_rfc("EXF2001019Z")
+OTHER_RFC = synth_rfc("EXG2003157A")  # a second Mexican legal entity of the same workspace
 
 
 # --- AC1: the four registrations
@@ -94,7 +95,11 @@ def test_ac1_registrations() -> None:
         False,
     )
     assert "RFC" in padron.hint
-    assert "active or suspended" in padron.hint
+    # No registration has a status: a suspension ends or archives the registration.
+    for reg in (padron, sector, export):
+        assert "archive" in reg.hint
+        assert "RFC" in reg.hint
+        assert "active or suspended" not in reg.hint
     assert "four years" in efirma.hint  # CFF art. 17-D
     assert "1-16" in sector.hint
     assert "1-15" in export.hint
@@ -115,32 +120,75 @@ def test_ac1_padron_importadores_is_the_rfc() -> None:
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"),
-    [("1", "1"), ("Sector 1", "1"), ("sector 01", "1"), (" 16 ", "16"), ("SECTOR-10", "10")],
+    ("sector", "expected"),
+    [
+        ("1", "1"),
+        ("Sector 1", "1"),
+        ("sector 01", "1"),
+        (" 16 ", "16"),
+        ("SECTOR-10", "10"),
+        ("-2", "2"),
+    ],
 )
-def test_ac1_import_sector_by_number(raw: str, expected: str) -> None:
-    result = MX.validate_registration("PADRON_SECTORIAL", raw)
+def test_ac1_import_sector_is_the_rfc_and_sector(sector: str, expected: str) -> None:
+    result = MX.validate_registration("PADRON_SECTORIAL", f"{COMPANY_RFC.lower()} {sector}")
     assert result.ok, result.message
-    assert result.value == expected
+    assert result.value == f"{COMPANY_RFC} sector {expected}"
+    assert not result.warnings
 
 
-@pytest.mark.parametrize("raw", ["0", "17", "Sector 17", "Químicos", "1A", "100"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"{COMPANY_RFC} 0",
+        f"{COMPANY_RFC} 17",
+        f"{COMPANY_RFC} Sector 17",
+        f"{COMPANY_RFC} Químicos",
+        f"{COMPANY_RFC} 1A",
+        f"{COMPANY_RFC} 100",
+        COMPANY_RFC,  # the sector is missing
+        "1",  # the RFC is missing
+        "Sector 1",
+        "EXF2013019ZA 1",  # month 13: not an RFC
+    ],
+)
 def test_ac1_import_sector_outside_anexo_10_is_refused(raw: str) -> None:
     result = MX.validate_registration("PADRON_SECTORIAL", raw)
     assert (result.ok, result.code) == (False, ValidationCode.TAX_ID_FORMAT)
     assert "1 to 16" in (result.message or "")
+    assert "RFC" in (result.message or "")
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("3", "3"), ("Sector 15", "15"), ("08", "8")])
-def test_ac1_export_sector_by_number(raw: str, expected: str) -> None:
-    assert MX.validate_registration("PADRON_EXPORTADORES_SECTORIAL", raw).value == expected
+def test_ac1_sector_padron_rfc_check_character_warns() -> None:
+    other = "A" if COMPANY_RFC[-1] != "A" else "B"
+    result = MX.validate_registration("PADRON_SECTORIAL", f"{COMPANY_RFC[:-1]}{other} 1")
+    assert result.ok, result.message
+    assert result.value == f"{COMPANY_RFC[:-1]}{other} sector 1"
+    assert result.warnings
 
 
-@pytest.mark.parametrize("raw", ["0", "16", "Sector 16"])
-def test_ac1_export_sector_outside_anexo_10_is_refused(raw: str) -> None:
-    result = MX.validate_registration("PADRON_EXPORTADORES_SECTORIAL", raw)
+@pytest.mark.parametrize(("sector", "expected"), [("3", "3"), ("Sector 15", "15"), ("08", "8")])
+def test_ac1_export_sector_is_the_rfc_and_sector(sector: str, expected: str) -> None:
+    result = MX.validate_registration("PADRON_EXPORTADORES_SECTORIAL", f"{COMPANY_RFC} {sector}")
+    assert result.value == f"{COMPANY_RFC} sector {expected}"
+
+
+@pytest.mark.parametrize("sector", ["0", "16", "Sector 16"])
+def test_ac1_export_sector_outside_anexo_10_is_refused(sector: str) -> None:
+    result = MX.validate_registration("PADRON_EXPORTADORES_SECTORIAL", f"{COMPANY_RFC} {sector}")
     assert (result.ok, result.code) == (False, ValidationCode.TAX_ID_FORMAT)
     assert "1 to 15" in (result.message or "")
+
+
+@pytest.mark.parametrize("code", ["PADRON_SECTORIAL", "PADRON_EXPORTADORES_SECTORIAL"])
+def test_ac1_two_entities_in_the_same_sector_get_distinct_numbers(code: str) -> None:
+    """Registration numbers are unique per workspace across legal entities (type, number), so two
+    Mexican entities in sector 1 must not share a number; one entity's sectors don't either."""
+    first = MX.validate_registration(code, f"{COMPANY_RFC} sector 1").value
+    second = MX.validate_registration(code, f"{OTHER_RFC} sector 1").value
+    other_sector = MX.validate_registration(code, f"{COMPANY_RFC} sector 3").value
+    assert None not in (first, second, other_sector)
+    assert len({first, second, other_sector}) == 3
 
 
 def test_ac1_sector_padron_required() -> None:
@@ -152,7 +200,7 @@ def test_ac1_sector_padron_required() -> None:
 def test_ac1_sector_lists_match_anexo_10() -> None:
     from app.packs.mx.registrations import EXPORT_SECTORS, IMPORT_SECTORS
 
-    # RGCE 2026 Anexo 10: fr. I has 16 sectors, fr. II 15, numbered from 1.
+    # RGCE 2026 Anexo 10: part I has 16 sectors, part II 15, numbered from 1.
     assert list(IMPORT_SECTORS) == [str(n) for n in range(1, 17)]
     assert list(EXPORT_SECTORS) == [str(n) for n in range(1, 16)]
     assert IMPORT_SECTORS["1"] == "Productos químicos"
@@ -172,13 +220,13 @@ def test_ac1_example_chemicals_importer() -> None:
     """Ticket §7: a chemicals importer holds the padrón, sector 1 and an e.firma."""
     held = {
         "PADRON_IMPORTADORES": COMPANY_RFC,
-        "PADRON_SECTORIAL": "Sector 1",
+        "PADRON_SECTORIAL": f"{COMPANY_RFC} Sector 1",
         "EFIRMA": "00001000000700000002",
     }
     values = {code: MX.validate_registration(code, raw).value for code, raw in held.items()}
     assert values == {
         "PADRON_IMPORTADORES": COMPANY_RFC,
-        "PADRON_SECTORIAL": "1",
+        "PADRON_SECTORIAL": f"{COMPANY_RFC} sector 1",
         "EFIRMA": "00001000000700000002",
     }
 
@@ -206,6 +254,10 @@ def _every_day(first: date, last: date) -> Iterator[date]:
     while day <= last:
         yield day
         day += timedelta(days=1)
+
+
+def _row_document_types() -> frozenset[str]:
+    return frozenset(doc for row in MX.retention for doc in row.document_types)
 
 
 def test_ac2_calendar_and_retention() -> None:
@@ -246,21 +298,27 @@ def test_ac2_calendar_and_retention() -> None:
     assert rule is MX.record_retention
     assert record_retention("mx") is rule
     assert rule.years == 10
-    assert rule.document_types == TRADE_RECORD_TYPES
+    # Every document type a retention row keeps, the pedimento file's LC and INS included.
+    assert rule.document_types == TRADE_RECORD_TYPES | {"LC", "INS"}
+    assert rule.document_types == _row_document_types()
     assert rule.sources
     assert all(s.startswith(OFFICIAL) for s in rule.sources)
     assert rule.retain_until("CI", date(2026, 3, 15)) == date(2036, 3, 15)
+    assert rule.retain_until("LC", date(2026, 3, 15)) == date(2036, 3, 15)
+    assert rule.retain_until("INS", date(2026, 3, 15)) == date(2036, 3, 15)
     assert rule.retain_until("PO", date(2026, 3, 15)) is None
     # The default (_global) rule is no longer what Mexico gets.
     assert rule is not record_retention("ZZ")
 
 
 def test_ac2_deletion_never_releases_a_record_before_the_law_does() -> None:
-    """For every issue date (leap days and year ends included), a deleted workspace keeps a trade
-    document at least until every MX row that covers it ends."""
+    """For every issue date (leap days and year ends included), a deleted workspace keeps every
+    document a retention row covers at least until every MX row that covers it ends."""
     rule = record_retention("MX")
+    docs = sorted(_row_document_types())
+    assert {"LC", "INS"} <= set(docs)  # the pedimento file's types, beyond the trade records
     for issued in _every_day(date(2026, 1, 1), date(2028, 12, 31)):
-        for doc in sorted(TRADE_RECORD_TYPES):
+        for doc in docs:
             kept = rule.retain_until(doc, issued)
             assert kept is not None, (doc, issued)
             for row in MX.retention:
@@ -331,7 +389,7 @@ def test_ac3_no_unsourced_facts() -> None:
         "MX-IMMEX-12-MONTHS",
         "MX-RGCE-4-3-1",
     } <= ids
-    files = ["app/packs/mx/registrations.py", "app/packs/mx/facts.py", "app/packs/mx/pack.py"]
+    files = ["app/packs/mx/registrations.py", "app/packs/mx/pack.py"]
     notes = vr.occurrences(files)
     assert {o.path for o in notes} == set(files)
     texts = [(a.path, a.text) for item in register.items for a in item.anchors if a.text]
@@ -342,9 +400,12 @@ def test_ac3_no_unsourced_facts() -> None:
 def test_ac3_record_retention_cites_its_statutes() -> None:
     rule = MX.record_retention
     assert rule is not None
-    assert set(rule.sources) == {mx_facts.CCOM, mx_facts.CFF}
+    assert set(rule.sources) == {mx_facts.CCOM, mx_facts.CFF, mx_facts.LADUA}
     assert "art. 38" in rule.basis
     assert "art. 30" in rule.basis
+    assert "art. 59" in rule.basis
+    assert "letter of credit" in rule.basis
+    assert "insurance" in rule.basis
 
 
 # --- AC4: contents clean, tiers

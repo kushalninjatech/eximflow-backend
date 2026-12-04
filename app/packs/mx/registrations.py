@@ -10,7 +10,7 @@ answer from here, so each text was read on the Internet Archive's copy of the of
   customs authority suspend a company in any of the three.
   https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf (archived 2026-11-15)
 - RGCE 2026 Anexo 10 (DOF 14-01-2026): the goods that need the sector padrones, by sector:
-  16 import sectors (fr. I) and 15 export sectors (fr. II).
+  16 import sectors (part I) and 15 export sectors (part II).
   https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo10delasRGCEpara2026.pdf
   (archived 2026-11-10)
 - SAT, Padrón de Importadores y Exportadores: publishes the "contribuyentes activos y
@@ -22,7 +22,11 @@ answer from here, so each text was read on the Internet Archive's copy of the of
   https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf (archived 2026-11-26)
 
 The padrones have no number of their own (they are listed by RFC), so the general padrón records
-the RFC, and each sector padrón records its sector number (one registration per sector).
+the RFC, and each sector padrón records the RFC with its sector number ("<RFC> sector 1", one
+registration per sector). Registration numbers are unique per workspace across legal entities, so
+the RFC keeps two Mexican entities in the same sector apart. Neither a registration type nor a
+registration has a status, so a suspension is recorded by ending the registration (valid to) or
+archiving it, and a reinstatement by a new registration.
 TODO(verify): the padrón registrations (keyed to the RFC, sector numbers of RGCE 2026 Anexo 10,
 active or suspended) and the e.firma's four-year certificate, on SAT's live texts.
 """
@@ -37,7 +41,7 @@ from app.packs.base import RegistrationType, normalize_tax_id
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
 
-# RGCE 2026 Anexo 10, fracción I: Padrón de Importadores de Sectores Específicos.
+# RGCE 2026 Anexo 10, part I: Padrón de Importadores de Sectores Específicos.
 IMPORT_SECTORS: Final[Mapping[str, str]] = {
     "1": "Productos químicos",
     "2": "Radiactivos y nucleares",
@@ -60,7 +64,7 @@ IMPORT_SECTORS: Final[Mapping[str, str]] = {
     "16": "Automotriz",
 }
 
-# RGCE 2026 Anexo 10, fracción II: Padrón de Exportadores Sectorial.
+# RGCE 2026 Anexo 10, part II: Padrón de Exportadores Sectorial.
 EXPORT_SECTORS: Final[Mapping[str, str]] = {
     "1": "Alcohol, alcohol desnaturalizado y mieles incristalizables",
     "2": "Cerveza",
@@ -82,19 +86,23 @@ EXPORT_SECTORS: Final[Mapping[str, str]] = {
     "15": "Aluminio",
 }
 
-_SECTOR_RE: Final = re.compile(r"(?:SECTOR)?0*(\d{1,2})")
+# The RFC (3-4 letters, YYMMDD, 3-character homoclave), then the sector number, after
+# `normalize_tax_id` dropped the spaces and dashes between them.
+_SECTOR_RE: Final = re.compile(r"([A-Z&Ñ]{3,4}\d{6}[0-9A-Z]{3})(?:SECTOR)?0*(\d{1,2})")
 
 PADRON_IMPORTADORES_HINT: Final = (
-    "your RFC: the padrón lists importers by RFC; SAT may suspend it (Ley Aduanera art. 144 "
-    "fr. XXXVI), so record whether it is active or suspended"
+    "your RFC: the padrón lists importers by RFC; if SAT suspends you (Ley Aduanera art. 144 "
+    "fr. XXXVI), set the date it ended or archive the registration"
 )
 PADRON_SECTORIAL_HINT: Final = (
-    "the sector number in RGCE Anexo 10 fr. I (1-16, e.g. 1 Productos químicos); one "
-    "registration per sector, active or suspended"
+    "your RFC and the sector number in RGCE Anexo 10 part I (1-16), e.g. ABC010101AB1 sector 1 "
+    "for Productos químicos; one registration per sector; if SAT suspends a sector, set the date "
+    "it ended or archive it"
 )
 PADRON_EXPORTADORES_HINT: Final = (
-    "the sector number in RGCE Anexo 10 fr. II (1-15, e.g. 3 Tequila); one registration per "
-    "sector, active or suspended"
+    "your RFC and the sector number in RGCE Anexo 10 part II (1-15), e.g. ABC010101AB1 sector 3 "
+    "for Tequila; one registration per sector; if SAT suspends a sector, set the date it ended "
+    "or archive it"
 )
 EFIRMA_HINT: Final = (
     "the certificate's serial number as SAT issued it; a certificate is valid for at most four "
@@ -102,15 +110,27 @@ EFIRMA_HINT: Final = (
 )
 
 
+def _validate_rfc(raw: str) -> Result[str]:
+    # Imported here: pack.py imports this module to build the pack.
+    from app.packs.mx.pack import validate_rfc
+
+    return validate_rfc(raw)
+
+
 def _sector(raw: str, sectors: Mapping[str, str], *, name: str, hint: str) -> Result[str]:
-    """A sector of RGCE Anexo 10 as its number ("1", "Sector 1" and "01" all give "1")."""
+    """The holder's RFC and a sector of RGCE Anexo 10, as "<RFC> sector <n>" ("ABC010101AB1 1",
+    "abc010101ab1-sector 01" and "ABC010101AB1 Sector 1" all give "ABC010101AB1 sector 1")."""
     value = normalize_tax_id(raw)
     if not value:
         return failed(ValidationCode.REQUIRED, field=name)
     match = _SECTOR_RE.fullmatch(value)
-    if match is None or match.group(1) not in sectors:
+    if match is None or match.group(2) not in sectors:
         return failed(ValidationCode.TAX_ID_FORMAT, name=name, hint=hint)
-    return passed(match.group(1))
+    rfc = _validate_rfc(match.group(1))
+    if not rfc.ok or rfc.value is None:
+        return failed(ValidationCode.TAX_ID_FORMAT, name=name, hint=hint)
+    # An RFC check character that doesn't match the unofficial algorithm stays a warning.
+    return passed(f"{rfc.value} sector {match.group(2)}", *rfc.warnings)
 
 
 def validate_import_sector(raw: str) -> Result[str]:
@@ -118,7 +138,7 @@ def validate_import_sector(raw: str) -> Result[str]:
         raw,
         IMPORT_SECTORS,
         name="Padrón de importadores de sectores específicos",
-        hint="a sector number from 1 to 16 (RGCE Anexo 10 fr. I)",
+        hint="your RFC, then a sector number from 1 to 16 (RGCE Anexo 10 part I)",
     )
 
 
@@ -127,16 +147,13 @@ def validate_export_sector(raw: str) -> Result[str]:
         raw,
         EXPORT_SECTORS,
         name="Padrón de exportadores sectorial",
-        hint="a sector number from 1 to 15 (RGCE Anexo 10 fr. II)",
+        hint="your RFC, then a sector number from 1 to 15 (RGCE Anexo 10 part II)",
     )
 
 
 def validate_padron_importadores(raw: str) -> Result[str]:
     """The padrón is keyed to the RFC, so its number is the company's RFC."""
-    # Imported here: pack.py imports this module to build the pack.
-    from app.packs.mx.pack import validate_rfc
-
-    return validate_rfc(raw)
+    return _validate_rfc(raw)
 
 
 PADRON_IMPORTADORES: Final = RegistrationType(

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from app.packs.base import TRADE_RECORD_TYPES, RecordRetention
+from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
     RECORDS,
     DocumentLanguageRule,
@@ -53,7 +53,8 @@ LISR_COPY: Final = (
 PYTHON_HOLIDAYS: Final = "https://pypi.org/project/holidays/"
 TRADE_RECORDS: Final = tuple(sorted(TRADE_RECORD_TYPES))
 # The electronic file of a pedimento (Ley Aduanera art. 59 fr. V): the pedimento, CFDIs, commercial
-# invoices, payment transfers or letters of credit, transport and insurance costs.
+# invoices, payment transfers or letters of credit, transport and insurance costs. pack.py's record
+# retention keeps these types as well as the trade records.
 CUSTOMS_FILE: Final = ("CUSTOMS_DEC", "CI", "PAYMENT_ADVICE", "LC", "FREIGHT_INV", "INS")
 
 
@@ -139,22 +140,6 @@ RETENTION: Final = (
             ),
         ),
     ),
-)
-
-# What a deleted workspace keeps (ADR 0068): the deletion rule counts whole years from the issue
-# date, so the Código de Comercio's ten years, which also cover CFF art. 30 (at most six years and
-# three months from a document's date), are the rule.
-# TODO(verify): ten years from the document's date as the Mexican record retention a deleted
-# workspace keeps.
-RECORD_RETENTION: Final = RecordRetention(
-    years=10,
-    document_types=TRADE_RECORD_TYPES,
-    basis=(
-        "Invoices, customs, transport and payment documents: at least 10 years (Código de "
-        "Comercio art. 38); the 5 years from the related return in the tax code (CFF art. 30) "
-        "fall within them."
-    ),
-    sources=(CCOM, CFF),
 )
 
 CALENDAR: Final = (
