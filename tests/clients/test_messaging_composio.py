@@ -314,7 +314,13 @@ def test_factory_builds_the_composio_sender_and_its_action_senders() -> None:
     assert isinstance(actions["integration.disconnect"], ComposioMessagingSender)
 
 
-AUTH_KINDS = {"auth.invitation.create", "auth.invitation.revoke", "auth.membership.remove"}
+AUTH_KINDS = {
+    "auth.invitation.create",
+    "auth.invitation.revoke",
+    "auth.membership.remove",
+    "auth.external_invitation.create",
+    "auth.external_invitation.revoke",
+}
 # Webhook deliveries (ADR 0147) are always wired, whatever the messaging provider.
 ALWAYS_KINDS = {*AUTH_KINDS, "webhook.deliver"}
 
