@@ -38,6 +38,8 @@ class ComposeDocType(StrEnum):
     LC_TERMS = "LC_TERMS"
     # Certificate of analysis: an inspection's results against its spec (migration 0071, ADR 0135).
     COA = "COA"
+    # --- #274 load plan: what goes into which container (migration 0436, ADR 0356)
+    CLP = "CLP"
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

@@ -602,3 +602,15 @@ _encrypt_accounting_credentials()
 from app.models.commission import CommissionAgreement  # noqa: E402
 
 __all__ += ["CommissionAgreement"]
+
+
+# --- #214 share links
+from app.models.share_link import ShareLink  # noqa: E402
+
+__all__ += ["ShareLink"]
+
+
+# --- #241 bank facilities
+from app.models.bank_facility import BankFacility, FacilityDrawdown  # noqa: E402
+
+__all__ += ["BankFacility", "FacilityDrawdown"]
