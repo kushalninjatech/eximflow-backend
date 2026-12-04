@@ -23,7 +23,7 @@ from app.clients.speech.fake import FakeSpeechToText
 from app.core.constants import ModelTier
 from tests.ai.conftest import spec, task
 
-# Test-only tasks reuse the message-intent schema and get their own prompt files.
+# Test-only tasks reuse the intake-classification schema and get their own prompt files.
 EXTRA_PROMPTS = {
     "judge_intent": ("intake_classification.v1", "Judge another model's intent classification."),
     "judge_batch": ("intake_classification.v1", "Judge intent classifications in bulk."),
