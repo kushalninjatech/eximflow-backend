@@ -16,3 +16,19 @@ def country_without_a_pack() -> str:
     assert code is not None, "every ISO 3166-1 country has a pack: these tests need a new premise"
     assert get_pack(code).code == GLOBAL_CODE
     return code
+
+
+def pack_without_treatments() -> tuple[str, str]:
+    """A national pack that states no invoice tax treatments, and its currency, from the registry.
+
+    Hard-coding one (AE) went stale when its VAT ticket (#126) added treatments.
+    """
+    from app.packs.registry import list_packs
+
+    found = sorted(
+        (p.code, p.default_currency)
+        for p in list_packs()
+        if len(p.code) == 2 and p.code != "EU" and not p.tax_treatments
+    )
+    assert found, "every national pack states treatments: these tests need a new premise"
+    return found[0]

@@ -5,11 +5,13 @@ is still to verify. Facts with a `member_state` apply only there (`CountryPack.n
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Final
 
 from app.core.constants import TradeDirection
-from app.packs.base import TRADE_RECORD_TYPES
+from app.packs.base import TRADE_RECORD_TYPES, PackParameter, RegistrationType
 from app.packs.facts import (
+    CUSTOMS_VALUE,
     AdvanceFiling,
     CustomsValueRule,
     DeadlineEvent,
@@ -20,6 +22,7 @@ from app.packs.facts import (
     FilingDeadline,
     FilingParty,
     HolidaySource,
+    ImportLevy,
     PackCalendar,
     Residency,
     ResidencyRule,
@@ -413,3 +416,292 @@ RESIDENCY: Final = Residency(
         ),
     ),
 )
+
+
+# ---------------------------------------------------------------------------------------------
+# --- #197 EU import: import VAT per member state, the EUR 3 low-value duty, CBAM declarant
+#
+# Import VAT is charged by the member state of importation at the rate for a domestic supply of
+# like goods (Directive 2006/112/EC art. 94(2)) on the customs value plus duties, taxes and charges
+# due by reason of importation and incidental expenses up to the first place of destination
+# (arts. 85-86). Each member state gets its own customs value row (`member_state`), so
+# `get_pack("FR")` shows France's rate and not Germany's (ADR 0330, "Import"). The union-wide CIF
+# row above is unchanged and stays first in the EU pack; a member state's pack lists its own rows
+# first (`for_member_state`), so `customs_value_on` returns them. Read on 2026-12-04; every datum
+# is to verify.
+
+READ_ON_IMPORT: Final = "read 2026-12-04"
+VAT_RATES_EU: Final = (
+    "https://europa.eu/youreurope/business/taxation/vat/vat-rules-rates/index_en.htm "
+    f"(Your Europe, VAT rates applied in EU member countries, last checked 13/07/2026; "
+    f"{READ_ON_IMPORT})"
+)
+VAT_DIRECTIVE_OJ: Final = (
+    "https://publications.europa.eu/resource/cellar/ded2ee9c-f30e-4ed1-ab74-b2b7d7a7a6b6.0005.03/"
+    f"DOC_1 (Directive 2006/112/EC, OJ L 347, 11.12.2006, arts. 85, 86, 94(2); {READ_ON_IMPORT})"
+)
+LOW_VALUE_REGULATION: Final = (
+    "https://publications.europa.eu/resource/cellar/2ae65d0b-0c6b-11f1-8870-01aa75ed71a1.0006.03/"
+    f"DOC_1 (Council Regulation (EU) 2026/382, OJ L 2026/382, 18.2.2026, art. 2; {READ_ON_IMPORT})"
+)
+LOW_VALUE_GUIDANCE: Final = (
+    "https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-"
+    f"value-imports-which-will-apply-until-1-july-2028-2026-06-08_en ({READ_ON_IMPORT})"
+)
+LOW_VALUE_ITEMS: Final = (
+    "https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-"
+    f"value-e-commerce-consignments ({READ_ON_IMPORT})"
+)
+RATES_CHECKED: Final = (
+    "https://www.europarl.europa.eu/RegData/etudes/BRIE/2026/782613/EPRS_BRI(2026)782613_EN.pdf "
+    "(European Parliament, EPRS briefing 'Highs and lows: VAT rate-setting in the European "
+    "Union', January 2026, Table 3: standard rates on 1 July 2025 from the Taxes in Europe "
+    f"database; {READ_ON_IMPORT})"
+)
+UCC_OJ: Final = (
+    "https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/"
+    "DOC_1 (Regulation (EU) No 952/2013, Union Customs Code, OJ L 269, 10.10.2013, art. 56(1)-(2): "
+    f"import duty based on the Common Customs Tariff; arts. 70, 71(1)(e); {READ_ON_IMPORT})"
+)
+CCT_OJ: Final = (
+    "https://publications.europa.eu/resource/cellar/c5a368fa-fd18-4efb-ae18-e4ac4e83055c.0008.05/"
+    "DOC_1 (Council Regulation (EEC) No 2658/87, tariff and statistical nomenclature and Common "
+    "Customs Tariff, OJ L 256, 7.9.1987, art. 1 (Combined Nomenclature), art. 2(b) (TARIC: the "
+    f"rates of customs duty); {READ_ON_IMPORT})"
+)
+
+# The standard rate of each member state, and the date it took effect where a national source
+# states it. Where none does, the row starts on 1 July 2025, the earliest date the rate has been
+# checked: the Taxes in Europe database as at 1 July 2025 (EPRS briefing, Table 3) and Your Europe
+# (last checked 13 July 2026) give the same rate. Earlier rates are not loaded, so an import
+# before that date gets no member-state row; several states changed their rate within the
+# retention window. Reduced rates apply to some goods (art. 94(2)): the levy's rate is the
+# standard one, and a line with a reduced rate enters its own.
+_RATES_CHECKED_FROM: Final = date(2025, 7, 1)
+_NATIONAL: Final[dict[str, str]] = {
+    "DE": "https://www.gesetze-im-internet.de/ustg_1980/__12.html (UStG §12(1): 19 Prozent)",
+    "EE": (
+        "https://www.emta.ee/en/business-client/taxes-and-payment/value-added-tax "
+        "(24% from 1 July 2025)"
+    ),
+    "ES": (
+        "https://sede.agenciatributaria.gob.es/Sede/iva/calculo-iva-repercutido-clientes/"
+        "tipos-impositivos-iva.html (tipo general 21%)"
+    ),
+    "FI": (
+        "https://vero.fi/en/businesses-and-corporations/taxes-and-charges/vat/rates-of-vat/ "
+        "(25.5% from 1 September 2024)"
+    ),
+    "FR": (
+        "https://bofip.impots.gouv.fr/bofip/1376-PGP.html/identifiant=BOI-TVA-LIQ-20-20140919 "
+        "(CGI art. 278, taux normal 20%)"
+    ),
+    "IT": (
+        "https://www.agenziaentrate.gov.it/portale/web/english/nse/business/vat-in-italy "
+        "(standard rate 22%)"
+    ),
+    "NL": (
+        "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/"
+        "btw/tarieven_en_vrijstellingen/ (algemeen tarief 21%)"
+    ),
+    "PL": (
+        "https://podatki.gov.pl/en/value-added-tax/general-vat-rules-and-rates (standard rate 23%)"
+    ),
+    "RO": (
+        "https://static.anaf.ro/static/10/Ploiesti/modificari_tva.pdf (Law 141/2025: 21% from "
+        "1 August 2025)"
+    ),
+    "SK": (
+        "https://podpora.financnasprava.sk/525847-V%C5%A1eobecn%C3%A9-inform%C3%A1cie "
+        "(základná sadzba 23%; from 1 January 2025 per the Commission's access2markets news)"
+    ),
+}
+_STANDARD_RATES: Final[dict[str, tuple[str, date | None]]] = {
+    "AT": ("20", None),
+    "BE": ("21", None),
+    "BG": ("20", None),
+    "CY": ("19", None),
+    "CZ": ("21", None),
+    "DE": ("19", None),
+    "DK": ("25", None),
+    "EE": ("24", date(2025, 7, 1)),
+    "ES": ("21", None),
+    "FI": ("25.5", date(2024, 9, 1)),
+    "FR": ("20", None),
+    "GR": ("24", None),
+    "HR": ("25", None),
+    "HU": ("27", None),
+    "IE": ("23", None),
+    "IT": ("22", None),
+    "LT": ("21", None),
+    "LU": ("17", None),
+    "LV": ("21", None),
+    "MT": ("18", None),
+    "NL": ("21", None),
+    "PL": ("23", None),
+    "PT": ("23", None),
+    "RO": ("21", date(2025, 8, 1)),
+    "SE": ("25", None),
+    "SI": ("22", None),
+    "SK": ("23", date(2025, 1, 1)),
+}
+_IMPORT_VAT_CHECK = (
+    "Tax adviser ({state}): the standard VAT rate {rate}% applies to imports of goods taxed at "
+    "the standard rate, on the customs value plus customs duty and other import charges and "
+    "incidental expenses to the first place of destination (arts. 85-86); {start}."
+)
+_DUTY_CHECK = (
+    "Customs broker (EU): customs duty is the TARIC rate of the goods (Common Customs Tariff) on "
+    "the customs value, and is part of the import VAT base."
+)
+
+
+def _import_vat(state: str, rate: str, start: date | None) -> ImportLevy:
+    national = (_NATIONAL[state],) if state in _NATIONAL else ()
+    checked = (RATES_CHECKED,) if start is None else ()
+    since = (
+        f"in force from {start.isoformat()}"
+        if start is not None
+        else (
+            f"loaded from {_RATES_CHECKED_FROM.isoformat()}, the earliest date checked; the date "
+            "it took effect and any earlier rate are not loaded"
+        )
+    )
+    return ImportLevy(
+        code="IMPORT_VAT",
+        name="Import VAT",
+        member_state=state,
+        base=(CUSTOMS_VALUE, "CUSTOMS_DUTY"),
+        rate=Decimal(rate),
+        recoverable=True,
+        effective_from=start or _RATES_CHECKED_FROM,
+        provenance=to_verify(
+            VAT_RATES_EU,
+            *national,
+            *checked,
+            VAT_DIRECTIVE_OJ,
+            what=_IMPORT_VAT_CHECK.format(state=state, rate=rate, start=since),
+        ),
+    )
+
+
+IMPORT_VAT_LEVIES: Final = tuple(
+    _import_vat(state, rate, start) for state, (rate, start) in _STANDARD_RATES.items()
+)
+
+
+def _customs_duty(levy: ImportLevy) -> ImportLevy:
+    return ImportLevy(
+        code="CUSTOMS_DUTY",
+        name="Customs duty",
+        base=(CUSTOMS_VALUE,),
+        recoverable=False,
+        effective_from=levy.effective_from,
+        provenance=to_verify(UCC_OJ, CCT_OJ, VAT_DIRECTIVE_OJ, what=_DUTY_CHECK),
+    )
+
+
+# One row per member state: CIF value, customs duty at the tariff's rate, then import VAT.
+IMPORT_CUSTOMS_VALUE_RULES: Final = tuple(
+    CustomsValueRule(
+        member_state=levy.member_state,
+        effective_from=levy.effective_from,
+        basis=ValueBasis.CIF,
+        description=(
+            "Transaction value plus transport and insurance costs up to the place where the goods "
+            "enter the customs territory of the Union; import VAT adds the duty and the "
+            "incidental expenses to the first place of destination"
+        ),
+        legal_basis=(
+            "Regulation (EU) 952/2013 arts. 70, 71(1)(e); Directive 2006/112/EC arts. 85, 86, 94(2)"
+        ),
+        levies=(_customs_duty(levy), levy),
+        notes=(
+            "Goods with a reduced VAT rate: enter the line's own rate.",
+            "Postponed accounting of import VAT in the VAT return (art. 211) is a member-state "
+            "option; the declaration records whether it was used.",
+        ),
+        provenance=to_verify(
+            UCC_OJ,
+            VAT_DIRECTIVE_OJ,
+            VAT_RATES_EU,
+            what=(
+                f"Customs broker ({levy.member_state}): the customs value basis (CIF) and the "
+                "import levies in order: customs duty, then import VAT on value plus duty."
+            ),
+        ),
+    )
+    for levy in IMPORT_VAT_LEVIES
+)
+
+# The EUR 3 duty per item on low-value consignments (Council Regulation (EU) 2026/382 art. 2):
+# from 1 July 2026 until 1 July 2028, instead of the deleted EUR 150 duty relief, for consignments
+# of intrinsic value up to EUR 150 whose import is VAT-exempt under IOSS (art. 143(1)(ca)) or that
+# are postal consignments. The Commission's guidance applies it to distance sales whatever the VAT
+# scheme; an item is goods sharing tariff classification, description and origin, one declaration
+# line each (5 T-shirts: EUR 3; a T-shirt and a watch: EUR 6). A specific amount per item isn't a
+# percentage, so it is published as parameters, not as an `ImportLevy`.
+# TODO(verify): the EUR 3 low-value duty's scope, item count and end date.
+_LOW_VALUE_FROM: Final = date(2026, 7, 1)
+_LOW_VALUE_TO: Final = date(2028, 7, 1)
+_LOW_VALUE_SCOPE: Final = (
+    "distance-sale consignments of intrinsic value up to EUR 150 (Council Regulation (EU) "
+    "2026/382 art. 2: imports VAT-exempt under IOSS, or postal consignments); per item, i.e. per "
+    "tariff classification (one declaration line)"
+)
+_LOW_VALUE_CHECK: Final = (
+    "Customs broker (EU): the EUR 3 duty applies per item (goods sharing tariff classification, "
+    "description and origin; one H1 line) to consignments up to EUR 150 from 1 July 2026; whether "
+    "it covers every distance sale (Commission guidance) or only IOSS and postal consignments "
+    "(art. 2), whether 1 July 2028 is its last day, and any extension under art. 3(2)."
+)
+LOW_VALUE_DUTY: Final = (
+    PackParameter(
+        key="low_value_duty_per_item",
+        label="Flat customs duty per item on low-value consignments",
+        value="3",
+        unit="EUR per item (tariff classification)",
+        sources=(LOW_VALUE_REGULATION, LOW_VALUE_GUIDANCE, LOW_VALUE_ITEMS),
+        effective_from=_LOW_VALUE_FROM,
+        effective_to=_LOW_VALUE_TO,
+        applies_to=_LOW_VALUE_SCOPE,
+        verify=_LOW_VALUE_CHECK,
+    ),
+    PackParameter(
+        key="low_value_duty_max_consignment",
+        label="Highest consignment value the flat low-value duty applies to",
+        value="150",
+        unit="EUR intrinsic value per consignment",
+        sources=(LOW_VALUE_REGULATION, LOW_VALUE_GUIDANCE),
+        effective_from=_LOW_VALUE_FROM,
+        effective_to=_LOW_VALUE_TO,
+        applies_to=_LOW_VALUE_SCOPE,
+        verify=_LOW_VALUE_CHECK,
+    ),
+)
+
+# The authorised CBAM declarant (Regulation (EU) 2023/956 as amended by Regulation (EU)
+# 2025/2083): from 1 January 2026 an importer of CBAM goods (iron and steel, aluminium,
+# fertilisers, cement, hydrogen, electricity) applies for the status before importing; an
+# importer whose CBAM goods stay at or below 50 tonnes net mass a calendar year (Annex VII, all CN
+# codes together; not hydrogen or electricity) is exempt. Applications made by 31 March 2026 let
+# the importer keep importing until the decision (art. 17(7a)). The account number has no public
+# shape, so it is free text. IOSS is not a registration here: it is for sellers of low-value
+# consignments to consumers, not for B2B importers. A `RegistrationType` carries no provenance, so
+# the sources are here and in the register (EU-CBAM-DECLARANT), read 2026-12-04:
+# - Regulation (EU) 2023/956, OJ L 130, 16.5.2023, art. 4 (only an authorised CBAM declarant
+#   imports CBAM goods), art. 5(1) (apply before importing), art. 17 (authorisation):
+#   https://publications.europa.eu/resource/cellar/e5587bf5-f383-11ed-a05c-01aa75ed71a1.0006.03/DOC_1
+# - Regulation (EU) 2025/2083, OJ L 2025/2083, 17.10.2025, art. 2a and Annex VII (50 tonne de
+#   minimis threshold), art. 17(7a):
+#   https://publications.europa.eu/resource/cellar/9e9e9b38-aaf1-11f0-89c6-01aa75ed71a1.0006.03/DOC_1
+# TODO(verify): CBAM authorised declarant status and the 50 tonne threshold.
+CBAM_DECLARANT: Final = RegistrationType(
+    "CBAM_DECLARANT",
+    "Authorised CBAM declarant",
+    hint=(
+        "CBAM account number as granted by the competent authority; needed to import CBAM goods "
+        "above 50 tonnes net mass a calendar year"
+    ),
+)
+# --- end #197

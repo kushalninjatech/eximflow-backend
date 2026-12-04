@@ -514,3 +514,295 @@ EXPORT_SCHEMA: Final = DeclarationSchema(
         "the invoice.",
     ),
 )
+
+
+# ---------------------------------------------------------------------------------------------
+# --- #197 EU import: the customs declaration for release for free circulation (H1)
+#
+# An import into the EU is declared in the member state's import system with the data of column
+# H1 of the UCC data requirements (release for free circulation and end-use). Customs accepts it
+# under an MRN whose procedure letter is R (import declaration only) or S (import declaration
+# combined with the entry summary), and releases the goods (ADR 0330, "Import declaration").
+# Read on 2026-12-04, every datum `to_verify` until a customs broker signs it off:
+# - Implementing Regulation (EU) 2021/235, Annex I (= Annex B to IR 2015/2447) on the EU
+#   Publications Office copy of OJ L 63, 23.2.2021: the importer identification number
+#   (D.E. 13 04 017 000, the EORI), the representative status (13 06 030 000: 2 direct, 3
+#   indirect), the procedure (11 09: requested + previous procedure, and the list of two-digit
+#   codes), additional procedures (11 10), preference (14 11, n3), supplementary units (18 02),
+#   the commodity code (18 09: HS sub-heading 6 + CN 2 + TARIC 2 = 10 digits), the method of
+#   payment code G "postponed payment - VAT system (Article 211 of Directive 2006/112/EC)"
+#   (14 03 038 000), the customs office of presentation (17 09) and, in Annex II (Annex C), the
+#   MRN letters of the import datasets (R: H1-H4, H6, H7 or I1; S: those with an ENS).
+# - Directive 2006/112/EC art. 211: member states may let importers account for import VAT in the
+#   VAT return instead of paying it at import (postponed accounting), a member-state option.
+
+# TODO(verify): an H1 import MRN carries procedure letter R or S.
+IMPORT_LETTERS: Final = frozenset("RS")
+IMPORT_MRN_HINT: Final = (
+    "18 characters: year (2 digits), country (2 letters), 12 letters or digits, the procedure "
+    "letter (R or S) and a check character, e.g. 26DE123456789012R3"
+)
+# Requested procedures (first two digits of D.E. 11 09) that release goods for free circulation,
+# the H1 dataset: 01, 07, 40, 42-46, 48 and the re-importations 61, 63, 68. Others are a warning.
+# TODO(verify): the requested procedures an H1 import declaration takes.
+IMPORT_REQUESTED_PROCEDURES: Final[dict[str, str]] = {
+    "01": "Release for free circulation with redispatch between VAT and non-VAT parts of the Union",
+    "07": "Release for free circulation into a non-customs warehouse, VAT and excise unpaid",
+    "40": "Release for free circulation and home use",
+    "42": "Release for free circulation with a VAT-exempt onward supply to another member state",
+    "43": "Release for free circulation under transitional accession measures",
+    "44": "End-use: release for free circulation at a reduced or zero duty",
+    "45": "Release for free circulation, partial home use, into a non-customs warehouse",
+    "46": "Import of processed products from equivalent goods under outward processing",
+    "48": "Release for free circulation of replacement products under outward processing",
+    "61": "Re-importation with release for free circulation and home use",
+    "63": "Re-importation with a VAT-exempt onward supply to another member state",
+    "68": "Re-importation with partial home use, into a non-customs warehouse",
+}
+# The TARIC code of a goods item: HS sub-heading (6) + CN (2) + TARIC (2) digits.
+# TODO(verify): H1 goods item data (TARIC 10 digits, preference n3, supplementary units).
+TARIC_CODE: Final = r"\d{10}"
+# Preference (D.E. 14 11): a first digit 1-4 (erga omnes, GSP, other preferences, customs union)
+# and two digits for suspensions, quotas and end-use.
+PREFERENCE: Final = r"[1-4]\d{2}"
+# Representative status (D.E. 13 06 030 000): 2 direct, 3 indirect representation (UCC art. 18).
+# The declarant lodging in its own name names no representative.
+# TODO(verify): representative status codes 2 and 3 on an import declaration.
+REPRESENTATIVE_STATUS: Final = (
+    ("2", "2: direct representation (UCC art. 18(1))"),
+    ("3", "3: indirect representation (UCC art. 18(1))"),
+)
+# TODO(verify): postponed import VAT (art. 211) is a member-state option and its own scheme.
+POSTPONED_VAT_HINT: Final = (
+    "yes when the member state lets you account for import VAT in your VAT return "
+    "(postponed accounting) and you use it"
+)
+
+IMPORT_PROVENANCE: Final[dict[str, Provenance]] = {
+    "importer_eori": to_verify(
+        ANNEX_B,
+        ANNEX_B_ELI,
+        what=(
+            "Customs broker (EU): the importer identification number on an H1 declaration "
+            "(D.E. 13 04 017 000) is the importer's EORI."
+        ),
+    ),
+    "mrn_import_letters": to_verify(
+        ANNEX_B,
+        what=(
+            "Customs broker (EU): an H1 import declaration's MRN carries procedure letter R "
+            "(import only) or S (import and entry summary)."
+        ),
+    ),
+    "procedure_code": to_verify(
+        ANNEX_B,
+        ANNEX_B_ELI,
+        what=(
+            "Customs broker (EU): the procedure (D.E. 11 09) is 4 digits, e.g. 4000, and the "
+            "requested procedures an H1 declaration takes (01, 07, 40, 42-46, 48, 61, 63, 68)."
+        ),
+    ),
+    "office_of_import": to_verify(
+        ANNEX_B,
+        what=(
+            "Customs broker (EU): the office where the import declaration is lodged (customs "
+            "office of presentation, D.E. 17 09) is an8, the country code followed by 6 "
+            "characters."
+        ),
+    ),
+    "representative_status": to_verify(
+        ANNEX_B,
+        what=(
+            "Customs broker (EU): the representative status codes are 2 (direct) and 3 "
+            "(indirect) representation."
+        ),
+    ),
+    "postponed_vat": to_verify(
+        ANNEX_B,
+        "https://publications.europa.eu/resource/cellar/ded2ee9c-f30e-4ed1-ab74-b2b7d7a7a6b6."
+        f"0005.03/DOC_1 (Directive 2006/112/EC, art. 211; {READ_ON})",
+        what=(
+            "Tax adviser (each member state): whether and for whom postponed accounting of "
+            "import VAT (art. 211, payment code G) is available."
+        ),
+    ),
+    "goods_items": to_verify(
+        ANNEX_B,
+        what=(
+            "Customs broker (EU): per goods item the TARIC code is 10 digits (HS 6 + CN 2 + "
+            "TARIC 2), the preference code n3 and supplementary units a number."
+        ),
+    ),
+    "events": to_verify(
+        ANNEX_B,
+        what=(
+            "Customs broker (EU): release for free circulation clears an import declaration; "
+            "an amendment is recorded with its reference."
+        ),
+    ),
+}
+
+IMPORT_FIELDS: Final = (
+    FieldSpec(
+        "importer_eori",
+        "Importer EORI",
+        FieldKind.TEXT,
+        required=True,
+        hint="country code + up to 15 letters or digits",
+        max_length=17,
+        normalise=_eori,
+    ),
+    FieldSpec(
+        "procedure_code",
+        "Procedure",
+        FieldKind.TEXT,
+        required=True,
+        pattern=PROCEDURE_CODE,
+        hint="4 digits: requested + previous procedure, e.g. 4000",
+        max_length=5,
+        normalise=_normaliser(_no_spaces, "Give the procedure as 4 digits, e.g. 4000."),
+    ),
+    FieldSpec(
+        "additional_procedure_codes",
+        "Additional procedures",
+        FieldKind.TEXT,
+        hint="3-character codes separated by spaces",
+        max_length=200,
+        normalise=_normaliser(
+            _codes(ADDITIONAL_PROCEDURE),
+            "Additional procedure codes are 3 letters or digits each, separated by spaces.",
+        ),
+    ),
+    # TODO(verify): the office of import is the customs office of presentation (D.E. 17 09), an8.
+    FieldSpec(
+        "office_of_import",
+        "Customs office of import",
+        FieldKind.TEXT,
+        pattern=OFFICE,
+        hint=OFFICE_HINT,
+        max_length=8,
+        normalise=_normaliser(_upper, "Give the customs office reference."),
+    ),
+    FieldSpec(
+        "representative_status",
+        "Representative status",
+        FieldKind.CHOICE,
+        choices=REPRESENTATIVE_STATUS,
+        hint="leave empty when the importer declares in its own name",
+    ),
+    FieldSpec("postponed_vat", "Import VAT postponed", FieldKind.BOOL, hint=POSTPONED_VAT_HINT),
+)
+
+IMPORT_LINE_FIELDS: Final = (
+    FieldSpec(
+        "commodity_code",
+        "Commodity code (TARIC)",
+        FieldKind.TEXT,
+        required=True,
+        pattern=TARIC_CODE,
+        hint="10 digits of the TARIC code",
+        max_length=16,
+        normalise=_normaliser(_no_spaces, "Give the TARIC code as 10 digits."),
+    ),
+    FieldSpec("customs_value", "Customs value", FieldKind.DECIMAL),
+    FieldSpec(
+        "preference_code",
+        "Preference",
+        FieldKind.TEXT,
+        pattern=PREFERENCE,
+        hint="3 digits, e.g. 100 (erga omnes) or 300 (a tariff preference)",
+        max_length=3,
+    ),
+    FieldSpec("quantity", "Quantity", FieldKind.DECIMAL),
+    FieldSpec("supplementary_units", "Supplementary units", FieldKind.DECIMAL),
+)
+
+
+def mrn_import_letter_matches(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    """An H1 declaration's MRN has procedure letter R (import only) or S (with the ENS)."""
+    letter = procedure_letter(d.number)
+    if letter is None or letter in IMPORT_LETTERS:
+        return
+    meaning = PROCEDURE_IDENTIFIERS.get(letter)
+    found = f"marks {meaning}" if meaning else "isn't a procedure letter"
+    yield error(
+        "number",
+        "mrn_procedure_letter",
+        f"The MRN's procedure letter {letter} {found}. An import declaration's MRN has R "
+        "(import declaration only) or S (import and entry summary declaration).",
+    )
+
+
+def _import_procedure_codes(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    code = d.data.get("procedure_code")
+    if isinstance(code, str) and code[:2] not in IMPORT_REQUESTED_PROCEDURES:
+        yield warn(
+            "data.procedure_code",
+            "procedure_code_unusual",
+            f"Procedure {code} doesn't request a release for free circulation we know "
+            f"({', '.join(IMPORT_REQUESTED_PROCEDURES)}); check it with your customs broker.",
+        )
+
+
+def _import_office(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    office = d.data.get("office_of_import")
+    if isinstance(office, str) and d.customs_office and office != d.customs_office:
+        yield warn(
+            "data.office_of_import",
+            "office_of_import_differs",
+            f"The office of import {office} differs from the customs office "
+            f"{d.customs_office} on the declaration.",
+        )
+
+
+def _taric_codes(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    for ln in d.lines:
+        code = ln.data.get("commodity_code")
+        tariff = re.sub(r"\D", "", ln.tariff_code or "")
+        if isinstance(code, str) and tariff and not code.startswith(tariff):
+            yield warn(
+                f"lines.{ln.line_no}.data.commodity_code",
+                "commodity_code_differs",
+                f"The TARIC code {code} differs from the line's tariff code {ln.tariff_code}.",
+            )
+
+
+def _import_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
+    """What other modules read: the procedure letter, release, and whether import VAT was
+    postponed (import-core settles the VAT through the return instead of at import)."""
+    postponed = d.data.get("postponed_vat")
+    return {
+        "procedure_identifier": procedure_letter(d.number),
+        "released": CustomsEffect.CLEARED in effects,
+        "postponed_vat": postponed if isinstance(postponed, bool) else None,
+    }
+
+
+IMPORT_SCHEMA: Final = DeclarationSchema(
+    number_label="MRN",
+    number_pattern=MRN,
+    number_hint=IMPORT_MRN_HINT,
+    office_label="Customs office of import",
+    office_pattern=OFFICE,
+    office_hint=OFFICE_HINT,
+    value_basis="CIF",
+    value_tolerance=Decimal("1"),
+    fields=IMPORT_FIELDS,
+    line_fields=IMPORT_LINE_FIELDS,
+    # TODO(verify): release for free circulation as the H1 declaration's clearing event.
+    events=(
+        EventKind(
+            "release", "Released for free circulation", CustomsEffect.CLEARED, "Release reference"
+        ),
+        EventKind("amendment", "Declaration amended", CustomsEffect.AMENDED, "Amendment reference"),
+    ),
+    rules=(mrn_import_letter_matches, _import_procedure_codes, _import_office, _taric_codes),
+    facts=_import_facts,
+    notes=(
+        "Your customs broker lodges the import declaration (H1) in the member state's import "
+        "system; record its MRN, date and customs office here, then the release.",
+        "The importer's EORI, the procedure (e.g. 4000) and a 10-digit TARIC code on every line "
+        "are required.",
+    ),
+)
+# --- end #197
