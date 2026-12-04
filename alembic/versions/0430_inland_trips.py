@@ -122,7 +122,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # FORCE ROW LEVEL SECURITY hides rows from the owner too; dropping the tables needs no rows
-    # visible, so nothing is lifted here.
     op.drop_table("inland_trip_containers")
     op.drop_table("inland_trips")

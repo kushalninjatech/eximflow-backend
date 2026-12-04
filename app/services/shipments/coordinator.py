@@ -1594,8 +1594,11 @@ class ShipmentCoordinator(ExecutionHandlers):
         current = TripStatus(trip.status)
         target = TripStatus(values["status"]) if "status" in values else current
         # Status before version: a repeated move with the old ETag still gets the meaningful 409.
-        if (target is not current or current in TRIP_FINAL) and not trip_transition_allowed(
-            current, target
+        # Only a status in the request is a move; other edits of a final trip go through.
+        if (
+            "status" in values
+            and (target is not current or current in TRIP_FINAL)
+            and not trip_transition_allowed(current, target)
         ):
             raise ConflictError(
                 copy.TRIPS["transition_invalid"].format(current=current.value, target=target.value),
@@ -1608,32 +1611,52 @@ class ShipmentCoordinator(ExecutionHandlers):
         ensure_version(p.if_match_version, trip.version)
 
         party_id = values.get("transporter_party_id", trip.transporter_party_id)
-        name = values.get("transporter_name", trip.transporter_name)
-        if party_id is not None:
+        if party_id is None:
+            name = values.get("transporter_name", trip.transporter_name)
+        elif "transporter_party_id" in values:
+            # Only a party sent now is checked; a recorded one stays as it was.
             name = await self._trip_transporter(party_id)
+        else:
+            name = trip.transporter_name
         self._trip_needs_transporter(party_id, name)
         values["transporter_name"] = name
+        if (
+            target is TripStatus.CANCELLED
+            and target is not current
+            and not (values.get("notes", trip.notes) or "").strip()
+        ):
+            raise UnprocessableError(
+                copy.TRIPS["cancel_reason_missing"],
+                details={"code": "trip_cancel_reason_missing"},
+            )
+        departed = values.get("departed_at", trip.departed_at)
+        arrived = values.get("arrived_at", trip.arrived_at)
         if target is not current:
-            if target in TRIP_DEPARTED and values.get("departed_at", trip.departed_at) is None:
-                values["departed_at"] = now
-            if target is TripStatus.DELIVERED and values.get("arrived_at", trip.arrived_at) is None:
-                values["arrived_at"] = now
+            if target in TRIP_DEPARTED and departed is None:
+                departed = values["departed_at"] = now
+            if target is TripStatus.DELIVERED and arrived is None:
+                arrived = values["arrived_at"] = now
+        if departed is not None and arrived is not None and arrived < departed:
+            raise UnprocessableError(
+                copy.TRIPS["times_invalid"], details={"code": "trip_times_invalid"}
+            )
         container_ids = p.changes.container_ids
+        held: list[uuid.UUID] = []
         if container_ids is not None:
-            await self._trip_containers(s, container_ids)
+            held = (await self._trips.container_ids([trip.id]))[trip.id]
+            # Containers already on the trip stay valid even if archived since.
+            await self._trip_containers(s, [c for c in container_ids if c not in held])
 
         before = {k: _jsonable(getattr(trip, k)) for k in values}
         for key, value in values.items():
             setattr(trip, key, value)
         diff = changes_between(before, {k: _jsonable(getattr(trip, k)) for k in values})
-        if container_ids is not None:
-            held = (await self._trips.container_ids([trip.id]))[trip.id]
-            if sorted(held, key=str) != sorted(container_ids, key=str):
-                diff["container_ids"] = {
-                    "from": [str(c) for c in held],
-                    "to": [str(c) for c in container_ids],
-                }
-                await self._trips.set_containers(trip, container_ids)
+        if container_ids is not None and sorted(held, key=str) != sorted(container_ids, key=str):
+            diff["container_ids"] = {
+                "from": [str(c) for c in held],
+                "to": [str(c) for c in container_ids],
+            }
+            await self._trips.set_containers(trip, container_ids)
         if not diff:
             return _Outcome(event="", changed=False, subject_id=trip.id)
         trip.version += 1

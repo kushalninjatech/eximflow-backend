@@ -6,12 +6,13 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.shipment_constants import (
     TRIP_FINAL,
     TripLeg,
@@ -21,6 +22,7 @@ from app.core.shipment_constants import (
 from app.models.inland_trip import InlandTrip
 from app.schemas.inland_trip import InlandTripCreate, InlandTripUpdate
 from app.services.inland_trip_service import InlandTripService
+from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import TripRecorded, TripUpdated
 
 P, D, T, V, C = (
@@ -249,3 +251,170 @@ async def test_update_sends_the_trip_version_the_caller_saw() -> None:
     assert (proposal.trip_id, proposal.if_match_version) == (row.id, 2)
     assert trip.version == 2
     assert trip.status is TripStatus.DISPATCHED  # the stand-in changes nothing
+
+
+# ------------------------------------------- the real coordinator on in-memory repositories
+
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+
+
+@dataclass
+class MemTrips:
+    """The trip repository's reads and writes, in memory."""
+
+    rows: list[InlandTrip] = field(default_factory=list)
+    held: dict[uuid.UUID, list[uuid.UUID]] = field(default_factory=dict)
+    live: set[uuid.UUID] = field(default_factory=set)
+    set_calls: int = 0
+
+    async def get_for_shipment(self, shipment_id: uuid.UUID, trip_id: uuid.UUID) -> Any:
+        return next((r for r in self.rows if r.id == trip_id), None)
+
+    async def container_ids(self, trip_ids: Any) -> dict[uuid.UUID, list[uuid.UUID]]:
+        return {t: list(self.held.get(t, [])) for t in trip_ids}
+
+    async def live_container_ids(self, shipment_id: uuid.UUID, ids: Any) -> set[uuid.UUID]:
+        return set(ids) & self.live
+
+    async def set_containers(self, trip: InlandTrip, ids: Any) -> None:
+        self.set_calls += 1
+        self.held[trip.id] = list(ids)
+
+    async def flush(self) -> None:
+        return None
+
+    async def refresh(self, row: InlandTrip) -> None:
+        return None
+
+    async def add(self, row: InlandTrip) -> InlandTrip:
+        row.id = uuid.uuid4()
+        row.version = 1
+        self.rows.append(row)
+        return row
+
+
+@dataclass
+class MemParties:
+    parties: dict[uuid.UUID, Any] = field(default_factory=dict)
+
+    async def get_live(self, party_id: uuid.UUID) -> Any:
+        return self.parties.get(party_id)
+
+
+@dataclass
+class Repos:
+    parties: MemParties
+
+
+def _coordinator(trips: MemTrips, parties: MemParties | None = None) -> Any:
+    class Coordinator(ShipmentCoordinator):
+        _trips = trips  # type: ignore[assignment]
+
+    ctx = cast(Any, SimpleNamespace(tenant_id=TENANT, actor_id=uuid.uuid4()))
+    return Coordinator(ctx, cast(Any, Repos(parties or MemParties())))
+
+
+def _update(coordinator: Any, row: InlandTrip, changes: dict[str, Any], *, version: int = 1) -> Any:
+    proposal = TripUpdated(
+        trip_id=row.id, changes=InlandTripUpdate.model_validate(changes), if_match_version=version
+    )
+    return coordinator._update_trip(cast(Any, SimpleNamespace(id=SHIPMENT)), proposal, now=NOW)
+
+
+def _party(roles: list[str], name: str = "Synthetic Trucking") -> Any:
+    return SimpleNamespace(roles=roles, display_name=name, legal_name=name)
+
+
+async def test_skipping_ahead_to_delivered_fills_both_times() -> None:
+    trips = MemTrips(rows=[_row()])
+    outcome = await _update(_coordinator(trips), trips.rows[0], {"status": "delivered"})
+    row = trips.rows[0]
+    assert (row.status, row.departed_at, row.arrived_at) == ("delivered", NOW, NOW)
+    assert outcome.changed is not False
+    assert row.version == 2
+
+
+async def test_dispatching_fills_departure_only_and_sent_times_win() -> None:
+    sent = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+    trips = MemTrips(rows=[_row(), _row()])
+    coordinator = _coordinator(trips)
+    await _update(coordinator, trips.rows[0], {"status": "dispatched"})
+    assert (trips.rows[0].departed_at, trips.rows[0].arrived_at) == (NOW, None)
+    await _update(
+        coordinator, trips.rows[1], {"status": "dispatched", "departed_at": sent.isoformat()}
+    )
+    assert trips.rows[1].departed_at == sent
+
+
+async def test_a_final_trip_takes_non_status_edits_but_not_a_status_resend() -> None:
+    trips = MemTrips(rows=[_row(status="delivered", departed_at=NOW, arrived_at=NOW)])
+    coordinator = _coordinator(trips)
+    fixed = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
+    await _update(coordinator, trips.rows[0], {"arrived_at": fixed.isoformat(), "notes": "Fixed"})
+    assert (trips.rows[0].arrived_at, trips.rows[0].notes) == (fixed, "Fixed")
+    with pytest.raises(ConflictError) as err:
+        await _update(coordinator, trips.rows[0], {"status": "delivered"}, version=2)
+    assert err.value.details["code"] == "trip_transition_invalid"
+
+
+async def test_arrival_before_departure_is_refused() -> None:
+    trips = MemTrips(rows=[_row(status="dispatched", departed_at=NOW)])
+    with pytest.raises(UnprocessableError) as err:
+        await _update(_coordinator(trips), trips.rows[0], {"arrived_at": "2026-12-04T11:00:00Z"})
+    assert err.value.details["code"] == "trip_times_invalid"
+
+
+async def test_cancelling_needs_a_reason_sent_or_stored() -> None:
+    trips = MemTrips(rows=[_row(), _row(notes="Truck broke down")])
+    coordinator = _coordinator(trips)
+    with pytest.raises(UnprocessableError) as err:
+        await _update(coordinator, trips.rows[0], {"status": "cancelled"})
+    assert err.value.details["code"] == "trip_cancel_reason_missing"
+    with pytest.raises(UnprocessableError):
+        await _update(coordinator, trips.rows[0], {"status": "cancelled", "notes": "  "})
+    assert trips.rows[0].status == "planned"
+    await _update(coordinator, trips.rows[0], {"status": "cancelled", "notes": "Strike"})
+    await _update(coordinator, trips.rows[1], {"status": "cancelled"})
+    assert [r.status for r in trips.rows] == ["cancelled", "cancelled"]
+
+
+async def test_a_recorded_transporter_is_not_rechecked_unless_sent() -> None:
+    party_id = uuid.uuid4()
+    trips = MemTrips(rows=[_row(transporter_party_id=party_id, transporter_name="Old Name")])
+    # The party is no longer there (archived): a plain status move still works.
+    await _update(_coordinator(trips), trips.rows[0], {"status": "dispatched"})
+    assert trips.rows[0].status == "dispatched"
+    assert trips.rows[0].transporter_name == "Old Name"
+
+
+async def test_a_transporter_sent_is_checked_and_names_the_trip() -> None:
+    good, bad = uuid.uuid4(), uuid.uuid4()
+    parties = MemParties({good: _party(["trucker"], "New Trucking"), bad: _party(["customer"])})
+    trips = MemTrips(rows=[_row()])
+    coordinator = _coordinator(trips, parties)
+    with pytest.raises(UnprocessableError) as err:
+        await _update(coordinator, trips.rows[0], {"transporter_party_id": str(bad)})
+    assert err.value.details["code"] == "trip_transporter_invalid"
+    await _update(coordinator, trips.rows[0], {"transporter_party_id": str(good)})
+    assert trips.rows[0].transporter_name == "New Trucking"
+
+
+async def test_a_blank_transporter_name_answers_with_the_missing_code() -> None:
+    assert InlandTripCreate.model_validate(_create(transporter_name="  ")).transporter_name is None
+    trips = MemTrips(rows=[_row()])
+    with pytest.raises(UnprocessableError) as err:
+        await _update(_coordinator(trips), trips.rows[0], {"transporter_name": ""})
+    assert err.value.details["code"] == "trip_transporter_missing"
+
+
+async def test_resending_containers_archived_since_is_fine_but_new_ones_must_be_live() -> None:
+    old, fresh = uuid.uuid4(), uuid.uuid4()
+    row = _row()
+    trips = MemTrips(rows=[row], held={row.id: [old]}, live=set())  # `old` was archived
+    coordinator = _coordinator(trips)
+    await _update(coordinator, row, {"container_ids": [str(old)], "to_place": "Gate 4"})
+    assert row.to_place == "Gate 4"
+    assert trips.set_calls == 0
+    with pytest.raises(UnprocessableError) as err:
+        await _update(coordinator, row, {"container_ids": [str(old), str(fresh)]}, version=2)
+    assert err.value.details["code"] == "trip_container_foreign"

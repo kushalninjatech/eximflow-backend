@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -179,7 +179,7 @@ async def test_ac3_transitions(client: httpx.AsyncClient, ws: Workspace) -> None
     assert r.headers["ETag"] == 'W/"2"'
     assert dispatched["departed_at"] is not None
     assert dispatched["arrived_at"] is None
-    assert dispatched["departed_at"] >= started.isoformat().replace("+00:00", "Z")[:19]
+    assert datetime.fromisoformat(dispatched["departed_at"]) >= started
     assert await shipment_version(client, ws, sid) == shipment_v + 1
 
     r = await patch_trip(client, ws, sid, dispatched, {"status": "in_transit"})
@@ -442,3 +442,63 @@ async def test_a_closed_shipment_takes_no_more_trips(
 
     assert r.status_code == 409
     assert r.json()["details"]["code"] == "shipment_closed"
+
+
+async def test_ac3_a_delivered_trip_takes_non_status_edits(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = (await make_shipment(client, ws))["id"]
+    trip = await post_trip(client, ws, sid)
+    r = await patch_trip(client, ws, sid, trip, {"status": "delivered"})
+    assert r.status_code == 200
+    delivered = r.json()
+    assert delivered["departed_at"] is not None
+    assert delivered["arrived_at"] is not None
+
+    fixed = iso(T0 + timedelta(days=1))
+    r = await patch_trip(
+        client, ws, sid, delivered, {"arrived_at": fixed, "notes": "Gate time corrected"}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["arrived_at"].startswith(fixed[:16])
+    assert r.json()["status"] == "delivered"
+
+    r = await patch_trip(client, ws, sid, r.json(), {"status": "delivered"})
+    assert r.status_code == 409
+    assert r.json()["details"]["code"] == "trip_transition_invalid"
+
+
+async def test_ac3_cancelling_needs_a_reason(client: httpx.AsyncClient, ws: Workspace) -> None:
+    sid = (await make_shipment(client, ws))["id"]
+    trip = await post_trip(client, ws, sid)
+
+    r = await patch_trip(client, ws, sid, trip, {"status": "cancelled"})
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "trip_cancel_reason_missing"
+
+    r = await patch_trip(client, ws, sid, trip, {"status": "cancelled", "notes": "Strike"})
+    assert r.status_code == 200
+
+
+async def test_ac4_blank_name_and_backwards_times(client: httpx.AsyncClient, ws: Workspace) -> None:
+    sid = (await make_shipment(client, ws))["id"]
+    r = await client.post(
+        f"{URL}/{sid}/trips", json=trip_body(transporter_name=""), headers=ws.headers()
+    )
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "trip_transporter_missing"
+
+    trip = await post_trip(client, ws, sid)
+    r = await patch_trip(
+        client,
+        ws,
+        sid,
+        trip,
+        {
+            "status": "delivered",
+            "departed_at": iso(T0),
+            "arrived_at": iso(T0 - timedelta(hours=1)),
+        },
+    )
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "trip_times_invalid"

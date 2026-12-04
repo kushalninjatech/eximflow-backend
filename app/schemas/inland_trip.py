@@ -6,7 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.core.shipment_constants import TripLeg, TripStatus
 from app.schemas.common import StrictModel
@@ -18,7 +26,7 @@ def _text(max_length: int) -> Any:
 
 
 Place = Annotated[str, _text(200)]
-TransporterName = Annotated[str, _text(200)]
+TransporterName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 VehicleNumber = Annotated[str, _text(30)]
 DriverName = Annotated[str, _text(120)]
 DriverPhone = Annotated[str, _text(32)]
@@ -27,6 +35,11 @@ ContainerIds = Annotated[list[uuid.UUID], Field(max_length=100)]
 
 # Fields a PATCH may not clear: the database requires them.
 _REQUIRED_ON_UPDATE = ("leg", "from_place", "to_place", "status", "container_ids")
+
+
+def _blank_name_is_none(value: str | None) -> str | None:
+    """A blank transporter name is no name, so the ticket's `trip_transporter_missing` answers."""
+    return value or None
 
 
 class InlandTripCreate(StrictModel):
@@ -46,6 +59,8 @@ class InlandTripCreate(StrictModel):
     planned_departure_at: AwareDatetime | None = None
     notes: Notes | None = None
     container_ids: ContainerIds = Field(default_factory=list)
+
+    _name = field_validator("transporter_name")(_blank_name_is_none)
 
     @model_validator(mode="after")
     def _distinct_containers(self) -> InlandTripCreate:
@@ -74,6 +89,8 @@ class InlandTripUpdate(StrictModel):
     status: TripStatus | None = None
     notes: Notes | None = None
     container_ids: ContainerIds | None = None
+
+    _name = field_validator("transporter_name")(_blank_name_is_none)
 
     @model_validator(mode="after")
     def _checked(self) -> InlandTripUpdate:

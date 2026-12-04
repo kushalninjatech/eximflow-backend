@@ -6329,7 +6329,9 @@ TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expi
 TRIPS: Final[dict[str, str]] = {
     "not_found": "Trip not found.",
     "transition_invalid": "A trip can't go from {current} to {target}.",
-    "container_foreign": "A container on this trip doesn't belong to this shipment.",
+    "container_foreign": "A container on this trip isn't a live container of this shipment.",
+    "cancel_reason_missing": "Say why the trip is cancelled in the notes.",
+    "times_invalid": "The trip can't arrive before it departed.",
     "transporter_missing": "Name the transporter or pick one from your parties.",
     "transporter_invalid": "The transporter must be one of your parties with the trucker or"
     " freight forwarder role.",
