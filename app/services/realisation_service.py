@@ -593,3 +593,59 @@ class RealisationService:
             filing_draft=r.filing_draft if self._visible else None,
             version=r.version,
         )
+
+    # --- #283 realisation requests
+    async def apply_extension(
+        self,
+        record_ids: Sequence[uuid.UUID],
+        deadline: date,
+        *,
+        occurred_on: date,
+        reference: str,
+        summary: str,
+    ) -> builtins.list[uuid.UUID]:
+        """An approved extension of the realisation period (ADR 0375): each open record gets
+        `deadline` and a timeline entry `extension_approved` (with the bank's reference); complete
+        or cancelled records are left alone. Audited per record, one event each. Returns the ids
+        of the records that changed."""
+        changed: builtins.list[uuid.UUID] = []
+        for record_id in sorted(set(record_ids)):
+            record = await self._r.realisation.get_one(record_id, lock=True)
+            if record is None or record.status != RealisationStatus.OPEN.value:
+                continue
+            before = record.deadline
+            entry = self._entry("extension_approved", occurred_on, reference)
+            entry["deadline"] = deadline.isoformat()
+            entry["previous_deadline"] = before.isoformat() if before else None
+            record.timeline = [*record.timeline, entry]
+            record.deadline = deadline
+            record.version += 1
+            record.updated_by = self._ctx.actor_id
+            await self._r.realisation.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=REALISATION,
+                subject_id=record.id,
+                summary=summary[:300],
+                changes={
+                    "deadline": {
+                        "from": before.isoformat() if before else None,
+                        "to": deadline.isoformat(),
+                    }
+                },
+            )
+            await self._l.events.append(
+                self._ctx,
+                type="realisation.extension_approved",
+                subject_type=REALISATION,
+                subject_id=record.id,
+                payload={
+                    "deadline": deadline.isoformat(),
+                    "label": copy.REALISATION_REQUEST_EVENTS["realisation.extension_approved"],
+                },
+            )
+            changed.append(record.id)
+        return changed
+
+    # --- end #283
