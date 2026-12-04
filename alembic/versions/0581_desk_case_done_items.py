@@ -1,7 +1,7 @@
 """desk cases: the steps the desk has finished
 
 Revision ID: 0581
-Revises: 0499
+Revises: 0524
 Create Date: 2026-12-04
 
 Written by hand (ADR 0451, #411). One column on the existing `desk_cases` table: `done_items`
@@ -20,7 +20,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0581"
-down_revision: str | None = "0499"
+down_revision: str | None = "0524"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
