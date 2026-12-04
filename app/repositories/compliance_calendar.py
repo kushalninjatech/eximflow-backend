@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.payment_constants import IncentiveStatus, RealisationStatus
+from app.core.payment_constants import OPEN_INCENTIVE_STATUSES, RealisationStatus
 from app.models.company import CompanyRegistration
 from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
@@ -23,13 +23,6 @@ from app.models.product import Product
 from app.models.quality import ProductCertificate
 
 SOURCE_LIMIT = 500
-
-# A claim in any of these states has nothing left to file or collect.
-CLOSED_CLAIM_STATUSES = (
-    IncentiveStatus.RECEIVED.value,
-    IncentiveStatus.REJECTED.value,
-    IncentiveStatus.EXPIRED.value,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +124,7 @@ class ComplianceCalendarRepository:
             .where(
                 c.claim_deadline.is_not(None),
                 c.claim_deadline.between(start, end),
-                c.status.not_in(CLOSED_CLAIM_STATUSES),
+                c.status.in_([x.value for x in OPEN_INCENTIVE_STATUSES]),
             )
             .order_by(c.claim_deadline, c.id)
             .limit(SOURCE_LIMIT)

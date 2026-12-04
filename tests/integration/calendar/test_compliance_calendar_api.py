@@ -12,11 +12,16 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
+from app.models.party import Party
+from app.models.party_kyc import PartyKycDocument
 from app.models.payments import IncentiveClaim, RealisationRecord
+from app.models.product import Product
+from app.models.quality import ProductCertificate
 from tests.integration.conftest import Workspace
 from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import (
@@ -184,7 +189,15 @@ async def test_ac1_outside_the_range_or_without_expiry_it_is_absent(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     await _lut(client, ws)
+    no_expiry = await client.post(
+        f"{API}/registrations",
+        json={"type_code": "IEC", "number": "0388000001"},
+        headers=ws.headers(),
+    )
+    assert no_expiry.status_code == 201, no_expiry.text
     assert await _calendar(client, ws, **{"from": "2027-04-01", "to": "2027-05-01"}) == []
+    inside = await _calendar(client, ws, **{"from": "2027-03-01", "to": "2027-04-30"})
+    assert len(inside) == 1
 
 
 async def test_ac1_archived_registrations_are_left_out(
@@ -198,6 +211,37 @@ async def test_ac1_archived_registrations_are_left_out(
     )
     assert d.status_code in (200, 204), d.text
     assert await _calendar(client, ws, **{"from": "2027-03-01", "to": "2027-04-30"}) == []
+
+
+async def _archive(ws: Workspace, model: Any, row_id: str) -> None:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(model).where(model.id == uuid.UUID(row_id)).values(archived_at=clock.now())
+        )
+
+
+async def test_ac1_archived_certificates_kyc_products_and_parties_are_left_out(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    window = {"from": "2027-01-01", "to": "2027-03-01"}
+    # archived certificate on a live product
+    live_product = await _product(client, ws)
+    cert = await _certificate(client, ws, live_product, "2027-01-15")
+    # live certificate on an archived product
+    dead_product = await _product(client, ws)
+    await _certificate(client, ws, dead_product, "2027-01-16")
+    # archived KYC file on a live party
+    live_party = await customer(client, ws)
+    kyc = await _kyc(client, ws, live_party, "2027-02-10")
+    # live KYC file on an archived party
+    dead_party = await customer(client, ws)
+    await _kyc(client, ws, dead_party, "2027-02-11")
+    assert len(await _calendar(client, ws, **window)) == 4
+    await _archive(ws, ProductCertificate, cert)
+    await _archive(ws, Product, dead_product)
+    await _archive(ws, PartyKycDocument, kyc)
+    await _archive(ws, Party, dead_party)
+    assert await _calendar(client, ws, **window) == []
 
 
 # ---------------------------------------------------------------- AC2
@@ -374,9 +418,19 @@ async def test_ac7_other_workspaces_deadlines_are_invisible(
     other = other_ws
     await _lut(client, ws, "2026-12-31")
     await _claim(client, ws, date(2026, 12, 20))
-    assert await _calendar(client, other) == []
+    product_id = await _product(client, ws)
+    await _certificate(client, ws, product_id, "2027-01-15")
+    await _kyc(client, ws, await customer(client, ws), "2027-02-10")
+    await _realisation(client, ws, date(2027, 1, 5))
     mine = await _calendar(client, ws)
-    assert len(mine) == 2
+    assert {i["subject_type"] for i in mine} == {
+        "company_registration",
+        "incentive_claim",
+        "product_certificate",
+        "party_kyc_document",
+        "realisation_record",
+    }
+    assert await _calendar(client, other) == []
 
 
 # ---------------------------------------------------------------- AC8

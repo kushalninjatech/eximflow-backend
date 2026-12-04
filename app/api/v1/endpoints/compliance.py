@@ -28,7 +28,8 @@ Service = Annotated[ComplianceCalendarService, Depends(get_compliance_calendar_s
         "Registrations to renew, product certificates and party KYC files expiring, incentive "
         "claim deadlines and export-proceeds deadlines, sorted by `due_on`. Without `from` and "
         "`to` the window is 30 days back to 180 days ahead; at most 400 days "
-        "(`calendar_range_too_long`). `claim_deadline` and `realisation_deadline` items need "
+        "between `from` and `to` (`calendar_range_too_long`). Each source returns at most 500 "
+        "items. `claim_deadline` and `realisation_deadline` items need "
         "`finance:read`. The kinds `licence_expiry`, `eo_due` and `scrip_expiry` are accepted "
         "but have no source yet (licences and scrips arrive with E09), so they return no items."
     ),
