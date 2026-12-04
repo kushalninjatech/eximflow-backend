@@ -36,7 +36,7 @@ EXPECTED = {
     "CN": "deep deep standard deep none basic basic",
     "EU": "deep standard deep standard none basic basic",
     "MX": "standard standard standard standard none standard standard",
-    "CA": "standard standard deep basic none standard basic",
+    "CA": "standard standard deep deep none standard basic",
     "AE": "basic standard standard basic none standard standard",
     "JP": "deep standard standard basic none basic basic",
     "NG": "basic standard standard basic none basic basic",
