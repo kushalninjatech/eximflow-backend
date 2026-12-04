@@ -32,12 +32,12 @@ def test_every_pack_reports_every_capability(pack: object) -> None:
 EXPECTED = {
     "_global": "none basic basic none none basic basic",
     "IN": "deep deep deep deep deep standard standard",
-    "US": "basic standard standard deep none basic basic",
+    "US": "basic standard standard deep none standard basic",
     "CN": "deep deep standard deep none basic basic",
-    "EU": "deep standard standard standard none basic basic",
-    "MX": "standard standard standard standard none basic basic",
-    "CA": "standard standard standard basic none basic basic",
-    "AE": "basic standard standard basic none basic basic",
+    "EU": "deep standard deep standard none basic basic",
+    "MX": "standard standard deep standard none standard standard",
+    "CA": "standard standard deep deep none standard basic",
+    "AE": "basic standard deep basic none standard standard",
     "JP": "deep standard standard basic none basic basic",
     "NG": "basic standard standard basic none basic basic",
 }

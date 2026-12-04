@@ -3694,3 +3694,89 @@ def get_bank_facility_service(
         ),
         permissions=current.permissions,
     )
+
+
+# --- #235 supplier rfqs
+from app.repositories.supplier_rfq import SupplierRfqRepository  # noqa: E402
+from app.services.supplier_rfq_service import (  # noqa: E402
+    SupplierRfqRepositories,
+    SupplierRfqService,
+)
+
+
+async def get_supplier_rfq_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> SupplierRfqService:
+    """Supplier RFQs: sending proposes approvals; awarding can draft a purchase order."""
+    return SupplierRfqService(
+        ctx,
+        SupplierRfqRepositories(
+            rfqs=SupplierRfqRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        approvals,
+        purchase_orders,
+        costs_visible=field_visible(
+            current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER
+        ),
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
+        ),
+    )
+
+
+# --- #233 si draft (ADR 0353)
+from app.repositories.si_draft import SiDraftRepository  # noqa: E402
+from app.services.si_draft_service import SiDraftService  # noqa: E402
+
+
+def get_si_draft_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+) -> SiDraftService:
+    """The shipping instructions draft; its master values come from the compose loader."""
+    return SiDraftService(ctx, SiDraftRepository(db), repos)
+
+
+# --- #173 external users
+from app.repositories.external_user import (  # noqa: E402
+    ExternalAccessGrantRepository,
+    ExternalLookups,
+    ExternalUserRepository,
+)
+from app.services.external_user_service import (  # noqa: E402
+    ExternalUserRepositories,
+    ExternalUserService,
+)
+
+
+def get_external_user_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExternalUserService:
+    """Outside people (ADR 0410): invitations use the workspace invitation lifetime and go out as
+    application-level invitations through the outbox (ADR 0450)."""
+    settings = get_settings()
+    # TODO(#182): pass the portal's sign-in address as `redirect_url` once the portal sign-in
+    # ticket gives the portal one; until then Clerk's hosted sign-up is used (ADR 0410 §0).
+    return ExternalUserService(
+        ctx,
+        ExternalUserRepositories(
+            users=ExternalUserRepository(db),
+            grants=ExternalAccessGrantRepository(db),
+            lookups=ExternalLookups(db),
+            outbox=OutboxRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+        invitation_ttl=timedelta(days=settings.invitation_expiry_days),
+    )

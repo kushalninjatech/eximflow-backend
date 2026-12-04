@@ -7,7 +7,25 @@ from datetime import date
 from decimal import Decimal
 from typing import Final
 
-from app.packs.facts import Destination, EInvoicePhase, EInvoiceScheme, Residency, verified
+from app.packs.base import TRADE_RECORD_TYPES
+from app.packs.facts import (
+    CUSTOMS_VALUE,
+    CustomsValueRule,
+    Destination,
+    DocumentLanguageRule,
+    EInvoicePhase,
+    EInvoiceScheme,
+    HolidaySource,
+    ImportLevy,
+    PackCalendar,
+    Residency,
+    RetentionRule,
+    StartEvent,
+    ValueBasis,
+    Weekday,
+    to_verify,
+    verified,
+)
 
 E_INVOICE: Final = (
     EInvoiceScheme(
@@ -50,3 +68,292 @@ E_INVOICE: Final = (
 )
 
 RESIDENCY: Final = Residency(suggested_cells=("me-1",))
+
+
+# --- #113 UAE identity and record keeping: calendar, retention, record languages. Every fact is
+# to verify until an expert signs it off (TICKET_STANDARD §10); each cites the source URL and the
+# date it was read.
+
+ACCESSED: Final = "2026-12-04"
+
+# Federal Decree-Law No. 47 of 2022 on the Taxation of Corporations and Businesses (MoF English
+# translation), arts. 53 (return due 9 months after the tax period), 56 (record keeping), 57 (tax
+# period = financial year) and 58 (the FTA may approve a different tax period).
+CT_LAW: Final = (
+    "https://mof.gov.ae/wp-content/uploads/2022/12/Federal-Decree-Law-No.-47-of-2022-EN.pdf"
+)
+CT_LAW_READ: Final = f"Federal Decree-Law No. 47 of 2022 arts. 53 and 56-58, accessed {ACCESSED}"
+# FTA Decision No. 5 of 2023 on the Conditions for Change in Tax Period (art. 58): a current tax
+# period may be extended to at most 18 months, a next one shortened to 6-12 months.
+TAX_PERIOD_CHANGE: Final = (
+    "https://tax.gov.ae/Datafolder/Files/Legislation/Corporate%20Tax/26%20april%20leg%20CT/"
+    "FTA%20Decision%20No.%205%20of%202023%20on%20the%20Conditions%20for%20Change%20in%20Tax%20"
+    "Period%20-%20for%20publishing.pdf"
+)
+TAX_PERIOD_CHANGE_READ: Final = (
+    f"FTA Decision No. 5 of 2023 (change in tax period, at most 18 months), accessed {ACCESSED}"
+)
+# Cabinet Decision No. 74 of 2023 (Executive Regulation of the Tax Procedures Law, Federal
+# Decree-Law No. 28 of 2022) as amended by Cabinet Decision No. 17 of 2026, FTA consolidation.
+TP_REGULATION: Final = (
+    "https://tax.gov.ae/Datafolder/Files/Pdf/2026/legislation/"
+    "Cabinet-Decision-No-74-of-2023-on-Executive-Regulation-of-Tax-Procedures-and-is-amendments-"
+    "Publishing-01-04-2026.pdf"
+)
+TP_REGULATION_READ: Final = (
+    f"Tax Procedures Executive Regulation (Cabinet Decision 74/2023 as amended by 17/2026) "
+    f"arts. 2, 3 and 5, accessed {ACCESSED}"
+)
+# The UAE government portal on the federal working week; local governments' weeks on the same page.
+WORKING_WEEK: Final = (
+    "https://u.ae/en/information-and-services/jobs/Sector-of-employment/"
+    "working-in-uae-government-sector/working-hours-in-the-public-sector"
+)
+WORKING_WEEK_READ: Final = (
+    f"u.ae, working hours in the public sector (Saturday-Sunday weekend from 1 Jan 2022), "
+    f"accessed {ACCESSED}"
+)
+# The official list of UAE public holidays; python-holidays (AE) is the data EximFlow loads.
+PUBLIC_HOLIDAYS: Final = (
+    "https://u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays"
+)
+PUBLIC_HOLIDAYS_READ: Final = f"u.ae, public holidays, accessed {ACCESSED}"
+HOLIDAYS: Final = "https://holidays.readthedocs.io/en/latest/"
+HOLIDAYS_READ: Final = f"python-holidays supported countries (AE), accessed {ACCESSED}"
+
+# Art. 2 of the regulation lists the books and the documents supporting them ("correspondence,
+# invoices, licences and contracts"); CT art. 56 covers all records supporting a return: the
+# trade record types (ADR 0230 §4, "all business/transaction records").
+TAX_RECORD_TYPES: Final = tuple(sorted(TRADE_RECORD_TYPES))
+
+RETENTION: Final = (
+    RetentionRule(
+        code="TAX_RECORDS",
+        name="Accounting records, commercial books and supporting documents (tax procedures)",
+        years=5,
+        # The regulation counts from the end of the tax period the record relates to; `StartEvent`
+        # has no "end of tax period", so the pack counts from the filing deadline of that period's
+        # return, which falls after the period ends, so never earlier (as ADR 0329 for SA).
+        start=StartEvent.FILING_DEADLINE,
+        legal_basis="Tax Procedures Executive Regulation (Cabinet Decision 74/2023) art. 3(1)(a)",
+        document_types=TAX_RECORD_TYPES,
+        notes=(
+            "The regulation keeps them 5 years following the tax period they relate to; "
+            "EximFlow counts from the filing deadline of that period's return, which is never "
+            "earlier.",
+            "A person who is not a taxable person keeps them 5 years from the end of the "
+            "calendar year the document was made in (art. 3(1)(b)).",
+            "Longer while a dispute or tax audit is open (4 more years), after a voluntary "
+            "disclosure in the fifth year (1 more year) or while a refund application awaits a "
+            "decision (2 more years, from 1 Apr 2026) (art. 3(2)).",
+        ),
+        provenance=to_verify(
+            TP_REGULATION,
+            TP_REGULATION_READ,
+            what=(
+                "Tax adviser, United Arab Emirates: confirm the 5 years following the tax period "
+                "(art. 3(1)(a), against the Arabic text of Cabinet Decision 74/2023 as amended "
+                "by 17/2026), that counting from the filing deadline of the period's VAT return "
+                "is never earlier, and that the trade record types (invoices, customs, transport, "
+                "payment and origin documents) are the supporting documents art. 2 covers."
+            ),
+        ),
+    ),
+    RetentionRule(
+        code="CORPORATE_TAX_RECORDS",
+        name="Records and documents supporting a corporate tax return",
+        years=7,
+        # Art. 56 counts from the end of the tax period. Art. 57 makes it the financial year (or
+        # part of it), but art. 58 lets the FTA approve a different one, up to 18 months (FTA
+        # Decision 5/2023), so the close of a 12-month fiscal year can come before the period's
+        # end. `StartEvent` has no "end of tax period": the pack counts from the filing deadline
+        # of that period's return (9 months after it ends, art. 53(1)), never earlier, as
+        # TAX_RECORDS does.
+        start=StartEvent.FILING_DEADLINE,
+        legal_basis="Federal Decree-Law No. 47 of 2022 (Corporate Tax) art. 56(1)",
+        document_types=TAX_RECORD_TYPES,
+        notes=(
+            "The law keeps them 7 years following the end of the tax period they relate to, "
+            "notwithstanding the Tax Procedures Law; EximFlow counts from the filing deadline of "
+            "that period's return (9 months after it ends, art. 53(1)), which is never earlier.",
+            "The tax period is the financial year or part of it (art. 57); the FTA may approve a "
+            "different one (art. 58), extended to at most 18 months (FTA Decision 5/2023).",
+            "An exempt person keeps the records showing its exempt status for the same 7 years "
+            "(art. 56(2)).",
+        ),
+        provenance=to_verify(
+            CT_LAW,
+            CT_LAW_READ,
+            TAX_PERIOD_CHANGE,
+            TAX_PERIOD_CHANGE_READ,
+            what=(
+                "Tax adviser, United Arab Emirates: confirm the 7 years following the end of the "
+                "tax period (art. 56, against the Arabic text and later amendments), that counting "
+                "from the filing deadline of the period's corporate tax return is never earlier, "
+                "that no tax period (first, changed or transitional) runs longer than 18 months, "
+                "and that the trade record types are the records art. 56 covers."
+            ),
+        ),
+    ),
+)
+
+CALENDAR: Final = (
+    PackCalendar(
+        weekend=(Weekday.SAT, Weekday.SUN),
+        holiday_source=HolidaySource.PYTHON_HOLIDAYS,
+        holiday_country="AE",
+        effective_from=date(2022, 1, 1),
+        notes=(
+            "Federal government works Monday to Thursday and Friday morning; Abu Dhabi, Dubai, "
+            "Ajman, Umm Al Quwain, Ras Al Khaimah and Fujairah follow the same week.",
+            "Sharjah's government works Monday to Thursday, with a Friday to Sunday weekend.",
+            "Eid al-Fitr and Eid al-Adha follow the Hijri calendar, so their Gregorian dates move "
+            "every year.",
+        ),
+        provenance=to_verify(
+            WORKING_WEEK,
+            WORKING_WEEK_READ,
+            PUBLIC_HOLIDAYS,
+            PUBLIC_HOLIDAYS_READ,
+            HOLIDAYS,
+            HOLIDAYS_READ,
+            what=(
+                "Customs broker, United Arab Emirates: confirm the Saturday-Sunday weekend (since "
+                "1 Jan 2022, federal government) applies to customs (Dubai Customs, Abu Dhabi "
+                "Customs) and banks for working-day deadlines, how Sharjah's Friday-Sunday "
+                "weekend and the Friday half day should count, and that python-holidays' AE list "
+                "matches the official u.ae public holidays and each year's announcements."
+            ),
+        ),
+    ),
+)
+
+# Record languages: none modelled. Art. 5 of the Tax Procedures Executive Regulation lets the FTA
+# accept records and other tax documents in English and ask for an Arabic translation of some or
+# all of them, approved under the State's translation law; it requires no language to keep
+# records in. `DocumentLanguageRule.languages` means the languages records must be kept in, so an
+# "ar" row would overstate the source. Tax-invoice language (VAT Executive Regulation) unread.
+# TODO(verify): whether UAE tax records or tax invoices must be kept or issued in Arabic (Tax
+# Procedures Law language article, VAT Executive Regulation); art. 5 only allows a translation on
+# request.
+DOCUMENT_LANGUAGES: Final[tuple[DocumentLanguageRule, ...]] = ()
+# --- end #113
+
+# --- #114 UAE customs: the customs value and the levies on imports. Every fact is to verify until
+# an expert signs it off (TICKET_STANDARD §10); each cites the source URL and the date it was read.
+
+# Dubai Customs' FAQ: customs duty is 5% of the CIF value (alcohol 50%, cigarettes 100%), and the
+# customs value of goods imported to Dubai is based on CIF.
+DUBAI_CUSTOMS_FAQ: Final = "https://www.dubaicustoms.gov.ae/en/mobile/Pages/faq.aspx"
+DUBAI_CUSTOMS_FAQ_READ: Final = (
+    f"Dubai Customs FAQ (rate of customs duty; customs value based on CIF), accessed {ACCESSED}"
+)
+# GCC Common Customs Law art. 26 (value under the Rules of Implementation), arts. 9-10 (duties of
+# the customs tariff, ad valorem or specific) and the Rules of Implementation, chapter 1 art. 1
+# IV.B.1 (vii)-(viii): transport, loading, unloading, handling and insurance to the port or place
+# of importation are added to the price (Oman Customs copy of the unified law).
+GCC_CUSTOMS_LAW: Final = "https://customs.gov.om/media/tkdjyd2u/law.pdf"
+GCC_CUSTOMS_LAW_READ: Final = (
+    f"GCC Common Customs Law arts. 9, 10 and 26; Rules of Implementation ch. 1 art. 1 IV.B.1 "
+    f"(vii)-(viii), accessed {ACCESSED}"
+)
+# Federal Decree-Law No. 8 of 2017 on VAT as amended (MoF consolidation 3.12.25): art. 3 (5%
+# standard rate on supplies and imports), art. 35 (import value: the customs value including
+# insurance and freight, plus customs duties and excise tax paid on import), art. 48(1) (reverse
+# charge for a taxable person importing for business), art. 49 (unregistered importers pay on
+# import).
+VAT_LAW: Final = (
+    "https://mof.gov.ae/wp-content/uploads/2025/12/"
+    "Federal-Decree-Law-No.-8-of-2017-and-amendments-en-3.12.25.pdf"
+)
+VAT_LAW_READ: Final = (
+    f"Federal Decree-Law No. 8 of 2017 (VAT) as amended, arts. 3, 35, 48 and 49, "
+    f"accessed {ACCESSED}"
+)
+# VAT Executive Regulation art. 48(1): the reverse charge on imports needs the importer's tax
+# registration and its customs registration number; art. 50: otherwise VAT is paid before release.
+VAT_REGULATION: Final = (
+    "https://tax.gov.ae/datafolder/Files/Legislation/2026/"
+    "Law-No-8-of-2017-and-its-amendments--09-2026.pdf"
+)
+VAT_REGULATION_READ: Final = (
+    f"VAT Executive Regulation (Cabinet Decision 52/2017 as amended) arts. 48 and 50, accessed "
+    f"{ACCESSED}"
+)
+
+CUSTOMS_DUTY: Final = "CUSTOMS_DUTY"
+
+CUSTOMS_VALUE_RULES: Final = (
+    CustomsValueRule(
+        basis=ValueBasis.CIF,
+        description=(
+            "Transaction value plus transport, loading, unloading, handling and insurance to the "
+            "port or place of importation (CIF)"
+        ),
+        legal_basis=(
+            "GCC Common Customs Law art. 26 and its Rules of Implementation (value of goods for "
+            "customs purposes); Federal Decree-Law No. 8 of 2017 (VAT) arts. 3 and 35"
+        ),
+        levies=(
+            ImportLevy(
+                code=CUSTOMS_DUTY,
+                name="Customs duty (GCC Common Customs Tariff)",
+                base=(CUSTOMS_VALUE,),
+                rate=Decimal("5"),
+                provenance=to_verify(
+                    DUBAI_CUSTOMS_FAQ,
+                    DUBAI_CUSTOMS_FAQ_READ,
+                    GCC_CUSTOMS_LAW,
+                    GCC_CUSTOMS_LAW_READ,
+                    what=(
+                        "Customs broker, United Arab Emirates: confirm 5% of the CIF value is the "
+                        "general rate of the GCC Common Customs Tariff in every emirate, and which "
+                        "lines differ (exempt, alcohol 50%, tobacco 100%, specific duties)."
+                    ),
+                ),
+            ),
+            ImportLevy(
+                code="IMPORT_VAT",
+                name="VAT on imports",
+                base=(CUSTOMS_VALUE, CUSTOMS_DUTY),
+                rate=Decimal("5"),
+                provenance=to_verify(
+                    VAT_LAW,
+                    VAT_LAW_READ,
+                    VAT_REGULATION,
+                    VAT_REGULATION_READ,
+                    what=(
+                        "Tax adviser, United Arab Emirates: confirm import VAT is 5% of the "
+                        "customs value plus customs duty (and excise tax where due) (arts. 3 and "
+                        "35), reverse-charged on the VAT return by a registered importer that "
+                        "gives the FTA its customs registration number (art. 48; Executive "
+                        "Regulation art. 48(1)) and paid before release otherwise."
+                    ),
+                ),
+            ),
+        ),
+        notes=(
+            "Customs duty: 5% of the CIF value is the general rate; the tariff line's rate "
+            "applies where it differs (exempt goods, alcohol 50%, cigarettes 100%).",
+            "Import VAT is 5% of the customs value plus customs duty and any excise tax paid on "
+            "import (VAT Decree-Law art. 35).",
+            "A VAT-registered importer reverse-charges import VAT on its VAT return when it gives "
+            "the FTA its customs registration number for the import (VAT Decree-Law art. 48(1); "
+            "Executive Regulation art. 48(1)); otherwise the VAT is paid before the goods are "
+            "released (Executive Regulation art. 50).",
+        ),
+        provenance=to_verify(
+            DUBAI_CUSTOMS_FAQ,
+            DUBAI_CUSTOMS_FAQ_READ,
+            GCC_CUSTOMS_LAW,
+            GCC_CUSTOMS_LAW_READ,
+            what=(
+                "Customs broker, United Arab Emirates: confirm the customs value of imports is the "
+                "CIF value (transaction value plus transport, handling and insurance to the place "
+                "of importation) in Dubai and Abu Dhabi, against the UAE text of the GCC Common "
+                "Customs Law's Rules of Implementation."
+            ),
+        ),
+    ),
+)
+# --- end #114

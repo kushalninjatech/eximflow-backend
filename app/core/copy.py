@@ -6603,6 +6603,44 @@ OUTBOX_KIND_LABELS.update(
 )
 
 
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
+AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
+    "message_intent": "Sorted an incoming message",
+    "message_translate": "Translated a message",
+    "intake_classify": "Read an incoming message",
+    "requirement_extract": "Read an enquiry",
+    "reply_draft": "Drafted a reply",
+    "import_column_mapping": "Matched spreadsheet columns",
+    "document_type": "Recognised a document",
+    "document_fields": "Read a document",
+    "buyer_po_extraction": "Read a buyer's purchase order",
+    "coa_reading": "Read a certificate of analysis",
+    "document_fields_payment": "Read a payment document",
+    "document_fields_vision": "Read a scanned document",
+    "document_fields_second_opinion": "Double-checked a document reading",
+    "name_equivalence": "Checked a name difference between documents",
+    "purser_chat": "Answered a question in chat",
+    "purser_planner": "Planned an action in chat",
+    "compose_assist": "Suggested wording for a document",
+    "freight_quote_extraction": "Read a freight quote",
+    "payment_advice_extraction": "Read a payment advice",
+    "recovery_wording": "Worded a shipment update",
+}
+AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
+AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
+AI_RUN_ERRORS: Final[dict[str, str]] = {
+    "not_found": "That AI run doesn't exist.",
+    "subject_pair": "Send both subject_type and subject_id, or neither.",
+}
+
+
 # --- #41 deadlines calendar (CAL-01)
 CALENDAR: Final[dict[str, str]] = {
     "cutoff_si": "SI cut-off",
@@ -7072,4 +7110,148 @@ DESK_ITEM_STATE_LABELS: Final[dict[str, str]] = {
     "in_progress": "In progress",
     "blocked": "Blocked",
     "open": "Open",
+}
+
+
+# --- #235 supplier rfqs
+SUPPLIER_RFQS: Final[dict[str, str]] = {
+    "rfq_not_found": "We couldn't find that request for quotation.",
+    "product_not_found": "We couldn't find that product in this workspace.",
+    "supplier_not_found": "We couldn't find that supplier in this workspace.",
+    "not_a_supplier": "{name} isn't a supplier. Add the supplier role to ask them for a quote.",
+    "quote_not_found": "We couldn't find that quote on this request.",
+    "amount_positive": "A quoted price must be more than zero.",
+    "unknown_currency": "That currency isn't one we can quote in. Use a three-letter code like USD.",
+    "supplier_not_invited": "That supplier wasn't asked for a quote on this request.",
+    "supplier_no_contact": "{name} has no contact with an email address, so we can't ask for a quote.",
+    "not_editable": "This request is {status} and can't change any more.",
+    "rfq_not_draft": "Only a draft request can be changed or sent.",
+    "rfq_not_sent": "Send the request before recording quotes.",
+    "invalid_transition": "A request that is {status} can't be moved to {to}.",
+    "reason_required": "Say why you are cancelling this request.",
+    "created": "Created request for quotation {ref}",
+    "updated": "Changed request for quotation {ref}",
+    "sent": "Asked {count} supplier(s) for a quote on {ref}",
+    "quote_added": "Recorded a quote from {supplier} on {ref}",
+    "quote_replaced": "Replaced the quote from {supplier} on {ref}",
+    "awarded": "Awarded {ref} to {supplier}",
+    "status_changed": "Request {ref} moved from {status} to {to}",
+    "approval_cancelled": "The request for quotation was cancelled before this was sent.",
+    "message_subject": "Request for quotation {ref}: {product}",
+    "message_body": (
+        "Dear {name},\n\n"
+        "Please send us your best price for {quantity} {unit} of {product} (our reference "
+        "{ref}).{needed}\n\n"
+        "Please include the price per {unit} and its currency, the Incoterm, the lead time and "
+        "how long the price is valid.\n\nThank you."
+    ),
+    "message_needed": " We need it by {date}.",
+    "message_reasoning": "A person asked suppliers for a price on this product and quantity.",
+    "message_if_approved": "Sends the request for quotation to {name}.",
+    "po_notes": "From request for quotation {ref}.",
+}
+SUPPLIER_RFQ_EVENTS: Final[dict[str, str]] = {
+    "supplier_rfq.created": "Request for quotation created",
+    "supplier_rfq.updated": "Request for quotation changed",
+    "supplier_rfq.sent": "Request for quotation sent for approval",
+    "supplier_rfq.quote_added": "Supplier quote recorded",
+    "supplier_rfq.awarded": "Request for quotation awarded",
+    "supplier_rfq.cancelled": "Request for quotation cancelled",
+    "supplier_rfq.closed": "Request for quotation closed",
+}
+SUBJECT_LABELS.update({"supplier_rfq": "Request for quotation"})
+# The activity feed reads `EVENT_LINES`, not a payload label.
+EVENT_LINES.update(SUPPLIER_RFQ_EVENTS)
+
+
+# --- #233 si draft (ADR 0353)
+SI_DRAFT: Final[dict[str, str]] = {
+    "invalid": "{field}: {problem}.",
+    "empty": "can't be empty",
+    "too_long": "is longer than {limit} characters",
+    "one_line": "must be on one line",
+    "characters": "has characters that can't be printed",
+    "count": "must be a whole number from 0 to 9",
+    "audit_updated": "Shipping instructions changed: {fields}",
+}
+SI_FIELD_LABELS: Final[dict[str, str]] = {
+    "shipper": "Shipper",
+    "consignee": "Consignee",
+    "notify": "Notify party",
+    "also_notify": "Also notify",
+    "transport_document_type": "Transport document",
+    "bl_form": "B/L form",
+    "originals_count": "Originals",
+    "copies_count": "Copies",
+    "freight_terms": "Freight",
+    "freight_payable_at": "Freight payable at",
+    "place_of_receipt": "Place of receipt",
+    "place_of_delivery": "Place of delivery",
+    "shipping_marks": "Shipping marks",
+    "lc_clauses": "LC clauses",
+    "special_instructions": "Special instructions",
+}
+EVENT_LINES.update({"shipment.si_updated": "{ref}: shipping instructions changed"})
+
+
+# --- #249 CAMT.053 bank statements
+PAYMENTS.update(
+    {
+        "statement_unsupported": "We can't import this statement: {detail}",
+        "statement_invalid": "This statement file is damaged or not valid: {detail}",
+    }
+)
+
+
+# --- #173 external users
+EXTERNAL_USERS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that outside person.",
+    "party_not_found": "Choose a company from your parties.",
+    "exists": "{email} already has portal access in this workspace.",
+    "exists_race": "That address already has portal access in this workspace.",
+    "party_role_mismatch": "{party} isn't marked as a {role}. Add that role to the party first.",
+    "access_record_not_found": (
+        "Some of the chosen records aren't {party}'s, or can't be shared with a {kind}."
+    ),
+    "not_invited": "Only someone who hasn't signed in yet can be sent the invitation again.",
+    "invited": "Invited {name} ({email}) to the portal",
+    "invite_resent": "Sent the portal invitation to {email} again",
+    "updated": "Updated portal access for {name}",
+    "archived": "Removed portal access for {name}",
+    "invite_withdrawn": "Withdrew the portal invitation to {email}",
+    "invite_sending": "The portal invitation is being sent right now. Try again in a moment.",
+    "someone": "Someone",
+}
+EXTERNAL_USER_KIND_LABELS: Final[dict[str, str]] = {
+    "cha": "customs broker",
+    "forwarder": "freight forwarder",
+    "buyer": "buyer",
+    "supplier": "supplier",
+}
+EXTERNAL_USER_ROLE_LABELS: Final[dict[str, str]] = {
+    "customs_broker": "customs broker",
+    "freight_forwarder": "freight forwarder",
+    "customer": "customer",
+    "supplier": "supplier",
+}
+EVENT_LINES.update(
+    {
+        "external_user.invited": "Outside person invited to the portal",
+        "external_user.updated": "Outside person's portal access changed",
+        "external_user.archived": "Outside person's portal access removed",
+    }
+)
+
+
+# --- #259 origin detention alerts (selected by free_time_kind)
+TRACKING_ALERTS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "{ref}: free time at origin ends in {hours} h",
+    "free_days_expired": "{ref}: free time at origin has ended — charges are accruing",
+}
+
+TRACKING_ALERT_DETAILS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "Container {container}: free time ends {at} UTC. Gate the laden container"
+    " in at the port before then.",
+    "free_days_expired": "Container {container}: free time ended {at} UTC. Gate the laden"
+    " container in at the port to stop the charges.",
 }
