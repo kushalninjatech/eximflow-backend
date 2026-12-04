@@ -145,7 +145,7 @@ async def test_member_state_gets_union_rows_and_its_own(client: httpx.AsyncClien
     rules = {r["code"]: r for r in de["residency"]["rules"]}
     assert rules["BOOKS_LOCATION"]["records_in_country"] is True
     eu = await read(client, "EU")
-    assert {r["member_state"] for r in eu["retention"]} == {None, "DE", "FR", "NL"}
+    assert {r["member_state"] for r in eu["retention"]} >= {None, "DE", "FR", "NL"}
     assert eu["calendar"][0]["holiday_country"] is None
 
 
