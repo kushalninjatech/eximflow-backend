@@ -639,3 +639,50 @@ from app.models.trade_return import TradeReturn, TradeReturnLine  # noqa: E402
 
 __all__ += ["TradeReturn", "TradeReturnLine"]
 # --- end #294
+
+
+# --- #220 dg declaration
+from app.models.dg_declaration import DgDeclaration  # noqa: E402
+
+__all__ += ["DgDeclaration"]
+
+
+# --- #285 document sets
+from app.models.document_set import DocumentSet, DocumentSetItem  # noqa: E402
+
+__all__ += ["DocumentSet", "DocumentSetItem"]
+
+
+# --- #146 FTA origin worksheets
+from app.models.origin import OriginWorksheet  # noqa: E402
+
+__all__ += ["OriginWorksheet"]
+
+
+# --- #308 cases
+from app.models.case import Case, CaseLink, CaseSettings  # noqa: E402
+
+__all__ += ["Case", "CaseLink", "CaseSettings"]
+
+
+# --- #317 origin certificates
+from app.models.origin_certificate import OriginCertificate, OriginCertificateLine  # noqa: E402
+
+__all__ += ["OriginCertificate", "OriginCertificateLine"]
+
+
+# --- #325 legalisation (ADR 0361)
+from app.models.legalisation import (  # noqa: E402
+    LegalisationJob,
+    LegalisationJobDocument,
+    LegalisationStepRow,
+)
+
+__all__ += ["LegalisationJob", "LegalisationJobDocument", "LegalisationStepRow"]
+# --- end #325
+
+
+# --- #284 guarantees
+from app.models.bank_guarantee import BankGuarantee, BankGuaranteeEvent  # noqa: E402
+
+__all__ += ["BankGuarantee", "BankGuaranteeEvent"]

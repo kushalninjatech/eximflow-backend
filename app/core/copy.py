@@ -6606,7 +6606,6 @@ OUTBOX_KIND_LABELS.update(
 # --- #40 AI runs API (screen AI-13)
 # AI activity: what a run did, in the words people see. Never model output.
 AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
-    "message_intent": "Sorted an incoming message",
     "message_translate": "Translated a message",
     "intake_classify": "Read an incoming message",
     "requirement_extract": "Read an enquiry",
@@ -7355,3 +7354,531 @@ SUBJECT_LABELS.update({"return": "Return"})
 # The activity feed reads `EVENT_LINES`, not a payload label.
 EVENT_LINES.update(RETURN_EVENTS)
 # --- end #294
+
+
+# --- #199 split merge (ADR 0351)
+SHIPMENT_EVENTS.update(
+    {
+        "shipment.split": "Shipment split",
+        "shipment.merged": "Shipments merged",
+    }
+)
+SHIPMENT.update(
+    {
+        "not_splittable_closed": (
+            "Shipment {ref} is closed or cancelled, so it can't be split or merged."
+        ),
+        "not_splittable_sailed": (
+            "Shipment {ref} is past cargo ready, so it can't be split or merged any more."
+        ),
+        "not_splittable_final_document": (
+            "Shipment {ref} has a finalised document, so it can't be split or merged any more."
+        ),
+        "line_packed": (
+            "Line {line_no} is packed (in a container or on the packing list). Unpack it first."
+        ),
+        "split_quantity_not_positive": "Move a quantity above zero.",
+        "split_quantity_above_line": "You can't move more than the line holds.",
+        "split_quantity_precision": "The quantity has more decimals than its unit allows.",
+        "split_quantity_packages": (
+            "The number of packages must be a whole number from 0 to the line's packages."
+        ),
+        "split_quantity_unknown_line": "One of the lines isn't on this shipment.",
+        "split_quantity_duplicate_line": "List each line once.",
+        "split_takes_everything": (
+            "That would move every line. Leave at least part of one line on this shipment."
+        ),
+        "merge_incompatible": "These shipments can't be merged: their {fields} differ.",
+        "merge_source_not_planning": (
+            "Shipment {ref} is past planning or no longer open, so it can't be merged into another."
+        ),
+        "merge_has_children": (
+            "Shipment {ref} still has {kinds}, which would stay behind. Remove them first."
+        ),
+        "line_reserved": "Line {line_no} still has {kinds}. Release or reverse it first.",
+        "merged_into": "Merged into {ref}: {reason}",
+        "split_created": "Created shipment {ref}, split from {source}",
+        "split_audit": "{ref}: lines split off to {created}",
+        "merge_audit": "{ref}: merged {refs}",
+    }
+)
+SPLIT_MERGE_FIELD_LABELS: Final[dict[str, str]] = {
+    "customer": "customer",
+    "consignee": "consignee",
+    "trade_direction": "trade direction",
+    "currency": "currency",
+    "incoterm": "Incoterm",
+    "entity": "legal entity",
+}
+SPLIT_MERGE_CHILD_LABELS: Final[dict[str, str]] = {
+    "booking": "a booking",
+    "container": "containers",
+    "document": "documents",
+    "task": "open tasks",
+    "licence_drawdown": "export licence drawdowns",
+}
+SPLIT_MERGE_RESERVATION_LABELS: Final[dict[str, str]] = {
+    "lot_allocation": "stock reserved from a lot",
+    "licence_drawdown": "an export licence drawdown",
+}
+# --- end #199
+
+
+# --- #220 dg declaration (ADR 0352)
+DG_DECLARATION: Final[dict[str, str]] = {
+    "no_dg_lines": (
+        "This shipment has no dangerous goods line. Add a line for a product marked as"
+        " dangerous goods, with its DG details, first."
+    ),
+    "incomplete": (
+        "The DG declaration isn't complete yet: fill in {fields} before generating the"
+        " dangerous goods declaration."
+    ),
+    "line_unknown": "Line {line_id} isn't a dangerous goods line of this shipment.",
+    "revision_reason_required": (
+        "This DG declaration is final. Give a reason of at least 5 characters to change it."
+    ),
+    "line_invalid": "Line {line_no}: {problem}.",
+    "unit_unknown": "the net quantity unit must be a unit of mass or volume, like KGM or LTR",
+    "quantity_without_unit": "give the unit of the net quantity",
+    "unit_without_quantity": "give the net quantity for its unit",
+    "audit_updated": "DG declaration changed: {fields}",
+    "audit_reopened": "DG declaration reopened: {reason}",
+    "audit_finalized": "DG declaration final with {name}",
+}
+DG_DECLARATION_FIELD_LABELS: Final[dict[str, str]] = {
+    "emergency_contact_name": "24-hour emergency contact",
+    "emergency_contact_phone": "Emergency telephone",
+    "signatory_name": "Name of the person signing",
+    "signatory_position": "Position of the person signing",
+    "place_of_signing": "Place of signing",
+    "packing_certificate_name": "Person responsible for packing the container",
+    "additional_information": "Additional information",
+    "technical_name": "Technical name",
+    "limited_quantity": "Limited quantity",
+    "net_quantity": "Net quantity",
+    "net_quantity_unit": "Net quantity unit",
+    "status": "Status",
+}
+EVENT_LINES.update({"shipment.dg_declaration_updated": "{ref}: DG declaration changed"})
+
+
+# --- #324 package labels (ADR 0360)
+LABEL_SHEETS: Final[dict[str, str]] = {
+    "no_packing_list": "Save the packing list before printing labels.",
+    "labels_too_many": "That makes {count} labels, over the limit of {limit}. Ask for a range of"
+    " packages, for example 1-500.",
+    "package_range_invalid": 'The package range "{range}" can\'t be used. Write package numbers'
+    " like 1-20 or 1-20,25,30-35, and use numbers the packing list has.",
+    "options_not_supported": "Options are only for package labels (type LABELS).",
+}
+# --- end #324
+
+
+# --- #285 document sets (ADR 0357)
+DOCUMENT_SETS: Final[dict[str, str]] = {
+    "not_found": "Document set not found.",
+    "archived": "This document set is archived. Restore it before changing, merging or sending it.",
+    "shipment_not_found": "We couldn't find that shipment, or it's archived.",
+    "document_foreign": (
+        "Every document in a set must be a live, current document of the set's shipment "
+        "(not another set's merged file). {count} of them aren't."
+    ),
+    "document_cost_bearing": (
+        "Documents that show supplier costs can't be in a document set. {count} of them do."
+    ),
+    "item_duplicate": "Each document can be in a set only once.",
+    "lc_not_found": "We couldn't find that letter of credit.",
+    "recipient_not_found": "We couldn't find that recipient among your active parties.",
+    "has_drafts": (
+        "A bank presentation needs finalised documents. Finalise these first: {documents}."
+    ),
+    "item_outdated": (
+        "These documents were archived or replaced by a newer version since they were added: "
+        "{documents}. Update the set first."
+    ),
+    "item_not_pdf": "Only PDF documents can be merged. These aren't PDFs: {documents}.",
+    "merge_failed": "We couldn't merge the documents: {detail}",
+    "pdf_unavailable": "We couldn't make the cover page: PDF rendering isn't available right now.",
+    "not_merged": (
+        "Merge the set before sending it: it hasn't been merged, or it changed since it was."
+    ),
+    "channel_unavailable": "Document sets can't be sent through {channel} yet.",
+    "created": "Created document set {name}",
+    "updated": "Updated document set {name}",
+    "merged": "Merged document set {name} into one PDF",
+    "sent": "Sent document set {name} to {party}",
+    "archived_audit": "Archived document set {name}",
+    "send_subject": "{name} - shipment {ref}",
+    "send_body": "Hello,\n\nPlease find attached {name} for shipment {ref}: {documents}.{note}",
+    "send_note": "\n\n{note}",
+    # Cover page
+    "cover_title": "Document set",
+    "cover_shipment": "Shipment",
+    "cover_purpose": "Purpose",
+    "cover_lc": "Letter of credit",
+    "cover_recipient": "For",
+    "cover_no": "No.",
+    "cover_document": "Document",
+    "cover_number": "Number",
+    "cover_originals": "Originals",
+    "cover_copies": "Copies",
+    "cover_pages": "Pages",
+    "cover_footer": (
+        "Each document is included once. Print the originals and copies shown for each."
+    ),
+}
+DOCUMENT_SET_PURPOSES: Final[dict[str, str]] = {
+    "bank_presentation": "Bank presentation",
+    "buyer": "Buyer",
+    "customs_broker": "Customs broker",
+    "insurer": "Insurer",
+    "other": "Other",
+}
+DOCUMENT_TYPES.update({"DOCUMENT_SET": "Document set"})
+SUBJECT_LABELS.update({"document_set": "Document set"})
+EVENT_LINES.update(
+    {
+        "document_set.created": "Document set {name} created",
+        "document_set.updated": "Document set {name} changed",
+        "document_set.merged": "Document set {name} merged into one PDF",
+        "document_set.sent": "Document set {name} sent",
+        "document_set.archived": "Document set {name} archived",
+    }
+)
+# --- end #285
+
+
+# --- #146 FTA origin worksheets (ADR 0287)
+ORIGIN: Final[dict[str, str]] = {
+    "worksheet_not_found": "We couldn't find that origin worksheet.",
+    "product_not_found": "We couldn't find that product.",
+    "product_archived": "This product is archived. Restore it before filling an origin worksheet.",
+    "origin_agreement_unknown": "We don't know the trade agreement {code}.",
+    "origin_agreement_not_in_force": (
+        "{agreement} applies from {date}. Start the worksheet's validity on or after that day."
+    ),
+    "origin_rule_not_found": "{agreement} has no product-specific rule for HS {hs_code}.",
+    "origin_hs_code_required": (
+        "This product has no HS code. Add one to the product or enter it on the worksheet."
+    ),
+    "origin_input_currency_mismatch": (
+        "Every input must be in the price currency ({currency}). Convert input {number} first."
+    ),
+    "origin_currency_invalid": "{currency} isn't a currency we can use for prices.",
+    "origin_amount_precision": "{currency} amounts can't have that many decimal places.",
+    "origin_validity_order": "The validity can't end before it starts.",
+    "origin_supplier_not_found": "We couldn't find the supplier given for input {number}.",
+    "origin_evidence_not_found": "We couldn't find the evidence document given for input {number}.",
+    "origin_worksheet_not_passing": (
+        "Only a worksheet that passes can be confirmed. Fix the inputs or the rule first."
+    ),
+    "origin_worksheet_confirmed": "This origin worksheet is already confirmed.",
+    "audit_created": "Origin worksheet for {agreement} created: {status}",
+    "audit_updated": "Origin worksheet for {agreement} changed: {status}",
+    "audit_confirmed": "Origin worksheet for {agreement} confirmed",
+    "audit_superseded": "Origin worksheet for {agreement} replaced by a new version",
+}
+ORIGIN_RULE_LABELS: Final[dict[str, str]] = {
+    "CTH": "change of tariff heading",
+    "CTSH": "change of tariff subheading",
+    "CC": "change of chapter",
+    "RVC": "regional value content",
+    "WO": "wholly obtained",
+    "CTH_OR_RVC": "change of tariff heading or regional value content",
+}
+ORIGIN_RESULT: Final[dict[str, str]] = {
+    "pass": "Passes {rule} under {agreement} (rule for HS {prefix}).",
+    "fail": "Fails {rule} under {agreement} (rule for HS {prefix}).",
+    "level_chapter": "chapter",
+    "level_heading": "heading",
+    "level_subheading": "subheading",
+    "build_down": "build-down",
+    "build_up": "build-up",
+    "originating_party": "originating ({country}, a party to the agreement)",
+    "originating_cumulation": "originating by cumulation ({country})",
+    "origin_unknown": "origin unknown: counted as non-originating",
+    "non_originating": "non-originating ({country})",
+    "shift": "{level} {source} → {target}",
+    "no_shift": "{level} {source} → {target}: no change",
+    "too_short": "HS code too short to compare the {level}",
+    "within_de_minimis": "{note}; within de minimis",
+    "not_wholly_obtained": "{note}; a wholly obtained product can't use it",
+    "shift_all": "Every non-originating input changes {level}.",
+    "shift_de_minimis": (
+        "{count} non-originating input(s) don't change {level}, but they are worth {pct} % of"
+        " the price, within the {limit} % de minimis."
+    ),
+    "shift_failed": (
+        "{count} non-originating input(s) don't change {level} and are worth {pct} % of the"
+        " price, above the {limit} % de minimis."
+    ),
+    "rvc_met": "Regional value content {rvc} % ({method}) meets the {threshold} % threshold.",
+    "rvc_short": "Regional value content {rvc} % ({method}) is below the {threshold} % threshold.",
+    "wo_met": "Every input originates in the agreement's countries.",
+    "wo_failed": "{count} input(s) don't originate in the agreement's countries.",
+}
+ORIGIN_EVENTS: Final[dict[str, str]] = {
+    "origin_worksheet.created": "Origin worksheet created",
+    "origin_worksheet.updated": "Origin worksheet changed",
+    "origin_worksheet.confirmed": "Origin worksheet confirmed",
+    "origin_worksheet.superseded": "Origin worksheet replaced by a new version",
+}
+EVENT_LINES.update(
+    {
+        "origin_worksheet.created": "Origin worksheet for {agreement_code}: {result_status}",
+        "origin_worksheet.updated": "Origin worksheet for {agreement_code}: {result_status}",
+        "origin_worksheet.confirmed": "Origin worksheet for {agreement_code} confirmed",
+        "origin_worksheet.superseded": "Origin worksheet for {agreement_code} replaced",
+    }
+)
+SUBJECT_LABELS.update({"origin_worksheet": "Origin worksheet"})
+
+
+# --- #308 cases
+CASES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that case.",
+    "party_not_found": "We couldn't find that party in this workspace.",
+    "owner_not_found": "The owner must be an active member of this workspace.",
+    "owner_cannot_write": "The owner gets the case's deadline alert, so choose someone who can "
+    "edit cases.",
+    "resolution_note_required": "Say how the case was resolved before you resolve it.",
+    "transition_not_allowed": "A case can't move from {status} to {to}.",
+    "link_subject_not_found": "We couldn't find that {kind} in this workspace.",
+    "link_not_found": "We couldn't find that link on this case.",
+    "thread_already_has_case": "This conversation already has a case.",
+    "no_party": "Link this conversation to a customer or supplier before opening a case.",
+    "thread_link_fixed": "The conversation a case was opened from stays linked to it.",
+    "case_closed": "This case is closed. Reopen it to change it.",
+    "no_subject": "Case from the inbox",
+    "created": "Case {ref} opened: {subject}",
+    "updated": "Case {ref} changed",
+    "status_changed": "Case {ref} moved from {status} to {to}",
+    "link_added": "Case {ref}: linked a {kind}",
+    "link_removed": "Case {ref}: unlinked a {kind}",
+    "settings_changed": "Case response targets changed",
+    "overdue_what": "“{subject}” is past its response target",
+    "overdue_when": "(due {date})",
+    "overdue_detail": "Case {ref} was due for a response by {date} and is still open.",
+}
+CASE_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "Open",
+    "waiting_on_party": "Waiting on the other party",
+    "waiting_on_us": "Waiting on us",
+    "resolved": "Resolved",
+    "closed": "Closed",
+    "reopened": "Reopened",
+}
+CASE_EVENTS: Final[dict[str, str]] = {
+    "case.created": "Case opened",
+    "case.updated": "Case changed",
+    "case.status_changed": "Case status changed",
+    "case.link_added": "Record linked to a case",
+    "case.link_removed": "Record unlinked from a case",
+    "case.overdue": "Case past its response target",
+    "case_settings.changed": "Case response targets changed",
+}
+SUBJECT_LABELS.update({"case": "Case"})
+MATCHED_ON_LABELS.update({"subject": "Subject"})
+TIMER_KIND_LABELS.update({"case.overdue": "a case's response target passing"})
+# --- end #308
+
+
+# --- #295 lc report (ADR 0394)
+REPORT_TITLES.update({"lc": "Letters of credit"})
+REPORT_DESCRIPTIONS.update(
+    {
+        "lc": (
+            "Every letter of credit with amount, drawn and balance, latest shipment date, "
+            "expiry and status, so LCs about to expire with money undrawn stand out."
+        )
+    }
+)
+
+
+# --- #317 origin certificates (ADR 0359)
+ORIGIN_CERTIFICATES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that certificate of origin on this shipment.",
+    "certificate_line_foreign": "Line {line} isn't a line of this shipment.",
+    "criterion_on_non_preferential": (
+        "Only a preferential certificate states an origin criterion. Remove the criterion or"
+        " make the certificate preferential."
+    ),
+    "agreement_required": (
+        "A preferential certificate names the trade agreement it is issued under."
+    ),
+    "agreement_on_non_preferential": (
+        "A non-preferential certificate isn't issued under a trade agreement. Remove the"
+        " agreement or make the certificate preferential."
+    ),
+    "form_unknown": (
+        "{form} isn't a {kind} certificate form for goods from {exporting} to {importing}."
+        " Choose one of the listed forms."
+    ),
+    "issuing_body_invalid": (
+        "The issuing body must be one of your parties marked as a certifying body."
+    ),
+    "origin_country_required": (
+        "State the country of origin of line {line}: neither the line nor its product has one."
+    ),
+    "exporting_country_required": (
+        "State the exporting country: the shipment has no origin country."
+    ),
+    "field_required": "{field} can't be empty.",
+    "certificate_transition_invalid": "A certificate that is {status} can't be marked {to}.",
+    "certificate_issued_locked": (
+        "This certificate has been issued: its form, agreement, countries, issuing body and"
+        " lines can't change."
+    ),
+    "certificate_not_draft": (
+        "Only a draft certificate's form, agreement, countries, issuing body and lines can change."
+    ),
+    "certificate_cancelled": "This certificate was cancelled and can't be changed.",
+    "issued_before_applied": (
+        "The certificate can't be issued before it was applied for ({applied_on})."
+    ),
+    "issued_document_invalid": (
+        "Link the issued certificate as an uploaded document of type 'Certificate of origin"
+        " (issued)' on this shipment."
+    ),
+    "audit_created": "Certificate of origin {form} added",
+    "audit_updated": "Certificate of origin {form} changed",
+    "audit_transition": "Certificate of origin {form} {status}",
+}
+ORIGIN_CERTIFICATE_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "draft",
+    "applied": "applied for",
+    "issued": "issued",
+    "rejected": "rejected",
+    "cancelled": "cancelled",
+}
+ORIGIN_KIND_LABELS: Final[dict[str, str]] = {
+    "non_preferential": "non-preferential",
+    "preferential": "preferential",
+}
+EVENT_LINES.update(
+    {
+        "origin_certificate.created": "Certificate of origin added: {form_code}",
+        "origin_certificate.updated": "Certificate of origin changed: {form_code}",
+        "origin_certificate.applied": "Certificate of origin applied for: {form_code}",
+        "origin_certificate.issued": "Certificate of origin issued: {form_code}",
+        "origin_certificate.rejected": "Certificate of origin rejected: {form_code}",
+        "origin_certificate.cancelled": "Certificate of origin cancelled: {form_code}",
+    }
+)
+DOCUMENT_TYPES.update({"COO_CERT": "Certificate of origin (issued)"})
+# --- end #317
+
+
+# --- #325 legalisation (ADR 0361)
+LEGALISATION: Final[dict[str, str]] = {
+    "shipment_not_found": "We couldn't find that shipment in this workspace.",
+    "not_found": "We couldn't find that legalisation job on this shipment.",
+    "step_not_found": "We couldn't find that step on this legalisation job.",
+    "document_foreign": "Only documents of this shipment can be legalised on it.",
+    "steps_required": "None of these documents has a legalisation rule on the buyer, so add the"
+    " steps yourself.",
+    "steps_locked": "The steps can't be replaced once one of them has moved. Edit the step"
+    " instead.",
+    "step_transition_invalid": "That step can't move to {to} while it is {current}.",
+    "step_out_of_order": "Finish the previous step before submitting this one.",
+    "step_reopen_blocked": "Reopen the later steps first: one of them has already started.",
+    "reason_required": "Say why the authority rejected this step.",
+    "step_dates_invalid": "The dates don't fit the step's status, or it finished before it was"
+    " submitted.",
+    "currency_unknown": "That isn't a currency we can record a fee in.",
+    "fee_precision": "That fee has more decimals than the currency allows.",
+    "reminder_task": "Legalisation for {ref} is needed by {date}",
+    "reminder_detail": "{open} of {total} legalisation steps are not finished. Chase the next one"
+    " with its authority.",
+}
+
+LEGALISATION_STEP_LABELS: Final[dict[str, str]] = {
+    "chamber_of_commerce": "Chamber of commerce",
+    "ministry_of_foreign_affairs": "Ministry of foreign affairs",
+    "apostille": "Apostille",
+    "embassy": "Embassy",
+    "consulate": "Consulate",
+    "notary": "Notary",
+    "other": "Other authority",
+}
+
+LEGALISATION_EVENTS: Final[dict[str, str]] = {
+    "legalisation.created": "Legalisation started",
+    "legalisation.updated": "Legalisation changed",
+    "legalisation.step_updated": "Legalisation step updated",
+    "legalisation.status_changed": "Legalisation status changed",
+    "legalisation.archived": "Legalisation archived",
+    "legalisation.reminder": "Legalisation deadline approaching",
+}
+TIMER_KIND_LABELS.update({"legalisation.needed_by": "a legalisation job's needed-by date"})
+# --- end #325
+
+
+# --- #284 guarantees
+BANK_GUARANTEES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that bank guarantee.",
+    "party_not_found": "We couldn't find that party in this workspace.",
+    "bank_not_found": "We couldn't find that bank.",
+    "party_role_mismatch": "{name} isn't recorded as a bank. Pick a party with the role bank.",
+    "currency_invalid": "Choose an ISO 4217 currency for the guarantee.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "expiry_before_issue": "The expiry date can't be before the issue date.",
+    "claim_period_before_issue": "The claim period can't end before the issue date.",
+    "linked_record_invalid": (
+        "Link the guarantee to at most one order, letter of credit or customs record, and pick "
+        "one that exists."
+    ),
+    "field_locked": (
+        "Once a guarantee is active its {field} can't change. Record a reduction or an extension "
+        "instead."
+    ),
+    "not_editable": "A guarantee that is {status} can't be changed.",
+    "transition_not_allowed": "A guarantee that is {status} can't be moved to {to}.",
+    "event_not_allowed": "A guarantee that is {status} can't take a {kind}.",
+    "event_invalid": "A {kind} doesn't take that field.",
+    "reason_required": "Say why you are cancelling this guarantee.",
+    "event_before_issue": "That date is before the guarantee was issued.",
+    "amount_required": "A {kind} needs an amount.",
+    "result_required": "A claim needs a result: paid, refused or pending.",
+    "reduction_not_lower": "A reduction must lower the amount below {current}.",
+    "claim_exceeds_amount": "A claim can't be more than the current amount of {current}.",
+    "extension_not_later": "An extension must move the expiry date later than {expiry}.",
+    "label": "Bank guarantee",
+    "created": "Bank guarantee {label} recorded: {amount}",
+    "updated": "Bank guarantee {label} changed",
+    "activated": "Bank guarantee {label} is active",
+    "reduced": "Bank guarantee {label} reduced to {amount}",
+    "claimed": "Claim of {amount} on bank guarantee {label}: {result}",
+    "extended": "Bank guarantee {label} extended to {date}",
+    "released": "Bank guarantee {label} released",
+    "cancelled": "Bank guarantee {label} cancelled",
+    "expired": "Bank guarantee {label} expired on {date}",
+    "what": "{amount} guarantee",
+    "when_expiry": "expires on {date} ({days} days left)",
+    "when_claim_end": "claim period ends on {date}",
+    "detail_expiry": (
+        "{amount} guarantee {label} expires on {date}. Ask the bank to release it, or extend it, "
+        "before then; the bank keeps charging commission until the original is returned."
+    ),
+    "detail_claim_end": (
+        "The claim period of {amount} guarantee {label} ends on {date}. After that day it lapses "
+        "and can be released."
+    ),
+}
+BANK_GUARANTEE_EVENTS: Final[dict[str, str]] = {
+    "bank_guarantee.created": "Bank guarantee recorded",
+    "bank_guarantee.updated": "Bank guarantee changed",
+    "bank_guarantee.activated": "Bank guarantee activated",
+    "bank_guarantee.reduced": "Bank guarantee reduced",
+    "bank_guarantee.claimed": "Claim recorded on a bank guarantee",
+    "bank_guarantee.extended": "Bank guarantee extended",
+    "bank_guarantee.released": "Bank guarantee released",
+    "bank_guarantee.cancelled": "Bank guarantee cancelled",
+    "bank_guarantee.expired": "Bank guarantee expired",
+    "bank_guarantee.deadline": "A bank guarantee deadline is near",
+}
+SUBJECT_LABELS.update({"bank_guarantee": "Bank guarantee"})
+# The activity feed reads `EVENT_LINES`, not a payload label.
+EVENT_LINES.update(BANK_GUARANTEE_EVENTS)
+TIMER_KIND_LABELS.update({"guarantee_deadline": "a bank guarantee reaching a deadline"})

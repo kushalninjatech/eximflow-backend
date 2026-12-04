@@ -207,7 +207,7 @@ async def test_an_exact_last_page_has_no_cursor() -> None:
 async def test_job_filter_uses_the_feature_of_the_task() -> None:
     runs = [
         _run(1, task="document_fields"),
-        _run(2, task="message_intent"),
+        _run(2, task="intake_classify"),
         _run(3, task="coa_reading"),
     ]
     page = await _service(FakeRepo(runs)).list_runs(

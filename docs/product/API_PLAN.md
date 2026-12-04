@@ -154,6 +154,7 @@ Rules added by this plan:
 | `PUT /price-lists/{id}/lines` | Replace lines (grid save) | PRL-02 | C1 | main |
 | `POST /price-lists/{id}/bulk-update` · `POST /price-lists/{id}/clone` | Bulk price change, clone | PRL-03/04 | C1 | main |
 | `GET /price-lists/lookup?product=&buyer=&date=&qty=` | Price to pre-fill a quotation line | QUO-02 | C1 | main |
+| `GET /origin/agreements` · `GET/POST /products/{id}/origin-worksheets` · `GET/PATCH /origin-worksheets/{id}` · `POST /origin-worksheets/{id}/confirm` | FTA origin worksheets: bill of materials, EXW/FOB price and HS code checked against the agreement's product-specific rule (CTH, CTSH, CC, RVC, WO, CTH or RVC; de minimis, cumulation); pass/fail with reasons recomputed on every edit; a person confirms a pass, which locks it (edits create a new revision) (ADR 0287) | ORG-01 | P1 | main |
 
 ## 5. Sales (F)
 
@@ -227,8 +228,10 @@ Rules added by this plan:
 | `/shipments/{id}/milestones` list/create/patch/delete | Milestones; each change of a time kept in `revisions` (ETA revisions, ADR 0090) | SHP-03h, SHP-15 | C2 | main |
 | `GET /shipments/{id}/requirements` · `POST …/refresh` · `POST/DELETE …/{code}/waive` · `POST …/{code}/reference` | Required documents checklist (destination references, ADR 0285) | SHP-03f | C2 | main |
 | `POST /shipments/{id}/requirements` · `PATCH …/{code}` | Add a manual requirement; set owner and due date | DOC-12 | C2 | main |
+| `GET/POST /shipments/{id}/legalisations` · `PATCH/DELETE …/{job_id}` · `PATCH …/{job_id}/steps/{step_id}` | Legalisation jobs for shipment documents: ordered steps (chamber, ministry, embassy, apostille), dates, fees, needed-by reminder; default steps from the buyer's rules (ADR 0361) | DOC-15 | P1 | main |
 | `GET /shipments/{id}/summary` | Header data across tracks: documents %, money, regulatory | SHP-03, SHP-03a | C2 | main |
 | `GET/PUT /shipments/{id}/shipping-instructions` | Editable shipping instructions: master data plus a person's corrections (consignee, notify, B/L form, originals, freight payable at, LC clauses...), reset to master data, drafted and sent state; the SI document prints it (ADR 0353) | SHP-13 | C2 | main |
+| `GET/PUT /shipments/{id}/dg-declaration` | Dangerous goods declaration: the products' current DG data per DG line with the person's additions (24-hour emergency contact, signatory, place, n.o.s. technical names, limited and net quantity, packing certificate), what is still missing, draft/final with a revision reason; the DGD prints it (ADR 0352) | SHP-20 | P1 | main |
 | `POST /shipments/{id}/send-shipping-instructions` | Send the SI to the shipment's forwarder: its contact from master data, the current SI document attached, through `POST /messages` (the person's send is the approval, ADR 0096) | SHP-13 | C2 | main |
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
@@ -272,6 +275,7 @@ Rules added by this plan:
 | `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | main |
 | `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | main |
 | `/bank-facilities` CRUD · `POST /bank-facilities/{id}/drawdowns` · `POST /bank-facilities/{id}/drawdowns/{drawdown_id}/repay` | Packing credit, PCFC, discounting | BNK-05 | P2 | main |
+| `GET/POST /bank-guarantees` · `GET/PATCH /bank-guarantees/{id}` · `POST /bank-guarantees/{id}/events` · `POST /bank-guarantees/{id}/transitions` | Bank guarantees and standby LCs: issued and received, expiry and claim alerts, reductions, claims, release | BNK-06, BNK-07 | P2 | main |
 
 ## 10. Documents and templates (I, U)
 
@@ -290,7 +294,9 @@ Rules added by this plan:
 | `GET /documents/{id}/versions` · `GET …/diff?against=` | Version history and diff | DOC-08 | C3 | main |
 | `GET /shipments/{id}/consistency` | Field-by-field matrix across invoice, PL, BL, LC and export declaration: each cell's value, source document/version or record, mismatch flags with severity and the recorded discrepancy to decide | DOC-09 | C3 | main (computed live from the check engine's matrix, nothing stored; ADR 0125) |
 | `POST /shipments/{id}/check-runs` · `POST /check-runs` · `GET /check-runs/{id}` · `GET /discrepancies` · `GET /discrepancies/{id}` · `POST …/{id}/accept` · `POST …/{id}/dismiss` · `POST …/{id}/request-correction` | Document check by hand: run the checks, decide each finding, request a correction | DOC-09, SHP-03f | C2 | main |
+| `GET/POST /shipments/{id}/origin-certificates` · `PATCH …/{certificate_id}` · `POST /shipments/{id}/origin-certificates/{certificate_id}/transitions` · `GET /shipments/{id}/origin-forms` | Certificates of origin on a shipment: non-preferential or preferential (agreement, criteria), lines with origin, applied → issued (number, date, the uploaded `COO_CERT`) or rejected/cancelled; forms from the exporting country's pack; the CoO data sheet prints the latest one; an issued one satisfies the `COO` requirement (ADR 0359) | DOC-14, PRN-12 | C3 | main |
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
+| `/document-sets` CRUD + `POST …/{id}/merge` · `POST …/{id}/send` | Bundle and merge PDFs; send the merged set as a message (#285) | DOC-10 | P1 | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` | Bundle and merge PDFs | DOC-10 | P1 | new |
 | `/courier-dispatches` CRUD | Courier record | DOC-11 | P1 | new |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
@@ -374,6 +380,8 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
+| `GET/POST /cases` · `GET/PATCH /cases/{id}` · `POST /cases/{id}/links` · `DELETE /cases/{id}/links/{link_id}` · `POST /cases/{id}/transitions` · `GET/PUT /settings/cases` | Cases: buyer and supplier complaints and requests with owner, priority and response target; resolving needs a note; response targets per priority (`settings:manage`) | CAS-01, CAS-02 | P1 | main |
+| `POST /inbox/threads/{id}/case` | Open a case from a conversation (one case per conversation; the party comes from the conversation) | INB-01, CAS-01, CAS-02 | P1 | main |
 | `GET /returns` | Returns of rejected goods by status, buyer and shipment (#294, ADR 0413) | RET-01 | P2 | main |
 | `POST /returns` · `GET/PATCH /returns/{id}` · `POST /returns/{id}/agree` · `POST /returns/{id}/reimport-shipment` · `POST /returns/{id}/transitions` | A return: lines against the shipment with reasons, agree (a credit-note return books its credit note, ADR 0102), the re-import shipment with the export it reverses, in transit, received, closed or cancelled (#294, ADR 0413) | RET-02 | P2 | main |
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |

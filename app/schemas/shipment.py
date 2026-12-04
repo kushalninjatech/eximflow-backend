@@ -359,6 +359,12 @@ class ShipmentRead(BaseModel):
     reimport_of: ReimportOfRead | None = None
     # --- end #294
 
+
+    # --- #199 split merge (ADR 0351): lineage.
+    split_from_shipment_id: uuid.UUID | None = None
+    merged_into_shipment_id: uuid.UUID | None = None
+    # --- end #199
+
     @model_validator(mode="before")
     @classmethod
     def _row(cls, data: Any) -> Any:

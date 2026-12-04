@@ -113,6 +113,7 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.LC_TERMS: "lc_terms_sheet",
     ComposeDocType.COA: "certificate_of_analysis",
     ComposeDocType.CLP: "container_load_plan",  # --- #274
+    ComposeDocType.LABELS: "package_labels",  # --- #324
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -246,6 +247,14 @@ class ComposeService:
 
     # ================================================================ generate
 
+    def _ensure_options(self, req: GenerateRequest) -> None:
+        """--- #324 Label options belong to LABELS alone."""
+        if req.options is not None and req.type is not ComposeDocType.LABELS:
+            raise UnprocessableError(
+                copy.LABEL_SHEETS["options_not_supported"],
+                details={"code": "options_not_supported"},
+            )
+
     def _ensure_cost_access(self, doc_type: ComposeDocType | str) -> None:
         if doc_type in COST_DOC_TYPES and not self._settings.costs_visible:
             raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
@@ -255,6 +264,7 @@ class ComposeService:
     ) -> GeneratedDocumentRead:
         doc_type = req.type
         self._ensure_cost_access(doc_type)
+        self._ensure_options(req)  # --- #324
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
         loaded = await self._scoped(doc_type, loaded, container)
@@ -325,6 +335,8 @@ class ComposeService:
             if existing is not None:
                 # --- #233 si draft
                 await _record_si_drafted(self._r, self._ctx, loaded, document.id, existing)
+                # --- #220 dg declaration
+                await _record_dgd_generated(self._r, self._ctx, loaded, document.id, existing)
                 return await self._read(existing)
 
         await self._supersede(document.lineage_id, keep=document.id)
@@ -361,6 +373,8 @@ class ComposeService:
         )
         # --- #233 si draft
         await _record_si_drafted(self._r, self._ctx, loaded, document.id, gen)
+        # --- #220 dg declaration
+        await _record_dgd_generated(self._r, self._ctx, loaded, document.id, gen)
         await self._check(gen, ctx, printed)
         await self._propose(gen)
         await self._r.audit.record(
@@ -421,6 +435,7 @@ class ComposeService:
         proposed (the number shows as a placeholder unless the document already has one)."""
         doc_type = req.type
         self._ensure_cost_access(doc_type)
+        self._ensure_options(req)  # --- #324
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
         template = explicit or await self._pick_template(doc_type, loaded, None, req.language)
@@ -513,6 +528,7 @@ class ComposeService:
             purchase_order_id=req.purchase_order_id,
             inspection_id=req.inspection_id,
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
+            options=req.options,  # --- #324
         )
 
     async def _explicit_template(
@@ -975,3 +991,30 @@ async def _record_si_drafted(
 
 
 # --- end #233
+
+
+# --- #220 dg declaration (ADR 0352)
+async def _record_dgd_generated(
+    repos: ComposeRepositories,
+    ctx: TenantContext,
+    loaded: Loaded,
+    document_id: uuid.UUID,
+    gen: GeneratedDocument,
+) -> None:
+    """A DGD generated from a complete declaration makes the declaration final."""
+    if gen.document_type_code != ComposeDocType.DGD.value or loaded.shipment is None:
+        return
+    from app.services.dg_declaration_service import record_generated
+
+    await record_generated(
+        repos,
+        ctx,
+        shipment=loaded.shipment,
+        version=loaded.dg_declaration_version,
+        document_id=document_id,
+        generated_document_id=gen.id,
+        doc_number=gen.doc_number,
+    )
+
+
+# --- end #220

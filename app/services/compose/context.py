@@ -131,6 +131,8 @@ class LineSnap(_Frozen):
     marks: str | None = None
     sku: str | None = None
     dg: DGSnap | None = None
+    # --- #324 the product's customs description (package labels print it over `description`)
+    customs_description: str | None = None
 
 
 class ContainerSnap(_Frozen):
@@ -464,6 +466,37 @@ class LoadPlanSnap(_Frozen):
 # --- end #274
 
 
+# --- #324 package labels (ADR 0360): what the LABELS document prints
+class LabelSnap(_Frozen):
+    """One label: one package ("21 / 30") or one pallet with the packages it holds."""
+
+    package_no: int | None = None  # None on a pallet label
+    package_total: int
+    pallet_no: str | None = None
+    packages_text: str = ""  # a pallet's packages ("1-5, 9"); the package number otherwise
+    package_count: int = 1
+    marks: str | None = None
+    description: str | None = None
+    batch: str | None = None
+    net_weight_kg: Decimal | None = None  # per package; a pallet label's is the pallet's sum
+    gross_weight_kg: Decimal | None = None
+    dg_lines: list[str] = Field(default_factory=list)
+
+
+class LabelsSnap(_Frozen):
+    labels: list[LabelSnap] = Field(default_factory=list)
+    per: str = "package"
+    labels_per_page: int = 4
+    page_size: str = "A4"
+    consignee: str = ""
+    destination: str = ""
+    # The buyer's own labelling instructions (party document requirements), printed on every label.
+    buyer_labelling: str | None = None
+
+
+# --- end #324
+
+
 # --- #233 si draft (ADR 0353)
 class SiParticularsSnap(_Frozen):
     """What a person corrected on the shipping instructions that has no other place in the
@@ -484,6 +517,63 @@ class SiParticularsSnap(_Frozen):
 
 
 # --- end #233
+
+
+# --- #220 dg declaration (ADR 0352): what a person added to the products' DG data
+class DgDeclarationLineSnap(_Frozen):
+    """One DG line's declaration details, by the shipment line's number."""
+
+    line_no: int
+    technical_name: str | None = None
+    limited_quantity: bool = False
+    net_quantity: Decimal | None = None
+    net_quantity_unit: str | None = None
+    containers: list[str] = Field(default_factory=list)
+
+
+class DgDeclarationSnap(_Frozen):
+    """The declaration a DGD prints: the 24-hour emergency contact, the signatory, the place of
+    signing, the container packing certificate's signatory and the per-line details."""
+
+    emergency_contact_name: str | None = None
+    emergency_contact_phone: str | None = None
+    signatory_name: str | None = None
+    signatory_position: str | None = None
+    place_of_signing: str | None = None
+    packing_certificate_name: str | None = None
+    additional_information: str | None = None
+    lines: list[DgDeclarationLineSnap] = Field(default_factory=list)
+
+
+# --- end #220
+
+
+# --- #317 origin certificates (ADR 0359): what the CoO data sheet prints of the certificate
+class OriginCertificateLineSnap(_Frozen):
+    line_no: int
+    description: str
+    hs_code: str | None = None
+    origin_country: str
+    origin_criterion: str | None = None
+
+
+class OriginCertificateSnap(_Frozen):
+    kind: Literal["non_preferential", "preferential"]
+    form_code: str
+    form_name: str
+    agreement_code: str | None = None
+    issuing_body: str | None = None
+    exporting_country: str
+    importing_country: str
+    status: str
+    applied_on: date | None = None
+    application_ref: str | None = None
+    certificate_no: str | None = None
+    issued_on: date | None = None
+    lines: list[OriginCertificateLineSnap] = Field(default_factory=list)
+
+
+# --- end #317
 
 
 class MasterSnapshot(_Frozen):
@@ -569,6 +659,12 @@ class MasterSnapshot(_Frozen):
     # --- #233 si draft: the shipping instructions' own particulars; None on every other document
     # and on an SI nobody edited.
     si: SiParticularsSnap | None = None
+    # --- #220 dg declaration: the DGD's own declaration; None on every other document.
+    dg_declaration: DgDeclarationSnap | None = None
+    # --- #324 package labels
+    labels: LabelsSnap | None = None
+    # --- #317 the shipment's latest certificate of origin not cancelled; None on other documents
+    origin_certificate: OriginCertificateSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -946,6 +1042,9 @@ def build_view(
             else None
         ),
         "si": _si_view(m.si, words),  # --- #233
+        "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
+        "labels": labels_view(m.labels),  # --- #324
+        "origin_certificate": _origin_certificate_view(m.origin_certificate, words),  # --- #317
     }
 
 
@@ -1267,3 +1366,153 @@ def _load_plan_view(plan: LoadPlanSnap | None) -> dict[str, Any] | None:
 
 
 # --- end #274
+
+
+# --- #220 dg declaration (ADR 0352)
+def _dg_declaration_view(
+    d: DgDeclarationSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """The declaration's header and its line details keyed by line number (as text), every
+    value pre-formatted; empty when not set."""
+    if d is None:
+        return None
+    return {
+        "emergency_contact_name": d.emergency_contact_name or "",
+        "emergency_contact_phone": d.emergency_contact_phone or "",
+        "signatory_name": d.signatory_name or "",
+        "signatory_position": d.signatory_position or "",
+        "place_of_signing": d.place_of_signing or "",
+        "packing_certificate_name": d.packing_certificate_name or "",
+        "additional_information": [
+            line.strip() for line in (d.additional_information or "").splitlines() if line.strip()
+        ],
+        "lines": {
+            str(line.line_no): {
+                "technical_name": line.technical_name or "",
+                "limited_quantity": str(
+                    words["common"]["answer_yes" if line.limited_quantity else "answer_no"]
+                ),
+                "net_quantity": (
+                    f"{fmt.plain(line.net_quantity)} {line.net_quantity_unit or ''}".strip()
+                    if line.net_quantity is not None
+                    else ""
+                ),
+                "containers": ", ".join(line.containers),
+            }
+            for line in d.lines
+        },
+    }
+
+
+# --- end #220
+
+
+# --- #324 package labels (ADR 0360)
+def _kg_text(value: Decimal | None) -> str:
+    """Weights print with one decimal when that is exact (180.0), else as they are (172.505)."""
+    if value is None:
+        return ""
+    one = value.quantize(Decimal("0.1"))
+    return f"{one:.1f}" if one == value else fmt.plain(value)
+
+
+def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
+    from app.services.compose.labels_sheet import (
+        SHEET_GRIDS,
+        THERMAL_GRID,
+        fit_per_page,
+        paginate,
+    )
+
+    if snap is None:
+        return None
+    single = snap.page_size != "A4"
+    if single:
+        per_page, (columns, rows, width, height) = 1, THERMAL_GRID
+    else:
+        per_page = fit_per_page(
+            snap.labels,
+            requested=snap.labels_per_page,
+            consignee=snap.consignee,
+            destination=snap.destination,
+            buyer_labelling=snap.buyer_labelling,
+        )
+        columns, rows, width, height = SHEET_GRIDS[per_page]
+    items = []
+    for label in snap.labels:
+        pallet = label.package_no is None
+        items.append(
+            {
+                "kind": "pallet" if pallet else "package",
+                "number": (
+                    label.pallet_no or ""
+                    if pallet
+                    else f"{label.package_no} / {label.package_total}"
+                ),
+                "packages": label.packages_text,
+                "package_count": str(label.package_count),
+                "marks": label.marks or "",
+                "description": label.description or "",
+                "batch": label.batch or "",
+                "net_kg": _kg_text(label.net_weight_kg),
+                "gross_kg": _kg_text(label.gross_weight_kg),
+                "dg": list(label.dg_lines),
+            }
+        )
+    pages = paginate(items, per_page)
+    return {
+        "count": str(len(items)),
+        "pages": pages,
+        "page_count": len(pages),
+        "page_size": snap.page_size,
+        "labels_per_page": per_page,
+        "columns": columns,
+        "rows": rows,
+        "label_width": width,
+        "label_height": height,
+        # One label per page may grow past its box (the text flows on to the next page); a label in
+        # a grid keeps its box, and `fit_per_page` has already chosen a grid its text fits.
+        "grows": per_page == 1,
+        "consignee": snap.consignee,
+        "destination": snap.destination,
+        "buyer_labelling": snap.buyer_labelling or "",
+    }
+
+
+# --- end #324
+
+
+# --- #317 origin certificates (ADR 0359)
+def _origin_certificate_view(
+    c: OriginCertificateSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """The certificate the CoO data sheet prints, pre-formatted; empty strings when unset."""
+    if c is None:
+        return None
+    labels = words["coo_certificate"]
+    return {
+        "kind": str(labels[f"kind_{c.kind}"]),
+        "form": f"{c.form_name} ({c.form_code})",
+        "agreement": c.agreement_code or "",
+        "issuing_body": c.issuing_body or "",
+        "countries": f"{c.exporting_country} → {c.importing_country}",
+        "status": str(labels[f"status_{c.status}"]),
+        "applied_on": fmt.iso_date(c.applied_on),
+        "application_ref": c.application_ref or "",
+        "certificate_no": c.certificate_no or "",
+        "issued_on": fmt.iso_date(c.issued_on),
+        "preferential": c.kind == "preferential",
+        "lines": [
+            {
+                "line_no": str(x.line_no),
+                "description": x.description,
+                "hs_code": x.hs_code or "",
+                "origin": x.origin_country,
+                "criterion": x.origin_criterion or "",
+            }
+            for x in c.lines
+        ],
+    }
+
+
+# --- end #317

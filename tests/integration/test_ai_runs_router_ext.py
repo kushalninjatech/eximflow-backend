@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.router.batch import AudioInput, BatchInput
 from app.ai.router.router import RunContext
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMMessage, LLMUsage
 from app.clients.llm.fake import FakeReply
 from app.clients.speech.fake import FakeTranscript
@@ -75,7 +75,7 @@ async def test_batch_results_become_ai_runs_rows_with_mode_batch_and_batch_costs
     ctx = ctx_of(ws)
     harness.a.push("intent_batch", *(FakeReply(output=VALID_INTENT, usage=USAGE),) * 2)
     ticket = await harness.router.submit_batch(
-        ctx, "intent_batch", items=batch_items(2), output_type=MessageIntent, meta=META
+        ctx, "intent_batch", items=batch_items(2), output_type=IntakeClassification, meta=META
     )
     for item in ticket.items:
         run = await service.get_run(ctx, item.run_id)
@@ -83,7 +83,7 @@ async def test_batch_results_become_ai_runs_rows_with_mode_batch_and_batch_costs
         assert run.mode is RunMode.BATCH
         assert run.input_refs["batch_ref"] == str(ticket.batch_ref)
 
-    collection = await harness.router.collect_batch(ctx, ticket, output_type=MessageIntent)
+    collection = await harness.router.collect_batch(ctx, ticket, output_type=IntakeClassification)
     assert collection.done
 
     for item in ticket.items:
@@ -100,7 +100,7 @@ async def test_batch_results_become_ai_runs_rows_with_mode_batch_and_batch_costs
         assert calls[0].provider_request_id.startswith(f"{ticket.batch_id}/")
 
     # A second collector (a redelivered task) finds the runs finished and writes nothing.
-    await harness.router.collect_batch(ctx, ticket, output_type=MessageIntent)
+    await harness.router.collect_batch(ctx, ticket, output_type=IntakeClassification)
     assert await count(app_sessions, ctx, "SELECT count(*) FROM llm_calls") == 2
     assert await count(app_sessions, ctx, "SELECT count(*) FROM ai_runs") == 2
 
@@ -111,7 +111,7 @@ async def test_finish_if_running_claims_a_run_once_and_only_in_its_tenant(
     ctx, other = ctx_of(ws), ctx_of(other_ws)
     harness.a.push("intent_batch", FakeReply(output=VALID_INTENT, usage=USAGE))
     ticket = await harness.router.submit_batch(
-        ctx, "intent_batch", items=batch_items(1), output_type=MessageIntent, meta=META
+        ctx, "intent_batch", items=batch_items(1), output_type=IntakeClassification, meta=META
     )
     item = ticket.items[0]
     ref = AIRunRef(id=item.run_id, created_at=item.run_created_at)
@@ -146,7 +146,7 @@ async def test_ai_off_batch_and_transcribe_write_no_rows_and_call_nothing(
     harness.a.push("intent_batch", FakeReply(output=VALID_INTENT, usage=USAGE))
     with pytest.raises(AIFeatureDisabledError):
         await harness.router.submit_batch(
-            ctx, "intent_batch", items=batch_items(2), output_type=MessageIntent, meta=META
+            ctx, "intent_batch", items=batch_items(2), output_type=IntakeClassification, meta=META
         )
     audio = AudioInput(b"OggS-synthetic", "audio/ogg", Decimal("5"))
     with pytest.raises(AIFeatureDisabledError):

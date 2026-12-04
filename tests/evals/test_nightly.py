@@ -171,7 +171,7 @@ def test_a_judge_without_another_family_with_keys_stops_the_suite_before_it_runs
 ) -> None:
     judged = SuiteSpec(
         "translation", EvalLevel.L1, True, ("evals/suites/translation",), "eval",
-        judge=("message_intent", "claude-haiku-5-5"),
+        judge=("intake_classify", "claude-haiku-5-5"),
     )  # fmt: skip
     specs = tuple(judged if s.name == "translation" else s for s in SUITES)
 

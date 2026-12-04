@@ -3782,6 +3782,152 @@ def get_external_user_service(
     )
 
 
+# --- #199 split merge (ADR 0351)
+from app.services.shipment_split_service import ShipmentSplitService  # noqa: E402
+
+
+def get_shipment_split_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentSplitService:
+    """Split and merge go through the coordinator, which numbers the new shipment of a split."""
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentSplitService(ctx, repos, ShipmentCoordinator(ctx, repos, numbering))
+
+
+# --- end #199
+
+
+# --- #220 dg declaration (ADR 0352)
+from app.repositories.dg_declaration import DgDeclarationRepository  # noqa: E402
+from app.services.dg_declaration_service import DgDeclarationService  # noqa: E402
+
+
+def get_dg_declaration_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+) -> DgDeclarationService:
+    """The shipment's DG declaration; its lines read the products' DG data fresh."""
+    return DgDeclarationService(ctx, DgDeclarationRepository(db), repos)
+
+
+# --- #285 document sets (ADR 0357)
+from app.clients.rendering.base import DocumentRenderer  # noqa: E402
+from app.clients.rendering.factory import get_renderer  # noqa: E402
+from app.repositories.document_set import DocumentSetRepository  # noqa: E402
+from app.services.document_set_service import (  # noqa: E402
+    DocumentSetRepositories,
+    DocumentSetService,
+)
+
+
+def get_document_renderer() -> DocumentRenderer:
+    """The rendering port (PDFium); overridden in tests."""
+    return get_renderer()
+
+
+def get_document_set_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+    storage: ObjectStorage = Depends(get_object_storage),
+    renderer: DocumentRenderer = Depends(get_document_renderer),
+    pdf: PdfRenderer = Depends(get_pdf),
+    messages: MessageService = Depends(get_message_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> DocumentSetService:
+    """Document sets: merge through the rendering port, send through messages (ADR 0357).
+    Items that show supplier costs stay out of reads for roles that may not see them (ADR 0025)."""
+    return DocumentSetService(
+        ctx,
+        DocumentSetRepositories(
+            sets=DocumentSetRepository(db), audit=AuditRepository(db), events=EventRepository(db)
+        ),
+        documents=documents,
+        storage=storage,
+        renderer=renderer,
+        pdf=pdf,
+        messages=messages,
+        costs_visible=cost_documents_visible(current.policy),
+    )
+
+
+# --- end #285
+
+
+# --- #146 FTA origin worksheets (ADR 0287)
+from app.repositories.origin import OriginWorksheetRepository  # noqa: E402
+from app.rules.origin.loader import AgreementCatalog, production_agreements  # noqa: E402
+from app.services.origin_service import (  # noqa: E402
+    OriginRepositories,
+    OriginWorksheetService,
+)
+
+
+def get_origin_agreements() -> AgreementCatalog:
+    """The trade agreements on offer (tests override this with the synthetic agreement)."""
+    return production_agreements()
+
+
+def get_origin_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    agreements: AgreementCatalog = Depends(get_origin_agreements),
+) -> OriginWorksheetService:
+    """Origin worksheets: rules of origin per product and trade agreement."""
+    return OriginWorksheetService(
+        ctx,
+        OriginRepositories(
+            worksheets=OriginWorksheetRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        agreements,
+        permissions=current.permissions,
+    )
+
+
+# --- #308 cases
+from app.repositories.case import CaseRepository, CaseSettingsRepository  # noqa: E402
+from app.services.case_service import (  # noqa: E402
+    CaseRepositories,
+    CaseService,
+    CaseSettingsService,
+)
+
+
+async def get_case_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CaseService:
+    """Cases: buyer and supplier complaints and requests tracked to resolution."""
+    return CaseService(
+        ctx,
+        CaseRepositories(
+            cases=CaseRepository(db),
+            settings=CaseSettingsRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        permissions=current.permissions,
+    )
+
+
+def get_case_settings_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CaseSettingsService:
+    return CaseSettingsService(
+        ctx, CaseSettingsRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
 # --- #74 data-residency notes
 from app.services.residency_service import ResidencyService  # noqa: E402
 
@@ -3821,3 +3967,97 @@ async def get_return_service(
 
 
 # --- end #294
+
+
+# --- #317 origin certificates (ADR 0359)
+from app.repositories.origin_certificate import (  # noqa: E402
+    OriginCertificateLineRepository,
+    OriginCertificateLookups,
+    OriginCertificateRepository,
+)
+from app.services.origin_certificate_service import (  # noqa: E402
+    OriginCertificateRepositories,
+    OriginCertificateService,
+)
+
+
+def get_origin_certificate_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OriginCertificateService:
+    """Issuing a certificate re-derives the shipment's tracks through the coordinator."""
+    return OriginCertificateService(
+        ctx,
+        OriginCertificateRepositories(
+            certificates=OriginCertificateRepository(db),
+            lines=OriginCertificateLineRepository(db),
+            lookups=OriginCertificateLookups(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
+    )
+
+
+# --- end #317
+
+
+# --- #325 legalisation (ADR 0361)
+from app.repositories.legalisation import LegalisationRepository  # noqa: E402
+from app.repositories.shipment import ShipmentRepository  # noqa: E402
+from app.repositories.shipment_requirement import ShipmentDocRequirementRepository  # noqa: E402
+from app.services.legalisation_service import (  # noqa: E402
+    LegalisationRepositories,
+    LegalisationService,
+)
+
+
+def get_legalisation_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> LegalisationService:
+    """Legalisation jobs on a shipment's documents (ADR 0361)."""
+    return LegalisationService(
+        ctx,
+        LegalisationRepositories(
+            jobs=LegalisationRepository(db),
+            shipments=ShipmentRepository(db),
+            rules=PartyDocumentRequirementRepository(db),
+            timers=TimerRepository(db),
+            requirements=ShipmentDocRequirementRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+    )
+
+
+# --- end #325
+
+
+# --- #284 guarantees
+from app.repositories.bank_guarantee import BankGuaranteeRepository  # noqa: E402
+from app.services.bank_guarantee_service import (  # noqa: E402
+    BankGuaranteeRepositories,
+    BankGuaranteeService,
+)
+
+
+def get_bank_guarantee_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> BankGuaranteeService:
+    """Bank guarantees and standby LCs: finance data."""
+    return BankGuaranteeService(
+        ctx,
+        BankGuaranteeRepositories(
+            guarantees=BankGuaranteeRepository(db),
+            lookups=BankLookupRepository(db),
+            tenants=TenantRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+    )

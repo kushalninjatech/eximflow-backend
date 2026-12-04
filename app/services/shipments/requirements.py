@@ -229,6 +229,17 @@ def buyer_instructions(rule: PartyDocumentRequirement) -> dict[str, Any]:
     }
 
 
+# --- #325 legalisation (ADR 0361): `legalised` is set by the legalisation service while a done
+# job covers the document; a recompute keeps it.
+def keep_legalised(
+    fresh: dict[str, Any] | None, previous: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if fresh is not None and previous is not None and previous.get("legalised"):
+        return {**fresh, "legalised": True}
+    return fresh
+
+
+# --- end #325
 def live_status(
     row: ShipmentDocRequirement, documents: Sequence[StatusFact]
 ) -> tuple[RequiredDocStatus, uuid.UUID | None]:
@@ -349,8 +360,9 @@ class RequirementSync:
         transport = await self._r.requirements.transport_facts(shipment_id)
         certified = await self.certified(shipment_id)
         registered = await self.registered(shipment_id)  # --- #128
+        origin = await origin_certified(self._r, shipment_id)  # --- #317
         return with_vgm_coverage(
-            [*documents, *transport, *certified, *registered],
+            [*documents, *transport, *certified, *registered, *origin],
             await self._r.vgm.coverage(shipment_id),
         )
 
@@ -420,13 +432,16 @@ class RequirementSync:
                 "depends_on": [d.model_dump(mode="json") for d in doc.depends_on],
                 "rules_source": source,
                 "computed_at": now,
-                "buyer_instructions": next(
-                    (
-                        buyer_instructions(by_rule[hit.rule_key])
-                        for hit in doc.reasons
-                        if hit.pack_code == BUYER_PACK and hit.rule_key in by_rule
+                "buyer_instructions": keep_legalised(  # --- #325
+                    next(
+                        (
+                            buyer_instructions(by_rule[hit.rule_key])
+                            for hit in doc.reasons
+                            if hit.pack_code == BUYER_PACK and hit.rule_key in by_rule
+                        ),
+                        None,
                     ),
-                    None,
+                    row.buyer_instructions if row is not None else None,
                 ),
                 **kind_values(doc),  # --- #128
             }
@@ -640,3 +655,26 @@ def provider_party(s: Shipment, provider: Provider) -> uuid.UUID | str | None:
 
 
 # --- end #128
+
+
+# --- #317 origin certificates (ADR 0359)
+async def origin_certified(
+    repos: ShipmentRepositories, shipment_id: uuid.UUID
+) -> list[RequirementFact]:
+    """Issued certificates of origin on the shipment count as approved certificate-of-origin
+    documents (`COO`; a preferential one also `COO_PREF`), with the uploaded certificate as the
+    current document when one is linked."""
+    from app.repositories.origin_certificate import OriginCertificateRepository
+    from app.services.origin_certificate_service import satisfied_codes
+
+    issued = await OriginCertificateRepository(repos.requirements.db).issued_for_shipment(
+        shipment_id
+    )
+    return [
+        RequirementFact(c.issued_document_id, code, DocumentStatus.APPROVED.value, c.updated_at)
+        for c in issued
+        for code in satisfied_codes(c.kind)
+    ]
+
+
+# --- end #317

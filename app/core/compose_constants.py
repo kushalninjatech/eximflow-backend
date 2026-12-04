@@ -40,6 +40,10 @@ class ComposeDocType(StrEnum):
     COA = "COA"
     # --- #274 load plan: what goes into which container (migration 0436, ADR 0356)
     CLP = "CLP"
+    # --- #324 labels: shipping marks and package labels from the packing list (migration 0441,
+    # ADR 0360)
+    LABELS = "LABELS"
+    # --- end #324
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

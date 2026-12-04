@@ -194,6 +194,17 @@ class Shipment(
     # --- end #294
 
 
+    # --- #199 split merge (ADR 0351): lineage. The shipment this one was split from, and the
+    # shipment this (cancelled) one was merged into.
+    split_from_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    merged_into_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- end #199
+
+
 class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     """What goes in the shipment (supports partial shipments of an order line)."""
 

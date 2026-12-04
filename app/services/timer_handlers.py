@@ -406,6 +406,23 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.facility_timers import register_facility_timers
 
     register_facility_timers(registry)
+
+    # --- #308 cases: the owner's alert when a case passes its response target.
+    from app.services.case_timers import register_case_timers
+
+    register_case_timers(registry)
+
+    # --- #325 legalisation: the reminder before a job's needed-by date (ADR 0361).
+    from app.services.legalisation_service import register_legalisation_timers
+
+    register_legalisation_timers(registry)
+    # --- end #325
+
+    # --- #284 guarantees: deadline alerts before expiry and at the claim period's end, then
+    # the guarantee lapses.
+    from app.services.guarantee_timers import register_guarantee_timers
+
+    register_guarantee_timers(registry)
     return registry
 
 

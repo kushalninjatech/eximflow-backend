@@ -366,6 +366,9 @@ class ViewPage(StrEnum):
     TASKS = "tasks"
     VENDOR_BILLS = "vendor-bills"
     VOICE_NOTES = "voice-notes"
+    # --- #295 lc report page
+    REPORT_LC = "report:lc"
+    # --- end #295
 
 
 class ViewLayout(StrEnum):

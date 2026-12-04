@@ -1446,7 +1446,18 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     # ---- the rest of the shipment's required documents, worked through by hand: the DG
     # declaration generated from the product's DG data, the documents the manufacturer provides
     # (the SDS; the REACH declaration into the EU) uploaded as received, and the advance filings
-    # other parties make waived with a reason (both lists come from the case).
+    # other parties make waived with a reason (both lists come from the case). The DG
+    # declaration's emergency contact, signatory and place of signing are filled in first: the
+    # DGD can't be generated while they are missing (#220).
+    dg_decl = await api.get(f"{SHIP}/{sid}/dg-declaration", as_=ops)
+    dg_decl = await api.put(
+        f"{SHIP}/{sid}/dg-declaration",
+        {"emergency_contact_name": "Synthetic Safety Desk",
+         "emergency_contact_phone": "+10000000000", "signatory_name": "A. Person",
+         "signatory_position": "DG officer", "place_of_signing": "Synthetic City"},
+        as_=ops, version=dg_decl["version"],
+    )  # fmt: skip
+    assert dg_decl["missing"] == []
     dgd = await api.post("/documents/generate", {"type": "DGD", "shipment_id": sid}, as_=ops,
                          code=201)  # fmt: skip
     assert dgd["status"] == "proposed", dgd["findings"]

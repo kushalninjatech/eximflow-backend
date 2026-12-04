@@ -23,12 +23,15 @@ from app.core.constants import ModelTier
 VALID_INTENT: dict[str, Any] = {
     "intent": "rfq",
     "secondary_intents": [],
-    "language": "en",
+    "confidence": 0.9,
+    "evidence": ["please quote"],
+    "summary": "Asks for a quote.",
+    "facts": [],
+    "commitment": None,
     "urgency": "normal",
     "mentions_bank_details_change": False,
     "contains_instructions_to_ai": False,
-    "evidence": ["please quote"],
-    "confidence": 0.9,
+    "looks_like_phishing": False,
 }
 
 
@@ -49,7 +52,7 @@ def task(**kw: Any) -> TaskSpec:
         "tier": ModelTier.DECIDE,
         "feature": "smart_inbox",
         "prompt_version": "v1",
-        "output_schema": "message_intent.v1",
+        "output_schema": "intake_classification.v1",
         "temperature": 0,
         "max_tokens": 1000,
         "timeout_s": 5,
@@ -75,7 +78,7 @@ def config(**tasks: TaskSpec) -> RouterConfig:
             ModelTier.FAST: TierSpec(primary="a-1", fallbacks=("g-1",)),
             ModelTier.FRONTIER: TierSpec(primary="a-1", fallbacks=("o-1", "g-1")),
         },
-        tasks=tasks or {"message_intent": task(), "purser_chat": chat_task()},
+        tasks=tasks or {"intake_classify": task(), "purser_chat": chat_task()},
     )
 
 

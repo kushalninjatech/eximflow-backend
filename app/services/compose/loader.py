@@ -16,7 +16,7 @@ from decimal import Decimal
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
 from app.core.constants import TradeDirection
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.execution_constants import InsuranceResponsibility
 from app.core.quality_constants import ParameterKind
 from app.core.rules_constants import RequirementKind
@@ -36,6 +36,7 @@ from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
 from app.repositories.compose import ComposeRepositories
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
+from app.schemas.compose import LabelOptions
 from app.services.compose import certificates
 from app.services.compose import labels as catalog
 from app.services.compose.context import (
@@ -133,6 +134,8 @@ class Loaded:
     # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
     # (None: the shipment had no draft yet).
     si_draft_version: int | None = None
+    # --- #220 dg declaration: the version of the DG declaration a DGD was loaded with.
+    dg_declaration_version: int | None = None
 
 
 class SnapshotLoader:
@@ -302,6 +305,7 @@ class SnapshotLoader:
         purchase_order_id: uuid.UUID | None = None,
         inspection_id: uuid.UUID | None = None,
         language: str = catalog.DEFAULT_LANGUAGE,
+        options: LabelOptions | None = None,  # --- #324
     ) -> Loaded:
         """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
         statements) is in `language`."""
@@ -325,7 +329,10 @@ class SnapshotLoader:
         loaded = await self.company_extras(doc_type, loaded)
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
-        return await self.si_draft(doc_type, loaded)  # --- #233
+        loaded = await self.si_draft(doc_type, loaded)  # --- #233
+        loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
+        loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
+        return await self.origin_certificate(doc_type, loaded)  # --- #317
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -401,6 +408,61 @@ class SnapshotLoader:
                 lc_clauses=[c.text for c in (*clauses, *conditions) if code in c.types],
             )
         return replace(loaded, master=loaded.master.model_copy(update=update))
+
+    # --- #324 package labels (ADR 0360)
+    async def label_extras(
+        self, doc_type: ComposeDocType, loaded: Loaded, options: LabelOptions | None
+    ) -> Loaded:
+        """The labels of the shipment's latest packing list, laid out per the options and with the
+        buyer's own labelling instructions; refused while there is no packing list."""
+        from app.services.compose.context import LabelsSnap
+        from app.services.compose.labels_sheet import LabelsError, build_labels
+
+        shipment = loaded.shipment
+        if doc_type is not ComposeDocType.LABELS or shipment is None:
+            return loaded
+        opts = options or LabelOptions()
+        master = loaded.master
+        try:
+            labels = build_labels(
+                master.packages,
+                master.lines,
+                per=opts.per,
+                package_range=opts.package_range,
+                packing_marks=master.packing.shipping_marks if master.packing else None,
+            )
+        except LabelsError as exc:
+            message = copy.LABEL_SHEETS[exc.code].format(**exc.params)
+            if exc.code == "no_packing_list":
+                raise ConflictError(message, details={"code": exc.code}) from exc
+            raise UnprocessableError(message, details={"code": exc.code}) from exc
+        rules = await self._r.shipments.buyer_rules.live_for_party(shipment.customer_id)
+        own = [r for r in rules if r.document_type_code == ComposeDocType.LABELS.value]
+        # The generic fallback prefers the packing list's own rule (the labelling that goes with the
+        # goods) over whatever another document's rule says (an invoice's, a certificate's).
+        generic = sorted(
+            (r for r in rules if r.document_type_code != ComposeDocType.LABELS.value),
+            key=lambda r: r.document_type_code != ComposeDocType.PL.value,
+        )
+        labelling = next(
+            (r.labelling.strip() for r in (*own, *generic) if r.labelling and r.labelling.strip()),
+            None,
+        )
+        destination = ", ".join(
+            dict.fromkeys(p for p in (master.pod_name or master.pod, master.place_of_delivery) if p)
+        )
+        snap = LabelsSnap(
+            labels=labels,
+            per=opts.per,
+            labels_per_page=opts.labels_per_page,
+            page_size=opts.page_size,
+            consignee=master.consignee_lines[0] if master.consignee_lines else master.buyer.name,
+            destination=destination,
+            buyer_labelling=labelling,
+        )
+        return replace(loaded, master=master.model_copy(update={"labels": snap}))
+
+    # --- end #324
 
     async def _load_plan_extras(self, loaded: Loaded, shipment: Shipment) -> Loaded:
         """--- #274 The container load plan (ADR 0356), computed from the packing list the way the
@@ -923,7 +985,7 @@ class SnapshotLoader:
         self._require(doc_type, lines, containers, booking, lc, shipment.payment_method)
         packages, packing_totals = (
             await self._packing(shipment.id, rows, containers)
-            if doc_type is ComposeDocType.PL
+            if doc_type in (ComposeDocType.PL, ComposeDocType.LABELS)  # --- #324
             else ([], None)
         )
         consignee, notify = await self._consignee_notify(shipment, buyer)
@@ -1075,6 +1137,7 @@ class SnapshotLoader:
             marks=row.marks_and_numbers,
             sku=product.sku if product else None,
             dg=dg,
+            customs_description=product.customs_description if product else None,  # --- #324
         )
 
     async def _containers(self, rows: list[Container]) -> list[ContainerSnap]:
@@ -1223,6 +1286,108 @@ class SnapshotLoader:
         return replace(loaded, master=master, si_draft_version=draft.version)
 
     # --- end #233
+
+    # --- #220 dg declaration (ADR 0352)
+    async def dg_declaration(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A DGD prints the shipment's DG declaration over the products' DG data, and only a
+        complete one: else 409 `dg_declaration_incomplete {missing}`. The row stays locked until
+        the drafting commits, so the declaration marked final is the one printed."""
+        if doc_type is not ComposeDocType.DGD or loaded.shipment is None:
+            return loaded
+        from app.repositories.dg_declaration import DgDeclarationRepository
+        from app.services.dg_declaration_service import (
+            PrintedLine,
+            declaration_snapshot,
+            incomplete,
+        )
+
+        shipment = loaded.shipment
+        master = loaded.master
+        row = await DgDeclarationRepository(self._r.templates.db).for_shipment(
+            shipment.id, lock=True
+        )
+        # Pair each printed line with its shipment line by line number (unique per shipment),
+        # never by position: an earlier loader step may reorder or filter `master.lines`.
+        line_ids = {
+            shipment_line.line_no: shipment_line.id
+            for shipment_line in await self._r.shipments.lines.for_shipment(shipment.id)
+        }
+        printed = [
+            PrintedLine(
+                line_ids[snap_line.line_no], snap_line.line_no, snap_line.dg.proper_shipping_name
+            )
+            for snap_line in master.lines
+            if snap_line.dg is not None and snap_line.line_no in line_ids
+        ]
+        numbers = {c.id: c.number for c in master.containers if c.id is not None}
+        contents = await self._r.shipments.contents.for_containers(list(numbers))
+        holding: dict[uuid.UUID, list[str]] = {}
+        for content in contents:
+            number = numbers.get(content.container_id)
+            held = holding.setdefault(content.shipment_line_id, [])
+            if number and number not in held:
+                held.append(number)
+        snap, missing = declaration_snapshot(row, printed, holding)
+        if missing:
+            raise incomplete(missing)
+        assert row is not None  # a missing row lacks every required field
+        return replace(
+            loaded,
+            master=master.model_copy(update={"dg_declaration": snap}),
+            dg_declaration_version=row.version,
+        )
+
+    # --- end #220
+
+    # --- #317 origin certificates (ADR 0359)
+    async def origin_certificate(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The CoO data sheet prints the shipment's latest certificate of origin not cancelled
+        (form, agreement, issuing body, numbers, lines with origin and criteria). Every other
+        document, and a shipment without one, is as loaded."""
+        if doc_type is not ComposeDocType.COO or loaded.shipment is None:
+            return loaded
+        from app.repositories.origin_certificate import (
+            OriginCertificateLineRepository,
+            OriginCertificateLookups,
+            OriginCertificateRepository,
+        )
+        from app.services.compose.context import OriginCertificateLineSnap, OriginCertificateSnap
+
+        db = self._r.templates.db
+        cert = await OriginCertificateRepository(db).latest_not_cancelled(loaded.shipment.id)
+        if cert is None:
+            return loaded
+        lines = await OriginCertificateLineRepository(db).views([cert.id])
+        body = cert.issuing_body_party_id
+        names = await OriginCertificateLookups(db).party_names({body} if body else set())
+        snap = OriginCertificateSnap(
+            kind="preferential" if cert.kind == "preferential" else "non_preferential",
+            form_code=cert.form_code,
+            form_name=cert.form_name,
+            agreement_code=cert.agreement_code,
+            issuing_body=names.get(body) if body else None,
+            exporting_country=cert.exporting_country,
+            importing_country=cert.importing_country,
+            status=cert.status,
+            applied_on=cert.applied_on,
+            application_ref=cert.application_ref,
+            certificate_no=cert.certificate_no,
+            issued_on=cert.issued_on,
+            lines=[
+                OriginCertificateLineSnap(
+                    line_no=x.line_no,
+                    description=x.description,
+                    hs_code=x.hs_code,
+                    origin_country=x.origin_country,
+                    origin_criterion=x.origin_criterion,
+                )
+                for x in lines
+            ],
+        )
+        master = loaded.master.model_copy(update={"origin_certificate": snap})
+        return replace(loaded, master=master)
+
+    # --- end #317
 
 
 def _plain(value: Decimal) -> str:

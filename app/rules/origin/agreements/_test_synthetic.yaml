@@ -1,0 +1,24 @@
+# Synthetic agreement for tests only (ADR 0287). Files starting with `_` are never loaded in
+# production (`load_agreements(include_test=True)` is the only way in). Not a real agreement:
+# every number below is made up to exercise the engine.
+code: SYNTH-FTA
+name: Synthetic test agreement
+parties: [IN, EU]
+effective_from: 2020-01-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: [LK]
+psr:
+  # Chapter 29 (organic chemicals) by default: change of chapter.
+  - {hs_prefix: "29", rule: CC}
+  # Acyclic alcohols: change of heading or 40 % value content (the ticket's methanol example).
+  - {hs_prefix: "2905", rule: CTH_OR_RVC, rvc_pct: 40}
+  # A longer prefix inside 2905 with its own rule (longest prefix wins).
+  - {hs_prefix: "290512", rule: RVC, rvc_pct: 50}
+  - {hs_prefix: "2915", rule: CTSH}
+  - {hs_prefix: "3204", rule: CTH}
+  # Live animals: wholly obtained.
+  - {hs_prefix: "01", rule: WO}
+status: to_verify
+source_citation: Synthetic data written for the test suite; no source.
+verify: Synthetic data for tests; never offered to workspaces.
