@@ -3465,3 +3465,18 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.repositories.ai_run import AIRunViewRepository  # noqa: E402
+from app.services.ai_run_query_service import AIRunQueryService  # noqa: E402
+
+
+def get_ai_run_query_service(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> AIRunQueryService:
+    """AI activity (screen AI-13): runs and their calls; cost only for members who may see it."""
+    return AIRunQueryService(
+        AIRunViewRepository(db),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.APPROVAL),
+    )

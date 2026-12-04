@@ -278,3 +278,9 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.api.v1.endpoints import ai_runs  # noqa: E402
+
+api_router.include_router(ai_runs.router)
