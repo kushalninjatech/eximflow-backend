@@ -184,7 +184,7 @@ async def test_rate_limit_defers_before_any_call(tmp_path: Path, tenant_a: Tenan
 async def test_transcribe_refuses_other_tasks(tmp_path: Path, tenant_a: TenantContext) -> None:
     h = make_ext(tmp_path)
     with pytest.raises(ValueError, match="not a transcribe task"):
-        await h.router.transcribe(tenant_a, "message_intent", audio=AUDIO, meta=META)
+        await h.router.transcribe(tenant_a, "intake_classify", audio=AUDIO, meta=META)
 
 
 def test_audio_input_is_validated() -> None:

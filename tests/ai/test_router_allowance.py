@@ -25,7 +25,7 @@ async def test_a_paused_feature_is_refused_with_allowance_exhausted(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(paused={AIFeature.SMART_INBOX}))
     with pytest.raises(AIFeatureDisabledError) as caught:
         await run(router, tenant_a)
@@ -38,7 +38,7 @@ async def test_another_meters_pause_changes_nothing(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     assert (await run(gated(h, StubFeatures(paused={AIFeature.PURSER})), tenant_a)).ok
 
 
