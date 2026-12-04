@@ -32,6 +32,7 @@ from app.api.v1.endpoints import (
     document_templates,
     documents,
     entities,
+    exceptions,
     exports,
     extraction,
     files,
@@ -128,6 +129,7 @@ api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
 api_router.include_router(shipment_documents.router)
 api_router.include_router(tracking.router)
+api_router.include_router(exceptions.router)
 api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
