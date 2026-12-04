@@ -6323,3 +6323,11 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #36 access requests
+NOTIFICATION_KIND_LABELS["access_request"] = "Requests for access"
+NOTIFICATION_TEXT["access_request"] = {
+    "title": "{requester} asked for access",
+    "body": "{what}: {message}",
+}

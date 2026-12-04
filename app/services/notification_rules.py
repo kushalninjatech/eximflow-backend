@@ -21,7 +21,7 @@ from datetime import datetime
 from app.core import copy
 from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
-from app.core.constants import ActorType
+from app.core.constants import ActorType, Role
 from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
@@ -610,3 +610,31 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
 def install() -> None:
     """Called at app and worker start-up (idempotent)."""
     event_hooks.register(HOOK_NAME, frozenset(RULES), _hook)
+
+
+# --- #36 access requests
+async def access_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A member asked for access to a page (ST-03): every active owner and admin is told; the
+    requester is dropped like every actor. Not a role change; they decide in Settings → Users."""
+    payload = event.payload
+    path = str(payload.get("path") or "")
+    if event.subject_id is None or not path:
+        return []
+    deciders = await rc.members.with_roles([Role.OWNER, Role.ADMIN])
+    return [
+        Draft(
+            NotificationKind.ACCESS_REQUEST,
+            [m.user_id for m in deciders],
+            "membership",
+            event.subject_id,
+            key=f"access_request:{event.id}",
+            params={
+                "requester": str(payload.get("requester_name") or ""),
+                "what": str(payload.get("what") or path),
+                "message": str(payload.get("message") or ""),
+            },
+        )
+    ]
+
+
+RULES["access.requested"] = access_requested
