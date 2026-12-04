@@ -377,6 +377,12 @@ from app.api.v1.endpoints import dg_declarations  # noqa: E402
 api_router.include_router(dg_declarations.router)
 
 
+# --- #285 document sets (ADR 0357)
+from app.api.v1.endpoints import document_sets  # noqa: E402
+
+api_router.include_router(document_sets.router)
+
+
 # --- #74 data-residency notes
 from app.api.v1.endpoints import residency  # noqa: E402
 

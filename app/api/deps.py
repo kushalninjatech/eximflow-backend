@@ -3813,6 +3813,50 @@ def get_dg_declaration_service(
     return DgDeclarationService(ctx, DgDeclarationRepository(db), repos)
 
 
+# --- #285 document sets (ADR 0357)
+from app.clients.rendering.base import DocumentRenderer  # noqa: E402
+from app.clients.rendering.factory import get_renderer  # noqa: E402
+from app.repositories.document_set import DocumentSetRepository  # noqa: E402
+from app.services.document_set_service import (  # noqa: E402
+    DocumentSetRepositories,
+    DocumentSetService,
+)
+
+
+def get_document_renderer() -> DocumentRenderer:
+    """The rendering port (PDFium); overridden in tests."""
+    return get_renderer()
+
+
+def get_document_set_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    documents: DocumentService = Depends(get_document_service),
+    storage: ObjectStorage = Depends(get_object_storage),
+    renderer: DocumentRenderer = Depends(get_document_renderer),
+    pdf: PdfRenderer = Depends(get_pdf),
+    messages: MessageService = Depends(get_message_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> DocumentSetService:
+    """Document sets: merge through the rendering port, send through messages (ADR 0357).
+    Items that show supplier costs stay out of reads for roles that may not see them (ADR 0025)."""
+    return DocumentSetService(
+        ctx,
+        DocumentSetRepositories(
+            sets=DocumentSetRepository(db), audit=AuditRepository(db), events=EventRepository(db)
+        ),
+        documents=documents,
+        storage=storage,
+        renderer=renderer,
+        pdf=pdf,
+        messages=messages,
+        costs_visible=cost_documents_visible(current.policy),
+    )
+
+
+# --- end #285
+
+
 # --- #74 data-residency notes
 from app.services.residency_service import ResidencyService  # noqa: E402
 

@@ -638,3 +638,9 @@ __all__ += ["ExternalAccessGrant", "ExternalUser"]
 from app.models.dg_declaration import DgDeclaration  # noqa: E402
 
 __all__ += ["DgDeclaration"]
+
+
+# --- #285 document sets
+from app.models.document_set import DocumentSet, DocumentSetItem  # noqa: E402
+
+__all__ += ["DocumentSet", "DocumentSetItem"]

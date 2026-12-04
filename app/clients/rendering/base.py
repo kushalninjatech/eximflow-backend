@@ -5,7 +5,7 @@ Vendor-free: the PDF library lives only in `pdfium.py`.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -45,3 +45,11 @@ class DocumentRenderer(Protocol):
         """Pages one at a time, so a long PDF is never held in memory as images all at once.
         Raises `RenderError` for files that can't be rendered."""
         ...
+
+    # --- #285 document sets
+    async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
+        """One PDF holding every page of `files`, in order (ADR 0357). Raises `RenderError` for
+        an empty list or a file that isn't a readable PDF."""
+        ...
+
+    # --- end #285
