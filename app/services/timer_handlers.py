@@ -390,6 +390,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.scrip_timers import register_scrip_timers
 
     register_scrip_timers(registry)
+
+    # --- #318 claims: the owner's reminders before a claim's time bar (ADR 0378).
+    from app.services.claim_timers import register_claim_timers
+
+    register_claim_timers(registry)
     return registry
 
 

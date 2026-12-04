@@ -312,6 +312,8 @@ class TaskSource(StrEnum):
     AI = "ai"
     # Raised by live tracking (rolled container, delays, free days) (ADR 0056).
     TRACKING = "tracking"
+    # Created by applying a playbook to a shipment (ADR 0390).
+    PLAYBOOK = "playbook"
 
 
 class ViewPage(StrEnum):
