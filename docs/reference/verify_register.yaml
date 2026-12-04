@@ -461,6 +461,16 @@ items:
     expert: lawyer
     anchors:
       - {path: docs/adr/0069-*.md, text: "the residency implications for the India cell"}
+  - id: GLOBAL-CONTAINER-CAPACITIES
+    country: global
+    topic: Typical container payload and volume by ISO size-type
+    assumed: Maersk's published maximum payload and capacity per container type (8 size-types, FAQ "What is the weight limit for the cargo?") are typical for any carrier; other types stay empty.
+    used_in: Container load plan (SHP-03e) utilisation and over-payload or over-volume warnings, shown as "typical".
+    why: Carriers and manufacturers differ by a few hundred kg and tenths of a cubic metre, and a wrong limit hides an overweight container or raises a false alarm.
+    source: Each carrier's own container specification for the booked equipment (Maersk cargo weight limit FAQ, https://www.maersk.com/support/faqs/cargo-weight-limit).
+    expert: engineer
+    anchors:
+      - {path: alembic/versions/0436_load_plan.py, text: "container capacities are typical carrier figures"}
 
   # ------------------------------------------------------------------------- pack facts (ADR 0230)
   - id: EU-EXPORT-EXEMPTION
@@ -1789,6 +1799,22 @@ items:
       - {path: app/clients/auth/clerk.py, text: "the instance's \"Membership required\" setting"}
       - {path: docs/adr/0450-*.md, text: "the instance's \"Membership required\" setting"}
   # --- end #410
+
+  # --- #323 accounting sync (ADR 0395)
+  - id: ENG-ACCOUNTING-ADAPTERS
+    country: global
+    topic: Zoho Books, Xero and QuickBooks Online APIs for accounting sync
+    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's invoice void is `POST /v3/company/{realmId}/invoice?operation=void` with the current SyncToken (its 2016 developer blog post no longer resolves).
+    used_in: Pushing invoices, notes, receipts and cancellations to the connected books (accounting sync, E10 adapter tickets).
+    why: A wrong endpoint or a missing void would leave documents in the customer's books that EximFlow cancelled, or fail every push.
+    source: Zoho Books API v3 reference, Xero Accounting API OpenAPI (XeroAPI/Xero-OpenAPI), Intuit QuickBooks Online Accounting API reference — re-read by each adapter ticket.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/factory.py, text: "the Zoho Books, Xero and QuickBooks Online adapters"}
+      - {path: app/core/accounting_constants.py, text: "Providers whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "ticket re-reads them"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

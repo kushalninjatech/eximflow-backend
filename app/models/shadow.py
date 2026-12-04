@@ -23,6 +23,7 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -104,6 +105,11 @@ class ShadowMatch(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     # What the person did (record ids, values) and why the comparator decided as it did.
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     human_action_at: Mapped[datetime | None] = mapped_column(default=None)
+    # A reviewer's note on the sample (BM-203). It never changes the verdict or the metrics
+    # (ADR 0212); re-reviewing overwrites the note and the audit log keeps the earlier ones.
+    reviewed_at: Mapped[datetime | None] = mapped_column(default=None)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    review_note: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class AIJobMetricDaily(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
