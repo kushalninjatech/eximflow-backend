@@ -1,4 +1,4 @@
-"""Bank statement import: CSV and SWIFT MT940 → incoming payment lines (BUILD_PROMPT §13 "Banks").
+"""Bank statement import: CSV, SWIFT MT940 and ISO 20022 CAMT.053 → incoming payment lines (BUILD_PROMPT §13 "Banks").
 
 Pure and deterministic. Only credits become payment lines (debits are counted and skipped).
 A malformed line is reported as an issue with its line number and never stops the rest; a file
@@ -15,6 +15,20 @@ CSV: the header row is found among the first rows by column names (value date / 
 credit + debit, currency, reference, description, payer). Dates are day-first or ISO; amounts take
 either decimal separator. Statements exported in month-first dates are refused row by row rather
 than guessed.
+
+CAMT.053 (ISO 20022 Bank-to-Customer Statement, XML, versions camt.053.001.02 to .13): parsed with
+`defusedxml` (no entity expansion, no DTD) and read by local element names so every version's
+namespace works. `Document/BkToCstmrStmt/Stmt` (several per file) holds `Acct` (`Id/IBAN` or
+`Id/Othr/Id`, `Ccy`), `Bal` and `Ntry`. An `Ntry` has `Amt/@Ccy`, `CdtDbtInd` (CRDT/DBIT), `RvslInd`,
+`Sts` (`BOOK`, or `Sts/Cd` from .08 on), `BookgDt`/`ValDt` (`Dt` or `DtTm`), `AcctSvcrRef` and
+`NtryDtls/TxDtls` with `Refs/EndToEndId`, `RltdPties/Dbtr/Nm` (`Dbtr/Pty/Nm` from .08 on),
+`RmtInf/Ustrd` and `RmtInf/Strd/CdtrRefInf/Ref`; a batched entry carries a `TxDtls/Amt` (or
+`AmtDtls/TxAmt/Amt`) per transaction.
+Source: ISO 20022 message definitions, camt.053.001 Bank-to-Customer Statement
+(https://www.iso20022.org/iso-20022-message-definitions). The catalogue returned 403 to our
+fetch on 2026-12-04, so the element paths above are from the published message definitions as we
+know them.
+TODO(verify): paths are not re-checked against the catalogue (register entry GLOBAL-CAMT053-PATHS).
 """
 
 from __future__ import annotations
@@ -23,15 +37,22 @@ import csv
 import io
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from xml.etree.ElementTree import Element  # types only: parsing goes through defusedxml
+
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import ParseError, fromstring
+
+from app.services.payments.money import fits_minor_unit
 
 
 class StatementFormat(StrEnum):
     CSV = "csv"
     MT940 = "mt940"
+    CAMT053 = "camt053"
 
 
 class StatementError(ValueError):
@@ -167,6 +188,8 @@ def _clean(value: str | None) -> str | None:
 
 def detect_format(text: str) -> StatementFormat:
     head = text.lstrip()
+    if head.startswith("<"):
+        return StatementFormat.CAMT053
     if head.startswith(("{1:", ":20:")) or re.search(r"^:61:", text, re.MULTILINE):
         return StatementFormat.MT940
     return StatementFormat.CSV
@@ -179,7 +202,10 @@ def parse_statement(data: bytes, *, default_currency: str | None = None) -> Pars
         text = data.decode("latin-1")
     if not text.strip():
         raise StatementError("empty", "The file is empty.")
-    if detect_format(text) is StatementFormat.MT940:
+    detected = detect_format(text)
+    if detected is StatementFormat.CAMT053:
+        return parse_camt053(data)
+    if detected is StatementFormat.MT940:
         return parse_mt940(text)
     return parse_csv(text, default_currency=default_currency)
 
@@ -313,6 +339,219 @@ def parse_mt940(text: str) -> ParsedStatement:
     return ParsedStatement(
         StatementFormat.MT940, account, tuple(lines), skipped_debits=debits, issues=tuple(issues)
     )
+
+
+# ---------------------------------------------------------------- CAMT.053
+
+_CAMT_NS = re.compile(
+    r"^urn:iso:std:iso:20022:tech:xsd:(?P<msg>camt\.\d{3}\.\d{3})\.(?P<ver>\d{2})$"
+)
+_CAMT_FIRST, _CAMT_LAST = 2, 13
+_PLAIN_AMOUNT = re.compile(r"^\d+(\.\d+)?$")
+_NOT_PROVIDED = "NOTPROVIDED"
+
+
+def _local(tag: object) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _kids(el: Element | None, name: str) -> list[Element]:
+    return [] if el is None else [c for c in el if _local(c.tag) == name]
+
+
+def _at(el: Element | None, *path: str) -> Element | None:
+    """First element along a path of local names (any namespace)."""
+    for name in path:
+        found = _kids(el, name)
+        el = found[0] if found else None
+        if el is None:
+            return None
+    return el
+
+
+def _txt(el: Element | None, *path: str) -> str | None:
+    target = _at(el, *path)
+    return _clean(target.text) if target is not None else None
+
+
+def _camt_invalid(detail: str) -> StatementError:
+    return StatementError("statement_invalid", detail)
+
+
+def _camt_date(entry: Element) -> date | None:
+    for name in ("ValDt", "BookgDt"):
+        raw = _txt(entry, name, "Dt") or _txt(entry, name, "DtTm")
+        if raw and (parsed := parse_date(raw[:10])):
+            return parsed
+    return None
+
+
+def _camt_status(entry: Element) -> str | None:
+    return (_txt(entry, "Sts", "Cd") or _txt(entry, "Sts") or "").upper() or None
+
+
+def _camt_amount(el: Element | None, fallback_ccy: str | None) -> tuple[Decimal, str] | str:
+    """(amount, currency) of an `Amt` element, or the reason it is unusable."""
+    if el is None:
+        return "Missing amount."
+    raw = (el.text or "").strip()
+    if not _PLAIN_AMOUNT.match(raw):
+        return f"Unreadable amount {raw!r}."
+    amount = Decimal(raw)
+    currency = (el.get("Ccy") or fallback_ccy or "").upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        return f"Unknown currency {currency!r}."
+    if amount <= 0:
+        return "Amount must be positive."
+    if not fits_minor_unit(amount, currency):
+        return f"{raw} has more decimals than {currency} allows."
+    return amount, currency
+
+
+@dataclass(frozen=True)
+class _Tx:
+    amount: Element | None
+    payer: str | None
+    customer_ref: str | None
+    bank_ref: str | None
+    description: str | None
+
+
+def _camt_tx(tx: Element) -> _Tx:
+    amount = _at(tx, "Amt")
+    if amount is None:
+        amount = _at(tx, "AmtDtls", "TxAmt", "Amt")
+    e2e = _txt(tx, "Refs", "EndToEndId")
+    structured = _txt(tx, "RmtInf", "Strd", "CdtrRefInf", "Ref")
+    texts = [t for u in _kids(_at(tx, "RmtInf"), "Ustrd") if (t := _clean(u.text))]
+    return _Tx(
+        amount=amount,
+        payer=_txt(tx, "RltdPties", "Dbtr", "Nm") or _txt(tx, "RltdPties", "Dbtr", "Pty", "Nm"),
+        customer_ref=e2e if e2e and e2e.upper() != _NOT_PROVIDED else structured,
+        bank_ref=_txt(tx, "Refs", "AcctSvcrRef"),
+        description=_clean(" ".join([*texts, *([structured] if structured else []), *_extra(tx)])),
+    )
+
+
+def _extra(tx: Element) -> list[str]:
+    return [t] if (t := _txt(tx, "AddtlTxInf")) else []
+
+
+def _camt_currency(stmt: Element) -> str | None:
+    if ccy := _txt(stmt, "Acct", "Ccy"):
+        return ccy.upper()
+    for bal in _kids(stmt, "Bal"):
+        if (amt := _at(bal, "Amt")) is not None and (c := amt.get("Ccy")):
+            return c.upper()
+    return None
+
+
+def _camt_root(data: bytes) -> Element:
+    try:
+        root = fromstring(data, forbid_dtd=True)
+    except (DefusedXmlException, ParseError, ValueError) as err:
+        raise _camt_invalid("The XML is malformed or uses constructs we don't accept.") from err
+    if _local(root.tag) != "Document":
+        raise StatementError(
+            "statement_unsupported",
+            f"This XML is a {_local(root.tag)!r}, not an ISO 20022 message.",
+        )
+    namespace = root.tag[1:].split("}", 1)[0] if root.tag.startswith("{") else ""
+    m = _CAMT_NS.match(namespace)
+    found = m[0].rsplit(":", 1)[-1] if m else (namespace or "no namespace")
+    if not m or m["msg"] != "camt.053.001" or not _CAMT_FIRST <= int(m["ver"]) <= _CAMT_LAST:
+        raise StatementError(
+            "statement_unsupported",
+            f"We read camt.053 statements (versions .02 to .13); this file is {found}.",
+        )
+    return root
+
+
+def parse_camt053(data: bytes) -> ParsedStatement:
+    """ISO 20022 camt.053: booked credits become lines, debits are counted. Several `Stmt`
+    blocks are all read; a batched entry gives one line per transaction when each has an amount.
+    """
+    root = _camt_root(data)
+    statements = _kids(_at(root, "BkToCstmrStmt"), "Stmt")
+    if not statements:
+        raise _camt_invalid("This camt.053 file has no statement (Stmt).")
+    accounts: list[str] = []
+    lines: list[StatementLine] = []
+    issues: list[StatementIssue] = []
+    debits = 0
+    no = 0
+    for stmt in statements:
+        account = _txt(stmt, "Acct", "Id", "IBAN") or _txt(stmt, "Acct", "Id", "Othr", "Id")
+        if account and account not in accounts:
+            accounts.append(account)
+        stmt_ccy = _camt_currency(stmt)
+        for entry in _kids(stmt, "Ntry"):
+            no += 1
+            if (_txt(entry, "RvslInd") or "").lower() in ("true", "1"):
+                issues.append(StatementIssue(no, "reversal_skipped", "A reversal entry."))
+                continue
+            if (status := _camt_status(entry)) != "BOOK":
+                detail = f"Entry status {status or 'missing'}, not booked."
+                issues.append(StatementIssue(no, "not_booked", detail))
+                continue
+            direction = (_txt(entry, "CdtDbtInd") or "").upper()
+            if direction == "DBIT":
+                debits += 1
+                continue
+            if direction != "CRDT":
+                issues.append(StatementIssue(no, "bad_line", "Missing credit/debit indicator."))
+                continue
+            made, problems = _camt_entry_lines(entry, no, stmt_ccy)
+            lines.extend(made)
+            issues.extend(problems)
+    return ParsedStatement(
+        StatementFormat.CAMT053,
+        ", ".join(accounts) or None,
+        tuple(lines),
+        skipped_debits=debits,
+        issues=tuple(issues),
+    )
+
+
+def _camt_entry_lines(
+    entry: Element, no: int, stmt_ccy: str | None
+) -> tuple[list[StatementLine], list[StatementIssue]]:
+    value_date = _camt_date(entry)
+    if value_date is None:
+        return [], [StatementIssue(no, "bad_date", "Missing or unreadable value date.")]
+    txs = [_camt_tx(t) for t in _kids(_at(entry, "NtryDtls"), "TxDtls")]
+    entry_ref = _txt(entry, "AcctSvcrRef")
+    split = len(txs) > 1 and all(t.amount is not None for t in txs)
+    parts: list[_Tx]
+    if split:
+        parts = txs
+    elif len(txs) == 1:
+        parts = [replace(txs[0], amount=_at(entry, "Amt"))]
+    else:
+        texts = [t.description for t in txs if t.description]
+        parts = [_Tx(_at(entry, "Amt"), None, None, None, _clean(" ".join(texts)))]
+    lines: list[StatementLine] = []
+    issues: list[StatementIssue] = []
+    for idx, part in enumerate(parts, start=1):
+        amount = _camt_amount(part.amount, stmt_ccy)
+        if isinstance(amount, str):
+            code = "bad_currency" if amount.startswith("Unknown currency") else "bad_amount"
+            issues.append(StatementIssue(no, code, amount))
+            continue
+        bank_ref = part.bank_ref or (f"{entry_ref}/{idx}" if entry_ref and split else entry_ref)
+        lines.append(
+            StatementLine(
+                line_no=no,
+                value_date=value_date,
+                amount=amount[0],
+                currency=amount[1],
+                bank_reference=bank_ref,
+                customer_reference=part.customer_ref,
+                payer_name=part.payer,
+                description=part.description,
+            )
+        )
+    return lines, issues
 
 
 # ---------------------------------------------------------------- CSV

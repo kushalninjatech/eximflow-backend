@@ -6579,3 +6579,11 @@ EVENT_LINES.update(
         "interaction.archived": RECORD_EVENT_LINES["interaction.archived"],
     }
 )
+
+# --- #249 CAMT.053 bank statements
+PAYMENTS.update(
+    {
+        "statement_unsupported": "We can't import this statement: {detail}",
+        "statement_invalid": "This statement file is damaged or not valid: {detail}",
+    }
+)
