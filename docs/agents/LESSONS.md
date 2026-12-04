@@ -140,6 +140,16 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### "Keep both" in the register duplicates a ticket that reaches a branch twice (2026-12-05, #176)
+- **Symptom:** `tests/scripts/test_verify_report.py::test_entries_are_complete` failed with `US-…: duplicate id` (10 ids). #176's branch started from #183's pre-review commit; stacking then merged #183's final branch and dev (#183 squashed), and the keep-both resolution kept #183's block twice.
+- **Fix:** keep one copy per id, the one identical to dev's (the reviewed, merged version); drop the rest. Check with `grep "^  - id: " docs/reference/verify_register.yaml | sort | uniq -d`.
+- **Rule:** after any keep-both register resolution, check for duplicate ids (stack_fix.py now does it). Branches built on a predecessor's pre-merge commit are where it happens.
+
+### Parallel sibling tickets on one pack: the text merge can repeat a keyword argument (2026-12-05, #197 + #218)
+- **Symptom:** after stacking #197 and #218 (both built in parallel from dev), `app/packs/eu/pack.py` had `registrations=` twice in `CountryPack(...)`: `SyntaxError: keyword argument repeated`. Git merged them cleanly because the two lines were far apart. The same stack also conflicted on the `tax_treatments`/`e_invoice`/`retention`/`customs_value` block and on two ADR 0330 sections appended at the same place.
+- **Fix:** one argument combining both values (`registrations=(CBAM_DECLARANT, *REGISTRATIONS)`); for the conflicting block, take one side and re-apply the other ticket's line; keep both ADR sections; then `make verify-report`, because a pack edit after regeneration leaves VERIFY.md stale.
+- **Rule:** after stacking sibling tickets for the same pack, always run `make lint` (it catches the syntax error) and `make verify-report` before tests, and grep the pack call for repeated keywords: `grep -c "^    registrations=" app/packs/<cc>/pack.py`.
+
 ### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
 - **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
 - **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.

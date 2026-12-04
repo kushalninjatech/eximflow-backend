@@ -59,6 +59,18 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 - **Waves stop on real ticket gaps (4 of 15 this session: #128, #196, #283, and #55 earlier).** Answer with an amendment comment: decide, widen *Owns* minimally, re-scope ACs, split out a new ticket if needed (#396). Then resume in the next wave with `extra: "RESUMING: read the LATEST issue comment"`.
 - **Wave cost:** a 5-ticket Opus wave ≈ 2.5M subagent tokens and 45–90 min. A 4-ticket mixed wave ≈ 0.8M and 12 min.
 
+## 3d. Policies learned (session s5, country packs, 2026-12-04/05)
+
+Details, commands and the rest are in `docs/agents/LESSONS.md`.
+
+- **Deep-pack waves stop on tests that pin a pack's exact contents.** Seen: the verified-only pack list, coverage EXPECTED rows, ROW_FLOOR, exact parameter, key, registration and retention sets, and "a pack with no schema" examples. Before dispatching a pack wave, grep that pack's tests for exact sets on the lists the wave extends, and fix them first in one test-only PR (#435, #447, #457 did this). Every pack dispatch `extra` says: never assert exact sets; if only coverage EXPECTED/ROW_FLOOR fail because the pack got deeper, finish and report the values.
+- **The coverage row and ROW_FLOOR are orchestrator commits on the ticket branch.** Compute with `tests.packs.test_coverage.depths` and `scripts/agents/floor_auto.py`; floors only go up.
+- **One ticket per country per wave; the next wave builds on the unmerged train tail** (`base` option), so a country's chain never waits for CI. Siblings for the same pack built in parallel (EU #197/#211/#218) cost manual merges (repeated keyword arguments, ADR sections). Prefer a chain for one pack.
+- **Pack trains without migrations** still merge as trains (only the tail runs CI). Stack with `scripts/agents/stack_fix.py` and check for duplicate register ids after every keep-both.
+- **Workflow:** `prebuilt` re-runs review on a stopped-but-built ticket; `approved` stops the checker failing on orchestrator commits.
+- **Two orchestrators, one dev:** look for an open hotfix PR and message the other sessions before fixing dev (#435/#436 removed both copies of a duplicated block; #442 restored one).
+- **A pack that can't state the law** with the core types gets a small core ticket, never a workaround (#166 → #444).
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
