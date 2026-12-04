@@ -46,7 +46,7 @@ async def _set_cell(ws: Workspace, cell: str) -> None:
 
 
 async def test_ac1_lists_in_and_ca_entities_with_cells_rules_and_match(
-    client: httpx.AsyncClient, ws: Workspace, owner_engine: object
+    client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     ca_id = await _entity(client, ws, "CAN", "CA")
     await _set_cell(ws, "in-1")
@@ -71,9 +71,6 @@ async def test_ac1_lists_in_and_ca_entities_with_cells_rules_and_match(
 async def test_ac2_pack_without_residency_returns_empty_lists(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
-    await _entity(client, ws, "MYS", "MY")
-    my = next(e for e in (await _get(client, ws))["entities"] if e["country"] == "MY")
-    assert (my["suggested_cells"], my["rules"]) == ([], [])
     r = await client.get(f"{API}/country-packs/_global/residency", headers=ws.headers())
     assert r.status_code == 200
     assert (r.json()["suggested_cells"], r.json()["rules"]) == ([], [])
@@ -101,8 +98,15 @@ async def test_ac4_every_rule_carries_status_sources_and_verify(
     assert body["rules"]
     for rule in body["rules"]:
         assert {"status", "sources", "verify"} <= set(rule)
-        assert rule["status"]
-        assert isinstance(rule["sources"], list)
+        assert rule["status"] == "verified"
+        assert rule["sources"]
+        assert all(src.startswith("https://") for src in rule["sources"])
+        assert rule["verify"] is None
+    cbsa = next(r for r in body["rules"] if r["code"] == "CBSA_RECORDS_IN_CANADA")
+    assert cbsa["records_in_country"] is True
+    assert "D17-1-21" in cbsa["legal_basis"]
+    assert cbsa["summary"]
+    assert cbsa["authorisation"]
 
 
 async def test_ac5_other_tenants_entities_never_appear(

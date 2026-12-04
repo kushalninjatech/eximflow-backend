@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.country_pack import ResidencyRuleRead
 
@@ -22,9 +22,10 @@ class EntityResidencyRead(BaseModel):
     entity_id: uuid.UUID
     country: str
     suggested_cells: list[str]
-    # True when the workspace's cell is one the pack suggests, or when the pack suggests none
-    # (nothing to warn about).
-    matches_suggestion: bool
+    matches_suggestion: bool = Field(
+        description="True when the workspace's cell is one the pack suggests, or when the pack "
+        "suggests no cells at all (nothing to warn about)."
+    )
     rules: list[ResidencyRuleRead]
 
 

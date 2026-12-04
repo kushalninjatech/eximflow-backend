@@ -41,11 +41,13 @@ class ResidencyService:
 
     async def for_workspace(self) -> WorkspaceResidencyRead:
         tenant = await self._tenants.get(self._ctx.tenant_id)
-        if tenant is None:
-            raise NotFoundError(copy.PAYMENTS["pack_not_found"].format(code="workspace"))
+        assert tenant is not None
         today = tenant_today(tenant)
         entities: list[EntityResidencyRead] = []
+        scope = self._ctx.entity_scope  # ADR 0130: a member sees only their entities
         for entity in await self._entities.all_live():
+            if scope is not None and entity.id not in scope:
+                continue
             facts = residency_of(get_pack(entity.country).residency, today)
             cells = facts.suggested_cells if facts else []
             entities.append(
