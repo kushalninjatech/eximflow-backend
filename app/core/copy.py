@@ -6323,3 +6323,15 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #210 duplicate shipment
+SHIPMENT_EVENTS.update({"shipment.duplicated": "Shipment duplicated from another shipment"})
+SHIPMENT.update(
+    {
+        "duplicate_customer_archived": (
+            "The customer of this shipment is archived, so it can't be copied. Restore the "
+            "customer first."
+        )
+    }
+)

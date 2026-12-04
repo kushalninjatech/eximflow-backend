@@ -3340,3 +3340,16 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #210 duplicate shipment
+from app.services.shipment_duplicate_service import ShipmentDuplicateService  # noqa: E402
+
+
+def get_shipment_duplicate_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentDuplicateService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentDuplicateService(ctx, repos, ShipmentCoordinator(ctx, repos, numbering))

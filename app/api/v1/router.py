@@ -259,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #210 duplicate shipment
+from app.api.v1.endpoints import shipment_duplicate  # noqa: E402
+
+api_router.include_router(shipment_duplicate.router)
