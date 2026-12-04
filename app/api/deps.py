@@ -3836,8 +3836,10 @@ def get_document_set_service(
     renderer: DocumentRenderer = Depends(get_document_renderer),
     pdf: PdfRenderer = Depends(get_pdf),
     messages: MessageService = Depends(get_message_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> DocumentSetService:
-    """Document sets: merge through the rendering port, send through messages (ADR 0357)."""
+    """Document sets: merge through the rendering port, send through messages (ADR 0357).
+    Items that show supplier costs stay out of reads for roles that may not see them (ADR 0025)."""
     return DocumentSetService(
         ctx,
         DocumentSetRepositories(
@@ -3848,6 +3850,7 @@ def get_document_set_service(
         renderer=renderer,
         pdf=pdf,
         messages=messages,
+        costs_visible=cost_documents_visible(current.policy),
     )
 
 

@@ -7382,8 +7382,11 @@ DOCUMENT_SETS: Final[dict[str, str]] = {
     "archived": "This document set is archived. Restore it before changing, merging or sending it.",
     "shipment_not_found": "We couldn't find that shipment, or it's archived.",
     "document_foreign": (
-        "Every document in a set must be a live document of the set's shipment. "
-        "{count} of them aren't."
+        "Every document in a set must be a live, current document of the set's shipment "
+        "(not another set's merged file). {count} of them aren't."
+    ),
+    "document_cost_bearing": (
+        "Documents that show supplier costs can't be in a document set. {count} of them do."
     ),
     "item_duplicate": "Each document can be in a set only once.",
     "lc_not_found": "We couldn't find that letter of credit.",

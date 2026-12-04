@@ -13,7 +13,7 @@ import httpx
 import pypdfium2 as pdfium
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.api.deps import get_document_renderer, get_pdf
 from app.clients.pdf.base import RenderedFile
@@ -282,6 +282,7 @@ async def test_ac3_merge_and_stale(
     # The cover lists the items with originals and copies.
     (html,) = cover.html
     assert ci["doc_number"] in html
+    assert html.count('<td class="n">3</td><td class="n">2</td>') == 3
     assert html.index("Commercial invoice") < html.index("Packing list") < html.index("Bill of")
     # Rendering the stored file counts the same pages.
     await render(ws, storage, merged["merged_document_id"])
@@ -374,7 +375,7 @@ async def test_ac5_send_through_messages(
     assert sent["approval_id"]
     assert sent["outbox_item_id"]
     assert "Originals follow by courier." in sent["body"]
-    # The same key replays the answer: still one message.
+    # The same key replays the answer: still one message on the shipment.
     again = await ok(await client.post(url, json=body, headers=headers), 202)
     assert again["id"] == sent["id"]
     log = await ok(
@@ -382,7 +383,7 @@ async def test_ac5_send_through_messages(
             f"{API}/messages?subject_type=shipment&subject_id={sid}", headers=ws.headers()
         )
     )
-    assert [m["id"] for m in log["items"] if m.get("id") == sent["id"]] == [sent["id"]]
+    assert [m["id"] for m in log["items"]] == [sent["id"]]
     read = await ok(await client.get(f"{URL}/{s['id']}", headers=ws.headers()))
     assert read["status"] == "sent"
     assert read["approval_id"] == sent["approval_id"]
@@ -397,6 +398,78 @@ async def test_ac5_send_through_messages(
     )
     assert (await ok(r))["status"] == "draft"
     problem(await client.post(url, json=body, headers=ws.headers()), 409, "set_not_merged")
+    # Merged again, then an item is archived: the merged file shows a document that is gone.
+    remerged = await merge(
+        client, ws, await ok(await client.get(f"{URL}/{s['id']}", headers=ws.headers()))
+    )
+    assert remerged["status"] == "merged"
+    r = await client.delete(f"{API}/documents/{docs[1]['id']}", headers=ws.headers())
+    assert r.status_code == 204, r.text
+    problem(await client.post(url, json=body, headers=ws.headers()), 409, "set_not_merged")
+
+
+# ---------------------------------------------------------------- supplier costs (ADR 0025)
+
+
+async def make_cost_bearing(ws: Workspace, document_id: str) -> None:
+    """Stands in for a document that starts showing supplier costs (a supplier PO; the same rule
+    covers a PO's own documents and files attached to a PO or a supplier bill)."""
+    async with tenant_session(ctx_for(ws), ws.sessions) as s:
+        await s.execute(
+            update(Document)
+            .where(Document.id == uuid.UUID(document_id))
+            .values(document_type_code="SUPPLIER_PO")
+        )
+
+
+async def test_documents_with_supplier_costs_never_reach_a_set_or_a_viewer(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage
+) -> None:
+    sid, (ci, pl, bl) = await shipment_docs(client, ws, storage)
+    s = await create(client, ws, set_body(sid, [ci, pl]))
+    merged = await merge(client, ws, s)
+    viewer = await ws.add_member(Role.VIEWER)
+    # The merged file has no supplier costs: a viewer may read it.
+    await ok(await client.get(f"{API}/documents/{merged['merged_document_id']}", headers=viewer))
+
+    await make_cost_bearing(ws, bl["id"])
+    problem(await client.get(f"{API}/documents/{bl['id']}", headers=viewer), 403, "costs_hidden")
+    r = await client.post(URL, json=set_body(sid, [ci, bl]), headers=ws.headers())
+    body = problem(r, 422, "set_document_cost_bearing")
+    assert body["details"]["document_ids"] == [bl["id"]]
+    r = await client.patch(
+        f"{URL}/{s['id']}",
+        json={"items": [{"document_id": ci["id"]}, {"document_id": bl["id"]}]},
+        headers=if_match(ws.headers(), merged["version"]),
+    )
+    problem(r, 422, "set_document_cost_bearing")
+
+    # An item that starts showing costs after it was added: no merge, no send, and a viewer
+    # doesn't see it in the set (nor its type or number).
+    await make_cost_bearing(ws, pl["id"])
+    r = await client.post(
+        f"{URL}/{s['id']}/merge", headers=if_match(ws.headers(), merged["version"])
+    )
+    problem(r, 422, "set_document_cost_bearing")
+    bank, contact = await bank_with_contact(client, ws)
+    send = {
+        "recipient_party_id": bank,
+        "recipient_contact_ids": [contact],
+        "confirm_first_contact": True,
+    }
+    problem(
+        await client.post(f"{URL}/{s['id']}/send", json=send, headers=ws.headers()),
+        422,
+        "set_document_cost_bearing",
+    )
+    owner_view = await ok(await client.get(f"{URL}/{s['id']}", headers=ws.headers()))
+    assert [i["document_id"] for i in owner_view["items"]] == [ci["id"], pl["id"]]
+    for read in (
+        await ok(await client.get(f"{URL}/{s['id']}", headers=viewer)),
+        (await ok(await client.get(f"{URL}?shipment_id={sid}", headers=viewer)))["items"][0],
+    ):
+        assert [i["document_id"] for i in read["items"]] == [ci["id"]]
+        assert "SUPPLIER_PO" not in {i["document_type_code"] for i in read["items"]}
 
 
 # ---------------------------------------------------------------- AC7

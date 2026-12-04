@@ -18,9 +18,15 @@ one by one and merged them by hand. The courier-dispatch ticket (migration 0438)
    party, status, the last merged document, the last send's approval, note; versioned, archived
    not deleted) and `document_set_items` (PK `(set_id, document_id)`, unique `(set_id,
    position)`, originals and copies ≥ 0). Both are tenant tables under forced RLS (migration
-   0437). Items are live documents of the set's shipment (422 `set_document_foreign`, which also
-   covers unknown and archived ids so nothing leaks), each once (422 `set_item_duplicate`), 1..40
-   of them. Positions are 1..n in the order given; a PATCH with `items` replaces the whole list.
+   0437). Items are live, current documents of the set's shipment (422 `set_document_foreign`,
+   which also covers unknown and archived ids so nothing leaks, superseded versions, and another
+   set's merged `DOCUMENT_SET` file), each once (422 `set_item_duplicate`), 1..40 of them.
+   **Documents that show supplier costs never go into a set** (ADR 0025: a `SUPPLIER_PO`, a
+   purchase order's own document, or a file attached to a purchase order or supplier bill): 422
+   `set_document_cost_bearing` on create and PATCH, and again on merge and send for an item that
+   started showing costs after it was added. The merged file is an ordinary shipment document that
+   roles without cost visibility may read and send, so it must never carry those pages. Readers
+   who may not see costs don't see such items in a set's `items` either (type and number hidden). Positions are 1..n in the order given; a PATCH with `items` replaces the whole list.
 2. **Purposes** `bank_presentation | buyer | customs_broker | insurer | other`. A finalised
    (locked) document or a draft can be in any set, but `merge` refuses a bank presentation while
    any item isn't finalised (409 `set_has_drafts`, listing them).
@@ -42,8 +48,9 @@ one by one and merged them by hand. The courier-dispatch ticket (migration 0438)
 5. **Send** is a message from the shipment through `MessageService` (ADR 0096): the recipient
    party and contacts are checked against master data there (hard rule 3), first contact needs
    `confirm_first_contact` (hard rule 2), the person's send is the approval and the outbox carries
-   it. The attachment is the merged document; a set that isn't merged, is stale, or whose merged
-   file is no longer current is 409 `set_not_merged`. `channel: portal` is P2 (E11): 422
+   it. The attachment is the merged document; a set that isn't merged, is stale, whose merged
+   file is no longer current, or one of whose items was replaced by a newer version or archived
+   since the merge is 409 `set_not_merged`. `channel: portal` is P2 (E11): 422
    `channel_unavailable`. On success the set is `sent` with the approval id; the response is the
    existing `OutboundMessageRead` (202). `awaiting_approval` is reserved for sends an approval
    would hold.
@@ -54,8 +61,23 @@ one by one and merged them by hand. The courier-dispatch ticket (migration 0438)
    take an `Idempotency-Key`. Audit entries and `document_set.created|updated|merged|sent|archived`
    events on every write.
 
+## Contract additions (beyond the ticket's contract; the frontend twin builds from these)
+
+- `DocumentSetSend.channel` accepts `whatsapp` as well as `email` (default) and `portal` (422
+  `channel_unavailable`). WhatsApp goes through the same `MessageService` path with its own rules
+  (one contact, one file, file type and size, caption length).
+- `DocumentSetSend.confirm_first_contact: bool = false`: `MessageService` refuses a first message
+  to a contact without it (hard rule 2, 409 `first_contact_unconfirmed`), so without the flag a
+  set could never go to a new contact. Same field and meaning as on `POST /messages`.
+- Extra error codes: 422 `shipment_not_found`, `set_lc_not_found`, `recipient_not_found`,
+  `set_document_cost_bearing`, `set_merge_failed`; 409 `set_item_outdated`, `set_item_not_pdf`;
+  503 `pdf_unavailable`.
+
 ## Consequences
 
 - Image items (phone photos of certificates) can't be merged yet; PDFium can place images as page
   objects, a later ticket can convert them in the adapter behind the same port.
+- A merged file made before one of its items started showing costs stays a plain `DOCUMENT_SET`
+  document; `cost_bearing()` (ADR 0025) doesn't follow a merge back to its items. Merge and send
+  refuse such a set from then on; a later change could mark merged files from their items.
 - Stamping "ORIGINAL"/"COPY" on pages and share links are out of scope (E10, separate tickets).

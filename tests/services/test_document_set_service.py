@@ -73,6 +73,8 @@ class Store:
     items: dict[uuid.UUID, list[DocumentSetItem]] = field(default_factory=dict)
     parties: dict[uuid.UUID, str] = field(default_factory=dict)
     lcs: dict[uuid.UUID, str] = field(default_factory=dict)
+    # Documents attached to a purchase order or supplier bill (a file link, ADR 0025).
+    cost_linked: set[uuid.UUID] = field(default_factory=set)
     lookups: int = 0
 
 
@@ -109,6 +111,19 @@ class FakeSets:
     async def documents(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Document]:
         self.s.lookups += 1
         return {i: self.s.documents[i] for i in ids if i in self.s.documents}
+
+    async def cost_bearing(self, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """`cost_bearing()` in memory: a supplier PO, a PO's document, or a file-linked one."""
+        out = set()
+        for i in ids:
+            doc = self.s.documents.get(i)
+            if doc is not None and (
+                doc.document_type_code == "SUPPLIER_PO"
+                or doc.purchase_order_id is not None
+                or i in self.s.cost_linked
+            ):
+                out.add(i)
+        return out
 
     async def live_shipment(self, shipment_id: uuid.UUID) -> Any:
         ref = self.s.shipments.get(shipment_id)
@@ -222,7 +237,7 @@ class World:
     shipment_id: uuid.UUID
 
 
-def world(*, pdf: Any = None) -> World:
+def world(*, pdf: Any = None, costs_visible: bool = True) -> World:
     c = ctx()
     store = Store(tenant_id=c.tenant_id)
     shipment_id = uuid.uuid4()
@@ -240,6 +255,7 @@ def world(*, pdf: Any = None) -> World:
         renderer=FakeRenderer(),
         pdf=pdf or PdfCover(),
         messages=cast(Any, messages),
+        costs_visible=costs_visible,
     )
     return World(c, store, service, documents, messages, audit, events, shipment_id)
 
@@ -304,6 +320,69 @@ async def test_documents_that_arent_the_shipments_own_are_foreign(kind: str) -> 
     with pytest.raises(UnprocessableError) as err:
         await w.service.create(create_body(w, [ok, bad]))
     assert err.value.details == {"code": "set_document_foreign", "document_ids": [str(bad.id)]}
+
+
+@pytest.mark.parametrize("kind", ["superseded", "merged_set"])
+async def test_superseded_versions_and_merged_sets_are_not_items(kind: str) -> None:
+    w = world()
+    ok = document(w.store, shipment_id=w.shipment_id)
+    bad = document(
+        w.store,
+        shipment_id=w.shipment_id,
+        code=DOCUMENT_SET_TYPE if kind == "merged_set" else "CI",
+    )
+    if kind == "superseded":
+        bad.is_current = False
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.create(create_body(w, [ok, bad]))
+    assert err.value.details == {"code": "set_document_foreign", "document_ids": [str(bad.id)]}
+
+
+@pytest.mark.parametrize("kind", ["supplier_po", "purchase_order", "file_linked"])
+async def test_documents_that_show_supplier_costs_are_never_items(kind: str) -> None:
+    w = world()
+    ok = document(w.store, shipment_id=w.shipment_id)
+    costly = document(
+        w.store, shipment_id=w.shipment_id, code="SUPPLIER_PO" if kind == "supplier_po" else "CI"
+    )
+    if kind == "purchase_order":
+        costly.purchase_order_id = uuid.uuid4()
+    elif kind == "file_linked":
+        w.store.cost_linked.add(costly.id)
+    expected = {"code": "set_document_cost_bearing", "document_ids": [str(costly.id)]}
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.create(create_body(w, [ok, costly]))
+    assert err.value.details == expected
+    assert w.store.sets == {}
+    read = await w.service.create(create_body(w, [ok]))
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.update(
+            read.id,
+            DocumentSetUpdate(items=[DocumentSetItemIn(document_id=costly.id)]),
+            expected_version=1,
+        )
+    assert err.value.details == expected
+
+
+async def test_an_item_that_starts_showing_costs_blocks_merge_and_send_and_is_hidden() -> None:
+    w, docs, set_id = await merged_world()
+    await w.service.merge(set_id, expected_version=1)
+    # The packing list is attached to a supplier bill after it was added and merged.
+    w.store.cost_linked.add(docs[1].id)
+    expected = {"code": "set_document_cost_bearing", "document_ids": [str(docs[1].id)]}
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.send(set_id, send_body())
+    assert err.value.details == expected
+    assert w.messages.sent == []
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.merge(set_id, expected_version=2)
+    assert err.value.details == expected
+    assert len(w.documents.stored) == 1
+    # Whoever may see costs sees every item; a reader who may not sees the others only.
+    assert [i.document_id for i in (await w.service.get(set_id)).items] == [d.id for d in docs]
+    w.service._costs_visible = False
+    hidden = await w.service.get(set_id)
+    assert [i.document_id for i in hidden.items] == [docs[0].id, docs[2].id]
 
 
 async def test_unknown_shipment_lc_or_recipient_are_refused() -> None:
@@ -555,6 +634,20 @@ async def test_send_needs_a_current_merge() -> None:
         DocumentSetUpdate(items=[DocumentSetItemIn(document_id=docs[0].id)]),
         expected_version=2,
     )
+    with pytest.raises(ConflictError) as err:
+        await w.service.send(set_id, send_body())
+    assert err.value.details == {"code": "set_not_merged"}
+    assert w.messages.sent == []
+
+
+@pytest.mark.parametrize("change", [{"is_current": False}, {"archived_at": NOW}])
+async def test_send_refuses_a_merge_whose_items_were_replaced_since(change: dict[str, Any]) -> None:
+    w, docs, set_id = await merged_world()
+    await w.service.merge(set_id, expected_version=1)
+    # The commercial invoice was revised (or archived) after the merge: the merged file shows the
+    # old version, so the set has to be updated and merged again.
+    for key, value in change.items():
+        setattr(docs[0], key, value)
     with pytest.raises(ConflictError) as err:
         await w.service.send(set_id, send_body())
     assert err.value.details == {"code": "set_not_merged"}

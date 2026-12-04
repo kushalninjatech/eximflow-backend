@@ -18,6 +18,7 @@ from app.models.letter_of_credit import LetterOfCredit
 from app.models.party import Party
 from app.models.shipment import Shipment
 from app.repositories.base import BaseRepository
+from app.repositories.cost_documents import CostDocumentRepository
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,10 @@ class DocumentSetRepository(BaseRepository[DocumentSet]):
             return {}
         stmt = select(Document).where(Document.id.in_(document_ids))
         return {d.id: d for d in (await self.db.execute(stmt)).scalars()}
+
+    async def cost_bearing(self, document_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """The ids among `document_ids` that show supplier costs (ADR 0025)."""
+        return await CostDocumentRepository(self.db).cost_bearing(document_ids)
 
     async def live_shipment(self, shipment_id: uuid.UUID) -> Shipment | None:
         stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))

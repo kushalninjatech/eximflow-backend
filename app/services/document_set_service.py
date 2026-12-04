@@ -169,12 +169,18 @@ def check_items(items: Sequence[DocumentSetItemIn]) -> None:
 def foreign_documents(
     items: Sequence[DocumentSetItemIn], documents: dict[uuid.UUID, Document], shipment_id: uuid.UUID
 ) -> builtins.list[uuid.UUID]:
-    """Items that aren't live documents of the shipment (unknown, archived, or another
-    shipment's), in the order given."""
+    """Items that aren't live, current documents of the shipment (unknown, archived, a superseded
+    version, another shipment's, or another set's merged file), in the order given."""
     out: builtins.list[uuid.UUID] = []
     for item in items:
         doc = documents.get(item.document_id)
-        if doc is None or doc.archived_at is not None or doc.shipment_id != shipment_id:
+        if (
+            doc is None
+            or doc.archived_at is not None
+            or not doc.is_current
+            or doc.shipment_id != shipment_id
+            or doc.document_type_code == DOCUMENT_SET_TYPE
+        ):
             out.append(item.document_id)
     return out
 
@@ -250,6 +256,7 @@ class DocumentSetService:
         renderer: DocumentRenderer,
         pdf: PdfRenderer,
         messages: MessageService,
+        costs_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -258,6 +265,8 @@ class DocumentSetService:
         self._renderer = renderer
         self._pdf = pdf
         self._messages = messages
+        # Readers who may not see supplier costs (ADR 0025) don't see cost-bearing items.
+        self._costs_visible = costs_visible
 
     # ================================================================ writes
 
@@ -352,6 +361,7 @@ class DocumentSetService:
         ensure_version(expected_version, row.version)
         items = (await self._r.sets.items([row.id])).get(row.id, [])
         self._check_mergeable(row, items)
+        await self._refuse_cost_bearing([r.document.id for r in items])
         shipment_ref = (await self._r.sets.shipment_refs([row.shipment_id])).get(
             row.shipment_id, ""
         )
@@ -426,6 +436,10 @@ class DocumentSetService:
         ):
             raise _conflict("set_not_merged", T["not_merged"])
         items = (await self._r.sets.items([row.id])).get(row.id, [])
+        if any(not r.document.is_current or r.document.archived_at for r in items):
+            # An item was replaced or archived since the merge: the file shows an old version.
+            raise _conflict("set_not_merged", T["not_merged"])
+        await self._refuse_cost_bearing([r.document.id for r in items])
         ref = (await self._r.sets.shipment_refs([row.shipment_id])).get(row.shipment_id, "")
         names = ", ".join(document_label(r.document) for r in items)
         note = T["send_note"].format(note=data.note) if data.note else ""
@@ -553,6 +567,19 @@ class DocumentSetService:
                 T["document_foreign"].format(count=len(foreign)),
                 document_ids=[str(d) for d in foreign],
             )
+        await self._refuse_cost_bearing([i.document_id for i in items])
+
+    async def _refuse_cost_bearing(self, document_ids: Sequence[uuid.UUID]) -> None:
+        """Documents that show supplier costs (ADR 0025) never go into a set: the merged file is
+        an ordinary shipment document that roles without cost visibility can read and send
+        (422 `set_document_cost_bearing`)."""
+        costly = await self._r.sets.cost_bearing(document_ids)
+        if costly:
+            raise _unprocessable(
+                "set_document_cost_bearing",
+                T["document_cost_bearing"].format(count=len(costly)),
+                document_ids=[str(d) for d in document_ids if d in costly],
+            )
 
     @staticmethod
     def _check_mergeable(row: DocumentSet, items: Sequence[ItemRow]) -> None:
@@ -632,6 +659,15 @@ class DocumentSetService:
         if not rows:
             return []
         items = await self._r.sets.items([r.id for r in rows])
+        if not self._costs_visible:
+            hidden = await self._r.sets.cost_bearing(
+                [i.document.id for set_items in items.values() for i in set_items]
+            )
+            if hidden:
+                items = {
+                    sid: [i for i in set_items if i.document.id not in hidden]
+                    for sid, set_items in items.items()
+                }
         refs = await self._r.sets.shipment_refs(list({r.shipment_id for r in rows}))
         parties = await self._r.sets.party_names(
             list({r.recipient_party_id for r in rows if r.recipient_party_id is not None})

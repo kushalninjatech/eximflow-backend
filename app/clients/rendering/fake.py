@@ -39,10 +39,12 @@ class FakeRenderer:
     # --- #285 document sets
     async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
         """The files joined in order behind a marker, so a test can see what went in and in which
-        order (`split_merged` takes them apart again)."""
+        order (`split_merged` takes them apart again). Like the PDFium adapter it refuses input
+        that isn't a PDF (no `%PDF` header; it can't count pages, so a zero-page PDF passes), and
+        its output starts with a PDF header, so what a merge stores sniffs as a PDF."""
         if not files:
             raise RenderError(_NOTHING_TO_MERGE)
-        if any(BROKEN_MARKER in f for f in files):
+        if any(BROKEN_MARKER in f or not f.startswith(_PDF_HEADER) for f in files):
             raise RenderError(
                 "We couldn't read this file. It may be damaged; try exporting it again."
             )
@@ -52,7 +54,9 @@ class FakeRenderer:
 
 
 # --- #285 document sets
-MERGED_MARKER = b"FAKE-MERGED\n"
+# A PDF header and a PDF comment line: sniffers see a PDF, `split_merged` sees the parts.
+MERGED_MARKER = b"%PDF-1.7\n%FAKE-MERGED\n"
+_PDF_HEADER = b"%PDF"
 MERGED_SEPARATOR = b"\nFAKE-NEXT-FILE\n"
 _NOTHING_TO_MERGE = "There is nothing to merge."
 

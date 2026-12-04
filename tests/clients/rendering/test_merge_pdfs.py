@@ -80,3 +80,19 @@ async def test_a_password_protected_pdf_is_refused() -> None:
 def test_split_merged_refuses_other_bytes() -> None:
     with pytest.raises(ValueError, match="not a fake merge"):
         split_merged(b"%PDF-1.7")
+
+
+@pytest.mark.parametrize("renderer", [PdfiumRenderer(), FakeRenderer()], ids=["pdfium", "fake"])
+@pytest.mark.parametrize("junk", [b"not a pdf at all", b"", b"PK\x03\x04 zip"])
+async def test_the_fake_refuses_what_pdfium_refuses(
+    renderer: DocumentRenderer, junk: bytes
+) -> None:
+    """Local runs (`DOCUMENT_RENDERER=fake`) never store a merge of files PDFium can't read."""
+    with pytest.raises(RenderError, match="couldn't read this file"):
+        await renderer.merge_pdfs([pdf(), junk])
+
+
+async def test_the_fake_merge_reads_as_a_pdf() -> None:
+    merged = await FakeRenderer().merge_pdfs([pdf(), pdf()])
+    assert merged.startswith(b"%PDF-")
+    assert split_merged(merged) == [pdf(), pdf()]
