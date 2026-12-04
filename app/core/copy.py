@@ -7127,3 +7127,14 @@ SUBJECT_LABELS.update({"bank_facility": "Bank facility"})
 TIMER_KIND_LABELS.update(
     {"facility_drawdown_due": "a bank facility drawdown reaching its due date"}
 )
+
+
+# --- #411 desk item states
+DESK_ITEM_STATE_LABELS: Final[dict[str, str]] = {
+    "done": "Done",
+    "waiting_for_you": "Waiting for you",
+    "scheduled": "Scheduled",
+    "in_progress": "In progress",
+    "blocked": "Blocked",
+    "open": "Open",
+}

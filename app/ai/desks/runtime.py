@@ -41,6 +41,7 @@ from app.ai.desks.candidates import (
     check_plan,
     recorded,
 )
+from app.ai.desks.history import done_after
 from app.ai.desks.registry import DeskRegistry
 from app.ai.desks.selection import (
     Choice,
@@ -686,6 +687,13 @@ class DeskRuntime:
         case.last_turn_at = turn.finished_at
         case.last_turn_status = turn.status
         if open_items is not None:
+            case.done_items = done_after(
+                previous=case.open_items,
+                current=open_items,
+                done=case.done_items,
+                at=turn.finished_at,
+                turn_id=turn.id,
+            )
             case.open_items = open_items
         if next_wake is not None:
             case.next_wake_at = await repos.wakes.request(
