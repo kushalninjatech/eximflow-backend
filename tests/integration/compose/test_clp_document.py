@@ -35,7 +35,7 @@ async def test_ac5_clp_document(client: httpx.AsyncClient, ws: Workspace) -> Non
                     "package_from": 1,
                     "package_to": 90,
                     "package_type": "DR",
-                    "gross_weight_per_package": "200",
+                    "gross_weight_per_package": "300",
                     "weight_unit": "KGM",
                     "length": "60",
                     "width": "60",
@@ -64,7 +64,11 @@ async def test_ac5_clp_document(client: httpx.AsyncClient, ws: Workspace) -> Non
     assert container["container_number"] in page
     assert "22G1" in page
     assert line["description"] in page
-    assert "18000" in page  # 90 drums x 200 kg
+    assert "27000" in page  # 90 drums x 300 kg
     assert "28300" in page  # the typical 20 ft payload
+    assert '<td class="num">29.16</td><td class="num">33.2</td>' in page  # 90 x 0.6 x 0.6 x 0.9 m3
+    assert '<td class="num">87.8</td>' in page  # 29.16 of 33.2 m3
+    # 27,000 of 28,300 kg is over 95 %: the container's own warning is on the page.
+    assert "within 5% of the 28300.00 kg payload" in page
     assert "10 packages not in a container" in page
     assert "Capacities are typical" in page

@@ -182,7 +182,7 @@ def test_ac4_unit_conversion_property(
         unit="LBR",
         dims=(str(length), str(width), str(height), "CMT"),
     )
-    kg = convert(weight, "LBR", "KGM")
+    kg = weight * Decimal("0.45359237")  # the exact international pound
     m_length, m_width, m_height = (convert(d, "CMT", "MTR") for d in (length, width, height))
     in_si = row(
         count=count,

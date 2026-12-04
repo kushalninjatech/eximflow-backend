@@ -128,6 +128,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Deliberate, as in 0063: a downgrade removes every tenant's generated CLP documents, templates
+    # and variants (the document type no longer exists); that data loss is the price of going back.
     for table in DOC_TYPE_TABLES:
         _unforced(table, f"DELETE FROM {table} WHERE document_type_code = '{DOC_TYPE}'")
         _set(table, tuple(v for v in _live_values(table) if v != DOC_TYPE))

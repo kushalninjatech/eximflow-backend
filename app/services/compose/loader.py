@@ -360,8 +360,10 @@ class SnapshotLoader:
         """A beneficiary certificate's statements and a shipment advice's transport document
         (ADR 0124), both from master data only."""
         shipment = loaded.shipment
+        # --- #274 Container load plan dispatch (the one line that cannot sit at the end)
         if doc_type is ComposeDocType.CLP and shipment is not None:
-            return await self._load_plan_extras(loaded, shipment)  # --- #274
+            return await self._load_plan_extras(loaded, shipment)
+        # --- end #274
         if doc_type not in (ComposeDocType.BC, ComposeDocType.SHIPPING_ADVICE) or shipment is None:
             return loaded
         number, on = await self._invoice(shipment.id)

@@ -8,9 +8,11 @@ from typing import Any
 import httpx
 from sqlalchemy import text
 
+from app.core.constants import Role
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
 from tests.integration.execution.conftest import booked, call, container
+from tests.integration.platform_access.support import assign, create_role, member_id
 from tests.integration.shipments.conftest import URL, add_line, make_shipment
 from tests.integration.shipments.helpers import system_ctx
 
@@ -214,3 +216,17 @@ async def test_ac6_seed_and_tenant(
     assert missing.status_code == 404
     unauthenticated = await client.get(f"{URL}/{s['id']}/load-plan")
     assert unauthenticated.status_code in (401, 403)
+
+
+async def test_the_load_plan_needs_trade_read(client: httpx.AsyncClient, ws: Workspace) -> None:
+    s = await make_shipment(client, ws)
+    role = await create_role(
+        client, ws, {"name": "Master data only", "permissions": ["master:read"]}
+    )
+    headers = await ws.add_member(Role.OPERATIONS)
+    allowed = await client.get(f"{URL}/{s['id']}/load-plan", headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assigned = await assign(client, ws, await member_id(client, ws, headers), role["id"])
+    assert assigned.status_code == 200, assigned.text
+    denied = await client.get(f"{URL}/{s['id']}/load-plan", headers=headers)
+    assert denied.status_code == 403
