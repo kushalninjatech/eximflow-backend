@@ -551,3 +551,9 @@ __all__ += ["RealisationRequest", "RealisationRequestInvoice", "RealisationReque
 from app.models.claim import Claim, ClaimEvent  # noqa: E402
 
 __all__ += ["Claim", "ClaimEvent"]
+
+
+# --- #185 playbooks
+from app.models.playbook import Playbook  # noqa: E402
+
+__all__ += ["Playbook"]

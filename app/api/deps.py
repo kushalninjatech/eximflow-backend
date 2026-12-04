@@ -3418,3 +3418,23 @@ async def get_claim_service(
             current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
         ),
     )
+
+
+# --- #185 playbooks (TSK-03)
+from app.repositories.playbook import PlaybookRepository  # noqa: E402
+from app.services.playbook_service import PlaybookService  # noqa: E402
+
+
+def get_playbook_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PlaybookService:
+    return PlaybookService(
+        ctx,
+        PlaybookRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )

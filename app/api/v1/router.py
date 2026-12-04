@@ -272,3 +272,9 @@ api_router.include_router(realisation_requests.router)
 from app.api.v1.endpoints import claims  # noqa: E402
 
 api_router.include_router(claims.router)
+
+
+# --- #185 playbooks (ADR 0390)
+from app.api.v1.endpoints import playbooks  # noqa: E402
+
+api_router.include_router(playbooks.router)
