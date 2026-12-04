@@ -83,6 +83,18 @@ async def test_ac1_review_by_approver_and_the_note_is_trimmed(
     assert r.json()["review_note"] == "fine"
 
 
+async def test_ac1_approver_without_automations_manage_can_review_not_list(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Known mismatch, kept as the ticket asks: approvals:decide may review a sample, but the
+    list route needs automations:manage, so such a role cannot list samples."""
+    run = await seed(ws, verdict="miss")
+    sales = await ws.add_member(Role.SALES)
+    assert (await client.get(SAMPLES, headers=sales)).status_code == 403
+    r = await client.post(review_url(run.id), json={"note": "ok"}, headers=sales)
+    assert r.status_code == 200, r.text
+
+
 async def test_ac2_metrics_unchanged(client: httpx.AsyncClient, ws: Workspace) -> None:
     run = await seed(ws, verdict="miss", critical=True)
     await seed(ws, verdict="match")
