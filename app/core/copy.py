@@ -6647,3 +6647,24 @@ CALENDAR: Final[dict[str, str]] = {
     "calendar_range_too_long": "Ask for at most {days} days at a time.",
     "calendar_range_invalid": "The end of the range must be after its start.",
 }
+
+
+# --- #46 compliance calendar (CMP-01)
+COMPLIANCE: Final[dict[str, str]] = {
+    "registration_renewal": "Registration renewal",
+    "certificate_expiry": "Certificate expiry",
+    "claim_deadline": "Incentive claim deadline",
+    "realisation_deadline": "Export proceeds deadline",
+    "licence_expiry": "Licence expiry",
+    "eo_due": "Export obligation due",
+    "scrip_expiry": "Scrip expiry",
+    "calendar_range_invalid": "The calendar can't start after the day it ends.",
+    "calendar_range_too_long": "Choose a range of at most {max_days} days.",
+    "registration_title": "{type} {number} expires",
+    "certificate_title": "{certificate} for {product} expires",
+    "kyc_title": "{kind} of {party} expires",
+    "claim_title": "{programme} claim {reference} is due",
+    "claim_title_no_reference": "{programme} claim is due",
+    "realisation_title": "Proceeds of invoice {invoice} are due",
+    "realisation_title_no_invoice": "Export proceeds are due",
+}

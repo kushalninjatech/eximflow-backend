@@ -3491,3 +3491,22 @@ def get_deadline_calendar_service(
     db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
 ) -> DeadlineCalendarService:
     return DeadlineCalendarService(DeadlineCalendarRepository(db), access)
+
+
+# --- #46 compliance calendar (CMP-01)
+from app.repositories.compliance_calendar import ComplianceCalendarRepository  # noqa: E402
+from app.services.compliance_calendar_service import ComplianceCalendarService  # noqa: E402
+
+
+def get_compliance_calendar_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ComplianceCalendarService:
+    """Read-only aggregation; claim and proceeds deadlines need `finance:read`."""
+    return ComplianceCalendarService(
+        ctx,
+        ComplianceCalendarRepository(db),
+        TenantRepository(db),
+        finance_visible=_amounts_visible(current),
+    )

@@ -296,3 +296,9 @@ api_router.include_router(calendar.router)
 from app.api.v1.endpoints import exceptions  # noqa: E402
 
 api_router.include_router(exceptions.router)
+
+
+# --- #46 compliance calendar (CMP-01).
+from app.api.v1.endpoints import compliance  # noqa: E402
+
+api_router.include_router(compliance.router)
