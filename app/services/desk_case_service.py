@@ -40,6 +40,8 @@ from app.core.subjects import SubjectType, readable_types, spec_for
 from app.core.tenancy import TenantContext
 from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.repositories.desk import DeskRepositories
+from app.repositories.records import MemberDirectory
+from app.repositories.subjects import KINDS, SubjectRepository, SubjectRow
 from app.schemas.auth import CurrentUser
 from app.schemas.desk import (
     CandidateRead,
@@ -57,6 +59,7 @@ from app.schemas.desk import (
 )
 from app.services.ai_feature_service import AIFeatureService
 from app.services.ai_gateway import AIActor
+from app.services.desk_case_view import done_at_of, newest_by_item, plan_item_read, turn_selections
 
 _BASE_CANDIDATE_FIELDS = {"id", "item_key", "kind", "label", "priority", "trigger_provenance"}
 
@@ -137,6 +140,10 @@ def turn_read(turn: DeskTurn) -> DeskTurnRead:
         cost_usd=turn.cost_usd,
         started_at=turn.started_at,
         finished_at=turn.finished_at,
+        desk=DeskKey(turn.desk),
+        items_count=len(turn.items),
+        used_model=turn.selection_source == SelectionSource.MODEL.value,
+        selections=turn_selections(turn),
     )
 
 
@@ -186,11 +193,11 @@ class DeskCaseService:
             cursor=cursor,
             limit=limit,
         )
-        return DeskCasePage(items=await self._read_many(rows), next_cursor=next_cursor)
+        return DeskCasePage(items=await self._read_many(rows, current), next_cursor=next_cursor)
 
     async def get(self, case_id: uuid.UUID, current: CurrentUser) -> DeskCaseRead:
         case = await self._case(case_id, current)
-        return (await self._read_many([case]))[0]
+        return (await self._read_many([case], current))[0]
 
     async def turns(
         self,
@@ -234,7 +241,7 @@ class DeskCaseService:
         await self._r.cases.flush()
         await self._r.cases.refresh(case)
         await self._record(case, "paused", before, {"reason": body.reason})
-        return (await self._read_many([case]))[0]
+        return (await self._read_many([case], current))[0]
 
     async def resume(
         self, case_id: uuid.UUID, current: CurrentUser, *, expected_version: int | None
@@ -262,7 +269,7 @@ class DeskCaseService:
         await self._r.cases.flush()
         await self._r.cases.refresh(case)
         await self._record(case, "resumed", before, {})
-        return (await self._read_many([case]))[0]
+        return (await self._read_many([case], current))[0]
 
     async def wake(self, case_id: uuid.UUID, current: CurrentUser) -> DeskWakeRead:
         case = await self._case(case_id, current, write=True, lock=True)
@@ -346,10 +353,41 @@ class DeskCaseService:
             },
         )
 
-    async def _read_many(self, rows: builtins.list[DeskCase]) -> builtins.list[DeskCaseRead]:
+    async def _read_many(
+        self, rows: builtins.list[DeskCase], current: CurrentUser
+    ) -> builtins.list[DeskCaseRead]:
+        """Read a page of cases. Every lookup is one batched query per page, never per case."""
+        if not rows:
+            return []
+        now = clock.now()
         ids = [r.id for r in rows]
         links = await self._r.links.for_cases(ids)
         spent = await self._r.turns.costs_since(ids, _month_start())
+        today = await self._r.turns.ran_since_many(
+            ids, now.replace(hour=0, minute=0, second=0, microsecond=0)
+        )
+        latest = await self._r.turns.newest_completed(ids)
+        approvals = await self._r.turns.approvals_for_cases(ids)
+        tasks = await self._r.turns.tasks_for_cases(ids)
+        # Records: only kinds the caller may read (others leak nothing, not even a reference).
+        readable = set(readable_types(current.permissions))
+        pairs: set[tuple[SubjectType, uuid.UUID]] = set()
+        for case in rows:
+            for subject_type, subject_id in [
+                (case.subject_type, case.subject_id),
+                *((link.subject_type, link.subject_id) for link in links.get(case.id, [])),
+            ]:
+                kind = _known_kind(subject_type)
+                if kind is not None and kind in readable:
+                    pairs.add((kind, subject_id))
+        subjects = await self._r.repo(SubjectRepository).describe(pairs)
+        # Names: active members of this workspace only (memberships are RLS-scoped).
+        people = {c.paused_by for c in rows if c.paused_by is not None}
+        people |= {
+            a.decided_by for found in approvals.values() for a in found if a.decided_by is not None
+        }
+        members = await self._r.repo(MemberDirectory).by_ids(sorted(people))
+        names = {uid: m.full_name for uid, m in members.items()}
         enabled: dict[str, bool] = {}
         out: builtins.list[DeskCaseRead] = []
         for case in rows:
@@ -362,6 +400,11 @@ class DeskCaseService:
                 on = enabled[desk.feature.value]
             status = DeskCaseStatus(case.status)
             last = TurnStatus(case.last_turn_status) if case.last_turn_status else None
+            subject = _subject(subjects, case.subject_type, case.subject_id)
+            by_approval = newest_by_item(approvals.get(case.id, []), case.id)
+            by_task = newest_by_item(tasks.get(case.id, []), case.id)
+            open_keys = {str(i["key"]) for i in case.open_items}
+            turn = latest.get(case.id)
             out.append(
                 DeskCaseRead(
                     id=case.id,
@@ -369,11 +412,38 @@ class DeskCaseService:
                     desk_name=copy.DESK_NAMES[case.desk],
                     subject_type=case.subject_type,
                     subject_id=case.subject_id,
+                    subject_ref=subject.ref if subject else None,
+                    subject_label=subject.title if subject else None,
                     status=status,
                     status_label=copy.DESK_CASE_STATUS_LABELS[status.value],
                     ai_enabled=on,
-                    open_items=[item_read(i) for i in case.open_items],
-                    links=[_link_read(link) for link in links.get(case.id, [])],
+                    open_items=[
+                        plan_item_read(
+                            item_read(raw),
+                            approval=by_approval.get(str(raw["key"])),
+                            task=by_task.get(str(raw["key"])),
+                            names=names,
+                            turn=turn,
+                            open_keys=open_keys,
+                            now=now,
+                        )
+                        for raw in case.open_items
+                    ],
+                    done_items=[
+                        plan_item_read(
+                            item_read(raw),
+                            approval=by_approval.get(str(raw["key"])),
+                            task=by_task.get(str(raw["key"])),
+                            names=names,
+                            done_at=done_at,
+                        )
+                        for raw in case.done_items
+                        if (done_at := done_at_of(raw)) is not None
+                    ],
+                    links=[
+                        _link_read(link, _subject(subjects, link.subject_type, link.subject_id))
+                        for link in links.get(case.id, [])
+                    ],
                     next_wake_at=case.next_wake_at,
                     last_turn_id=case.last_turn_id,
                     last_turn_at=case.last_turn_at,
@@ -382,10 +452,13 @@ class DeskCaseService:
                     if last
                     else None,
                     turn_count=case.turn_count,
+                    turns_today=today.get(case.id, 0),
+                    turns_per_day=MAX_TURNS_PER_DAY,
                     budget_usd_month=case.budget_usd_month,
                     spent_usd_month=spent.get(case.id, Decimal(0)),
                     paused_at=case.paused_at,
                     paused_by=case.paused_by,
+                    paused_by_name=names.get(case.paused_by) if case.paused_by else None,
                     pause_reason=case.pause_reason,
                     closed_at=case.closed_at,
                     created_at=case.created_at,
@@ -396,9 +469,32 @@ class DeskCaseService:
         return out
 
 
-def _link_read(link: DeskCaseLink) -> DeskCaseLinkRead:
+def _known_kind(subject_type: str) -> SubjectType | None:
+    """A link's kind when the subject registry knows it (`desk_case_links.subject_type` is free
+    text)."""
+    try:
+        kind = SubjectType(subject_type)
+    except ValueError:
+        return None
+    return kind if kind in KINDS else None
+
+
+def _subject(
+    subjects: dict[tuple[SubjectType, uuid.UUID], SubjectRow],
+    subject_type: str,
+    subject_id: uuid.UUID,
+) -> SubjectRow | None:
+    kind = _known_kind(subject_type)
+    return subjects.get((kind, subject_id)) if kind is not None else None
+
+
+def _link_read(link: DeskCaseLink, subject: SubjectRow | None) -> DeskCaseLinkRead:
     return DeskCaseLinkRead(
-        subject_type=link.subject_type, subject_id=link.subject_id, role=DeskLinkRole(link.role)
+        subject_type=link.subject_type,
+        subject_id=link.subject_id,
+        role=DeskLinkRole(link.role),
+        ref=subject.ref if subject else None,
+        label=subject.title if subject else None,
     )
 
 

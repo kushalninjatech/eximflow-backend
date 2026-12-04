@@ -10,8 +10,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy import any_, case, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, array, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TimerStatus
@@ -23,8 +23,10 @@ from app.core.desk_constants import (
     TurnStatus,
 )
 from app.db.after_commit import after_commit
+from app.models.approval import Approval
 from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.models.outbox import Timer
+from app.models.task import Task
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.base import BaseRepository
@@ -248,6 +250,71 @@ class DeskTurnRepository(BaseRepository[DeskTurn]):
             .group_by(DeskTurn.case_id)
         )
         return {cid: Decimal(total) for cid, total in await self.db.execute(stmt)}
+
+    # --- #411 desk case read fields (batched per page, ADR 0451)
+
+    async def ran_since_many(
+        self, case_ids: Sequence[uuid.UUID], since: datetime
+    ) -> dict[uuid.UUID, int]:
+        """`ran_since` for many cases in one query (the daily-cap rule)."""
+        if not case_ids:
+            return {}
+        stmt = (
+            select(DeskTurn.case_id, func.count())
+            .where(
+                DeskTurn.case_id.in_(list(case_ids)),
+                DeskTurn.created_at >= since,
+                DeskTurn.status != TurnStatus.SKIPPED.value,
+            )
+            .group_by(DeskTurn.case_id)
+        )
+        return {cid: int(n) for cid, n in await self.db.execute(stmt)}
+
+    async def newest_completed(self, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, DeskTurn]:
+        """Each case's newest `completed` turn, in one query."""
+        if not case_ids:
+            return {}
+        stmt = (
+            select(DeskTurn)
+            .where(
+                DeskTurn.case_id.in_(list(case_ids)),
+                DeskTurn.status == TurnStatus.COMPLETED.value,
+            )
+            .distinct(DeskTurn.case_id)
+            .order_by(DeskTurn.case_id, DeskTurn.created_at.desc(), DeskTurn.id.desc())
+        )
+        return {t.case_id: t for t in (await self.db.execute(stmt)).scalars()}
+
+    async def approvals_for_cases(
+        self, case_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, builtins.list[Approval]]:
+        """Approvals the cases' turns proposed (any status), in one query."""
+        out: dict[uuid.UUID, builtins.list[Approval]] = {c: [] for c in case_ids}
+        if not case_ids:
+            return out
+        stmt = select(Approval).where(
+            Approval.desk_case_id.in_(list(case_ids)), Approval.dedupe_key.is_not(None)
+        )
+        for row in (await self.db.execute(stmt)).scalars():
+            if row.desk_case_id is not None:
+                out[row.desk_case_id].append(row)
+        return out
+
+    async def tasks_for_cases(
+        self, case_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, builtins.list[Task]]:
+        """Tasks the cases' turns created (dedupe key `desk:<case_id>:...`), in one query."""
+        out: dict[uuid.UUID, builtins.list[Task]] = {c: [] for c in case_ids}
+        if not case_ids:
+            return out
+        prefixes = {f"desk:{c}:": c for c in case_ids}
+        stmt = select(Task).where(Task.dedupe_key.like(any_(array([f"{p}%" for p in prefixes]))))
+        for row in (await self.db.execute(stmt)).scalars():
+            key = row.dedupe_key or ""
+            case_id = prefixes.get(key[: len("desk:") + 37])
+            if case_id is not None:
+                out[case_id].append(row)
+        return out
 
 
 class DeskWakeRepository:

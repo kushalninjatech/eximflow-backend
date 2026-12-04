@@ -15,6 +15,7 @@ from app.core.desk_constants import (
     DeskCaseStatus,
     DeskKey,
     DeskLinkRole,
+    OpenItemState,
     Provenance,
     SelectionReason,
     SelectionSource,
@@ -38,10 +39,41 @@ class OpenItemRead(BaseModel):
     provenance_label: str
 
 
+class DeskNextActionRead(BaseModel):
+    candidate_id: str
+    kind: CandidateKind
+    label: str
+
+
+class DeskPlanItemRead(OpenItemRead):
+    """A plan step on a case, with what is happening to it now (derived at read time)."""
+
+    state: OpenItemState
+    state_label: str
+    # The newest approval / task the desk created for this item (any status).
+    approval_id: uuid.UUID | None
+    task_id: uuid.UUID | None
+    # Set only when state is `scheduled`.
+    scheduled_for: datetime | None
+    # Set only on `done_items`.
+    done_at: datetime | None
+    # Null on done items and on items with no candidate.
+    next_action: DeskNextActionRead | None
+    # True when the desk created an approval or task for this item.
+    proposed_by_desk: bool
+    # The member who decided the item's approval (null: no approval, undecided, decided by a
+    # policy, or no longer a member).
+    decided_by_name: str | None
+
+
 class DeskCaseLinkRead(BaseModel):
     subject_type: str
     subject_id: uuid.UUID
     role: DeskLinkRole
+    # The record's reference and title (null when the caller can't read its kind, the kind is
+    # unknown or the record isn't found).
+    ref: str | None
+    label: str | None
 
 
 class DeskCaseRead(BaseModel):
@@ -50,12 +82,17 @@ class DeskCaseRead(BaseModel):
     desk_name: str
     subject_type: str
     subject_id: uuid.UUID
+    # The record's reference ("EXP-0418") and registry title (null for shipments today).
+    subject_ref: str | None
+    subject_label: str | None
     status: DeskCaseStatus
     status_label: str
     # Is the desk's AI switch on for this workspace (ADR 0080)? Off: the case is kept and
     # readable, and no turn runs.
     ai_enabled: bool
-    open_items: list[OpenItemRead]
+    open_items: list[DeskPlanItemRead]
+    # The steps the desk has finished: state always `done`, newest `done_at` first.
+    done_items: list[DeskPlanItemRead]
     links: list[DeskCaseLinkRead]
     next_wake_at: datetime | None
     last_turn_id: uuid.UUID | None
@@ -63,11 +100,16 @@ class DeskCaseRead(BaseModel):
     last_turn_status: TurnStatus | None
     last_turn_status_label: str | None
     turn_count: int
+    # Turns that ran (status other than `skipped`) since 00:00 UTC, against the daily cap.
+    turns_today: int
+    turns_per_day: int
     # Selector spend this calendar month against the case's monthly budget (USD).
     budget_usd_month: Decimal4
     spent_usd_month: Decimal
     paused_at: datetime | None
     paused_by: uuid.UUID | None
+    # The pauser's name while they are an active member of this workspace.
+    paused_by_name: str | None
     pause_reason: str | None
     closed_at: datetime | None
     created_at: datetime
@@ -116,9 +158,28 @@ class TurnResultRead(BaseModel):
     ref: uuid.UUID | None
 
 
+class TurnSelectionRead(BaseModel):
+    """What a turn chose for one item and what happened, flat (the case screen's turn log)."""
+
+    candidate_id: str
+    item_key: str
+    kind: CandidateKind
+    # The candidate's label.
+    label: str
+    reason_code: SelectionReason
+    defer_until: datetime | None
+    # The result with this candidate id; null if none.
+    outcome: CandidateOutcome | None
+    outcome_label: str | None
+    # The result's ref when the kind is `propose_approval` / `ask_person`.
+    approval_id: uuid.UUID | None
+    task_id: uuid.UUID | None
+
+
 class DeskTurnRead(BaseModel):
     id: uuid.UUID
     case_id: uuid.UUID
+    desk: DeskKey
     seq: int
     trigger: TurnTrigger
     trigger_label: str
@@ -136,6 +197,11 @@ class DeskTurnRead(BaseModel):
     cost_usd: Decimal
     started_at: datetime
     finished_at: datetime
+    items_count: int
+    # True when the selector model chose (`selection.source == "model"`).
+    used_model: bool
+    # `selection.selected` in stored order; ids not among the turn's candidates are skipped.
+    selections: list[TurnSelectionRead]
 
 
 class DeskTurnPage(Page[DeskTurnRead]):
