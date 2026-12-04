@@ -626,3 +626,54 @@ async def test_ac6_rows_of_one_workspace_are_invisible_to_another(
     async with tenant_session(ctx(other_ws), other_ws.sessions) as s:
         for model in (LegalisationJob, LegalisationJobDocument, LegalisationStepRow):
             assert (await s.execute(select(model))).first() is None
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_a_pending_step_cannot_be_rejected(client: httpx.AsyncClient, ws: Workspace) -> None:
+    c = await case(client, ws)
+    job = await start(client, ws, c)
+    r = await step(client, ws, c, job, 3, {"status": "rejected", "reason": "Never seen"})
+    assert (r.status_code, code(r)) == (422, "step_transition_invalid")
+    r = await step(client, ws, c, job, 1, {"status": "rejected", "reason": "Never seen"})
+    assert (r.status_code, code(r)) == (422, "step_transition_invalid")
+    job = ok(await step(client, ws, c, job, 1, {"status": "submitted"}))
+    r = await step(client, ws, c, job, 1, {"status": "rejected", "reason": "Stamp missing"})
+    assert ok(r)["status"] == "blocked"
+
+
+async def test_replacing_steps_with_the_same_chain_keeps_the_rows(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    c = await case(client, ws)
+    job = await start(client, ws, c)
+    same = [{"kind": s["kind"], "authority_name": s["authority_name"]} for s in job["steps"]]
+    r = await client.patch(
+        url(c.sid, job["id"]), json={"steps": same}, headers=if_match(ws.headers(), job["version"])
+    )
+    again = ok(r)
+    assert again["version"] == job["version"]
+    assert [s["id"] for s in again["steps"]] == [s["id"] for s in job["steps"]]
+
+
+async def test_a_done_job_marks_the_requirement_legalised(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    c = await case(client, ws, CI="notary")
+    r = await client.get(f"{SHIPMENTS}/{c.sid}/requirements", headers=ws.headers())
+    assert r.status_code == 200, r.text
+
+    def ci_row(body: dict[str, Any]) -> dict[str, Any]:
+        return next(d for d in body["documents"] if d["document_type_code"] == "CI")
+
+    assert not (ci_row(r.json())["buyer_instructions"] or {}).get("legalised")
+    job = await start(client, ws, c)
+    job = ok(await step(client, ws, c, job, 1, {"status": "submitted"}))
+    job = ok(await step(client, ws, c, job, 1, {"status": "done"}))
+    assert job["status"] == "done"
+    r = await client.get(f"{SHIPMENTS}/{c.sid}/requirements", headers=ws.headers())
+    assert ci_row(r.json())["buyer_instructions"]["legalised"] is True
+    job = ok(await step(client, ws, c, job, 1, {"status": "submitted"}))
+    r = await client.get(f"{SHIPMENTS}/{c.sid}/requirements", headers=ws.headers())
+    assert ci_row(r.json())["buyer_instructions"]["legalised"] is False

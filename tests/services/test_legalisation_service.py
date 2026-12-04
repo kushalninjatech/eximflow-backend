@@ -101,9 +101,22 @@ def test_ac2_step_order_and_status() -> None:
     assert job_status([s.PENDING.value, s.DONE.value]) is JobStatus.IN_PROGRESS
 
 
+def test_pack_chain_wins_over_the_buyer_rule() -> None:
+    pack = [K.NOTARY, K.EMBASSY, K.NOTARY]
+    assert default_chain(["CI"], {"CI": "embassy"}, pack) == [K.NOTARY, K.EMBASSY]
+    assert default_chain(["CI"], {}, pack) == [K.NOTARY, K.EMBASSY]
+    assert default_chain(["CI"], {"CI": "notary"}, []) == [K.NOTARY]
+
+
+def test_rejection_only_follows_a_submission() -> None:
+    s = StepStatus
+    assert s.REJECTED not in STEP_TRANSITIONS[s.PENDING]
+    assert s.REJECTED in STEP_TRANSITIONS[s.SUBMITTED]
+
+
 def test_step_moves() -> None:
     s = StepStatus
-    assert STEP_TRANSITIONS[s.PENDING] == {s.SUBMITTED, s.REJECTED}
+    assert STEP_TRANSITIONS[s.PENDING] == {s.SUBMITTED}
     assert s.DONE not in STEP_TRANSITIONS[s.PENDING]
     assert s.DONE in STEP_TRANSITIONS[s.SUBMITTED]
     assert s.SUBMITTED in STEP_TRANSITIONS[s.REJECTED]

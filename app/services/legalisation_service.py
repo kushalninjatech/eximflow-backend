@@ -53,6 +53,7 @@ from app.repositories.legalisation import LegalisationRepository, LinkedDocument
 from app.repositories.party_document_requirement import PartyDocumentRequirementRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.shipment import ShipmentRepository
+from app.repositories.shipment_requirement import ShipmentDocRequirementRepository
 from app.schemas.approval import MoneyRead
 from app.schemas.legalisation import (
     LegalisationCreate,
@@ -92,12 +93,16 @@ _STEP_AUDITED = (
 
 
 def default_chain(
-    document_type_codes: Sequence[str], rules: dict[str, str | None]
+    document_type_codes: Sequence[str],
+    rules: dict[str, str | None],
+    pack_chain: Sequence[LegalisationStep] = (),
 ) -> builtins.list[LegalisationStep]:
-    """The default steps for these documents: each document's buyer rule gives a chain, and the
-    chains are merged in document order without repeating a step kind. Empty when no document has
-    a rule that asks for legalisation. Destination packs may later supply their own chain here;
-    until then the buyer's rule is the only source."""
+    """The default steps for these documents. A destination pack's chain (E06/E07) wins when it is
+    not empty; otherwise each document's buyer rule gives a chain, and the chains are merged in
+    document order without repeating a step kind. Empty when no document has a rule that asks
+    for legalisation."""
+    if pack_chain:
+        return list(dict.fromkeys(pack_chain))
     out: list[LegalisationStep] = []
     for code in document_type_codes:
         for kind in DEFAULT_CHAINS.get(rules.get(code) or "", ()):
@@ -149,6 +154,7 @@ class LegalisationRepositories:
     shipments: ShipmentRepository
     rules: PartyDocumentRequirementRepository
     timers: TimerRepository
+    requirements: ShipmentDocRequirementRepository
     audit: AuditRepository
     events: EventRepository
 
@@ -198,6 +204,7 @@ class LegalisationService:
         await self._r.jobs.replace_documents(self._ctx.tenant_id, job.id, [d.id for d in documents])
         await self._r.jobs.refresh(job)
         await self._sync_timer(job)
+        await self._sync_requirements(shipment.id)
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
@@ -247,17 +254,19 @@ class LegalisationService:
                 }
         if "steps" in sent and body.steps is not None:
             old_kinds = [s.kind for s in steps]
-            await self._r.jobs.delete_steps(job.id)
-            await self._r.jobs.add_steps(self._steps(job, body.steps))
             new_kinds = [s.kind.value for s in body.steps]
+            # Same chain: keep the rows, so step ids stay valid under the unchanged ETag.
             if old_kinds != new_kinds or [s.authority_name for s in steps] != [
                 s.authority_name for s in body.steps
             ]:
+                await self._r.jobs.delete_steps(job.id)
+                await self._r.jobs.add_steps(self._steps(job, body.steps))
                 diff["steps"] = {"from": old_kinds, "to": new_kinds}
         if not diff:
             return (await self._reads([job]))[0]
         await self._touch(job)
         await self._sync_timer(job)
+        await self._sync_requirements(shipment.id)
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -321,6 +330,7 @@ class LegalisationService:
         await self._touch(job)
         new_status = job_status([s.status for s in steps])
         await self._sync_timer(job)
+        await self._sync_requirements(shipment.id)
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -357,6 +367,7 @@ class LegalisationService:
         job.archived_at = clock.now()
         await self._touch(job)
         await self._r.timers.cancel_for_subject(SUBJECT, job.id)
+        await self._sync_requirements(shipment.id)
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.ARCHIVE,
@@ -509,6 +520,27 @@ class LegalisationService:
         job.updated_by = self._ctx.actor_id
         await self._r.jobs.flush()
         await self._r.jobs.refresh(job)
+
+    async def _sync_requirements(self, shipment_id: uuid.UUID) -> None:
+        """Mark the shipment's requirement rows `legalised` in their buyer instructions while a
+        live, done job covers that document type (append-only hook, ADR 0361 section 10)."""
+        jobs = await self._r.jobs.live_for_shipment(shipment_id)
+        steps = await self._r.jobs.steps_for([j.id for j in jobs])
+        linked = await self._r.jobs.linked_documents([j.id for j in jobs])
+        covered = {
+            d.document_type_code
+            for j in jobs
+            if job_status([s.status for s in steps[j.id]]) == JobStatus.DONE
+            for d in linked[j.id]
+        }
+        for row in await self._r.requirements.for_shipment(shipment_id):
+            current = row.buyer_instructions
+            if current is None or bool(current.get("legalised")) == (
+                row.document_type_code in covered
+            ):
+                continue
+            row.buyer_instructions = {**current, "legalised": row.document_type_code in covered}
+        await self._r.jobs.flush()
 
     async def _sync_timer(self, job: LegalisationJob) -> None:
         """One reminder per job and needed-by date; a moved date or a finished job cancels the

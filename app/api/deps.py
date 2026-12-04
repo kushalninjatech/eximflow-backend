@@ -3975,6 +3975,7 @@ def get_origin_certificate_service(
 # --- #325 legalisation (ADR 0361)
 from app.repositories.legalisation import LegalisationRepository  # noqa: E402
 from app.repositories.shipment import ShipmentRepository  # noqa: E402
+from app.repositories.shipment_requirement import ShipmentDocRequirementRepository  # noqa: E402
 from app.services.legalisation_service import (  # noqa: E402
     LegalisationRepositories,
     LegalisationService,
@@ -3993,6 +3994,7 @@ def get_legalisation_service(
             shipments=ShipmentRepository(db),
             rules=PartyDocumentRequirementRepository(db),
             timers=TimerRepository(db),
+            requirements=ShipmentDocRequirementRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
         ),

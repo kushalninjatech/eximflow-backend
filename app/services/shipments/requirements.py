@@ -229,6 +229,17 @@ def buyer_instructions(rule: PartyDocumentRequirement) -> dict[str, Any]:
     }
 
 
+# --- #325 legalisation (ADR 0361): `legalised` is set by the legalisation service while a done
+# job covers the document; a recompute keeps it.
+def keep_legalised(
+    fresh: dict[str, Any] | None, previous: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if fresh is not None and previous is not None and previous.get("legalised"):
+        return {**fresh, "legalised": True}
+    return fresh
+
+
+# --- end #325
 def live_status(
     row: ShipmentDocRequirement, documents: Sequence[StatusFact]
 ) -> tuple[RequiredDocStatus, uuid.UUID | None]:
@@ -421,13 +432,16 @@ class RequirementSync:
                 "depends_on": [d.model_dump(mode="json") for d in doc.depends_on],
                 "rules_source": source,
                 "computed_at": now,
-                "buyer_instructions": next(
-                    (
-                        buyer_instructions(by_rule[hit.rule_key])
-                        for hit in doc.reasons
-                        if hit.pack_code == BUYER_PACK and hit.rule_key in by_rule
+                "buyer_instructions": keep_legalised(  # --- #325
+                    next(
+                        (
+                            buyer_instructions(by_rule[hit.rule_key])
+                            for hit in doc.reasons
+                            if hit.pack_code == BUYER_PACK and hit.rule_key in by_rule
+                        ),
+                        None,
                     ),
-                    None,
+                    row.buyer_instructions if row is not None else None,
                 ),
                 **kind_values(doc),  # --- #128
             }

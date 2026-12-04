@@ -29,10 +29,10 @@ bank presentation. The buyer's rules already say *which* method (`legalisation` 
    `consulate` gives [chamber, ministry, consulate]; `apostille` gives [notary, apostille];
    `notary` gives [notary]. With several documents the chains are merged in document order without
    repeating a kind. The real chain differs by country pair and is destination-pack data (E06/E07):
-   when a pack provides a chain, it wins. That is a read-side hook only (`default_chain`); no pack
+   when a pack provides a chain, it wins. That is a read-side hook only (`default_chain(..., pack_chain=)`: a non-empty pack chain wins); no pack
    field is added here. When no document has a rule that asks for legalisation and the request
    gives no steps, the answer is 422 `legalisation_steps_required`: we don't invent a chain.
-4. **Steps** move `pending -> submitted -> done`, or `rejected` (with a reason, 422
+4. **Steps** move `pending -> submitted -> done`, or `rejected` (only from `submitted`: an authority has to have seen it; with a reason, 422
    `reason_required`). A step can't be submitted before the one before it is done (422
    `step_transition_invalid`); a rejected step can be submitted again or reset; a done step can be
    reopened only while the next step is still pending. Dates follow the move (today when not
@@ -54,9 +54,11 @@ bank presentation. The buyer's rules already say *which* method (`legalisation` 
    nothing.
 9. **Archive, not delete.** `DELETE` sets `archived_at` and cancels the reminder; steps and document
    links stay.
-10. **Requirements.** The shipment's requirement rows already show the buyer's legalisation
-    instruction as a note; they have no "met" dimension for it, so no hook was added. Showing a
-    requirement's legalisation as met once its job is done is left for a later ticket.
+10. **Requirements.** The requirement rows carry the buyer's instruction in `buyer_instructions`.
+    An additive flag `legalised` (true while a live, done job covers the document type, false
+    after it reopens or is archived) is set there by the legalisation service after each write,
+    and kept by a requirements recompute (`keep_legalised`). Rows without buyer instructions are
+    left alone.
 
 ## Consequences
 

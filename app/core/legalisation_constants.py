@@ -71,7 +71,7 @@ DEFAULT_CHAINS: Final[dict[str, tuple[LegalisationStep, ...]]] = {
 # Status moves a person may make on a step (the same status is a no-op edit of its other fields).
 # `done` can be reopened only while no later step has started (checked by the service).
 STEP_TRANSITIONS: Final[dict[StepStatus, frozenset[StepStatus]]] = {
-    StepStatus.PENDING: frozenset({StepStatus.SUBMITTED, StepStatus.REJECTED}),
+    StepStatus.PENDING: frozenset({StepStatus.SUBMITTED}),  # a step is rejected by its authority
     StepStatus.SUBMITTED: frozenset({StepStatus.DONE, StepStatus.REJECTED, StepStatus.PENDING}),
     StepStatus.REJECTED: frozenset({StepStatus.SUBMITTED, StepStatus.PENDING}),
     StepStatus.DONE: frozenset({StepStatus.SUBMITTED}),
