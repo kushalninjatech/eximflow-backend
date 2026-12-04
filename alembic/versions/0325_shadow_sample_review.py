@@ -1,7 +1,7 @@
 """a reviewer's note on a shadow-mode sample
 
 Revision ID: 0325
-Revises: 0468
+Revises: 0310
 Create Date: 2026-12-04
 
 Written by hand (ADR 0212, BM-203).
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0325"
-down_revision: str | None = "0468"
+down_revision: str | None = "0310"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

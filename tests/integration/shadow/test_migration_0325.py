@@ -17,7 +17,7 @@ from tests.integration.test_migrations import empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0468"
+PARENT = "0310"
 NEW = {"reviewed_at", "reviewed_by", "review_note"}
 
 
