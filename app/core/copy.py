@@ -7362,3 +7362,5 @@ DG_DECLARATION_FIELD_LABELS: Final[dict[str, str]] = {
     "status": "Status",
 }
 EVENT_LINES.update({"shipment.dg_declaration_updated": "{ref}: DG declaration changed"})
+
+
