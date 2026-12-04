@@ -3665,3 +3665,32 @@ def get_load_plan_service(db: AsyncSession = DB) -> LoadPlanService:
     return LoadPlanService(
         ShipmentRepositories.from_session(db), ProductDGRepository(db), ContainerTypeRepository(db)
     )
+
+
+# --- #241 bank facilities
+from app.repositories.bank_facility import BankFacilityRepository  # noqa: E402
+from app.services.bank_facility_service import (  # noqa: E402
+    BankFacilityRepositories,
+    BankFacilityService,
+)
+
+
+def get_bank_facility_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> BankFacilityService:
+    """Trade-finance facilities and their drawdowns: finance data."""
+    return BankFacilityService(
+        ctx,
+        BankFacilityRepositories(
+            facilities=BankFacilityRepository(db),
+            lookups=BankLookupRepository(db),
+            submissions=BankSubmissionRepository(db),
+            tenants=TenantRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+    )

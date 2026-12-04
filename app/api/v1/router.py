@@ -338,3 +338,9 @@ api_router.include_router(share_links.router)
 from app.api.v1.endpoints import load_plan  # noqa: E402
 
 api_router.include_router(load_plan.router)
+
+
+# --- #241 bank facilities
+from app.api.v1.endpoints import bank_facilities  # noqa: E402
+
+api_router.include_router(bank_facilities.router)

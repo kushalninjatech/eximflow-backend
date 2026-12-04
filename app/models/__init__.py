@@ -608,3 +608,9 @@ __all__ += ["CommissionAgreement"]
 from app.models.share_link import ShareLink  # noqa: E402
 
 __all__ += ["ShareLink"]
+
+
+# --- #241 bank facilities
+from app.models.bank_facility import BankFacility, FacilityDrawdown  # noqa: E402
+
+__all__ += ["BankFacility", "FacilityDrawdown"]
