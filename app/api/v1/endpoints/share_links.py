@@ -21,7 +21,10 @@ router = APIRouter(prefix="/share-links", tags=["share-links"])
 
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
-SCREENS = screens("SHP-21")
+# The API plan's row maps the writes to the share dialog and the public page it feeds (SHP-21,
+# POR-01). The plan has no row for the two reads yet, so they carry no `x-screens` (the plan and
+# `x-screens` must agree, `scripts/api_coverage.py`); they are tagged `share-links`.
+SCREENS = screens("SHP-21", "POR-01")
 ShareLinkSvc = Annotated[ShareLinkService, Depends(get_share_link_service)]
 
 
@@ -60,7 +63,6 @@ async def create_share_link(
     response_model=Page[ShareLinkRead],
     dependencies=READ,
     summary="Share links, newest first",
-    openapi_extra=SCREENS,
 )
 async def list_share_links(
     service: ShareLinkSvc,
@@ -78,7 +80,6 @@ async def list_share_links(
     response_model=ShareLinkRead,
     dependencies=READ,
     summary="A share link",
-    openapi_extra=SCREENS,
 )
 async def get_share_link(share_link_id: uuid.UUID, service: ShareLinkSvc) -> ShareLinkRead:
     """Never carries the token or URL."""
