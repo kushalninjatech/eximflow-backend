@@ -1,7 +1,7 @@
 """package labels: the LABELS document type
 
 Revision ID: 0441
-Revises: 0433
+Revises: 0432
 Create Date: 2026-12-04
 
 ADR 0360. `LABELS` (carton, drum and pallet labels printed from the packing list) becomes a
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0441"
-down_revision: str | None = "0433"
+down_revision: str | None = "0432"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
