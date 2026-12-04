@@ -15,9 +15,12 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.ca.customs import CAD
+from app.packs.ca.customs import EXPORT_DECLARATION as EXPORT_SCHEMA
 from app.packs.ca.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
+    CUSTOMS_VALUE_RULES,
     DOCUMENT_LANGUAGES,
     RESIDENCY,
     RETENTION,
@@ -71,8 +74,10 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EXPORT_DECLARATION", "Export declaration", EXPORT, "CERS"),
-        DeclarationType("CAD", "Commercial Accounting Declaration", IMPORT, "CARM"),
+        DeclarationType(
+            "EXPORT_DECLARATION", "Export declaration", EXPORT, "CERS", schema=EXPORT_SCHEMA
+        ),
+        DeclarationType("CAD", "Commercial Accounting Declaration", IMPORT, "CARM", schema=CAD),
     ),
     incentive_programs=(
         IncentiveProgram("DRAWBACK", "Duty drawback", kind=ProgrammeKind.DRAWBACK),
@@ -102,6 +107,7 @@ PACK = CountryPack(
     ),
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
+    customs_value=CUSTOMS_VALUE_RULES,
     advance_filings=ADVANCE_FILINGS,
     residency=RESIDENCY,
     registrations=REGISTRATIONS,
