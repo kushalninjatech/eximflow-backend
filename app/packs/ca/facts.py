@@ -11,8 +11,11 @@ from app.packs.facts import (
     AdvanceFiling,
     DeadlineEvent,
     Destination,
+    DocumentLanguageRule,
     FilingDeadline,
     FilingParty,
+    HolidaySource,
+    PackCalendar,
     Residency,
     ResidencyRule,
     RetentionRule,
@@ -20,6 +23,8 @@ from app.packs.facts import (
     TaxEffect,
     TaxTreatment,
     TransportMode,
+    Weekday,
+    to_verify,
     verified,
 )
 
@@ -192,3 +197,42 @@ RESIDENCY: Final = Residency(
         ),
     ),
 )
+
+# --- #129 Canada identity: calendar and document languages
+# Canada Labour Code general holidays for federally regulated employers; read 2026-12-04.
+FEDERAL_HOLIDAYS: Final = (
+    "https://www.canada.ca/en/services/jobs/workplace/federal-labour-standards/"
+    "vacations-holidays.html (read 2026-12-04)"
+)
+
+CALENDAR: Final = (
+    PackCalendar(
+        weekend=(Weekday.SAT, Weekday.SUN),
+        holiday_source=HolidaySource.PYTHON_HOLIDAYS,
+        holiday_country="CA",
+        notes=(
+            "With no province, only the holidays observed across Canada apply (New Year's Day, "
+            "Good Friday, Canada Day, Labour Day, Christmas Day).",
+            "Federally regulated employers give ten general holidays under the Canada Labour "
+            "Code; each province and territory sets its own list, so a workspace's province "
+            "adds its holidays once it is known.",
+        ),
+        provenance=to_verify(
+            FEDERAL_HOLIDAYS,
+            what=(
+                "Customs broker (Canada): confirm Saturday and Sunday are the weekend for CBSA "
+                "and bank deadlines, and that the holidays observed across Canada are the right "
+                "default when the province is not known."
+            ),
+        ),
+    ),
+)
+
+# No federal rule found that binds the language of B2B trade documents: the Official Languages
+# Act binds federal institutions and the Consumer Packaging and Labelling Act binds consumer
+# product labels, not invoices or packing lists. So the pack states nothing.
+# TODO(verify): Quebec's Charter of the French Language s.57 has invoices drawn up in French;
+# the primary text (legisquebec.gouv.qc.ca) could not be read, and a rule for one province
+# needs a subdivision the language rules don't carry yet.
+DOCUMENT_LANGUAGES: Final[tuple[DocumentLanguageRule, ...]] = ()
+# --- end #129
