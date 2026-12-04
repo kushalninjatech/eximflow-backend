@@ -96,6 +96,12 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Build tickets (core modules)
 
+### Tests that read events must not rely on row order (2026-12-04, #235 → #443)
+- **Symptom:** `test_supplier_rfqs_api` failed on dev about one run in three: `events[-1]` was not the event the test expected.
+- **Cause:** the events query has no `ORDER BY`, so two events written in the same transaction come back in any order.
+- **Fix:** #443 (test-only): select events by `type` and assert membership or count, not position.
+- **Rule:** reviewers reject `events[-1]` / `events[0]` on an unordered query. Filter by type, or order by a column that really orders.
+
 ### A "must agree" guard over N records has to be transitive (2026-12-04, #199 review)
 - **Symptom:** review blocker: merge compared each source only with the target and skipped currency when either side had none. Target with no valued lines + source USD + source EUR passed, and the merged shipment held two currencies (which `_check_currency` forbids on every line add).
 - **Cause:** a pairwise "target vs each" check with a "None agrees with anything" escape isn't transitive: None matches A and B, but A ≠ B.
@@ -145,6 +151,23 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### `train_resolve.py` can drop hand-written API_PLAN rows (2026-12-04, s4)
+- **Symptom:** after a train merge, `tests/scripts/test_api_coverage` failed: #45's `GET /exceptions` row had gone from `docs/product/API_PLAN.md`.
+- **Cause:** the resolver keeps one side of API_PLAN.md, and that file has rows written by hand, not just generated statuses.
+- **Fix:** took the other side, re-added the ticket's own rows, then `make api-coverage verify-report`.
+- **Rule:** after any merge that touches API_PLAN.md, run `tests/scripts` before pushing. A failing coverage test means a lost row, not a stale status.
+
+### A PR that conflicts with dev gets no CI run (2026-12-04, s4, train 7)
+- **Symptom:** a train's PRs waited for checks for hours. `statusCheckRollup` was empty.
+- **Cause:** GitHub builds the `pull_request` merge ref only when the branch merges cleanly into the base. A conflicting PR gets no run at all.
+- **Fix:** merged origin/dev into the branch (resolve, mypy, tests/scripts), pushed, and waited for the run on the new head SHA.
+- **Rule:** a watcher waits for checks *on the current head SHA* with a time limit (20 × 30 s). If none appear, check `gh pr view --json mergeable` before waiting longer.
+
+### Each squash to dev starts a full dev run; older ones are cancelled (2026-12-04, s4)
+- **Symptom:** dev runs showed as "cancelled" in a long merge train.
+- **Cause:** the workflow's `concurrency` cancels an in-flight dev run when a newer push arrives.
+- **Rule:** only the newest dev run counts. Don't rerun cancelled ones. Don't cancel dev runs by hand either; the auto-mode classifier blocks it, and that's fine.
+
 ### "Keep both" in the register duplicates a ticket that reaches a branch twice (2026-12-05, #176)
 - **Symptom:** `tests/scripts/test_verify_report.py::test_entries_are_complete` failed with `US-…: duplicate id` (10 ids). #176's branch started from #183's pre-review commit; stacking then merged #183's final branch and dev (#183 squashed), and the keep-both resolution kept #183's block twice.
 - **Fix:** keep one copy per id, the one identical to dev's (the reviewed, merged version); drop the rest. Check with `grep "^  - id: " docs/reference/verify_register.yaml | sort | uniq -d`.
@@ -179,6 +202,23 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### Never edit a bash script while a background job is running it (2026-12-04, s4)
+- **Symptom:** a background `ship.sh` died with a syntax error at a line that had nothing wrong with it, right after the script was edited.
+- **Cause:** bash reads a script while it runs it, so the running copy picked up bytes from the new version at a shifted offset.
+- **Fix:** stopped the broken jobs, put the change in a new file (`ship2.sh`), and restarted.
+- **Rule:** to change a script that jobs are using, copy it to a new name. Edit the original only when nothing is running it.
+
+### CI image-pull flake: `ImageNotFound redis:…` (2026-12-04, s4, #249)
+- **Symptom:** the tests shard failed before any test ran, with Docker `ImageNotFound` for a service image.
+- **Fix:** `gh run rerun <run-id> --failed`, then merge on green.
+- **Rule:** an infra failure with no test output is a rerun, not a code fix.
+
+### Resuming a workflow needs its `args` again (2026-12-04, s4)
+- **Symptom:** `Workflow(resumeFromRunId=…)` failed with `args.tickets` undefined.
+- **Cause:** the resume doesn't carry the original `args` forward.
+- **Fix:** recovered the args from the session transcript and passed them again with the resume.
+- **Rule:** save every wave's args to a scratch JSON file before launching. A resume passes the same file's contents.
 
 ### Never `git commit -a` right after a merge that may have conflicted (2026-12-05, s5)
 - **Symptom:** `git merge origin/dev && …; git commit -qam …` committed `<<<<<<<` markers into LESSONS.md and stack_fix.py. The merge had failed (a squash of the branch's own earlier PR), and `-a` staged the conflicted files as resolved.

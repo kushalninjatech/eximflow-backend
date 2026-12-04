@@ -727,6 +727,69 @@ items:
     anchors:
       - {data: "pack:AE:customs_value:levy:IMPORT_VAT"}
   # --- end #114
+  # --- #126 UAE VAT on exports
+  - id: AE-EXPORT-ZERO-RATE
+    country: AE
+    topic: Zero rate on exported goods
+    assumed: Goods exported outside the GCC Implementing States (or put into customs suspension) are zero-rated under art. 45(1) on the conditions of Executive Regulation art. 30; no invoice legend and no registration beyond VAT is required, and an in-scope supplier's export invoice needs the UAE e-invoice.
+    used_in: Invoice tax treatment for AE export invoices (invoice-tax, ADR 0231).
+    why: A wrong treatment charges 5% on exports or zero-rates a supply that doesn't qualify.
+    source: Federal Decree-Law No. 8 of 2017 arts. 3 and 45(1) (mof.gov.ae consolidation 3.12.25); VAT Executive Regulation art. 30 as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED"}
+  - id: AE-EXPORT-EVIDENCE
+    country: AE
+    topic: Export evidence and its 90 days
+    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps the customs declaration with commercial evidence (air, sea or land waybill or manifest; a bill of lading counted as the sea carrier's document) a shipping certificate with official evidence (customs' exit certificate), or, for goods put into customs suspension, the customs declaration proving the suspension of customs duties (art. 30(1)(b)(3)); otherwise VAT is charged at 5% (art. 30(9))."
+    used_in: Export evidence deadline and documents on AE export invoices and shipments.
+    why: A wrong deadline or document list lets the zero rate lapse unnoticed, or chases documents the FTA doesn't need.
+    source: VAT Executive Regulation art. 30(1), (4), (7) and (9) as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED:evidence"}
+      - {path: app/packs/ae/facts.py, text: "is inferred: art. 30(4)(b) lists air, sea and land waybills"}
+  - id: AE-DESIGNATED-ZONE-VAT
+    country: AE
+    topic: Supplies into Designated Zones
+    assumed: No Designated Zone treatment is modelled; moving goods into a Designated Zone from the State is not an export (art. 30(3)), and how such supplies are taxed was not read.
+    used_in: Invoice tax treatments for AE workspaces (none for Designated Zones).
+    why: Supplies to free-zone customers are common; without a treatment they get no guidance.
+    source: Federal Decree-Law No. 8 of 2017 arts. 50-52; VAT Executive Regulation art. 51 (not yet read for the pack).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "no DESIGNATED_ZONE treatment"}
+  - id: AE-E-INVOICE-AMENDMENTS
+    country: AE
+    topic: E-invoicing amendments of 2026
+    assumed: "The verified UAE_E_INVOICE row keeps Decisions 243 and 244 of 2025 as published: phase 1 (revenue AED 50 million or more) says the Accredited Service Provider is appointed by 31 Jul 2026; Decision 66/2026 moved that to 30 Oct 2026 (go-live 1 Jan 2027 unchanged) and Decision 197/2026 (from 1 Oct 2026) amends Decision 243's exclusions and storage."
+    used_in: E-invoice scheme shown on the AE country pack; the e-invoice reference an in-scope AE export invoice needs.
+    why: The scheme's scope text and exclusions are out of date, though its implementation dates and thresholds are unchanged.
+    source: "Ministerial Decision No. 66 of 2026 amending Decision 244 of 2025, art. 1 (https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf); Ministerial Decision No. 197 of 2026 amending Decision 243 of 2025, arts. 2 (new art. 4 exclusions, incl. same-tax-group transactions for 24 months from 1 Jan 2027; new art. 11 storage) and 4 (in force 1 Oct 2026) (https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf); both read 2026-12-04. Raised with the owner on #126 (ticket §11: verified e-invoice fields are not edited here)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider"}
+  - id: AE-MOFA-ATTESTATION
+    country: AE
+    topic: MoFA attestation of import documents
+    assumed: A commercial invoice for goods imported into the UAE valued at AED 10,000 or more is attested by the Ministry of Foreign Affairs through eDAS (AED 150, paid within 14 days of the customs declaration; AED 500 fine per invoice after that), in every emirate, unless exempt (GCC-made goods, goods discharged in a free zone); the certificate of origin is attested with it only where the relevant authority requires it (the MoFA FAQ is inconsistent on whether that is every import).
+    used_in: Declarations printed on commercial invoices and certificates of origin a UAE company issues on its imports (ADR 0124).
+    why: Unattested import invoices are fined per invoice; a certificate of origin attested when not required costs a fee for nothing.
+    source: Dubai Customs Notice 11/2022 (dubaicustoms.gov.ae, under Cabinet Decision 38/2022 as amended by 94/2022, in force 1 Feb 2023); MoFA eDAS 2.0 service page and FAQs (mofa.gov.ae), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/documents.py, text: "MoFA attestation of import invoices and certificates of origin"}
+  - id: AE-NO-EXCHANGE-CONTROL
+    country: AE
+    topic: No exchange control or proceeds repatriation rule
+    assumed: The UAE has no exchange control and no rule requiring export proceeds to be repatriated or surrendered; profits can be repatriated in full.
+    used_in: AE country pack notes; realisation tracking (none for AE).
+    why: If a rule existed, AE exporters would miss a proceeds deadline the product doesn't track.
+    source: UAE Ministry of Economy, "No Income Tax and Full Profit Transfer" (moet.gov.ae); CBUAE Working Paper No. 4 (open capital account, centralbank.ae), read 2026-12-04. A Central Bank regulation stating it was not found.
+    expert: banker
+    anchors:
+      - {path: app/packs/ae/pack.py, text: "that the UAE has no exchange control and no rule to repatriate"}
+  # --- end #126
 
   # ------------------------------------------------------------------------- others
   - id: BD-STAT-SUFFIX
@@ -998,6 +1061,548 @@ items:
     expert: customs broker
     anchors:
       - {path: app/packs/eu/customs.py, text: "release and exit results as the declaration's events"}
+  # --- #218 EU member-state retention and AEO, REX, BTI
+  - id: EU-AT-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Austria"
+    assumed: "Books, records and their vouchers; business papers relevant to tax: 8 years from end of calendar year (Bundesabgabenordnung § 132(1): seven years from the end of the calendar year of the entries (vouchers and business papers: of the year they relate to); one year added because, with a non-calendar financial year, the period runs from the end of the calendar year in which the financial year ends)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Bundesabgabenordnung § 132(1) (RIS, ris.bka.gv.at), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_RECORDS:AT"}
+  - id: EU-CZ-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Czechia"
+    assumed: "Accounting documents, books and records: 5 years from end of fiscal year (Zákon o účetnictví (563/1991 Sb.) § 31(2)(b) and (c): five years from the end of the accounting period they relate to); VAT tax documents (invoices issued and received): 10 years from end of calendar year (Zákon o DPH (235/2004 Sb.) § 35: ten years from the end of the tax period in which the supply took place)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Zákon o účetnictví 563/1991 § 31 and zákon o DPH 235/2004 § 35 (Finanční správa pages; e-Sbírka), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_RECORDS:CZ"}
+      - {data: "pack:EU:retention:TAX_DOCUMENTS:CZ"}
+  - id: EU-DK-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Denmark"
+    assumed: "Bookkeeping and accounting material: 5 years from end of fiscal year (Bogføringsloven § 12: five years from the end of the financial year the material relates to)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Bogføringsloven § 12 (Skattestyrelsen, Den juridiske vejledning A.B.3.1.3; retsinformation.dk), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_RECORDS:DK"}
+  - id: EU-EE-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Estonia"
+    assumed: "Accounting source documents and registers: 7 years from end of fiscal year (Raamatupidamise seadus § 12: seven years from the end of the financial year in which the transaction was recorded)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Raamatupidamise seadus § 12 (Rahandusministeerium guidance; Riigi Teataja), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_RECORDS:EE"}
+  - id: EU-ES-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Spain"
+    assumed: "Books, correspondence, documentation and receipts of the business: 6 years from end of fiscal year (Código de Comercio art. 30.1: six years from the last entry made in the books)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Código de Comercio art. 30.1 (BOE consolidated text), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BUSINESS_RECORDS:ES"}
+  - id: EU-FI-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Finland"
+    assumed: "Financial statements, annual report, books and their lists: 10 years from end of fiscal year (Kirjanpitolaki 2 luku 10 § 1 mom.: ten years from the end of the financial year); Vouchers, business correspondence and other accounting material: 7 years from end of calendar year (Kirjanpitolaki 2 luku 10 § 2 mom.: six years from the end of the year in which the financial year ended; one year added for a non-calendar financial year)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Kirjanpitolaki 2 luku 10 § (suomi.fi and Vero guidance; Finlex), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_STATEMENTS:FI"}
+      - {data: "pack:EU:retention:ACCOUNTING_VOUCHERS:FI"}
+  - id: EU-GR-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Greece"
+    assumed: "Accounting records: 5 years from end of fiscal year (Law 4308/2014 art. 7(1): five years from the end of the period, or longer where other legislation says so)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Law 4308/2014 art. 7(1) (AADE legal library elib.aade.gr), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_RECORDS:GR"}
+  - id: EU-HR-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Croatia"
+    assumed: "Business books and the bookkeeping documents behind them: 11 years from end of fiscal year (Zakon o računovodstvu (NN 85/2024) arts. 10(2), 10(8) and 13: at least eleven years from the last day of the business year)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Zakon o računovodstvu NN 85/2024 arts. 10 and 13, amended NN 151/2025 (Narodne novine), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_DOCUMENTS:HR"}
+  - id: EU-IE-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Ireland"
+    assumed: "Records and linking documents (invoices, statements, receipts): 6 years from the end of the transaction (Taxes Consolidation Act 1997 s. 886: six years from the completion of the transactions, acts or operations they relate to)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Taxes Consolidation Act 1997 s. 886 (Revenue Tax and Duty Manual 38-03-17), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:TAX_RECORDS:IE"}
+  - id: EU-IT-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Italy"
+    assumed: "Accounting records, invoices and letters received and sent: 10 years from end of fiscal year (Codice civile art. 2220: ten years from the date of the last entry; invoices, letters and telegrams received and copies of those sent for the same period)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Codice civile art. 2220 (Normattiva), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_INVOICES:IT"}
+  - id: EU-LU-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Luxembourg"
+    assumed: "Books, supporting documents and correspondence: 10 years from end of fiscal year (Code de commerce art. 16: the documents of arts. 11, 12, 14 and 15 are kept ten years from the close of the financial year they relate to)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Code de commerce art. 16 (Legilux), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_INVOICES:LU"}
+  - id: EU-LV-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Latvia"
+    assumed: "Inventory lists, accounting registers and accounting organisation documents: 10 years from end of calendar year (Grāmatvedības likums art. 28(2): ten years); Supporting documents: 5 years from end of calendar year (Grāmatvedības likums art. 28(5): as long as needed to trace the transaction, at least five years)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Grāmatvedības likums art. 28 (likumi.lv), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_REGISTERS:LV"}
+      - {data: "pack:EU:retention:SUPPORTING_DOCUMENTS:LV"}
+  - id: EU-MT-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Malta"
+    assumed: "VAT records, invoices and supporting documents: 6 years from end of calendar year (Value Added Tax Act (Cap. 406) art. 48(4): at least six years from the end of the year to which they relate)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Value Added Tax Act Cap. 406 art. 48(4) (legislation.mt), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:VAT_RECORDS:MT"}
+  - id: EU-PL-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Poland"
+    assumed: "Tax books and the documents behind them: 6 years from end of calendar year (Ordynacja podatkowa art. 86 § 1 with art. 70 § 1: until the tax liability is time-barred, five years from the end of the calendar year in which the tax fell due)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Ordynacja podatkowa arts. 70 § 1 and 86 § 1, Dz.U. 2026 poz. 622 (api.sejm.gov.pl), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:TAX_RECORDS:PL"}
+  - id: EU-PT-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Portugal"
+    assumed: "Books, accounting records and their supporting documents: 10 years from end of fiscal year (Código do IRC art. 123.º(4): ten years)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Código do IRC art. 123.º(4) (Portal das Finanças), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_RECORDS:PT"}
+  - id: EU-RO-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Romania"
+    assumed: "Mandatory accounting registers and supporting documents: 10 years from end of fiscal year (Legea contabilității 82/1991 art. 25(1): ten years from the close of the financial year in which they were drawn up)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Legea contabilității 82/1991 art. 25 (ANAF guide 2020; legislatie.just.ro), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:BOOKS_AND_INVOICES:RO"}
+  - id: EU-SE-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Sweden"
+    assumed: "Accounting information (räkenskapsinformation): 8 years from end of calendar year (Bokföringslag (1999:1078) 7 kap. 2 §: until the end of the seventh year after the end of the calendar year in which the financial year closed; one year added for a non-calendar financial year)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Bokföringslag (1999:1078) 7 kap. 2 § (riksdagen.se), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_RECORDS:SE"}
+  - id: EU-SI-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Slovenia"
+    assumed: "Copies of invoices issued and invoices received: 10 years from end of calendar year (Zakon o davku na dodano vrednost (ZDDV-1) art. 86: ten years after the end of the year the invoices relate to)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "ZDDV-1 art. 86 (SPOT business portal; pisrs.si), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:INVOICES:SI"}
+  - id: EU-SK-RECORD-RETENTION
+    country: EU
+    topic: "Record retention in Slovakia"
+    assumed: "Accounting documents, books and records: 10 years from end of calendar year (Zákon o účtovníctve (431/2002 Z. z.) § 35(3): ten years following the year they relate to)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "A wrong period or start deletes statutory records early or keeps them too long."
+    source: "Zákon o účtovníctve 431/2002 § 35 (Finančná správa FAQ; slov-lex.sk), read 2026-12-04."
+    expert: "tax adviser"
+    anchors:
+      - {data: "pack:EU:retention:ACCOUNTING_RECORDS:SK"}
+  - id: EU-BE-RECORD-RETENTION-UNSOURCED
+    country: EU
+    topic: "Record retention in Belgium (no row yet)"
+    assumed: "No Belgium row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
+    source: "Wetboek btw art. 60 and Wetboek van economisch recht art. III.86 (ejustice.just.fgov.be; FOD Financiën)."
+    expert: "tax adviser"
+    anchors:
+      - {path: app/packs/eu/retention.py, text: "Belgium record retention"}
+  - id: EU-BG-RECORD-RETENTION-UNSOURCED
+    country: EU
+    topic: "Record retention in Bulgaria (no row yet)"
+    assumed: "No Bulgaria row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
+    source: "Zakon za schetovodstvoto art. 12 (minfin.bg; lex.bg)."
+    expert: "tax adviser"
+    anchors:
+      - {path: app/packs/eu/retention.py, text: "Bulgaria record retention"}
+  - id: EU-CY-RECORD-RETENTION-UNSOURCED
+    country: EU
+    topic: "Record retention in Cyprus (no row yet)"
+    assumed: "No Cyprus row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
+    source: "VAT Law art. 43 and Tenth Annex (Tax Department, mof.gov.cy); Companies Law Cap. 113."
+    expert: "tax adviser"
+    anchors:
+      - {path: app/packs/eu/retention.py, text: "Cyprus record retention"}
+  - id: EU-HU-RECORD-RETENTION-UNSOURCED
+    country: EU
+    topic: "Record retention in Hungary (no row yet)"
+    assumed: "No Hungary row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
+    source: "Számviteli törvény (2000. évi C.) 169. § (njt.hu)."
+    expert: "tax adviser"
+    anchors:
+      - {path: app/packs/eu/retention.py, text: "Hungary record retention"}
+  - id: EU-LT-RECORD-RETENTION-UNSOURCED
+    country: EU
+    topic: "Record retention in Lithuania (no row yet)"
+    assumed: "No Lithuania row: its primary source didn't answer on 2026-12-04, so the union default applies until sourced: the union-wide customs row (customs declarations 3 years) and, for workspace deletion, the `_global` default of 7 years from issue for trade records (registry.record_retention, ADR 0230 §6)."
+    used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
+    why: "Without the national row a workspace keeps books and invoices for the 7-year default, which may be shorter than the state requires."
+    source: "Finansinės apskaitos įstatymas and the general document retention index (e-tar.lt; VMI)."
+    expert: "tax adviser"
+    anchors:
+      - {path: app/packs/eu/retention.py, text: "Lithuania record retention"}
+  - id: EU-AEO-NUMBER
+    country: EU
+    topic: "AEO authorisation number"
+    assumed: "An AEO number is the issuing state's country code, AEOC, AEOS or AEOF, then the national number (1-30 letters or digits accepted); the authorisation does not expire."
+    used_in: "Company registrations (SET-13, ONB-02): the AEO registration type and its validator."
+    why: "A wrong shape refuses a real authorisation number or accepts a typo."
+    source: "DG TAXUD AEO guidelines TAXUD/B2/047/2011 Rev.6 (parts 1 and 5); Irish Revenue AEO manual 11.3, read 2026-12-04."
+    expert: "customs broker"
+    anchors:
+      - {path: app/packs/eu/registrations.py, text: "the national part of an AEO number"}
+  - id: EU-REX-NUMBER
+    country: EU
+    topic: "REX registered exporter number"
+    assumed: "A REX number is the ISO country code, REX, then up to 30 upper-case letters or digits; the registration is not limited in time."
+    used_in: "Company registrations (SET-13, ONB-02): the REX registration type and its validator."
+    why: "A wrong shape refuses a real registered exporter number (on statements on origin) or accepts a typo; a wrong validity drops or invents a renewal."
+    source: "DG TAXUD, Guidance relating to the Registered Exporter System (REX), May 2022, §4 points 2 and 4; REX system page, read 2026-12-04."
+    expert: "customs broker"
+    anchors:
+      - {path: app/packs/eu/registrations.py, text: "the REX number shape"}
+  - id: EU-BTI-REFERENCE
+    country: EU
+    topic: "BTI decision reference"
+    assumed: "A BTI decision is recorded by its reference as issued (free text), valid 3 years (UCC art. 33(3)); several may be held at once."
+    used_in: "Company registrations (SET-13, ONB-02): the BTI registration type and its expiry reminders."
+    why: "Without a shape check a mistyped reference can't be matched to the EBTI database."
+    source: "European Commission, validity period of BTI decisions; EBTI database, read 2026-12-04."
+    expert: "customs broker"
+    anchors:
+      - {path: app/packs/eu/registrations.py, text: "the BTI decision reference shape"}
+  # --- #211 Member-state e-invoicing
+  - id: EU-IT-SDI
+    country: EU
+    topic: Italy's SDI e-invoicing and cross-border data
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters."
+    used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
+    why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Specifiche tecniche (Allegato A) v1.6 (https://www.agenziaentrate.gov.it/portale/documents/20143/2370834/Allegato+A+-+Specifiche+tecniche+vers+1.6.pdf/a9917ec2-29a3-4f4a-a7d0-93af96fcaad5); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203). All read 2026-12-04."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:e_invoice:SDI:IT"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:IT"}
+  - id: EU-PL-KSEF
+    country: EU
+    topic: Poland's KSeF phases, scope and number
+    assumed: "Issuing in KSeF is mandatory from 1 Feb 2026 for taxpayers whose 2024 sales (tax included) exceeded PLN 200 m, from 1 Apr 2026 for the rest, and from 1 Jan 2027 for those invoicing at most PLN 10,000 gross a month; sellers without a Polish seat or fixed establishment are out of scope; exports and intra-EU supplies are issued in KSeF; the KSeF number is 35 characters (NIP-date-12 hex-2 hex checksum)."
+    used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Poland's export and intra-EU supply treatments.
+    why: A wrong phase or scope asks for a KSeF number too early or never; a wrong shape refuses real KSeF numbers.
+    source: "ksef.podatki.gov.pl: Zakres obowiązkowego KSeF (https://ksef.podatki.gov.pl/informacje-ogolne-ksef-20/zakres-obowiazkowego-ksef/), Wystawianie i otrzymywanie faktur (https://ksef.podatki.gov.pl/ksef-news/wystawianie-i-otrzymywanie-faktur/) and the leaflet on the KSeF number, the primary source for its shape (https://ksef.podatki.gov.pl/media/pebnjq5y/ksef-numer-ksef.pdf); secondary, for the upper-case hex character set only, the Ministry of Finance IT centre's KSeF 2.0 documentation (https://github.com/CIRFMF/ksef-docs/blob/main/faktury/numer-ksef.md). All read 2026-12-04."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:e_invoice:KSEF:PL"}
+      - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:PL"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL"}
+  - id: EU-PL-EXPORT-EVIDENCE
+    country: EU
+    topic: Proof of export for Poland's export treatment
+    assumed: "Poland's export treatment takes the union row's evidence (the AES exit confirmation). Poland applies 0% to an export only if the document confirming the goods left the EU (in particular the electronic document from the export-declaration system, or a customs-confirmed printout) is in hand before the VAT return deadline for the period; otherwise the supply moves to the next period, then the domestic rate applies, with a correction once the document arrives (VAT Act art. 41 ust. 6, 6a, 7 and 9)."
+    used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0281).
+    why: Without evidence Poland accepts, in time, the 0% export rate is lost.
+    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 41 ust. 6 to 9, consolidated text in Dz.U. 2026 poz. 1263 (https://eli.gov.pl/eli/DU/2026/1263/ogl/pol/pdf), read 2026-12-04; the union row's sources."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:PL:evidence"}
+  - id: EU-DE-E-RECHNUNG
+    country: EU
+    topic: Germany's E-Rechnung scope and phases
+    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
+    used_in: E-invoicing scope (SET-04); German export invoices ask for no reference.
+    why: If supplies abroad were covered, German exporters' invoices would be non-compliant.
+    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:e_invoice:DE_E_RECHNUNG:DE"}
+  - id: EU-BE-PEPPOL
+    country: EU
+    topic: Belgium's structured e-invoicing (Peppol)
+    assumed: From 1 Jan 2026 invoices between Belgian enterprises liable to VAT are structured e-invoices over Peppol; VAT-registered persons not established in Belgium are not subject; supplies to customers abroad are not covered.
+    used_in: E-invoicing scope (SET-04); Belgian export invoices ask for no reference.
+    why: A wrong scope misses an obligation for Belgian sellers or invents one for their exports.
+    source: FPS Finance, einvoice.belgium.be FAQ "General questions on the B2B obligation" (https://einvoice.belgium.be/en/FAQ/general-questions-b2b), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:e_invoice:BE_PEPPOL:BE"}
+  - id: EU-ES-VERIFACTU
+    country: EU
+    topic: Spain's VERI*FACTU deadline and scope
+    assumed: Businesses established in Spain must have adapted their invoicing systems before 6 Oct 2028 (Real Decreto-ley 43/2026); SII filers and the Basque and Navarre foral regimes are excluded; every invoice, exports and intra-EU supplies included, is recorded.
+    used_in: E-invoicing scope (SET-04).
+    why: A wrong date or scope tells a Spanish exporter it is (or isn't) in scope when it isn't (or is).
+    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:e_invoice:ES_VERIFACTU:ES"}
+  - id: EU-ES-B2B-E-INVOICE
+    country: EU
+    topic: Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)
+    assumed: "No row yet. The obligation applies 12 months (turnover above EUR 8 m) and 24 months (everyone else) after the ministerial order on the public e-invoicing solution, Orden HAC/1028/2026, in force 6 Oct 2026: from 6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria (Real Decreto-ley 43/2026 ties the VERI*FACTU deadline to the last of these). The dates are only in the VERI*FACTU row's note; next step: read RD 238/2026 for its scope and add the row."
+    used_in: E-invoicing scope (SET-04) for Spanish entities.
+    why: Spanish B2B sellers won't see the obligation until a row is added.
+    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238); BOE Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587); Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html). All read 2026-12-04."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/eu/einvoice.py, text: "Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)"}
+  # --- end #211
+  # --- #197 EU import: H1 schema, import VAT, EUR 3 low-value duty, CBAM declarant
+  - id: EU-IMPORT-MRN-LETTERS
+    country: EU
+    topic: Import MRN procedure letter
+    assumed: "An H1 import declaration's MRN carries procedure letter R (import declaration only) or S (import and entry summary declaration); other letters are refused."
+    used_in: "EU import declarations (CUS-04): the MRN field."
+    why: A wrong letter set refuses a real import MRN or accepts an export or transit MRN as an import.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 12 01 001 000 and Annex II, the dataset columns of R and S).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "an H1 import MRN carries procedure letter R or S"}
+  - id: EU-IMPORT-PROCEDURE-CODES
+    country: EU
+    topic: Import procedure codes
+    assumed: The procedure (D.E. 11 09) is 4 digits, e.g. 4000; requested procedures 01, 07, 40, 42-46, 48, 61, 63 and 68 release goods for free circulation (H1), others are a warning.
+    used_in: "EU import declarations (CUS-04): the procedure code."
+    why: A wrong list warns on valid imports or misses a declaration filed under the wrong procedure.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 11 09, list of procedures for coding purposes).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the requested procedures an H1 import declaration takes"}
+  - id: EU-IMPORT-OFFICE
+    country: EU
+    topic: Customs office of import
+    assumed: "The office where the H1 declaration is lodged is the customs office of presentation (D.E. 17 09), an8: country code then 6 letters or digits."
+    used_in: "EU import declarations (CUS-04): customs office and office of import."
+    why: A wrong shape refuses a real office or accepts a typo.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 17 09, 17 01 001 000).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the office of import is the customs office of presentation"}
+  - id: EU-IMPORT-GOODS-ITEMS
+    country: EU
+    topic: Import goods item data
+    assumed: "Per goods item: the TARIC code is 10 digits (HS 6 + CN 2 + TARIC 2) and required; preference is 3 digits (first digit 1-4); quantity and supplementary units are numbers."
+    used_in: "EU import declarations (CUS-04): line fields."
+    why: Wrong shapes refuse real declarations or let unusable data through.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 18 09, 14 11, 18 02).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "H1 goods item data (TARIC 10 digits"}
+  - id: EU-IMPORT-REPRESENTATIVE
+    country: EU
+    topic: Representative status
+    assumed: "The representative status (D.E. 13 06 030 000) is 2 (direct) or 3 (indirect representation); an importer declaring in its own name gives none."
+    used_in: "EU import declarations (CUS-04): representative status field."
+    why: A missing code refuses how the broker actually acted; indirect representatives share liability for the debt.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 13 06 030 000).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "representative status codes 2 and 3 on an import declaration"}
+  - id: EU-IMPORT-POSTPONED-VAT
+    country: EU
+    topic: Postponed import VAT
+    assumed: "Member states may let importers account for import VAT in the VAT return instead of paying it at import (Directive 2006/112/EC art. 211; payment code G); the declaration records whether it was used."
+    used_in: EU import declarations (postponed_vat field and fact) and import VAT in landed cost (import-core, ADR 0236).
+    why: If postponed accounting isn't available, import VAT is a cash cost at import, not a return entry.
+    source: Directive 2006/112/EC art. 211 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04); each member state's rules on postponed accounting.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "postponed import VAT (art. 211) is a member-state option"}
+  - id: EU-IMPORT-EVENTS
+    country: EU
+    topic: Import release event
+    assumed: "Release for free circulation clears an H1 declaration; amendments are recorded with their reference."
+    used_in: EU import declarations (CUS-04/05) and the regulatory track.
+    why: A wrong event clears the track early or never.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); each member state's import system messages.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "release for free circulation as the H1 declaration's clearing event"}
+  - id: EU-IMPORT-VAT-RATES
+    country: EU
+    topic: Import VAT standard rate per member state
+    assumed: "Import VAT is levied at each member state's standard rate (AT 20, BE 21, BG 20, CY 19, CZ 21, DE 19, DK 25, EE 24 from 2025-07-01, ES 21, FI 25.5 from 2024-09-01, FR 20, GR 24, HR 25, HU 27, IE 23, IT 22, LT 21, LU 17, LV 21, MT 18, NL 21, PL 23, PT 23, RO 21 from 2025-08-01, SE 25, SI 22, SK 23 from 2025-01-01) on the customs value plus customs duty (Directive 2006/112/EC arts. 85, 86, 94(2)); goods with a reduced rate enter their own. Where no national source gives the start, the row starts on 2025-07-01, the earliest date the rate was checked (the Taxes in Europe database as at 1 July 2025, via the EPRS briefing, and Your Europe as at 13 July 2026 give the same rate); the date it took effect and earlier rates are not loaded, so an import before that date gets no member-state row (several states changed their rate within the retention window). Northern Ireland (XI) gets no row."
+    used_in: Import levies per member state (get_pack of a member state) and landed cost (import-core, ADR 0236).
+    why: A wrong rate misstates import VAT, the landed cost and the VAT to recover.
+    source: Your Europe, VAT rates applied in EU member countries (last checked 13/07/2026, read 2026-12-04); national tax authorities (DE UStG §12, EMTA, AEAT, Vero, BOFiP, Agenzia Entrate, Belastingdienst, podatki.gov.pl, ANAF, Financna sprava); European Parliament EPRS briefing EPRS_BRI(2026)782613, Table 3, standard rates on 1 July 2025 from the Taxes in Europe database (https://www.europarl.europa.eu/RegData/etudes/BRIE/2026/782613/EPRS_BRI(2026)782613_EN.pdf, read 2026-12-04).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:customs_value:AT:2025-07-01..:levy:IMPORT_VAT:AT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01..:levy:IMPORT_VAT:BE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01..:levy:IMPORT_VAT:BG:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01..:levy:IMPORT_VAT:CY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01..:levy:IMPORT_VAT:CZ:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01..:levy:IMPORT_VAT:DE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01..:levy:IMPORT_VAT:DK:2025-07-01.."}
+      - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:IMPORT_VAT:EE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES:2025-07-01..:levy:IMPORT_VAT:ES:2025-07-01.."}
+      - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:IMPORT_VAT:FI:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FR:2025-07-01..:levy:IMPORT_VAT:FR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01..:levy:IMPORT_VAT:GR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01..:levy:IMPORT_VAT:HR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01..:levy:IMPORT_VAT:HU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01..:levy:IMPORT_VAT:IE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01..:levy:IMPORT_VAT:IT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01..:levy:IMPORT_VAT:LT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01..:levy:IMPORT_VAT:LU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01..:levy:IMPORT_VAT:LV:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01..:levy:IMPORT_VAT:MT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01..:levy:IMPORT_VAT:NL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01..:levy:IMPORT_VAT:PL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01..:levy:IMPORT_VAT:PT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:IMPORT_VAT:RO:2025-08-01.."}
+      - {data: "pack:EU:customs_value:SE:2025-07-01..:levy:IMPORT_VAT:SE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01..:levy:IMPORT_VAT:SI:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:IMPORT_VAT:SK:2025-01-01.."}
+  - id: EU-IMPORT-DUTY-AND-VALUE
+    country: EU
+    topic: Import levies and their order per member state
+    assumed: "Each member state's customs value row is CIF with two levies in order: customs duty at the goods' TARIC rate on the customs value, then import VAT on the customs value plus the duty (incidental expenses to the first place of destination are added to the value as entered)."
+    used_in: Import levies per member state and landed cost (import-core, ADR 0236).
+    why: A wrong base or order misstates import VAT on every import.
+    source: Regulation (EU) No 952/2013 art. 56(1)-(2) (import duty based on the Common Customs Tariff) and arts. 70-71 (https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04); Council Regulation (EEC) No 2658/87 arts. 1-2 (Combined Nomenclature, TARIC rates of duty) (https://publications.europa.eu/resource/cellar/c5a368fa-fd18-4efb-ae18-e4ac4e83055c.0008.05/DOC_1, read 2026-12-04); Directive 2006/112/EC arts. 85-86 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {data: "pack:EU:customs_value:AT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:AT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:EE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:FI:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:CUSTOMS_DUTY:2024-09-01.."}
+      - {data: "pack:EU:customs_value:FR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:FR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:RO:2025-08-01.."}
+      - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:CUSTOMS_DUTY:2025-08-01.."}
+      - {data: "pack:EU:customs_value:SE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SK:2025-01-01.."}
+      - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:CUSTOMS_DUTY:2025-01-01.."}
+  - id: EU-LOW-VALUE-DUTY
+    country: EU
+    topic: EUR 3 duty per item on low-value consignments
+    assumed: "From 1 July 2026 until 1 July 2028 (read as inclusive) a customs duty of EUR 3 per item applies to consignments of intrinsic value up to EUR 150 instead of the deleted duty relief; an item is goods sharing tariff classification, description and origin (one H1 line: 5 T-shirts EUR 3, a T-shirt and a watch EUR 6). Art. 2 limits it to IOSS imports and postal consignments; the Commission's guidance applies it to every distance sale whatever the VAT scheme."
+    used_in: Pack parameters low_value_duty_per_item and low_value_duty_max_consignment, read by import-core (ADR 0236) for low-value imports.
+    why: A wrong scope or item count over- or under-charges duty on every small consignment; the end date may be extended (art. 3(2)).
+    source: Council Regulation (EU) 2026/382 art. 2 (EU Publications Office copy of OJ L 2026/382, 18.2.2026, read 2026-12-04); European Commission guidance of 8 June 2026 and the access2markets news on the EUR 3 duty per item.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/facts.py, text: "the EUR 3 low-value duty's scope, item count and end date"}
+      - {data: "pack:EU:parameter:low_value_duty_per_item"}
+      - {data: "pack:EU:parameter:low_value_duty_max_consignment"}
+  - id: EU-CBAM-DECLARANT
+    country: EU
+    topic: Authorised CBAM declarant
+    assumed: "From 1 January 2026 importers of CBAM goods need the authorised CBAM declarant status unless their CBAM goods stay at or below 50 tonnes net mass per calendar year (Regulation (EU) 2023/956 art. 2a, Annex VII, as amended by Regulation (EU) 2025/2083; hydrogen and electricity are outside the threshold); applications made by 31 March 2026 allow imports until the decision. The CBAM account number is free text. IOSS is not modelled as a registration (it is for sellers of low-value goods to consumers, not B2B importers)."
+    used_in: Company registrations (SET-03) for EU importers.
+    why: Importing CBAM goods above the threshold without the status means the goods are refused at import and penalties apply.
+    source: Regulation (EU) 2023/956 arts. 4, 5(1) and 17 (EU Publications Office copy of OJ L 130, 16.5.2023, https://publications.europa.eu/resource/cellar/e5587bf5-f383-11ed-a05c-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04); Regulation (EU) 2025/2083 amending it, art. 2a, Annex VII and art. 17(7a) (EU Publications Office copy of OJ L 2025/2083, 17.10.2025, https://publications.europa.eu/resource/cellar/9e9e9b38-aaf1-11f0-89c6-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/facts.py, text: "CBAM authorised declarant status and the 50 tonne threshold"}
+  # --- end #197
   - id: US-WORKING-WEEK
     country: US
     topic: Working week for federal deadlines
@@ -2523,6 +3128,123 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
   # --- end #129
+  # --- #183 US registrations, de minimis, no-VAT and no-proceeds facts
+  # --- end #183
+  # --- #176 US customs schemas: EEI (ITN, $2,500 exemption), entry 3461, entry summary 7501, ISF
+  - id: US-EEI-ITN
+    country: US
+    topic: ITN shape and proof of filing citation (export compliance check, US)
+    assumed: The ITN is X, the date AES accepted the filing (YYYYMMDD) and a 6-digit number, 15 characters; an ITN whose date part isn't a real date is refused; the proof of filing citation is "AES" followed by the ITN.
+    used_in: US EEI declarations (number), the proof of filing fact for the bill of lading or air waybill.
+    why: A wrong shape refuses real ITNs or lets a typo onto the loading document, and the carrier can't load without a valid proof of filing.
+    source: Census Bureau, ITN Trade Term of the Month (https://www.census.gov/newsroom/blogs/global-reach/2012/05/itn-trade-term-of-the-month.html, 30 May 2012); 15 CFR 30.1, 30.7 and Appendix B to part 30 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the ITN is X + the acceptance date"}
+  - id: US-EEI-LOW-VALUE
+    country: US
+    topic: $2,500 low-value EEI exemption (export compliance check, US)
+    assumed: EEI is not required when each Schedule B number on the declaration totals $2,500 or less (one USPPI, one consignee, one conveyance); items of one Schedule B number are summed, domestic and foreign origin together (the stricter reading of 30.37(a)); values are compared as given, before rounding to whole dollars.
+    used_in: US EEI declarations (low-value rule, eei_required fact); an EEI over the limit without an ITN or another exemption is refused.
+    why: Summing too little lets an export leave without required EEI (FTR penalties); summing too much asks for filings that aren't needed.
+    source: 15 CFR 30.37(a), 30.6(a)(11) and (17) (https://www.ecfr.gov/current/title-15/part-30/section-30.37, https://www.ecfr.gov/current/title-15/part-30/section-30.6), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the $2,500 low-value exemption per Schedule B number"}
+  - id: US-EEI-EXEMPTION-LEGENDS
+    country: US
+    topic: NOEEI exemption and exclusion legends (export compliance check, US)
+    assumed: A shipment without an ITN cites one of NOEEI § 30.36, 30.37(a) to (y) (not the reserved (e) and (u)), 30.39, 30.40(a) to (c) or 30.2(d)(1) to (5); any of them except 30.37(a) is accepted for a Schedule B number over $2,500.
+    used_in: US EEI declarations (exemption legend field, exemption_legend fact for the loading document).
+    why: A legend that doesn't exist, or one that doesn't fit the shipment, leaves an export without required EEI.
+    source: Appendix B to 15 CFR part 30, 15 CFR 30.2(d), 30.36, 30.37, 30.39, 30.40 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the NOEEI exemption and exclusion legends"}
+  - id: US-EEI-LICENSED-LINES
+    country: US
+    topic: Licensed lines always need an ITN (export compliance check, US)
+    assumed: A line with any licence code other than C33 (No License Required) needs an ITN whatever its value, and no exemption legend covers it; this is stricter than the EAR for licence exceptions an EEI exemption may cover (15 CFR 758.1(c)), and it overrides the NOEEI § 30.2(d)(5) legend for licensed goods (that legend stands only on lines declared C33).
+    used_in: US EEI declarations (licence rule).
+    why: Exporting licensed goods without EEI is an export control violation; being too strict only asks for a filing that may not be needed.
+    source: 15 CFR 30.2(a)(1)(iv) (https://www.ecfr.gov/current/title-15/part-30/section-30.2), 15 CFR 758.1(b)-(c) (https://www.ecfr.gov/current/title-15/part-758/section-758.1), AESTIR Appendix F (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "a line with a licence code other than C33 always needs an ITN"}
+  - id: US-EEI-LICENCE-CODES
+    country: US
+    topic: AES licence codes and ECCNs (export compliance check, US)
+    assumed: The licence and licence exemption type codes are those of AESTIR Appendix F (December 2024); the codes whose ECCN column says Mandatory, Required or Must be need an ECCN, E01 allows none; an ECCN is a digit, a letter A to E and three digits, or EAR99.
+    used_in: US EEI declaration lines (licence code choices, ECCN required or refused).
+    why: A missing or outdated code refuses a valid line or accepts one AES would reject; a missing ECCN on a licensed line is an EEI error.
+    source: AESTIR Appendix F, License and License Exemption Type Codes, December 2024 (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf); 15 CFR 30.6(b)(6), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the AESTIR Appendix F licence type codes are current"}
+      - {path: app/packs/us/customs.py, text: "the licence codes that need an ECCN"}
+      - {path: app/packs/us/customs.py, text: "an ECCN is a digit, a letter A to E"}
+  - id: US-PORT-CODES
+    country: US
+    topic: Schedule D port codes
+    assumed: The port of export (EEI) and the port of entry (CBP Forms 3461 and 7501) are Schedule D codes of 4 digits, district and port (DDPP); 8000 for mail.
+    used_in: US EEI, entry and entry summary declarations (office field).
+    why: A wrong shape refuses real port codes or lets typos through.
+    source: 15 CFR 30.6(a)(9) (https://www.ecfr.gov/current/title-15/part-30/section-30.6) and CBP Form 7501 instructions Block 6 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "Schedule D port codes are 4 digits"}
+  - id: US-ENTRY-NUMBER
+    country: US
+    topic: Entry number and check digit
+    assumed: The entry number is the 3-character filer code, 7 digits and a check digit (XXX-NNNNNNN-N), the same on CBP Forms 3461 and 7501; the check digit follows CBP Form 7501 Appendix 1, and a mismatch is a warning because CBP lets some filers add a check digit factor; hyphens are optional and the number is matched as XXX-NNNNNNN-N.
+    used_in: US entry (CBP_3461) and entry summary (CBP_7501) declarations.
+    why: A wrong shape or formula refuses real entries or misses typos that link the wrong entry to a shipment.
+    source: CBP Form 7501 instructions (11/26), Block 1 and Appendix 1 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf); 19 CFR 142.3 (https://www.ecfr.gov/current/title-19/part-142/section-142.3); FR Doc. 2026-13276 (https://public-inspection.federalregister.gov/2026-13276.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry number shape (filer code + 7 digits + check digit)"}
+      - {path: app/packs/us/customs.py, text: "the entry number check digit formula"}
+  - id: US-ENTRY-TYPES
+    country: US
+    topic: Entry type codes
+    assumed: The entry type is one of the two-digit codes in CBP Form 7501 Block 2 (01 to 08, 11, 12, 21 to 26, 31, 32, 34, 38, 51, 52, 61 to 63).
+    used_in: US entry and entry summary declarations (entry type field).
+    why: A missing code refuses a valid entry type; a stale one lets an invalid one through.
+    source: CBP Form 7501 instructions (11/26), Block 2 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry type codes of CBP Form 7501 Block 2"}
+  - id: US-IMPORTER-NUMBER-CBP-ASSIGNED
+    country: US
+    topic: CBP-assigned importer number on entries and ISF
+    assumed: On entries and the ISF the importer (and ISF consignee) number is the EIN, optionally with a 2-character suffix, or the CBP-assigned number YYDDPP-NNNNN (all digits); SSNs are not taken.
+    used_in: US entry, entry summary and ISF declarations (importer number, consignee number).
+    why: A foreign importer with a CBP-assigned number of another shape couldn't record its entries; a sole proprietor filing on an SSN can't use the typed field.
+    source: 19 CFR 24.5(b)-(d) (https://www.ecfr.gov/current/title-19/part-24/section-24.5); CBP Form 7501 instructions Blocks 26-27 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the CBP-assigned importer number is YYDDPP-NNNNN"}
+  - id: US-ENTRY-SUMMARY-DEADLINE
+    country: US
+    topic: Entry summary due date
+    assumed: Unless filed with the entry, the entry summary is due 10 working days after the time of entry, counted on CBP business days (weekdays except the national holidays of 19 CFR 101.6(a)) from the entry date of Block 7, as the US pack calendar counts them.
+    used_in: ENTRY_SUMMARY_DEADLINE of the US customs schemas (due date of CBP Form 7501), approximated by the summary_may_be_late warning (weekdays only) until a core consumer counts it on the US calendar.
+    why: A late entry summary costs liquidated damages up to the bond amount (19 CFR 142.15).
+    source: 19 CFR 142.12(b), 101.1, 101.6(a), 141.68 (https://www.ecfr.gov/current/title-19/part-142/section-142.12, https://www.ecfr.gov/current/title-19/part-101/section-101.6, https://www.ecfr.gov/current/title-19/part-141/section-141.68), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry summary is due 10 working days after the entry date"}
+  - id: US-ISF-ELEMENTS
+    country: US
+    topic: ISF data elements
+    assumed: The ISF records the seller, buyer, importer of record number, consignee number, ship-to party, container stuffing location and consolidator, and per line the manufacturer (or supplier), country of origin and HTSUS number (6 to 10 digits); the stuffing location and consolidator may be added later (a warning, not an error).
+    used_in: US ISF declarations.
+    why: A missing element is an ISF violation; requiring the late elements up front would stop the record being saved in time.
+    source: 19 CFR 149.3(a) and 149.2 (https://www.ecfr.gov/current/title-19/part-149/section-149.3), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the ISF data elements of 19 CFR 149.3(a)"}
+  # --- end #176
   # --- #167 ZA money
   # ------------------------------------------------------------------------- South Africa
   - id: ZA-EXPORT-PROCEEDS-PERIOD

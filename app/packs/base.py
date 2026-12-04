@@ -907,10 +907,25 @@ class CountryPack:
         def keep[F: PackFact](facts: tuple[F, ...]) -> tuple[F, ...]:
             return tuple(f for f in facts if f.member_state in (None, member_state))
 
+        # --- #211 member-state e-invoicing: a member state's own treatment with a union row's
+        # code, direction and validity window stands in for that row, in its place, so the
+        # member state's invoice sees one option per code (ADR 0330 "Member-state e-invoicing").
+        def own_over_union(treatments: tuple[TaxTreatment, ...]) -> tuple[TaxTreatment, ...]:
+            def slot(t: TaxTreatment) -> tuple[object, ...]:
+                return (t.code, t.direction, t.effective_from, t.effective_to)
+
+            own = {slot(t): t for t in treatments if t.member_state == member_state}
+            union = {slot(t) for t in treatments if t.member_state is None}
+            return tuple(
+                own.get(slot(t), t) if t.member_state is None else t
+                for t in keep(treatments)
+                if t.member_state is None or slot(t) not in union
+            )
+
         residency = self.residency
         return dataclasses.replace(
             self,
-            tax_treatments=keep(self.tax_treatments),
+            tax_treatments=own_over_union(self.tax_treatments),
             e_invoice=keep(self.e_invoice),
             retention=keep(self.retention),
             customs_value=tuple(
