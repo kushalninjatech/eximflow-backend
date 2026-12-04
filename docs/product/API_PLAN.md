@@ -291,7 +291,7 @@ Rules added by this plan:
 | `GET /shipments/{id}/consistency` | Field-by-field matrix across invoice, PL, BL, LC and export declaration: each cell's value, source document/version or record, mismatch flags with severity and the recorded discrepancy to decide | DOC-09 | C3 | main (computed live from the check engine's matrix, nothing stored; ADR 0125) |
 | `POST /shipments/{id}/check-runs` · `POST /check-runs` · `GET /check-runs/{id}` · `GET /discrepancies` · `GET /discrepancies/{id}` · `POST …/{id}/accept` · `POST …/{id}/dismiss` · `POST …/{id}/request-correction` | Document check by hand: run the checks, decide each finding, request a correction | DOC-09, SHP-03f | C2 | main |
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
-| `/document-sets` CRUD + `POST …/{id}/merge` · `POST …/{id}/send` | Bundle and merge PDFs; send the merged set as a message (#285) | DOC-10 | P1 | new |
+| `/document-sets` CRUD + `POST …/{id}/merge` · `POST …/{id}/send` | Bundle and merge PDFs; send the merged set as a message (#285) | DOC-10 | P1 | main |
 | `/courier-dispatches` CRUD | Courier record | DOC-11 | P1 | new |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
