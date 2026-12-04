@@ -52,6 +52,11 @@ def main(codes: list[str]) -> int:
         elif name == "docs/reference/verify_register.yaml":
             text = HUNK.sub(lambda m: m[1] + m[2], path.read_text())
             yaml.safe_load(text)
+            ids = re.findall(r"^  - id: (\S+)", text, re.M)
+            dup = sorted({i for i in ids if ids.count(i) > 1})
+            if dup:
+                print(f"MANUAL: duplicate register ids after keep-both: {dup} (keep dev's copy)")
+                return 1
             path.write_text(text)
         elif subprocess.run(["python3", "scripts/agents/train_resolve.py", name]).returncode:  # noqa: S603, S607
             print(f"MANUAL: {name}")

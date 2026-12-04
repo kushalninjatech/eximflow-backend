@@ -69,6 +69,18 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 - **Parallel orchestrators:** say which tickets and migration ids each owns; when dev breaks, check for an open fix PR and message the other sessions before opening one. A PR's green CI ran on its old base, so two fixes for the same breakage can both merge and cancel out (#435 + #436 → #442). Details in `docs/agents/LESSONS.md`.
 - **CI image pulls flake** (`ImageNotFound redis:…`): `gh run rerun <id> --failed`, then merge.
 
+## 3e. Policies learned (session s5, country packs, 2026-12-04/05)
+
+Details, commands and the rest are in `docs/agents/LESSONS.md`.
+
+- **Deep-pack waves stop on tests that pin a pack's exact contents.** Seen: the verified-only pack list, coverage EXPECTED rows, ROW_FLOOR, exact parameter, key, registration and retention sets, and "a pack with no schema" examples. Before dispatching a pack wave, grep that pack's tests for exact sets on the lists the wave extends, and fix them first in one test-only PR (#435, #447, #457 did this). Every pack dispatch `extra` says: never assert exact sets; if only coverage EXPECTED/ROW_FLOOR fail because the pack got deeper, finish and report the values.
+- **The coverage row and ROW_FLOOR are orchestrator commits on the ticket branch.** Compute with `tests.packs.test_coverage.depths` and `scripts/agents/floor_auto.py`; floors only go up.
+- **One ticket per country per wave; the next wave builds on the unmerged train tail** (`base` option), so a country's chain never waits for CI. Siblings for the same pack built in parallel (EU #197/#211/#218) cost manual merges (repeated keyword arguments, ADR sections). Prefer a chain for one pack.
+- **Pack trains without migrations** still merge as trains (only the tail runs CI). Stack with `scripts/agents/stack_fix.py` and check for duplicate register ids after every keep-both.
+- **Workflow:** `prebuilt` re-runs review on a stopped-but-built ticket; `approved` stops the checker failing on orchestrator commits.
+- **Two orchestrators, one dev:** look for an open hotfix PR and message the other sessions before fixing dev (#435/#436 removed both copies of a duplicated block; #442 restored one).
+- **A pack that can't state the law** with the core types gets a small core ticket, never a workaround (#166 → #444).
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -133,3 +145,32 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
   - #40: no indexes on its date-range queries. #61 FE: the http e2e suite has not been run (needs a seeded backend). FE sync: `trade_flow` hardcoded "direct"; mock rule engine skips rules without a document type; 7 operations have no screen. #396: events carry no amounts; `payments:write` → `finance:write`. #255 route sits under /orders/sales-orders.
   - Carried over from session 3: see git history of this section (PR #404).
 - **Owner decisions open:** `docs/product/DECISIONS.md` and #351; ADR 0250 decision 9; ADR 0301 §6; the decisions above. `eximflow-backend` is a **public** repository.
+
+## 7b. Country-pack stream (session s5 = eximflow-b5, 2026-12-04 18:40 → 12-05 02:15 IST)
+
+- **Backend `dev`** = `15c75cbd` after this stream's merges (no migrations; Alembic head unchanged by it). `dev-contract` refreshed at `15c75cbd`; `make openapi` clean. Locally on that commit: mypy passes and 4069 tests in tests/packs, tests/scripts and the country-pack endpoint tests pass.
+- **Merged, 18 tickets (issues closed):**
+  - **Wave 1** (#437–#441): #113 AE identity, #129 CA identity, #143 MX identity, #159 ZA identity, #190 EU export schema (ADR 0330).
+  - **Train 2** (#447–#454): #183 US registrations / de minimis, #134 CA customs, #140 CA incentives, #148 MX customs, #151 MX tax, #167 ZA money, #114 AE customs.
+  - **Train 3** (#457–#463): #444 levy base uplift (core), #197 EU import, #211 EU e-invoicing, #218 EU retention, #176 US customs, #126 AE VAT.
+  - **Test-only premise PRs:** #435 (+ the duplicated copy.py block), #447, #457. **Docs and tools:** #446 (LESSONS.md, `stack_fix.py`, `floor_auto.py`, workflow `prebuilt`/`base`/`approved`).
+- **Ready next:**
+  - **#166** ZA customs: unblocked, agent-ready. Use #444's `base_uplift` for ZA import VAT; the build notes are on the issue.
+- **Blocked:**
+  - Acceptance tickets #256 (AE), #275 (CA), #276 (MX), #280/#287 (US, probably duplicates), #289 (EU), #278 (ZA). Their pack prerequisites are merged; all wait on #60 (plus #69 for AE and #116 for US). Their pre-flight file `tests/integration/e2e/cases/__init__.py` doesn't exist on dev although #32 is closed: check before dispatching.
+  - Destination requirements #132 and #133.
+- **Orchestrator decisions (on the issues; the owner may revisit):**
+  - #113: `record_retention("AE")` = 8 years from issue (so 7-year corporate-tax records are never deleted early).
+  - #114: an 8-digit tariff line outside a free zone is a warning (Dubai Customs Notice 02/2026).
+  - #166: blocked on core ticket #444, not faked with a pseudo-levy.
+  - #211: *Owns* widened by one `# --- #211` block in `CountryPack.narrowed_to`, where a member state's own treatment shadows the union row.
+  - #218: member-state `record_retention` shorter than some national periods is left to #73 (note on #73).
+  - Mexican sources are cited as the official URL plus the Internet Archive copy read.
+- **Follow-ups to ticket:**
+  - **Owner, #126:** the verified `UAE_E_INVOICE` row is stale against Ministerial Decisions 66/2026 and 197/2026. It needs expert re-verification or approval to edit.
+  - **#148:** DTA fixed-amount cases need a fixed-amount levy type; the core doesn't normalise pedimento numbers with spaces.
+  - **#197:** EU import VAT rates before 2025-07-01 aren't loaded (only EE, FI, RO, SK have dated rows).
+  - **#176:** US entry numbers aren't normalised (hyphens optional); nothing warns on a 7501 filed after 10 working days.
+  - **#211:** Italy's 2022 SDI phase holds two rules in one phase (`EInvoiceScheme` allows one phase per date).
+  - **#218:** IE tax records count from issue, not completion of the transaction; AT/FI/SE start events should count from the end of the financial year.
+- **Worktrees** `eximflow-wt/t-<n>` for all 18 tickets, plus `packs-premise-us-params`, `packs-premise-eu`, `agents-lessons` and `s5-clean-stop`, are kept (branches are never deleted).

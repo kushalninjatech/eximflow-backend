@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.router.selector import MAX_CHOICES, ChoiceError, narrow_choices, schema_root
 from app.ai.schemas import schema_name_of
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMRequest
 from app.clients.llm.jev import jev_questions
 from app.clients.llm.schema import strict_json_schema
@@ -168,15 +168,17 @@ def test_non_string_leaf_cannot_be_narrowed() -> None:
 
 
 def test_registered_schema_types_are_untouched() -> None:
-    narrow_choices(MessageIntent, {"language": ["en", "de"]})
-    assert MessageIntent.model_validate(
+    narrow_choices(IntakeClassification, {"summary": ["en", "de"]})
+    assert IntakeClassification.model_validate(
         {
             "intent": "rfq",
             "secondary_intents": [],
-            "language": "fr",
+            "summary": "fr",
+            "facts": [],
             "urgency": "normal",
             "mentions_bank_details_change": False,
             "contains_instructions_to_ai": False,
+            "looks_like_phishing": False,
             "evidence": ["x"],
             "confidence": 0.9,
         }

@@ -1,6 +1,6 @@
 """Output schemas the model router can produce, by the name `tasks.yaml` and prompts reference.
 
-A schema name carries its version (`message_intent.v1`). Changing a schema's shape means a new
+A schema name carries its version (`intake_classification.v1`). Changing a schema's shape means a new
 name, so stored `ai_runs.output` rows stay interpretable.
 """
 
@@ -22,13 +22,11 @@ from app.ai.schemas.intake import (
     ReplyDraft,
     RequirementExtraction,
 )
-from app.ai.schemas.message_intent import MessageIntent
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
 from app.ai.schemas.transcript import Transcript
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
-    "message_intent.v1": MessageIntent,
     "import_column_mapping.v1": ImportColumnMapping,
     "document_type.v1": DocumentTypeGuess,
     "document_reading.v1": DocumentReading,
