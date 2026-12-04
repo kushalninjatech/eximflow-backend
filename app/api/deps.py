@@ -3340,3 +3340,24 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #36 access requests
+from app.repositories.access_request import AccessRequestRepository  # noqa: E402
+from app.repositories.records import MemberDirectory as _AccessMemberDirectory  # noqa: E402
+from app.services.access_request_service import AccessRequestService  # noqa: E402
+
+
+def get_access_request_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AccessRequestService:
+    """Any active member may ask for access; the requester's own membership is the subject."""
+    return AccessRequestService(
+        ctx,
+        AccessRequestRepository(db),
+        EventRepository(db),
+        _AccessMemberDirectory(db),
+        membership_id=current.membership_id,
+    )

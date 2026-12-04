@@ -259,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #36 access requests
+from app.api.v1.endpoints import access_requests  # noqa: E402
+
+api_router.include_router(access_requests.router)
