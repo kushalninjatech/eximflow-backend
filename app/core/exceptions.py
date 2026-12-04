@@ -334,3 +334,27 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
+    # --- #89 ClamAV scanner (ADR 0431)
+    app.add_exception_handler(ScannerUnavailableError, scanner_unavailable_handler)
+
+
+# --- #89 ClamAV scanner (ADR 0431)
+from app.clients.scanning.base import ScannerUnavailableError  # noqa: E402
+
+SCANNER_UNAVAILABLE = "scanner_unavailable"
+
+
+async def scanner_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    """The virus scanner gave no verdict (unreachable, timed out, or an error): the upload was
+    refused, never stored unscanned (fail closed). 503 with `details.code` `scanner_unavailable`;
+    the scanner's own message goes to the logs only. Safe to retry."""
+    assert isinstance(exc, ScannerUnavailableError)
+    log.warning("scanner_unavailable", trace_id=_trace_id(request), reason=str(exc))
+    return problem(
+        ErrorClass.UNAVAILABLE,
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "Files can't be checked for viruses right now, so this file wasn't saved. "
+        "Try again in a few minutes.",
+        request,
+        {"details": {"code": SCANNER_UNAVAILABLE}},
+    )
