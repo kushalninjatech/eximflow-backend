@@ -29,11 +29,14 @@ from app.packs.mx.facts import (
     CUSTOMS_FILE,
     CUSTOMS_VALUE_RULES,
     DOCUMENT_LANGUAGES,
+    E_INVOICE,
     LADUA,
     RETENTION,
+    TAX_TREATMENTS,
     TRADE_RECORDS,
 )
 from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
+from app.packs.mx.programmes import PROSEC
 from app.packs.mx.registrations import REGISTRATIONS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
@@ -140,9 +143,7 @@ PACK = CountryPack(
     customs_value=CUSTOMS_VALUE_RULES,  # --- #148
     incentive_programs=(
         IMMEX,
-        IncentiveProgram(
-            "PROSEC", "PROSEC sectoral promotion programmes", IMPORT, kind=ProgrammeKind.RELIEF
-        ),
+        PROSEC,  # --- #151: sourced, to verify (programmes.py)
         IncentiveProgram("DRAWBACK", "Draw back (duty refund)", kind=ProgrammeKind.DRAWBACK),
         IVA_IEPS_CERT,
         IncentiveProgram(
@@ -155,6 +156,12 @@ PACK = CountryPack(
         "Fiscal year is the calendar year (Código Fiscal de la Federación).",
         "Importers must be in the Padrón de Importadores.",
         "Amended Ley Aduanera in force from 1 Jan 2026 tightens IMMEX controls.",
+        # --- #151: Banco de México, "Ventas directas de dólares en el mercado" (read 2026-12-04
+        # on https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html): the peso
+        # floats freely, set by the market, since 22 December 1994.
+        # TODO(verify): no rule makes Mexican exporters repatriate or convert export proceeds.
+        "No export-proceeds repatriation rule: the peso has floated freely since 22 December 1994 "
+        "(Banco de México).",
     ),
     sources=(
         "https://www.solucionfactible.com/sfic/capitulos/timbrado/rfc-digito-verificador_en.jsp",
@@ -169,4 +176,8 @@ PACK = CountryPack(
     record_retention=_RECORD_RETENTION,
     document_languages=DOCUMENT_LANGUAGES,
     # --- end #143
+    # --- #151 MX tax
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    # --- end #151
 )
