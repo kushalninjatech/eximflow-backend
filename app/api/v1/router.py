@@ -326,3 +326,9 @@ api_router.include_router(inland_trips.router)
 from app.api.v1.endpoints import commission_agreements  # noqa: E402
 
 api_router.include_router(commission_agreements.router)
+
+
+# --- #214 share links (ADR 0391)
+from app.api.v1.endpoints import share_links  # noqa: E402
+
+api_router.include_router(share_links.router)
