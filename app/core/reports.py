@@ -33,6 +33,7 @@ from app.core.report_constants import (
     ReportRequirement,
     Sensitivity,
 )
+from app.core.rules_constants import LCStatus
 
 # ---------------------------------------------------------------- definitions
 
@@ -133,6 +134,9 @@ class Report:
     title_override: str = ""
     # The record whose costs, margins and suppliers the COSTS columns show (ADR 0145).
     cost_resource: SensitiveResource = SensitiveResource.SALES_ORDER
+    # Filters applied when the request leaves them out (#295: the LC register hides cancelled LCs
+    # unless the status filter names them).
+    default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def title(self) -> str:
@@ -726,6 +730,48 @@ EXPORT_REGISTER = Report(
     default_sort=Sort("invoice_date"),
 )
 
+# --- #295 lc report (ADR 0394)
+
+_LC_STATUS: Final = {s.value: copy.LC_STATUS_LABELS[s.value] for s in LCStatus}
+
+LC_REGISTER = Report(
+    key=ReportKey.LC,
+    screen="RPT-10",
+    permissions=_MONEY_READ,
+    columns=(
+        _ref("lc", "lc_id", "letter_of_credit"),
+        _text("buyer"),
+        _text("bank"),
+        _money("amount", sensitivity=_AMOUNTS, summable=True),
+        _money("utilised", sensitivity=_AMOUNTS, summable=True),
+        _money("balance", sensitivity=_AMOUNTS, summable=True),
+        _base("balance_base", "balance", sensitivity=_AMOUNTS),
+        Column("latest_shipment", ColumnType.DATE),
+        Column("expiry", ColumnType.DATE),
+        Column("presentation_days", ColumnType.INTEGER),
+        _enum("status", _LC_STATUS),
+        _text("currency"),
+    ),
+    filters=(
+        Filter("status", FilterType.ENUM, options=_LC_STATUS),
+        Filter("expiry", FilterType.DATE_RANGE),
+        Filter("buyer", FilterType.PARTY, column="buyer_id"),
+        Filter("currency", FilterType.CURRENCY),
+    ),
+    groups=(
+        Group("buyer", "buyer_key", "buyer"),
+        Group("bank", "bank", "bank"),
+        Group("currency", "currency", "currency"),
+        Group("status", "status", "status"),
+        Group("expiry_month", "expiry_month", "expiry_month"),
+    ),
+    default_sort=Sort("expiry"),
+    default_filters={"status": tuple(s for s in _LC_STATUS if s != LCStatus.CANCELLED.value)},
+)
+
+# --- end #295
+
+
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
     for r in (
@@ -736,6 +782,9 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         REALISATION_PENDING,
         INCENTIVES_PENDING,
         EXPORT_REGISTER,
+        # --- #295 lc report
+        LC_REGISTER,
+        # --- end #295
     )
 }
 
@@ -934,9 +983,13 @@ def parse_request(
     report: Report, filters: Mapping[str, object], group_by: str | None, sort: str | None
 ) -> ReportRequest:
     """`report` must already be resolved for the pack and narrowed to what the caller sees."""
+    parsed = parse_filters(report, filters)
+    for key, default in report.default_filters.items():
+        if key not in parsed and report.filter(key) is not None:
+            parsed[key] = default
     return ReportRequest(
         report=report,
-        filters=parse_filters(report, filters),
+        filters=parsed,
         group=parse_group(report, group_by),
         sort=parse_sort(report, sort),
     )
