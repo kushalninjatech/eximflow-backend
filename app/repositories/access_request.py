@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.models.audit import DomainEvent
 from app.models.notification import Notification
@@ -18,6 +18,14 @@ SUBJECT_TYPE = "membership"
 
 class AccessRequestRepository(BaseRepository[DomainEvent]):
     model = DomainEvent
+
+    async def lock(self, *, membership_id: uuid.UUID, path: str) -> None:
+        """Serialise concurrent requests by one member for one path until the transaction ends,
+        so a double-click cannot pass the repeat check twice."""
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"access_request:{membership_id}:{path}"},
+        )
 
     async def latest_since(
         self, *, membership_id: uuid.UUID, path: str, since: datetime

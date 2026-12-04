@@ -46,6 +46,7 @@ class AccessRequestService:
         self._requester_name = requester_name
 
     async def create(self, data: AccessRequestCreate) -> AccessRequestRead:
+        await self._requests.lock(membership_id=self._membership_id, path=data.path)
         earlier = await self._requests.latest_since(
             membership_id=self._membership_id,
             path=data.path,

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 ACCESS_REQUEST_PATH_PATTERN = r"^/[A-Za-z0-9/_\-\[\]]{0,200}$"
 ACCESS_REQUEST_WHAT_MAX = 80
@@ -22,9 +22,7 @@ class AccessRequestCreate(BaseModel):
     what: (
         Annotated[
             str,
-            StringConstraints(
-                strip_whitespace=True, min_length=1, max_length=ACCESS_REQUEST_WHAT_MAX
-            ),
+            StringConstraints(strip_whitespace=True, max_length=ACCESS_REQUEST_WHAT_MAX),
         ]
         | None
     ) = Field(
@@ -33,12 +31,18 @@ class AccessRequestCreate(BaseModel):
     message: (
         Annotated[
             str,
-            StringConstraints(
-                strip_whitespace=True, min_length=1, max_length=ACCESS_REQUEST_MESSAGE_MAX
-            ),
+            StringConstraints(strip_whitespace=True, max_length=ACCESS_REQUEST_MESSAGE_MAX),
         ]
         | None
     ) = Field(default=None, description="Why the member needs it, plain text.")
+
+    @field_validator("what", "message", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        """An empty textarea arrives as "" or spaces: that means "not given", not an error."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class AccessRequestRead(BaseModel):

@@ -28,6 +28,9 @@ class FakeRequests:
         self.count = notified
         self.asked: list[dict[str, Any]] = []
 
+    async def lock(self, **kwargs: Any) -> None:
+        self.locked = kwargs
+
     async def latest_since(self, **kwargs: Any) -> SimpleNamespace | None:
         self.asked.append(kwargs)
         return self.earlier
@@ -117,9 +120,9 @@ def test_invalid_paths(path: str) -> None:
         AccessRequestCreate(path=path)
 
 
-def test_text_is_trimmed_and_blank_is_refused() -> None:
+def test_text_is_trimmed_and_blank_becomes_none() -> None:
     assert AccessRequestCreate(path="/x", what="  Margins ").what == "Margins"
-    with pytest.raises(ValidationError):
-        AccessRequestCreate(path="/x", message="   ")
+    assert AccessRequestCreate(path="/x", message="   ").message is None
+    assert AccessRequestCreate(path="/x", what="").what is None
     with pytest.raises(ValidationError):
         AccessRequestCreate(path="/x", surprise="1")  # type: ignore[call-arg]

@@ -125,10 +125,14 @@ async def test_unauthenticated_is_refused(client: httpx.AsyncClient) -> None:
 async def test_ac4_other_workspaces_never_receive_it(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
 ) -> None:
-    await other_ws.add_member(Role.ADMIN)
+    other_admin = await other_ws.add_member(Role.ADMIN)
     ops = await ws.add_member(Role.OPS)
-    await ok(await client.post(URL, json=BODY, headers=ops), 202)
-
+    data = await ok(await client.post(URL, json=BODY, headers=ops), 202)
+    # Only this workspace's owner: a leak to the other workspace's admin would make it 2.
+    assert data["notified"] == 1
+    # Queried under this workspace's RLS, by the other admin as recipient: a notification
+    # written with this tenant but addressed to them would show here.
+    assert await _kind_rows(ws, await member_id(other_ws, other_admin)) == []
     [(n,)] = await rows(
         other_ws, "SELECT count(*) FROM notifications WHERE kind = 'access_request'"
     )

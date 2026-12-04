@@ -21,7 +21,7 @@ from datetime import datetime
 from app.core import copy
 from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
-from app.core.constants import ActorType, Role
+from app.core.constants import ActorType
 from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
@@ -613,6 +613,9 @@ def install() -> None:
 
 
 # --- #36 access requests
+from app.core.constants import Role  # noqa: E402
+
+
 async def access_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """A member asked for access to a page (ST-03): every active owner and admin is told; the
     requester is dropped like every actor. Not a role change; they decide in Settings → Users."""
@@ -629,7 +632,7 @@ async def access_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
             event.subject_id,
             key=f"access_request:{event.id}",
             params={
-                "requester": str(payload.get("requester_name") or ""),
+                "requester": str(payload.get("requester_name") or copy.NOTIFICATION_ACTOR_FALLBACK),
                 "what": str(payload.get("what") or path),
                 "message": str(payload.get("message") or ""),
             },
