@@ -152,6 +152,9 @@ def _levy(lv: ImportLevy, today: date) -> ImportLevyRead:
         base=list(lv.base),
         rate=lv.rate,
         recoverable=lv.recoverable,
+        base_uplift=lv.base_uplift,
+        uplift_exempt_origins=list(lv.uplift_exempt_origins),
+        uplift_exempt_when=lv.uplift_exempt_when,
     )
 
 
