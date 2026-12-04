@@ -620,6 +620,11 @@ class SalesOrderRead(_PricedRead):
     status_reason: str | None
     # Amendments since the order was first agreed (SO-04).
     amendment_no: int = 0
+    # --- #255 commissions: the sales representative and the agreement that applies (ADR 0411);
+    # the agreement's terms are never on the order.
+    agent_id: uuid.UUID | None = None
+    agent_name: str | None = None
+    commission_agreement_id: uuid.UUID | None = None
 
 
 class PurchaseOrderRef(_ReadModel):

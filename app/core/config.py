@@ -444,6 +444,11 @@ class Settings(BaseSettings):
 
     # --- end #18
 
+    # --- #323 accounting sync (ADR 0395): the vendors' own APIs, or the in-memory fake
+    # (development and test only; the factory refuses it elsewhere).
+    accounting_provider_mode: Literal["live", "fake"] = "live"
+    # --- end #323
+
 
 @lru_cache
 def get_settings() -> Settings:

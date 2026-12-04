@@ -19,6 +19,7 @@ import re
 import uuid
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from app.core import clock, copy
 from app.core.buying_constants import (
@@ -39,6 +40,7 @@ from app.core.order_constants import PurchaseOrderStatus
 from app.models.buying import VendorBill, VendorBillAllocation, VendorBillLine
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
 from app.repositories.buying import BillFilters
+from app.repositories.money import OutgoingPaymentRepository
 from app.schemas.buying import (
     AllocationIn,
     AllocationsPut,
@@ -65,7 +67,12 @@ from app.services.buying.matching import (
 from app.services.buying.quantities import QuantityError, convert_exact
 from app.services.buying.support import VENDOR_BILL, BuyingBase, ids
 from app.services.cost_visibility import costs_hidden
-from app.services.outgoing_payment_service import BUYER_SIDE
+from app.services.outgoing_payment_service import (
+    BUYER_SIDE,
+    PAYABLE_BILL_STATUSES,
+    bill_not_payable,
+)
+from app.services.payments.money import fmt as fmt_money
 from app.services.pricing import round_money
 from app.validators.iso import minor_units, validate_currency
 
@@ -171,6 +178,36 @@ def _service_fields(fields: set[str] | frozenset[str]) -> UnprocessableError:
             "fields": sorted(fields),
         },
     )
+
+
+# ---------------------------------------------------------------- settlement (#396, ADR 0372)
+
+# Bills a recorded payment can be taken off again (cancelling it reverses the settlement).
+SETTLED_BILL_STATUSES = frozenset({VendorBillStatus.PARTIALLY_PAID, VendorBillStatus.PAID})
+
+
+class Settlement(NamedTuple):
+    settled: Decimal
+    outstanding: Decimal
+    status: VendorBillStatus
+
+
+def settled_status(total: Decimal, settled: Decimal) -> VendorBillStatus:
+    """An approved bill's status from what is settled: nothing -> approved, all -> paid."""
+    if settled <= 0:
+        return VendorBillStatus.APPROVED
+    if settled >= total:
+        return VendorBillStatus.PAID
+    return VendorBillStatus.PARTIALLY_PAID
+
+
+def apply_payment(total: Decimal, settled: Decimal, amount: Decimal) -> Settlement:
+    """The bill after a payment of `amount` is recorded (`amount` > 0) or cancelled (< 0).
+    Exact Decimal arithmetic; the caller checks the amount against the outstanding first."""
+    after = settled + amount
+    if after < 0 or after > total:
+        raise ValueError(f"settled amount {after} outside 0..{total}")
+    return Settlement(after, total - after, settled_status(total, after))
 
 
 class VendorBillService(BuyingBase):
@@ -373,6 +410,7 @@ class VendorBillService(BuyingBase):
             raise ConflictError(
                 copy.RECORDS["subject_archived"], details={"code": "subject_archived"}
             )
+        await self._ensure_no_payments(bill)
         if bill.status != VendorBillStatus.DRAFT.value:
             raise ConflictError(
                 copy.SALES["not_a_draft"].format(kind="supplier bill"),
@@ -441,6 +479,9 @@ class VendorBillService(BuyingBase):
         po = await self._lock_po(found) if found.kind == VendorBillKind.GOODS.value else None
         bill = await self._require(vendor_bill_id, lock=True)
         self._ensure_live(bill)
+        if data.to is VendorBillTransition.CANCELLED:
+            # Status before version: a bill with recorded payments is never cancelled (ADR 0372).
+            await self._ensure_no_payments(bill)
         if expected_version is not None:
             ensure_version(expected_version, bill.version)
         current = VendorBillStatus(bill.status)
@@ -506,6 +547,135 @@ class VendorBillService(BuyingBase):
         await self._r.bills.flush()
         await self._r.bills.refresh(bill)
         return await self._detail(bill)
+
+    # ------------------------------------------------------------ settlement (#396, ADR 0372)
+
+    async def settle(
+        self,
+        vendor_bill_id: uuid.UUID,
+        *,
+        amount: Decimal,
+        payment_id: uuid.UUID,
+        payment_ref: str,
+    ) -> None:
+        """A linked payment was recorded: settle `amount` (bill currency) under the bill's row
+        lock. 409 `vendor_bill_not_payable` / `payment_exceeds_outstanding`; nothing changes then.
+        """
+        bill = await self._lock_bill(vendor_bill_id)
+        if bill.archived_at is not None or bill.status not in PAYABLE_BILL_STATUSES:
+            raise bill_not_payable(bill.ref, bill.status)
+        if amount > bill.outstanding_amount:
+            raise ConflictError(
+                copy.MONEY["payment_exceeds_outstanding"].format(
+                    ref=bill.ref, left=fmt_money(bill.outstanding_amount, bill.currency)
+                ),
+                details={"code": "payment_exceeds_outstanding"},
+            )
+        await self._apply(
+            bill,
+            amount,
+            payment_id=payment_id,
+            payment_ref=payment_ref,
+            event="vendor_bill.settled",
+            summary="bill_settled_by",
+        )
+
+    async def reverse(
+        self,
+        vendor_bill_id: uuid.UUID,
+        *,
+        amount: Decimal,
+        payment_id: uuid.UUID,
+        payment_ref: str,
+    ) -> None:
+        """A recorded linked payment was cancelled: take its `amount` off the bill again
+        (paid -> partially paid -> approved), under the bill's row lock. 409
+        `vendor_bill_settlement_mismatch` if the bill doesn't hold that much settled (never, while
+        the cancel/archive guard holds): a coded refusal instead of breaking the bill's CHECKs."""
+        bill = await self._lock_bill(vendor_bill_id)
+        if bill.status not in SETTLED_BILL_STATUSES or amount > bill.settled_amount:
+            raise ConflictError(
+                copy.MONEY["vendor_bill_settlement_mismatch"].format(ref=bill.ref),
+                details={"code": "vendor_bill_settlement_mismatch", "status": bill.status},
+            )
+        await self._apply(
+            bill,
+            -amount,
+            payment_id=payment_id,
+            payment_ref=payment_ref,
+            event="vendor_bill.settlement_reversed",
+            summary="bill_settlement_reversed",
+        )
+
+    async def _lock_bill(self, vendor_bill_id: uuid.UUID) -> VendorBill:
+        bill = await self._r.bills.get_for_update(vendor_bill_id)
+        if bill is None:
+            raise NotFoundError(
+                copy.MONEY["vendor_bill_not_found"],
+                details={"code": "vendor_bill_not_found"},
+                context={"vendor_bill_id": str(vendor_bill_id)},
+            )
+        # The row may sit in the session from an earlier unlocked read: read it again under the
+        # lock so a payment recorded meanwhile is counted.
+        await self._r.bills.refresh(bill)
+        return bill
+
+    async def _apply(
+        self,
+        bill: VendorBill,
+        amount: Decimal,
+        *,
+        payment_id: uuid.UUID,
+        payment_ref: str,
+        event: str,
+        summary: str,
+    ) -> None:
+        before = (bill.settled_amount, bill.outstanding_amount, bill.status)
+        after = apply_payment(bill.total_amount, bill.settled_amount, amount)
+        bill.status = after.status.value
+        bill.settled_amount = after.settled
+        bill.outstanding_amount = after.outstanding
+        self._touch(bill)
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=VENDOR_BILL,
+            subject_id=bill.id,
+            summary=copy.BUYING[summary].format(
+                ref=bill.ref,
+                amount=fmt_money(abs(amount), bill.currency),
+                payment=payment_ref,
+                outstanding=fmt_money(after.outstanding, bill.currency),
+            ),
+            event=event,
+            # No amounts in events: the activity feed is workspace-wide (ADR 0025 §5).
+            payload={
+                "ref": bill.ref,
+                "payment_id": str(payment_id),
+                "payment_ref": payment_ref,
+                "from": before[2],
+                "status": bill.status,
+            },
+            changes={
+                "settled_amount": {
+                    "from": format(before[0], "f"),
+                    "to": format(after.settled, "f"),
+                },
+                "outstanding_amount": {
+                    "from": format(before[1], "f"),
+                    "to": format(after.outstanding, "f"),
+                },
+                "status": {"from": before[2], "to": bill.status},
+            },
+        )
+        await self._r.bills.flush()
+
+    async def _ensure_no_payments(self, bill: VendorBill) -> None:
+        """409 `vendor_bill_has_payments` while a recorded payment settles the bill."""
+        if await OutgoingPaymentRepository(self._r.bills.db).recorded_for_bill(bill.id):
+            raise ConflictError(
+                copy.BUYING["vendor_bill_has_payments"].format(ref=bill.ref),
+                details={"code": "vendor_bill_has_payments"},
+            )
 
     async def rematch_drafts(self, po: PurchaseOrder) -> None:
         """Receipts of `po` changed: match its draft bills again (the caller holds the PO lock).

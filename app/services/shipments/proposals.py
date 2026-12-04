@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.core.execution_constants import VgmMassUnit
 from app.core.shipment_constants import TRACK_STATES, CutoffKind, TaskSource, Track, VgmMethod
 from app.schemas.common import StrictModel
+from app.schemas.inland_trip import InlandTripCreate, InlandTripUpdate  # --- #186
 from app.schemas.shipment import (
     BookingConfirm,
     BookingCreate,
@@ -361,6 +362,27 @@ class TransportDocumentReleased(StrictModel):
     release: TransportDocumentRelease
 
 
+# --- #186 inland trips (ADR 0350)
+class TripRecorded(StrictModel):
+    """A person records an inland trip (truck or rail leg) of the shipment."""
+
+    kind: Literal["trip_recorded"] = "trip_recorded"
+    trip: InlandTripCreate
+
+
+class TripUpdated(StrictModel):
+    """A person changes a trip or moves it along (dispatched, in transit, delivered, cancelled).
+    `if_match_version` is the trip's version the person last saw."""
+
+    kind: Literal["trip_updated"] = "trip_updated"
+    trip_id: uuid.UUID
+    changes: InlandTripUpdate
+    if_match_version: int
+
+
+# --- end #186
+
+
 ShipmentProposal = Annotated[
     TransitionRequested
     | OpeningBalanceRecorded
@@ -403,7 +425,9 @@ ShipmentProposal = Annotated[
     | TransportDocumentUpdated
     | TransportDocumentDraftApproved
     | TransportDocumentIssued
-    | TransportDocumentReleased,
+    | TransportDocumentReleased
+    | TripRecorded  # --- #186
+    | TripUpdated,
     Field(discriminator="kind"),
 ]
 
