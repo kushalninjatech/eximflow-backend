@@ -283,7 +283,9 @@ def test_us_drawback_types_follow_19_usc_1313() -> None:
         "PETROLEUM": "19 USC 1313(p)",
     }
     assert "https://www.law.cornell.edu/uscode/text/19/1313" in US_DRAWBACK.sources
-    params = {p.key: p.value for p in get_pack("US").parameters}
+    # The drawback parameters, not the pack's whole parameter list: other US tickets (#183's de
+    # minimis dates) append parameters of their own.
+    params = {p.key: p.value for p in get_pack("US").parameters if p.key.startswith("drawback_")}
     assert params == {
         "drawback_refund_share": "99",
         "drawback_deemed_liquidation": "1",
