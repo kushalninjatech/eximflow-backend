@@ -440,7 +440,7 @@ class DeadlineCalendarRepository:
                 at=Task.due_at,
                 all_day=False,
                 time_zone=None,
-                ref=None,
+                ref=_record_ref(record_types),
                 detail=Task.title,
                 on_type=Task.record_type,
                 on_id=Task.record_id,
