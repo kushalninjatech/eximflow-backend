@@ -92,7 +92,6 @@ async def list_accuracy_samples(
     "/samples/{sample_id}/review",
     response_model=ShadowSampleRead,
     operation_id="review_accuracy_sample",
-    tags=["ai"],
     dependencies=[Depends(require_any(Permission.SETTINGS_MANAGE, Permission.APPROVALS_DECIDE))],
     openapi_extra=screens("AI-12"),
 )
