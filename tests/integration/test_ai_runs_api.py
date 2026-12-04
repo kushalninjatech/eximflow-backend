@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.readers.base import ReaderInput, UntrustedText
-from app.ai.readers.message_intent import MessageIntentReader
+from app.ai.readers.intake import IntakeClassifyReader
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.router import ModelRouter
 from app.clients.budget.fake import MemoryBudgetStore
@@ -75,10 +75,10 @@ class Runner:
         self, *, shipment: uuid.UUID | None = None, retry: bool = False, body: str = SECRET
     ) -> AIRunRef:
         if retry:
-            self.fake.push("message_intent", {"intent": "nonsense"}, VALID_INTENT)
+            self.fake.push("intake_classify", {"intent": "nonsense"}, VALID_INTENT)
         else:
-            self.fake.push("message_intent", VALID_INTENT)
-        result = await MessageIntentReader(self.router).read(
+            self.fake.push("intake_classify", VALID_INTENT)
+        result = await IntakeClassifyReader(self.router).read(
             sys_ctx(self.ws),
             ReaderInput(items=[UntrustedText(body, "email", ref="msg-1")]),
             workflow="intake",
@@ -192,7 +192,7 @@ async def test_ac1_list_filters_pagination(
     first = (await get(client, ws, "/ai/runs"))["items"][0]
     assert first["job"] == "smart_inbox"
     assert first["job_label"] == "Smart inbox"
-    assert first["task"] == "message_intent"
+    assert first["task"] == "intake_classify"
     assert first["summary"] == "Sorted an incoming message"
     assert first["mode"] == "on"
 

@@ -39,7 +39,7 @@ def planner_task(**kw: object) -> TaskSpec:
 
 
 def cfg(tools_on: tuple[str, ...] = ("a-1",)):  # type: ignore[no-untyped-def]
-    base = config(purser_planner=planner_task(), message_intent=task())
+    base = config(purser_planner=planner_task(), intake_classify=task())
     models = {
         name: spec(m.provider, supports_tools=name in tools_on) for name, m in base.models.items()
     }
@@ -64,7 +64,7 @@ async def test_non_planner_tasks_cannot_take_tools(
     h = make_harness(cfg())
     with pytest.raises(ValueError, match="not a planner task"):
         h.router.plan_turn(
-            tenant_a, "message_intent", messages=[], tools=[TOOL], tools_enabled=True, meta=META
+            tenant_a, "intake_classify", messages=[], tools=[TOOL], tools_enabled=True, meta=META
         )
 
 
