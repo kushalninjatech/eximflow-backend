@@ -30,6 +30,7 @@ from app.services.imports.opening.context import (
 )
 from app.services.imports.opening.invoices import OpenInvoiceImporter
 from app.services.imports.opening.lcs import OpenLCImporter
+from app.services.imports.opening.leads import LeadImporter, LeadTargetFactory  # --- #316 leads
 from app.services.imports.opening.orders import OpenOrderImporter
 from app.services.imports.opening.price_lists import PriceListImporter
 from app.services.imports.opening.realisations import OpenRealisationImporter
@@ -119,6 +120,8 @@ class OpeningKit:
     fx_rates: FxRates
     realisations: Realisations
     lcs: LettersOfCredit
+    # --- #316 leads: enquiries made from lead rows, on the import's session (None: not wired).
+    leads: LeadTargetFactory | None = None
 
     def importer(
         self, ctx: TenantContext, imp: Import, marker: RecordMarker | None = None
@@ -139,5 +142,7 @@ class OpeningKit:
                 return OpenRealisationImporter(context, self.realisations, mark)
             case ImportKind.OPEN_LCS:
                 return OpenLCImporter(context, self.lcs, mark)
+            case ImportKind.LEADS:  # --- #316 leads
+                return LeadImporter(self.leads)
             case _:  # pragma: no cover - the master-data kinds have their own importers
                 raise ValueError(f"{kind.value} is not an open-balance kind")
