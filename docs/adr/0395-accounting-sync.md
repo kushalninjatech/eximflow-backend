@@ -3,8 +3,8 @@
 - Status: accepted
 - Date: 2026-12-04
 - Implements: BM-178, E10 #323 (SET-13 integrations; accounting page modelled on TLY-01)
-- Builds on: ADR 0004 (ports), 0067 (field encryption), 0076 (in-transaction event hooks),
-  0108 (Composio toolkit pinning), 0112 §7 (opening-balance imports), 0116-0117 (Tally sync
+- Builds on: ADR 0004 (ports), 0042 (timer retries and parking), 0067 (field encryption), 0076
+  (in-transaction event hooks), 0108 (Composio toolkit pinning), 0112 §7 (opening-balance imports), 0116-0117 (Tally sync
   items), 0123 (booked exchange rate), 0147 (work written with the change that causes it)
 
 ## Context
@@ -40,12 +40,14 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
   (<https://github.com/XeroAPI/Xero-OpenAPI>): `/Contacts`, `/Invoices` (status `VOIDED`,
   `CurrencyRate`), `/CreditNotes`, `/Payments`, `/Accounts`, `/TaxRates`, `/Items`; OAuth 2.0
   guide: <https://developer.xero.com/documentation/guides/oauth2/auth-flow>.
-- QuickBooks Online Accounting API — invoice void (`POST /v3/company/{realmId}/invoice?operation=void`):
-  Intuit developer blog <https://blogs.a.intuit.com/2016/04/06/voiding-invoice-objects>; entity
-  reference <https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice>;
+- QuickBooks Online Accounting API — invoice void (`POST /v3/company/{realmId}/invoice?operation=void`,
+  body `Id` + current `SyncToken`): entity reference
+  <https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice>;
   OAuth 2.0: <https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0>.
-  The Intuit reference pages render client-side and could not be read as text; the adapter
-  ticket re-reads them (TODO(verify) below).
+  The Intuit reference pages render client-side and could not be read as text, and Intuit's
+  2016 blog post on voiding invoices (host `blogs.a.intuit.com`) no longer resolves, so the void
+  operation is known only from search summaries of it (checked 2026-12-04).
+  The adapter ticket re-reads them (TODO(verify) below).
 
 ## Decision
 
@@ -77,17 +79,28 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
    credentials.
 4. **Sync items** (`accounting_sync_items`) follow ADR 0116's model: one row per thing to do in
    the books, idempotency key `"{provider}:{record_type}:{record_id}:{action}:{record_version}"`,
-   status `pending → sending → done | failed`, or `waiting` with a readable reason (a missing
-   mapping or rate, a provider that needs reconnecting). Payloads are built when sent, from the
+   status `pending → sending → done | failed`, `waiting` with a readable reason (a missing
+   mapping or rate, a provider that needs reconnecting, a document a person must check), or
+   `cancelled` (never sent; kept as the log). Payloads are built when sent, from the
    current records and mapping (`build`), so a fixed mapping sends the fixed document.
    - record types: `contact` (a customer, pushed when its first document needs it and updated
      when it changes after that), `invoice`, `credit_note`, `debit_note` (pushed as an invoice
      for the extra charge), `payment` (one per live allocation).
    - a create exists once per record, whatever its version later becomes (an invoice's version
      moves with every payment); the key keeps the version it was queued at.
-   - cancelled or undone records: an unsent create (`pending`, `waiting`, `failed`) is dropped
-     (deleted: it never reached the books); a `done` or `sending` one gets a `void` item that is
-     built once the create is done.
+   - cancelled or undone records: a create the provider **certainly** does not hold (never
+     attempted, or refused outright — `provider_rejected` or `needs_reconnect` — on its only
+     attempt) is marked `cancelled` with `cancelled_before_sent` and kept as the log (as Tally
+     does, ADR 0116), never deleted. Any other create — `done`, `sending`, or one whose attempt
+     went unanswered (`AccountingUnavailableError`: a timeout may come after the provider wrote
+     the document), including one that ended `failed` after every attempt — may be in the books,
+     so it gets a `void` item. The void is built once the create is `done` with the provider's
+     id; while the create is still being retried (under the same idempotency key, so the
+     provider returns what it made or makes it) or waits, the void waits behind it; if the
+     create ended `failed`, nobody knows whether the document exists, so the void waits with
+     `outcome_unknown` for a person to check the books. A void that finds nothing to void is
+     `cancelled` too. This errs towards a void: an invoice EximFlow cancelled must never stay
+     live in the customer's books.
    - opening-balance imports (`imported_records`) never get items, nor do notes or receipts
      against them (they are already in the books, typed in by the customer, and we hold no
      document id to post against). The same holds for invoices finalised before the connection
@@ -103,17 +116,20 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
    whose invoice lines need an item; TODO(verify) in its adapter ticket) and bank accounts (the
    company bank account id, `default` as the fallback). A missing one makes the item wait with
    a message naming it, e.g. "Map the 'Export sales' account to a Xero account."
-7. **Triggers: the same domain events as Tally**, reconciled **in the event's transaction**
-   (ADR 0076 hook `accounting.sync`, installed beside Tally's at API and worker start-up). The
-   reconcile only reads records and writes sync items (no network), like webhook deliveries
-   (ADR 0147), so a rolled-back change leaves nothing and no timer kind is needed. A failing
-   reconcile is logged and undone without failing the business write; reconciling is
-   idempotent, so the record's next event, or the dispatcher's sweep, puts it right.
+7. **Triggers: the same domain events as Tally, the same way.** The ADR 0076 hook
+   `accounting.sync` (installed beside Tally's at API and worker start-up) sees Tally's events
+   and, only while books are connected, schedules an `accounting.reconcile` timer due now for the
+   event's record (deduped per event), in the event's transaction: a rolled-back change schedules
+   nothing. The timer dispatcher runs the reconcile in the worker; a failure is retried with
+   backoff and parked for a person after the last attempt (ADR 0042), so a transient error
+   never loses a record's items (many records get no later event to put them right). Running a
+   reconcile twice changes nothing.
 8. **Sending is the next ticket**: a dispatcher takes due `pending` items, marks them `sending`,
    sends each through the port as an outbox item keyed by the item's idempotency key, and records
    the outcome with `apply_result` (done; refused → failed with the provider's words;
    unreachable → retried with backoff, failed after 8 attempts; auth → waiting and the
-   connection marked `needs_reconnect`).
+   connection marked `needs_reconnect`, audited and announced as `accounting.needs_reconnect`
+   like connecting and disconnecting).
 
 ## Consequences
 
@@ -122,6 +138,13 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
   tokens rotate (Xero, Intuit), so an adapter writes the new token blob back on every refresh.
 - Payments against invoices finalised before connecting are not pushed; the person records them
   by hand. A later ticket may offer "push older invoices from <date>" with a duplicate check.
+- A cancelled record whose create went unanswered is sent and then voided (a voided document in
+  the books), or left for a person (`outcome_unknown`); the accounting page (API ticket) needs a
+  way to resolve such an item once checked.
+- **Follow-up (Tally side):** the one-ledger rule is enforced from the accounting side only:
+  connecting cloud books while Tally sync is on is refused, but turning Tally sync on while cloud
+  books are connected is not, because Tally code was out of scope here. The Tally settings
+  service should refuse it with the same 409 `accounting_already_connected`.
 
 ## TODO(verify) for the adapter tickets
 

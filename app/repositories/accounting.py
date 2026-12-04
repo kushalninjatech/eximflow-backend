@@ -25,6 +25,7 @@ from app.core.exceptions import ConflictError
 from app.core.ids import new_id
 from app.models.accounting import AccountingConnection, AccountingMapping, AccountingSyncItem
 from app.models.tally import TallySettings
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.tally import TallySourceRepository
 
@@ -186,6 +187,9 @@ class AccountingRepositories:
     mappings: AccountingMappingRepository
     items: AccountingSyncItemRepository
     sources: AccountingSourceRepository
+    # A connection's changes are audited and announced (the engine flags `needs_reconnect`).
+    audit: AuditRepository
+    events: EventRepository
 
     @classmethod
     def on(cls, db: AsyncSession) -> AccountingRepositories:
@@ -194,4 +198,6 @@ class AccountingRepositories:
             mappings=AccountingMappingRepository(db),
             items=AccountingSyncItemRepository(db),
             sources=AccountingSourceRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
         )

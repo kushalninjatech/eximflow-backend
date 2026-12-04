@@ -38,8 +38,14 @@ from app.repositories.accounting import AccountingRepositories
 from app.repositories.activity import AuditRepository, EventRepository
 from app.services.accounting import builders as b
 from app.services.accounting import hooks
-from app.services.accounting.engine import AccountingConnections, AccountingSyncEngine, SendOutcome
+from app.services.accounting.engine import (
+    AccountingConnections,
+    AccountingSyncEngine,
+    SendOutcome,
+    maybe_in_books,
+)
 from app.services.tally import hooks as tally_hooks
+from app.services.timer_handlers import TimerHandlerRegistry, default_registry
 
 NOW = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
 CTX = TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.SYSTEM)
@@ -63,6 +69,25 @@ class _Connections:
     async def active(self, *, lock: bool = False) -> AccountingConnection | None:
         return self.current
 
+    async def flush(self) -> None:
+        return None
+
+
+@dataclass
+class _Audit:
+    rows: list[dict[str, Any]] = field(default_factory=list)
+
+    async def record(self, ctx: TenantContext, **kw: Any) -> None:
+        self.rows.append(kw)
+
+
+@dataclass
+class _Events:
+    rows: list[dict[str, Any]] = field(default_factory=list)
+
+    async def append(self, ctx: TenantContext, **kw: Any) -> None:
+        self.rows.append(kw)
+
 
 @dataclass
 class _Sources:
@@ -77,6 +102,8 @@ class _Repos:
     connections: _Connections = field(default_factory=_Connections)
     items: _Items = field(default_factory=_Items)
     sources: _Sources = field(default_factory=_Sources)
+    audit: _Audit = field(default_factory=_Audit)
+    events: _Events = field(default_factory=_Events)
 
 
 def _engine(repos: _Repos) -> AccountingSyncEngine:
@@ -240,6 +267,35 @@ async def test_a_refused_sign_in_waits_and_flags_the_connection() -> None:
         "Xero needs you to sign in again. Reconnect it under Integrations."
     )
     assert (conn.status, conn.version) == (ConnectionStatus.NEEDS_RECONNECT.value, 2)
+    # Audited and announced, as connecting and disconnecting are.
+    [audit] = repos.audit.rows
+    assert audit["summary"] == "Xero needs signing in again"
+    assert audit["changes"] == {"status": {"from": "connected", "to": "needs_reconnect"}}
+    [event] = repos.events.rows
+    assert event["type"] == "accounting.needs_reconnect"
+    assert event["payload"]["label"] == copy.ACCOUNTING_EVENTS["accounting.needs_reconnect"]
+    # A second refused item doesn't flag it again.
+    await _engine(repos).apply_result(
+        _item(), SendOutcome.failed(AccountingAuthError("invalid_grant")), now=NOW
+    )
+    assert (conn.version, len(repos.audit.rows), len(repos.events.rows)) == (2, 1, 1)
+
+
+def test_what_may_be_in_the_books() -> None:
+    """A cancelled record's create is cancelled only when the provider certainly holds nothing;
+    an unanswered attempt (a timeout after the write) may have created the document."""
+    never = _item(status="pending", attempts=0)
+    waiting = _item(status="waiting", attempts=0, error_code="mapping_missing")
+    refused = _item(status="failed", attempts=1, error_code="provider_rejected")
+    sign_in = _item(status="waiting", attempts=1, error_code="needs_reconnect")
+    for item in (never, waiting, refused, sign_in, _item(status="cancelled", attempts=0)):
+        assert not maybe_in_books(item), item.status
+    timed_out = _item(status="pending", attempts=1, error_code="provider_unreachable")
+    gave_up = _item(status="failed", attempts=MAX_ATTEMPTS, error_code="provider_unreachable")
+    # Refused after an unanswered attempt: perhaps as a duplicate of what that attempt made.
+    refused_later = _item(status="failed", attempts=2, error_code="provider_rejected")
+    for item in (_item(), _item(status="done"), timed_out, gave_up, refused_later):
+        assert maybe_in_books(item), item.status
 
 
 async def test_mark_sending_counts_the_attempt() -> None:
@@ -292,3 +348,13 @@ def test_hook_watches_the_events_tally_reconciles_on() -> None:
     assert hooks.HOOK_NAME in event_hooks.registered()
     types, _ = event_hooks._hooks[hooks.HOOK_NAME]
     assert types == frozenset(tally_hooks.EVENT_SOURCES)
+
+
+def test_events_become_reconcile_timers_like_tallys() -> None:
+    """Reconciles run as durable timers (retried, parked after the last attempt), not inline in
+    the event's hook, so a transient failure never loses a record's items (ADR 0395 §7)."""
+    registry = TimerHandlerRegistry()
+    hooks.register_accounting_timers(registry)
+    assert registry.kinds() == {"accounting.reconcile"}
+    assert "accounting.reconcile" in default_registry().kinds()
+    assert copy.TIMER_KIND_LABELS["accounting.reconcile"] == "an accounting sync update"

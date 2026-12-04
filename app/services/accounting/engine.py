@@ -1,16 +1,17 @@
 """The accounting sync engine (ADR 0395): what must be in the workspace's books, how each thing is
 built, and what the provider answered. On Tally's job model (ADR 0116), for providers we push to.
 
-- `reconcile_*` run in the transaction of the domain event that changed the record (the
-  `accounting.sync` hook): they make the record's sync items match it — one `create` per issued
-  invoice, issued note and live allocation (the customer's contact first), a `void` when a record
-  that reached (or may be reaching) the books is cancelled, and nothing for opening-balance imports
-  or records from before the connection. Every item has an idempotency key; running twice changes
-  nothing.
+- `reconcile_*` run from the `accounting.reconcile` timer the domain event that changed the record
+  scheduled (the `accounting.sync` hook, as Tally's): they make the record's sync items match it —
+  one `create` per issued invoice, issued note and live allocation (the customer's contact first),
+  a `void` when a record that reached (or may have reached) the books is cancelled, `cancelled` on
+  a create that certainly never did, and nothing for opening-balance imports or records from
+  before the connection. Every item has an idempotency key; running twice changes nothing.
 - `build` runs when an item is sent: the document comes from the current records and mapping, so
   a retry after a mapping fix sends the fixed document. `prepare` wraps it for the dispatcher: an
   item that can't be built waits with a readable reason naming what is missing.
-- `apply_result` records one outcome per item.
+- `apply_result` records one outcome per item (and flags the connection when the provider
+  refuses our sign-in, audited like connecting).
 
 Nothing here calls a provider: the dispatcher (next ticket) sends through the outbox.
 """
@@ -38,10 +39,11 @@ from app.core.accounting_constants import (
     BACKOFF_BASE_S,
     BACKOFF_CAP_S,
     DEFAULT_KEY,
+    DEFINITE_REFUSALS,
+    ERROR_MESSAGE_MAX,
     ITEM_REQUIRED,
     MAX_ATTEMPTS,
     RATE_MAX_AGE_DAYS,
-    UNSENT_STATUSES,
     AccountingProviderKey,
     AccountKey,
     ConnectionStatus,
@@ -90,7 +92,7 @@ LIVE_INVOICE: Final = frozenset(
         InvoiceStatus.CREDITED.value,
     }
 )
-_UNSENT: Final = frozenset(s.value for s in UNSENT_STATUSES)
+_REFUSED: Final = frozenset(c.value for c in DEFINITE_REFUSALS)
 # A dependency (the customer's contact, the invoice a note adjusts) not in the books yet.
 DEPENDENCY_RETRY = timedelta(seconds=60)
 CONNECTION_SUBJECT = "accounting_connection"
@@ -106,7 +108,18 @@ class WaitingForError(Exception):
 
 
 class NothingToDoError(Exception):
-    """A void whose create never reached the books: the item is dropped."""
+    """A void whose create never reached the books: the item is cancelled."""
+
+
+def maybe_in_books(item: AccountingSyncItem) -> bool:
+    """Whether the provider may hold `item`'s document. Done or in flight: yes. Never attempted,
+    or refused outright on its only attempt: no. Any other attempt may have created it before its
+    answer was lost (a timeout after the write), so it counts as there (ADR 0395 §4)."""
+    if item.status in (SyncStatus.DONE.value, SyncStatus.SENDING.value):
+        return True
+    if item.status == SyncStatus.CANCELLED.value or item.attempts == 0:
+        return False
+    return not (item.attempts == 1 and item.error_code in _REFUSED)
 
 
 @dataclass(frozen=True)
@@ -262,7 +275,8 @@ class AccountingSyncEngine:
     async def _invoice_in_books(self, conn: AccountingConnection, invoice_id: uuid.UUID) -> bool:
         """Notes and receipts follow their invoice: only an invoice EximFlow pushes (not an
         import, not one from before the connection) has a document to adjust."""
-        return await self._create_of(conn, INVOICE, invoice_id) is not None
+        create = await self._create_of(conn, INVOICE, invoice_id)
+        return create is not None and create.status != SyncStatus.CANCELLED.value
 
     async def reconcile_note(self, note_id: uuid.UUID) -> AccountingSyncItem | None:
         conn = await self.connection()
@@ -307,8 +321,9 @@ class AccountingSyncEngine:
     async def reconcile_cancellation(
         self, record_type: str, record_id: uuid.UUID, *, version: int
     ) -> AccountingSyncItem | None:
-        """The record was cancelled or undone. A create that never reached the books is dropped;
-        one that did (or is on its way) gets one `void` after it."""
+        """The record was cancelled or undone. A create that certainly never reached the books
+        is cancelled (kept as the log); one that did, is on its way, or may have (an attempt
+        went unanswered) gets one `void` after it."""
         conn = await self.connection()
         if conn is None:
             return None
@@ -320,16 +335,29 @@ class AccountingSyncEngine:
         create = await self._create_of(conn, record_type, record_id)
         if create is None:
             return None
-        if create.status in _UNSENT:
-            log.info(
-                "accounting_item_dropped",
-                provider=create.provider,
-                record_type=record_type,
-                record_id=str(record_id),
-            )
-            await self._r.items.delete(create)
+        if not maybe_in_books(create):
+            if create.status != SyncStatus.CANCELLED.value:
+                what = b.describe(record_type, await self._record_ref(record_type, record_id))
+                self._cancel(create, "cancelled_before_sent", what)
+                await self._r.items.flush()
             return None
         return await self._ensure(conn, record_type, record_id, VOID, version)
+
+    def _cancel(self, item: AccountingSyncItem, message: str, what: str) -> None:
+        """Never sent: kept as the log with why (Tally's `cancelled_before_sent`)."""
+        item.status = SyncStatus.CANCELLED.value
+        item.error_code = SyncErrorCode.CANCELLED_BEFORE_SENT.value
+        item.error_message = copy.ACCOUNTING_SYNC_ERRORS[message].format(
+            what=what, provider=b.provider_label(item.provider)
+        )[:ERROR_MESSAGE_MAX]
+        item.updated_by = self._ctx.actor_id
+        log.info(
+            "accounting_item_cancelled",
+            provider=item.provider,
+            record_type=item.record_type,
+            record_id=str(item.record_id),
+            action=item.action,
+        )
 
     # ============================================================ building
 
@@ -602,18 +630,29 @@ class AccountingSyncEngine:
             item.provider, item.record_type, item.record_id, action=CREATE
         )
         create = creates[0] if creates else None
-        if create is None or create.status in _UNSENT:
+        if create is None or not maybe_in_books(create):
             raise NothingToDoError(str(item.id))
-        if create.status == SyncStatus.SENDING.value or create.external_id is None:
-            number = await self._record_ref(item.record_type, item.record_id)
-            raise WaitingForError(create, b.describe(item.record_type, number))
-        target = ExternalRef(b.external_kind(item.record_type), create.external_id)
-        return b.void(target, await self._void_reason(item), key=item.idempotency_key)
+        if create.status == SyncStatus.DONE.value and create.external_id is not None:
+            target = ExternalRef(b.external_kind(item.record_type), create.external_id)
+            return b.void(target, await self._void_reason(item), key=item.idempotency_key)
+        number = await self._record_ref(item.record_type, item.record_id)
+        what = b.describe(item.record_type, number)
+        if create.status in (SyncStatus.FAILED.value, SyncStatus.DONE.value):
+            # The provider may hold it, but we never got its id: a person checks the books.
+            raise BuildProblemError(
+                SyncErrorCode.OUTCOME_UNKNOWN,
+                copy.ACCOUNTING_SYNC_ERRORS["outcome_unknown"].format(
+                    what=what, provider=b.provider_label(item.provider)
+                ),
+            )
+        # Pending again (retried under the same idempotency key), waiting or in flight: the void
+        # follows once the create's answer is in.
+        raise WaitingForError(create, what)
 
     async def prepare(self, item: AccountingSyncItem) -> AccountingDocument | None:
         """`build` for the dispatcher: the document, or None when the item can't go now — it
-        waits with a readable reason (mapping, rate), stays pending behind what it needs, or is
-        dropped (a void of something never sent)."""
+        waits with a readable reason (mapping, rate, a document a person must check), stays
+        pending behind what it needs, or is cancelled (a void of something never sent)."""
         now = clock.now()
         try:
             return await self.build(item)
@@ -629,8 +668,8 @@ class AccountingSyncEngine:
                 what=waiting.what, provider=b.provider_label(item.provider)
             )[:500]
         except NothingToDoError:
-            await self._r.items.delete(item)
-            return None
+            number = await self._record_ref(item.record_type, item.record_id)
+            self._cancel(item, "nothing_to_void", b.describe(item.record_type, number))
         item.updated_by = self._ctx.actor_id
         await self._r.items.flush()
         return None
@@ -677,6 +716,16 @@ class AccountingSyncEngine:
                 conn.status = ConnectionStatus.NEEDS_RECONNECT.value
                 conn.version += 1
                 conn.updated_by = self._ctx.actor_id
+                await self._r.connections.flush()
+                await record_connection_change(
+                    self._ctx,
+                    self._r.audit,
+                    self._r.events,
+                    conn,
+                    previous=ConnectionStatus.CONNECTED.value,
+                    summary="needs_reconnect",
+                    event="accounting.needs_reconnect",
+                )
         elif isinstance(error, AccountingValidationError):
             item.status = SyncStatus.FAILED.value
             item.error_code = SyncErrorCode.PROVIDER_REJECTED.value
@@ -750,6 +799,7 @@ class AccountingConnections:
         now = clock.now()
         conn = await self._r.connections.by_provider(provider.value, lock=True)
         summary = "connected"
+        previous = conn.status if conn is not None else None
         if conn is None:
             conn = await self._r.connections.add(
                 AccountingConnection(
@@ -781,7 +831,7 @@ class AccountingConnections:
         await self._r.items.requeue_waiting(
             provider.value, [SyncErrorCode.NEEDS_RECONNECT.value], now
         )
-        await self._record(conn, summary, "accounting.connected")
+        await self._record(conn, previous, summary, "accounting.connected")
         return conn
 
     async def disconnect(self, provider: AccountingProviderKey) -> AccountingConnection | None:
@@ -789,29 +839,60 @@ class AccountingConnections:
         conn = await self._r.connections.by_provider(provider.value, lock=True)
         if conn is None or conn.status == ConnectionStatus.DISCONNECTED.value:
             return conn
+        previous = conn.status
         conn.status = ConnectionStatus.DISCONNECTED.value
         conn.disconnected_at = clock.now()
         conn.credentials_ref = None
         conn.version += 1
         conn.updated_by = self._ctx.actor_id
         await self._r.connections.flush()
-        await self._record(conn, "disconnected", "accounting.disconnected")
+        await self._record(conn, previous, "disconnected", "accounting.disconnected")
         return conn
 
-    async def _record(self, conn: AccountingConnection, summary: str, event: str) -> None:
-        label = b.provider_label(conn.provider)
-        await self._audit.record(
+    async def _record(
+        self, conn: AccountingConnection, previous: str | None, summary: str, event: str
+    ) -> None:
+        await record_connection_change(
             self._ctx,
-            action=AuditAction.UPDATE,
-            subject_type=CONNECTION_SUBJECT,
-            subject_id=conn.id,
-            summary=copy.ACCOUNTING[summary].format(provider=label),
-            changes={"status": {"from": None, "to": conn.status}},
+            self._audit,
+            self._events,
+            conn,
+            previous=previous,
+            summary=summary,
+            event=event,
         )
-        await self._events.append(
-            self._ctx,
-            type=event,
-            subject_type=CONNECTION_SUBJECT,
-            subject_id=conn.id,
-            payload={"provider": conn.provider, "status": conn.status},
-        )
+
+
+async def record_connection_change(
+    ctx: TenantContext,
+    audit: AuditRepository,
+    events: EventRepository,
+    conn: AccountingConnection,
+    *,
+    previous: str | None,
+    summary: str,
+    event: str,
+) -> None:
+    """Every change of a connection's status is audited and announced (with its label, for the
+    activity feed), whoever made it: a person connecting, or a provider refusing our sign-in."""
+    label = b.provider_label(conn.provider)
+    await audit.record(
+        ctx,
+        action=AuditAction.UPDATE,
+        subject_type=CONNECTION_SUBJECT,
+        subject_id=conn.id,
+        summary=copy.ACCOUNTING[summary].format(provider=label),
+        changes={"status": {"from": previous, "to": conn.status}},
+    )
+    await events.append(
+        ctx,
+        type=event,
+        subject_type=CONNECTION_SUBJECT,
+        subject_id=conn.id,
+        payload={
+            "label": copy.ACCOUNTING_EVENTS[event],
+            "provider": conn.provider,
+            "provider_label": label,
+            "status": conn.status,
+        },
+    )

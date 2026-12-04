@@ -390,6 +390,12 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.scrip_timers import register_scrip_timers
 
     register_scrip_timers(registry)
+
+    # --- #323 accounting sync: a domain event's record reconciled into sync items (ADR 0395).
+    from app.services.accounting.hooks import register_accounting_timers
+
+    register_accounting_timers(registry)
+    # --- end #323
     return registry
 
 

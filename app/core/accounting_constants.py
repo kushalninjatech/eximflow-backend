@@ -88,9 +88,14 @@ class SyncStatus(StrEnum):
     SENDING = "sending"  # handed to the provider; its outcome is not recorded yet
     DONE = "done"
     FAILED = "failed"  # refused by the provider, or unreachable after every attempt
+    # The record was cancelled before this reached the books (or a void found nothing to void):
+    # kept as the log, never sent.
+    CANCELLED = "cancelled"
 
 
-# Never reached the books: a cancelled record just drops these.
+# Not sent yet, or not answered for certain: a cancelled record's create in one of these is
+# cancelled only when it was never attempted or its only attempt was refused outright
+# (`DEFINITE_REFUSALS`); otherwise the provider may hold the document and it is voided.
 UNSENT_STATUSES: Final = frozenset({SyncStatus.PENDING, SyncStatus.WAITING, SyncStatus.FAILED})
 
 
@@ -104,6 +109,22 @@ class SyncErrorCode(StrEnum):
     NEEDS_RECONNECT = "needs_reconnect"
     PROVIDER_REJECTED = "provider_rejected"
     PROVIDER_UNREACHABLE = "provider_unreachable"
+    # The record was cancelled before the item reached the books (status `cancelled`).
+    CANCELLED_BEFORE_SENT = "cancelled_before_sent"
+    # A void of a document the provider may hold (an attempt went unanswered) but whose id we
+    # never got: a person checks the books.
+    OUTCOME_UNKNOWN = "outcome_unknown"
+
+
+# Answers that prove the attempt created nothing in the books.
+DEFINITE_REFUSALS: Final = frozenset(
+    {SyncErrorCode.PROVIDER_REJECTED, SyncErrorCode.NEEDS_RECONNECT}
+)
+
+
+class AccountingTimer(StrEnum):
+    # Reconcile one record's sync items after a domain event (ADR 0395 §7, as Tally's).
+    RECONCILE = "accounting.reconcile"
 
 
 # A payment's rate may be at most this old when the bank didn't convert it (ADR 0395 §5).

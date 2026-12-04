@@ -1,5 +1,5 @@
-"""Accounting sync against Postgres (ADR 0395): domain events reconcile records into sync items
-in their own transaction, documents are built from the current records and mapping, and one
+"""Accounting sync against Postgres (ADR 0395): domain events schedule `accounting.reconcile`
+timers that reconcile records into sync items (as Tally's), documents are built from the current records and mapping, and one
 ledger is active at a time. The provider is the in-memory fake's shape; nothing is sent here (the
 dispatcher is the next ticket). All data is synthetic."""
 
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -17,17 +18,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.accounting.base import (
+    AccountingAuthError,
     AccountingContact,
     AccountingCreditNote,
     AccountingDocument,
     AccountingInvoice,
     AccountingPayment,
+    AccountingUnavailableError,
+    AccountingValidationError,
     AccountingVoid,
     ExternalKind,
     ExternalRef,
 )
 from app.core import clock
-from app.core.accounting_constants import AccountingProviderKey, AccountKey
+from app.core.accounting_constants import MAX_ATTEMPTS, AccountingProviderKey, AccountKey
 from app.core.constants import ActorType
 from app.core.exceptions import ConflictError
 from app.core.integration_constants import ImportKind
@@ -37,6 +41,9 @@ from app.models.accounting import AccountingConnection, AccountingMapping, Accou
 from app.repositories.accounting import AccountingRepositories
 from app.repositories.activity import AuditRepository, EventRepository
 from app.services.accounting.engine import AccountingConnections, AccountingSyncEngine, SendOutcome
+from app.services.accounting.hooks import register_accounting_timers
+from app.services.timer_dispatch_service import FireReport, TimerDispatchService
+from app.services.timer_handlers import TimerHandlerRegistry
 from tests.integration.conftest import Workspace
 from tests.integration.imports.opening import day, invoice_row, run
 from tests.integration.payments.money_support import allocate, get, note, undo
@@ -129,7 +136,19 @@ async def unmap(ws: Workspace, kind: str, key: str) -> None:
     await in_tx(ws, go)
 
 
+async def reconcile_due(ws: Workspace, *, later: timedelta = timedelta(0)) -> FireReport:
+    """Run the `accounting.reconcile` timers the domain events scheduled (the worker's job)."""
+    registry = TimerHandlerRegistry()
+    register_accounting_timers(registry)
+    return await TimerDispatchService(ws.sessions, registry).fire_due(
+        ctx(ws), now=clock.now() + later
+    )
+
+
 async def items(ws: Workspace) -> list[AccountingSyncItem]:
+    """The sync items, after the worker has run the due reconcile timers."""
+    await reconcile_due(ws)
+
     async def go(s: AsyncSession) -> list[AccountingSyncItem]:
         stmt = select(AccountingSyncItem).order_by(
             AccountingSyncItem.created_at, AccountingSyncItem.id
@@ -158,11 +177,8 @@ async def prepare(ws: Workspace, item_id: uuid.UUID) -> tuple[AccountingDocument
     async def go(s: AsyncSession) -> tuple[AccountingDocument | None, Any]:
         engine = _engine(ws, s)
         item = await AccountingRepositories.on(s).items.get_one(item_id, lock=True)
-        if item is None:
-            return None, None
+        assert item is not None
         doc = await engine.prepare(item)
-        if await AccountingRepositories.on(s).items.get_one(item_id) is None:
-            return doc, None  # dropped
         return doc, (item.status, item.error_code, item.error_message)
 
     return await in_tx(ws, go)
@@ -170,15 +186,18 @@ async def prepare(ws: Workspace, item_id: uuid.UUID) -> tuple[AccountingDocument
 
 async def send(ws: Workspace, item_id: uuid.UUID, kind: str, external_id: str) -> None:
     """The provider accepted the item (what the dispatcher records)."""
+    await attempt(ws, item_id, SendOutcome.done(ExternalRef(kind, external_id)))
+
+
+async def attempt(ws: Workspace, item_id: uuid.UUID, outcome: SendOutcome) -> None:
+    """One send of the item with this outcome (what the dispatcher records)."""
 
     async def go(s: AsyncSession) -> None:
         engine = _engine(ws, s)
         item = await AccountingRepositories.on(s).items.get_one(item_id, lock=True)
         assert item is not None
         await engine.mark_sending(item)
-        await engine.apply_result(
-            item, SendOutcome.done(ExternalRef(kind, external_id)), now=clock.now()
-        )
+        await engine.apply_result(item, outcome, now=clock.now())
 
     await in_tx(ws, go)
 
@@ -306,11 +325,86 @@ async def test_ac2_void_rules(client: httpx.AsyncClient, ws: Workspace) -> None:
     await in_tx(ws, again)
     assert len([r for r in await items(ws) if r.action == "void"]) == 1
 
-    # Never sent, then cancelled: the pending create is dropped, nothing is voided.
+    # Never sent, then cancelled: the pending create is cancelled (kept as the log, with why),
+    # nothing is voided.
     _, unsent = await usd_invoice(client, ws, amount="500.00")
     assert any(r.record_id == uuid.UUID(unsent["id"]) for r in await items(ws))
     await cancel_invoice(client, ws, unsent["id"], "Duplicate")
-    assert not any(r.record_id == uuid.UUID(unsent["id"]) for r in await items(ws))
+    mine = [r for r in await items(ws) if r.record_id == uuid.UUID(unsent["id"])]
+    assert [(r.action, r.status, r.error_code) for r in mine] == [
+        ("create", "cancelled", "cancelled_before_sent")
+    ]
+    assert mine[0].error_message == (
+        f"Invoice {unsent['ref']} was cancelled in EximFlow before it reached Xero; nothing was "
+        "sent."
+    )
+    # Refused outright on its only attempt (the provider holds nothing): cancelled too.
+    _, refused = await usd_invoice(client, ws, amount="400.00")
+    created = next(r for r in await items(ws) if r.record_id == uuid.UUID(refused["id"]))
+    await attempt(ws, created.id, SendOutcome.failed(AccountingValidationError("bad account")))
+    await cancel_invoice(client, ws, refused["id"], "Wrong terms")
+    mine = [r for r in await items(ws) if r.record_id == uuid.UUID(refused["id"])]
+    assert [(r.action, r.status) for r in mine] == [("create", "cancelled")]
+
+
+async def test_ac2_a_timeout_then_cancel_still_voids(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """An unanswered send may have created the invoice (a timeout after the write): cancelling
+    it queues a void, never drops it, so the books can't keep a live invoice EximFlow cancelled."""
+    await post(client, FX, USD_RATE, ws.headers())
+    await connect(ws)
+    await map_all(ws)
+    _, inv = await usd_invoice(client, ws, amount="700.00")
+    rows = await items(ws)
+    await send(ws, of(rows, "contact").id, ExternalKind.CONTACT, "xero-contact-7")
+    created = of(rows, "invoice")
+    timeout = SendOutcome.failed(AccountingUnavailableError("read timeout"))
+    await attempt(ws, created.id, timeout)
+    assert of(await items(ws), "invoice").status == "pending"  # retried later
+
+    await cancel_invoice(client, ws, inv["id"], "Buyer withdrew")
+    rows = [r for r in await items(ws) if r.record_id == uuid.UUID(inv["id"])]
+    assert [(r.action, r.status) for r in rows] == [("create", "pending"), ("void", "pending")]
+    void = of(rows, "invoice", "void")
+    # The void waits for the create's retry (same idempotency key: the provider returns the
+    # invoice it made, or makes it) and then voids what it got.
+    doc, after = await prepare(ws, void.id)
+    assert doc is None
+    assert after == ("pending", "waiting_for", f"Waits for Invoice {inv['ref']} to reach Xero.")
+    await send(ws, created.id, ExternalKind.INVOICE, "xero-inv-7")
+    doc, _ = await prepare(ws, void.id)
+    assert doc == AccountingVoid(
+        ref=ExternalRef(ExternalKind.INVOICE, "xero-inv-7"),
+        reason="Cancelled in EximFlow: Buyer withdrew",
+        idempotency_key=void.idempotency_key,
+    )
+
+
+async def test_ac2_unreachable_to_the_end_then_cancel_asks_a_person(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await post(client, FX, USD_RATE, ws.headers())
+    await connect(ws)
+    await map_all(ws)
+    _, inv = await usd_invoice(client, ws, amount="650.00")
+    created = of(await items(ws), "invoice")
+    timeout = SendOutcome.failed(AccountingUnavailableError("read timeout"))
+    for _ in range(MAX_ATTEMPTS):
+        await attempt(ws, created.id, timeout)
+    created = of(await items(ws), "invoice")
+    assert (created.status, created.error_code) == ("failed", "provider_unreachable")
+
+    await cancel_invoice(client, ws, inv["id"], "Raised twice")
+    void = of(await items(ws), "invoice", "void")
+    doc, after = await prepare(ws, void.id)
+    assert doc is None
+    assert after == (
+        "waiting",
+        "outcome_unknown",
+        f"Xero never confirmed whether it received Invoice {inv['ref']}. Check Xero and void it "
+        "there if it is there.",
+    )
 
 
 async def test_a_void_waits_for_a_create_in_flight(
@@ -337,12 +431,24 @@ async def test_a_void_waits_for_a_create_in_flight(
     async def refused(s: AsyncSession) -> None:
         item = await AccountingRepositories.on(s).items.get_one(created.id, lock=True)
         assert item is not None
-        item.status = "failed"
+        await _engine(ws, s).apply_result(
+            item, SendOutcome.failed(AccountingValidationError("bad account")), now=clock.now()
+        )
 
     await in_tx(ws, refused)
     doc, after = await prepare(ws, void.id)
-    assert (doc, after) == (None, None)
-    assert [r.action for r in await items(ws) if r.record_id == uuid.UUID(inv["id"])] == ["create"]
+    assert (doc, after) == (
+        None,
+        (
+            "cancelled",
+            "cancelled_before_sent",
+            f"Nothing to void: Invoice {inv['ref']} never reached Xero.",
+        ),
+    )
+    assert [r.action for r in await items(ws) if r.record_id == uuid.UUID(inv["id"])] == [
+        "create",
+        "void",
+    ]
 
 
 # ================================================================ AC3
@@ -561,7 +667,7 @@ async def test_notes_and_receipts_follow_their_invoice(
     # Not converted by the bank: the rate recorded on or before the value date.
     assert receipt.exchange_rate == Decimal("84.25")
 
-    # Undone before it was sent: the receipt is dropped. A sent credit note cancelled: voided.
+    # Undone before it was sent: the receipt is cancelled. A sent credit note cancelled: voided.
     await undo(client, ws, allocated["payment"], allocated["payment"]["allocations"][0]["id"])
     await send(ws, of(rows, "credit_note").id, ExternalKind.CREDIT_NOTE, "xero-cn-1")
     r = await client.patch(
@@ -571,7 +677,10 @@ async def test_notes_and_receipts_follow_their_invoice(
     )
     assert r.status_code == 200, r.text
     rows = await items(ws)
-    assert "payment" not in [r.record_type for r in rows]
+    assert (of(rows, "payment").status, of(rows, "payment").error_code) == (
+        "cancelled",
+        "cancelled_before_sent",
+    )
     void = of(rows, "credit_note", "void")
     doc, _ = await prepare(ws, void.id)
     assert doc == AccountingVoid(
@@ -717,3 +826,87 @@ async def test_another_workspace_sees_none_of_it(
     # The other workspace connecting the same provider is its own, unaffected.
     await connect(other_ws)
     assert await items(other_ws) == []
+
+
+# ================================================================ triggers, connection changes
+
+
+async def test_a_failing_reconcile_is_retried_not_lost(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The event's timer survives a transient failure: the dispatcher retries it with backoff."""
+    await post(client, FX, USD_RATE, ws.headers())
+    await connect(ws)
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    assert await items(ws) == []  # the customer's own events: nothing needed yet
+    real = AccountingSyncEngine.reconcile
+    calls: list[str] = []
+
+    async def flaky(self: AccountingSyncEngine, source_type: str, source_id: uuid.UUID) -> None:
+        calls.append(source_type)
+        if calls.count("invoice") == 1 and source_type == "invoice":
+            raise RuntimeError("synthetic transient failure")
+        await real(self, source_type, source_id)
+
+    monkeypatch.setattr(AccountingSyncEngine, "reconcile", flaky)
+    await invoice(client, ws, so["id"])
+    first = await reconcile_due(ws)
+    assert first.failed == 1
+    # The worker comes back after the backoff: the invoice still gets its items.
+    await reconcile_due(ws, later=timedelta(hours=2))
+    monkeypatch.setattr(AccountingSyncEngine, "reconcile", real)
+    assert shape(await items(ws)) == [
+        ("contact", "create", "pending"),
+        ("invoice", "create", "pending"),
+    ]
+
+
+async def test_a_refused_sign_in_is_audited_and_announced(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await post(client, FX, USD_RATE, ws.headers())
+    conn = await connect(ws)
+    await usd_invoice(client, ws)
+    contact = of(await items(ws), "contact")
+    await attempt(ws, contact.id, SendOutcome.failed(AccountingAuthError("invalid_grant")))
+
+    async def look(s: AsyncSession) -> tuple[Any, Any]:
+        audit = (
+            await s.execute(
+                text(
+                    "SELECT summary, changes FROM audit_log WHERE subject_id = :id"
+                    " ORDER BY created_at DESC, id DESC LIMIT 1"
+                ),
+                {"id": conn.id},
+            )
+        ).one()
+        event = (
+            await s.execute(
+                text(
+                    "SELECT type, payload FROM domain_events WHERE subject_id = :id"
+                    " ORDER BY created_at DESC, id DESC LIMIT 1"
+                ),
+                {"id": conn.id},
+            )
+        ).one()
+        return tuple(audit), tuple(event)
+
+    audit, event = await in_tx(ws, look)
+    assert audit == (
+        "Xero needs signing in again",
+        {"status": {"from": "connected", "to": "needs_reconnect"}},
+    )
+    assert event == (
+        "accounting.needs_reconnect",
+        {
+            "label": "Accounting books need signing in again",
+            "provider": "xero",
+            "provider_label": "Xero",
+            "status": "needs_reconnect",
+        },
+    )
+    # Signing in again records where it came from.
+    await connect(ws)
+    audit, _ = await in_tx(ws, look)
+    assert audit[1] == {"status": {"from": "needs_reconnect", "to": "connected"}}

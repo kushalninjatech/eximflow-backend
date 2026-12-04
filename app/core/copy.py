@@ -6363,6 +6363,14 @@ ACCOUNTING_SYNC_ERRORS: Final[dict[str, str]] = {
     "needs_reconnect": "{provider} needs you to sign in again. Reconnect it under Integrations.",
     "provider_rejected": "{provider} refused this: {detail}",
     "provider_unreachable": "{provider} could not be reached after {attempts} attempts.",
+    "cancelled_before_sent": (
+        "{what} was cancelled in EximFlow before it reached {provider}; nothing was sent."
+    ),
+    "nothing_to_void": "Nothing to void: {what} never reached {provider}.",
+    "outcome_unknown": (
+        "{provider} never confirmed whether it received {what}. Check {provider} and void it "
+        "there if it is there."
+    ),
 }
 ACCOUNTING: Final[dict[str, str]] = {
     "already_connected": (
@@ -6391,4 +6399,5 @@ ACCOUNTING_EVENTS: Final[dict[str, str]] = {
     "accounting.needs_reconnect": "Accounting books need signing in again",
     "accounting.disconnected": "Accounting books disconnected",
 }
+TIMER_KIND_LABELS.update({"accounting.reconcile": "an accounting sync update"})
 # --- end #323

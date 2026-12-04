@@ -359,4 +359,6 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "fx_contract.maturity",
         # Duty-credit scrips: reminders before expiry, and the expiry (ADR 0377).
         "scrip.expiry",
+        # Accounting sync work from domain events (ADR 0395).
+        "accounting.reconcile",
     }

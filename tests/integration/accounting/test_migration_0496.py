@@ -96,6 +96,12 @@ def test_ac7_isolation_and_migration(empty_db: Config) -> None:
     with pytest.raises(DBAPIError, match="row-level security"):
         asyncio.run(_run(url, b, _seed(a)[1].replace("export_sales", "domestic_sales")))
 
+    # A create cancelled before it was sent stays as the log; unknown statuses are refused.
+    cancelled = _seed(a)[2].replace("'pending'", "'cancelled'")
+    assert asyncio.run(_run(url, a, cancelled)) == [1]
+    with pytest.raises(DBAPIError, match="ck_accounting_sync_items_status_valid"):
+        asyncio.run(_run(url, a, _seed(a)[2].replace("'pending'", "'dropped'")))
+
     # One ledger per workspace: a second active connection is refused, a disconnected one isn't.
     with pytest.raises(DBAPIError, match="uq_accounting_connections_active"):
         asyncio.run(

@@ -1695,7 +1695,7 @@ items:
   - id: ENG-ACCOUNTING-ADAPTERS
     country: global
     topic: Zoho Books, Xero and QuickBooks Online APIs for accounting sync
-    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's void operation is as its developer blog describes.
+    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's invoice void is `POST /v3/company/{realmId}/invoice?operation=void` with the current SyncToken (its 2016 developer blog post no longer resolves).
     used_in: Pushing invoices, notes, receipts and cancellations to the connected books (accounting sync, E10 adapter tickets).
     why: A wrong endpoint or a missing void would leave documents in the customer's books that EximFlow cancelled, or fail every push.
     source: Zoho Books API v3 reference, Xero Accounting API OpenAPI (XeroAPI/Xero-OpenAPI), Intuit QuickBooks Online Accounting API reference — re-read by each adapter ticket.

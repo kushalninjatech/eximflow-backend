@@ -11,7 +11,11 @@ Written by hand (ADR 0395).
   `credentials_ref` holds the field-encrypted token blob (ADR 0067).
 - `accounting_mappings`: account roles, tax treatments, items and bank accounts mapped to the
   provider's records.
-- `accounting_sync_items`: the push queue and sync log (idempotency key unique).
+- `accounting_sync_items`: the push queue and sync log (idempotency key unique). Items of a
+  record cancelled before they reached the books stay, as `cancelled`.
+
+Sync work is scheduled as `accounting.reconcile` timers (no new column or CHECK: timer kinds are
+free text); the downgrade removes them with the tables.
 
 All three are tenant data under forced RLS. The value sets are frozen copies (ADR 0006).
 """
@@ -37,7 +41,8 @@ CONNECTION_STATUSES = ("connected", "needs_reconnect", "disconnected")
 MAPPING_KINDS = ("account", "tax", "item", "bank_account")
 RECORD_TYPES = ("contact", "invoice", "credit_note", "debit_note", "payment")
 ACTIONS = ("create", "update", "void")
-SYNC_STATUSES = ("pending", "waiting", "sending", "done", "failed")
+SYNC_STATUSES = ("pending", "waiting", "sending", "done", "failed", "cancelled")
+RECONCILE_TIMER = "accounting.reconcile"
 
 
 def _in(column: str, values: Sequence[str]) -> str:
@@ -162,6 +167,14 @@ def upgrade() -> None:
             op.execute(statement)
 
 
+def _unforced(table: str, *statements: str) -> None:
+    op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
+    for statement in statements:
+        op.execute(statement)
+    op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+
+
 def downgrade() -> None:
+    _unforced("timers", f"DELETE FROM timers WHERE kind = '{RECONCILE_TIMER}'")
     for table in reversed(TABLES):
         op.drop_table(table)
