@@ -308,3 +308,9 @@ api_router.include_router(compliance.router)
 from app.api.v1.endpoints import shipment_duplicate  # noqa: E402
 
 api_router.include_router(shipment_duplicate.router)
+
+
+# --- #36 access requests
+from app.api.v1.endpoints import access_requests  # noqa: E402
+
+api_router.include_router(access_requests.router)
