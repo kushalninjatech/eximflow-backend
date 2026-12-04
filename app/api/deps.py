@@ -3940,5 +3940,39 @@ def get_residency_service(
     return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
 
 
+# --- #317 origin certificates (ADR 0359)
+from app.repositories.origin_certificate import (  # noqa: E402
+    OriginCertificateLineRepository,
+    OriginCertificateLookups,
+    OriginCertificateRepository,
+)
+from app.services.origin_certificate_service import (  # noqa: E402
+    OriginCertificateRepositories,
+    OriginCertificateService,
+)
+
+
+def get_origin_certificate_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> OriginCertificateService:
+    """Issuing a certificate re-derives the shipment's tracks through the coordinator."""
+    return OriginCertificateService(
+        ctx,
+        OriginCertificateRepositories(
+            certificates=OriginCertificateRepository(db),
+            lines=OriginCertificateLineRepository(db),
+            lookups=OriginCertificateLookups(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        shipment_facts=TrackSignals(
+            ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
+        ),
+    )
+
+
+# --- end #317
+
+
 # --- #89 ClamAV scanner (ADR 0431)
 from app.clients.scanning.factory import virus_scanner_checks  # noqa: E402

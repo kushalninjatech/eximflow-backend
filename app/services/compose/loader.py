@@ -331,7 +331,8 @@ class SnapshotLoader:
         loaded = await self.document_extras(doc_type, loaded, language)
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
-        return await self.label_extras(doc_type, loaded, options)  # --- #324
+        loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
+        return await self.origin_certificate(doc_type, loaded)  # --- #317
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -1337,6 +1338,56 @@ class SnapshotLoader:
         )
 
     # --- end #220
+
+    # --- #317 origin certificates (ADR 0359)
+    async def origin_certificate(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The CoO data sheet prints the shipment's latest certificate of origin not cancelled
+        (form, agreement, issuing body, numbers, lines with origin and criteria). Every other
+        document, and a shipment without one, is as loaded."""
+        if doc_type is not ComposeDocType.COO or loaded.shipment is None:
+            return loaded
+        from app.repositories.origin_certificate import (
+            OriginCertificateLineRepository,
+            OriginCertificateLookups,
+            OriginCertificateRepository,
+        )
+        from app.services.compose.context import OriginCertificateLineSnap, OriginCertificateSnap
+
+        db = self._r.templates.db
+        cert = await OriginCertificateRepository(db).latest_not_cancelled(loaded.shipment.id)
+        if cert is None:
+            return loaded
+        lines = await OriginCertificateLineRepository(db).views([cert.id])
+        body = cert.issuing_body_party_id
+        names = await OriginCertificateLookups(db).party_names({body} if body else set())
+        snap = OriginCertificateSnap(
+            kind="preferential" if cert.kind == "preferential" else "non_preferential",
+            form_code=cert.form_code,
+            form_name=cert.form_name,
+            agreement_code=cert.agreement_code,
+            issuing_body=names.get(body) if body else None,
+            exporting_country=cert.exporting_country,
+            importing_country=cert.importing_country,
+            status=cert.status,
+            applied_on=cert.applied_on,
+            application_ref=cert.application_ref,
+            certificate_no=cert.certificate_no,
+            issued_on=cert.issued_on,
+            lines=[
+                OriginCertificateLineSnap(
+                    line_no=x.line_no,
+                    description=x.description,
+                    hs_code=x.hs_code,
+                    origin_country=x.origin_country,
+                    origin_criterion=x.origin_criterion,
+                )
+                for x in lines
+            ],
+        )
+        master = loaded.master.model_copy(update={"origin_certificate": snap})
+        return replace(loaded, master=master)
+
+    # --- end #317
 
 
 def _plain(value: Decimal) -> str:

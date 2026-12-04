@@ -548,6 +548,34 @@ class DgDeclarationSnap(_Frozen):
 # --- end #220
 
 
+# --- #317 origin certificates (ADR 0359): what the CoO data sheet prints of the certificate
+class OriginCertificateLineSnap(_Frozen):
+    line_no: int
+    description: str
+    hs_code: str | None = None
+    origin_country: str
+    origin_criterion: str | None = None
+
+
+class OriginCertificateSnap(_Frozen):
+    kind: Literal["non_preferential", "preferential"]
+    form_code: str
+    form_name: str
+    agreement_code: str | None = None
+    issuing_body: str | None = None
+    exporting_country: str
+    importing_country: str
+    status: str
+    applied_on: date | None = None
+    application_ref: str | None = None
+    certificate_no: str | None = None
+    issued_on: date | None = None
+    lines: list[OriginCertificateLineSnap] = Field(default_factory=list)
+
+
+# --- end #317
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -635,6 +663,8 @@ class MasterSnapshot(_Frozen):
     dg_declaration: DgDeclarationSnap | None = None
     # --- #324 package labels
     labels: LabelsSnap | None = None
+    # --- #317 the shipment's latest certificate of origin not cancelled; None on other documents
+    origin_certificate: OriginCertificateSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -1014,6 +1044,7 @@ def build_view(
         "si": _si_view(m.si, words),  # --- #233
         "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
         "labels": labels_view(m.labels),  # --- #324
+        "origin_certificate": _origin_certificate_view(m.origin_certificate, words),  # --- #317
     }
 
 
@@ -1449,3 +1480,39 @@ def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
 
 
 # --- end #324
+
+
+# --- #317 origin certificates (ADR 0359)
+def _origin_certificate_view(
+    c: OriginCertificateSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """The certificate the CoO data sheet prints, pre-formatted; empty strings when unset."""
+    if c is None:
+        return None
+    labels = words["coo_certificate"]
+    return {
+        "kind": str(labels[f"kind_{c.kind}"]),
+        "form": f"{c.form_name} ({c.form_code})",
+        "agreement": c.agreement_code or "",
+        "issuing_body": c.issuing_body or "",
+        "countries": f"{c.exporting_country} → {c.importing_country}",
+        "status": str(labels[f"status_{c.status}"]),
+        "applied_on": fmt.iso_date(c.applied_on),
+        "application_ref": c.application_ref or "",
+        "certificate_no": c.certificate_no or "",
+        "issued_on": fmt.iso_date(c.issued_on),
+        "preferential": c.kind == "preferential",
+        "lines": [
+            {
+                "line_no": str(x.line_no),
+                "description": x.description,
+                "hs_code": x.hs_code or "",
+                "origin": x.origin_country,
+                "criterion": x.origin_criterion or "",
+            }
+            for x in c.lines
+        ],
+    }
+
+
+# --- end #317

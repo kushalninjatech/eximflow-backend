@@ -444,3 +444,28 @@ labels:
   dangerous: "Dangerous goods"
   instructions: "Labelling instructions"
 # --- end #324
+
+# --- #317 origin certificates (ADR 0359): the certificate the CoO data sheet prints
+coo_certificate:
+  heading: "6. Certificate applied for"
+  kind: "Kind"
+  form: "Form"
+  agreement: "Trade agreement"
+  issuing_body: "Issuing body"
+  countries: "Exporting → importing country"
+  status: "Status"
+  application_ref: "Application reference"
+  applied_on: "Applied on"
+  certificate_no: "Certificate no."
+  issued_on: "Issued on"
+  line_no: "Line"
+  origin: "Origin"
+  criterion: "Origin criterion"
+  kind_non_preferential: "Non-preferential"
+  kind_preferential: "Preferential"
+  status_draft: "Draft"
+  status_applied: "Applied for"
+  status_issued: "Issued"
+  status_rejected: "Rejected"
+  status_cancelled: "Cancelled"
+# --- end #317
