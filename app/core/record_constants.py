@@ -30,6 +30,8 @@ class NotificationKind(StrEnum):
     EXPIRY_REMINDER = "expiry_reminder"
     # An integration stopped working on its own (a webhook subscription turned off, ADR 0147).
     INTEGRATION_FAILED = "integration_failed"
+    # --- #36 access requests: a member asked owners and admins for access to a page (ST-03).
+    ACCESS_REQUEST = "access_request"
 
 
 class NotificationChannel(StrEnum):
@@ -44,6 +46,8 @@ EMAIL_BY_DEFAULT = frozenset(
         NotificationKind.MENTION,
         NotificationKind.APPROVAL_WAITING,
         NotificationKind.INTEGRATION_FAILED,
+        # --- #36 access requests: a person is waiting on the reader.
+        NotificationKind.ACCESS_REQUEST,
     }
 )
 
@@ -127,3 +131,16 @@ class SupportRequestKind(StrEnum):
     ERROR_REPORT = "error_report"
     QUESTION = "question"
     FEEDBACK = "feedback"
+
+
+# --- #185 playbooks
+class PlaybookAnchor(StrEnum):
+    """The shipment date a playbook step counts from (ADR 0390)."""
+
+    BOOKING_CONFIRMED = "booking_confirmed"
+    SI_CUTOFF = "si_cutoff"
+    VGM_CUTOFF = "vgm_cutoff"
+    CY_CUTOFF = "cy_cutoff"
+    ETD = "etd"
+    ETA = "eta"
+    DELIVERED = "delivered"

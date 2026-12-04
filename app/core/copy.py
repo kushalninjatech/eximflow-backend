@@ -3124,6 +3124,10 @@ PURSER: Final[dict[str, str]] = {
     "if_approved_memory": "AI uses this fact in drafts and answers, and cites it.",
     "tool_started": "Looking up {label}",
     "earlier_answer": "Earlier answer (based on messages or documents from outside the company)",
+    # --- #51 archive and restore conversations ---
+    "conversation_archived": "This conversation is archived. Restore it to keep asking.",
+    "conversation_archived_summary": "Archived a Purser conversation",
+    "conversation_restored_summary": "Restored a Purser conversation",
 }
 
 PURSER_TOOL_LABELS: Final[dict[str, str]] = {
@@ -6323,6 +6327,393 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #283 realisation requests (ADR 0375)
+REALISATION_REQUESTS: Final[dict[str, str]] = {
+    "not_found": "Realisation request not found.",
+    "request_not_in_pack": (
+        "Your country pack ({pack}) has no rule for {kind} requests, so EximFlow can't record one."
+    ),
+    "invoice_not_found": "One of the invoices isn't in this workspace.",
+    "invoice_not_open": (
+        "Invoice {ref} has nothing left to realise (it is {status}). Pick open invoices only."
+    ),
+    "invoice_not_tracked": (
+        "Invoice {ref} isn't an export your country pack tracks realisation for."
+    ),
+    "mixed_currency": "The invoices are in different currencies. Raise one request per currency.",
+    "mixed_entity": (
+        "The invoices belong to different legal entities. Raise one request per entity."
+    ),
+    "realisation_not_found": "One of the realisation records isn't in this workspace.",
+    "realisation_not_open": "Realisation record of {ref} is {status}, not open.",
+    "realisation_other_pack": (
+        "Realisation record of {ref} follows the {pack} pack, not your workspace's {home} pack."
+    ),
+    "realisation_other_invoice": (
+        "Realisation record of {ref} belongs to an invoice that isn't in this request."
+    ),
+    "request_exists": (
+        "{ref} is already in {request}, a {kind} request that is still {status}. Withdraw it or"
+        " wait for the bank's decision."
+    ),
+    "requested_date_required": "Give the new deadline you are asking the bank for.",
+    "requested_date_not_later": ("The new deadline must be after the current one ({deadline})."),
+    "amount_required": "Give the amount to write off or reduce.",
+    "field_not_for_kind": "{field} doesn't apply to a {kind} request.",
+    "amount_precision": "{currency} amounts have at most {places} decimal places.",
+    "amount_exceeds_outstanding": (
+        "The amount is more than the invoices still owe ({outstanding})."
+    ),
+    "invalid_transition": "A {status} request can't be marked {to}.",
+    "request_closed": "This request is {status}; it can't be changed.",
+    "bank_reference_required": "Give the bank's reference for its approval.",
+    "decided_on_without_decision": (
+        "A decision date goes with approving or rejecting the request."
+    ),
+    "decided_on_in_future": "The bank's decision date can't be after today ({today}).",
+    "above_pack_limit": "{label}: {actual} is above {value} {unit}.",
+    "limit_not_checked": "{label}: couldn't compare with {value} {unit}.",
+    "created": "{kind} request {ref} raised",
+    "updated": "Realisation request {ref} changed",
+    "status_changed": "Realisation request {ref} marked {status}",
+    # Reason of the internal credit note an approved write-off or reduction books (ADR 0375).
+    "note_reason_write_off": "Write-off approved by {bank} ref {reference} ({ref})",
+    "note_reason_reduction": "Reduction approved by {bank} ref {reference} ({ref})",
+    "default_authority": "the bank",
+    "extension_entry": "Extension approved by {bank} ref {reference} ({ref})",
+}
+REALISATION_REQUEST_KIND_LABELS: Final[dict[str, str]] = {
+    "extension": "Extension of time",
+    "write_off": "Write-off",
+    "reduction": "Reduction in value",
+}
+REALISATION_REQUEST_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "sent": "Sent to bank",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "withdrawn": "Withdrawn",
+}
+REALISATION_REQUEST_EVENTS: Final[dict[str, str]] = {
+    "realisation_request.created": "Realisation request raised",
+    "realisation_request.updated": "Realisation request changed",
+    "realisation_request.sent": "Realisation request sent to the bank",
+    "realisation_request.approved": "Realisation request approved by the bank",
+    "realisation_request.rejected": "Realisation request rejected by the bank",
+    "realisation_request.withdrawn": "Realisation request withdrawn",
+    "realisation.extension_approved": "Realisation deadline extended",
+}
+SUBJECT_LABELS.update({"realisation_request": "Realisation request"})
+# --- end #283
+
+
+# --- #318 claims (ADR 0378)
+CLAIMS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that claim.",
+    "party_not_found": "We couldn't find that party in this workspace.",
+    "shipment_not_found": "We couldn't find that shipment in this workspace.",
+    "sales_order_not_found": "We couldn't find that sales order in this workspace.",
+    "invoice_not_found": "We couldn't find that invoice in this workspace.",
+    "policy_not_found": "We couldn't find that insurance policy in this workspace.",
+    "owner_not_found": "The owner must be an active member of this workspace.",
+    "owner_cannot_write": "The owner gets the claim's deadline reminders, so choose someone who "
+    "can edit claims.",
+    "counterparty_required": "Say who the claim is with: choose a party or type a name.",
+    "claim_direction": "A {kind} claim is one we file, not one we receive.",
+    "claim_currency": "Give every amount of a claim in its currency ({currency}).",
+    "claim_currency_unknown": "Use an ISO 4217 currency code, like USD or EUR.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "claimed_required": "Enter the amount claimed.",
+    "claim_dates": "Check the dates: none can be in the future, and the loss is found after it "
+    "happened.",
+    "claim_required": "A claim always has {field}; it can't be cleared.",
+    "use_settlement": "A claim is settled by recording its settlement, not by changing its status.",
+    "invalid_transition": "A claim can't move from {status} to {to}.",
+    "reason_required": "Say why in at least {min} characters.",
+    "claim_closed": "This claim is {status}, so it can't be changed.",
+    "claim_in_use_settled": "A settled claim stays on record and can't be archived.",
+    "claim_in_use_open": "This claim is in progress. Withdraw it before archiving it.",
+    "created": "Claim {ref} recorded: {title}",
+    "updated": "Claim {ref} changed",
+    "status_changed": "Claim {ref} moved from {status} to {to}",
+    "archived": "Claim {ref} archived",
+    "edited": "Changed {fields}",
+    "survey_updated": "Survey updated",
+    "time_bar_task": "Claim {ref}: time bar on {date} ({days} left)",
+    "time_bar_detail": (
+        "The nearest deadline on claim {ref} with {counterparty} is {date}. Notify, file or settle "
+        "before then, or record why it no longer applies."
+    ),
+    "day": "1 day",
+    "days": "{n} days",
+}
+CLAIM_STATUS_LABELS: Final[dict[str, str]] = {
+    "draft": "Draft",
+    "lodged": "Lodged",
+    "surveying": "Surveying",
+    "negotiating": "Negotiating",
+    "agreed": "Agreed",
+    "settled": "Settled",
+    "rejected": "Rejected",
+    "withdrawn": "Withdrawn",
+}
+CLAIM_KIND_LABELS: Final[dict[str, str]] = {
+    "quality": "Quality",
+    "quantity": "Quantity",
+    "transit_damage": "Transit damage",
+    "credit_insurance": "Credit insurance",
+    "other": "Other",
+}
+CLAIM_DIRECTION_LABELS: Final[dict[str, str]] = {
+    "received": "Received",
+    "filed": "Filed",
+}
+CLAIM_FIELD_LABELS: Final[dict[str, str]] = {
+    "title": "title",
+    "counterparty_party_id": "counterparty",
+    "counterparty_name": "counterparty",
+    "counterparty_country": "counterparty country",
+    "counterparty_role": "counterparty role",
+    "shipment_id": "shipment",
+    "sales_order_id": "sales order",
+    "invoice_id": "invoice",
+    "policy_id": "policy",
+    "currency": "currency",
+    "claimed_amount": "amount claimed",
+    "assessed_amount": "amount assessed",
+    "agreed_amount": "amount agreed",
+    "fx_rate": "exchange rate",
+    "incident_date": "incident date",
+    "discovered_on": "discovery date",
+    "notified_on": "notification date",
+    "due_date": "due date",
+    "notice_due_on": "notice deadline",
+    "suit_due_on": "suit deadline",
+    "description": "description",
+    "quantity_affected": "quantity affected",
+    "quantity_unit": "quantity unit",
+    "root_cause": "root cause",
+    "corrective_action": "corrective action",
+    "survey": "survey",
+    "owner_id": "owner",
+}
+CLAIM_EVENTS: Final[dict[str, str]] = {
+    "claim.created": "Claim recorded",
+    "claim.updated": "Claim changed",
+    "claim.status_changed": "Claim status changed",
+    "claim.archived": "Claim archived",
+    "claim.time_bar_reminder": "Claim time bar approaching",
+}
+SUBJECT_LABELS.update({"claim": "Claim"})
+TIMER_KIND_LABELS.update({"claim.time_bar": "a claim's time bar approaching"})
+MATCHED_ON_LABELS.update({"title": "Title"})
+
+
+# --- #185 playbooks
+PLAYBOOKS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that playbook.",
+    "name_taken": "A playbook called “{name}” already exists. Pick another name.",
+    "name_taken_race": "A playbook with that name already exists. Pick another name.",
+    "archived": "This playbook is archived. Create a new one instead.",
+    "assignee_not_member": "A step's assignee must be an active member of this workspace.",
+    "step_id_repeated": "Each step can appear once in the list.",
+    "created": "Added playbook {name}",
+    "updated": "Updated playbook {name}",
+    "archived_summary": "Archived playbook {name}",
+}
+PLAYBOOK_EVENTS: Final[dict[str, str]] = {
+    "playbook.created": "Playbook added",
+    "playbook.updated": "Playbook changed",
+    "playbook.archived": "Playbook archived",
+}
+SUBJECT_LABELS.update({"playbook": "Playbook"})
+
+
+# --- #253 dashboards (ADR 0392)
+DASHBOARDS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that dashboard.",
+    "team_not_allowed": "Only workspace admins can create or change team dashboards.",
+    "default_not_allowed": "Only workspace admins can set or clear the default dashboard.",
+    "default_needs_team": "Only a team dashboard can be the workspace default.",
+    "unknown_report": "Widget {number} uses a report that isn't available here: {report}.",
+    "report_not_allowed": "You can't add a widget on the {report} report: your role can't open it.",
+    "widget_invalid": "Widget {number}: {problem}.",
+    "kpi_needs_measure": "a KPI needs a measure",
+    "chart_needs_fields": "a chart needs a measure, a grouping and a chart type",
+    "unknown_measure": "{measure} isn't a number column of this report",
+    "unknown_group": "{group} isn't a grouping of this report",
+    "chart_kind_not_used": "only a chart has a chart type",
+    "group_not_used": "a KPI has no grouping",
+    "compare_not_used": "only a KPI compares with the previous period",
+    "duplicate_widget_id": "two widgets share the id {widget_id}",
+    "saved_view_mismatch": "Widget {number}: the saved view isn't a view of the {report} report.",
+    "not_archived": "This dashboard isn't archived.",
+    "audit_created": "Added dashboard {name}",
+    "audit_updated": "Updated dashboard {name}",
+    "audit_archived": "Archived dashboard {name}",
+    "audit_restored": "Restored dashboard {name}",
+}
+
+
+# --- #319 interactions: edit, archive, follow-up task
+INTERACTIONS.update(
+    {
+        "not_found": "We couldn't find that call or meeting log.",
+        "not_author": "Only the person who logged this can change it.",
+        "edit_window_closed": (
+            "A log can only be corrected for {days} days. Add a new note to correct it now."
+        ),
+        "archived": "This log was removed. Nothing about it can change.",
+        "next_step_at_required": "Pick a date for the next step to create a follow-up task.",
+        "follow_up_title": "Follow up: {kind_label}",
+        "archive_not_allowed": "Only the person who logged this, or a workspace admin, can remove it.",
+    }
+)
+RECORD_EVENT_LINES.update(
+    {
+        "interaction.updated": "Edited: {kind_label}",
+        "interaction.archived": "Removed: {kind_label}",
+    }
+)
+EVENT_LINES.update(
+    {
+        "interaction.updated": RECORD_EVENT_LINES["interaction.updated"],
+        "interaction.archived": RECORD_EVENT_LINES["interaction.archived"],
+    }
+)
+
+
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
+AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
+    "message_intent": "Sorted an incoming message",
+    "message_translate": "Translated a message",
+    "intake_classify": "Read an incoming message",
+    "requirement_extract": "Read an enquiry",
+    "reply_draft": "Drafted a reply",
+    "import_column_mapping": "Matched spreadsheet columns",
+    "document_type": "Recognised a document",
+    "document_fields": "Read a document",
+    "buyer_po_extraction": "Read a buyer's purchase order",
+    "coa_reading": "Read a certificate of analysis",
+    "document_fields_payment": "Read a payment document",
+    "document_fields_vision": "Read a scanned document",
+    "document_fields_second_opinion": "Double-checked a document reading",
+    "name_equivalence": "Checked a name difference between documents",
+    "purser_chat": "Answered a question in chat",
+    "purser_planner": "Planned an action in chat",
+    "compose_assist": "Suggested wording for a document",
+    "freight_quote_extraction": "Read a freight quote",
+    "payment_advice_extraction": "Read a payment advice",
+    "recovery_wording": "Worded a shipment update",
+}
+AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
+AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
+AI_RUN_ERRORS: Final[dict[str, str]] = {
+    "not_found": "That AI run doesn't exist.",
+    "subject_pair": "Send both subject_type and subject_id, or neither.",
+}
+
+
+# --- #41 deadlines calendar (CAL-01)
+CALENDAR: Final[dict[str, str]] = {
+    "cutoff_si": "SI cut-off",
+    "cutoff_vgm": "VGM cut-off",
+    "cutoff_dg": "DG cut-off",
+    "cutoff_cy": "CY cut-off",
+    "cutoff_doc": "Doc cut-off",
+    "etd": "ETD",
+    "eta": "ETA",
+    "lc_expiry": "LC expiry",
+    "lc_presentation": "LC last presentation day",
+    "realisation_due": "Realisation due",
+    "payment_due": "Payment due",
+    "licence_expiry": "Licence expiry",
+    "certificate_expiry": "Certificate expiry",
+    "task_due": "Task due",
+    "calendar_range_too_long": "Ask for at most {days} days at a time.",
+    "calendar_range_invalid": "The end of the range must be after its start.",
+}
+
+
+# --- #46 compliance calendar (CMP-01)
+COMPLIANCE: Final[dict[str, str]] = {
+    "registration_renewal": "Registration renewal",
+    "certificate_expiry": "Certificate expiry",
+    "claim_deadline": "Incentive claim deadline",
+    "realisation_deadline": "Export proceeds deadline",
+    "licence_expiry": "Licence expiry",
+    "eo_due": "Export obligation due",
+    "scrip_expiry": "Scrip expiry",
+    "calendar_range_invalid": "The calendar can't start after the day it ends.",
+    "calendar_range_too_long": "Choose a range of at most {max_days} days.",
+    "registration_title": "{type} {number} expires",
+    "certificate_title": "{certificate} for {product} expires",
+    "kyc_title": "{kind} of {party} expires",
+    "claim_title": "{programme} claim {reference} is due",
+    "claim_title_no_reference": "{programme} claim is due",
+    "realisation_title": "Proceeds of invoice {invoice} are due",
+    "realisation_title_no_invoice": "Export proceeds are due",
+}
+
+
+# --- #210 duplicate shipment
+SHIPMENT_EVENTS.update({"shipment.duplicated": "Shipment duplicated from another shipment"})
+SHIPMENT.update(
+    {
+        "duplicate_customer_archived": (
+            "The customer of this shipment is archived, so it can't be copied. Restore the "
+            "customer first."
+        )
+    }
+)
+
+
+# --- #36 access requests
+NOTIFICATION_KIND_LABELS["access_request"] = "Requests for access"
+NOTIFICATION_TEXT["access_request"] = {
+    "title": "{requester} asked for access",
+    "body": "{what}: {message}",
+}
+
+
+# --- #50 Review a shadow-mode sample
+SHADOW.update(
+    {
+        "sample_reviewed": "Reviewed an AI sample",
+        "sample_not_found": "We couldn't find that sample.",
+        "sample_not_compared": (
+            "This sample hasn't been compared with what your team did yet, so it can't be reviewed."
+        ),
+    }
+)
+
+
+# --- #186 inland trips (ADR 0350)
+TRIPS: Final[dict[str, str]] = {
+    "not_found": "Trip not found.",
+    "transition_invalid": "A trip can't go from {current} to {target}.",
+    "container_foreign": "A container on this trip isn't a live container of this shipment.",
+    "cancel_reason_missing": "Say why the trip is cancelled in the notes.",
+    "times_invalid": "The trip can't arrive before it departed.",
+    "transporter_missing": "Name the transporter or pick one from your parties.",
+    "transporter_invalid": "The transporter must be one of your parties with the trucker or"
+    " freight forwarder role.",
+}
+SHIPMENT_EVENTS.update(
+    {
+        "shipment.trip_recorded": "Inland trip recorded",
+        "shipment.trip_updated": "Inland trip updated",
+    }
+)
 
 
 # --- #396 Outgoing payments settle supplier bills (ADR 0372)

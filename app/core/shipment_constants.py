@@ -312,6 +312,8 @@ class TaskSource(StrEnum):
     AI = "ai"
     # Raised by live tracking (rolled container, delays, free days) (ADR 0056).
     TRACKING = "tracking"
+    # Created by applying a playbook to a shipment (ADR 0390).
+    PLAYBOOK = "playbook"
 
 
 class ViewPage(StrEnum):
@@ -427,3 +429,43 @@ class RequiredDocStatus(StrEnum):
 
 # The statuses that count as done for the documents track and the regulatory filing guard.
 REQUIREMENT_DONE = frozenset({RequiredDocStatus.APPROVED, RequiredDocStatus.WAIVED})
+
+
+# --- #186 inland trips (ADR 0350)
+class TripLeg(StrEnum):
+    """Which inland leg a trip is: factory to port, or port to the buyer."""
+
+    PRE_CARRIAGE = "pre_carriage"
+    ON_CARRIAGE = "on_carriage"
+
+
+class TripStatus(StrEnum):
+    PLANNED = "planned"
+    DISPATCHED = "dispatched"
+    IN_TRANSIT = "in_transit"
+    DELIVERED = "delivered"
+    CANCELLED = "cancelled"
+
+
+# The one-way flow; a trip may skip ahead (recorded after the fact) but never go back.
+TRIP_FLOW: tuple[TripStatus, ...] = (
+    TripStatus.PLANNED,
+    TripStatus.DISPATCHED,
+    TripStatus.IN_TRANSIT,
+    TripStatus.DELIVERED,
+)
+TRIP_FINAL = frozenset({TripStatus.DELIVERED, TripStatus.CANCELLED})
+# Statuses a trip has left its origin in (they carry a departure time).
+TRIP_DEPARTED = frozenset({TripStatus.DISPATCHED, TripStatus.IN_TRANSIT, TripStatus.DELIVERED})
+
+
+def trip_transition_allowed(current: TripStatus, target: TripStatus) -> bool:
+    """Forward along `TRIP_FLOW`, or cancel from any non-final status. Staying put is not a move."""
+    if current in TRIP_FINAL or current is target:
+        return False
+    if target is TripStatus.CANCELLED:
+        return True
+    return TRIP_FLOW.index(target) > TRIP_FLOW.index(current)
+
+
+# --- end #186
