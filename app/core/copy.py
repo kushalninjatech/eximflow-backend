@@ -6672,3 +6672,15 @@ COMPLIANCE: Final[dict[str, str]] = {
     "realisation_title": "Proceeds of invoice {invoice} are due",
     "realisation_title_no_invoice": "Export proceeds are due",
 }
+
+
+# --- #210 duplicate shipment
+SHIPMENT_EVENTS.update({"shipment.duplicated": "Shipment duplicated from another shipment"})
+SHIPMENT.update(
+    {
+        "duplicate_customer_archived": (
+            "The customer of this shipment is archived, so it can't be copied. Restore the "
+            "customer first."
+        )
+    }
+)

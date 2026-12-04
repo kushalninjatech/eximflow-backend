@@ -302,3 +302,9 @@ api_router.include_router(exceptions.router)
 from app.api.v1.endpoints import compliance  # noqa: E402
 
 api_router.include_router(compliance.router)
+
+
+# --- #210 duplicate shipment
+from app.api.v1.endpoints import shipment_duplicate  # noqa: E402
+
+api_router.include_router(shipment_duplicate.router)
