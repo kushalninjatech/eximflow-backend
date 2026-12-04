@@ -13,6 +13,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core import copy
+from app.core.exceptions import ConflictError
 from app.core.numbering import DEFAULT_SERIES, NumberingReset, render
 from app.core.order_constants import RETURN_TRANSITIONS, ReturnStatus
 from app.core.permissions import Permission
@@ -338,3 +339,34 @@ def test_return_copy_never_says_agent() -> None:
         *copy.RETURN_RESOLUTION_LABELS.values(),
     ]
     assert not [t for t in texts if "agent" in t.lower()]
+
+
+# ---------------------------------------------------------------- review round: edited lines
+
+
+def test_an_earlier_return_in_a_unit_the_line_lost_is_refused_never_left_out() -> None:
+    line = drums(package_type="BG")  # re-counted in bags after a return of 2 DR
+    earlier = [ReturnedQuantity(line.id, Decimal("2"), "DR", "RET-26-0001")]
+    with pytest.raises(ConflictError) as raised:
+        returned_share(line, earlier)
+    assert raised.value.details is not None
+    assert raised.value.details["code"] == "line_unit_changed"
+    assert raised.value.details["return_ref"] == "RET-26-0001"
+    assert "RET-26-0001" in str(raised.value)
+
+
+def test_a_reimport_line_in_a_unit_the_line_lost_is_a_conflict_not_an_assert() -> None:
+    with pytest.raises(ConflictError) as raised:
+        reimport_line(drums(packages_count=None), Decimal("2"), "DR", return_ref="RET-26-0002")
+    assert raised.value.details is not None
+    assert raised.value.details["code"] == "line_unit_changed"
+    assert raised.value.details["units"] == "KGM"
+
+
+def test_a_received_physical_return_says_to_record_stock_by_hand() -> None:
+    stock = copy.RETURNS["stock_not_tracked"]
+    assert next_step("write_off", "received", physical_return=True) == stock
+    assert next_step("write_off", "in_transit", physical_return=True) is None
+    assert next_step("credit_note", "received", physical_return=False) is None
+    both = next_step("repair", "received", physical_return=True)
+    assert both == f"{copy.RETURNS['next_repair']} {stock}"

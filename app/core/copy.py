@@ -7313,6 +7313,18 @@ RETURNS: Final[dict[str, str]] = {
         "Received goods are not booked into stock from a return yet: record them as a lot by"
         " hand, on hold until checked."
     ),
+    "line_unit_changed": (
+        "Line {line_no} is now counted in {units}, but return {return_ref} counts it in {unit}:"
+        " set the shipment line's unit back first."
+    ),
+    "line_removed_agree": (
+        "{count} line(s) of return {ref} are no longer on the shipment: take them off the return,"
+        " then agree it."
+    ),
+    "line_removed_reimport": (
+        "{count} line(s) of return {ref} are no longer on shipment {shipment}, so the re-import"
+        " shipment can't carry them: create it by hand."
+    ),
 }
 RETURN_RESOLUTION_LABELS: Final[dict[str, str]] = {
     "credit_note": "Credit note",

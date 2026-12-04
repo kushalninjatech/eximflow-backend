@@ -10,7 +10,8 @@ Written by hand (#294, BM-158, ADR 0413).
 was written and the chain has moved on; one head on the branch (ADR 0006).
 
 - New tenant tables (forced RLS): `returns` (entity-scoped, ADR 0130: the `set_entity_id` trigger
-  takes the entity from the original shipment, else the invoice) and `return_lines`.
+  takes the entity from the original shipment, else the invoice) and `return_lines` (each line's
+  value is frozen there when the return is agreed: what the credit note booked).
 - `shipments.reimport_of` (JSONB, null): on a re-import shipment, the export it brings back.
 - Record subjects gain `return` on comments, file links, interactions, outbound messages, message
   templates and desk cases. The subject CHECKs are read from the catalog and extended, so this
@@ -46,6 +47,7 @@ STATUSES = ("open", "agreed", "in_transit", "received", "closed", "cancelled")
 RESOLUTIONS = ("credit_note", "replacement", "repair", "discount_kept", "write_off")
 REASONS = ("quality", "damage", "wrong_item", "short_shelf_life", "excess", "other")
 QUANTITY = sa.Numeric(precision=18, scale=4)
+MONEY = sa.Numeric(precision=18, scale=4)
 
 
 def _in(column: str, values: Sequence[str]) -> str:
@@ -197,10 +199,16 @@ def upgrade() -> None:
         sa.Column("unit", sa.String(length=8), nullable=False),
         sa.Column("reason", sa.String(length=24), nullable=False),
         sa.Column("note", sa.Text(), nullable=True),
+        sa.Column("value_amount", MONEY, nullable=True),
+        sa.Column("value_currency", sa.String(length=3), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.Uuid(), nullable=False),
         sa.CheckConstraint(_in("reason", REASONS), name=op.f("ck_return_lines_reason_valid")),
         sa.CheckConstraint("quantity > 0", name=op.f("ck_return_lines_quantity_positive")),
+        sa.CheckConstraint(
+            "(value_amount IS NULL) = (value_currency IS NULL)",
+            name=op.f("ck_return_lines_value_has_currency"),
+        ),
         sa.ForeignKeyConstraint(
             ["return_id"],
             ["returns.id"],

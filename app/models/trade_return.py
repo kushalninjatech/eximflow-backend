@@ -92,6 +92,9 @@ class TradeReturnLine(UUIDPrimaryKeyMixin, TenantMixin, Base):
     __table_args__ = (
         enum_check("reason", ReturnReason),
         CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint(
+            "(value_amount IS NULL) = (value_currency IS NULL)", name="value_has_currency"
+        ),
     )
 
     return_id: Mapped[uuid.UUID] = mapped_column(
@@ -109,3 +112,7 @@ class TradeReturnLine(UUIDPrimaryKeyMixin, TenantMixin, Base):
     unit: Mapped[str] = mapped_column(String(8))
     reason: Mapped[str] = mapped_column(String(24))
     note: Mapped[str | None] = mapped_column(Text, default=None)
+    # The line's value frozen when the return was agreed (what the credit note booked); null
+    # while open, when the value is read from the shipment line.
+    value_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    value_currency: Mapped[str | None] = mapped_column(String(3), default=None)

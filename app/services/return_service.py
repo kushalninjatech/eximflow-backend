@@ -17,7 +17,10 @@ never invents one (hard rule 9): `_global` states none.
 
 Quantities: a line is counted in the shipment line's quantity unit or its package type (2 DR of
 10 drums). What comes back is bounded by what was shipped minus earlier returns that aren't
-cancelled, compared as exact fractions of the line.
+cancelled, compared as exact fractions of the line. Writes that check the bound take the original
+shipment's row lock first, so two of them on one shipment run one after the other. When a shipment
+line's units change after a return named it, nothing guesses the conversion: the write that needs
+it answers 409 `line_unit_changed`. Agreeing freezes each line's value (what a credit note books).
 
 Order of answers in a write (lessons from review): 404, then permission (403), then status (409),
 then `If-Match` (412). Every write records an audit entry and a domain event.
@@ -149,15 +152,41 @@ def share_of(line: ShipmentLine, quantity: Decimal, unit: str) -> Fraction | Non
     return Fraction(quantity) / Fraction(measure)
 
 
+def units_of(line: ShipmentLine) -> str:
+    """The units a line can be counted in, for messages ("KGM or DR")."""
+    units = (line.quantity_unit, line.package_type if line.packages_count else None)
+    return " or ".join(u for u in units if u)
+
+
+def unit_changed(line: ShipmentLine, unit: str, return_ref: str) -> ConflictError:
+    """A return counts the line in a unit the line no longer has (its unit or package type was
+    edited afterwards): no conversion is guessed (409)."""
+    return _conflict(
+        "line_unit_changed",
+        line_no=line.line_no,
+        units=units_of(line),
+        unit=unit,
+        return_ref=return_ref,
+    )
+
+
+def checked_share(line: ShipmentLine, quantity: Decimal, unit: str, return_ref: str) -> Fraction:
+    """`share_of` for a return already saved: its unit must still be one of the line's."""
+    share = share_of(line, quantity, unit)
+    if share is None:
+        raise unit_changed(line, unit, return_ref)
+    return share
+
+
 def returned_share(line: ShipmentLine, earlier: Iterable[ReturnedQuantity]) -> Fraction:
-    """What earlier returns took off the line, as a fraction of it."""
+    """What earlier returns took off the line, as a fraction of it. An earlier return in a unit
+    the line no longer has can't be converted: 409 `line_unit_changed`, never left out (leaving
+    it out would let more come back than was shipped)."""
     total = Fraction(0)
     for r in earlier:
         if r.shipment_line_id != line.id:
             continue
-        share = share_of(line, r.quantity, r.unit)
-        if share is not None:
-            total += share
+        total += checked_share(line, r.quantity, r.unit, r.return_ref)
     return total
 
 
@@ -195,22 +224,28 @@ def needed_permission(resolution: str) -> Permission:
     return Permission.TRADE_WRITE
 
 
-def next_step(resolution: str, status: str) -> str | None:
-    """What a person does next that the system doesn't (no replacement order is created here)."""
+def next_step(resolution: str, status: str, *, physical_return: bool = False) -> str | None:
+    """What a person does next that the system doesn't: no replacement order is created here,
+    and goods received back aren't booked into stock yet (ADR 0413 §7)."""
     if status not in (ReturnStatus.AGREED, ReturnStatus.IN_TRANSIT, ReturnStatus.RECEIVED):
         return None
+    steps = []
     if resolution == ReturnResolution.REPLACEMENT:
-        return copy.RETURNS["next_replacement"]
-    if resolution == ReturnResolution.REPAIR:
-        return copy.RETURNS["next_repair"]
-    return None
+        steps.append(copy.RETURNS["next_replacement"])
+    elif resolution == ReturnResolution.REPAIR:
+        steps.append(copy.RETURNS["next_repair"])
+    if physical_return and status == ReturnStatus.RECEIVED:
+        steps.append(copy.RETURNS["stock_not_tracked"])
+    return " ".join(steps) or None
 
 
-def reimport_line(line: ShipmentLine, quantity: Decimal, unit: str) -> ShipmentLineCreate:
+def reimport_line(
+    line: ShipmentLine, quantity: Decimal, unit: str, *, return_ref: str = ""
+) -> ShipmentLineCreate:
     """The re-import shipment's line for `quantity` `unit` of `line`: in the line's quantity unit,
-    with the package count when it is whole, and the returned share of the value."""
-    share = share_of(line, quantity, unit)
-    assert share is not None  # checked when the return was saved
+    with the package count when it is whole, and the returned share of the value. 409
+    `line_unit_changed` when the line is no longer counted in `unit`."""
+    share = checked_share(line, quantity, unit, return_ref)
     qty = (Decimal(share.numerator) * line.quantity / Decimal(share.denominator)).quantize(
         _QTY, ROUND_HALF_UP
     )
@@ -265,6 +300,11 @@ def _conflict(code: str, key: str | None = None, **params: object) -> ConflictEr
         copy.RETURNS[key or code].format(**params),
         details={"code": code, **{k: str(v) for k, v in params.items()}},
     )
+
+
+def _source(line: TradeReturnLine, sources: dict[uuid.UUID, ShipmentLine]) -> ShipmentLine | None:
+    """The shipment line a return line names; None when it was removed (FK SET NULL)."""
+    return sources.get(line.shipment_line_id) if line.shipment_line_id else None
 
 
 def _lines_snapshot(lines: Sequence[TradeReturnLine]) -> list[dict[str, Any]]:
@@ -360,7 +400,11 @@ class ReturnService:
             line_reads = []
             for x in lines[r.id]:
                 source = shipment_lines.get(x.shipment_line_id) if x.shipment_line_id else None
-                value = line_value(source, x.quantity, x.unit) if source else None
+                # Frozen when agreed; live from the shipment line while open.
+                value, currency = x.value_amount, x.value_currency
+                if value is None and source is not None:
+                    value = line_value(source, x.quantity, x.unit)
+                    currency = source.value_currency if value is not None else None
                 line_reads.append(
                     ReturnLineRead(
                         id=x.id,
@@ -376,7 +420,7 @@ class ReturnService:
                         reason_label=copy.RETURN_REASON_LABELS[x.reason],
                         note=x.note,
                         value=value,
-                        currency=source.value_currency if source and value is not None else None,
+                        currency=currency,
                     )
                 )
             out.append(
@@ -402,7 +446,7 @@ class ReturnService:
                         shipments.get(r.reimport_shipment_id) if r.reimport_shipment_id else None
                     ),
                     totals=totals_of([(x.value, x.currency) for x in line_reads]),
-                    next_step=next_step(r.resolution, r.status),
+                    next_step=next_step(r.resolution, r.status, physical_return=r.physical_return),
                     entity_id=r.entity_id,
                     created_at=r.created_at,
                     version=r.version,
@@ -418,7 +462,8 @@ class ReturnService:
     # ================================================================ create, edit
 
     async def create(self, data: ReturnCreate) -> ReturnRead:
-        shipment = await self._r.returns.shipment(data.shipment_id)
+        # The shipment's row lock serialises the writes that bound its returns (ADR 0413 §2).
+        shipment = await self._r.returns.shipment(data.shipment_id, lock=True)
         if shipment is None:
             raise _not_found("shipment_not_found")
         if shipment.trade_direction != TradeDirection.EXPORT:
@@ -468,7 +513,9 @@ class ReturnService:
         current = (await self._r.returns.lines_for([ret.id]))[ret.id]
         before = _snapshot(ret, current)
         sent = data.model_fields_set
-        shipment = await self._r.returns.shipment(ret.shipment_id)
+        # The shipment lock `create` takes, after the return's (`create` holds no return lock,
+        # so the two can't deadlock): the bound is checked one write at a time per shipment.
+        shipment = await self._r.returns.shipment(ret.shipment_id, lock=True)
         if shipment is None:
             raise _not_found("shipment_not_found")
         if "invoice_id" in sent:
@@ -518,8 +565,10 @@ class ReturnService:
         summary = copy.RETURNS["agreed"].format(
             ref=ret.ref, resolution=copy.RETURN_RESOLUTION_LABELS[ret.resolution]
         )
+        credit_note = ret.resolution == ReturnResolution.CREDIT_NOTE
+        await self._freeze_values(ret, lines, strict=credit_note)
         note: InvoiceNoteRead | None = None
-        if ret.resolution == ReturnResolution.CREDIT_NOTE:
+        if credit_note:
             note = await self._credit_note(ret, lines)
             ret.invoice_note_id = note.id
             summary = copy.RETURNS["agreed_credit_note"].format(
@@ -541,6 +590,31 @@ class ReturnService:
         )
         return await self._fresh(ret)
 
+    async def _freeze_values(
+        self, ret: TradeReturn, lines: Sequence[TradeReturnLine], *, strict: bool
+    ) -> None:
+        """Store each line's value as agreed, so the return keeps showing what the credit note
+        booked when the shipment line is edited later. `strict` (a credit note): a line whose
+        shipment line was removed (409 `line_removed`) or whose unit changed (409
+        `line_unit_changed`) can't be valued, so nothing is booked for less than was returned."""
+        sources = await self._r.returns.shipment_lines(
+            x.shipment_line_id for x in lines if x.shipment_line_id
+        )
+        removed = [x for x in lines if _source(x, sources) is None]
+        if removed and strict:
+            raise _conflict("line_removed", "line_removed_agree", count=len(removed), ref=ret.ref)
+        for x in lines:
+            source = _source(x, sources)
+            if source is None:
+                continue
+            if share_of(source, x.quantity, x.unit) is None:
+                if strict:
+                    raise unit_changed(source, x.unit, ret.ref)
+                continue
+            value = line_value(source, x.quantity, x.unit)
+            x.value_amount = value
+            x.value_currency = source.value_currency if value is not None else None
+
     async def _credit_note(
         self, ret: TradeReturn, lines: Sequence[TradeReturnLine]
     ) -> InvoiceNoteRead:
@@ -549,15 +623,7 @@ class ReturnService:
         invoice = await self._r.returns.invoice(ret.invoice_id)
         if invoice is None:
             raise _not_found("invoice_not_found")
-        sources = await self._r.returns.shipment_lines(
-            x.shipment_line_id for x in lines if x.shipment_line_id
-        )
-        values = []
-        for x in lines:
-            source = sources.get(x.shipment_line_id) if x.shipment_line_id else None
-            if source is not None:
-                values.append((line_value(source, x.quantity, x.unit), source.value_currency))
-        totals = totals_of(values)
+        totals = totals_of([(x.value_amount, x.value_currency) for x in lines])
         if totals.value is None or totals.currency is None or totals.value <= 0:
             raise _conflict("credit_note_not_possible", "credit_note_needs_value")
         if totals.currency != invoice.currency:
@@ -583,8 +649,11 @@ class ReturnService:
 
     async def create_reimport_shipment(
         self, return_id: uuid.UUID, *, expected_version: int
-    ) -> ReimportShipmentRead:
-        """The import shipment that brings the goods back, with the export it reverses."""
+    ) -> tuple[ReimportShipmentRead, int]:
+        """The import shipment that brings the goods back, with the export it reverses, and the
+        return's new version (its ETag). Every line is checked before anything is created: a line
+        whose shipment line was removed (409 `line_removed`) or whose unit changed (409
+        `line_unit_changed`) can't be carried, and the shipment never goes out short."""
         ret = await self._locked(return_id)
         if not ret.physical_return:
             raise _conflict("reimport_not_applicable")
@@ -603,6 +672,32 @@ class ReturnService:
         sources = await self._r.returns.shipment_lines(
             x.shipment_line_id for x in lines if x.shipment_line_id
         )
+        goods = []
+        removed = 0
+        for x in lines:
+            source = _source(x, sources)
+            if source is None:
+                removed += 1
+                continue
+            made = reimport_line(source, x.quantity, x.unit, return_ref=ret.ref)
+            if x.value_amount is not None:
+                # The value agreed (what a credit note booked), not today's line value.
+                frozen = x.value_amount if x.value_amount > 0 else None
+                made = made.model_copy(
+                    update={
+                        "value_amount": frozen,
+                        "value_currency": x.value_currency if frozen is not None else None,
+                    }
+                )
+            goods.append(made)
+        if removed:
+            raise _conflict(
+                "line_removed",
+                "line_removed_reimport",
+                count=removed,
+                ref=ret.ref,
+                shipment=original.ref,
+            )
         home = (
             await self._r.returns.home_country(ret.entity_id, self._ctx.tenant_id)
             or original.origin_country
@@ -629,12 +724,8 @@ class ReturnService:
             ),
             ref=ref,
         )
-        for x in lines:
-            source = sources.get(x.shipment_line_id) if x.shipment_line_id else None
-            if source is not None:
-                await self._shipments.apply(
-                    created.id, LineAdded(line=reimport_line(source, x.quantity, x.unit))
-                )
+        for made in goods:
+            await self._shipments.apply(created.id, LineAdded(line=made))
         ret.reimport_shipment_id = created.id
         ret.version += 1
         ret.updated_by = self._ctx.actor_id
@@ -652,7 +743,7 @@ class ReturnService:
             shipment_ref=created.ref,
             relief=reimport_of["relief"]["code"] if reimport_of["relief"] else None,
         )
-        return ReimportShipmentRead(shipment_id=created.id, ref=created.ref)
+        return ReimportShipmentRead(shipment_id=created.id, ref=created.ref), ret.version
 
     async def _reimport_of(
         self,
@@ -731,7 +822,8 @@ class ReturnService:
         )
         extra: dict[str, Any] = {"from": previous}
         if to is ReturnStatus.RECEIVED:
-            # No stock lot is booked from a return yet (ADR 0413 §6): say so on the event.
+            # No stock lot is booked from a return yet (ADR 0413 §7): say so on the event; the
+            # read's `next_step` tells the person to record the lot by hand.
             extra["stock"] = "not_tracked"
         await self._event(ret, f"return.{ret.status}", **extra)
         return await self._fresh(ret)
@@ -787,16 +879,8 @@ class ReturnService:
                 )
             share = share_of(source, x.quantity, x.unit)
             if share is None:
-                units = " or ".join(
-                    u
-                    for u in (
-                        source.quantity_unit,
-                        source.package_type if source.packages_count else None,
-                    )
-                    if u
-                )
                 raise _unprocessable(
-                    "unit_not_on_line", line_no=source.line_no, units=units, unit=x.unit
+                    "unit_not_on_line", line_no=source.line_no, units=units_of(source), unit=x.unit
                 )
             used = returned_share(source, earlier)
             if used + share > 1:

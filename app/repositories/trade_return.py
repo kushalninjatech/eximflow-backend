@@ -33,6 +33,8 @@ class ReturnedQuantity:
     shipment_line_id: uuid.UUID
     quantity: Decimal
     unit: str
+    # The earlier return's ref, to name it when its unit no longer fits the line.
+    return_ref: str = ""
 
 
 class TradeReturnRepository(BaseRepository[TradeReturn]):
@@ -102,7 +104,12 @@ class TradeReturnRepository(BaseRepository[TradeReturn]):
         if not ids:
             return []
         stmt = (
-            select(TradeReturnLine.shipment_line_id, TradeReturnLine.quantity, TradeReturnLine.unit)
+            select(
+                TradeReturnLine.shipment_line_id,
+                TradeReturnLine.quantity,
+                TradeReturnLine.unit,
+                TradeReturn.ref,
+            )
             .join(TradeReturn, TradeReturn.id == TradeReturnLine.return_id)
             .where(
                 TradeReturnLine.shipment_line_id.in_(ids),
@@ -114,15 +121,19 @@ class TradeReturnRepository(BaseRepository[TradeReturn]):
         if exclude is not None:
             stmt = stmt.where(TradeReturn.id != exclude)
         return [
-            ReturnedQuantity(r[0], r[1], r[2])
+            ReturnedQuantity(r[0], r[1], r[2], r[3])
             for r in (await self.db.execute(stmt)).all()
             if r[0] is not None
         ]
 
     # ---------------------------------------------------------------- what a return points at
 
-    async def shipment(self, shipment_id: uuid.UUID) -> Shipment | None:
+    async def shipment(self, shipment_id: uuid.UUID, *, lock: bool = False) -> Shipment | None:
+        """The shipment; `lock` takes its row lock (`FOR UPDATE`) so writes that bound returns by
+        what it shipped run one at a time per shipment (ADR 0413 §2)."""
         stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))
+        if lock:
+            stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def shipment_lines(

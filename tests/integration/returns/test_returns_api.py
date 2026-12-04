@@ -6,23 +6,37 @@ events. Synthetic data."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 from sqlalchemy import func, select
 
-from app.core import clock
+from app.api.deps import get_numbering_service
+from app.core import clock, copy
 from app.core.constants import Role
+from app.core.exceptions import UnprocessableError
+from app.core.permissions import Permission
+from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.buying import Lot
 from app.models.customs import CustomsDeclaration
+from app.models.shipment import Shipment
 from app.packs.base import CountryPack, ReimportFacts, ReimportRelief
+from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.shipment import ShipmentRepositories
+from app.repositories.trade_return import TradeReturnRepository
+from app.schemas.payments import InvoiceNoteCreate, InvoiceNoteRead
+from app.schemas.trade_return import ReturnCreate, ReturnRead, ReturnUpdate
+from app.services.return_service import ReturnRepositories, ReturnService
+from app.services.shipments.coordinator import ShipmentCoordinator
 from tests.integration.conftest import Workspace
 from tests.integration.masters.support import dubai_entity, member_headers
 from tests.integration.payments.money_support import ctx
@@ -745,3 +759,185 @@ async def test_returns_are_record_subjects(client: httpx.AsyncClient, ws: Worksp
         )
     )
     assert len(listed["items"]) == 1
+
+
+# ================================================================ review round: concurrency,
+# edited shipment lines, frozen values, the re-import ETag
+
+
+class _NoCreditNotes:
+    """Opening or editing a return books no credit note."""
+
+    async def create_note(self, invoice_id: uuid.UUID, data: InvoiceNoteCreate) -> InvoiceNoteRead:
+        raise AssertionError("no credit note is booked here")
+
+
+def _service(s: Any, c: TenantContext, numbering: Any) -> ReturnService:
+    return ReturnService(
+        c,
+        ReturnRepositories(
+            returns=TradeReturnRepository(s), audit=AuditRepository(s), events=EventRepository(s)
+        ),
+        numbering,
+        _NoCreditNotes(),
+        ShipmentCoordinator(c, ShipmentRepositories.from_session(s), numbering),
+        permissions=frozenset({Permission.TRADE_WRITE}),
+    )
+
+
+async def test_ac1_concurrent_returns_on_one_line_serialise_on_the_shipment_lock(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Two returns of 6 of 10 drums at once: the second waits on the shipment's row lock, then
+    sees the first and is refused; together they never pass what was shipped."""
+    t = await trade(client, ws)
+    c = ctx(ws)
+    six = ReturnCreate.model_validate(body_for(t, quantity="6"))
+    first_holds_lock = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def first() -> None:
+        async with tenant_session(c, ws.sessions) as s:
+            await _service(s, c, await get_numbering_service(s, c)).create(six)
+            first_holds_lock.set()
+            await release_first.wait()  # commit only once the second is waiting
+
+    async def second() -> None:
+        await first_holds_lock.wait()
+        async with tenant_session(c, ws.sessions) as s:
+            await _service(s, c, await get_numbering_service(s, c)).create(six)
+
+    t1 = asyncio.create_task(first())
+    t2 = asyncio.create_task(second())
+    await asyncio.wait_for(first_holds_lock.wait(), timeout=30)
+    await asyncio.sleep(1.0)
+    assert not t2.done()
+    release_first.set()
+    await asyncio.wait_for(t1, timeout=30)
+    with pytest.raises(UnprocessableError) as raised:
+        await asyncio.wait_for(t2, timeout=30)
+    assert raised.value.details is not None
+    assert raised.value.details["code"] == "quantity_exceeds_shipped"
+    assert raised.value.details["available"] == "4.0000"
+    listed = ok(
+        await client.get(RETURNS, params={"shipment_id": t.shipment["id"]}, headers=ws.headers())
+    )
+    assert [x["lines"][0]["quantity"] for x in listed["items"]] == ["6.0000"]
+
+
+async def test_ac1_editing_a_returns_lines_waits_on_the_shipment_lock(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t = await trade(client, ws)
+    ret = await create(client, ws, body_for(t))
+    c = ctx(ws)
+    holds_lock = asyncio.Event()
+    release = asyncio.Event()
+
+    async def holder() -> None:
+        async with tenant_session(c, ws.sessions) as s:
+            await s.execute(
+                select(Shipment.id)
+                .where(Shipment.id == uuid.UUID(t.shipment["id"]))
+                .with_for_update()
+            )
+            holds_lock.set()
+            await release.wait()
+
+    async def edit() -> ReturnRead:
+        await holds_lock.wait()
+        async with tenant_session(c, ws.sessions) as s:
+            return await _service(s, c, await get_numbering_service(s, c)).update(
+                uuid.UUID(ret["id"]),
+                ReturnUpdate.model_validate({"lines": body_for(t, quantity="3")["lines"]}),
+                expected_version=ret["version"],
+            )
+
+    h = asyncio.create_task(holder())
+    e = asyncio.create_task(edit())
+    await asyncio.wait_for(holds_lock.wait(), timeout=30)
+    await asyncio.sleep(1.0)
+    assert not e.done()
+    release.set()
+    await asyncio.wait_for(h, timeout=30)
+    edited = await asyncio.wait_for(e, timeout=30)
+    assert edited.lines[0].quantity == Decimal("3")
+
+
+async def test_a_line_whose_unit_changed_is_refused_not_guessed_and_values_stay_agreed(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t = await trade(client, ws)
+    ret = await create(client, ws, body_for(t))
+    agreed = (await agree(client, ret, ws.headers())).json()
+    assert agreed["totals"] == {"value": "960.0000", "currency": "EUR"}
+    line_url = f"{SHIPMENTS}/{t.shipment['id']}/lines/{t.line['id']}"
+    # The shipment line is re-counted in bags and revalued after the return was agreed.
+    ok(
+        await client.patch(
+            line_url,
+            json={"package_type": "BG", "value_amount": "9600"},
+            headers=ws.headers(),
+        )
+    )
+    # The return still shows what was agreed (what the credit note booked).
+    read = ok(await client.get(f"{RETURNS}/{ret['id']}", headers=ws.headers()))
+    assert read["totals"] == {"value": "960.0000", "currency": "EUR"}
+    assert (read["lines"][0]["value"], read["lines"][0]["currency"]) == ("960.0000", "EUR")
+    # A new return on the line can't count the earlier 2 DR: refused, never left out.
+    body = problem(
+        await client.post(
+            RETURNS, json=body_for(t, quantity="100", unit="KGM"), headers=ws.headers()
+        ),
+        409,
+        "line_unit_changed",
+    )
+    assert body["details"]["return_ref"] == ret["ref"]
+    # The re-import shipment can't carry 2 DR of a line in bags: refused, nothing created.
+    url = f"{RETURNS}/{ret['id']}/reimport-shipment"
+    shipments_before = len(ok(await client.get(SHIPMENTS, headers=ws.headers()))["items"])
+    problem(
+        await client.post(url, headers=if_match(ws.headers(), agreed["version"])),
+        409,
+        "line_unit_changed",
+    )
+    assert len(ok(await client.get(SHIPMENTS, headers=ws.headers()))["items"]) == shipments_before
+    # With the unit set back it goes through, at the agreed value, and answers the new ETag.
+    ok(await client.patch(line_url, json={"package_type": "DR"}, headers=ws.headers()))
+    r = await client.post(url, headers=if_match(ws.headers(), agreed["version"]))
+    made = ok(r, 201)
+    after = ok(await client.get(f"{RETURNS}/{ret['id']}", headers=ws.headers()))
+    assert r.headers["ETag"] == f'W/"{after["version"]}"'
+    [line] = ok(await client.get(f"{SHIPMENTS}/{made['shipment_id']}/lines", headers=ws.headers()))
+    assert (line["value_amount"], line["value_currency"]) == ("960.0000", "EUR")
+    # The new ETag is enough for the next move.
+    assert ok(await move(client, after, ws.headers(), "in_transit"))["status"] == "in_transit"
+
+
+async def test_a_credit_note_is_never_booked_short_for_a_changed_or_removed_line(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t = await trade(client, ws)
+    ret = await create(client, ws, body_for(t))
+    line_url = f"{SHIPMENTS}/{t.shipment['id']}/lines/{t.line['id']}"
+    ok(await client.patch(line_url, json={"package_type": "BG"}, headers=ws.headers()))
+    problem(await agree(client, ret, ws.headers(), 409), 409, "line_unit_changed")
+    ok(await client.patch(line_url, json={"package_type": "DR"}, headers=ws.headers()))
+    # The shipment line is removed: the return line keeps its quantity but has no source.
+    r = await client.delete(line_url, headers=ws.headers())
+    assert r.status_code == 204, r.text
+    problem(await agree(client, ret, ws.headers(), 409), 409, "line_removed")
+    notes = ok(await client.get(f"{INVOICES}/{t.invoice['id']}/notes", headers=ws.headers()))
+    assert notes["items"] == []
+
+
+async def test_a_received_physical_return_says_stock_is_recorded_by_hand(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t = await trade(client, ws)
+    ret = await create(client, ws, body_for(t, resolution="write_off"))
+    ret = (await agree(client, ret, ws.headers())).json()
+    ret = ok(await move(client, ret, ws.headers(), "in_transit"))
+    assert ret["next_step"] is None
+    ret = ok(await move(client, ret, ws.headers(), "received"))
+    assert ret["next_step"] == copy.RETURNS["stock_not_tracked"]

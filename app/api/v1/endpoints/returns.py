@@ -147,11 +147,14 @@ async def agree_return(
     openapi_extra=SCREENS,
 )
 async def create_reimport_shipment(
-    return_id: uuid.UUID, service: Service, if_match: IfMatch = None
+    return_id: uuid.UUID, response: Response, service: Service, if_match: IfMatch = None
 ) -> ReimportShipmentRead:
-    return await service.create_reimport_shipment(
+    result, version = await service.create_reimport_shipment(
         return_id, expected_version=parse_if_match(if_match)
     )
+    # The return's new version, so the next If-Match (in transit) needs no re-read.
+    response.headers["ETag"] = etag_for(version)
+    return result
 
 
 @router.post(
