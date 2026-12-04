@@ -356,3 +356,9 @@ api_router.include_router(supplier_rfqs.router)
 from app.api.v1.endpoints import si_drafts  # noqa: E402
 
 api_router.include_router(si_drafts.router)
+
+
+# --- #173 external users (ADR 0410)
+from app.api.v1.endpoints import external_users  # noqa: E402
+
+api_router.include_router(external_users.router)
