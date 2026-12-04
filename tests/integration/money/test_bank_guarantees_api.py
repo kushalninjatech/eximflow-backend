@@ -455,8 +455,8 @@ async def test_ac2_reduction_and_claim(client: httpx.AsyncClient, ws: Workspace)
     assert paid["status"] == "claimed"
     assert [e["kind"] for e in paid["events"]] == ["reduction", "reduction", "claim", "claim"]
     assert [e["result"] for e in paid["events"]][2:] == ["pending", "paid"]
-    # A claimed guarantee is no longer timed, and can still be released.
-    assert await _timers(ws, made["id"], "pending") == []
+    # Part of it is still outstanding (7,000.50): the timers stay armed. It can still be released.
+    assert len(await _timers(ws, made["id"], "pending")) == 4
     released = ok(await move(client, ws, paid, "released"))
     assert released["status"] == "released"
     assert released["events"][-1]["kind"] == "release"
@@ -1037,6 +1037,30 @@ async def test_ac2_paid_claims_count_against_the_outstanding_amount(
     assert last["current_amount"] == "0.0000"
     again = await event(client, ws, last, "claim", amount="1", result="paid")
     assert (again.status_code, code(again)) == (422, "claim_exceeds_amount")
+
+
+async def test_ac3_a_part_paid_guarantee_still_lapses(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await activate(client, ws, await make(client, ws))
+    part = ok(await event(client, ws, made, "claim", amount="20000", result="paid"), 201)
+    assert part["status"] == "claimed"
+    assert len(await _timers(ws, made["id"], "pending")) == 4
+    await _fire(ws, datetime(2027, 4, 16, 0, 5, tzinfo=UTC))
+    assert (await _get(client, ws, made))["status"] == "expired"
+    assert await _timers(ws, made["id"], "pending") == []
+    assert await _fire(ws, datetime(2027, 4, 17, 0, 5, tzinfo=UTC)) == 0
+
+
+async def test_ac3_a_fully_paid_guarantee_has_no_timers_and_stays_claimed(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await activate(client, ws, await make(client, ws))
+    full = ok(await event(client, ws, made, "claim", amount="30000", result="paid"), 201)
+    assert full["status"] == "claimed"
+    assert await _timers(ws, made["id"], "pending") == []
+    await _fire(ws, datetime(2027, 4, 16, 0, 5, tzinfo=UTC))
+    assert (await _get(client, ws, made))["status"] == "claimed"
 
 
 async def test_ac3_a_pending_claim_can_still_be_settled_after_the_lapse(

@@ -238,3 +238,12 @@ def test_paid_claims_draw_down_the_outstanding_amount() -> None:
     assert (
         outstanding_amount(D("100"), [ev("claim", "100", "paid"), ev("claim", "1", "refused")]) == 0
     )  # type: ignore[arg-type]
+
+
+def test_a_claimed_guarantee_times_out_only_while_something_is_outstanding() -> None:
+    from app.services.bank_guarantee_service import times_out
+
+    assert times_out(GuaranteeStatus.ACTIVE, D("0"))
+    assert times_out(GuaranteeStatus.CLAIMED, D("0.01"))
+    assert not times_out(GuaranteeStatus.CLAIMED, D("0"))
+    assert not times_out(GuaranteeStatus.RELEASED, D("100"))

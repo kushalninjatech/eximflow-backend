@@ -5,7 +5,8 @@
   preferences; email through the outbox).
 - `claim_end`: the day the claim period ends (the expiry date itself without a claim period), the
   same alert.
-- `lapse`: the day after the last claim day, a guarantee still in force becomes `expired`.
+- `lapse`: the day after the last claim day, a guarantee still in force (or part-paid, `claimed`
+  with an amount outstanding) becomes `expired`.
 
 Idempotent: a guarantee no longer in force, or whose dates moved since the timer was armed, makes
 the handler a no-op; an alert carries a key naming the guarantee, threshold and day, so a
@@ -24,7 +25,6 @@ from app.core.logging import get_logger
 from app.core.money_constants import (
     GUARANTEE_DEADLINE_TIMER,
     GUARANTEE_SUBJECT,
-    LIVE_GUARANTEE_STATUSES,
     GuaranteeDeadline,
     GuaranteeStatus,
     guarantee_timer_key,
@@ -47,6 +47,8 @@ from app.repositories.reliability import OutboxRepository, TimerRepository
 from app.services.bank_guarantee_service import (
     deadline_dates,
     label_of,
+    outstanding_amount,
+    times_out,
 )
 from app.services.notification_prefs import channels_for
 from app.services.payments.money import fmt
@@ -72,7 +74,11 @@ async def handle_deadline(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) ->
         log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
         return
     on = str(job.payload.get("on", ""))
-    if g is None or GuaranteeStatus(g.status) not in LIVE_GUARANTEE_STATUSES:
+    if g is None:
+        log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
+        return
+    history = (await guarantees.events([g.id])).get(g.id, [])
+    if not times_out(GuaranteeStatus(g.status), outstanding_amount(g.amount, history)):
         log.info("bank_guarantee_deadline_stale", timer_id=str(job.id))
         return
     if deadline_dates(g.expiry_date, g.claim_period_end)[threshold].isoformat() != on:

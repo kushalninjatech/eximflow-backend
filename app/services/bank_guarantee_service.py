@@ -122,6 +122,14 @@ def outstanding_amount(amount: Decimal, events: Sequence[BankGuaranteeEvent]) ->
     return now
 
 
+def times_out(status: GuaranteeStatus, outstanding: Decimal) -> bool:
+    """Whether the deadline timers still apply: a live guarantee, or a claimed one that has paid
+    out only part of its amount (the rest can still lapse)."""
+    return status in LIVE_GUARANTEE_STATUSES or (
+        status == GuaranteeStatus.CLAIMED and outstanding > 0
+    )
+
+
 def pending_claims(events: Sequence[BankGuaranteeEvent]) -> int:
     """Claims still waiting for a result: each paid or refused result settles one pending claim."""
     pending = sum(1 for e in events if e.kind == "claim" and e.result == ClaimResult.PENDING.value)
@@ -459,7 +467,8 @@ class BankGuaranteeService:
                 amount=fmt(data.amount, g.currency),
                 result=data.result.value,
             )
-            if paid:
+            if paid and now_amount - data.amount <= 0:
+                # A part-paid claim keeps the timers: the rest of the guarantee can still lapse.
                 await self._r.timers.cancel_for_subject(SUBJECT, g.id)
         else:
             if data.on_date <= g.expiry_date:
