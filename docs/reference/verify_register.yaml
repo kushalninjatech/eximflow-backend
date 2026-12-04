@@ -669,6 +669,97 @@ items:
     expert: customs broker
     anchors:
       - {data: "pack:EU:calendar"}
+  # --- #190 EU export declaration schema
+  - id: EU-EXPORT-MRN-CHECK-DIGIT
+    country: EU
+    topic: MRN check character
+    assumed: The 18th character of the MRN is a check digit over the whole MRN; Annex B gives no algorithm, so only its shape (a letter or digit) is checked.
+    used_in: "EU export declarations (CUS-04): the MRN field."
+    why: A wrong algorithm would refuse real MRNs; without one a mistyped MRN is accepted.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); the AES/DDNTA functional specification (DG TAXUD).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the MRN check digit algorithm"}
+  - id: EU-EXPORT-MRN-PROCEDURE-LETTER
+    country: EU
+    topic: MRN procedure identifier
+    assumed: "The 17th MRN character is the procedure identifier (Annex B D.E. 12 01 001 000 table: A B C D E J K L M P R S T U V W Z): A export only, B export + exit summary, E dispatch to special fiscal territories (B4) are export declarations; E goes with declaration type CO."
+    used_in: "EU export declarations (CUS-04): MRN check and the procedure_identifier fact."
+    why: A wrong table refuses a real export MRN or accepts an exit summary MRN as an export.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447, the letter table) and Annex II (Annex C, the dataset columns of A, B and E), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the MRN procedure identifier table"}
+  - id: EU-EXPORT-DECLARATION-TYPE
+    country: EU
+    topic: Export declaration type codes
+    assumed: An export declaration's type (D.E. 11 01) is EX (B1, B2, C1) or CO (B3, B4); EU is not in the Annex B code list, so it is refused.
+    used_in: "EU export declarations (CUS-04): declaration_type field and the procedure-letter rule."
+    why: A missing code refuses a valid declaration; a stale one records a type customs rejects.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); Irish Revenue AES Code Lists v7.30, CL231.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "declaration types EX and CO for an export"}
+  - id: EU-EXPORT-PROCEDURE-CODES
+    country: EU
+    topic: Export procedure codes
+    assumed: The procedure (D.E. 11 09) is 4 digits (requested 11 09 001 + previous 11 09 002, e.g. 1000); requested procedures 10, 11, 21, 22, 23, 31, 76 and 77 are export ones, others are a warning.
+    used_in: "EU export declarations (CUS-04): header and line procedure codes."
+    why: A wrong list warns on valid exports or misses an import procedure filed as an export.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04); Irish Revenue AES Trader Guide - UCC Final Mode v1.0 §3 and AES Code Lists CL092/CL093.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the requested procedures an export declaration takes"}
+  - id: EU-EXPORT-CODE-SHAPES
+    country: EU
+    topic: Additional procedure and supporting document codes
+    assumed: Additional procedure codes are 3 letters or digits (Union Axx-Fxx or national); supporting document types are 4 letters or digits.
+    used_in: "EU export declarations (CUS-04): additional procedures (header) and supporting documents (lines)."
+    why: A wrong shape refuses codes the broker filed.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 11 10, 12 03); Irish Revenue AES Trader Guide v1.0.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "additional procedure and supporting document code shapes"}
+  - id: EU-EXPORT-CUSTOMS-OFFICES
+    country: EU
+    topic: Customs office references
+    assumed: "Office of export (D.E. 17 02) and office of exit (D.E. 17 01) references are an8: the country code (2 letters) then 6 letters or digits (e.g. DE004851)."
+    used_in: "EU export declarations (CUS-04): customs office, office of export, office of exit."
+    why: A wrong shape refuses a real office or accepts a typo.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 17 01, 17 02); EU customs office list (COL).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "customs office reference numbers are 2 letters + 6"}
+  - id: EU-EXPORT-DELIVERY-TERMS
+    country: EU
+    topic: Delivery terms codes
+    assumed: Delivery terms take the Incoterms 2020 codes, DAT (Incoterms 2010) and XXX for other terms.
+    used_in: "EU export declarations (CUS-04): delivery terms field."
+    why: A missing code refuses a declaration's real terms.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 14 01 035).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "the Incoterm codes Annex B accepts"}
+  - id: EU-EXPORT-GOODS-ITEMS
+    country: EU
+    topic: Goods item data and location of goods
+    assumed: "Per goods item: CN code 8 digits, net mass in kg, statistical value; location of goods is recorded as the broker wrote it."
+    used_in: "EU export declarations (CUS-04): line fields and location of goods."
+    why: Wrong shapes refuse real declarations or let unusable data through.
+    source: Implementing Regulation (EU) 2021/235 Annex I (Annex B to IR 2015/2447), EU Publications Office copy of OJ L 63, 23.2.2021 (read 2026-12-04) (D.E. 18 09, 18 01, 99 06, 16 15); Irish Revenue AES Trader Guide v1.0.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "goods item data (CN 8 digits"}
+  - id: EU-EXPORT-EVENTS
+    country: EU
+    topic: Release and exit events
+    assumed: Release for export (IE529) clears the declaration; the exit results (IE599, identified by the MRN) mark the exit and are the VAT export evidence; exit needs a reference.
+    used_in: EU export declarations (CUS-04/05), the regulatory track and the art. 146 evidence task.
+    why: Without the exit results the export exemption has no evidence; a wrong event clears the track early.
+    source: Irish Revenue AES Message Structures v7.32 (IE529, IE599); European Commission AES page (read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/customs.py, text: "release and exit results as the declaration's events"}
   - id: US-WORKING-WEEK
     country: US
     topic: Working week for federal deadlines
