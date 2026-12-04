@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     and_,
+    case,
     cast,
     func,
     literal,
@@ -35,6 +36,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.payment_constants import InvoiceKind, InvoiceStatus, RealisationStatus
 from app.core.rules_constants import LC_ENDED_STATUSES
 from app.core.shipment_constants import OPEN_TASK_STATUSES, TERMINAL_STATUSES
+from app.core.subjects import SubjectType
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
@@ -45,6 +47,7 @@ from app.models.reference import Port
 from app.models.shipment import Booking, Shipment
 from app.models.shipment_execution import TransportDocument
 from app.models.task import Task
+from app.repositories.subjects import KINDS
 
 # Per source: more rows than this in one range are cut (soonest first). A 93-day range of one
 # workspace stays far below it.
@@ -423,8 +426,10 @@ class DeadlineCalendarRepository:
         return _branch(stmt, PartyKycDocument.expires_on)
 
     def _tasks(self, start: datetime, end: datetime, record_types: Sequence[str]) -> Select[Any]:
-        """Open tasks due in range on a record the caller may read. `ref` is filled by the
-        service from the record (one lookup per record type)."""
+        """Open tasks due in range on a record type the caller may read. `ref` is the record's
+        reference (else title), read in the same statement; NULL when the record is out of the
+        caller's entity scope, and for documents (the service checks those: cost documents can
+        be hidden)."""
         stmt = select(
             *_columns(
                 kind="task_due",
@@ -448,6 +453,26 @@ class DeadlineCalendarRepository:
             Task.due_at < end,
         )
         return _branch(stmt, Task.due_at)
+
+
+def _record_ref(record_types: Sequence[str]) -> _Col:
+    """The reference (else the title) of the record a task is on, by record type."""
+    cases = []
+    for name in record_types:
+        subject_type = SubjectType(name)
+        kind = KINDS.get(subject_type)
+        if kind is None or subject_type in (SubjectType.DOCUMENT, SubjectType.TASK):
+            continue
+        parts = [c for c in (kind.ref, kind.title) if c is not None]
+        if not parts:
+            continue
+        label = (
+            select(cast(func.coalesce(*parts), String))
+            .where(kind.id == Task.record_id)
+            .scalar_subquery()
+        )
+        cases.append((Task.record_type == name, label))
+    return case(*cases, else_=cast(null(), String))
 
 
 def _first_line(column: _Col) -> ColumnElement[str]:

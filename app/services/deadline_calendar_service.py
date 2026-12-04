@@ -89,11 +89,11 @@ class DeadlineCalendarService:
             kinds=[k.value for k in wanted],
             task_record_types=task_types,
         )
-        refs = await self._task_refs(rows)
+        documents = await self._document_task_refs(rows)
         events: list[CalendarEvent] = []
         for row in rows:
             if row.kind == CalendarEventKind.TASK_DUE.value:
-                ref = refs.get((row.on_type or "", row.on_id))
+                ref = row.ref if row.ref is not None else documents.get(row.on_id)
                 if ref is None:
                     continue  # the record it is on isn't readable by this caller
             else:
@@ -102,18 +102,20 @@ class DeadlineCalendarService:
         events.sort(key=lambda e: (e.at, e.kind.value, e.id))
         return CalendarRange(items=events)
 
-    async def _task_refs(
-        self, rows: Sequence[DeadlineRow]
-    ) -> dict[tuple[str, uuid.UUID | None], str]:
-        pairs = {
-            (SubjectType(r.on_type), r.on_id)
+    async def _document_task_refs(self, rows: Sequence[DeadlineRow]) -> dict[uuid.UUID | None, str]:
+        """References of the documents tasks are on: only those the caller may read (documents
+        showing supplier costs can be hidden from a role), one lookup for all."""
+        wanted = [
+            (SubjectType.DOCUMENT, r.on_id)
             for r in rows
-            if r.kind == CalendarEventKind.TASK_DUE.value and r.on_type and r.on_id
-        }
-        if not pairs:
+            if r.kind == CalendarEventKind.TASK_DUE.value
+            and r.on_type == SubjectType.DOCUMENT.value
+            and r.on_id is not None
+        ]
+        if not wanted:
             return {}
-        subjects = await self._access.visible([(t, i) for t, i in pairs if i is not None])
-        return {(t.value, i): (s.ref or s.title or "") for (t, i), s in subjects.items()}
+        visible = await self._access.visible(wanted)
+        return {i: (s.ref or s.title or "") for (_, i), s in visible.items()}
 
     def _event(self, row: DeadlineRow, ref: str) -> CalendarEvent:
         kind = CalendarEventKind(row.kind)
