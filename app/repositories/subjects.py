@@ -232,6 +232,13 @@ from app.models.claim import Claim  # noqa: E402
 
 KINDS[SubjectType.CLAIM] = _Kind(Claim, Claim.id, Claim.ref, Claim.title, Claim.archived_at)
 
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq  # noqa: E402
+
+KINDS[SubjectType.SUPPLIER_RFQ] = _Kind(
+    SupplierRfq, SupplierRfq.id, SupplierRfq.ref, None, SupplierRfq.archived_at
+)
+
 
 def _null_text() -> ColumnElement[str]:
     return cast(literal(None), String)
@@ -527,6 +534,9 @@ _SOURCES[SubjectType.CLAIM] = [
     _own(SubjectType.CLAIM, "ref", Claim.ref),
     _own(SubjectType.CLAIM, "title", Claim.title),
 ]
+
+# --- #235 supplier rfqs
+_SOURCES[SubjectType.SUPPLIER_RFQ] = [_own(SubjectType.SUPPLIER_RFQ, "ref", SupplierRfq.ref)]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
