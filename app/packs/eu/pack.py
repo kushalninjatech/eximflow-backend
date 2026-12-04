@@ -27,7 +27,9 @@ from app.packs.eu.facts import (
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.eu.registrations import REGISTRATIONS
 from app.packs.eu.relief import INWARD_PROCESSING, PARAMETERS
+from app.packs.eu.retention import MEMBER_STATE_RETENTION
 from app.packs.eu.vat import (
     MEMBER_STATES,
     NON_EURO_CURRENCIES,
@@ -112,11 +114,12 @@ PACK = CountryPack(
     ),
     tax_treatments=TAX_TREATMENTS,
     e_invoice=E_INVOICE,
-    retention=RETENTION,
+    retention=(*RETENTION, *MEMBER_STATE_RETENTION),  # --- #218 member-state retention
     customs_value=CUSTOMS_VALUE_RULES,
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
     residency=RESIDENCY,
+    registrations=(*REGISTRATIONS,),  # --- #218 AEO, REX, BTI
 )
 
 
