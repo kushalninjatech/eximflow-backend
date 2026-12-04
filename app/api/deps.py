@@ -3465,3 +3465,38 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #173 external users
+from app.repositories.external_user import (  # noqa: E402
+    ExternalAccessGrantRepository,
+    ExternalLookups,
+    ExternalUserRepository,
+)
+from app.services.external_user_service import (  # noqa: E402
+    ExternalUserRepositories,
+    ExternalUserService,
+)
+
+
+def get_external_user_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExternalUserService:
+    """Outside people (ADR 0410): invitations use the workspace invitation lifetime and go out as
+    application-level invitations through the outbox (ADR 0450)."""
+    settings = get_settings()
+    return ExternalUserService(
+        ctx,
+        ExternalUserRepositories(
+            users=ExternalUserRepository(db),
+            grants=ExternalAccessGrantRepository(db),
+            lookups=ExternalLookups(db),
+            outbox=OutboxRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+        invitation_ttl=timedelta(days=settings.invitation_expiry_days),
+    )
