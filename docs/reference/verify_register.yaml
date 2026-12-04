@@ -1690,6 +1690,64 @@ items:
     expert: customs broker
     anchors:
       - {path: app/services/compose/catalogs/ar.yaml, text: "Arabic labels are not yet reviewed"}
+  # --- #283 realisation requests
+  - id: IN-REALISATION-EXTENSION
+    country: IN
+    topic: Extension of the realisation period by the AD bank
+    assumed: From 01-10-2026 the AD bank may extend the period on the exporter's request citing reasons (FEMA 23(R)/2026-RB Reg 5(1), last proviso); no maximum period is stated, so none is checked.
+    used_in: Realisation requests (extension rule, ADR 0375).
+    why: If RBI or the bank applies a maximum, requests above it would carry no warning.
+    source: FEMA 23(R)/2026-RB Reg 5 (rbi.org.in, read 2026-12-03) and the AD bank's policy under Reg 19(1)(c).
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "extension of the realisation period by the AD bank"}
+  - id: IN-REALISATION-WRITE-OFF
+    country: IN
+    topic: Write-off of unrealised export value under the 2026 regulations
+    assumed: The 2026 regulations have no separate write-off provision; a write-off is a reduction for non-realisation under Reg 6, decided by the AD bank. The superseded Master Direction's write-off percentages are not carried.
+    used_in: Realisation requests (write-off rule, ADR 0375); internal credit notes on approval.
+    why: If a percentage limit still applies through the AD bank's policy, a request above it would carry no warning.
+    source: FEMA 23(R)/2026-RB Reg 6 and Reg 19(1)(c) (rbi.org.in, read 2026-12-03).
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "write-off as non-realisation under FEMA 23(R)/2026-RB Reg 6"}
+  - id: IN-REALISATION-REDUCTION
+    country: IN
+    topic: Reduction in export value by the AD bank
+    assumed: The AD bank may allow a reduced realisation on the exporter's request citing reasons (Reg 6); no percentage is stated, so none is checked.
+    used_in: Realisation requests (reduction rule, ADR 0375).
+    why: If a percentage applies (the old Master Direction had one), requests above it would carry no warning.
+    source: FEMA 23(R)/2026-RB Reg 6 (rbi.org.in, read 2026-12-03).
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "reduction in export value by the AD bank"}
+  - id: IN-REALISATION-DECLARATION-THRESHOLD
+    country: IN
+    topic: ₹10 lakh threshold for a reduction or non-realisation on the exporter's declaration
+    assumed: Up to ₹10 lakh (or its foreign-currency equivalent) per shipping bill or invoice, the reduction may rest on the exporter's declaration; the invoice total (converted at its booked rate) is compared, and above it the request carries an advisory warning.
+    used_in: Realisation requests (write-off and reduction limit `declaration_threshold`, ADR 0375).
+    why: The wrong basis (invoice vs shipping bill, total vs unrealised part) or conversion rate shows or hides the warning wrongly.
+    source: FEMA 23(R)/2026-RB Reg 6 proviso and Reg 4(2) proviso (rbi.org.in, read 2026-12-03).
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "Reg 6 proviso threshold of ₹10 lakh"}
+  # --- end #283
+
+  # --- #323 accounting sync (ADR 0395)
+  - id: ENG-ACCOUNTING-ADAPTERS
+    country: global
+    topic: Zoho Books, Xero and QuickBooks Online APIs for accounting sync
+    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's invoice void is `POST /v3/company/{realmId}/invoice?operation=void` with the current SyncToken (its 2016 developer blog post no longer resolves).
+    used_in: Pushing invoices, notes, receipts and cancellations to the connected books (accounting sync, E10 adapter tickets).
+    why: A wrong endpoint or a missing void would leave documents in the customer's books that EximFlow cancelled, or fail every push.
+    source: Zoho Books API v3 reference, Xero Accounting API OpenAPI (XeroAPI/Xero-OpenAPI), Intuit QuickBooks Online Accounting API reference — re-read by each adapter ticket.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/factory.py, text: "the Zoho Books, Xero and QuickBooks Online adapters"}
+      - {path: app/core/accounting_constants.py, text: "Providers whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "ticket re-reads them"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

@@ -390,6 +390,17 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.scrip_timers import register_scrip_timers
 
     register_scrip_timers(registry)
+
+    # --- #318 claims: the owner's reminders before a claim's time bar (ADR 0378).
+    from app.services.claim_timers import register_claim_timers
+
+    register_claim_timers(registry)
+
+    # --- #323 accounting sync: a domain event's record reconciled into sync items (ADR 0395).
+    from app.services.accounting.hooks import register_accounting_timers
+
+    register_accounting_timers(registry)
+    # --- end #323
     return registry
 
 

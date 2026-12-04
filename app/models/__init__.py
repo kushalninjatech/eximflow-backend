@@ -536,6 +536,68 @@ from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E
 __all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]
 
 
+# --- #283 realisation requests (ADR 0375)
+from app.models.realisation_request import (  # noqa: E402
+    RealisationRequest,
+    RealisationRequestInvoice,
+    RealisationRequestLink,
+)
+
+__all__ += ["RealisationRequest", "RealisationRequestInvoice", "RealisationRequestLink"]
+# --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.models.claim import Claim, ClaimEvent  # noqa: E402
+
+__all__ += ["Claim", "ClaimEvent"]
+
+
+# --- #185 playbooks
+from app.models.playbook import Playbook  # noqa: E402
+
+__all__ += ["Playbook"]
+
+
+# --- #253 dashboards
+from app.models.dashboard import Dashboard  # noqa: E402
+
+__all__ += ["Dashboard"]
+
+
+# --- #186 inland trips (ADR 0350)
+from app.models.inland_trip import InlandTrip, InlandTripContainer  # noqa: E402
+
+__all__ += ["InlandTrip", "InlandTripContainer"]
+
+
+# --- #323 accounting sync (ADR 0395)
+from app.models.accounting import (  # noqa: E402
+    AccountingConnection,
+    AccountingMapping,
+    AccountingSyncItem,
+)
+
+__all__ += ["AccountingConnection", "AccountingMapping", "AccountingSyncItem"]
+
+
+def _encrypt_accounting_credentials() -> None:
+    """The provider tokens (or connected-account id) are encrypted at rest on every row
+    (ADR 0067, ADR 0395)."""
+    from app.db.field_encryption import EncryptedColumns, register
+
+    register(
+        AccountingConnection,
+        EncryptedColumns(
+            "accounting_connections", ("credentials_ref",), (), lambda _row, _conn: True
+        ),
+    )
+
+
+_encrypt_accounting_credentials()
+# --- end #323
+
+
 # --- #255 commissions (ADR 0411)
 from app.models.commission import CommissionAgreement  # noqa: E402
 
