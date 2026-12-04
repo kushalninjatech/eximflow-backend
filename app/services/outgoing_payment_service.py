@@ -94,6 +94,11 @@ def _error(
     return error(copy.MONEY[key].format(**params), details={"code": key})
 
 
+# Supplier bills a payment may be linked to and recorded against (ADR 0372); the one list, read
+# by the link check here and by `VendorBillService.settle`.
+PAYABLE_BILL_STATUSES = frozenset({VendorBillStatus.APPROVED, VendorBillStatus.PARTIALLY_PAID})
+
+
 def bill_not_payable(ref: str, status: str) -> ConflictError:
     """409 `vendor_bill_not_payable`: only approved or partly paid bills take payments."""
     return ConflictError(
@@ -211,10 +216,7 @@ class OutgoingPaymentService:
             raise NotFoundError(
                 copy.MONEY["vendor_bill_not_found"], details={"code": "vendor_bill_not_found"}
             )
-        if bill.archived_at is not None or bill.status not in {
-            VendorBillStatus.APPROVED.value,
-            VendorBillStatus.PARTIALLY_PAID.value,
-        }:
+        if bill.archived_at is not None or bill.status not in PAYABLE_BILL_STATUSES:
             raise bill_not_payable(bill.ref, bill.status)
         if bill.supplier_id != p.payee_party_id:
             raise UnprocessableError(

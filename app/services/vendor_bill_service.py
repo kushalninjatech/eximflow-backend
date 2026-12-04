@@ -67,7 +67,11 @@ from app.services.buying.matching import (
 from app.services.buying.quantities import QuantityError, convert_exact
 from app.services.buying.support import VENDOR_BILL, BuyingBase, ids
 from app.services.cost_visibility import costs_hidden
-from app.services.outgoing_payment_service import BUYER_SIDE, bill_not_payable
+from app.services.outgoing_payment_service import (
+    BUYER_SIDE,
+    PAYABLE_BILL_STATUSES,
+    bill_not_payable,
+)
 from app.services.payments.money import fmt as fmt_money
 from app.services.pricing import round_money
 from app.validators.iso import minor_units, validate_currency
@@ -178,8 +182,8 @@ def _service_fields(fields: set[str] | frozenset[str]) -> UnprocessableError:
 
 # ---------------------------------------------------------------- settlement (#396, ADR 0372)
 
-# Bills an outgoing payment may be linked to and recorded against.
-PAYABLE_BILL_STATUSES = frozenset({VendorBillStatus.APPROVED, VendorBillStatus.PARTIALLY_PAID})
+# Bills a recorded payment can be taken off again (cancelling it reverses the settlement).
+SETTLED_BILL_STATUSES = frozenset({VendorBillStatus.PARTIALLY_PAID, VendorBillStatus.PAID})
 
 
 class Settlement(NamedTuple):
@@ -585,8 +589,15 @@ class VendorBillService(BuyingBase):
         payment_ref: str,
     ) -> None:
         """A recorded linked payment was cancelled: take its `amount` off the bill again
-        (paid -> partially paid -> approved), under the bill's row lock."""
+        (paid -> partially paid -> approved), under the bill's row lock. 409
+        `vendor_bill_settlement_mismatch` if the bill doesn't hold that much settled (never, while
+        the cancel/archive guard holds): a coded refusal instead of breaking the bill's CHECKs."""
         bill = await self._lock_bill(vendor_bill_id)
+        if bill.status not in SETTLED_BILL_STATUSES or amount > bill.settled_amount:
+            raise ConflictError(
+                copy.MONEY["vendor_bill_settlement_mismatch"].format(ref=bill.ref),
+                details={"code": "vendor_bill_settlement_mismatch", "status": bill.status},
+            )
         await self._apply(
             bill,
             -amount,

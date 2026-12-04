@@ -21,12 +21,15 @@ closed.
    take an optional `vendor_bill_id`; it changes only while the payment is a draft (a recorded
    payment answers the existing 409 `outgoing_payment_locked`, a cancelled one
    `outgoing_payment_cancelled`). Reads show `vendor_bill_id` and `vendor_bill_number` (the
-   supplier's bill number, the same number the legacy `bill_reference` held).
+   supplier's bill number, the same number the legacy `bill_reference` held, following the
+   `*_number` = the other party's number convention of `customer_po_number` and `lc_number`;
+   our own `VB/..` ref stays on the bill).
 2. **Validation** on create, on each edit of a draft and again when the payment is recorded: the
    bill is this workspace's (404 `vendor_bill_not_found`; another workspace's bill is invisible
    under RLS), approved or partly paid and not archived (409 `vendor_bill_not_payable`), from the
    payee (422 `vendor_bill_wrong_party`), in the payment's currency (422
-   `vendor_bill_currency_mismatch`; no cross-currency settlement).
+   `vendor_bill_currency_mismatch`; no cross-currency settlement). The payable statuses are one
+   constant, `outgoing_payment_service.PAYABLE_BILL_STATUSES`, read by this check and by `settle`.
 3. **Settle on record.** Recording (the `recorded` transition, or `record: true` on create) runs
    `VendorBillService.settle` in the same transaction, after the payment's status and version
    checks: it takes the bill's row lock (`get_for_update`, then re-reads the row so a payment
@@ -37,7 +40,11 @@ closed.
    against one bill serialise on the lock, so the second sees the first's settlement.
 4. **Reverse on cancel.** Cancelling a recorded linked payment runs `VendorBillService.reverse`
    under the same lock: `settled -= amount`; status `partially_paid`, or `approved` when nothing is
-   settled any more.
+   settled any more. If the bill isn't `partially_paid`/`paid` or holds less than the amount (only
+   possible if the data were changed around the guard below), it answers 409
+   `vendor_bill_settlement_mismatch` and nothing changes. Cancelling an already cancelled payment
+   is refused by the payment first (409 `outgoing_payment_cancelled`, before its version), so a
+   settlement is never reversed twice.
 5. **Guard.** A bill with a recorded payment can't be cancelled or archived: 409
    `vendor_bill_has_payments` (checked before the bill's version, as for every status refusal).
    A bill whose `settled_amount` was set some other way keeps the older 409 `bill_settled`.

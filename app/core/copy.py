@@ -6333,12 +6333,18 @@ MONEY.update(
             "Supplier bill {ref} is {status}: pay a bill once it is approved and while money is "
             "still owed on it."
         ),
-        "vendor_bill_wrong_party": "Supplier bill {ref} is from another party than the payee.",
+        "vendor_bill_wrong_party": (
+            "Supplier bill {ref} is from a different supplier than this payee."
+        ),
         "vendor_bill_currency_mismatch": (
             "Supplier bill {ref} is in {currency}; pay it in {currency}."
         ),
         "payment_exceeds_outstanding": (
             "That is more than is still owed on supplier bill {ref} ({left} left to pay)."
+        ),
+        "vendor_bill_settlement_mismatch": (
+            "Supplier bill {ref} doesn't show this payment as paid, so it can't be taken off. "
+            "Ask an admin to check the bill."
         ),
     }
 )

@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Iterator
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.deps import get_numbering_service
 from app.core import clock
@@ -23,6 +24,7 @@ from app.core.money_constants import OutgoingPaymentTransition
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
+from app.models.buying import VendorBill
 from app.repositories.money import OutgoingPaymentRepository
 from app.repositories.orders import PurchaseOrderRepository
 from app.repositories.payments import PaymentLookups
@@ -325,6 +327,63 @@ async def test_ac3_cancelling_recorded_payments_reverses_them(
     await cancel(client, ws, draft)
     assert balance(await get_bill(client, ws, bill)) == ("approved", "0.0000", "1000.0000")
     assert len(await bill_events(ws, bill)) == 4
+
+
+async def test_ac3_cancelling_a_cancelled_linked_payment_again_changes_nothing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sup = await supplier(client, ws)
+    bill = await service_bill(client, ws, sup, "1000.00")
+    first = await outgoing(client, ws, sup, "400.00", vendor_bill_id=bill["id"], record=True)
+    second = await outgoing(client, ws, sup, "100.00", vendor_bill_id=bill["id"], record=True)
+    cancelled = await cancel(client, ws, second)
+    assert cancelled["status"] == "cancelled"
+    before = await get_bill(client, ws, bill)
+    assert balance(before) == ("partially_paid", "400.0000", "600.0000")
+    events_before = len(await bill_events(ws, bill))
+    audit_before = len(await bill_audit(ws, bill))
+
+    # Again, with the ETag it was cancelled with and with its new one: 409, never a 2nd reversal.
+    for stale_or_fresh in (second, cancelled):
+        problem(
+            await transition(client, ws, stale_or_fresh, "cancelled", "Bank returned it again"),
+            409,
+            "outgoing_payment_cancelled",
+        )
+        after = await get_bill(client, ws, bill)
+        assert (balance(after), after["version"]) == (balance(before), before["version"])
+        assert len(await bill_events(ws, bill)) == events_before
+        assert len(await bill_audit(ws, bill)) == audit_before
+    # The other payment still holds its settlement.
+    assert (await get_payment(client, ws, first))["status"] == "recorded"
+
+
+async def test_reversing_more_than_the_bill_holds_is_a_coded_409(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    # Unreachable while the cancel/archive guard holds: force the inconsistency in the database
+    # and check the reversal answers a coded 409 instead of breaking the bill's CHECKs.
+    sup = await supplier(client, ws)
+    bill = await service_bill(client, ws, sup, "1000.00")
+    p = await outgoing(client, ws, sup, "400.00", vendor_bill_id=bill["id"], record=True)
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(VendorBill)
+            .where(VendorBill.id == uuid.UUID(bill["id"]))
+            .values(
+                status="approved",
+                settled_amount=Decimal("0"),
+                outstanding_amount=Decimal("1000.00"),
+            )
+        )
+    body = problem(
+        await transition(client, ws, p, "cancelled", "Bank returned the transfer"),
+        409,
+        "vendor_bill_settlement_mismatch",
+    )
+    assert body["details"]["status"] == "approved"
+    assert (await get_payment(client, ws, p))["status"] == "recorded"
+    assert balance(await get_bill(client, ws, bill)) == ("approved", "0.0000", "1000.0000")
 
 
 # ---------------------------------------------------------------- AC4

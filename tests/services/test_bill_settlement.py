@@ -13,9 +13,9 @@ from pydantic import ValidationError
 from app.core import copy
 from app.core.buying_constants import VendorBillStatus
 from app.schemas.money import OutgoingPaymentCreate, OutgoingPaymentRead, OutgoingPaymentUpdate
-from app.services.outgoing_payment_service import bill_not_payable
+from app.services.outgoing_payment_service import PAYABLE_BILL_STATUSES, bill_not_payable
 from app.services.vendor_bill_service import (
-    PAYABLE_BILL_STATUSES,
+    SETTLED_BILL_STATUSES,
     Settlement,
     apply_payment,
     settled_status,
@@ -89,6 +89,13 @@ def test_never_outside_zero_and_the_total(settled: Decimal, amount: Decimal) -> 
 
 def test_only_approved_and_partly_paid_bills_take_payments() -> None:
     assert {s.value for s in PAYABLE_BILL_STATUSES} == {"approved", "partially_paid"}
+    # The stored status is a plain string; the set answers it as well as the enum.
+    assert "partially_paid" in PAYABLE_BILL_STATUSES
+    assert "paid" not in PAYABLE_BILL_STATUSES
+
+
+def test_only_partly_paid_and_paid_bills_have_a_settlement_to_reverse() -> None:
+    assert {s.value for s in SETTLED_BILL_STATUSES} == {"partially_paid", "paid"}
 
 
 @pytest.mark.parametrize("status", ["draft", "cancelled", "paid"])
