@@ -569,3 +569,30 @@ __all__ += ["Dashboard"]
 from app.models.inland_trip import InlandTrip, InlandTripContainer  # noqa: E402
 
 __all__ += ["InlandTrip", "InlandTripContainer"]
+
+
+# --- #323 accounting sync (ADR 0395)
+from app.models.accounting import (  # noqa: E402
+    AccountingConnection,
+    AccountingMapping,
+    AccountingSyncItem,
+)
+
+__all__ += ["AccountingConnection", "AccountingMapping", "AccountingSyncItem"]
+
+
+def _encrypt_accounting_credentials() -> None:
+    """The provider tokens (or connected-account id) are encrypted at rest on every row
+    (ADR 0067, ADR 0395)."""
+    from app.db.field_encryption import EncryptedColumns, register
+
+    register(
+        AccountingConnection,
+        EncryptedColumns(
+            "accounting_connections", ("credentials_ref",), (), lambda _row, _conn: True
+        ),
+    )
+
+
+_encrypt_accounting_credentials()
+# --- end #323
