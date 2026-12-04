@@ -1816,6 +1816,70 @@ items:
       - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
       - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
+  # --- #129 Canada identity
+  # ------------------------------------------------------------------------- Canada
+  - id: CA-RM-ACCOUNT
+    country: CA
+    topic: Import-export (RM) program account shape and printing
+    assumed: The RM account is the 9-digit BN + RM + a 4-digit reference number (e.g. 123456789RM0001); the BN part is checked like the BN (a check-digit mismatch is a warning); it prints as the seller's id on trade documents.
+    used_in: Company registrations (CA RM account), the seller's ids printed on PI and invoices.
+    why: A wrong shape blocks recording the account customs knows the importer by, or prints a wrong number on documents.
+    source: CRA "Program accounts you may need" (program account number = BN + program identifier + reference number; RM administered by the CBSA since 21 October 2024) and CBSA "Register for or modify an import-export program account", read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the RM program account shape is BN + RM + 4 digits"}
+  - id: CA-RT-ACCOUNT
+    country: CA
+    topic: GST/HST (RT) program account shape
+    assumed: The GST/HST account is the 9-digit BN + RT + a 4-digit reference number (e.g. 123456789RT0001).
+    used_in: Company registrations (CA GST/HST account).
+    why: A wrong shape blocks recording the GST/HST number a Canadian invoice carries.
+    source: CRA "Program accounts you may need" (example 123456789 RT 0001), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the RT program account shape is BN + RT + 4 digits"}
+  - id: CA-CARM-REGISTRATION
+    country: CA
+    topic: CARM Client Portal registration value
+    assumed: A business registers in the CARM Client Portal with its BN and links its RM account; the CBSA describes no separate registration number, so the registration's value is the linked RM account.
+    used_in: Company registrations (CA CARM registration).
+    why: If the portal issues its own number, the registration records the wrong identifier.
+    source: CBSA "Get started with CARM" (BN9, RM account, program identification number), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/registrations.py, text: "the CARM registration is identified by the RM account linked in the portal"}
+  - id: CA-FISCAL-YEAR
+    country: CA
+    topic: Default fiscal year
+    assumed: New Canadian workspaces default to a fiscal year starting in January; a corporation chooses its tax year (at most 53 weeks) and individuals report on a calendar-year basis unless they elect otherwise.
+    used_in: The workspace's fiscal year (document numbering, period reports).
+    why: A wrong default starts numbering series and period reports in the wrong month.
+    source: CRA "Determining your corporation's tax year" and "Fiscal period for income tax purposes", read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/pack.py, text: "the fiscal year defaults to the calendar year"}
+  - id: CA-WORKING-WEEK
+    country: CA
+    topic: Working week and public holidays
+    assumed: Saturday and Sunday are the weekend; with no province, the holidays observed across Canada apply (python-holidays, CA national); provinces add their own.
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong weekend or holiday list moves every deadline counted in working days.
+    source: Canada.ca, general holidays for federally regulated employers (Canada Labour Code), read 2026-12-04; provincial employment standards.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:calendar"}
+  - id: CA-QC-INVOICE-LANGUAGE
+    country: CA
+    topic: French invoices in Quebec
+    assumed: Nothing is stated; no federal rule binds the language of B2B trade documents. Quebec's Charter of the French Language s.57 has invoices drawn up in French (secondary sources), but its primary text could not be read and the language rules carry no province.
+    used_in: Document language rules (CA pack, none stated).
+    why: A Quebec business issuing English-only invoices may breach the Charter.
+    source: Charter of the French Language (CQLR c C-11) s.57, legisquebec.gouv.qc.ca.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
+  # --- end #129
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
