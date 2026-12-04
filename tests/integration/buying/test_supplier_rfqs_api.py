@@ -504,8 +504,10 @@ async def test_ac4_award_creates_draft_po(client: httpx.AsyncClient, ws: Workspa
             .scalars()
             .all()
         )
-    assert [e.type for e in events][-1] == "supplier_rfq.awarded"
-    assert "unit_price" not in str(events[-1].payload)  # no prices in the activity feed
+    # The query has no ORDER BY and events in one request share a timestamp: find it by type.
+    awarded_events = [e for e in events if e.type == "supplier_rfq.awarded"]
+    assert len(awarded_events) == 1
+    assert "unit_price" not in str(awarded_events[0].payload)  # no prices in the activity feed
 
 
 async def test_ac4_without_the_flag_no_po_is_created(
@@ -717,7 +719,7 @@ async def test_cancelling_needs_a_reason_and_withdraws_unapproved_emails(
         )
     assert statuses == ["cancelled", "cancelled"]
     assert outbox == 0
-    assert events[-1] == "supplier_rfq.cancelled"
+    assert "supplier_rfq.cancelled" in events  # unordered query: membership, not position
     # A cancelled request goes nowhere else.
     for to in ("closed", "cancelled"):
         r = await client.post(
