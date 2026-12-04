@@ -1,7 +1,7 @@
 """accounting sync: connections, mappings and sync items for Zoho Books, Xero and QuickBooks
 
 Revision ID: 0496
-Revises: 0468
+Revises: 0474
 Create Date: 2026-12-04
 
 Written by hand (ADR 0395).
@@ -31,7 +31,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0496"
-down_revision: str | None = "0468"
+down_revision: str | None = "0474"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
