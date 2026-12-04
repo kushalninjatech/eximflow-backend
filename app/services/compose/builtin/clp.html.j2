@@ -1,0 +1,44 @@
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{# Container load plan: per container the packages, weights, volumes and warnings of the packing
+   list, against the container type's typical capacity (ADR 0356). #}
+{% block heading %}{{ t.clp.heading }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.clp.number }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if refs.shipment %}<tr><th>{{ t.common.our_reference }}</th><td>{{ refs.shipment }}</td><th></th><td></td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>{{ t.parties.shipper }}</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}</div>
+  {{ m.buyer_block(buyer) }}
+</div>
+<table class="meta">
+  {% if transport.vessel %}<tr><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td></tr>{% endif %}
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ transport.pol }} {{ transport.pol_name }}</td></tr>{% endif %}
+  {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ transport.pod }} {{ transport.pod_name }}</td></tr>{% endif %}
+</table>
+<p>{{ t.clp.intro }}</p>
+{% if load_plan and load_plan.containers %}
+<table class="grid">
+  <tr><th>{{ t.clp.container }}</th><th>{{ t.clp.size_type }}</th><th class="num">{{ t.clp.packages }}</th><th class="num">{{ t.clp.gross_kg }}</th><th class="num">{{ t.clp.payload_kg }}</th><th class="num">{{ t.clp.payload_pct }}</th><th class="num">{{ t.clp.volume_cbm }}</th><th class="num">{{ t.clp.capacity_cbm }}</th><th class="num">{{ t.clp.volume_pct }}</th></tr>
+  {% for c in load_plan.containers %}
+  <tr><td>{{ c.number }}</td><td>{{ c.size_type }}</td><td class="num">{{ c.packages }}</td><td class="num">{{ c.gross_kg }}</td><td class="num">{{ c.max_payload_kg }}</td><td class="num">{{ c.payload_pct }}</td><td class="num">{{ c.volume_cbm }}</td><td class="num">{{ c.capacity_cbm }}</td><td class="num">{{ c.volume_pct }}</td></tr>
+  {% for l in c.lines %}
+  <tr><td></td><td colspan="2">{{ t.clp.line }} {{ l.line_no }}: {{ l.description }}{% if l.imdg_class %} ({{ t.clp.imdg_class }} {{ l.imdg_class }}){% endif %}</td><td class="num">{{ l.packages }}</td><td class="num">{{ l.gross_kg }}</td><td></td><td></td><td class="num">{{ l.volume_cbm }}</td><td></td></tr>
+  {% endfor %}
+  {% endfor %}
+</table>
+{% else %}<p>{{ t.clp.no_containers }}</p>{% endif %}
+{% if load_plan and load_plan.unassigned_packages %}<p><strong>{{ t.clp.unassigned }}:</strong> {{ load_plan.unassigned_packages }}</p>{% endif %}
+{% if load_plan %}{% set has_warnings = load_plan.warnings or (load_plan.containers | selectattr("warnings") | list) %}
+{% if has_warnings %}
+<h3>{{ t.clp.warnings_heading }}</h3>
+<ul>
+  {% for w in load_plan.warnings %}<li>{{ w }}</li>{% endfor %}
+  {% for c in load_plan.containers %}{% for w in c.warnings %}<li>{{ c.number or c.size_type }}: {{ w }}</li>{% endfor %}{% endfor %}
+</ul>
+{% endif %}
+<p><em>{{ t.clp.typical_note }}</em></p>
+{% endif %}
+{{ m.signature(seller, signatory) }}
+{% endblock %}

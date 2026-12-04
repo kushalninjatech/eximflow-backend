@@ -28,6 +28,7 @@ from app.core.payment_constants import (
     InvoiceNoteStatus,
     InvoiceStatus,
 )
+from app.models.buying import VendorBill
 from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.money import OrderAdvance, OutgoingPayment
 from app.models.orders import PurchaseOrder, SalesOrder
@@ -243,7 +244,12 @@ class AdvanceRepository(BaseRepository[OrderAdvance]):
             .where(LCLink.sales_order_id == sales_order_id, LCLink.archived_at.is_(None))
             .order_by(LetterOfCredit.lc_number)
         )
-        return [LinkedLc(r[0], r[1], r[2]) for r in (await self.db.execute(stmt)).all()]
+        # #349: an import LC application has no number yet (ADR 0397); it is never linked here.
+        return [
+            LinkedLc(lc_id, number, status)
+            for lc_id, number, status in (await self.db.execute(stmt)).tuples()
+            if number is not None
+        ]
 
 
 class OutgoingPaymentRepository(BaseRepository[OutgoingPayment]):
@@ -313,6 +319,26 @@ class OutgoingPaymentRepository(BaseRepository[OutgoingPayment]):
         if exclude is not None:
             stmt = stmt.where(OutgoingPayment.id != exclude)
         return Decimal((await self.db.execute(stmt)).scalar_one())
+
+    # --- #396 Outgoing payments settle supplier bills (ADR 0372)
+    async def bill_numbers(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+        """The supplier's bill number of each linked bill (one query for a page)."""
+        if not ids:
+            return {}
+        stmt = select(VendorBill.id, VendorBill.supplier_bill_number).where(VendorBill.id.in_(ids))
+        return {r[0]: r[1] for r in (await self.db.execute(stmt)).all()}
+
+    async def recorded_for_bill(self, vendor_bill_id: uuid.UUID) -> bool:
+        """Whether any recorded payment settles the bill."""
+        stmt = select(
+            select(OutgoingPayment.id)
+            .where(
+                OutgoingPayment.vendor_bill_id == vendor_bill_id,
+                OutgoingPayment.status == OutgoingPaymentStatus.RECORDED.value,
+            )
+            .exists()
+        )
+        return bool((await self.db.execute(stmt)).scalar_one())
 
 
 # ---------------------------------------------------------------- statement of account (ADR 0121)

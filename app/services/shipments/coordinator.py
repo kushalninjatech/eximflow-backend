@@ -28,6 +28,7 @@ from app.core import clock, copy
 from app.core.constants import (
     AuditAction,
     MembershipStatus,
+    PartyRole,
     TimerStatus,
     TradeDirection,
     TradeFlow,
@@ -45,6 +46,8 @@ from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
     TERMINAL_STATUSES,
     TRACK_PATHS,
+    TRIP_DEPARTED,
+    TRIP_FINAL,
     BookingStatus,
     CutoffKind,
     DocumentsState,
@@ -59,9 +62,12 @@ from app.core.shipment_constants import (
     TaskStatus,
     TimerKind,
     Track,
+    TripStatus,
+    trip_transition_allowed,
 )
 from app.core.shipment_status import checkpoint, phase_of, position, snapshot_of
 from app.core.tenancy import TenantContext
+from app.models.inland_trip import InlandTrip
 from app.models.shipment import (
     Booking,
     Container,
@@ -74,6 +80,7 @@ from app.models.shipment import ShipmentLine as LineRow
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.task import Task
 from app.packs.registry import get_pack
+from app.repositories.inland_trip import InlandTripRepository
 from app.repositories.shipment import ShipmentRepositories
 from app.schemas.shipment import ShipmentCreate, ShipmentRead, check_incoterm
 from app.services.numbering_service import NumberingService
@@ -108,6 +115,8 @@ from app.services.shipments.proposals import (
     TaskUpdated,
     TracksRefreshRequested,
     TransitionRequested,
+    TripRecorded,
+    TripUpdated,
 )
 from app.services.shipments.requirements import (
     FACT_FIELDS,
@@ -382,6 +391,10 @@ class ShipmentCoordinator(ExecutionHandlers):
                 return await self._record_reference(s, p, now=now)
             case ScheduleUpdated():
                 return await self._update_schedule(s, p)
+            case TripRecorded():  # --- #186
+                return await self._record_trip(s, p)
+            case TripUpdated():  # --- #186
+                return await self._update_trip(s, p, now=now)
             case _ if isinstance(p, EXECUTION_PROPOSALS):
                 return await self._execute(s, p, now=now)
             case _:  # pragma: no cover - the union is exhaustive
@@ -1486,6 +1499,178 @@ class ShipmentCoordinator(ExecutionHandlers):
         if not blockers:
             return moves
         return hold_back(facts, moves, blockers)
+
+    # --- #186 inland trips (ADR 0350)
+    # Trips are child records of the shipment: written here, under the shipment's row lock, so
+    # its `version`, audit entry and events stay in step. They never move the status tracks.
+
+    TRIP_TRANSPORTER_ROLES = frozenset({PartyRole.TRUCKER.value, PartyRole.FREIGHT_FORWARDER.value})
+    TRIP_FIELDS = (
+        "leg",
+        "transporter_party_id",
+        "transporter_name",
+        "vehicle_number",
+        "driver_name",
+        "driver_phone",
+        "consignment_note_no",
+        "transport_permit_no",
+        "transport_permit_valid_until",
+        "from_place",
+        "to_place",
+        "planned_departure_at",
+        "departed_at",
+        "arrived_at",
+        "status",
+        "notes",
+    )
+
+    @property
+    def _trips(self) -> InlandTripRepository:
+        return InlandTripRepository(self._r.shipments.db)
+
+    async def _trip_transporter(self, party_id: uuid.UUID) -> str:
+        """The party's display name, when it is a live trucker or freight forwarder."""
+        party = await self._r.parties.get_live(party_id)
+        if party is None or not self.TRIP_TRANSPORTER_ROLES.intersection(party.roles):
+            raise UnprocessableError(
+                copy.TRIPS["transporter_invalid"],
+                details={"code": "trip_transporter_invalid", "party_id": str(party_id)},
+            )
+        return (party.display_name or party.legal_name)[:200]
+
+    async def _trip_containers(self, s: Shipment, container_ids: list[uuid.UUID]) -> None:
+        found = await self._trips.live_container_ids(s.id, container_ids)
+        foreign = [str(c) for c in container_ids if c not in found]
+        if foreign:
+            raise UnprocessableError(
+                copy.TRIPS["container_foreign"],
+                details={"code": "trip_container_foreign", "container_ids": foreign},
+            )
+
+    @staticmethod
+    def _trip_needs_transporter(party_id: uuid.UUID | None, name: str | None) -> None:
+        if party_id is None and name is None:
+            raise UnprocessableError(
+                copy.TRIPS["transporter_missing"], details={"code": "trip_transporter_missing"}
+            )
+
+    async def _record_trip(self, s: Shipment, p: TripRecorded) -> _Outcome:
+        data = p.trip
+        self._trip_needs_transporter(data.transporter_party_id, data.transporter_name)
+        name = data.transporter_name
+        if data.transporter_party_id is not None:
+            name = await self._trip_transporter(data.transporter_party_id)
+        await self._trip_containers(s, data.container_ids)
+        values = data.model_dump(exclude={"container_ids", "transporter_name"})
+        values["leg"] = data.leg.value
+        trip = await self._trips.add(
+            InlandTrip(
+                tenant_id=self._ctx.tenant_id,
+                shipment_id=s.id,
+                transporter_name=name,
+                status=TripStatus.PLANNED.value,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **values,
+            )
+        )
+        await self._trips.set_containers(trip, data.container_ids)
+        await self._trips.refresh(trip)
+        return _Outcome(
+            event="shipment.trip_recorded",
+            payload={"trip_id": str(trip.id), "status": trip.status},
+            changes={"trip": {"from": None, "to": str(trip.id)}},
+            subject_id=trip.id,
+        )
+
+    async def _update_trip(self, s: Shipment, p: TripUpdated, *, now: datetime) -> _Outcome:
+        trip = await self._trips.get_for_shipment(s.id, p.trip_id)
+        if trip is None:
+            raise NotFoundError(copy.TRIPS["not_found"], context={"trip_id": str(p.trip_id)})
+        values = p.changes.model_dump(exclude_unset=True, exclude={"container_ids"})
+        for key in ("leg", "status"):
+            if key in values:
+                values[key] = values[key].value
+        current = TripStatus(trip.status)
+        target = TripStatus(values["status"]) if "status" in values else current
+        # Status before version: a repeated move with the old ETag still gets the meaningful 409.
+        # Only a status in the request is a move; other edits of a final trip go through.
+        if (
+            "status" in values
+            and (target is not current or current in TRIP_FINAL)
+            and not trip_transition_allowed(current, target)
+        ):
+            raise ConflictError(
+                copy.TRIPS["transition_invalid"].format(current=current.value, target=target.value),
+                details={
+                    "code": "trip_transition_invalid",
+                    "from": current.value,
+                    "to": target.value,
+                },
+            )
+        ensure_version(p.if_match_version, trip.version)
+
+        party_id = values.get("transporter_party_id", trip.transporter_party_id)
+        if party_id is None:
+            name = values.get("transporter_name", trip.transporter_name)
+        elif "transporter_party_id" in values:
+            # Only a party sent now is checked; a recorded one stays as it was.
+            name = await self._trip_transporter(party_id)
+        else:
+            name = trip.transporter_name
+        self._trip_needs_transporter(party_id, name)
+        values["transporter_name"] = name
+        if (
+            target is TripStatus.CANCELLED
+            and target is not current
+            and not (values.get("notes", trip.notes) or "").strip()
+        ):
+            raise UnprocessableError(
+                copy.TRIPS["cancel_reason_missing"],
+                details={"code": "trip_cancel_reason_missing"},
+            )
+        departed = values.get("departed_at", trip.departed_at)
+        arrived = values.get("arrived_at", trip.arrived_at)
+        if target is not current:
+            if target in TRIP_DEPARTED and departed is None:
+                departed = values["departed_at"] = now
+            if target is TripStatus.DELIVERED and arrived is None:
+                arrived = values["arrived_at"] = now
+        if departed is not None and arrived is not None and arrived < departed:
+            raise UnprocessableError(
+                copy.TRIPS["times_invalid"], details={"code": "trip_times_invalid"}
+            )
+        container_ids = p.changes.container_ids
+        held: list[uuid.UUID] = []
+        if container_ids is not None:
+            held = (await self._trips.container_ids([trip.id]))[trip.id]
+            # Containers already on the trip stay valid even if archived since.
+            await self._trip_containers(s, [c for c in container_ids if c not in held])
+
+        before = {k: _jsonable(getattr(trip, k)) for k in values}
+        for key, value in values.items():
+            setattr(trip, key, value)
+        diff = changes_between(before, {k: _jsonable(getattr(trip, k)) for k in values})
+        if container_ids is not None and sorted(held, key=str) != sorted(container_ids, key=str):
+            diff["container_ids"] = {
+                "from": [str(c) for c in held],
+                "to": [str(c) for c in container_ids],
+            }
+            await self._trips.set_containers(trip, container_ids)
+        if not diff:
+            return _Outcome(event="", changed=False, subject_id=trip.id)
+        trip.version += 1
+        trip.updated_by = self._ctx.actor_id
+        await self._trips.flush()
+        await self._trips.refresh(trip)
+        return _Outcome(
+            event="shipment.trip_updated",
+            payload={"trip_id": str(trip.id), "status": trip.status},
+            changes=diff,
+            subject_id=trip.id,
+        )
+
+    # --- end #186
 
 
 _jsonable = jsonable

@@ -153,6 +153,39 @@ class PurchaseOrderGroupBy(StrEnum):
     SUPPLIER = "supplier"
 
 
+# --- #255 commissions (ADR 0411)
+class CommissionBasis(StrEnum):
+    """What a commission is calculated on: a percentage of the order's FOB or invoice value, or a
+    fixed amount per unit shipped or per order."""
+
+    FOB_VALUE = "fob_value"
+    INVOICE_VALUE = "invoice_value"
+    FIXED_PER_UNIT = "fixed_per_unit"
+    FIXED_PER_ORDER = "fixed_per_order"
+
+
+# Bases priced as a percentage (`rate_pct`) or as a fixed amount (`amount` + `currency`).
+COMMISSION_RATE_BASES: frozenset[CommissionBasis] = frozenset(
+    {CommissionBasis.FOB_VALUE, CommissionBasis.INVOICE_VALUE}
+)
+COMMISSION_FIXED_BASES: frozenset[CommissionBasis] = frozenset(
+    {CommissionBasis.FIXED_PER_UNIT, CommissionBasis.FIXED_PER_ORDER}
+)
+
+
+class CommissionEarnedOn(StrEnum):
+    """When the commission is earned: the invoice is finalised, or the buyer has paid."""
+
+    INVOICE_FINALISED = "invoice_finalised"
+    PAYMENT_RECEIVED = "payment_received"
+
+
+class CommissionAgreementStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    ENDED = "ended"
+
+
 # --- #235 supplier rfqs
 class SupplierRfqStatus(StrEnum):
     """A request for quotation sent to suppliers (RFQ-01); the buyer's RFQs are `requirements`."""

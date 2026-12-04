@@ -210,5 +210,12 @@ def could_issue(
 # --- #283 realisation requests: extension, write-off and reduction requests (ADR 0375).
 DEFAULT_SERIES["realisation_request"] = ("RRQ/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #283
+
+
+# --- #274 container load plan (ADR 0356)
+DEFAULT_SERIES["container_load_plan"] = ("CLP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #274
+
+
 # --- #235 supplier rfqs: requests for quotation sent to suppliers (`rfq` is customer enquiries).
 DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)

@@ -361,4 +361,8 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "scrip.expiry",
         # Reminders before a claim's time bar (ADR 0378).
         "claim.time_bar",
+        # Accounting sync work from domain events (ADR 0395).
+        "accounting.reconcile",
+        # A bank facility drawdown reaching its due date.
+        "facility_drawdown_due",
     }

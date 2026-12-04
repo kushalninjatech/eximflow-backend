@@ -30,6 +30,8 @@ class NotificationKind(StrEnum):
     EXPIRY_REMINDER = "expiry_reminder"
     # An integration stopped working on its own (a webhook subscription turned off, ADR 0147).
     INTEGRATION_FAILED = "integration_failed"
+    # --- #36 access requests: a member asked owners and admins for access to a page (ST-03).
+    ACCESS_REQUEST = "access_request"
 
 
 class NotificationChannel(StrEnum):
@@ -44,6 +46,8 @@ EMAIL_BY_DEFAULT = frozenset(
         NotificationKind.MENTION,
         NotificationKind.APPROVAL_WAITING,
         NotificationKind.INTEGRATION_FAILED,
+        # --- #36 access requests: a person is waiting on the reader.
+        NotificationKind.ACCESS_REQUEST,
     }
 )
 
