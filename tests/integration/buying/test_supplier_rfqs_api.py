@@ -550,13 +550,11 @@ async def test_ac4_award_needs_a_quote_of_this_request(
     problem(r, 404, "quote_not_found")
 
 
-async def test_ac4_a_failed_po_leaves_the_rfq_quoted(
+async def test_ac4_the_order_follows_the_winning_quote_in_its_own_currency(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     m = await setup(client, ws)
     rfq = await sent_rfq(client, ws, m)
-    # An order can only be drafted in a currency that has minor units: the quote is accepted in
-    # one that is tradeable, so the draft succeeds; the supplier going inactive refuses it.
     done = await quoted(client, ws, rfq, quote_body(m.s1, "1.2500", currency="EUR"))
     quote = done["quotes"][0]
     r = await client.post(
@@ -566,6 +564,7 @@ async def test_ac4_a_failed_po_leaves_the_rfq_quoted(
     )
     awarded = ok(r)
     po = ok(await client.get(f"{PO}/{awarded['purchase_order_id']}", headers=ws.headers()))
+    assert po["supplier_id"] == m.s1
     assert po["currency"] == "EUR"
     assert po["lines"][0]["unit_price"] == "1.2500"
 
