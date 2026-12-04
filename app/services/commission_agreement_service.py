@@ -283,7 +283,7 @@ class CommissionAgreementService:
         await self._log(
             agreement,
             action=AuditAction.CREATE,
-            summary=copy.COMMISSIONS["created"].format(name=agreement.name, agent=agent),
+            summary=copy.COMMISSIONS["created"].format(name=agreement.name, representative=agent),
             event="commission_agreement.created",
             changes=_masked(changes),
         )

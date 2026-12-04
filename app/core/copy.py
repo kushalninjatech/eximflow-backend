@@ -6360,10 +6360,10 @@ COMMISSIONS: Final[dict[str, str]] = {
         "No active commission agreement with {name} covers this order's buyer, destination and "
         "date, so no commission is set. Add or pick an agreement later."
     ),
-    "created": "Commission agreement {name} added for {agent}",
+    "created": "Commission agreement {name} added for {representative}",
     "updated": "Commission agreement {name} changed",
     "archived": "Commission agreement {name} archived",
-    "order_agent_set": "Sales representative on sales order {ref} set to {agent}",
+    "order_agent_set": "Sales representative on sales order {ref} set to {representative}",
     "order_agent_cleared": "Sales representative removed from sales order {ref}",
 }
 COMMISSION_BASIS_LABELS: Final[dict[str, str]] = {

@@ -1260,7 +1260,7 @@ class SalesOrderService(OrderBase):
             await self._r.sales_orders.flush()
             await self._r.sales_orders.refresh(so)
             summary = (
-                copy.COMMISSIONS["order_agent_set"].format(ref=so.ref, agent=agent_name)
+                copy.COMMISSIONS["order_agent_set"].format(ref=so.ref, representative=agent_name)
                 if data.agent_id is not None
                 else copy.COMMISSIONS["order_agent_cleared"].format(ref=so.ref)
             )
