@@ -1672,6 +1672,512 @@ class ShipmentCoordinator(ExecutionHandlers):
 
     # --- end #186
 
+    # --- #199 split merge (ADR 0351)
+    # A split or merge spans several shipments. Each one involved is locked here (ascending id,
+    # `split_merge.lock_order`), checked, changed and then settled like an `apply` (required
+    # documents, tracks, phase, risk, timers, version, audit, event), in the caller's one
+    # transaction. Status guards answer before the version check (status before version).
+
+    SPLIT_COPY_FIELDS = (
+        "trade_direction",
+        "trade_flow",
+        "customer_id",
+        "shipper_id",
+        "consignee_id",
+        "consignee_text",
+        "notify_party_id",
+        "notify_text",
+        "forwarder_id",
+        "cha_id",
+        "freight_terms",
+        "insurance_responsibility",
+        "mode",
+        "origin_country",
+        "destination_country",
+        "place_of_receipt",
+        "pol",
+        "pod",
+        "place_of_delivery",
+        "incoterm",
+        "incoterm_place",
+        "payment_method",
+        "payment_terms_days",
+        "sales_order_id",
+        "packing_material",
+        "is_fcl",
+        "owner_user_id",
+    )
+    SPLIT_LINE_COPY_FIELDS = (
+        "product_id",
+        "sales_order_line_id",
+        "description",
+        "hs_code",
+        "quantity_unit",
+        "package_type",
+        "weight_unit",
+        "volume_unit",
+        "value_currency",
+        "origin_country",
+        "marks_and_numbers",
+    )
+    SPLIT_FIGURE_FIELDS = (
+        "quantity",
+        "packages_count",
+        "net_weight",
+        "gross_weight",
+        "volume",
+        "value_amount",
+    )
+
+    async def split(
+        self, shipment_id: uuid.UUID, p: ShipmentSplit, *, expected_version: int | None = None
+    ) -> SplitApplied:
+        """Move the chosen lines (whole, or part of their quantity) to a new shipment that copies
+        the source's parties, route and terms. The new shipment starts in planning."""
+        now = clock.now()
+        source = await self._split_lock(shipment_id)
+        await self._ensure_splittable(source, split_merge.SPLITTABLE_OPS)
+        if expected_version is not None:
+            ensure_version(expected_version, source.version)
+        rows = await self._r.lines.for_shipment(source.id)
+        by_id = {row.id: row for row in rows}
+        try:
+            split_merge.check_requested_lines([item.line_id for item in p.lines], by_id)
+        except split_merge.SplitQuantityError as exc:
+            raise self._split_quantity_invalid(exc, None) from exc
+        plan: list[tuple[LineRow, split_merge.SplitParts]] = []
+        for item in p.lines:
+            row = by_id[item.line_id]
+            try:
+                parts = split_merge.proportional_split(
+                    self._split_figures(row),
+                    item.quantity,
+                    quantity_places=await self._split_quantity_places(row.quantity_unit),
+                    money_places=_split_money_places(row.value_currency),
+                    packages_count=item.packages_count,
+                )
+            except split_merge.SplitQuantityError as exc:
+                raise self._split_quantity_invalid(exc, row) from exc
+            plan.append((row, parts))
+        await self._ensure_unpacked([row for row, _ in plan])
+        await self._ensure_unreserved([row for row, _ in plan])
+        if split_merge.takes_everything((parts for _, parts in plan), source_line_count=len(rows)):
+            raise UnprocessableError(
+                copy.SHIPMENT["split_takes_everything"],
+                details={"code": "split_takes_everything"},
+            )
+
+        created = await self._split_shipment(source, now=now)
+        line_ids = [str(row.id) for row, _ in plan]
+        for line_no, (row, parts) in enumerate(sorted(plan, key=lambda x: x[0].line_no), 1):
+            if parts.kept is None:
+                row.shipment_id, row.line_no = created.id, line_no
+                continue
+            self._split_set_figures(row, parts.kept)
+            await self._r.lines.add(
+                LineRow(
+                    tenant_id=self._ctx.tenant_id,
+                    shipment_id=created.id,
+                    line_no=line_no,
+                    **{name: getattr(row, name) for name in self.SPLIT_LINE_COPY_FIELDS},
+                    **self._split_figure_values(parts.moved),
+                )
+            )
+        await self._r.lines.flush()
+        payload: dict[str, Any] = {
+            "source_id": str(source.id),
+            "created_id": str(created.id),
+            "line_ids": line_ids,
+            **({"reason": p.reason} if p.reason else {}),
+        }
+
+        await self._refresh_value(created)
+        created_changes = await self._split_settle(created, p.kind, recompute=True, now=now)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SUBJECT,
+            subject_id=created.id,
+            summary=copy.SHIPMENT["split_created"].format(ref=created.ref, source=source.ref),
+            changes={"split_from_shipment_id": {"from": None, "to": str(source.id)}},
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="shipment.created",
+            subject_type=SUBJECT,
+            subject_id=created.id,
+            payload={"ref": created.ref, "trade_direction": created.trade_direction},
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="shipment.split",
+            subject_type=SUBJECT,
+            subject_id=created.id,
+            payload={"ref": created.ref, **payload, **created_changes},
+        )
+
+        await self._refresh_value(source)
+        source_changes = await self._split_settle(source, p.kind, recompute=True, now=now)
+        source.version += 1
+        source.updated_by = self._ctx.actor_id
+        await self._r.shipments.flush()
+        await self._r.shipments.refresh(source)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=source.id,
+            summary=copy.SHIPMENT["split_audit"].format(ref=source.ref, created=created.ref),
+            changes={"lines_split_off": {"from": None, "to": line_ids}},
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="shipment.split",
+            subject_type=SUBJECT,
+            subject_id=source.id,
+            payload={"ref": source.ref, **payload, **source_changes},
+        )
+        return SplitApplied(
+            source=ShipmentRead.model_validate(source),
+            created=ShipmentRead.model_validate(created),
+        )
+
+    async def merge(self, p: ShipmentsMerged, *, expected_version: int) -> MergeApplied:
+        """Append the sources' lines to the target (numbered after its last line), then cancel
+        each source through its normal transition with the merge reason. Sources must be in
+        planning with nothing that would stay behind (bookings, containers, documents, tasks)."""
+        now = clock.now()
+        locked: dict[uuid.UUID, Shipment] = {}
+        for shipment_id in split_merge.lock_order([p.into_shipment_id, *p.from_shipment_ids]):
+            locked[shipment_id] = await self._split_lock(shipment_id)
+        target = locked[p.into_shipment_id]
+        sources = [locked[i] for i in p.from_shipment_ids]
+        await self._ensure_splittable(target, split_merge.MERGE_TARGET_OPS)
+        for src in sources:
+            if not split_merge.merge_source_ok(src.status, src.ops_state):
+                raise ConflictError(
+                    copy.SHIPMENT["merge_source_not_planning"].format(ref=src.ref),
+                    details={
+                        "code": "merge_source_not_planning",
+                        "shipment_id": str(src.id),
+                        "status": src.status,
+                        "ops_state": src.ops_state,
+                    },
+                )
+        source_lines = {src.id: await self._r.lines.for_shipment(src.id) for src in sources}
+        target_lines = await self._r.lines.for_shipment(target.id)
+        fields = split_merge.incompatible_fields(
+            self._merge_key(target, target_lines),
+            [self._merge_key(src, source_lines[src.id]) for src in sources],
+        )
+        if fields:
+            labels = ", ".join(copy.SPLIT_MERGE_FIELD_LABELS[f] for f in fields)
+            raise ConflictError(
+                copy.SHIPMENT["merge_incompatible"].format(fields=labels),
+                details={"code": "merge_incompatible", "fields": fields},
+            )
+        for src in sources:
+            kinds = await self._merge_children(src)
+            if kinds:
+                raise ConflictError(
+                    copy.SHIPMENT["merge_has_children"].format(
+                        ref=src.ref,
+                        kinds=", ".join(copy.SPLIT_MERGE_CHILD_LABELS[k] for k in kinds),
+                    ),
+                    details={
+                        "code": "merge_has_children",
+                        "shipment_id": str(src.id),
+                        "kinds": kinds,
+                    },
+                )
+        moving = [row for rows in source_lines.values() for row in rows]
+        await self._ensure_unpacked(moving)
+        await self._ensure_unreserved(moving)
+        ensure_version(expected_version, target.version)
+
+        line_no = await self._r.lines.next_line_no(target.id)
+        for src in sources:
+            for row in source_lines[src.id]:
+                row.shipment_id, row.line_no = target.id, line_no
+                line_no += 1
+        await self._r.lines.flush()
+        payload: dict[str, Any] = {
+            "into_id": str(target.id),
+            "from_ids": [str(src.id) for src in sources],
+        }
+
+        for src in sources:
+            src.merged_into_shipment_id = target.id
+            await self._refresh_value(src)
+            cancel = TransitionRequested(
+                track=Track.SHIPMENT,
+                to=ShipmentStatus.CANCELLED.value,
+                reason=copy.SHIPMENT["merged_into"].format(ref=target.ref, reason=p.reason),
+            )
+            outcome = await self._transition(src, cancel, now=now)
+            await self._split_settle(src, p.kind, recompute=False, now=now)
+            src.version += 1
+            src.updated_by = self._ctx.actor_id
+            await self._r.shipments.flush()
+            await self._r.shipments.refresh(src)
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=src.id,
+                summary=f"{src.ref}: {cancel.reason}"[:500],
+                changes={
+                    **outcome.changes,
+                    "merged_into_shipment_id": {"from": None, "to": str(target.id)},
+                },
+            )
+            await self._r.events.append(
+                self._ctx,
+                type=outcome.event,
+                subject_type=SUBJECT,
+                subject_id=src.id,
+                payload={"ref": src.ref, **outcome.payload},
+            )
+            await self._r.events.append(
+                self._ctx,
+                type="shipment.merged",
+                subject_type=SUBJECT,
+                subject_id=src.id,
+                payload={"ref": src.ref, **payload},
+            )
+
+        await self._refresh_value(target)
+        changes = await self._split_settle(target, p.kind, recompute=True, now=now)
+        target.version += 1
+        target.updated_by = self._ctx.actor_id
+        await self._r.shipments.flush()
+        await self._r.shipments.refresh(target)
+        refs = ", ".join(src.ref for src in sources)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=target.id,
+            summary=copy.SHIPMENT["merge_audit"].format(ref=target.ref, refs=refs)[:500],
+            changes={"merged_from": {"from": None, "to": payload["from_ids"]}},
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="shipment.merged",
+            subject_type=SUBJECT,
+            subject_id=target.id,
+            payload={"ref": target.ref, **payload, "reason": p.reason, **changes},
+        )
+        return MergeApplied(
+            shipment=ShipmentRead.model_validate(target),
+            merged=[(src.id, src.ref) for src in sources],
+        )
+
+    async def _split_lock(self, shipment_id: uuid.UUID) -> Shipment:
+        """Lock a live shipment of this tenant (404 for another tenant's or an unknown id)."""
+        shipment = await self._r.shipments.get_live(shipment_id, lock=True)
+        if shipment is None:
+            raise NotFoundError(
+                copy.SHIPMENT["not_found"], context={"shipment_id": str(shipment_id)}
+            )
+        return shipment
+
+    async def _ensure_splittable(self, s: Shipment, allowed: frozenset[OpsState]) -> None:
+        refusal = split_merge.split_refusal(
+            s.status,
+            s.ops_state,
+            has_final_document=await self._has_final_document(s),
+            allowed_ops=allowed,
+        )
+        if refusal is None:
+            return
+        raise ConflictError(
+            copy.SHIPMENT[f"not_splittable_{refusal.value}"].format(ref=s.ref),
+            details={
+                "code": "shipment_not_splittable",
+                "reason": refusal.value,
+                "shipment_id": str(s.id),
+            },
+        )
+
+    async def _has_final_document(self, s: Shipment) -> bool:
+        """A generated document of the shipment was issued (finalised, read-only, ADR 0095)."""
+        lookups = ComposeLookupRepository(self._r.shipments.db)
+        documents = await lookups.current_documents(s.id)
+        generated = await lookups.generated_by_documents([d.id for d in documents])
+        for doc in documents:
+            gen = generated.get(doc.id)
+            if gen is not None and (
+                gen.status == GeneratedStatus.ISSUED.value or doc.locked_at is not None
+            ):
+                return True
+        return False
+
+    async def _merge_children(self, s: Shipment) -> list[str]:
+        lookups = ComposeLookupRepository(self._r.shipments.db)
+        drawdowns = await ExportLicenceDrawdownRepository(self._r.shipments.db).for_shipment(s.id)
+        return split_merge.child_kinds(
+            bookings=len(await self._r.bookings.for_shipment(s.id)),
+            containers=len(await self._r.containers.for_shipment(s.id)),
+            documents=len(await lookups.current_documents(s.id)),
+            open_tasks=len(await self._r.tasks.for_shipment(s.id, open_only=True)),
+            licence_drawdowns=sum(1 for d in drawdowns if d.reversed_at is None),
+        )
+
+    @staticmethod
+    def _merge_key(s: Shipment, rows: list[LineRow]) -> split_merge.MergeKey:
+        """The shipment's merge key. Currency comes from its lines (`_check_currency` keeps them
+        to one); the header's derived `value_currency` only covers lines with an amount."""
+        currencies = {row.value_currency for row in rows if row.value_currency is not None}
+        return split_merge.MergeKey(
+            customer=s.customer_id,
+            consignee=split_merge.consignee_label(s.consignee_id, s.consignee_text),
+            trade_direction=s.trade_direction,
+            currency=currencies.pop() if len(currencies) == 1 else s.value_currency,
+            incoterm=s.incoterm,
+            entity=s.entity_id,
+        )
+
+    async def _ensure_unpacked(self, rows: list[LineRow]) -> None:
+        """409 `line_packed` when a line to move is in a container or on the packing list."""
+        for row in sorted(rows, key=lambda r: r.line_no):
+            contents = await self._r.contents.for_line(row.id)
+            if contents or await self._r.packages.exists_for_line(row.id):
+                container_ids = sorted({str(c.container_id) for c in contents})
+                raise ConflictError(
+                    copy.SHIPMENT["line_packed"].format(line_no=row.line_no),
+                    details={
+                        "code": "line_packed",
+                        "line_id": str(row.id),
+                        "line_no": row.line_no,
+                        "container_ids": container_ids,
+                    },
+                )
+
+    async def _ensure_unreserved(self, rows: list[LineRow]) -> None:
+        """409 `line_reserved` when a line to move still has an active lot allocation or an
+        unreversed export licence drawdown: both point at the line and its shipment, and a part
+        line would keep the whole line's reservation. Release or reverse them first."""
+        db = self._r.shipments.db
+        allocations = LotAllocationRepository(db)
+        drawn: dict[uuid.UUID, int] = {}
+        for shipment_id in {row.shipment_id for row in rows}:
+            for d in await ExportLicenceDrawdownRepository(db).for_shipment(shipment_id):
+                if d.reversed_at is None and d.shipment_line_id is not None:
+                    drawn[d.shipment_line_id] = drawn.get(d.shipment_line_id, 0) + 1
+        for row in sorted(rows, key=lambda r: (str(r.shipment_id), r.line_no)):
+            kinds = split_merge.reservation_kinds(
+                lot_allocations=len(await allocations.active_for_target(shipment_line_id=row.id)),
+                licence_drawdowns=drawn.get(row.id, 0),
+            )
+            if kinds:
+                raise ConflictError(
+                    copy.SHIPMENT["line_reserved"].format(
+                        line_no=row.line_no,
+                        kinds=" and ".join(copy.SPLIT_MERGE_RESERVATION_LABELS[k] for k in kinds),
+                    ),
+                    details={
+                        "code": "line_reserved",
+                        "shipment_id": str(row.shipment_id),
+                        "line_id": str(row.id),
+                        "line_no": row.line_no,
+                        "kinds": kinds,
+                    },
+                )
+
+    async def _split_quantity_places(self, unit_code: str) -> int:
+        unit = await UnitRepository(self._r.shipments.db).get_by_code(unit_code)
+        return split_merge.quantity_places(unit.kind if unit is not None else None)
+
+    @staticmethod
+    def _split_quantity_invalid(
+        exc: split_merge.SplitQuantityError, row: LineRow | None
+    ) -> UnprocessableError:
+        return UnprocessableError(
+            copy.SHIPMENT[f"split_quantity_{exc.problem.value}"],
+            details={
+                "code": "split_quantity_invalid",
+                "problem": exc.problem.value,
+                **({"line_id": str(row.id), "line_no": row.line_no} if row is not None else {}),
+            },
+        )
+
+    @staticmethod
+    def _split_figures(row: LineRow) -> split_merge.LineFigures:
+        return split_merge.LineFigures(
+            quantity=row.quantity,
+            packages_count=row.packages_count,
+            net_weight=row.net_weight,
+            gross_weight=row.gross_weight,
+            volume=row.volume,
+            value_amount=row.value_amount,
+        )
+
+    def _split_figure_values(self, figures: split_merge.LineFigures) -> dict[str, Any]:
+        return {name: getattr(figures, name) for name in self.SPLIT_FIGURE_FIELDS}
+
+    def _split_set_figures(self, row: LineRow, figures: split_merge.LineFigures) -> None:
+        for name, value in self._split_figure_values(figures).items():
+            setattr(row, name, value)
+
+    async def _split_shipment(self, source: Shipment, *, now: datetime) -> Shipment:
+        """The new shipment of a split: the source's parties, route, terms, sales order link and
+        legal entity (numbered in the entity's series), in planning, linked to its source."""
+        if self._numbering is None:
+            raise RuntimeError("ShipmentCoordinator.split needs a NumberingService")
+        series = (
+            "shipment"
+            if source.trade_direction == TradeDirection.EXPORT.value
+            else "import_shipment"
+        )
+        ref = await self._numbering.next(series, entity_id=source.entity_id)
+        shipment = await self._r.shipments.add(
+            Shipment(
+                tenant_id=self._ctx.tenant_id,
+                entity_id=source.entity_id,
+                ref=ref,
+                status=ShipmentStatus.OPEN.value,
+                status_since=now,
+                ops_state=OpsState.PLANNING.value,
+                ops_since=now,
+                documents_state=DocumentsState.NOT_STARTED.value,
+                documents_since=now,
+                money_state=MoneyState.NOT_INVOICED.value,
+                money_since=now,
+                regulatory_state=RegulatoryState.NOT_STARTED.value,
+                regulatory_since=now,
+                realisation_required=await self._realisation_required(source.trade_direction),
+                split_from_shipment_id=source.id,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+                **{name: getattr(source, name) for name in self.SPLIT_COPY_FIELDS},
+            )
+        )
+        await self._r.shipments.flush()
+        return shipment
+
+    async def _split_settle(
+        self, s: Shipment, proposal: str, *, recompute: bool, now: datetime
+    ) -> dict[str, Any]:
+        """What `apply` does after a change: required documents (recomputed when the lines
+        changed on a live shipment), derived tracks, phase, risk and timers. Returns the
+        payload additions (track changes, required documents)."""
+        await self._r.shipments.flush()
+        outcome = _Outcome(event="")
+        if recompute:
+            self._note_requirements(outcome, await self.requirements.recompute(s, now=now))
+        else:
+            await self.requirements.refresh_statuses(s)
+        await self._derive_into(s, proposal, outcome, now=now)
+        s.phase = phase_of(snapshot_of(s)).value
+        await self._recompute_risk(s, now=now)
+        await self._sync_timers(s, now=now)
+        await self._r.shipments.flush()
+        await self._r.shipments.refresh(s)
+        return outcome.payload
+
+    # --- end #199
+
 
 _jsonable = jsonable
 
@@ -1724,3 +2230,36 @@ def hold_back(
 
 
 # --- end #128
+
+
+# --- #199 split merge (ADR 0351): module-level part (imports used by the methods above)
+from app.core.compose_constants import GeneratedStatus  # noqa: E402
+from app.repositories.buying import LotAllocationRepository  # noqa: E402
+from app.repositories.compose import ComposeLookupRepository  # noqa: E402
+from app.repositories.export_controls import ExportLicenceDrawdownRepository  # noqa: E402
+from app.repositories.reference import UnitRepository  # noqa: E402
+from app.services.shipments import split_merge  # noqa: E402
+from app.services.shipments.proposals import ShipmentsMerged, ShipmentSplit  # noqa: E402
+from app.validators.iso import minor_units  # noqa: E402
+
+
+@dataclass(frozen=True)
+class SplitApplied:
+    source: ShipmentRead
+    created: ShipmentRead
+
+
+@dataclass(frozen=True)
+class MergeApplied:
+    shipment: ShipmentRead
+    # The cancelled sources: (id, ref), in the order they were given.
+    merged: list[tuple[uuid.UUID, str]]
+
+
+def _split_money_places(currency: str | None) -> int:
+    """Decimals of a part's value: the currency's minor units, within the column's 4."""
+    places = minor_units(currency) if currency else None
+    return min(places if places is not None else 2, split_merge.MEASURE_PLACES)
+
+
+# --- end #199

@@ -3782,6 +3782,23 @@ def get_external_user_service(
     )
 
 
+# --- #199 split merge (ADR 0351)
+from app.services.shipment_split_service import ShipmentSplitService  # noqa: E402
+
+
+def get_shipment_split_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentSplitService:
+    """Split and merge go through the coordinator, which numbers the new shipment of a split."""
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentSplitService(ctx, repos, ShipmentCoordinator(ctx, repos, numbering))
+
+
+# --- end #199
+
+
 # --- #74 data-residency notes
 from app.services.residency_service import ResidencyService  # noqa: E402
 

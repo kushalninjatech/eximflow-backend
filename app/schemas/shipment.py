@@ -354,6 +354,10 @@ class ShipmentRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    # --- #199 split merge (ADR 0351): lineage.
+    split_from_shipment_id: uuid.UUID | None = None
+    merged_into_shipment_id: uuid.UUID | None = None
+    # --- end #199
 
     @model_validator(mode="before")
     @classmethod
