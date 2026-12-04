@@ -2394,6 +2394,58 @@ items:
       - {data: "pack:CA:customs_value:levy:EXCISE_TAX"}
       - {data: "pack:CA:customs_value:levy:GST"}
   # --- end #134
+  # --- #140 Canadian incentives
+  - id: CA-DRAWBACK
+    country: CA
+    topic: Duty drawback claim window, claim types and process
+    assumed: "A drawback claim (Form K32, CARM Client Portal) is filed within four years after the imported goods were released (five for spirits, wine or beer under Customs Tariff s.89(1)(b)); a claim filed later is refused, so the window lapses. The window counts from the release date, recorded as the claim's import date. The goods are exported (or deemed exported) before the claim; equivalent goods of the same class are exported within two years of release; waivers (K32A/K32B) come from every other eligible claimant; interest runs from the 91st day after the claim is received; GST/HST is never drawn back."
+    used_in: "CA incentive claims (INC-01): the DRAWBACK programme, its claim types, steps, records, blocker rules and deadline; SET-11 parameter drawback_interest_from_day."
+    why: A wrong window or anchor shows a deadline after the claim has already lapsed, or blocks a claim that is still in time; until verified the deadline shows marked to verify and the lapse blocker stays off.
+    source: Customs Tariff ss.89, 96-97, 113(3)(c), 119 and 127 (https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-113.html, current to 2026-11-12); Goods Imported and Exported Refund and Drawback Regulations SOR/96-42 ss.4 and 10 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-96-42/FullText.html); CBSA Memoranda D7-4-2 (21 October 2024) paras. 4-17 and 29 (PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/d7/d7-4-2-eng.pdf; the HTML page is a stub linking to it) and D7-4-3 (21 October 2024, PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-3-eng.pdf); Imported Goods Records Regulations s.2; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:programme:DRAWBACK"}
+      - {data: "pack:CA:window:DRAWBACK:.."}
+      - {data: "pack:CA:window:DRAWBACK/SPIRITS_WINE_BEER:.."}
+      - {data: "pack:CA:parameter:drawback_interest_from_day"}
+  - id: CA-DUTIES-RELIEF
+    country: CA
+    topic: Duties Relief Program (duty deferral) export deadlines and process
+    assumed: "Goods imported under a Duties Relief Program licence (Form K90; licence number on the CAD) are exported within four years after release, two years for goods made with equivalent goods of the same class, five years for spirits, wine or beer; past the deadline the deferred duties become payable (the window doesn't lapse a claim). Duties on goods that stop qualifying are paid by CAD adjustment within 90 days; exports to the US or Mexico are reported and their customs duties paid within 60 days; records are kept six years after the relief is granted; no period-closing return is prescribed."
+    used_in: "CA incentive claims and the duty-relief ledger (INC-01): the DUTY_DEFERRAL programme, its claim types, relief terms, steps, records and deadlines; SET-11 parameters duty_relief_cusma_report_days and duty_relief_record_retention."
+    why: A wrong export deadline lets goods stay past the limit and duties fall due unexpectedly, or warns too early.
+    source: Customs Tariff ss.89 and 95 (https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-89.html, https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-95.html); Duties Relief Regulations SOR/96-44 s.7 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-96-44/FullText.html); CBSA Memoranda D7-4-1 (12 November 2024) paras. 6-27 (PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-1-eng.pdf; the HTML page still shows the 2015 text) and D7-4-3 para. 29 (https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-3-eng.pdf); Imported Goods Records Regulations s.3.1(d) (https://laws-lois.justice.gc.ca/eng/regulations/SOR-86-1011/FullText.html); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:programme:DUTY_DEFERRAL"}
+      - {data: "pack:CA:window:DUTY_DEFERRAL:.."}
+      - {data: "pack:CA:window:DUTY_DEFERRAL/EQUIVALENT:.."}
+      - {data: "pack:CA:window:DUTY_DEFERRAL/SPIRITS_WINE_BEER:.."}
+      - {data: "pack:CA:parameter:duty_relief_cusma_report_days"}
+      - {data: "pack:CA:parameter:duty_relief_record_retention"}
+  - id: CA-EDC
+    country: CA
+    topic: Export Distribution Centre program conditions
+    assumed: "A GST/HST registrant engaged exclusively in commercial activities may be authorized (Form GST528) to use an EDC certificate if it won't substantially alter property, keeps value added on customers' goods to 10% from non-basic services or 20% in total, and has an export revenue percentage of at least 90%; the authorization ends three years after it takes effect and is deemed revoked after a year under 80%. No claim window applies."
+    used_in: "CA incentive programmes (INC-01): the EDC programme's steps, records and notes; SET-11 parameters edc_export_revenue_min and edc_authorization_years."
+    why: A wrong threshold tells a business it qualifies when it doesn't, and GST/HST must then be self-assessed with interest.
+    source: Excise Tax Act s.273.1 (https://laws-lois.justice.gc.ca/eng/acts/E-15/section-273.1.html, current to 2026-11-12); CRA GST/HST bulletin B-088 (October 2001, https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/b-088/export-distribution-centre-program.html); CRA form GST528 page (https://www.canada.ca/en/revenue-agency/services/forms-publications/forms/gst528.html); read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:CA:programme:EDC"}
+      - {data: "pack:CA:parameter:edc_export_revenue_min"}
+      - {data: "pack:CA:parameter:edc_authorization_years"}
+  - id: CA-NO-PROCEEDS
+    country: CA
+    topic: No export-proceeds or exchange-control regime
+    assumed: Canada has no rule on realising or repatriating export proceeds and no exchange controls, so the CA pack has no realisation scheme (realisation is None) and says so in its notes.
+    used_in: "CA pack notes; proceeds tracking (none for CA: no realisation deadline or certificate)."
+    why: If a reporting or repatriation duty exists, Canadian exporters get no deadline for it.
+    source: "No Canadian primary source states it; secondary: US International Trade Administration, Canada Country Commercial Guide, Trade Financing, Foreign Exchange Controls (https://www.trade.gov/country-commercial-guides/canada-trade-financing, published 2026-04-30), read 2026-12-04: Canada does not restrict the movement of funds into or out of the country or the buying or selling of foreign currency."
+    expert: banker
+    anchors:
+      - {path: app/packs/ca/pack.py, text: "Canada has no export-proceeds or exchange-control regime"}
+  # --- end #140
 
   # --- #249 CAMT.053 statements
   - id: GLOBAL-CAMT053-PATHS
