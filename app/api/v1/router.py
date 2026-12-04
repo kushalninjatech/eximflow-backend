@@ -278,3 +278,9 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #233 shipping instructions draft (ADR 0353)
+from app.api.v1.endpoints import si_drafts  # noqa: E402
+
+api_router.include_router(si_drafts.router)
