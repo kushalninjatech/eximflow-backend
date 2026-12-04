@@ -1,7 +1,7 @@
 """interactions: edit, archive and follow-up task
 
 Revision ID: 0499
-Revises: 0301
+Revises: 0493
 Create Date: 2026-12-03
 
 Written by hand (ADR 0398, BM-165). Columns on the existing `interactions` table:
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0499"
-down_revision: str | None = "0301"
+down_revision: str | None = "0493"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

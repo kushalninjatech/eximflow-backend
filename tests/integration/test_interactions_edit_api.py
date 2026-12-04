@@ -559,7 +559,7 @@ def test_ac8_migration_0499_backfills_and_reverses(
     database = owner_dsn.rsplit("/", 1)[1]
     dsn = _superuser_dsn(stack_settings).replace("__db__", database)
 
-    command.upgrade(empty_db, "0301")
+    command.upgrade(empty_db, "0493")
     existing = uuid.uuid4()
     asyncio.run(
         _sql(
@@ -587,7 +587,7 @@ def test_ac8_migration_0499_backfills_and_reverses(
     )
     assert "(tenant_id, created_by, occurred_at DESC)" in index
 
-    command.downgrade(empty_db, "0301")
+    command.downgrade(empty_db, "0493")
     columns = {
         r.column_name
         for r in asyncio.run(
