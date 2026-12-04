@@ -1,7 +1,7 @@
 """access requests: the `access_request` notification kind
 
 Revision ID: 0310
-Revises: 0468
+Revises: 0499
 Create Date: 2026-12-04
 
 A member who opens a page their role does not allow can ask the workspace's owners and admins for
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0310"
-down_revision: str | None = "0468"
+down_revision: str | None = "0499"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
