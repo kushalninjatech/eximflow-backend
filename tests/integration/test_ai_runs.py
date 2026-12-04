@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.readers.base import ReaderInput, UntrustedText
-from app.ai.readers.message_intent import MessageIntentReader
+from app.ai.readers.intake import IntakeClassifyReader
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.router import ModelRouter
 from app.clients.budget.fake import MemoryBudgetStore
@@ -46,9 +46,9 @@ def run_create(created_at: datetime | None = None) -> AIRunCreate:
         created_at=created_at or clock.now(),
         workflow="intake",
         node="classify",
-        task="message_intent",
+        task="intake_classify",
         tier=ModelTier.DECIDE,
-        prompt_id="message_intent",
+        prompt_id="intake_classify",
         prompt_version="v1",
         prompt_hash="0" * 64,
         input_refs={"message": "m-1"},
@@ -60,13 +60,13 @@ def call_create(run: AIRunRef, attempt: int = 1) -> LLMCallCreate:
     return LLMCallCreate(
         ai_run_id=run.id,
         created_at=clock.now(),
-        task="message_intent",
+        task="intake_classify",
         attempt=attempt,
         purpose=LLMCallPurpose.PRIMARY,
         status=LLMCallStatus.OK,
         model="claude-haiku-5-5",
         provider="anthropic",
-        prompt_id="message_intent",
+        prompt_id="intake_classify",
         prompt_version="v1",
         input_tokens=120,
         output_tokens=30,
@@ -303,8 +303,8 @@ async def test_reader_run_is_persisted_with_every_call(
     tenant_b: TenantContext,
 ) -> None:
     router, fake = recorded_router
-    fake.push("message_intent", {"intent": "nonsense"}, VALID_INTENT)
-    reader = MessageIntentReader(router)
+    fake.push("intake_classify", {"intent": "nonsense"}, VALID_INTENT)
+    reader = IntakeClassifyReader(router)
 
     result = await reader.read(
         tenant_a,
@@ -319,7 +319,7 @@ async def test_reader_run_is_persisted_with_every_call(
     assert run.status is AIRunStatus.SUCCEEDED
     assert result.output is not None
     assert run.output == result.output.model_dump(mode="json")
-    assert run.prompt_hash == get_prompt_registry().get("message_intent", "v1").content_hash
+    assert run.prompt_hash == get_prompt_registry().get("intake_classify", "v1").content_hash
     assert run.input_refs == {"item_0": "msg-77"}
     assert run.attempts == 2
     assert run.cost_usd == result.cost_usd

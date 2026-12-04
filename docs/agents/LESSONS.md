@@ -37,6 +37,11 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Country-pack tickets (E07)
 
+### Integration tests pin pack premises too, and only CI runs them all (2026-12-05, #126)
+- **Symptom:** train 3's tail CI failed once: `tests/integration/invoice_tax/test_invoice_tax_api.py::test_ac3_pack_without_treatments[AE-AED-AE]` used AE as "a pack with no tax treatments", and #126 (UAE VAT) adds them. The ticket's own verification paths (tests/packs, tests/integration/packs) never ran this file.
+- **Fix:** `tests.packs.no_pack.pack_without_treatments()` picks the pack from the registry (like #394's `country_without_a_pack()`). It's in the train's test-only head PR (#457), merged forward through the train.
+- **Rule:** before dispatching a pack ticket, grep **all** tests for the country code as a premise: `grep -rn '"<CC>"' tests | grep -v "tests/packs/test_<cc>"`. Fix every example-of-absence ("a pack without X") in the test-only PR, and replace hard-coded countries with registry pickers.
+
 ### Raising ROW_FLOOR automatically (2026-12-04, s5)
 - `uv run python scripts/agents/floor_auto.py <CC> <issue>` reads `tier_of(get_pack(code)).rows` and raises `pack_baseline.ROW_FLOOR[code]`, never lowering it. Run it on each pack ticket branch as an orchestrator commit.
 
@@ -163,6 +168,16 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Cause:** the workflow's `concurrency` cancels an in-flight dev run when a newer push arrives.
 - **Rule:** only the newest dev run counts. Don't rerun cancelled ones. Don't cancel dev runs by hand either; the auto-mode classifier blocks it, and that's fine.
 
+### "Keep both" in the register duplicates a ticket that reaches a branch twice (2026-12-05, #176)
+- **Symptom:** `tests/scripts/test_verify_report.py::test_entries_are_complete` failed with `US-…: duplicate id` (10 ids). #176's branch started from #183's pre-review commit; stacking then merged #183's final branch and dev (#183 squashed), and the keep-both resolution kept #183's block twice.
+- **Fix:** keep one copy per id, the one identical to dev's (the reviewed, merged version); drop the rest. Check with `grep "^  - id: " docs/reference/verify_register.yaml | sort | uniq -d`.
+- **Rule:** after any keep-both register resolution, check for duplicate ids (stack_fix.py now does it). Branches built on a predecessor's pre-merge commit are where it happens.
+
+### Parallel sibling tickets on one pack: the text merge can repeat a keyword argument (2026-12-05, #197 + #218)
+- **Symptom:** after stacking #197 and #218 (both built in parallel from dev), `app/packs/eu/pack.py` had `registrations=` twice in `CountryPack(...)`: `SyntaxError: keyword argument repeated`. Git merged them cleanly because the two lines were far apart. The same stack also conflicted on the `tax_treatments`/`e_invoice`/`retention`/`customs_value` block and on two ADR 0330 sections appended at the same place.
+- **Fix:** one argument combining both values (`registrations=(CBAM_DECLARANT, *REGISTRATIONS)`); for the conflicting block, take one side and re-apply the other ticket's line; keep both ADR sections; then `make verify-report`, because a pack edit after regeneration leaves VERIFY.md stale.
+- **Rule:** after stacking sibling tickets for the same pack, always run `make lint` (it catches the syntax error) and `make verify-report` before tests, and grep the pack call for repeated keywords: `grep -c "^    registrations=" app/packs/<cc>/pack.py`.
+
 ### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
 - **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
 - **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.
@@ -204,6 +219,11 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Cause:** the resume doesn't carry the original `args` forward.
 - **Fix:** recovered the args from the session transcript and passed them again with the resume.
 - **Rule:** save every wave's args to a scratch JSON file before launching. A resume passes the same file's contents.
+
+### Never `git commit -a` right after a merge that may have conflicted (2026-12-05, s5)
+- **Symptom:** `git merge origin/dev && …; git commit -qam …` committed `<<<<<<<` markers into LESSONS.md and stack_fix.py. The merge had failed (a squash of the branch's own earlier PR), and `-a` staged the conflicted files as resolved.
+- **Fix:** restore the files from the pre-merge commit (a superset of dev's version here) and commit on top; the bad commit was never pushed.
+- **Rule:** after any merge, check `git diff --name-only --diff-filter=U` is empty before committing, and run `grep -rln '^<<<<<<<' .` before every push. For a branch whose earlier commits were squash-merged, take your side for the files that PR owned.
 
 ### zsh doesn't word-split $var (2026-12-04, s5)
 - **Symptom:** `for r in $refs` passed "a b" as one argument, so git merge failed on a bad ref.

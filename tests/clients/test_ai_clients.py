@@ -285,7 +285,7 @@ def event(**kw: Any) -> GenerationEvent:
     base: dict[str, Any] = {
         "trace_id": "t" * 32,
         "run_id": uuid.uuid4(),
-        "name": "message_intent",
+        "name": "intake_classify",
         "model": "m",
         "provider": "p",
         "status": "ok",

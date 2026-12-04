@@ -2625,6 +2625,8 @@ def get_health_service() -> HealthService:
             DependencyName.REDIS: _ping_redis,
             DependencyName.VECTORS: get_vector_store().ping,
             DependencyName.STORAGE: get_storage().ping,
+            # --- #89 ClamAV scanner (ADR 0431): clamd answers PING when VIRUS_SCANNER=clamav
+            **virus_scanner_checks(),
         },
         cell_id=settings.cell_id,
         timeout_s=settings.readiness_timeout_s,
@@ -4002,3 +4004,7 @@ def get_legalisation_service(
 
 
 # --- end #325
+
+
+# --- #89 ClamAV scanner (ADR 0431)
+from app.clients.scanning.factory import virus_scanner_checks  # noqa: E402

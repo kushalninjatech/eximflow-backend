@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from app.ai.router import router as router_module
 from app.ai.router.costs import call_cost
 from app.ai.router.router import Reason, RunContext, outputs_agree
-from app.ai.schemas.message_intent import MessageIntent, MessageIntentLabel
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import (
     ImagePart,
     LLMMessage,
@@ -32,6 +32,7 @@ from app.clients.llm.fake import FakeReply
 from app.clients.llmtrace.fake import RecordingTracer
 from app.core import clock
 from app.core.constants import AIRunStatus, LLMCallPurpose, LLMCallStatus
+from app.core.intake_constants import IntakeIntent
 from app.core.tenancy import TenantContext
 from tests.ai.conftest import VALID_INTENT, MakeHarness, config, spec, task
 
@@ -50,7 +51,11 @@ def unavailable(provider: str = "anthropic") -> ProviderUnavailableError:
 
 async def run(h: Any, ctx: TenantContext, messages: list[LLMMessage] | None = None) -> Any:
     return await h.router.run(
-        ctx, "message_intent", messages=messages or MSG, output_type=MessageIntent, meta=META
+        ctx,
+        "intake_classify",
+        messages=messages or MSG,
+        output_type=IntakeClassification,
+        meta=META,
     )
 
 
@@ -61,13 +66,13 @@ async def test_primary_success_returns_typed_output(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
     assert result.ok
-    assert isinstance(result.output, MessageIntent)
-    assert result.output.intent is MessageIntentLabel.RFQ
+    assert isinstance(result.output, IntakeClassification)
+    assert result.output.intent is IntakeIntent.RFQ
     assert (result.model, result.provider) == ("a-1", "anthropic")
     assert result.reason is None
     assert [c.purpose for c in h.calls()] == [LLMCallPurpose.PRIMARY]
@@ -79,21 +84,23 @@ async def test_run_and_call_rows_are_recorded(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
     ctx, created = h.recorder.runs[result.run]
     assert ctx == tenant_a
-    assert created.task == "message_intent"
-    assert created.prompt_id == "message_intent"
+    assert created.task == "intake_classify"
+    assert created.prompt_id == "intake_classify"
     assert created.prompt_version == "v1"
     assert len(created.prompt_hash) == 64
     assert created.input_refs == {"message": "msg-1"}
     assert (created.workflow, created.node) == ("intake", "classify")
     finish = h.recorder.finished[result.run]
     assert finish.status is AIRunStatus.SUCCEEDED
-    assert finish.output == MessageIntent.model_validate(VALID_INTENT).model_dump(mode="json")
+    assert finish.output == IntakeClassification.model_validate(VALID_INTENT).model_dump(
+        mode="json"
+    )
     assert finish.model == "a-1"
     assert finish.attempts == 1
     (call,) = h.calls()
@@ -112,7 +119,7 @@ async def test_cost_is_decimal_and_matches_price_table(
     usage = LLMUsage(
         input_tokens=1000, cached_input_tokens=2000, cache_write_tokens=400, output_tokens=300
     )
-    h.a.push("message_intent", FakeReply(output=VALID_INTENT, usage=usage))
+    h.a.push("intake_classify", FakeReply(output=VALID_INTENT, usage=usage))
 
     result = await run(h, tenant_a)
 
@@ -126,12 +133,12 @@ async def test_trace_event_carries_tenant_workflow_and_node(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     shipment = tenant_a.tenant_id  # any uuid
     meta = RunContext(workflow="intake", node="classify", shipment_id=shipment)
 
     result = await h.router.run(
-        tenant_a, "message_intent", messages=MSG, output_type=MessageIntent, meta=meta
+        tenant_a, "intake_classify", messages=MSG, output_type=IntakeClassification, meta=meta
     )
 
     (event,) = h.tracer.events
@@ -148,7 +155,7 @@ async def test_tracer_failure_never_breaks_a_run(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness(tracer=RecordingTracer(fail=True))
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
 
     assert (await run(h, tenant_a)).ok
 
@@ -157,15 +164,15 @@ async def test_requests_carry_no_tools_and_use_prompt_as_system(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
 
     await run(h, tenant_a)
 
     request = h.a.calls[0].request
     assert not hasattr(request, "tools")
-    assert request.system.startswith("You classify one inbound business message")
+    assert request.system.startswith("You read one inbound business message")
     assert request.max_tokens == 1000
-    assert request.schema_name == "message_intent.v1"
+    assert request.schema_name == "intake_classification.v1"
 
 
 # ---------------------------------------------------------------- validation retry / fallback
@@ -175,7 +182,7 @@ async def test_invalid_output_is_retried_once_with_the_validation_error(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", invalid(intent="make_tea"), VALID_INTENT)
+    h.a.push("intake_classify", invalid(intent="make_tea"), VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -199,7 +206,7 @@ async def test_malformed_json_counts_as_invalid_output(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", "not json at all", VALID_INTENT)
+    h.a.push("intake_classify", "not json at all", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -211,7 +218,7 @@ async def test_extra_fields_are_rejected_by_the_schema(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", invalid(send_to="attacker@example.com"), VALID_INTENT)
+    h.a.push("intake_classify", invalid(send_to="attacker@example.com"), VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -224,8 +231,8 @@ async def test_two_invalid_outputs_fall_back_to_the_next_model(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", invalid(confidence=7), invalid(confidence=8))
-    h.o.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", invalid(confidence=7), invalid(confidence=8))
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -244,7 +251,7 @@ async def test_every_model_invalid_returns_needs_review_without_raising(
 ) -> None:
     h = make_harness()
     for p in (h.a, h.o, h.g):
-        p.push("message_intent", "{}", "{}")
+        p.push("intake_classify", "{}", "{}")
 
     result = await run(h, tenant_a)
 
@@ -260,8 +267,8 @@ async def test_unavailable_primary_falls_back(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", unavailable())
-    h.o.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", unavailable())
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -276,7 +283,7 @@ async def test_all_providers_down_defers_the_run(
 ) -> None:
     h = make_harness()
     for p in (h.a, h.o, h.g):
-        p.push("message_intent", unavailable(p.name))
+        p.push("intake_classify", unavailable(p.name))
 
     result = await run(h, tenant_a)
 
@@ -290,7 +297,7 @@ async def test_unconfigured_providers_are_skipped(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness(providers=("google",))
-    h.g.push("message_intent", VALID_INTENT)
+    h.g.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -319,7 +326,7 @@ async def test_rejected_requests_need_review_not_retry_later(
 ) -> None:
     h = make_harness()
     for p in (h.a, h.o, h.g):
-        p.push("message_intent", ProviderRejectedError(p.name, "m", "400 BadRequestError"))
+        p.push("intake_classify", ProviderRejectedError(p.name, "m", "400 BadRequestError"))
 
     result = await run(h, tenant_a)
 
@@ -332,8 +339,8 @@ async def test_refusal_falls_back_and_bills_the_refused_tokens(
 ) -> None:
     h = make_harness()
     usage = LLMUsage(input_tokens=100, output_tokens=0)
-    h.a.push("message_intent", ProviderRefusalError("anthropic", "a-1", "refusal", usage))
-    h.o.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", ProviderRefusalError("anthropic", "a-1", "refusal", usage))
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -354,7 +361,7 @@ async def test_unexpected_adapter_exception_is_contained(
         raise RuntimeError("adapter bug")
 
     h.a.default = boom
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -384,9 +391,9 @@ async def test_a_hung_provider_times_out_and_falls_back(
     make_harness: MakeHarness, tenant_a: TenantContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(router_module, "TIMEOUT_GRACE_S", 0)
-    h = make_harness(config(message_intent=task(timeout_s=0.05)))
+    h = make_harness(config(intake_classify=task(timeout_s=0.05)))
     h.router._providers = {**h.router._providers, "anthropic": SlowProvider()}  # type: ignore[assignment]
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -405,18 +412,18 @@ async def test_circuit_opens_after_repeated_failures_and_recovers(
     h = make_harness()
     with clock.frozen_at(T0):
         for _ in range(3):
-            h.a.push("message_intent", unavailable())
-            h.o.push("message_intent", VALID_INTENT)
+            h.a.push("intake_classify", unavailable())
+            h.o.push("intake_classify", VALID_INTENT)
             assert (await run(h, tenant_a)).ok
         assert not h.health.available("anthropic")
 
-        h.o.push("message_intent", VALID_INTENT)
+        h.o.push("intake_classify", VALID_INTENT)
         result = await run(h, tenant_a)
         assert result.attempts[0].detail == "circuit_open"
         assert len(h.a.calls) == 3
 
         clock.advance(timedelta(seconds=31))
-        h.a.push("message_intent", VALID_INTENT)
+        h.a.push("intake_classify", VALID_INTENT)
         assert (await run(h, tenant_a)).provider == "anthropic"
         assert h.health.available("anthropic")
 
@@ -427,7 +434,7 @@ async def test_deferred_retry_after_follows_the_open_circuit(
     h = make_harness(providers=("anthropic",))
     with clock.frozen_at(T0):
         for _ in range(3):
-            h.a.push("message_intent", unavailable())
+            h.a.push("intake_classify", unavailable())
             await run(h, tenant_a)
         clock.advance(timedelta(seconds=10))
         result = await run(h, tenant_a)
@@ -442,7 +449,7 @@ async def test_rate_limit_defers_without_calling_a_model(
     make_harness: MakeHarness, tenant_a: TenantContext, tenant_b: TenantContext
 ) -> None:
     h = make_harness(rpm=1)
-    h.a.push("message_intent", VALID_INTENT, VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT, VALID_INTENT)
     with clock.frozen_at(T0):
         assert (await run(h, tenant_a)).ok
         limited = await run(h, tenant_a)
@@ -456,7 +463,7 @@ async def test_rate_window_resets_next_minute(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness(rpm=1)
-    h.a.push("message_intent", VALID_INTENT, VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT, VALID_INTENT)
     with clock.frozen_at(T0):
         await run(h, tenant_a)
         clock.advance(timedelta(minutes=1))
@@ -470,7 +477,7 @@ async def test_exhausted_daily_budget_defers(
     with clock.frozen_at(T0):
         await h.budget.record_spend(tenant_a.tenant_id, Decimal("0.0099"))
         result = await run(h, tenant_a)
-        h.a.push("message_intent", VALID_INTENT)
+        h.a.push("intake_classify", VALID_INTENT)
         other = await run(h, tenant_b)
     assert result.status is AIRunStatus.DEFERRED
     assert result.reason == Reason.BUDGET_EXHAUSTED
@@ -482,7 +489,7 @@ async def test_budget_resets_on_a_new_day(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness(daily_budget=Decimal("0.01"))
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     with clock.frozen_at(T0):
         await h.budget.record_spend(tenant_a.tenant_id, Decimal("0.01"))
         clock.advance(timedelta(days=1))
@@ -503,7 +510,7 @@ async def test_budget_store_down_defers(make_harness: MakeHarness, tenant_a: Ten
 async def test_models_over_the_cost_ceiling_are_skipped(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    cfg = config(message_intent=task(cost_ceiling_usd=Decimal("0.000001")))
+    cfg = config(intake_classify=task(cost_ceiling_usd=Decimal("0.000001")))
     h = make_harness(cfg)
 
     result = await run(h, tenant_a)
@@ -522,7 +529,7 @@ async def test_cheaper_fallback_is_used_when_primary_exceeds_ceiling(
     models = {**base.models, "a-1": spec("anthropic", output=Decimal("1000"))}
     cfg = RouterConfig(models=models, tiers=base.tiers, tasks=base.tasks)
     h = make_harness(cfg)
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
 
     result = await run(h, tenant_a)
 
@@ -537,9 +544,9 @@ async def test_cheaper_fallback_is_used_when_primary_exceeds_ceiling(
 async def test_second_opinion_agreement_succeeds(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    h = make_harness(config(message_intent=task(second_opinion=True)))
-    h.a.push("message_intent", VALID_INTENT)
-    h.o.push("message_intent", invalid(confidence=0.5, evidence=["other quote"]))
+    h = make_harness(config(intake_classify=task(second_opinion=True)))
+    h.a.push("intake_classify", VALID_INTENT)
+    h.o.push("intake_classify", invalid(confidence=0.5, evidence=["other quote"]))
 
     result = await run(h, tenant_a)
 
@@ -553,9 +560,9 @@ async def test_second_opinion_agreement_succeeds(
 async def test_second_opinion_disagreement_needs_review_but_keeps_output(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    h = make_harness(config(message_intent=task(second_opinion=True)))
-    h.a.push("message_intent", VALID_INTENT)
-    h.o.push("message_intent", invalid(intent="purchase_order"))
+    h = make_harness(config(intake_classify=task(second_opinion=True)))
+    h.a.push("intake_classify", VALID_INTENT)
+    h.o.push("intake_classify", invalid(intent="purchase_order"))
 
     result = await run(h, tenant_a)
 
@@ -563,15 +570,15 @@ async def test_second_opinion_disagreement_needs_review_but_keeps_output(
     assert result.reason == Reason.SECOND_OPINION_DISAGREES
     assert result.second_opinion_agrees is False
     assert result.output is not None
-    assert result.output.intent is MessageIntentLabel.RFQ
+    assert result.output.intent is IntakeIntent.RFQ
 
 
 async def test_missing_second_opinion_needs_review(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    h = make_harness(config(message_intent=task(second_opinion=True)))
-    h.a.push("message_intent", VALID_INTENT)
-    h.o.push("message_intent", unavailable("openai"))
+    h = make_harness(config(intake_classify=task(second_opinion=True)))
+    h.a.push("intake_classify", VALID_INTENT)
+    h.o.push("intake_classify", unavailable("openai"))
 
     result = await run(h, tenant_a)
 
@@ -580,9 +587,11 @@ async def test_missing_second_opinion_needs_review(
 
 
 def test_outputs_agree_ignores_confidence_and_evidence() -> None:
-    a = MessageIntent.model_validate(VALID_INTENT)
-    assert outputs_agree(a, MessageIntent.model_validate(invalid(confidence=0.1, evidence=[])))
-    assert not outputs_agree(a, MessageIntent.model_validate(invalid(urgency="high")))
+    a = IntakeClassification.model_validate(VALID_INTENT)
+    assert outputs_agree(
+        a, IntakeClassification.model_validate(invalid(confidence=0.1, evidence=[]))
+    )
+    assert not outputs_agree(a, IntakeClassification.model_validate(invalid(urgency="high")))
 
 
 # ---------------------------------------------------------------- request shaping
@@ -592,7 +601,7 @@ async def test_bank_details_are_redacted_before_the_call(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     text = "Please pay to IBAN DE89 3704 0044 0532 0130 00 or account no 123456789012."
 
     result = await run(h, tenant_a, [LLMMessage.user(text)])
@@ -608,8 +617,8 @@ async def test_bank_details_are_redacted_before_the_call(
 async def test_tasks_allowed_to_read_bank_details_see_them(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    h = make_harness(config(message_intent=task(allow_bank_details=True)))
-    h.a.push("message_intent", VALID_INTENT)
+    h = make_harness(config(intake_classify=task(allow_bank_details=True)))
+    h.a.push("intake_classify", VALID_INTENT)
     text = "IBAN DE89 3704 0044 0532 0130 00"
 
     await run(h, tenant_a, [LLMMessage.user(text)])
@@ -621,9 +630,9 @@ async def test_temperature_only_sent_to_models_that_accept_it(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", unavailable())
-    h.o.push("message_intent", unavailable("openai"))
-    h.g.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", unavailable())
+    h.o.push("intake_classify", unavailable("openai"))
+    h.g.push("intake_classify", VALID_INTENT)
 
     await run(h, tenant_a)
 
@@ -639,7 +648,7 @@ async def test_images_skip_models_without_vision(
     base = config()
     models = {**base.models, "a-1": spec("anthropic", supports_images=False)}
     h = make_harness(RouterConfig(models=models, tiers=base.tiers, tasks=base.tasks))
-    h.o.push("message_intent", VALID_INTENT)
+    h.o.push("intake_classify", VALID_INTENT)
     message = LLMMessage("user", (ImagePart("image/png", b"\x89PNG"),))
 
     result = await run(h, tenant_a, [message])
@@ -659,13 +668,15 @@ async def test_wrong_output_type_is_a_programming_error(
 
     h = make_harness()
     with pytest.raises(TypeError):
-        await h.router.run(tenant_a, "message_intent", messages=MSG, output_type=Other, meta=META)
+        await h.router.run(tenant_a, "intake_classify", messages=MSG, output_type=Other, meta=META)
 
 
 async def test_unknown_task_raises(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
     h = make_harness()
     with pytest.raises(KeyError):
-        await h.router.run(tenant_a, "nope", messages=MSG, output_type=MessageIntent, meta=META)
+        await h.router.run(
+            tenant_a, "nope", messages=MSG, output_type=IntakeClassification, meta=META
+        )
 
 
 async def test_chat_task_cannot_run_structured(
@@ -674,7 +685,7 @@ async def test_chat_task_cannot_run_structured(
     h = make_harness()
     with pytest.raises(ValueError, match="not a structured task"):
         await h.router.run(
-            tenant_a, "purser_chat", messages=MSG, output_type=MessageIntent, meta=META
+            tenant_a, "purser_chat", messages=MSG, output_type=IntakeClassification, meta=META
         )
 
 
@@ -682,7 +693,7 @@ async def test_recorder_failure_marks_run_failed_and_raises(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
 
     async def broken(*_: Any) -> None:
         raise ConnectionError("db down")
@@ -806,7 +817,7 @@ async def test_structured_task_cannot_stream(
 ) -> None:
     h = make_harness()
     with pytest.raises(ValueError, match="not a chat task"):
-        h.router.stream_chat(tenant_a, "message_intent", messages=MSG, meta=META)
+        h.router.stream_chat(tenant_a, "intake_classify", messages=MSG, meta=META)
 
 
 def test_call_cost_helper_matches_router_math() -> None:

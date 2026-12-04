@@ -11,7 +11,7 @@ from app.ai.prompts.registry import get_prompt_registry
 from app.ai.router.config import get_router_config
 from app.ai.router.recording import FeatureGate
 from app.ai.router.router import ModelRouter, RunContext
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMMessage
 from app.clients.llm.fake import FakeReply
 from app.core.ai_features import AIFeature
@@ -45,7 +45,7 @@ def provider_calls(h: Harness) -> int:
 
 async def run(router: ModelRouter, ctx: TenantContext) -> Any:
     return await router.run(
-        ctx, "message_intent", messages=MSG, output_type=MessageIntent, meta=META
+        ctx, "intake_classify", messages=MSG, output_type=IntakeClassification, meta=META
     )
 
 
@@ -53,7 +53,7 @@ async def test_structured_task_is_refused_before_any_call_when_its_feature_is_of
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(off={AIFeature.SMART_INBOX}))
     with pytest.raises(AIFeatureDisabledError) as caught:
         await run(router, tenant_a)
@@ -68,7 +68,7 @@ async def test_structured_task_runs_when_its_feature_is_on(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     features = StubFeatures(off={AIFeature.PURSER})  # another feature off changes nothing
     result = await run(gated(h, features), tenant_a)
     assert result.ok
@@ -79,7 +79,9 @@ async def test_structured_task_runs_when_its_feature_is_on(
 async def test_chat_stream_is_refused_when_purser_is_off(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
-    h = make_harness(config(message_intent=task(), purser_chat=chat_task(feature=AIFeature.PURSER)))
+    h = make_harness(
+        config(intake_classify=task(), purser_chat=chat_task(feature=AIFeature.PURSER))
+    )
     h.a.push("purser_chat", FakeReply(chunks=["hello"]))
     router = gated(h, StubFeatures(off={AIFeature.PURSER}))
     stream = router.stream_chat(tenant_a, "purser_chat", messages=MSG, meta=META)
@@ -93,7 +95,7 @@ async def test_router_without_a_gate_does_not_check(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     assert (await run(h.router, tenant_a)).ok
 
 
@@ -153,7 +155,7 @@ async def test_shadow_mode_refuses_a_call_outside_a_shadow_scope(
 ) -> None:
     """A code path that is not shadow-aware fails closed: no call, no `ai_runs` row."""
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(shadow={AIFeature.SMART_INBOX}))
     with pytest.raises(AIFeatureDisabledError) as caught:
         await run(router, tenant_a)
@@ -167,7 +169,7 @@ async def test_shadow_mode_allows_a_call_inside_its_own_scope_only(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(shadow={AIFeature.SMART_INBOX}))
     with shadow_scope(ShadowJob.DOCUMENT_READING), pytest.raises(AIFeatureDisabledError):
         await run(router, tenant_a)  # another feature's scope does not count
@@ -181,7 +183,7 @@ async def test_a_scope_never_turns_on_a_feature_that_is_off(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(off={AIFeature.SMART_INBOX}))
     with shadow_scope(ShadowJob.INTAKE_INTENT), pytest.raises(AIFeatureDisabledError):
         await run(router, tenant_a)

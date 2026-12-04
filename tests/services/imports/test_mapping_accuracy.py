@@ -61,7 +61,7 @@ def careful_model(request: LLMRequest) -> dict[str, Any]:
 def mapping_config() -> Any:
     return config(
         import_column_mapping=task(output_schema="import_column_mapping.v1", max_tokens=4096),
-        message_intent=task(),
+        intake_classify=task(),
     )
 
 

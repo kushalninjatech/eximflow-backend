@@ -52,6 +52,8 @@ class DependencyName(StrEnum):
     REDIS = "redis"
     VECTORS = "vectors"
     STORAGE = "storage"
+    # --- #89 ClamAV scanner (ADR 0431): only checked when VIRUS_SCANNER=clamav
+    CLAMAV = "clamav"
 
 
 class Role(StrEnum):
