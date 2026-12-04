@@ -19,10 +19,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
-from app.core.access_policy import AccessPolicy, SensitiveResource, cost_documents_visible, redact
+from app.core.access_policy import (
+    AccessPolicy,
+    SensitiveResource,
+    cost_documents_visible,
+    payables_visible,
+    redact,
+)
 from app.core.permissions import Permission
 
-SCHEMA_VERSION: Final = "2026-12-02"
+SCHEMA_VERSION: Final = "2026-12-04"
 TEST_EVENT: Final = "webhook.test"
 
 
@@ -39,6 +45,13 @@ class EventSpec:
     resource: SensitiveResource | None = None
     # Supplier-cost documents reach only roles that may open them (ADR 0025, 0145).
     cost_document: bool = False
+    # What we pay suppliers (bills, payments out): only policies that see both cost and supplier
+    # on `resource` receive the event at all (ADR 0145, `payables_visible`). This is the gate for
+    # vendor bills; `cost_document` does not apply to them (it resolves ids through `Document`).
+    payables: bool = False
+    # Payload key holding the id of the object to link when the domain event's subject is another
+    # record (an advance event is logged on the receipt that holds the advance).
+    subject_from: str | None = None
     # Fields derived from which domain event fired (`approval.approved` -> decision approved).
     derived: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
@@ -141,6 +154,81 @@ CATALOGUE: Final[tuple[EventSpec, ...]] = (
         path="/orders/sales-orders/{id}",
         resource=SensitiveResource.SALES_ORDER,
     ),
+    EventSpec(
+        "vendor_bill.created",
+        frozenset({"vendor_bill.created"}),
+        "vendor_bill",
+        Permission.TRADE_READ,
+        fields=("ref", "purchase_order_id", "kind", "match_status"),
+        path="/vendor-bills/{id}",
+        resource=SensitiveResource.VENDOR_BILL,
+        payables=True,
+    ),
+    EventSpec(
+        "vendor_bill.matched",
+        frozenset({"vendor_bill.matched"}),
+        "vendor_bill",
+        Permission.TRADE_READ,
+        fields=("ref", "match_status", "from", "to"),
+        path="/vendor-bills/{id}",
+        resource=SensitiveResource.VENDOR_BILL,
+        payables=True,
+    ),
+    EventSpec(
+        "payment_out.created",
+        frozenset({"outgoing_payment.drafted"}),
+        "outgoing_payment",
+        Permission.FINANCE_READ,
+        fields=("ref", "status"),
+        path="/outgoing-payments/{id}",
+        resource=SensitiveResource.OUTGOING_PAYMENT,
+        payables=True,
+    ),
+    EventSpec(
+        "lot.allocated",
+        frozenset({"lot.allocated"}),
+        "lot",
+        Permission.TRADE_READ,
+        fields=("ref", "allocation_id", "target", "target_ref", "quantity", "unit"),
+        path="/lots/{id}",
+        resource=SensitiveResource.STOCK,
+    ),
+    EventSpec(
+        "lot.allocation_released",
+        frozenset({"lot.allocation_released"}),
+        "lot",
+        Permission.TRADE_READ,
+        fields=("ref", "allocation_id", "target_ref", "quantity", "unit", "reason"),
+        path="/lots/{id}",
+        resource=SensitiveResource.STOCK,
+    ),
+    EventSpec(
+        "advance.applied",
+        frozenset({"advance.applied"}),
+        "advance",
+        Permission.FINANCE_READ,
+        fields=("advance_id", "invoices"),
+        path="/advances/{id}",
+        subject_from="advance_id",
+    ),
+    EventSpec(
+        "advance.released",
+        frozenset({"advance.released"}),
+        "advance",
+        Permission.FINANCE_READ,
+        fields=("advance_id",),
+        path="/advances/{id}",
+        subject_from="advance_id",
+    ),
+    EventSpec(
+        "sample.dispatched",
+        frozenset({"sample.dispatched"}),
+        "sample",
+        Permission.TRADE_READ,
+        fields=("courier", "tracking_number", "dispatched_on", "feedback_due_on"),
+        path="/samples/{id}",
+        resource=SensitiveResource.SAMPLE,
+    ),
 )
 
 BY_KEY: Final[Mapping[str, EventSpec]] = {s.key: s for s in CATALOGUE}
@@ -156,7 +244,9 @@ SUBSCRIBABLE: Final = frozenset(BY_KEY)
 
 def readable(spec: EventSpec, policy: AccessPolicy) -> bool:
     """May a subscription seeing through `policy` receive this kind of event at all?"""
-    return policy.can(spec.requires)
+    if not policy.can(spec.requires):
+        return False
+    return not spec.payables or spec.resource is None or payables_visible(policy, spec.resource)
 
 
 def project(
@@ -175,10 +265,20 @@ def project(
             data[name] = values[source_type]
     if spec.resource is not None:
         data = redact(policy, spec.resource, data)
+    if spec.subject_from is not None:
+        # Never fall back to the logged subject (the receipt): a wrong link is worse than none.
+        subject_id = _as_uuid(payload.get(spec.subject_from))
     obj: dict[str, Any] = {"type": spec.subject_type, "id": str(subject_id) if subject_id else None}
     if spec.path and subject_id is not None:
         obj["url"] = api_prefix + spec.path.format(id=subject_id)
     return {"object": obj, **data}
+
+
+def _as_uuid(value: object) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
 
 
 def blocked_by_cost(spec: EventSpec, policy: AccessPolicy, *, cost_bearing: bool) -> bool:
