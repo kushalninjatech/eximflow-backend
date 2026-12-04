@@ -241,6 +241,8 @@ class InteractionCreate(StrictModel):
         None
     )
     next_step_at: AwareDatetime | None = None
+    # --- #319 interactions: also make a task of `next_step_at` (needs it; 422 otherwise).
+    create_task: bool = False
 
 
 class InteractionRead(BaseModel):
@@ -261,10 +263,41 @@ class InteractionRead(BaseModel):
     next_step_at: datetime | None
     created_at: datetime
     created_by: uuid.UUID | None
+    # --- #319 interactions
+    version: int = 1
+    archived_at: datetime | None = None
+    task_id: uuid.UUID | None = None
+    created_by_name: str | None = None
 
     @model_validator(mode="after")
     def _label(self) -> InteractionRead:
         self.kind_label = copy.INTERACTION_KIND_LABELS.get(self.kind.value, self.kind.value)
+        return self
+
+
+# --- #319 interactions
+class InteractionUpdate(StrictModel):
+    """Correct a logged interaction (its author, within a week). Absent fields stay as they are;
+    `outcome`, `next_step`, `next_step_at`, `duration_minutes` and `contact_id` may be cleared."""
+
+    occurred_at: AwareDatetime | None = None
+    duration_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    contact_id: uuid.UUID | None = None
+    summary: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+        | None
+    ) = None
+    outcome: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    next_step: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = (
+        None
+    )
+    next_step_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _required_stay_set(self) -> InteractionUpdate:
+        for name in ("occurred_at", "summary"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be empty.")
         return self
 
 
