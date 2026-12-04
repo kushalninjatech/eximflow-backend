@@ -6337,6 +6337,7 @@ COMMISSIONS: Final[dict[str, str]] = {
         "A commission {basis} needs an amount and its currency, not a rate (a percentage)."
     ),
     "rate_range": "The commission rate must be more than 0% and at most 100%.",
+    "amount_range": "The commission amount must be more than 0.",
     "currency_invalid": "Choose an ISO 4217 currency for the commission amount.",
     "amount_precision": "{currency} amounts can't have that many decimal places.",
     "agreement_dates": "The agreement can't end before it starts.",

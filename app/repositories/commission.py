@@ -33,14 +33,17 @@ class CommissionAgreementRepository(BaseRepository[CommissionAgreement]):
     model = CommissionAgreement
 
     async def get_one(
-        self, agreement_id: uuid.UUID, *, lock: bool = False
+        self, agreement_id: uuid.UUID, *, lock: bool = False, share: bool = False
     ) -> CommissionAgreement | None:
-        """A live agreement (archived ones are gone for the API)."""
+        """A live agreement (archived ones are gone for the API). `lock` takes it FOR UPDATE (to
+        change it), `share` FOR SHARE (to point an order at it while nobody archives it)."""
         stmt = select(CommissionAgreement).where(
             CommissionAgreement.id == agreement_id, CommissionAgreement.archived_at.is_(None)
         )
         if lock:
             stmt = stmt.with_for_update()
+        elif share:
+            stmt = stmt.with_for_update(read=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def search(
@@ -67,8 +70,12 @@ class CommissionAgreementRepository(BaseRepository[CommissionAgreement]):
             limit=limit,
         )
 
-    async def active_for_agent(self, agent_id: uuid.UUID) -> builtins.list[CommissionAgreement]:
-        """Every live, active agreement with this representative (a handful at most)."""
+    async def active_for_agent(
+        self, agent_id: uuid.UUID, *, share: bool = False
+    ) -> builtins.list[CommissionAgreement]:
+        """Every live, active agreement with this representative (a handful at most); `share`
+        locks them FOR SHARE, so an archive or edit running meanwhile waits for this transaction
+        (or, having committed first, is seen: the row drops out when re-checked)."""
         stmt = (
             select(CommissionAgreement)
             .where(
@@ -78,6 +85,8 @@ class CommissionAgreementRepository(BaseRepository[CommissionAgreement]):
             )
             .order_by(CommissionAgreement.valid_from, CommissionAgreement.id)
         )
+        if share:
+            stmt = stmt.with_for_update(read=True)
         return list((await self.db.execute(stmt)).scalars())
 
     async def open_orders_using(self, agreement_id: uuid.UUID, *, limit: int = 5) -> list[str]:
@@ -96,8 +105,11 @@ class CommissionAgreementRepository(BaseRepository[CommissionAgreement]):
 
     # ---------------------------------------------------------------- parties
 
-    async def parties(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, PartyFacts]:
-        """Live parties by id: display name (else legal name), roles and country."""
+    async def parties(
+        self, ids: Iterable[uuid.UUID], *, include_archived: bool = False
+    ) -> dict[uuid.UUID, PartyFacts]:
+        """Live parties by id (archived ones too with `include_archived`): display name (else
+        legal name), roles and country."""
         unique = list(set(ids))
         if not unique:
             return {}
@@ -106,7 +118,9 @@ class CommissionAgreementRepository(BaseRepository[CommissionAgreement]):
             func.coalesce(Party.display_name, Party.legal_name),
             Party.roles,
             Party.country,
-        ).where(Party.id.in_(unique), Party.archived_at.is_(None))
+        ).where(Party.id.in_(unique))
+        if not include_archived:
+            stmt = stmt.where(Party.archived_at.is_(None))
         return {
             row[0]: PartyFacts(row[0], row[1], tuple(row[2]), row[3])
             for row in (await self.db.execute(stmt)).all()

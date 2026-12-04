@@ -218,13 +218,20 @@ class CommissionAgreementService:
         self._policy = policy
 
     @property
+    def hidden_fields(self) -> builtins.list[FieldClass]:
+        """The field classes the terms follow (cost and margin on sales orders, ADR 0145 policy)
+        that are hidden from this reader."""
+        return [
+            c
+            for c in (FieldClass.COST, FieldClass.MARGIN)
+            if not field_visible(self._policy, c, SensitiveResource.SALES_ORDER)
+        ]
+
+    @property
     def terms_visible(self) -> bool:
         """Commission is a cost of the sale that shows its margin: visible to readers who see both
         costs and margins on sales orders (ADR 0145 policy)."""
-        resource = SensitiveResource.SALES_ORDER
-        return field_visible(self._policy, FieldClass.COST, resource) and field_visible(
-            self._policy, FieldClass.MARGIN, resource
-        )
+        return not self.hidden_fields
 
     def _ensure_may_write(self) -> None:
         if not self.terms_visible:
@@ -397,12 +404,21 @@ class CommissionAgreementService:
         An explicit agreement must be this representative's and cover the order (else 422
         `agreement_not_applicable`). Otherwise the one active agreement covering the order's
         buyer, destination (the buyer's country) and date applies; several are 409
-        `agreement_ambiguous` with the candidates; none sets no agreement, with a warning."""
+        `agreement_ambiguous` with the candidates; none sets no agreement, with a warning.
+
+        The agreements read are locked FOR SHARE until the order's transaction ends, so an
+        archive (which locks the agreement FOR UPDATE, then looks for open orders using it)
+        either waits and then sees this order (409 `agreement_in_use`), or commits first and
+        the archived agreement is no longer found here: an open order never points at an
+        archived agreement."""
         name = await self._agent(agent_id)
-        buyer = (await self._r.agreements.parties([buyer_id])).get(buyer_id)
+        # An archived buyer still has a country: its orders keep matching country-scoped
+        # agreements.
+        parties = await self._r.agreements.parties([buyer_id], include_archived=True)
+        buyer = parties.get(buyer_id)
         country = buyer.country if buyer is not None else None
         if explicit_id is not None:
-            agreement = await self._r.agreements.get_one(explicit_id)
+            agreement = await self._r.agreements.get_one(explicit_id, share=True)
             if agreement is None:
                 raise _not_found(explicit_id)
             if agreement.agent_id != agent_id or not covers(
@@ -411,7 +427,7 @@ class CommissionAgreementService:
                 raise _unprocessable("agreement_not_applicable", agreement=agreement.name)
             return OrderAgentPick(agent_id, name, agreement.id)
         found = matching(
-            await self._r.agreements.active_for_agent(agent_id),
+            await self._r.agreements.active_for_agent(agent_id, share=True),
             buyer_id=buyer_id,
             country=country,
             on=on,
@@ -479,11 +495,7 @@ class CommissionAgreementService:
             code = checked.value
         if amount is not None:
             if amount <= 0:
-                raise _unprocessable(
-                    "basis_fields_invalid",
-                    "amount_needed",
-                    basis=copy.COMMISSION_BASIS_LABELS[basis.value],
-                )
+                raise _unprocessable("basis_fields_invalid", "amount_range")
             # A per-order amount is money in its currency; a per-unit one may be finer (0.0150).
             if (
                 basis is CommissionBasis.FIXED_PER_ORDER
@@ -555,17 +567,21 @@ class CommissionAgreementService:
         self, rows: Sequence[CommissionAgreement]
     ) -> builtins.list[CommissionAgreementRead]:
         names = await self._r.agreements.names(r.agent_id for r in rows)
-        visible = self.terms_visible
+        hidden = self.hidden_fields
+        # The same flags as every other record with hidden fields (order_support._redact_header):
+        # null terms are hidden, not empty.
+        flags: dict[str, Any] = {"costs_visible": not hidden, "hidden_fields": hidden}
+        if hidden:
+            flags |= {"rate_pct": None, "amount": None}
         out: builtins.list[CommissionAgreementRead] = []
         for r in rows:
             read = CommissionAgreementRead.model_validate(r).model_copy(
                 update={
                     "agent_name": names.get(r.agent_id),
                     "scope_countries": [c.strip() for c in r.scope_countries],
+                    **flags,
                 }
             )
-            if not visible:
-                read = read.model_copy(update={"rate_pct": None, "amount": None})
             out.append(read)
         return out
 

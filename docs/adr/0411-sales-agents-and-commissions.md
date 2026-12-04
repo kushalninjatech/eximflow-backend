@@ -37,7 +37,9 @@ representative is, which agreement applies to an order, and what the agreement s
    `active | suspended | ended`. A per-order amount must fit its currency's minor unit
    (`amount_precision`); a per-unit amount may carry 4 decimals (0.0150 USD per kg is normal).
    Changing the basis between a rate and a fixed amount drops the old kind's terms unless the
-   request sends them again. The representative of an agreement can't change: add another one.
+   request sends them again. On PATCH, `scope_buyer_ids` / `scope_countries` take a list (`[]`
+   covers everyone); `null` is a 422, never "keep" or "all". A fixed amount must be more than 0
+   (`basis_fields_invalid`). The representative of an agreement can't change: add another one.
    Agreements are master data: `master:read` / `master:write`; creates take `Idempotency-Key`,
    edits and archive `If-Match`.
 
@@ -53,19 +55,28 @@ representative is, which agreement applies to an order, and what the agreement s
      and cover the order (else 422 `agreement_not_applicable`);
    - `agent_id: null` removes both.
    The **order's date** is its proforma invoice date, else the day it was created (UTC); the
-   **destination** is the buyer's country (the same rule the order's required documents use). The
+   **destination** is the buyer's country (the same rule the order's required documents use;
+   an archived buyer keeps its country for matching). The
    routes live under `/orders/sales-orders/…` like every other sales-order route (the ticket's
    shorthand wrote `/sales-orders/…`). `SalesOrderRead` gains `agent_id`, `agent_name` and
    `commission_agreement_id`; the order never carries the agreement's terms.
 
 4. **Archive.** `DELETE /commission-agreements/{id}` archives (204) unless a live, open (not closed
    or cancelled) sales order uses the agreement: 409 `agreement_in_use` listing the orders.
+   This holds when the two run at the same time: archive locks the agreement `FOR UPDATE` and
+   then looks for open orders; setting an order's representative locks the agreements it reads
+   `FOR SHARE` until its transaction ends. Whichever comes second waits: an archive then sees the
+   order (409), and an order then no longer finds the archived agreement (404 for an explicit
+   pick, no agreement and a warning otherwise). Shared locks don't block each other, so orders
+   pointing at one agreement don't queue.
 
 5. **Terms are finance-sensitive** (ADR 0025/0145). Commission is a cost of the sale and, with the
    price, reveals the margin. Without changing the policy's contract, the terms follow it on the
    sales-order resource: a caller sees `rate_pct` and `amount` only when
    `field_visible(policy, cost, sales_order)` **and** `field_visible(policy, margin,
-   sales_order)`. Otherwise they read as null — fixed viewers (no `trade:write`, no
+   sales_order)`. Otherwise they read as null, and the read says so with the same flags as every
+   other record with hidden fields (`costs_visible: false`, `hidden_fields` listing the hidden
+   classes among `cost` and `margin`) — fixed viewers (no `trade:write`, no
    `finance:read`) and custom roles that hide costs or margins on sales orders (e.g. "Sales
    without costs") — and creating, changing or archiving an agreement is 403 `costs_hidden`
    ("nobody enters what they can't see", ADR 0145 §7). Everyone with `master:read` still sees the

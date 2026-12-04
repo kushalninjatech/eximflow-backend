@@ -6,6 +6,7 @@ Synthetic data only."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -13,11 +14,14 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.core import clock
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.commission import CommissionAgreement
+from app.models.orders import SalesOrder
+from app.repositories.commission import CommissionAgreementRepository
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import SO, line, party, product, transition
 from tests.integration.platform_access.support import SALES_NO_COSTS, create_role, member_with_role
@@ -371,6 +375,57 @@ async def test_ac4_archive_in_use(client: httpx.AsyncClient, ws: Workspace) -> N
     )
     assert listed["items"] == []
     problem(await client.delete(url, headers=_if(ws, 2)), 404)
+
+
+async def test_ac4_archive_and_set_agent_at_the_same_time(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The order side locks the agreement FOR SHARE: an archive waits for it and then sees the
+    order (409), and an order waiting on an archive no longer finds the agreement."""
+    agent = await representative(client, ws)
+    gulf_buyer = await buyer(client, ws, "AE")
+    gcc = await agreement(client, ws, agent)
+    url = f"{AGREEMENTS}/{gcc['id']}"
+
+    # An order is being pointed at the agreement (as set_agent does) while it is archived.
+    so = await order(client, ws, gulf_buyer)
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        picked = await CommissionAgreementRepository(s).active_for_agent(
+            uuid.UUID(agent), share=True
+        )
+        assert [str(a.id) for a in picked] == [gcc["id"]]
+        row = await s.get(SalesOrder, uuid.UUID(so["id"]))
+        assert row is not None
+        row.agent_id, row.commission_agreement_id = uuid.UUID(agent), picked[0].id
+        await s.flush()
+        archiving = asyncio.create_task(client.delete(url, headers=_if(ws, 1)))
+        await asyncio.sleep(0.5)
+        assert not archiving.done()
+    err = problem(await archiving, 409, "agreement_in_use")
+    assert err["details"]["sales_orders"] == [so["ref"]]
+
+    # Once no open order uses it, the agreement is being archived (archive's own lock and write,
+    # after its check) while other orders' representative is set: they wait, then don't find it.
+    so = await ok(await client.get(f"{SO}/{so['id']}", headers=ws.headers()))
+    await ok(await set_agent(client, ws, so, {"agent_id": None}))
+    other, third = await order(client, ws, gulf_buyer), await order(client, ws, gulf_buyer)
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        locked = await CommissionAgreementRepository(s).get_one(uuid.UUID(gcc["id"]), lock=True)
+        assert locked is not None
+        locked.archived_at = clock.now()
+        await s.flush()
+        picking = asyncio.create_task(set_agent(client, ws, other, {"agent_id": agent}))
+        explicit = asyncio.create_task(
+            set_agent(client, ws, third, {"agent_id": agent, "commission_agreement_id": gcc["id"]})
+        )
+        await asyncio.sleep(0.5)
+        assert not picking.done()
+        assert not explicit.done()
+    read = await ok(await picking)
+    assert read["agent_id"] == agent
+    assert read["commission_agreement_id"] is None
+    assert [w["code"] for w in read["warnings"]] == ["no_agreement"]
+    problem(await explicit, 404, "agreement_not_found")
 
 
 # ---------------------------------------------------------------- AC5

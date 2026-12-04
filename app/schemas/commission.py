@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.access_policy import FieldClass
 from app.core.order_constants import (
     CommissionAgreementStatus,
     CommissionBasis,
@@ -96,6 +97,17 @@ class CommissionAgreementUpdate(StrictModel):
         )
         if empty:
             raise ValueError(f"These fields can't be emptied: {', '.join(empty)}.")
+        # A null scope would be ambiguous (keep it, or cover everyone?): [] covers everyone.
+        null_scope = sorted(
+            name
+            for name in ("scope_buyer_ids", "scope_countries")
+            if name in self.model_fields_set and getattr(self, name) is None
+        )
+        if null_scope:
+            raise ValueError(
+                f"Send a list, not null, for {', '.join(null_scope)}: an empty list covers every "
+                "buyer or country."
+            )
         return self
 
 
@@ -119,6 +131,12 @@ class CommissionAgreementRead(BaseModel):
     status: CommissionAgreementStatus
     notes: str | None
     version: int
+    # Whether the caller sees the terms; false means `rate_pct` and `amount` are null because
+    # they are hidden, not because they are empty (ADR 0411, the ADR 0145 flags).
+    costs_visible: bool = False
+    # Field classes (cost, margin) on sales orders hidden from the caller; the terms are hidden
+    # when either is.
+    hidden_fields: list[FieldClass] = Field(default_factory=list)
 
 
 class AgreementCandidate(BaseModel):

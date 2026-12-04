@@ -226,19 +226,32 @@ class FakeAgreements:
         self.rows: dict[uuid.UUID, CommissionAgreement] = {}
         self.open_refs: list[str] = []
         self.added: list[CommissionAgreement] = []
+        self.archived_parties: set[uuid.UUID] = set()
+        # How each read for an order locked the agreements: ("get_one" | "active", share).
+        self.reads: list[tuple[str, bool]] = []
 
-    async def parties(self, ids: Any) -> dict[uuid.UUID, PartyFacts]:
-        return {i: self._parties[i] for i in ids if i in self._parties}
+    async def parties(
+        self, ids: Any, *, include_archived: bool = False
+    ) -> dict[uuid.UUID, PartyFacts]:
+        return {
+            i: self._parties[i]
+            for i in ids
+            if i in self._parties and (include_archived or i not in self.archived_parties)
+        }
 
     async def names(self, ids: Any) -> dict[uuid.UUID, str]:
         return {i: self._parties[i].name for i in ids if i in self._parties}
 
     async def get_one(
-        self, agreement_id: uuid.UUID, *, lock: bool = False
+        self, agreement_id: uuid.UUID, *, lock: bool = False, share: bool = False
     ) -> CommissionAgreement | None:
+        self.reads.append(("get_one", share))
         return self.rows.get(agreement_id)
 
-    async def active_for_agent(self, agent_id: uuid.UUID) -> list[CommissionAgreement]:
+    async def active_for_agent(
+        self, agent_id: uuid.UUID, *, share: bool = False
+    ) -> list[CommissionAgreement]:
+        self.reads.append(("active", share))
         return [r for r in self.rows.values() if r.agent_id == agent_id and r.status == "active"]
 
     async def open_orders_using(self, agreement_id: uuid.UUID) -> list[str]:
@@ -549,3 +562,69 @@ async def test_pick_refuses_a_party_that_isnt_a_representative() -> None:
     with pytest.raises(UnprocessableError) as err:
         await w.service.pick_for_order(w.buyer.id, buyer_id=w.buyer.id, on=ON)
     assert err.value.details == {"code": "party_role_mismatch"}
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_pick_locks_the_agreements_it_reads_for_share() -> None:
+    """An archive running at the same time waits for (or is seen by) the order's transaction."""
+    w = _world()
+    gcc = _row(w, scope_countries=["AE"])
+    await w.service.pick_for_order(w.agent.id, buyer_id=w.buyer.id, on=ON)
+    await w.service.pick_for_order(w.agent.id, buyer_id=w.buyer.id, on=ON, explicit_id=gcc.id)
+    assert w.repo.reads == [("active", True), ("get_one", True)]
+
+
+async def test_an_archived_buyer_keeps_its_country_for_matching() -> None:
+    w = _world()
+    gcc = _row(w, scope_countries=["AE"])
+    w.repo.archived_parties.add(w.buyer.id)
+    pick = await w.service.pick_for_order(w.agent.id, buyer_id=w.buyer.id, on=ON)
+    assert pick.commission_agreement_id == gcc.id
+
+
+@pytest.mark.parametrize("amount", ["0", "-5"])
+async def test_a_fixed_amount_must_be_positive(amount: str) -> None:
+    w = _world()
+    with pytest.raises(UnprocessableError) as err:
+        await w.service.create(
+            _create(
+                agent_id=str(w.agent.id),
+                basis="fixed_per_order",
+                rate_pct=None,
+                amount=amount,
+                currency="USD",
+            )
+        )
+    assert err.value.details == {"code": "basis_fields_invalid"}
+    assert "more than 0" in str(err.value)
+    assert w.repo.added == []
+
+
+@pytest.mark.parametrize("name", ["scope_buyer_ids", "scope_countries"])
+def test_update_refuses_a_null_scope(name: str) -> None:
+    with pytest.raises(ValidationError, match=name):
+        CommissionAgreementUpdate.model_validate({name: None})
+    assert CommissionAgreementUpdate.model_validate({name: []}).model_dump()[name] == []
+
+
+@pytest.mark.parametrize(
+    ("policy", "hidden"),
+    [
+        (AccessPolicy.for_role(Role.VIEWER), {FieldClass.COST, FieldClass.MARGIN}),
+        (SALES_NO_COSTS, {FieldClass.COST, FieldClass.MARGIN}),
+        (MARGIN_ON_ORDERS, {FieldClass.MARGIN}),
+        (AccessPolicy.for_role(Role.SALES), set()),
+    ],
+    ids=["viewer", "sales-without-costs", "margin-hidden-on-orders", "sales"],
+)
+async def test_the_read_says_which_terms_are_hidden(
+    policy: AccessPolicy, hidden: set[FieldClass]
+) -> None:
+    w = _world(policy)
+    row = _row(w)
+    read = await w.service.get(row.id)
+    assert set(read.hidden_fields) == hidden
+    assert read.costs_visible is (not hidden)
+    assert (read.rate_pct is None) is bool(hidden)
