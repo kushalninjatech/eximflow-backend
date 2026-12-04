@@ -1,0 +1,186 @@
+# Lessons log: problems we hit and how we solved them
+
+Every orchestrator and build agent reads this before starting. **When you get stuck on something and solve it, add an entry** (newest first within its section): what happened, the fix, and the rule that prevents it. Keep entries short, concrete and reusable. Use this format:
+
+```
+### <short title> (<date>, <session or ticket>)
+- **Symptom:** what you saw (error text, failing test, stuck step)
+- **Cause:** why it happened
+- **Fix:** what solved it (commands, files)
+- **Rule:** what to do from now on
+```
+
+This file is append-only and not single-writer: any session or agent may add entries, in a docs PR or alongside a ticket's PR. Rules that build agents must follow every time also go into `docs/AGENT_BRIEF.md` "Lessons from review". Policies for orchestrators also go into `ORCHESTRATOR.md` §3.
+
+---
+
+## Coordination between parallel orchestrator sessions
+
+### Another session's build agents wrote into my docs worktree (2026-12-04, s5 + de)
+- **Symptom:** eximflow-de's #220 and #199 builders, told to read LESSONS.md, appended entries to it in **my** `agents-lessons` worktree (where the file existed, before #446 merged): one local commit and one uncommitted edit.
+- **Cause:** the file existed only in that worktree, and "read and add lessons" was taken as permission to write there.
+- **Fix:** kept the entries, committed them locally, and shipped them in the next lessons PR.
+- **Rule:** build agents put new lessons in their own worktree's `.scratch/PR.md` under "Lessons". The orchestrator moves them into LESSONS.md in a docs PR. Agents never edit files in another worktree.
+
+### Two sessions fixed the same dev breakage: dev ended up with neither copy (2026-12-04, s5 + f4)
+- **Symptom:** a train merge left the `# --- #40 AI runs API` block twice in `app/core/copy.py` (mypy: 8 `no-redef`). Session s5 opened #435 and session f4 opened #436, and each removed one copy. With both merged, mypy failed with `attr-defined` because the block was gone. #442 restored it.
+- **Cause:** both sessions saw dev red at the same time and neither checked for an open fix.
+- **Fix:** restore exactly one copy (#442).
+- **Rule:** when dev breaks, first run `gh pr list -R kushalninjatech/eximflow-backend --state open --search "fix in:title"` and check the other sessions (`ListAgents`, then `SendMessage`). If a fix PR already exists, comment on it; don't open a second one. Keep the hotfix PR to the fix only.
+
+### A merged train can leave an append-only block twice (2026-12-04, s5)
+- **Symptom:** an identical `# --- #<issue> …` block appears twice in a shared append-only file (`copy.py`, `deps.py`, `router.py`).
+- **Cause:** after a train merge, the conflict resolution kept "ours" for a hunk whose "theirs" already held the same block.
+- **Rule:** after every train merge, run `uv run mypy` (catches redefinitions) and `grep -c "# --- #<issue>" <file>` for each append-only block the train touched.
+
+---
+
+## Country-pack tickets (E07)
+
+### Raising ROW_FLOOR automatically (2026-12-04, s5)
+- `uv run python scripts/agents/floor_auto.py <CC> <issue>` reads `tier_of(get_pack(code)).rows` and raises `pack_baseline.ROW_FLOOR[code]`, never lowering it. Run it on each pack ticket branch as an orchestrator commit.
+
+### EU and member-state tests pinned exact sets too (2026-12-04, #197 #211 #218)
+- **Symptom:** all three EU builders, running in parallel, stopped on six exact-set assertions:
+  - `test_pack_facts.py`: EU retention member states, IT retention codes, IT/FR e-invoice lists
+  - `test_registrations.py`: `codes("DE")`
+  - `test_country_packs_endpoints.py`: EU retention member states
+  - `test_eu_customs.py`: IMPORT_DECLARATION stays generic
+- **Fix:** one test-only branch, `t/packs-premise-eu`, merged into all three siblings, which checks the existing values are present. DE's own rows stay exact, because they test member-state isolation.
+- **Rule:** before dispatching a pack wave, grep that pack's tests for `== {`, `== [` and `codes(` on the lists the wave will extend, and fix those premises first in one test-only branch. That's cheaper than a stop per ticket.
+
+### Deep-pack tickets stop on tests that pin today's pack contents (2026-12-04, #113 #129 #143 #159 #183 #114 #148)
+- **Symptom:** every builder stopped, correctly, because an existing test failed and the ticket forbids editing tests. Seen so far:
+  1. `tests/packs/test_pack_facts.py::test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts` lists packs that may only carry verified facts. A Deep ticket adds `to_verify` facts (TICKET_STANDARD §10).
+  2. `tests/packs/test_coverage.py` `EXPECTED[<cc>]`: the computed depth rises.
+  3. `tests/packs/test_programmes.py::test_us_drawback_types_follow_19_usc_1313` pinned the exact US parameter set.
+  4. `tests/packs/test_customs_schemas.py` used AE as its example of "a pack with no declaration schema".
+  5. A previous ticket's own test pinned the exact `keyed_facts()` of its pack (`test_mx.py`, `test_ae.py`).
+- **Fix:**
+  - 1, 3, 4 and 5: a test-only premise fix (its own PR, or its own branch at the head of the next train): remove the pack from the list, compare against a subset, move the example to `_global`.
+  - 2: an orchestrator commit on the ticket's branch with the computed row.
+- **Rule:**
+  - Build agents: never assert the exact set of a pack's facts, keys, parameters, notes, treatments or declarations. Assert that yours are present (`>=`), because later tickets for the same pack add more.
+  - If `test_coverage.py` EXPECTED or `tests/packs/pack_baseline.py` ROW_FLOOR fails only because your pack got deeper, don't stop and don't edit them. Report the new values in the PR. The orchestrator sets them.
+  - Put this sentence in every pack ticket's dispatch `extra`.
+
+### Computing the coverage row and tier rows for a pack (2026-12-04, s5)
+Run in the ticket's worktree (orchestrator; these values go into `test_coverage.py` EXPECTED and `pack_baseline.py` ROW_FLOOR, and a floor only ever goes up):
+```
+uv run python -c "import sys; from tests.packs.test_coverage import depths; print(' '.join(depths(sys.argv[1]).values()))" AE
+uv run python -c "import sys; from app.packs.registry import get_pack; from app.services.country_pack_service import tier_of; [print(r.row.value, r.depth.value) for r in tier_of(get_pack(sys.argv[1])).rows]" AE
+```
+
+### A pack can't express the law with today's core types: stop, then write a core ticket (2026-12-04, #166 → #444)
+- **Symptom:** South Africa charges import VAT on (customs value + 10 %) + duties. `ImportLevy.base` can only sum the customs value and earlier levies.
+- **Fix:** the builder stopped. The orchestrator wrote core ticket #444 (`base_uplift`, exempt origins, a pure `levy_base` helper) and noted on #93 and #166 how to use it.
+- **Rule:** never fake the law with a pseudo-levy (it lands in landed cost) or an invented rate. Stop, comment, and add a small core ticket.
+
+### Official sources that block automated reads (2026-12-04, #143 #148 #183 #190)
+- **Symptom:** the sites below don't answer automated reads:
+  - `sat.gob.mx` returns 504 and `diputados.gob.mx` times out.
+  - `ecfr.gov` redirects to a block page.
+  - EUR-Lex returns empty pages.
+- **Fix:**
+  - **Mexico:** cite the official URL **and** the Internet Archive copy that was actually read.
+  - **US:** use `govinfo.gov` / `federalregister.gov` for the CFR.
+  - **EU:** use `op.europa.eu` / `publications.europa.eu` for the Official Journal.
+- **Rule:** `law.cornell.edu` and other mirrors are not official sources (review rejects them). If no official copy is reachable, leave the fact out with a TODO-verify note and a register entry.
+
+---
+
+## Build tickets (core modules)
+
+### A "must agree" guard over N records has to be transitive (2026-12-04, #199 review)
+- **Symptom:** review blocker: merge compared each source only with the target and skipped currency when either side had none. Target with no valued lines + source USD + source EUR passed, and the merged shipment held two currencies (which `_check_currency` forbids on every line add).
+- **Cause:** a pairwise "target vs each" check with a "None agrees with anything" escape isn't transitive: None matches A and B, but A ≠ B.
+- **Fix:** collect the non-null values across target **and** all sources, report the field when there is more than one. Read the value from the source of truth (line `value_currency`), not from a derived header column (`value_currency` on the shipment only counts lines with an amount).
+- **Rule:** whenever a field may be "unset = compatible", test target-unset with two sources that differ from each other. Also compare free-text fallbacks (e.g. `consignee_text` when `consignee_id` is None), or two different typed values compare as `None == None`.
+
+### Moving rows between parents: find every table that points at them (2026-12-04, #199 review)
+- **Symptom:** split/merge guarded containers and the packing list, but `lot_allocations` (`shipment_id` + `shipment_line_id`) and `export_licence_drawdowns` also point at shipment lines. A part split left a 100 KGM allocation on a 60 KGM line; a merge left records on the cancelled shipment.
+- **Fix:** 409 `line_reserved {shipment_id, line_id, line_no, kinds}` for lines with an active allocation or unreversed drawdown; shipment-level drawdowns on a merge source are a `merge_has_children` kind. Recorded in the ADR. Used existing repositories (`LotAllocationRepository.active_for_target`, `ExportLicenceDrawdownRepository.for_shipment`); no repository edits.
+- **Rule:** before moving, splitting or re-parenting rows, run `grep -rn "ForeignKey(\"<table>.id\"" app/models` and decide for each hit: carry over, refuse, or document. Refusing with a clear 409 is the safe default when the related record holds a quantity. For `shipment_lines` today the hits are container contents, packing-list packages, lot allocations, licence drawdowns and quality inspections.
+
+### A route's x-screens must equal its API_PLAN row, even when the ticket names fewer (2026-12-04, #199)
+- **Symptom:** `tests/scripts/test_api_coverage.py::test_every_mapped_route_carries_the_plans_screens` failed: `POST /shipments/merge: x-screens ['SHP-17'] but the plan maps ['SHP-17', 'SHP-22']`. The ticket said `openapi_extra=screens("SHP-17")`, but split, merge and duplicate share one plan row that maps both screens.
+- **Cause:** the check compares each route's `x-screens` with its whole plan row, not with the ticket.
+- **Fix:** `screens("SHP-17", "SHP-22")`, as the sibling duplicate route already had. Recorded under "Decisions I made". Paths, operationIds and shapes stayed exactly as in the contract.
+- **Rule:** before writing `openapi_extra=screens(...)`, run `grep -n '<path>' docs/product/API_PLAN.md` and use the row's full screen list. Run `tests/scripts` early: it catches this in seconds.
+
+### Prove a lock-order test can fail (2026-12-04, #199)
+- **Symptom:** a "never deadlocks" test (two merges crossing the same shipments, `asyncio.gather`) passed on the first run, so it wasn't clear it tested anything.
+- **Fix:** made `lock_order` return request order for one run: the test failed with `DeadlockDetectedError`. Restored the file from a copy and checked `git diff` was empty.
+- **Rule:** for a concurrency guarantee, cross the requests (A into B and B into A), not just overlap them, and break the guard once locally to see the test fail. Never commit the broken version.
+
+### A new precondition on an existing flow breaks a test outside the ticket's paths (2026-12-04, #220)
+- **Symptom:** #220 makes `POST /documents/generate {type: DGD}` need a complete DG declaration (409 `dg_declaration_incomplete`). `tests/integration/e2e/test_core_v1_acceptance.py` step 07 generates a DGD straight from product data and expects 201. The e2e file is not in the ticket's verification paths, so the ticket's own commands stay green.
+- **Cause:** the ticket deliberately changes the flow's premise. Scoped runs only cover the ticket's own tests.
+- **Fix:** the builder left the test alone, finished the ticket, and listed the test with the exact setup it now needs under "Premise fixes needed" in the PR.
+- **Rule:** when a ticket adds a guard to an existing flow (a new 409/422 before an action that used to succeed), run `grep -rn '<the flow's key, e.g. "DGD">' tests` and read every hit, e2e included. Report each conflict as a premise fix; don't edit it.
+- **Follow-up (review round):** the reviewer still rated it a blocker, because a note at the bottom of the PR reads as "done". Put a `> **Blocker: needs approval**` line right under `Closes #<n>`, name the failing test id and its error code, and add the e2e reproduction (`ACCEPTANCE_CASES=IN scripts/agents/docker-gate.sh uv run pytest -x tests/integration/e2e/test_core_v1_acceptance.py`). The fix round can't clear it either: the orchestrator approves a test-only premise commit.
+
+### Pair rows from two loaders by key, never by position (2026-12-04, #220 review)
+- **Symptom:** review flagged `zip(rows, master.lines, strict=True)` in a compose loader step: shipment-line rows paired with `LineSnap`s by index.
+- **Cause:** it assumes no earlier loader step (and no later ticket appending to the chain) reorders, merges or filters `master.lines`. If one does, `strict=True` raises a 500, or values land on the wrong line.
+- **Fix:** a dict keyed by the natural key (`{row.line_no: row.id}`, unique per shipment), then look up each snap line.
+- **Rule:** when you join two lists that came from different queries or steps, join on a unique key, not on order. Also avoid `row_`/`row` style shadowing next to it.
+
+### Audit "from" values come from the row, not from an assumption (2026-12-04, #220 review)
+- **Symptom:** a finalise hook audited `status: draft -> final` even when the row was already `final` (a re-print after product data changed).
+- **Rule:** capture `before = row.status` before you change it, and audit `{from: before, to: row.status}`. Add a test for the path where the "from" isn't the obvious one.
+
+### Extending a built-in compose template without changing other documents' bytes (2026-12-04, #220, #233)
+- **Symptom:** `tests/services/compose/test_rtl_view.py` pins the sha256 of every English built-in rendered on the sample data. A new block in a template changes that hash.
+- **Cause:** the Jinja environment uses `trim_blocks` and `lstrip_blocks`.
+- **Fix:** put new sections on their own lines between `{% if x %}` … `{% endif %}`. With the value absent, those lines vanish completely. Inline additions go in the middle of an existing line, never at its end: a block tag at the end of a line also removes that line's newline. Give the view the key always (`None` when absent), because `StrictUndefined` fails on a missing key.
+- **Rule:** after changing a built-in template, run `tests/services/compose` and keep a copy of the old template as a constant in your test, to prove that output without your data is byte for byte unchanged (see `tests/services/test_si_draft_service.py`, `tests/services/test_dg_declaration_service.py`).
+
+---
+
+## Merge trains and stacking
+
+### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
+- **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
+- **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.
+- **Fix:** a per-ticket `approved` arg (e.g. "commits 702c7e80 and b5091e57: tests/packs/test_coverage.py, pack_baseline.py, test_ae.py") that the checker prompt includes.
+- **Rule:** whenever a branch carries orchestrator commits, pass `approved`.
+
+### Stacking branches of different tickets: the expected conflicts (2026-12-04, s5)
+- `docs/reference/VERIFY.md`: generated. Take either side, then run `make verify-report`.
+- `tests/packs/test_coverage.py` EXPECTED: adjacent rows conflict. Keep "ours", then set each conflicting country's row to the value **computed on that branch** (snippet above). Never hard-code a row for a country whose ticket isn't on that branch yet: that made two intermediate dev commits fail `test_coverage[EU]`.
+- `docs/reference/verify_register.yaml`: two tickets appended blocks at the same spot. Keep both (`ours + theirs`), then check that the file still loads with `yaml.safe_load` and that each country's entry count matches its tickets.
+- `scripts/agents/train_resolve.py` can't do any of these: it stops on non-prefix hunks. Use `uv run python scripts/agents/stack_fix.py <CC …>` instead: it handles all three and falls back to train_resolve for the rest.
+
+### Build the next wave on the unmerged train tail (2026-12-04, s5)
+- **Problem:** waiting for a train's CI and its sequential merges (~35 min) before building the next ticket for the same country wastes time.
+- **Fix:** create the next wave's worktrees from the train tail branch (`git worktree add -b t/<n>-… <wt> origin/<tail-branch>`). Pass `base: "origin/<tail-branch>"` (or a sha) in the workflow's ticket args, so the checker and reviewer diff against the base and see only the ticket. After the train merges, the next train step merges the tail's final branch, then dev (`train_next.sh` does it).
+
+### Re-running review on a ticket that stopped after building (2026-12-04, s5)
+- **Problem:** the builder stopped on a test premise but the code is done. Re-running the workflow would rebuild it.
+- **Fix:** `batch-wave.workflow.js` takes `prebuilt: "<sha>"` per ticket. It then skips the build and runs check → review → fix.
+- **Rule:** in that ticket's `risks`, tell the checker and reviewer which commits are orchestrator-approved (premise fixes, coverage rows). Otherwise the checker reports them as scope violations, sets `pass=false`, and triggers a useless fix round.
+
+---
+
+## Tooling gotchas
+
+### zsh doesn't word-split $var (2026-12-04, s5)
+- **Symptom:** `for r in $refs` passed "a b" as one argument, so git merge failed on a bad ref.
+- **Rule:** in zsh, pass lists as function arguments (`run wt ref1 ref2` with `"$@"`) or use `${=refs}`.
+
+### A scratch file named after a stdlib module breaks Python (2026-12-04, s5)
+- **Symptom:** `ImportError: cannot import name 'copy' from 'copy' (/…/scratchpad/copy.py)` when running a helper from the scratchpad.
+- **Rule:** never save scratch files as `copy.py`, `json.py`, `types.py` or any other stdlib name next to a script you run. Keep helper scripts in their own folder.
+
+### macOS bash is 3.2 (2026-12-04, s5)
+- **Symptom:** `declare: -A: invalid option`.
+- **Rule:** no associative arrays or other bash-4 features in scripts. Use Python for anything non-trivial.
+
+### The register check scans docs too (2026-12-04, s5)
+- **Symptom:** `tests/scripts/test_verify_report.py::test_every_todo_verify_in_the_repository_has_an_entry` failed on a docs-only PR.
+- **Cause:** the literal marker (TODO followed by `(verify)`) anywhere in the repo, Markdown included, must have a `verify_register.yaml` entry.
+- **Rule:** in docs, write "TODO-verify note" rather than the literal marker. Always run `tests/scripts` before pushing a docs PR.
+
+### `uv run` warns about VIRTUAL_ENV in worktrees (known, harmless)
+- `warning: VIRTUAL_ENV=… does not match the project environment path .venv` appears in every worktree. Filter it with `grep -v VIRTUAL_ENV` when you parse output.

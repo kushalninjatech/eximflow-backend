@@ -85,7 +85,9 @@ When the ticket and brief are silent on a product detail, choose the option safe
 
 ## Lessons from review (apply them every time)
 
-These came up in reviewed PRs; reviewers check each one.
+These came up in reviewed PRs; reviewers check each one. Also read `docs/agents/LESSONS.md` (problems already solved; if you get stuck and solve something new, add an entry there in your PR and say so in the PR description).
+
+- **Never assert the exact set of a pack's facts, keys, parameters, notes, treatments or declarations** in tests: assert yours are present (`>=`); later tickets add more. If `tests/packs/test_coverage.py` EXPECTED or `tests/packs/pack_baseline.py` ROW_FLOOR fails only because your pack got deeper, don't stop and don't edit them: report the new values in the PR.
 
 - **Status before version.** In a write, refuse a closed or wrong-status record (409 with its code) *before* `ensure_version`, so repeating an action with the old ETag still gets the meaningful 409, not 412. Copy the order in `outgoing_payment_service._locked`.
 - **Archived rows need the guard.** Any list or read that takes `include_archived` calls `ensure_can_see_archived(permissions, include_archived)` (`app/services/record_support.py`).
