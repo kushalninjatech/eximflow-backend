@@ -10,21 +10,21 @@
 |---|---|
 | All countries | 52 |
 | India | 31 |
+| European Union | 17 |
 | Saudi Arabia | 11 |
+| Mexico | 10 |
+| South Africa | 9 |
+| United Arab Emirates | 9 |
 | Brazil | 8 |
-| European Union | 8 |
 | Switzerland | 8 |
 | Türkiye | 8 |
 | United Kingdom | 8 |
-| Mexico | 3 |
-| South Africa | 3 |
+| Canada | 7 |
 | Bangladesh | 2 |
 | China | 2 |
-| United Arab Emirates | 2 |
 | United States | 2 |
 | Vietnam | 2 |
 | Australia | 1 |
-| Canada | 1 |
 | Egypt | 1 |
 | Hong Kong, China | 1 |
 | Japan | 1 |
@@ -41,7 +41,8 @@
 
 | Who checks | Items |
 |---|---|
-| customs broker | 45 |
+| customs broker | 63 |
+| tax adviser | 50 |
 | engineer | 41 |
 | tax adviser | 38 |
 | lawyer | 24 |
