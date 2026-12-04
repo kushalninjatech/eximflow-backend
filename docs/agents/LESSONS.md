@@ -96,6 +96,27 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Build tickets (core modules)
 
+### Exact-set inventory tests stop core tickets too (2026-12-05, de: #295 #308 #316 #324)
+- **Symptom:** builders stopped, or the train tail failed, on tests that pin a whole registry: the report catalogue (`test_seven_p0_reports_and_their_screens`), every report having rows in a P0-only fixture, the timer kinds (`test_default_registry_handles_cutoff_reminders`), the `ViewPage` enum (`test_view_pages_widened.py`), import kinds per role (`test_kinds_per_role`), and the per-type English snapshot (`test_rtl_view.py`).
+- **Fix:**
+  - If the test can be a lower bound on dev today, open a test-only PR (#456, #464, #478).
+  - If the new member doesn't exist on dev yet (`ImportKind.LEADS`, the `LABELS` snapshot hash), make an orchestrator commit on the ticket's branch and pass it as `approved`.
+  - A test that states a real invariant stays exact; the ticket meets it. Example: every report has a saved-view page.
+- **Rule:** the local tail run doesn't cover these (they live in other packages); only the tail's CI does. Budget one premise round per train.
+
+### A new report needs a migration (2026-12-05, #295)
+- **Symptom:** `POST /exports {"report": "lc"}` returned 409: `ck_exports_report_valid` lists the allowed report keys. The `saved_views.page` / `view_preferences.page` CHECKs list `report:<key>` pages too.
+- **Fix:** one small migration per report (owner reserved 0537 for lc, 0538 for sales), following 0300: the live values plus the new one, and a downgrade that deletes only those rows. Also append `ViewPage.REPORT_<KEY>`.
+- **Rule:** report tickets reserve a migration id up front.
+
+### Lists must respect the member's entity scope (2026-12-04, #74 #308 reviews)
+- **Symptom:** a new service listed every legal entity / case. A member limited to entity A saw B's ids and countries.
+- **Rule:** any new read that lists workspace records filters by `ctx.entity_scope` (ADR 0130), like `EntityService.list`, and has a test with a scoped member. A lookup that must see across scopes (e.g. "does this thread already have a case?") uses `execution_options(entity_scope=False)` deliberately.
+
+### A fix agent may edit the ticket's OWN new test files (2026-12-05, #284)
+- **Symptom:** a fix agent refused (and was blocked) to update an assertion in the ticket's own new test file, quoting "existing tests may not be edited".
+- **Rule:** that rule protects tests that exist on `origin/dev`. Files the branch added are the ticket's own. Say so in the fix prompt when the review touches them.
+
 ### Tests that read events must not rely on row order (2026-12-04, #235 → #443)
 - **Symptom:** `test_supplier_rfqs_api` failed on dev about one run in three: `events[-1]` was not the event the test expected.
 - **Cause:** the events query has no `ORDER BY`, so two events written in the same transaction come back in any order.
@@ -151,6 +172,22 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### Keep-both can leave dead code; diff dev against the CI-tested tail (2026-12-05, de)
+- **Symptom:** after the train merges, dev's `compose/loader.py` had an unreachable second `return await self.dg_declaration(...)` under the real return. Keep-both resolved a hunk whose two sides were different versions of the same chain. mypy, ruff and the tests all passed.
+- **Fix:** removed it on the next train branch.
+- **Rule:**
+  - `scripts/agents/keep_both_merge.py` keeps one side when it contains the other.
+  - After merging train steps, run `git diff origin/<tail-branch> origin/dev -- <shared files>`. The only differences should be the later tickets' blocks.
+
+### Restoring API_PLAN rows: match on the route cell, never the whole line (2026-12-05, de)
+- **Symptom:** after a merge, API_PLAN.md had the totals table twice and one route row twice. Rows from the other side were re-inserted when only their generated status cell differed. Totals rows also start with `` | ` ``.
+- **Rule:** the identity of a row is its first cell, and only when that cell holds a route (contains `/`). `keep_both_merge.py` restores missing rows from `MERGE_HEAD` this way. `train_finish.sh` refuses to push with duplicated route rows or a new duplicated `# --- #N` block.
+
+### Merge helpers for core-ticket trains (2026-12-05, de)
+- `scripts/agents/train_go.sh <n> <branch> <prev-branch> <pr#>`: merges the previous train branch's final state, then dev, resolves append conflicts keep-both, regenerates docs, runs lint/mypy/imports/one head/tests/scripts, pushes, cancels the CI the push starts, and squash-merges the PR. It stops at the first problem.
+- `train_finish.sh <branch>` is the check-and-push half; `keep_both_merge.py` is the resolver.
+- For a stack built on another train's unmerged tail: merge that tail into the branch (no rebase), re-chain the migration, and then use the same scripts.
+
 ### `train_resolve.py` can drop hand-written API_PLAN rows (2026-12-04, s4)
 - **Symptom:** after a train merge, `tests/scripts/test_api_coverage` failed: #45's `GET /exceptions` row had gone from `docs/product/API_PLAN.md`.
 - **Cause:** the resolver keeps one side of API_PLAN.md, and that file has rows written by hand, not just generated statuses.
@@ -202,6 +239,15 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### `/usr/bin/timeout` strips `DYLD_*` (2026-12-05, de: train tails, #317)
+- **Symptom:** WeasyPrint tests skipped (or `test_labels_document` failed) inside the Docker gate even with `env DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` in the command.
+- **Cause:** `/usr/bin/timeout` is SIP-protected, so macOS drops `DYLD_*` for it and everything it starts.
+- **Rule:** put no `timeout` between `env DYLD…` and `uv`: `docker-gate.sh env EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib uv run pytest …`. Check the skip count.
+
+### A PR watcher must not treat "no checks yet" as done (2026-12-05, de)
+- **Symptom:** a watcher reported the tail finished seconds after the push: the rollup was empty, so "0 pending" was true.
+- **Rule:** require at least one check, or watch the run itself (`gh run view <id> --json status`).
 
 ### Never edit a bash script while a background job is running it (2026-12-04, s4)
 - **Symptom:** a background `ship.sh` died with a syntax error at a line that had nothing wrong with it, right after the script was edited.
