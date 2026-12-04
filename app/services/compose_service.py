@@ -251,7 +251,8 @@ class ComposeService:
         """--- #324 Label options belong to LABELS alone."""
         if req.options is not None and req.type is not ComposeDocType.LABELS:
             raise UnprocessableError(
-                copy.LABEL_SHEETS["options_not_supported"], details={"code": "options_not_supported"}
+                copy.LABEL_SHEETS["options_not_supported"],
+                details={"code": "options_not_supported"},
             )
 
     def _ensure_cost_access(self, doc_type: ComposeDocType | str) -> None:
