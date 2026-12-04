@@ -9,18 +9,32 @@
   {% if transport.forwarder %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.forwarder.name }}</td></tr>{% elif transport.carrier %}<tr><th>{{ t.parties.to }}</th><td colspan="3">{{ transport.carrier.name }}</td></tr>{% endif %}
 </table>
 <div class="parties">
-  <div class="party"><h3>{{ t.parties.shipper }}</h3>{{ m.block("shipper.text", seller.block) }}</div>
+  <div class="party"><h3>{{ t.parties.shipper }}</h3>{{ m.block("shipper.text", si.shipper if si and si.shipper else seller.block) }}</div>
   <div class="party"><h3>{{ t.parties.consignee }}</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
   {% if notify.text %}<div class="party"><h3>{{ t.parties.notify }}</h3>{{ m.block("notify.text", notify.lines) }}</div>{% endif %}
+  {% if si and si.also_notify %}<div class="party"><h3>{{ t.si.also_notify }}</h3><div class="block">{% for l in si.also_notify %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>{% endif %}
 </div>
 <table class="meta">
   {% if transport.place_of_receipt %}<tr><th>{{ t.transport.place_of_receipt }}</th><td>{{ transport.place_of_receipt }}</td></tr>{% endif %}
   {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
   {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
   {% if transport.place_of_delivery %}<tr><th>{{ t.transport.place_of_delivery }}</th><td>{{ transport.place_of_delivery }}</td></tr>{% endif %}
-  <tr><th>{{ t.terms.freight }}</th><td>{% if terms.incoterm in ["CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] %}{{ t.terms.freight_prepaid }}{% else %}{{ t.terms.freight_collect }}{% endif %}</td></tr>
+  <tr><th>{{ t.terms.freight }}</th><td>{% if si and si.freight %}{{ si.freight }}{% elif terms.incoterm in ["CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] %}{{ t.terms.freight_prepaid }}{% else %}{{ t.terms.freight_collect }}{% endif %}</td></tr>
   {% if lc %}<tr><th>{{ t.refs.lc_on_bl }}</th><td>{{ m.f("lc.number", lc.number) }}</td></tr>{% endif %}
 </table>
+{% if si and si.particulars %}
+<h3>{{ t.si.bl_particulars }}</h3>
+<table class="meta">
+  {% if si.transport_document %}<tr><th>{{ t.si.transport_document }}</th><td>{{ si.transport_document }}</td></tr>{% endif %}
+  {% if si.bl_form %}<tr><th>{{ t.si.bl_form }}</th><td>{{ si.bl_form }}</td></tr>{% endif %}
+  {% if si.originals %}<tr><th>{{ t.si.originals }}</th><td>{{ si.originals }}</td></tr>{% endif %}
+  {% if si.copies %}<tr><th>{{ t.si.copies }}</th><td>{{ si.copies }}</td></tr>{% endif %}
+  {% if si.freight_payable_at %}<tr><th>{{ t.si.freight_payable_at }}</th><td>{{ si.freight_payable_at }}</td></tr>{% endif %}
+  {% if si.marks %}<tr><th>{{ t.si.shipping_marks }}</th><td>{% for l in si.marks %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
+  {% if si.lc_clauses %}<tr><th>{{ t.si.lc_clauses }}</th><td>{% for l in si.lc_clauses %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
+  {% if si.instructions %}<tr><th>{{ t.si.special_instructions }}</th><td>{% for l in si.instructions %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
+</table>
+{% endif %}
 <p><strong>{{ t.goods.description_label }}</strong> {{ m.f("goods.description", goods.description) }}</p>
 <table class="grid">
   <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
