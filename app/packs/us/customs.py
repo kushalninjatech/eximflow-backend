@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Final
 
@@ -194,6 +194,10 @@ EXEMPTION_CITATIONS: Final[tuple[tuple[str, str], ...]] = (
     ("30.2(d)(2)", "NOEEI § 30.2(d)(2): goods to or from US territories"),
     ("30.2(d)(3)", "NOEEI § 30.2(d)(3): electronic transmissions and intangible transfers"),
     ("30.2(d)(4)", "NOEEI § 30.2(d)(4): goods to or from Guantanamo Bay Naval Base"),
+    # Kept because Appendix B lists it, but the owner decision on licensed lines (any code other
+    # than C33 needs an ITN, US-EEI-LICENSED-LINES) overrides it: `licence_rule` refuses a
+    # licensed line without an ITN whatever legend is cited, so this legend only stands on
+    # lines declared C33 until the expert sign-off says otherwise.
     (
         "30.2(d)(5)",
         "NOEEI § 30.2(d)(5): licensed goods destined for the US or international waters",
@@ -528,6 +532,25 @@ def eei_schedule_b_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
             )
 
 
+def eei_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    """In a USD declaration, a line's value at the port of export (what the low-value exemption
+    sums) is the line's declared value; a difference means one of them is wrong."""
+    if d.currency != "USD":
+        return
+    for line in d.lines:
+        value_usd = _decimal(line.data.get("value_usd"))
+        if line.value is None or value_usd is None:
+            continue
+        if abs(line.value - value_usd) > Decimal("0.01"):
+            yield warn(
+                f"lines.{line.line_no}.data.value_usd",
+                "value_usd_differs",
+                f"Line {line.line_no}'s value at the US port of export ({value_usd:,.2f} USD) "
+                f"differs from its declared value ({line.value:,.2f} USD); the low-value "
+                "exemption is checked on the port of export value.",
+            )
+
+
 def _eei_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
     citation = d.data.get("exemption_citation")
     return {
@@ -565,7 +588,14 @@ EEI: Final = DeclarationSchema(
         EventKind("exported", "Goods exported", CustomsEffect.EXITED, "Bill of lading or AWB"),
         EventKind("amendment", "EEI corrected in AES", CustomsEffect.AMENDED, "Correction note"),
     ),
-    rules=(itn_date_rule, licence_rule, low_value_rule, canada_rule, eei_schedule_b_rule),
+    rules=(
+        itn_date_rule,
+        licence_rule,
+        low_value_rule,
+        canada_rule,
+        eei_schedule_b_rule,
+        eei_value_rule,
+    ),
     facts=_eei_facts,
     notes=(
         "File the EEI in AES (AESDirect or your forwarder's software) and record the ITN; the "
@@ -586,7 +616,8 @@ EEI: Final = DeclarationSchema(
 # and that the CBP Form 3461 carries the same entry number as its CBP Form 7501.
 ENTRY_NUMBER: Final = r"[A-Z0-9]{3}-?\d{7}-?\d"
 ENTRY_NUMBER_HINT: Final = (
-    "filer code (3 characters), 7 digits and a check digit, like B76-0324527-8"
+    "filer code (3 characters), 7 digits and a check digit, like B76-0324527-8 (hyphens optional; "
+    "matched as XXX-NNNNNNN-N)"
 )
 # CBP Form 7501 Appendix 1: letters of the filer code become digits (A=1 ... I=9, J=1 ... R=9,
 # S=2 ... Z=9); every second digit is doubled (adding 1 and dropping the tens when over 9), the
@@ -661,6 +692,22 @@ def entry_check_digit(number: str) -> int | None:
     return (10 - total % 10) % 10
 
 
+def entry_number_canonical(number: str) -> str:
+    """The entry number as XXX-NNNNNNN-N, whether it was typed with hyphens or not, so a CBP Form
+    3461 and its 7501 match by number (the framework keeps the number as typed)."""
+    compact = number.replace("-", "")
+    if not re.fullmatch(r"[A-Z0-9]{3}\d{8}", compact):
+        return number
+    return f"{compact[:3]}-{compact[3:10]}-{compact[10]}"
+
+
+def _entry_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
+    return {
+        "entry_number": entry_number_canonical(d.number) if d.number is not None else None,
+        "released": CustomsEffect.CLEARED in effects,
+    }
+
+
 def entry_check_digit_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
     if d.number is None:
         return
@@ -718,6 +765,7 @@ ENTRY: Final = DeclarationSchema(
         EventKind("amendment", "Entry corrected", CustomsEffect.AMENDED, "Correction reference"),
     ),
     rules=(entry_check_digit_rule,),
+    facts=_entry_facts,
     notes=(
         "Your customs broker files the entry (CBP Form 3461 or ACE cargo release) in ACE; record "
         "the entry number here, then the release.",
@@ -729,7 +777,8 @@ ENTRY: Final = DeclarationSchema(
 # than the national holidays of 101.6(a). Counted on the US pack calendar (python-holidays,
 # federal) by app/services/calendars `due_date`, from the entry date of CBP Form 7501 Block 7
 # (the time of entry, 19 CFR 141.68). Nothing in the core counts a pack `Deadline` forward from a
-# declaration yet, so the due date isn't shown on the entry summary until a consumer reads this.
+# declaration yet (reported on #176 under its stop condition), so the due date isn't shown on the
+# entry summary until a consumer reads this; `summary_due_rule` warns meanwhile.
 # TODO(verify): the entry summary is due 10 working days after the entry date, counted on CBP
 # business days (weekdays except the 19 CFR 101.6(a) national holidays).
 ENTRY_SUMMARY_DEADLINE: Final = Deadline(
@@ -740,12 +789,31 @@ ENTRY_SUMMARY_DEADLINE: Final = Deadline(
 )
 
 
+def _entry_date(d: DeclarationInput) -> date | None:
+    raw = d.data.get("entry_date")
+    return date.fromisoformat(raw) if isinstance(raw, str) else None
+
+
+_SATURDAY: Final = 5
+
+
+def weekdays_after(start: date, days: int) -> date:
+    """`days` weekdays after `start`, holidays not skipped: the earliest the entry summary can
+    fall due (a federal holiday in between only moves it later)."""
+    day = start
+    for _ in range(days):
+        day += timedelta(days=1)
+        while day.weekday() >= _SATURDAY:
+            day += timedelta(days=1)
+    return day
+
+
 def entry_date_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
     """The summary is filed at or after the entry (Block 3 summary date, Block 7 entry date)."""
-    raw = d.data.get("entry_date")
-    if d.declaration_date is None or not isinstance(raw, str):
+    entered = _entry_date(d)
+    if d.declaration_date is None or entered is None:
         return
-    if d.declaration_date < date.fromisoformat(raw):
+    if d.declaration_date < entered:
         yield error(
             "data.entry_date",
             "summary_before_entry",
@@ -753,15 +821,42 @@ def entry_date_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         )
 
 
+def summary_due_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    """A pack-side approximation of ENTRY_SUMMARY_DEADLINE until the core counts declaration
+    deadlines on the US calendar: a summary dated after 10 weekdays from the entry may be late.
+    It counts weekdays only, so a federal holiday in between can make the warning early, never
+    silent when the summary is late.
+    Follow-up: replace it with the calendar-based due date once a core consumer exists (the
+    stop-condition report on #176)."""
+    entered = _entry_date(d)
+    if d.declaration_date is None or entered is None:
+        return
+    days = ENTRY_SUMMARY_DEADLINE.days
+    assert days is not None  # a day count, not months
+    earliest_due = weekdays_after(entered, days)
+    if d.declaration_date > earliest_due:
+        yield warn(
+            "declaration_date",
+            "summary_may_be_late",
+            f"The entry summary is due within {days} working days after the entry date: by "
+            f"{earliest_due.isoformat()} counting weekdays, later if a federal holiday falls in "
+            "between (19 CFR 142.12(b)). Check it was filed on time; a late summary can cost "
+            "liquidated damages.",
+        )
+
+
 def _summary_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
-    raw = d.data.get("entry_date")
+    entered = _entry_date(d)
     return {
-        "entry_number": d.number,
-        "entry_date": raw if isinstance(raw, str) else None,
-        "released": CustomsEffect.CLEARED in effects,
+        "entry_number": entry_number_canonical(d.number) if d.number is not None else None,
+        "entry_date": entered.isoformat() if entered is not None else None,
+        "summary_accepted": CustomsEffect.CLEARED in effects,
     }
 
 
+# The release belongs to the entry (CBP Form 3461 or ACE cargo release), also when the summary is
+# filed with it; the summary's own event is CBP's acceptance of it. That keeps one release per
+# import: recording a second one here would show a second clearance of the same goods.
 ENTRY_SUMMARY: Final = DeclarationSchema(
     number_label="Entry number",
     number_pattern=ENTRY_NUMBER,
@@ -777,16 +872,23 @@ ENTRY_SUMMARY: Final = DeclarationSchema(
         FieldSpec("entry_date", "Entry date", FieldKind.DATE),
     ),
     events=(
-        EventKind("release", "Released by CBP", CustomsEffect.CLEARED, "Release reference"),
+        EventKind(
+            "summary_accepted",
+            "Entry summary accepted by CBP",
+            CustomsEffect.CLEARED,
+            "Acceptance reference",
+        ),
         EventKind(
             "amendment", "Entry summary corrected", CustomsEffect.AMENDED, "Correction reference"
         ),
     ),
-    rules=(entry_check_digit_rule, entry_date_rule),
+    rules=(entry_check_digit_rule, entry_date_rule, summary_due_rule),
     facts=_summary_facts,
     notes=(
         "The entry summary (CBP Form 7501) is due within 10 working days after the time of entry, "
         "with estimated duties, unless it was filed with the entry.",
+        "Record CBP's release on the entry (CBP Form 3461 or cargo release), and the summary's "
+        "acceptance here.",
     ),
 )
 

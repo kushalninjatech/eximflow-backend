@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -200,6 +200,19 @@ def test_unstated_licence_code_warns_when_relying_on_the_exemption() -> None:
     assert ("lines.1.data.licence_code", "licence_code_unstated") in _warnings(EEI, d)
 
 
+def test_value_usd_differing_from_the_declared_value_warns() -> None:
+    line = replace(_line(1, "1000.00", licence_code="C33"), value=Decimal("3000.00"))
+    d = _eei(line)
+    assert ("lines.1.data.value_usd", "value_usd_differs") in _warnings(EEI, d)
+    # In another currency the two values differ by design.
+    assert ("lines.1.data.value_usd", "value_usd_differs") not in _warnings(
+        EEI, replace(d, currency="EUR", exchange_rate=Decimal("1.1"))
+    )
+    assert ("lines.1.data.value_usd", "value_usd_differs") not in _warnings(
+        EEI, _eei(_line(1, "1000.00", licence_code="C33"))
+    )
+
+
 def test_unknown_exemption_citation_refused() -> None:
     d = _eei(_line(1, "100.00"), exemption_citation="30.37(e)")  # reserved
     assert ("data.exemption_citation", "field_invalid") in _errors(EEI, d)
@@ -374,10 +387,51 @@ def test_entry_type_and_port_checked() -> None:
 def test_entry_events_release_clears() -> None:
     for dtype in (ENTRY, SUMMARY):
         assert dtype.schema is not None
-        release = dtype.schema.event("release")
-        assert release is not None
-        assert release.effect is CustomsEffect.CLEARED
         assert dtype.schema.event("amendment") is not None
+    assert ENTRY.schema is not None
+    release = ENTRY.schema.event("release")
+    assert release is not None
+    assert release.effect is CustomsEffect.CLEARED
+    # The summary has its own event, its acceptance; CBP's release stays on the entry, so one
+    # import isn't released twice.
+    assert SUMMARY.schema is not None
+    assert SUMMARY.schema.event("release") is None
+    accepted = SUMMARY.schema.event("summary_accepted")
+    assert accepted is not None
+    assert accepted.effect is CustomsEffect.CLEARED
+    assert accepted.name == "Entry summary accepted by CBP"
+    found = facts_of(SUMMARY, _entry(), frozenset({CustomsEffect.CLEARED}))
+    assert found["summary_accepted"] is True
+    assert facts_of(ENTRY, _entry(), frozenset({CustomsEffect.CLEARED}))["released"] is True
+
+
+@pytest.mark.parametrize("dtype", [ENTRY, SUMMARY], ids=["3461", "7501"])
+def test_entry_number_is_matched_in_one_form(dtype: DeclarationType) -> None:
+    assert customs.entry_number_canonical("B7603245278") == "B76-0324527-8"
+    assert customs.entry_number_canonical("B76-0324527-8") == "B76-0324527-8"
+    assert customs.entry_number_canonical("B760324527-8") == "B76-0324527-8"
+    with_hyphens = facts_of(dtype, _entry("B76-0324527-8"), frozenset())
+    without = facts_of(dtype, _entry("B7603245278"), frozenset())
+    assert with_hyphens["entry_number"] == without["entry_number"] == "B76-0324527-8"
+
+
+def test_summary_dated_after_ten_weekdays_warns() -> None:
+    assert customs.weekdays_after(date(2026, 11, 20), 10) == date(2026, 12, 4)
+    # Entry Wednesday 14 Oct 2026, no holiday in between: due Wednesday 28 Oct.
+    on_time = replace(_entry(entry_date="2026-10-14"), declaration_date=date(2026, 10, 28))
+    assert _warnings(SUMMARY, on_time) == set()
+    late = replace(on_time, declaration_date=date(2026, 10, 29))
+    assert _warnings(SUMMARY, late) == {("declaration_date", "summary_may_be_late")}
+    assert _errors(SUMMARY, late) == set()
+    # Entry Fri 20 Nov: the calendar due date is 7 Dec (Thanksgiving); a summary on 7 Dec warns
+    # (weekdays only, the message says a holiday moves it later), one on 4 Dec doesn't.
+    thanksgiving = replace(_entry(entry_date="2026-11-20"), declaration_date=date(2026, 12, 4))
+    assert _warnings(SUMMARY, thanksgiving) == set()
+    # The warning is never silent when the summary is past the real (calendar) due date.
+    calendar = calendar_for("US", date(2026, 11, 20))
+    real_due = due_date(customs.ENTRY_SUMMARY_DEADLINE, date(2026, 11, 20), calendar)
+    past_due = replace(thanksgiving, declaration_date=real_due + timedelta(days=1))
+    assert ("declaration_date", "summary_may_be_late") in _warnings(SUMMARY, past_due)
 
 
 # ------------------------------------------------------------------------------------- ISF
