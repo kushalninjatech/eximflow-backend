@@ -6583,7 +6583,7 @@ EVENT_LINES.update(
 
 # --- #235 supplier rfqs
 SUPPLIER_RFQS: Final[dict[str, str]] = {
-    "not_found": "We couldn't find that request for quotation.",
+    "rfq_not_found": "We couldn't find that request for quotation.",
     "product_not_found": "We couldn't find that product in this workspace.",
     "supplier_not_found": "We couldn't find that supplier in this workspace.",
     "not_a_supplier": "{name} isn't a supplier. Add the supplier role to ask them for a quote.",

@@ -182,7 +182,7 @@ class SupplierRfqService:
     async def get(self, rfq_id: uuid.UUID) -> SupplierRfqRead:
         rfq = await self._r.rfqs.get_one(rfq_id)
         if rfq is None:
-            raise _not_found("not_found")
+            raise _not_found("rfq_not_found")
         return (await self._reads([rfq]))[0]
 
     async def _reads(self, rows: Sequence[SupplierRfq]) -> builtins.list[SupplierRfqRead]:
@@ -564,7 +564,7 @@ class SupplierRfqService:
     async def _locked(self, rfq_id: uuid.UUID) -> SupplierRfq:
         rfq = await self._r.rfqs.get_one(rfq_id, lock=True)
         if rfq is None:
-            raise _not_found("not_found")
+            raise _not_found("rfq_not_found")
         return rfq
 
     @staticmethod
