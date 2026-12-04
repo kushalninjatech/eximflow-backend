@@ -6324,7 +6324,8 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
 
-# AI activity (screen AI-13): what a run did, in the words people see. Never model output.
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
 AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
     "message_intent": "Sorted an incoming message",
     "message_translate": "Translated a message",

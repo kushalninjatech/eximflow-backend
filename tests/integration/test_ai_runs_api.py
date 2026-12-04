@@ -27,6 +27,8 @@ from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.approval import Approval
 from app.models.audit import AuditLog
+from app.models.desk import DeskCase, DeskTurn
+from app.models.document import Document, DocumentField
 from app.models.shadow import ShadowRun
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.schemas.ai_run import AIRunRef
@@ -450,3 +452,131 @@ async def test_ac8_query_count(
     many = await statements(50)
     assert len(many) == len(few), (len(few), len(many))
     assert len(many) <= 20
+
+
+# ---------------------------------------------------------------- linked rows written earlier
+
+
+async def _early_transaction_links(
+    ws: Workspace, runner: Runner, *, desk: str | None = None
+) -> tuple[AIRunRef, uuid.UUID, uuid.UUID | None, uuid.UUID | None]:
+    """Open the caller's transaction, THEN run the model, then write the linked rows: their
+    `now()` defaults are the transaction start, earlier than the run's own `created_at`."""
+    approval_id, field_doc, case_id = new_id(), new_id(), None
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        started = (await s.execute(text("SELECT now()"))).scalar_one()
+        run = await runner.run()
+        assert started < run.created_at
+        doc = Document(
+            id=field_doc,
+            tenant_id=ws.tenant_id,
+            lineage_id=field_doc,
+            version=1,
+            is_current=True,
+            document_type_code="CI",
+            source="received",
+            status="in_review",
+            storage_key="documents/sha256/aa/x",
+            sha256="a" * 64,
+            mime_type="application/pdf",
+            size_bytes=10,
+            original_filename="ci.pdf",
+            render_status="pending",
+        )
+        s.add(doc)
+        await s.flush()
+        s.add(
+            DocumentField(
+                tenant_id=ws.tenant_id,
+                document_id=field_doc,
+                field_key="invoice.number",
+                status="needs_review",
+                ai_run_id=run.id,
+            )
+        )
+        s.add(
+            Approval(
+                id=approval_id,
+                tenant_id=ws.tenant_id,
+                automation="smart_inbox",
+                action_type="send_message",
+                summary="Synthetic reply",
+                payload={},
+                reasoning={},
+                route="require_approval",
+                route_reason="no_policy",
+                status="pending",
+                ai_run_id=run.id,
+            )
+        )
+        await s.execute(
+            insert(AuditLog).values(
+                tenant_id=ws.tenant_id,
+                actor_type="ai",
+                action="update",
+                subject_type="shipment",
+                subject_id=uuid.uuid4(),
+                ai_run_id=run.id,
+            )
+        )
+        if desk is not None:
+            case_id = new_id()
+            s.add(
+                DeskCase(
+                    id=case_id,
+                    tenant_id=ws.tenant_id,
+                    desk=desk,
+                    subject_type="shipment",
+                    subject_id=uuid.uuid4(),
+                )
+            )
+            await s.flush()
+            s.add(
+                DeskTurn(
+                    id=new_id(),
+                    tenant_id=ws.tenant_id,
+                    case_id=case_id,
+                    desk=desk,
+                    seq=1,
+                    trigger="event",
+                    status="completed",
+                    ai_run_id=run.id,
+                    started_at=run.created_at,
+                    finished_at=run.created_at,
+                )
+            )
+    return run, approval_id, field_doc, case_id
+
+
+async def test_links_written_before_the_run_row_are_found(
+    client: httpx.AsyncClient, ws: Workspace, runner: Runner
+) -> None:
+    run, approval_id, doc_id, _ = await _early_transaction_links(ws, runner)
+    detail = await get(client, ws, f"/ai/runs/{run.id}")
+    assert detail["links"]["documents"] == [str(doc_id)]
+    assert detail["links"]["audit_count"] == 1
+    assert detail["links"]["approval_id"] == str(approval_id)
+    assert detail["outcome"] == "waiting"
+    listed = (await get(client, ws, "/ai/runs"))["items"][0]
+    assert listed["id"] == str(run.id)
+    assert listed["outcome"] == "waiting"
+    assert listed["approval_id"] == str(approval_id)
+
+
+async def test_desk_run_links_job_filter_and_case(
+    client: httpx.AsyncClient, ws: Workspace, runner: Runner
+) -> None:
+    run, _, _, case_id = await _early_transaction_links(ws, runner, desk="sales")
+    other = await runner.run()
+    page = await get(client, ws, "/ai/runs", desk="sales")
+    assert ids(page) == [str(run.id)]
+    row = page["items"][0]
+    assert row["desk"] == "sales"
+    assert row["job"] == "sales_desk"
+    assert row["job_label"] == "Sales desk"
+    assert row["desk_case_id"] == str(case_id)
+    assert ids(await get(client, ws, "/ai/runs", job="sales_desk")) == [str(run.id)]
+    detail = await get(client, ws, f"/ai/runs/{run.id}")
+    assert detail["links"]["desk_case_id"] == str(case_id)
+    assert detail["job"] == "sales_desk"
+    assert str(other.id) not in ids(page)

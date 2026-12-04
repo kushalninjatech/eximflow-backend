@@ -6,7 +6,7 @@ import uuid
 from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select, text, tuple_, update
@@ -99,6 +99,11 @@ REFERENCED_RECORDS: dict[str, Any] = {
 }
 
 
+# Linked rows take the caller's transaction start, which precedes the run's own `created_at`
+# (taken during the model call). A day of slack keeps the lookup honest and still prunes partitions.
+LINK_SLACK = timedelta(days=1)
+
+
 @dataclass(frozen=True)
 class ApprovalLink:
     id: uuid.UUID
@@ -155,7 +160,7 @@ class AIRunViewRepository:
         """The latest approval proposed from each run."""
         stmt = (
             select(Approval.ai_run_id, Approval.id, Approval.status, Approval.desk_case_id)
-            .where(Approval.ai_run_id.in_(run_ids), Approval.created_at >= since)
+            .where(Approval.ai_run_id.in_(run_ids), Approval.created_at >= since - LINK_SLACK)
             .order_by(Approval.created_at, Approval.id)
         )
         found: dict[uuid.UUID, ApprovalLink] = {}
@@ -168,7 +173,7 @@ class AIRunViewRepository:
         self, run_ids: Sequence[uuid.UUID], since: datetime
     ) -> dict[uuid.UUID, DeskTurnLink]:
         stmt = select(DeskTurn.ai_run_id, DeskTurn.desk, DeskTurn.case_id).where(
-            DeskTurn.ai_run_id.in_(run_ids), DeskTurn.created_at >= since
+            DeskTurn.ai_run_id.in_(run_ids), DeskTurn.created_at >= since - LINK_SLACK
         )
         return {
             run_id: DeskTurnLink(desk, case_id)
@@ -181,7 +186,7 @@ class AIRunViewRepository:
     ) -> dict[uuid.UUID, int]:
         stmt = (
             select(AuditLog.ai_run_id, func.count())
-            .where(AuditLog.ai_run_id.in_(run_ids), AuditLog.created_at >= since)
+            .where(AuditLog.ai_run_id.in_(run_ids), AuditLog.created_at >= since - LINK_SLACK)
             .group_by(AuditLog.ai_run_id)
         )
         return {
@@ -191,7 +196,7 @@ class AIRunViewRepository:
     async def shadow_linked(self, run_ids: Sequence[uuid.UUID], since: datetime) -> set[uuid.UUID]:
         """Which of the runs a shadow run recorded (a result measured, not shown)."""
         stmt = select(ShadowRun.ai_run_ids).where(
-            ShadowRun.created_at >= since, ShadowRun.ai_run_ids.overlap(list(run_ids))
+            ShadowRun.created_at >= since - LINK_SLACK, ShadowRun.ai_run_ids.overlap(list(run_ids))
         )
         wanted = set(run_ids)
         return {
@@ -210,7 +215,7 @@ class AIRunViewRepository:
     async def calls(self, run_id: uuid.UUID, since: datetime) -> Sequence[LLMCall]:
         stmt = (
             select(LLMCall)
-            .where(LLMCall.ai_run_id == run_id, LLMCall.created_at >= since)
+            .where(LLMCall.ai_run_id == run_id, LLMCall.created_at >= since - LINK_SLACK)
             .order_by(LLMCall.created_at, LLMCall.attempt)
         )
         return (await self.db.execute(stmt)).scalars().all()
@@ -218,7 +223,9 @@ class AIRunViewRepository:
     async def documents(self, run_id: uuid.UUID, since: datetime) -> list[uuid.UUID]:
         stmt = (
             select(DocumentField.document_id)
-            .where(DocumentField.ai_run_id == run_id, DocumentField.created_at >= since)
+            .where(
+                DocumentField.ai_run_id == run_id, DocumentField.created_at >= since - LINK_SLACK
+            )
             .distinct()
             .order_by(DocumentField.document_id)
         )
