@@ -215,3 +215,54 @@ SUPPLIER_RFQ_LOCKED: frozenset[SupplierRfqStatus] = frozenset(
 SUPPLIER_RFQ_SERIES = "supplier_rfq"
 SUPPLIER_RFQ_SUBJECT = "supplier_rfq"
 SUPPLIER_RFQ_MAX_SUPPLIERS = 20
+
+
+# --- #294 returns
+class ReturnStatus(StrEnum):
+    """A return of goods the buyer rejected (RET-01, ADR 0413)."""
+
+    OPEN = "open"
+    AGREED = "agreed"
+    IN_TRANSIT = "in_transit"
+    RECEIVED = "received"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+class ReturnResolution(StrEnum):
+    CREDIT_NOTE = "credit_note"
+    REPLACEMENT = "replacement"
+    REPAIR = "repair"
+    DISCOUNT_KEPT = "discount_kept"
+    WRITE_OFF = "write_off"
+
+
+class ReturnReason(StrEnum):
+    QUALITY = "quality"
+    DAMAGE = "damage"
+    WRONG_ITEM = "wrong_item"
+    SHORT_SHELF_LIFE = "short_shelf_life"
+    EXCESS = "excess"
+    OTHER = "other"
+
+
+# Where `POST /returns/{id}/transitions` may move a return. `agreed` is reached only through
+# `POST …/agree`; `in_transit` needs a physical return and `closed` straight from `agreed` needs
+# none (the service checks both); `closed` and `cancelled` are terminal.
+RETURN_TRANSITIONS: dict[ReturnStatus, frozenset[ReturnStatus]] = {
+    ReturnStatus.OPEN: frozenset({ReturnStatus.CANCELLED}),
+    ReturnStatus.AGREED: frozenset(
+        {ReturnStatus.IN_TRANSIT, ReturnStatus.CLOSED, ReturnStatus.CANCELLED}
+    ),
+    ReturnStatus.IN_TRANSIT: frozenset({ReturnStatus.RECEIVED}),
+    ReturnStatus.RECEIVED: frozenset({ReturnStatus.CLOSED}),
+    ReturnStatus.CLOSED: frozenset(),
+    ReturnStatus.CANCELLED: frozenset(),
+}
+# Statuses a re-import shipment can be created in (the return is agreed, goods not yet closed).
+RETURN_REIMPORT_STATUSES: frozenset[ReturnStatus] = frozenset(
+    {ReturnStatus.AGREED, ReturnStatus.IN_TRANSIT, ReturnStatus.RECEIVED}
+)
+RETURN_SERIES = "return"
+RETURN_SUBJECT = "return"
+# --- end #294

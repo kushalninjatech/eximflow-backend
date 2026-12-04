@@ -366,3 +366,10 @@ api_router.include_router(external_users.router)
 from app.api.v1.endpoints import residency  # noqa: E402
 
 api_router.include_router(residency.router)
+
+
+# --- #294 returns (ADR 0413)
+from app.api.v1.endpoints import returns  # noqa: E402
+
+api_router.include_router(returns.router)
+# --- end #294

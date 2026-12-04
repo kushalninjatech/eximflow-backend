@@ -545,3 +545,13 @@ def _sources(types: Sequence[SubjectType]) -> list[_Source]:
 
 def searchable_types() -> frozenset[SubjectType]:
     return frozenset(_SOURCES)
+
+
+# --- #294 returns (ADR 0413): a return is found by its reference.
+from app.models.trade_return import TradeReturn  # noqa: E402
+
+KINDS[SubjectType.RETURN] = _Kind(
+    TradeReturn, TradeReturn.id, TradeReturn.ref, None, TradeReturn.archived_at
+)
+_SOURCES[SubjectType.RETURN] = [_own(SubjectType.RETURN, "ref", TradeReturn.ref)]
+# --- end #294

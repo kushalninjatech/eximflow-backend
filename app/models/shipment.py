@@ -187,6 +187,11 @@ class Shipment(
     baseline_eta: Mapped[datetime | None] = mapped_column(default=None)
     tracking_delay_hours: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #294 returns: on a re-import shipment, the export it brings back (original shipment
+    # ref, export declaration number and date, invoice number) and the pack's relief, if any
+    # (ADR 0413). Written once, at creation, through `ShipmentCoordinator.create`.
+    reimport_of: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # --- end #294
 
 
 class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

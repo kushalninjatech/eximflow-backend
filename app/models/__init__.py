@@ -632,3 +632,10 @@ __all__ += ["ShippingInstructionDraft"]
 from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
 
 __all__ += ["ExternalAccessGrant", "ExternalUser"]
+
+
+# --- #294 returns
+from app.models.trade_return import TradeReturn, TradeReturnLine  # noqa: E402
+
+__all__ += ["TradeReturn", "TradeReturnLine"]
+# --- end #294

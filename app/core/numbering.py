@@ -219,3 +219,8 @@ DEFAULT_SERIES["container_load_plan"] = ("CLP/{fy}/{seq:4}", NumberingReset.FISC
 
 # --- #235 supplier rfqs: requests for quotation sent to suppliers (`rfq` is customer enquiries).
 DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+
+
+# --- #294 returns: goods the buyer rejected (ADR 0413).
+DEFAULT_SERIES["return"] = ("RET-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+# --- end #294
