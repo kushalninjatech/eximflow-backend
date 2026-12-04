@@ -397,7 +397,7 @@ items:
   - id: MX-PEDIMENTO-NUMBER
     country: MX
     topic: Pedimento number layout
-    assumed: "A pedimento number is 15 digits: validation year (2), customs office of clearance (2), patent or authorisation (4, zero padded), last digit of the current year (1) and a sequence per office from 000001 (6); printed with two spaces between groups except between the year digit and the sequence, so up to two spaces are accepted at those three places. A sequence of 000000 is refused; a year, office or patent that disagrees with the declaration is a warning."
+    assumed: "A pedimento number is 15 digits: validation year (2), customs office of clearance (2), patent or authorisation (4, zero padded), last digit of the current year (1) and a sequence per office from 000001 (6); printed with two spaces between groups except between the year digit and the sequence, so up to two spaces are accepted at those three places. A sequence of 000000 is refused; a year, office or patent that disagrees with the declaration is a warning, and so is a number typed with spaces (the core stores the number as typed)."
     used_in: Pedimento de exportación and de importación forms (CUS-01..CUS-07), duplicate-number checks.
     why: A wrong layout refuses real pedimentos or lets typos through and links documents to the wrong pedimento.
     source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, encabezado field 1.
