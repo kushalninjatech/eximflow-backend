@@ -401,6 +401,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_accounting_timers(registry)
     # --- end #323
+
+    # --- #241 bank facilities: a drawdown past its due date becomes overdue.
+    from app.services.facility_timers import register_facility_timers
+
+    register_facility_timers(registry)
     return registry
 
 

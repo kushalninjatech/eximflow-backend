@@ -461,6 +461,16 @@ items:
     expert: lawyer
     anchors:
       - {path: docs/adr/0069-*.md, text: "the residency implications for the India cell"}
+  - id: GLOBAL-CONTAINER-CAPACITIES
+    country: global
+    topic: Typical container payload and volume by ISO size-type
+    assumed: Maersk's published maximum payload and capacity per container type (8 size-types, FAQ "What is the weight limit for the cargo?") are typical for any carrier; other types stay empty.
+    used_in: Container load plan (SHP-03e) utilisation and over-payload or over-volume warnings, shown as "typical".
+    why: Carriers and manufacturers differ by a few hundred kg and tenths of a cubic metre, and a wrong limit hides an overweight container or raises a false alarm.
+    source: Each carrier's own container specification for the booked equipment (Maersk cargo weight limit FAQ, https://www.maersk.com/support/faqs/cargo-weight-limit).
+    expert: engineer
+    anchors:
+      - {path: alembic/versions/0436_load_plan.py, text: "container capacities are typical carrier figures"}
 
   # ------------------------------------------------------------------------- pack facts (ADR 0230)
   - id: EU-EXPORT-EXEMPTION

@@ -160,6 +160,8 @@ class ActionType(StrEnum):
     # container number from a BL draft). Applied inside our database by the approving person
     # through the record's single writer, at the version the AI saw (ADR 0210 §4.4, ADR 0211).
     APPLY_RECORD_CHANGE = "apply_record_change"
+    # --- #349 import lc: submitting an LC application commits the credit line (ADR 0397).
+    SUBMIT_LC_APPLICATION = "submit_lc_application"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -172,6 +174,8 @@ NEVER_AUTOMATIC: Final = frozenset(
         ActionType.DELETE_DATA,
         ActionType.CONFIRM_MEMORY,
         ActionType.ADOPT_RULE,
+        # --- #349 import lc
+        ActionType.SUBMIT_LC_APPLICATION,
     }
 )
 
@@ -258,6 +262,10 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         _spec(ActionType.CONFIRM_MEMORY, sends=False, decision=True, internal=True),
         _spec(ActionType.ADOPT_RULE, sends=False, decision=True, internal=True),
         _spec(ActionType.APPLY_RECORD_CHANGE, sends=False, decision=True, internal=True),
+        # --- #349 import lc: applied to the LC when approved; the LC amount is the money value.
+        _spec(
+            ActionType.SUBMIT_LC_APPLICATION, sends=False, money=True, decision=True, internal=True
+        ),
     )
 }
 
@@ -293,6 +301,8 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
             ActionType.SEND_PAYMENT_REMINDER,
             ActionType.REQUEST_AMENDMENT,
             ActionType.GOVERNMENT_FILING,
+            # --- #349 import lc: a finance person submits an LC application (ADR 0397).
+            ActionType.SUBMIT_LC_APPLICATION,
         }
     ),
     AutomationKey.PURSER: frozenset(ActionType),

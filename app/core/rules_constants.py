@@ -202,6 +202,10 @@ class LCStatus(StrEnum):
     EXPIRED = "expired"
     CLOSED = "closed"
     CANCELLED = "cancelled"
+    # --- #349 import lc: an LC we apply for as applicant (ADR 0397)
+    APPLICATION_DRAFT = "application_draft"
+    APPLIED = "applied"
+    ISSUED = "issued"
 
 
 # An LC in one of these takes no more writes (edits, links, scrutiny, drawings), ADR 0099.
@@ -254,3 +258,24 @@ class FactStatus(StrEnum):
 
 
 # --- end #128
+
+
+# --- #349 import lc (ADR 0397)
+class LCRole(StrEnum):
+    """Which side of the LC we are: the beneficiary (an export LC we receive) or the applicant (an
+    import LC we apply for at our bank)."""
+
+    BENEFICIARY = "beneficiary"
+    APPLICANT = "applicant"
+
+
+# Statuses only an applicant LC takes, and those only a beneficiary LC takes; the rest are shared.
+LC_APPLICANT_ONLY_STATUSES = frozenset(
+    {LCStatus.APPLICATION_DRAFT, LCStatus.APPLIED, LCStatus.ISSUED}
+)
+LC_BENEFICIARY_ONLY_STATUSES = frozenset(
+    {LCStatus.DRAFT_RECEIVED, LCStatus.RECEIVED, LCStatus.UNDER_REVIEW, LCStatus.ACCEPTED}
+)
+# An applicant LC before the bank issued it: no LC number yet.
+LC_APPLICATION_STATUSES = frozenset({LCStatus.APPLICATION_DRAFT, LCStatus.APPLIED})
+# --- end #349

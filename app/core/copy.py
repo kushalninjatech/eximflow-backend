@@ -6592,80 +6592,6 @@ OUTBOX_KIND_LABELS.update(
         "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
     }
 )
-# --- #40 AI runs API (screen AI-13)
-# AI activity: what a run did, in the words people see. Never model output.
-AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
-    "message_intent": "Sorted an incoming message",
-    "message_translate": "Translated a message",
-    "intake_classify": "Read an incoming message",
-    "requirement_extract": "Read an enquiry",
-    "reply_draft": "Drafted a reply",
-    "import_column_mapping": "Matched spreadsheet columns",
-    "document_type": "Recognised a document",
-    "document_fields": "Read a document",
-    "buyer_po_extraction": "Read a buyer's purchase order",
-    "coa_reading": "Read a certificate of analysis",
-    "document_fields_payment": "Read a payment document",
-    "document_fields_vision": "Read a scanned document",
-    "document_fields_second_opinion": "Double-checked a document reading",
-    "name_equivalence": "Checked a name difference between documents",
-    "purser_chat": "Answered a question in chat",
-    "purser_planner": "Planned an action in chat",
-    "compose_assist": "Suggested wording for a document",
-    "freight_quote_extraction": "Read a freight quote",
-    "payment_advice_extraction": "Read a payment advice",
-    "recovery_wording": "Worded a shipment update",
-}
-AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
-    "documentation": "Documentation desk",
-    "logistics": "Logistics desk",
-    "collections": "Collections desk",
-    "sales": "Sales desk",
-}
-AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
-AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
-AI_RUN_ERRORS: Final[dict[str, str]] = {
-    "not_found": "That AI run doesn't exist.",
-    "subject_pair": "Send both subject_type and subject_id, or neither.",
-}
-
-
-# --- #40 AI runs API (screen AI-13)
-# AI activity: what a run did, in the words people see. Never model output.
-AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
-    "message_intent": "Sorted an incoming message",
-    "message_translate": "Translated a message",
-    "intake_classify": "Read an incoming message",
-    "requirement_extract": "Read an enquiry",
-    "reply_draft": "Drafted a reply",
-    "import_column_mapping": "Matched spreadsheet columns",
-    "document_type": "Recognised a document",
-    "document_fields": "Read a document",
-    "buyer_po_extraction": "Read a buyer's purchase order",
-    "coa_reading": "Read a certificate of analysis",
-    "document_fields_payment": "Read a payment document",
-    "document_fields_vision": "Read a scanned document",
-    "document_fields_second_opinion": "Double-checked a document reading",
-    "name_equivalence": "Checked a name difference between documents",
-    "purser_chat": "Answered a question in chat",
-    "purser_planner": "Planned an action in chat",
-    "compose_assist": "Suggested wording for a document",
-    "freight_quote_extraction": "Read a freight quote",
-    "payment_advice_extraction": "Read a payment advice",
-    "recovery_wording": "Worded a shipment update",
-}
-AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
-    "documentation": "Documentation desk",
-    "logistics": "Logistics desk",
-    "collections": "Collections desk",
-    "sales": "Sales desk",
-}
-AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
-AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
-AI_RUN_ERRORS: Final[dict[str, str]] = {
-    "not_found": "That AI run doesn't exist.",
-    "subject_pair": "Send both subject_type and subject_id, or neither.",
-}
 
 
 # --- #41 deadlines calendar (CAL-01)
@@ -6947,6 +6873,197 @@ OUTBOX_KIND_LABELS.update(
         "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
     }
 )
+
+
+# --- #349 import lc (ADR 0397)
+LC_STATUS_LABELS.update(
+    {
+        "application_draft": "Application draft",
+        "applied": "Applied to the bank",
+        "issued": "Issued",
+    }
+)
+LC_ROLE_LABELS: Final[dict[str, str]] = {
+    "beneficiary": "Export LC (we are the beneficiary)",
+    "applicant": "Import LC (we are the applicant)",
+}
+LC_LIFECYCLE.update(
+    {
+        "issue_details_required": (
+            "Enter the LC number and issue date the bank gave before marking the LC issued."
+        ),
+        "approval_required": "Submitting an LC application goes through Approvals.",
+        "application_changed": (
+            "This LC application changed after it was submitted for approval; reject this "
+            "approval and submit the application again."
+        ),
+        "application_created": "Import LC application {ref} drafted ({currency} {amount})",
+        "application_submitted": "Import LC application {ref} submitted for approval",
+        "application_approved": "Import LC application {ref} approved: applied to the bank",
+        "link_not_for_applicant": (
+            "Import LCs aren't linked to sales orders or shipments here yet: the purchase order "
+            "is their link."
+        ),
+        "finance_only": "Import LCs are finance records: your role can't see or change them.",
+        "no_number": "application",
+    }
+)
+LETTERS_OF_CREDIT.update(
+    {
+        "purchase_order_not_found": "Purchase order not found.",
+        "purchase_order_not_import": (
+            "An import LC pays for an import purchase order; {ref} isn't an import."
+        ),
+        "purchase_order_cancelled": "Purchase order {ref} is cancelled.",
+        "purchase_order_not_priced": (
+            "Price purchase order {ref} first: the LC amount is its total."
+        ),
+        "beneficiary_not_supplier": (
+            "The beneficiary of an import LC is a supplier: choose a party with the supplier role."
+        ),
+        "expiry_past": "The expiry date of an LC application can't be in the past.",
+        "application_reasoning": (
+            "Submitting this application asks the bank to issue an LC of {currency} {amount} in "
+            "favour of {beneficiary}, using the company's credit line."
+        ),
+        "application_if_approved": "The LC moves to Applied; record the LC number when issued.",
+    }
+)
+ACTION_LABELS.update({"submit_lc_application": "Submit an LC application to the bank"})
+EVENT_LINES.update(
+    {
+        "letter_of_credit.application_created": "Import LC application drafted",
+        "letter_of_credit.application_submitted": "Import LC application submitted for approval",
+    }
+)
+# --- end #349
+
+
+# --- #214 share links
+SHARE_LINKS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that share link.",
+    "shipment_not_found": "We couldn't find that shipment.",
+    "expiry_out_of_range": "Pick an expiry date in the future and no more than {days} days ahead.",
+    "document_set_empty": "Choose at least one document to share.",
+    "documents_not_on_shipment": "Some of the chosen documents don't belong to this shipment.",
+    "document_ids_not_allowed": (
+        "A link to the whole shipment shows its documents. To share some of them, choose "
+        "'Selected documents'."
+    ),
+    "shipment_not_shareable": "This shipment is {state}, so it can't be shared.",
+    "state_archived": "archived",
+    "state_cancelled": "cancelled",
+    "share_commercial_not_allowed": (
+        "Your role can't see commercial values, so you can't share them. Turn off 'Show "
+        "commercial values'."
+    ),
+    "share_link_needs_approver": (
+        "Sharing commercial values or allowing downloads needs someone who can approve. Ask a "
+        "colleague who approves to create this link, or turn those options off."
+    ),
+    "token_shown_once": (
+        "This link was already created and its address is shown only once. Revoke it and "
+        "create a new one."
+    ),
+    "former_member": "A former member",
+    "audit_created": "Shared shipment {shipment_ref} with {recipient_name} (link ending {hint})",
+    "audit_revoked": "Revoked the link for {recipient_name} (ending {hint})",
+}
+EVENT_LINES.update(
+    {
+        "share_link.created": "Shared with {recipient_name}",
+        "share_link.revoked": "Share link for {recipient_name} revoked",
+    }
+)
+
+
+# --- #274 load plan (ADR 0356)
+LOAD_PLAN: Final[dict[str, str]] = {
+    "no_packing_list": "Save the packing list before drafting the container load plan.",
+    "over_payload": "Cargo weighs {gross} kg, over the {limit} kg payload.",
+    "near_payload": "Cargo weighs {gross} kg, within 5% of the {limit} kg payload.",
+    "over_volume": "Cargo takes {volume} m³, over the {limit} m³ the container holds.",
+    "unassigned_one": "1 package not in a container",
+    "unassigned_many": "{count} packages not in a container",
+    "missing_dimensions": "{count} packages have no dimensions or volume, so the volume is not"
+    " computed.",
+    "missing_weight": "{count} packages have no gross weight, so the weight is understated.",
+    "dg_mixed_classes": "Dangerous goods of classes {classes} share this container: check"
+    " segregation.",
+}
+# --- end #274
+
+
+# --- #241 bank facilities
+BANK_FACILITIES: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that bank facility.",
+    "drawdown_not_found": "We couldn't find that drawdown on this facility.",
+    "bank_not_found": "We couldn't find that bank.",
+    "party_role_mismatch": "{name} isn't recorded as a bank. Pick a party with the role bank.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "currency_locked": (
+        "This facility already has drawdowns in {currency}, so its currency can't change."
+    ),
+    "drawdown_currency_mismatch": (
+        "This facility is in {currency}; a drawdown must be in {currency} too."
+    ),
+    "facility_limit_exceeded": (
+        "That is more than the {available} still available on this facility. Draw less, or "
+        "confirm a temporary excess the bank has allowed."
+    ),
+    "currency_invalid": "Choose an ISO 4217 currency for the facility.",
+    "review_before_sanction": "The review date can't be before the day the facility was sanctioned.",
+    "due_before_drawn": "The due date can't be before the day the money was drawn.",
+    "repaid_before_drawn": "The repayment date can't be before the day the money was drawn.",
+    "repaid_in_future": "The repayment date can't be in the future.",
+    "drawn_in_future": "The draw date can't be in the future.",
+    "drawdown_already_repaid": "This drawdown was already repaid.",
+    "shipment_not_found": "We couldn't find that shipment.",
+    "bank_submission_not_found": "We couldn't find that bank submission.",
+    "facility_has_outstanding": (
+        "This facility still has {count} drawdown(s) outstanding. Record their repayment first."
+    ),
+    "created": "Bank facility {name} recorded: limit {limit}",
+    "updated": "Bank facility {name} changed",
+    "archived": "Bank facility {name} archived",
+    "drawdown_created": "{facility}: {amount} drawn, due {due}",
+    "drawdown_excess": (
+        "{facility}: {amount} drawn above what was available ({available}); the excess was "
+        "confirmed (allow_excess)."
+    ),
+    "drawdown_repaid": "{facility}: {amount} repaid on {date}",
+    "drawdown_overdue": "{facility}: {amount} drawn on {drawn} was due on {due} and is overdue",
+    "no_due_date": "no due date",
+    "overdue_what": "drawdown of {amount}",
+    "overdue_when": "was due on {date} and isn't repaid",
+    "overdue_detail": (
+        "{amount} drawn on {drawn} against {facility} was due on {due}. Repay it, or record the "
+        "repayment if it has been made."
+    ),
+}
+BANK_FACILITY_EVENTS: Final[dict[str, str]] = {
+    "bank_facility.created": "Bank facility recorded",
+    "bank_facility.updated": "Bank facility changed",
+    "bank_facility.archived": "Bank facility archived",
+    "facility_drawdown.created": "Drawdown recorded",
+    "facility_drawdown.repaid": "Drawdown repaid",
+    "facility_drawdown.overdue": "A drawdown is overdue",
+}
+SUBJECT_LABELS.update({"bank_facility": "Bank facility"})
+TIMER_KIND_LABELS.update(
+    {"facility_drawdown_due": "a bank facility drawdown reaching its due date"}
+)
+
+
+# --- #411 desk item states
+DESK_ITEM_STATE_LABELS: Final[dict[str, str]] = {
+    "done": "Done",
+    "waiting_for_you": "Waiting for you",
+    "scheduled": "Scheduled",
+    "in_progress": "In progress",
+    "blocked": "Blocked",
+    "open": "Open",
+}
 
 
 # --- #249 CAMT.053 bank statements

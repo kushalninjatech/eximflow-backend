@@ -1600,6 +1600,8 @@ def get_approval_service(
                 )
             }
         ),
+        # --- #349 import lc: an approved LC application moves the LC to `applied` (ADR 0397).
+        ActionType.SUBMIT_LC_APPLICATION: _lc_application_applier(db, ctx),
     }
     return ApprovalService(
         ctx,
@@ -3602,4 +3604,93 @@ def get_commission_agreement_service(
             events=EventRepository(db),
         ),
         policy=current.policy,
+    )
+
+
+# --- #349 import lc (ADR 0397)
+from app.services.import_lc_service import ImportLCService, LCApplicationApplier  # noqa: E402
+
+
+def _lc_application_applier(db: AsyncSession, ctx: TenantContext) -> LCApplicationApplier:
+    """Applied by the approving person, in the approval's transaction."""
+    return LCApplicationApplier(get_letter_of_credit_service(db, ctx))
+
+
+def get_lc_member_service(
+    service: LetterOfCreditService = Depends(get_letter_of_credit_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> LetterOfCreditService:
+    """The LC service checking the member's permissions per LC role (ADR 0397 §6)."""
+    return service.for_member(current.permissions)
+
+
+def get_import_lc_service(
+    db: AsyncSession = DB,
+    lcs: LetterOfCreditService = Depends(get_lc_member_service),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> ImportLCService:
+    return ImportLCService(lcs, LCTradeRepository(db), approvals)
+
+
+# --- end #349
+
+
+# --- #214 share links
+from app.repositories.share_link import ShareLinkRepository  # noqa: E402
+from app.services.share_link_service import ShareLinkService  # noqa: E402
+
+
+def get_share_link_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ShareLinkService:
+    """Share links (ADR 0391): the workspace side; the public page is #222."""
+    return ShareLinkService(
+        ctx,
+        ShareLinkRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+        policy=current.policy,
+        web_app_url=get_settings().web_app_url,
+    )
+
+
+# --- #274 container load plan
+from app.services.load_plan_service import LoadPlanService  # noqa: E402
+
+
+def get_load_plan_service(db: AsyncSession = DB) -> LoadPlanService:
+    return LoadPlanService(
+        ShipmentRepositories.from_session(db), ProductDGRepository(db), ContainerTypeRepository(db)
+    )
+
+
+# --- #241 bank facilities
+from app.repositories.bank_facility import BankFacilityRepository  # noqa: E402
+from app.services.bank_facility_service import (  # noqa: E402
+    BankFacilityRepositories,
+    BankFacilityService,
+)
+
+
+def get_bank_facility_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> BankFacilityService:
+    """Trade-finance facilities and their drawdowns: finance data."""
+    return BankFacilityService(
+        ctx,
+        BankFacilityRepositories(
+            facilities=BankFacilityRepository(db),
+            lookups=BankLookupRepository(db),
+            submissions=BankSubmissionRepository(db),
+            tenants=TenantRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
     )
