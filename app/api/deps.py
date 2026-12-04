@@ -3655,3 +3655,13 @@ def get_share_link_service(
         policy=current.policy,
         web_app_url=get_settings().web_app_url,
     )
+
+
+# --- #274 container load plan
+from app.services.load_plan_service import LoadPlanService  # noqa: E402
+
+
+def get_load_plan_service(db: AsyncSession = DB) -> LoadPlanService:
+    return LoadPlanService(
+        ShipmentRepositories.from_session(db), ProductDGRepository(db), ContainerTypeRepository(db)
+    )

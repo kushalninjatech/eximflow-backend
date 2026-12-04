@@ -332,3 +332,9 @@ api_router.include_router(commission_agreements.router)
 from app.api.v1.endpoints import share_links  # noqa: E402
 
 api_router.include_router(share_links.router)
+
+
+# --- #274 container load plan (ADR 0356)
+from app.api.v1.endpoints import load_plan  # noqa: E402
+
+api_router.include_router(load_plan.router)
