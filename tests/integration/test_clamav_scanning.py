@@ -2,13 +2,17 @@
 its bundled signatures, EICAR and a clean synthetic PDF, clamd's own size limit, `/readyz`, and
 document uploads end to end (infected → 422 file-rejected, clamd down → 503 scanner_unavailable).
 
-Slow: clamd loads its signatures on start (minutes; longer under emulation on arm64 hosts, the
-image is published for amd64 only). The fixture waits for `PING` → `PONG` before any test runs.
+Slow and opt-in (the ticket's "mark slow"; pyproject has no `slow` marker): the module runs only
+with `EXIMFLOW_CLAMAV_TESTS=1`, so the default suite and every CI shard skip it. The image is
+large and clamd loads its signatures on start (under a minute natively, longer under emulation on
+arm64 hosts: the image is published for amd64 only). The fixture waits for `PING` → `PONG` before
+any test runs. If the image can't be pulled (registry down, rate limit) the module is skipped.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from collections.abc import Iterator
 
@@ -29,12 +33,21 @@ from tests.integration.conftest import Workspace
 from tests.synthetic_documents import pdf
 
 CLAMAV_IMAGE = "clamav/clamav"
-CLAMAV_TAG = "1.4"  # the LTS feature line; tags carry the signature databases
+# An exact patch release of the 1.4 LTS line (non-`_base` tags carry the signature databases).
+# Signature updates can still change a tag's contents; the tests use EICAR and synthetic files.
+CLAMAV_TAG = "1.4.7"
 PLATFORM = "linux/amd64"
 # clamd's StreamMaxLength in the container, small so a test can cross it.
 STREAM_MAX = 1024 * 1024
-STARTUP_TIMEOUT_S = 1200
+# clamd answered PING in under a minute here (arm64, emulated); the image's own HEALTHCHECK allows
+# a 360 s start period.
+STARTUP_TIMEOUT_S = 360
 DOCS = "/api/v1/documents"
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("EXIMFLOW_CLAMAV_TESTS") != "1",
+    reason="slow: real clamd (image pull + signature load); set EXIMFLOW_CLAMAV_TESTS=1 to run",
+)
 
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
@@ -67,11 +80,15 @@ def pdf_with_attachment(payload: bytes) -> bytes:
 
 
 def _ensure_image() -> None:
+    """Pull the image unless it is local. A registry failure skips the module, never fails it."""
     client = docker.from_env()
     try:
         client.images.get(f"{CLAMAV_IMAGE}:{CLAMAV_TAG}")
     except docker.errors.ImageNotFound:
-        client.images.pull(CLAMAV_IMAGE, tag=CLAMAV_TAG, platform=PLATFORM)
+        try:
+            client.images.pull(CLAMAV_IMAGE, tag=CLAMAV_TAG, platform=PLATFORM)
+        except docker.errors.APIError as exc:  # ImageNotFound, rate limits, registry errors
+            pytest.skip(f"can't pull {CLAMAV_IMAGE}:{CLAMAV_TAG}: {exc}")
 
 
 async def _wait_for_pong(scanner: ClamAVScanner) -> None:

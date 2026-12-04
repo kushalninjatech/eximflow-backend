@@ -60,6 +60,10 @@ needs a real engine before files are stored.
 - clamd's TCP socket has no authentication or encryption: keep it on the cell's private network,
   never exposed publicly.
 - `docker-compose.yml` gets a `clamav` service from the orchestrator (proposal in the PR for #89).
+- Tests: the protocol, verdicts, fail-closed paths and readiness are covered hermetically against
+  an in-process fake clamd (`tests/clients/test_clamav_protocol.py`). The real-daemon module
+  (`tests/integration/test_clamav_scanning.py`, image pinned to an exact patch tag) is slow and
+  opt-in: it runs only with `EXIMFLOW_CLAMAV_TESTS=1`, and skips if the image can't be pulled.
 
 ## Consequences
 

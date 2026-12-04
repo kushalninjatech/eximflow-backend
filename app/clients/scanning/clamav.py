@@ -118,14 +118,11 @@ class ClamAVScanner:
 
 
 async def _read_reply(reader: asyncio.StreamReader) -> bytes:
-    """One NUL-terminated reply record. clamd closes the connection after it; a reply cut short
-    by the close is still read (an empty one is an error)."""
-    try:
-        return (await reader.readuntil(TERMINATOR))[:-1]
-    except asyncio.IncompleteReadError as exc:
-        if not exc.partial:
-            raise
-        return exc.partial
+    """One NUL-terminated reply record. Under `z` framing clamd always ends the record with NUL,
+    so a reply cut off before it (`IncompleteReadError`, an `EOFError`) or longer than
+    `MAX_REPLY_BYTES` (`LimitOverrunError`) is never parsed: `_call` turns both into
+    `ScannerUnavailableError`."""
+    return (await reader.readuntil(TERMINATOR))[:-1]
 
 
 def parse_scan_reply(reply: str) -> ScanResult:

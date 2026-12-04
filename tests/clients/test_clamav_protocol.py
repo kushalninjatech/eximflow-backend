@@ -14,9 +14,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.deps import get_health_service
 from app.clients.scanning.base import ScannerUnavailableError, ScanResult
-from app.clients.scanning.clamav import CHUNK_BYTES, ClamAVScanner, parse_scan_reply
+from app.clients.scanning.clamav import (
+    CHUNK_BYTES,
+    MAX_REPLY_BYTES,
+    ClamAVScanner,
+    parse_scan_reply,
+)
 from app.clients.scanning.factory import (
     get_clamav_scanner,
     get_virus_scanner,
@@ -36,7 +40,8 @@ class FakeClamd:
 
     `mode`: `reply` (answer after the stream ends), `limit` (answer "INSTREAM size limit
     exceeded" once `limit_bytes` arrived, then close), `silent` (never answer), `close` (close
-    without a reply)."""
+    without a reply), `partial` (send `reply` without its NUL terminator, then close),
+    `oversize` (a NUL-terminated `FOUND` reply longer than the client reads)."""
 
     reply: bytes = b"stream: OK"
     mode: str = "reply"
@@ -57,7 +62,9 @@ class FakeClamd:
             if self.mode == "silent":
                 await asyncio.sleep(3600)
             reply = b"PONG" if command == b"zPING\0" else self.reply
-            writer.write(reply + b"\0")
+            if self.mode == "oversize":
+                reply = b"stream: " + b"A" * (2 * MAX_REPLY_BYTES) + b" FOUND"
+            writer.write(reply if self.mode == "partial" else reply + b"\0")
             await writer.drain()
         finally:
             writer.close()
@@ -193,10 +200,26 @@ async def test_connection_closed_without_a_reply_is_scanner_unavailable() -> Non
 
 
 async def test_size_limit_exceeded_mid_stream_is_scanner_unavailable() -> None:
-    # clamd answers and hangs up while chunks are still coming: the reply wins, not "clean".
+    # clamd answers and hangs up while chunks are still coming: the reply is read and parsed
+    # (not lost to the reset), and it is an ERROR, never "clean".
     async with serve(FakeClamd(mode="limit", limit_bytes=4096)) as clamd:
-        with pytest.raises(ScannerUnavailableError):
+        with pytest.raises(ScannerUnavailableError, match=r"size limit exceeded\. ERROR") as exc:
             await scanner(clamd.port, chunk_bytes=1024).scan(b"A" * 64 * 1024, "big.pdf")
+    assert exc.value.__cause__ is None
+
+
+@pytest.mark.parametrize("reply", [b"stream: OK", b"stream: Eicar-Signature FOUND"])
+async def test_reply_cut_off_before_its_nul_is_scanner_unavailable(reply: bytes) -> None:
+    # Under `z` framing clamd always ends the record with NUL: an unterminated one is never parsed.
+    async with serve(FakeClamd(reply=reply, mode="partial")) as clamd:
+        with pytest.raises(ScannerUnavailableError, match="IncompleteReadError"):
+            await scanner(clamd.port).scan(b"%PDF-1.7", "x.pdf")
+
+
+async def test_reply_longer_than_max_reply_bytes_is_scanner_unavailable() -> None:
+    async with serve(FakeClamd(mode="oversize")) as clamd:
+        with pytest.raises(ScannerUnavailableError, match="LimitOverrunError"):
+            await scanner(clamd.port).scan(b"%PDF-1.7", "x.pdf")
 
 
 async def test_file_above_clamav_max_bytes_is_refused_without_connecting() -> None:
@@ -325,12 +348,16 @@ async def test_ping_without_pong_raises() -> None:
             await scanner(clamd.port).ping()
 
 
-def test_no_scanner_check_unless_clamav(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_no_scanner_check_unless_clamav(
+    monkeypatch: pytest.MonkeyPatch, client: httpx.AsyncClient
+) -> None:
     monkeypatch.setenv("VIRUS_SCANNER", "none")
     get_settings.cache_clear()
     try:
         assert DependencyName.CLAMAV not in virus_scanner_checks()
-        assert DependencyName.CLAMAV not in get_health_service()._checks
+        body = (await client.get("/api/v1/readyz")).json()
+        assert "clamav" not in body["dependencies"]
+        assert "postgres" in body["dependencies"]  # the other checks still ran
     finally:
         get_settings.cache_clear()
 
