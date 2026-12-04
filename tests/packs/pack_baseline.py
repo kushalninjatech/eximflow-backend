@@ -52,9 +52,10 @@ ROW_FLOOR: Final[dict[str, dict[TierRow, Depth]]] = {
         TierRow.IMPORT_DECLARATION: D,  # #134
     },
     "MX": {
-        TierRow.TAX_IDS: D, TierRow.EXPORT_DECLARATION: S, TierRow.INCENTIVES: S,
+        TierRow.TAX_IDS: D, TierRow.EXPORT_DECLARATION: D, TierRow.INCENTIVES: S,
         TierRow.FISCAL_YEAR_NUMBERING: S, TierRow.RESIDENCY: D,
         TierRow.REGISTRATIONS: D, TierRow.RETENTION: D,  # #143
+        TierRow.IMPORT_DECLARATION: D,  # #148
     },
     "CN": {
         TierRow.TAX_IDS: D, TierRow.INVOICE_TAX: S, TierRow.EXPORT_DECLARATION: S,
