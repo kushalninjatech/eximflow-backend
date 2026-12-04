@@ -168,7 +168,8 @@ async def test_sender_carries_out_each_kind() -> None:
     fake = FakeOrganizationDirectory()
     sender = OrganizationActionSender(fake)
     assert sender.kinds == {
-        "auth.invitation.create", "auth.invitation.revoke", "auth.membership.remove"
+        "auth.invitation.create", "auth.invitation.revoke", "auth.membership.remove",
+        "auth.external_invitation.create", "auth.external_invitation.revoke",
     }  # fmt: skip
     sent = await sender.send(
         CTX, "auth.invitation.create", request().model_dump(), idempotency_key="k1"

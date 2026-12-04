@@ -137,6 +137,8 @@ class PartyRole(StrEnum):
     CONSIGNEE = "consignee"
     TRUCKER = "trucker"
     OTHER = "other"
+    # --- #255 commissions: a sales intermediary paid a commission on orders (ADR 0411).
+    AGENT = "agent"
 
 
 class AddressKind(StrEnum):
