@@ -259,6 +259,8 @@ class OutgoingPaymentCreate(StrictModel):
     notes: Notes | None = None
     # Record it at once (the money already left) instead of keeping a draft.
     record: bool = False
+    # The supplier bill it pays (ADR 0372): recording settles the bill.
+    vendor_bill_id: uuid.UUID | None = None
 
 
 class OutgoingPaymentUpdate(StrictModel):
@@ -280,6 +282,8 @@ class OutgoingPaymentUpdate(StrictModel):
     fx_rate: RateIn | None = None
     fx_rate_date: date | None = None
     notes: Notes | None = None
+    # Only while the payment is a draft; null unlinks it (ADR 0372).
+    vendor_bill_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required(self) -> OutgoingPaymentUpdate:
@@ -334,3 +338,6 @@ class OutgoingPaymentRead(BaseModel):
     cancel_reason: str | None
     created_at: datetime
     version: int
+    # The supplier bill it pays and that bill's number from the supplier (ADR 0372).
+    vendor_bill_id: uuid.UUID | None
+    vendor_bill_number: str | None
