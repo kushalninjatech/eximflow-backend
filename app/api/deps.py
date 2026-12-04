@@ -3465,3 +3465,141 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.repositories.ai_run import AIRunViewRepository  # noqa: E402
+from app.services.ai_run_query_service import AIRunQueryService  # noqa: E402
+
+
+def get_ai_run_query_service(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> AIRunQueryService:
+    """AI activity (screen AI-13): runs and their calls; cost only for members who may see it."""
+    return AIRunQueryService(
+        AIRunViewRepository(db),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.APPROVAL),
+    )
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.repositories.deadline_calendar import DeadlineCalendarRepository  # noqa: E402
+from app.services.deadline_calendar_service import DeadlineCalendarService  # noqa: E402
+
+
+def get_deadline_calendar_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> DeadlineCalendarService:
+    return DeadlineCalendarService(DeadlineCalendarRepository(db), access)
+
+
+# --- #46 compliance calendar (CMP-01)
+from app.repositories.compliance_calendar import ComplianceCalendarRepository  # noqa: E402
+from app.services.compliance_calendar_service import ComplianceCalendarService  # noqa: E402
+
+
+def get_compliance_calendar_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ComplianceCalendarService:
+    """Read-only aggregation; claim and proceeds deadlines need `finance:read`."""
+    return ComplianceCalendarService(
+        ctx,
+        ComplianceCalendarRepository(db),
+        TenantRepository(db),
+        finance_visible=_amounts_visible(current),
+    )
+
+
+# --- #210 duplicate shipment
+from app.services.shipment_duplicate_service import ShipmentDuplicateService  # noqa: E402
+
+
+def get_shipment_duplicate_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentDuplicateService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentDuplicateService(ctx, repos, ShipmentCoordinator(ctx, repos, numbering))
+
+
+# --- #36 access requests
+from app.repositories.access_request import AccessRequestRepository  # noqa: E402
+from app.repositories.records import MemberDirectory as _AccessMemberDirectory  # noqa: E402
+from app.services.access_request_service import AccessRequestService  # noqa: E402
+
+
+def get_access_request_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AccessRequestService:
+    """Any active member may ask for access; the requester's own membership is the subject."""
+    return AccessRequestService(
+        ctx,
+        AccessRequestRepository(db),
+        EventRepository(db),
+        _AccessMemberDirectory(db),
+        membership_id=current.membership_id,
+    )
+
+
+# --- #50 Review a shadow-mode sample
+def get_accuracy_review_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> AccuracyService:
+    """The accuracy service with the audit log, for the route that writes (BM-203)."""
+    return AccuracyService(
+        ctx,
+        ShadowRepositories.for_session(db),
+        features,
+        cost_documents=(
+            None if cost_documents_visible(current.policy) else CostDocumentRepository(db)
+        ),
+        audit=AuditRepository(db),
+    )
+
+
+# --- #186 inland trips (ADR 0350)
+from app.repositories.inland_trip import InlandTripRepository  # noqa: E402
+from app.services.inland_trip_service import InlandTripService  # noqa: E402
+
+
+def get_inland_trip_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> InlandTripService:
+    repos = ShipmentRepositories.from_session(db)
+    return InlandTripService(
+        repos.shipments, InlandTripRepository(db), ShipmentCoordinator(ctx, repos)
+    )
+
+
+# --- #255 commissions (ADR 0411)
+from app.repositories.commission import CommissionAgreementRepository  # noqa: E402
+from app.services.commission_agreement_service import (  # noqa: E402
+    CommissionAgreementService,
+    CommissionRepositories,
+)
+
+
+def get_commission_agreement_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CommissionAgreementService:
+    """Commission agreements (ADR 0411): their terms follow the caller's field policy."""
+    return CommissionAgreementService(
+        ctx,
+        CommissionRepositories(
+            agreements=CommissionAgreementRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        policy=current.policy,
+    )

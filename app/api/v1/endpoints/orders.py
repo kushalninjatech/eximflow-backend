@@ -912,3 +912,36 @@ async def transition_purchase_order(
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# --- #255 commissions: the sales representative on a sales order (ADR 0411)
+from app.api.deps import get_commission_agreement_service  # noqa: E402
+from app.schemas.commission import SalesOrderAgentRead, SalesOrderAgentSet  # noqa: E402
+from app.services.commission_agreement_service import CommissionAgreementService  # noqa: E402
+
+
+@router.put(
+    "/sales-orders/{sales_order_id}/agent",
+    response_model=SalesOrderAgentRead,
+    dependencies=WRITE,
+    summary="Set or remove the sales representative who brought the order",
+    openapi_extra=screens("SO-02a"),
+)
+async def set_sales_order_agent(
+    sales_order_id: uuid.UUID,
+    body: SalesOrderAgentSet,
+    response: Response,
+    if_match: IfMatch = None,
+    service: SalesOrderService = Depends(get_sales_order_service),
+    commissions: CommissionAgreementService = Depends(get_commission_agreement_service),
+) -> SalesOrderAgentRead:
+    """Without `commission_agreement_id`, the one active agreement covering the order's buyer,
+    destination and date applies: several are 409 `agreement_ambiguous` with `candidates`; none
+    sets no agreement and says so in `warnings`. An explicit agreement that doesn't cover the
+    order is 422 `agreement_not_applicable`; a party that isn't a sales representative 422
+    `party_role_mismatch`."""
+    result = await service.set_agent(
+        sales_order_id, body, expected_version=parse_if_match(if_match), picker=commissions
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result

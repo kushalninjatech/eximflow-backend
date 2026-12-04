@@ -397,6 +397,14 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     bill_from_location_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("locations.id", ondelete="RESTRICT"), default=None
     )
+    # --- #255 commissions: the sales representative who brought the order and the commission
+    # agreement that applies (ADR 0411).
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    commission_agreement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("commission_agreements.id", ondelete="RESTRICT"), default=None, index=True
+    )
 
 
 class SalesOrderLine(_PricedLine, Base):

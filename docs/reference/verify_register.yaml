@@ -1732,6 +1732,79 @@ items:
     anchors:
       - {path: app/packs/in_/payments.py, text: "Reg 6 proviso threshold of ₹10 lakh"}
   # --- end #283
+  # --- #410 application-level external invitations (ADR 0450)
+  - id: ENG-CLERK-APP-INVITE-DUPLICATE-CODE
+    country: global
+    topic: Clerk error code for an invitation to an existing user or a duplicate pending invitation
+    assumed: Not relied on; existing users are looked up first and `ignore_existing` is true, so the code is never matched.
+    used_in: Outside people invitations (`auth.external_invitation.create`, ADR 0450).
+    why: If a refusal still happens, the outbox item's error shows only Clerk's code; knowing it lets #173 show a clear message.
+    source: Clerk Backend API `CreateInvitation` (bapi/2026-08-20.yml) and a test call on a development instance.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/clerk.py, text: "the Clerk error `code` when the address already has a user"}
+      - {path: docs/adr/0450-*.md, text: "the Clerk error `code` returned when the address already"}
+  - id: ENG-CLERK-APP-INVITE-USER-LOOKUP
+    country: global
+    topic: Which addresses Clerk's user list filter matches
+    assumed: "`GET /v1/users?email_address=` may also match secondary or unverified addresses; any match is treated as an existing user and no invitation is sent."
+    used_in: Outside people invitations, step 1 (ADR 0450).
+    why: A miss sends an invitation Clerk may refuse or misroute; an over-match leaves someone without an invitation email.
+    source: Clerk Backend API `GetUserList` (bapi/2026-08-20.yml) and a test call on a development instance.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/clerk.py, text: "whether `GET /users?email_address=` also matches"}
+      - {path: docs/adr/0450-*.md, text: "whether `GET /v1/users?email_address=` also matches"}
+  - id: ENG-CLERK-APP-INVITE-IGNORE-EXISTING
+    country: global
+    topic: Clerk `ignore_existing` for an address that already has a user
+    assumed: Only reachable in a race (the user signed up between the lookup and the POST); the outcome is not relied on.
+    used_in: Outside people invitations, step 3 (ADR 0450).
+    why: An existing user might get a confusing email or a link to a sign-up they can't complete.
+    source: Clerk Backend API `CreateInvitation` and a test call on a development instance.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/clerk.py, text: "what Clerk does with `ignore_existing: true`"}
+      - {path: docs/adr/0450-*.md, text: "what Clerk does with `ignore_existing: true`"}
+  - id: ENG-CLERK-APP-INVITE-REVOKE-CODE
+    country: global
+    topic: Clerk error code for revoking an invitation that is no longer active
+    assumed: The documented 400 fails the outbox item for good whatever its code.
+    used_in: Withdrawing an outside person's invitation (`auth.external_invitation.revoke`, ADR 0450).
+    why: Knowing the code lets #173 tell "already accepted" from other refusals.
+    source: Clerk Backend API `RevokeInvitation` (bapi/2026-08-20.yml) and a test call on a development instance.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/clerk.py, text: "the Clerk error `code` of the documented 400"}
+      - {path: docs/adr/0450-*.md, text: "the error `code` when revoking an invitation"}
+  - id: ENG-CLERK-MEMBERSHIP-REQUIRED
+    country: global
+    topic: Clerk "Membership required" instance setting for organization-less portal users
+    assumed: The instance must allow sessions without an organization before outside people can use the portal; nothing is changed yet (prerequisite for the portal sign-in ticket).
+    used_in: Outside people portal sign-in (#12, ADR 0450).
+    why: With the default, an external invitee is asked to create or choose an organization after sign-in and can't reach the portal.
+    source: clerk.com/docs/guides/organizations/configure and clerk.com/docs/guides/configure/session-tasks; the instance's dashboard settings.
+    expert: engineer
+    anchors:
+      - {path: app/clients/auth/clerk.py, text: "the instance's \"Membership required\" setting"}
+      - {path: docs/adr/0450-*.md, text: "the instance's \"Membership required\" setting"}
+  # --- end #410
+
+  # --- #323 accounting sync (ADR 0395)
+  - id: ENG-ACCOUNTING-ADAPTERS
+    country: global
+    topic: Zoho Books, Xero and QuickBooks Online APIs for accounting sync
+    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's invoice void is `POST /v3/company/{realmId}/invoice?operation=void` with the current SyncToken (its 2016 developer blog post no longer resolves).
+    used_in: Pushing invoices, notes, receipts and cancellations to the connected books (accounting sync, E10 adapter tickets).
+    why: A wrong endpoint or a missing void would leave documents in the customer's books that EximFlow cancelled, or fail every push.
+    source: Zoho Books API v3 reference, Xero Accounting API OpenAPI (XeroAPI/Xero-OpenAPI), Intuit QuickBooks Online Accounting API reference — re-read by each adapter ticket.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/factory.py, text: "the Zoho Books, Xero and QuickBooks Online adapters"}
+      - {path: app/core/accounting_constants.py, text: "Providers whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "ticket re-reads them"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

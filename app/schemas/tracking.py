@@ -33,6 +33,7 @@ from app.core.tracking_constants import (
     TrackingRefType,
 )
 from app.schemas.common import Decimal4, StrictModel
+from app.schemas.pagination import Page
 from app.validators.container import validate_container_number
 
 
@@ -231,6 +232,16 @@ class ShipmentExceptionRead(BaseModel):
     note: str | None
     created_at: datetime
     version: int
+
+
+class ShipmentExceptionListRead(ShipmentExceptionRead):
+    """An exception in the workspace-wide list: the per-shipment item plus its shipment's ref."""
+
+    shipment_ref: str
+
+
+class ShipmentExceptionPage(Page[ShipmentExceptionListRead]):
+    pass
 
 
 def money_out(amount: Decimal | None, currency: str | None) -> MoneyOut | None:

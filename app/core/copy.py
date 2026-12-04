@@ -3124,6 +3124,10 @@ PURSER: Final[dict[str, str]] = {
     "if_approved_memory": "AI uses this fact in drafts and answers, and cites it.",
     "tool_started": "Looking up {label}",
     "earlier_answer": "Earlier answer (based on messages or documents from outside the company)",
+    # --- #51 archive and restore conversations ---
+    "conversation_archived": "This conversation is archived. Restore it to keep asking.",
+    "conversation_archived_summary": "Archived a Purser conversation",
+    "conversation_restored_summary": "Restored a Purser conversation",
 }
 
 PURSER_TOOL_LABELS: Final[dict[str, str]] = {
@@ -6577,6 +6581,370 @@ EVENT_LINES.update(
     {
         "interaction.updated": RECORD_EVENT_LINES["interaction.updated"],
         "interaction.archived": RECORD_EVENT_LINES["interaction.archived"],
+    }
+)
+
+
+# --- #410 application-level external invitations
+OUTBOX_KIND_LABELS.update(
+    {
+        "auth.external_invitation.create": "Invite an outside person",
+        "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
+    }
+)
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
+AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
+    "message_intent": "Sorted an incoming message",
+    "message_translate": "Translated a message",
+    "intake_classify": "Read an incoming message",
+    "requirement_extract": "Read an enquiry",
+    "reply_draft": "Drafted a reply",
+    "import_column_mapping": "Matched spreadsheet columns",
+    "document_type": "Recognised a document",
+    "document_fields": "Read a document",
+    "buyer_po_extraction": "Read a buyer's purchase order",
+    "coa_reading": "Read a certificate of analysis",
+    "document_fields_payment": "Read a payment document",
+    "document_fields_vision": "Read a scanned document",
+    "document_fields_second_opinion": "Double-checked a document reading",
+    "name_equivalence": "Checked a name difference between documents",
+    "purser_chat": "Answered a question in chat",
+    "purser_planner": "Planned an action in chat",
+    "compose_assist": "Suggested wording for a document",
+    "freight_quote_extraction": "Read a freight quote",
+    "payment_advice_extraction": "Read a payment advice",
+    "recovery_wording": "Worded a shipment update",
+}
+AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
+AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
+AI_RUN_ERRORS: Final[dict[str, str]] = {
+    "not_found": "That AI run doesn't exist.",
+    "subject_pair": "Send both subject_type and subject_id, or neither.",
+}
+
+
+# --- #40 AI runs API (screen AI-13)
+# AI activity: what a run did, in the words people see. Never model output.
+AI_RUN_TASK_SUMMARIES: Final[dict[str, str]] = {
+    "message_intent": "Sorted an incoming message",
+    "message_translate": "Translated a message",
+    "intake_classify": "Read an incoming message",
+    "requirement_extract": "Read an enquiry",
+    "reply_draft": "Drafted a reply",
+    "import_column_mapping": "Matched spreadsheet columns",
+    "document_type": "Recognised a document",
+    "document_fields": "Read a document",
+    "buyer_po_extraction": "Read a buyer's purchase order",
+    "coa_reading": "Read a certificate of analysis",
+    "document_fields_payment": "Read a payment document",
+    "document_fields_vision": "Read a scanned document",
+    "document_fields_second_opinion": "Double-checked a document reading",
+    "name_equivalence": "Checked a name difference between documents",
+    "purser_chat": "Answered a question in chat",
+    "purser_planner": "Planned an action in chat",
+    "compose_assist": "Suggested wording for a document",
+    "freight_quote_extraction": "Read a freight quote",
+    "payment_advice_extraction": "Read a payment advice",
+    "recovery_wording": "Worded a shipment update",
+}
+AI_RUN_DESK_LABELS: Final[dict[str, str]] = {
+    "documentation": "Documentation desk",
+    "logistics": "Logistics desk",
+    "collections": "Collections desk",
+    "sales": "Sales desk",
+}
+AI_RUN_DESK_SUMMARY: Final = "Planned the next steps on a record"
+AI_RUN_FALLBACK_SUMMARY: Final = "AI task"
+AI_RUN_ERRORS: Final[dict[str, str]] = {
+    "not_found": "That AI run doesn't exist.",
+    "subject_pair": "Send both subject_type and subject_id, or neither.",
+}
+
+
+# --- #41 deadlines calendar (CAL-01)
+CALENDAR: Final[dict[str, str]] = {
+    "cutoff_si": "SI cut-off",
+    "cutoff_vgm": "VGM cut-off",
+    "cutoff_dg": "DG cut-off",
+    "cutoff_cy": "CY cut-off",
+    "cutoff_doc": "Doc cut-off",
+    "etd": "ETD",
+    "eta": "ETA",
+    "lc_expiry": "LC expiry",
+    "lc_presentation": "LC last presentation day",
+    "realisation_due": "Realisation due",
+    "payment_due": "Payment due",
+    "licence_expiry": "Licence expiry",
+    "certificate_expiry": "Certificate expiry",
+    "task_due": "Task due",
+    "calendar_range_too_long": "Ask for at most {days} days at a time.",
+    "calendar_range_invalid": "The end of the range must be after its start.",
+}
+
+
+# --- #46 compliance calendar (CMP-01)
+COMPLIANCE: Final[dict[str, str]] = {
+    "registration_renewal": "Registration renewal",
+    "certificate_expiry": "Certificate expiry",
+    "claim_deadline": "Incentive claim deadline",
+    "realisation_deadline": "Export proceeds deadline",
+    "licence_expiry": "Licence expiry",
+    "eo_due": "Export obligation due",
+    "scrip_expiry": "Scrip expiry",
+    "calendar_range_invalid": "The calendar can't start after the day it ends.",
+    "calendar_range_too_long": "Choose a range of at most {max_days} days.",
+    "registration_title": "{type} {number} expires",
+    "certificate_title": "{certificate} for {product} expires",
+    "kyc_title": "{kind} of {party} expires",
+    "claim_title": "{programme} claim {reference} is due",
+    "claim_title_no_reference": "{programme} claim is due",
+    "realisation_title": "Proceeds of invoice {invoice} are due",
+    "realisation_title_no_invoice": "Export proceeds are due",
+}
+
+
+# --- #210 duplicate shipment
+SHIPMENT_EVENTS.update({"shipment.duplicated": "Shipment duplicated from another shipment"})
+SHIPMENT.update(
+    {
+        "duplicate_customer_archived": (
+            "The customer of this shipment is archived, so it can't be copied. Restore the "
+            "customer first."
+        )
+    }
+)
+
+
+# --- #36 access requests
+NOTIFICATION_KIND_LABELS["access_request"] = "Requests for access"
+NOTIFICATION_TEXT["access_request"] = {
+    "title": "{requester} asked for access",
+    "body": "{what}: {message}",
+}
+
+
+# --- #50 Review a shadow-mode sample
+SHADOW.update(
+    {
+        "sample_reviewed": "Reviewed an AI sample",
+        "sample_not_found": "We couldn't find that sample.",
+        "sample_not_compared": (
+            "This sample hasn't been compared with what your team did yet, so it can't be reviewed."
+        ),
+    }
+)
+
+
+# --- #186 inland trips (ADR 0350)
+TRIPS: Final[dict[str, str]] = {
+    "not_found": "Trip not found.",
+    "transition_invalid": "A trip can't go from {current} to {target}.",
+    "container_foreign": "A container on this trip isn't a live container of this shipment.",
+    "cancel_reason_missing": "Say why the trip is cancelled in the notes.",
+    "times_invalid": "The trip can't arrive before it departed.",
+    "transporter_missing": "Name the transporter or pick one from your parties.",
+    "transporter_invalid": "The transporter must be one of your parties with the trucker or"
+    " freight forwarder role.",
+}
+SHIPMENT_EVENTS.update(
+    {
+        "shipment.trip_recorded": "Inland trip recorded",
+        "shipment.trip_updated": "Inland trip updated",
+    }
+)
+
+
+# --- #396 Outgoing payments settle supplier bills (ADR 0372)
+MONEY.update(
+    {
+        "vendor_bill_not_found": "We couldn't find that supplier bill.",
+        "vendor_bill_not_payable": (
+            "Supplier bill {ref} is {status}: pay a bill once it is approved and while money is "
+            "still owed on it."
+        ),
+        "vendor_bill_wrong_party": (
+            "Supplier bill {ref} is from a different supplier than this payee."
+        ),
+        "vendor_bill_currency_mismatch": (
+            "Supplier bill {ref} is in {currency}; pay it in {currency}."
+        ),
+        "payment_exceeds_outstanding": (
+            "That is more than is still owed on supplier bill {ref} ({left} left to pay)."
+        ),
+        "vendor_bill_settlement_mismatch": (
+            "Supplier bill {ref} doesn't show this payment as paid, so it can't be taken off. "
+            "Ask an admin to check the bill."
+        ),
+    }
+)
+BUYING.update(
+    {
+        "vendor_bill_has_payments": (
+            "Payments are recorded against supplier bill {ref}. Cancel those payments first."
+        ),
+        "bill_settled_by": "Supplier bill {ref}: {amount} paid by {payment} ({outstanding} left)",
+        "bill_settlement_reversed": (
+            "Supplier bill {ref}: payment {payment} of {amount} cancelled ({outstanding} left)"
+        ),
+    }
+)
+
+
+# --- #323 accounting sync (ADR 0395)
+ACCOUNTING_PROVIDER_LABELS: Final[dict[str, str]] = {
+    "zoho_books": "Zoho Books",
+    "xero": "Xero",
+    "quickbooks": "QuickBooks Online",
+}
+ACCOUNTING_ACCOUNT_LABELS: Final[dict[str, str]] = {
+    "export_sales": "Export sales",
+    "domestic_sales": "Domestic sales",
+    "credit_notes": "Sales returns and credits",
+    "debit_notes": "Debit notes",
+    "bank_charges": "Bank charges",
+}
+ACCOUNTING_ITEM_LABELS: Final[dict[str, str]] = {"sales": "Sales"}
+ACCOUNTING_RECORD_LABELS: Final[dict[str, str]] = {
+    "contact": "Customer",
+    "invoice": "Invoice",
+    "credit_note": "Credit note",
+    "debit_note": "Debit note",
+    "payment": "Payment",
+}
+ACCOUNTING_SYNC_ERRORS: Final[dict[str, str]] = {
+    "mapping_missing_account": "Map the '{label}' account to a {provider} account.",
+    "mapping_missing_tax": "Map the tax treatment '{label}' to a {provider} tax rate.",
+    "mapping_missing_item": "Map the '{label}' item to a {provider} item.",
+    "mapping_missing_bank_account": (
+        "Map the bank account that receives {currency} payments to a {provider} bank account."
+    ),
+    "tax_default_label": "Invoices without a tax treatment",
+    "rate_missing": (
+        "{what} is in {currency} but EximFlow has no {currency} to {base} rate for {date}. Record "
+        "the rate: {provider} gets EximFlow's rate, never its own."
+    ),
+    "source_missing": "The record this came from no longer exists.",
+    "waiting_for": "Waits for {what} to reach {provider}.",
+    "needs_reconnect": "{provider} needs you to sign in again. Reconnect it under Integrations.",
+    "provider_rejected": "{provider} refused this: {detail}",
+    "provider_unreachable": "{provider} could not be reached after {attempts} attempts.",
+    "cancelled_before_sent": (
+        "{what} was cancelled in EximFlow before it reached {provider}; nothing was sent."
+    ),
+    "nothing_to_void": "Nothing to void: {what} never reached {provider}.",
+    "outcome_unknown": (
+        "{provider} never confirmed whether it received {what}. Check {provider} and void it "
+        "there if it is there."
+    ),
+}
+ACCOUNTING: Final[dict[str, str]] = {
+    "already_connected": (
+        "{current} is already connected as this workspace's books. Disconnect it before "
+        "connecting {provider}: two ledgers would book everything twice."
+    ),
+    "already_connected_race": (
+        "Other books were connected to this workspace at the same moment. Refresh to see which."
+    ),
+    "tally_active": (
+        "Tally sync is on for this workspace. Turn it off before connecting {provider}: two "
+        "ledgers would book everything twice."
+    ),
+    "connected": "{provider} connected as the workspace's books",
+    "reconnected": "{provider} reconnected",
+    "needs_reconnect": "{provider} needs signing in again",
+    "disconnected": "{provider} disconnected",
+    "void_reason": "Cancelled in EximFlow: {reason}",
+    "void_reason_none": "Cancelled in EximFlow",
+    "invoice_line": "Invoice {ref}",
+    "debit_note_line": "Debit note {ref} on invoice {invoice}",
+    "credit_note_line": "Credit note {ref} on invoice {invoice}: {reason}",
+}
+ACCOUNTING_EVENTS: Final[dict[str, str]] = {
+    "accounting.connected": "Accounting books connected",
+    "accounting.needs_reconnect": "Accounting books need signing in again",
+    "accounting.disconnected": "Accounting books disconnected",
+}
+TIMER_KIND_LABELS.update({"accounting.reconcile": "an accounting sync update"})
+# --- end #323
+
+
+# --- #255 commissions: sales representatives and commission agreements (ADR 0411). Never the
+# word for an AI program: the party role reads "Sales representative".
+COMMISSIONS: Final[dict[str, str]] = {
+    "agent_not_found": "Choose the sales representative from your parties.",
+    "party_role_mismatch": (
+        "{name} isn't set up as a sales representative. Add that role to the party first."
+    ),
+    "rate_needed": "A commission on the {basis} needs a rate (a percentage), not an amount.",
+    "amount_needed": (
+        "A commission {basis} needs an amount and its currency, not a rate (a percentage)."
+    ),
+    "rate_range": "The commission rate must be more than 0% and at most 100%.",
+    "amount_range": "The commission amount must be more than 0.",
+    "currency_invalid": "Choose an ISO 4217 currency for the commission amount.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
+    "agreement_dates": "The agreement can't end before it starts.",
+    "scope_buyer_invalid": "Choose the buyers this agreement covers from your customers.",
+    "scope_country_invalid": "{country} isn't an ISO 3166 country code.",
+    "agreement_not_found": "We couldn't find that commission agreement.",
+    "agreement_in_use": (
+        "Open sales orders use this commission agreement ({refs}). Choose another agreement on "
+        "them, or close them, before archiving it."
+    ),
+    "agreement_ambiguous": (
+        "More than one active commission agreement with {name} covers this order. Choose the "
+        "one that applies."
+    ),
+    "agreement_not_applicable": (
+        "{agreement} doesn't cover this order: check its sales representative, buyers, "
+        "countries, dates and status."
+    ),
+    "agreement_needs_party": "Choose the sales representative before the commission agreement.",
+    "no_agreement": (
+        "No active commission agreement with {name} covers this order's buyer, destination and "
+        "date, so no commission is set. Add or pick an agreement later."
+    ),
+    "created": "Commission agreement {name} added for {representative}",
+    "updated": "Commission agreement {name} changed",
+    "archived": "Commission agreement {name} archived",
+    "order_agent_set": "Sales representative on sales order {ref} set to {representative}",
+    "order_agent_cleared": "Sales representative removed from sales order {ref}",
+}
+COMMISSION_BASIS_LABELS: Final[dict[str, str]] = {
+    "fob_value": "FOB value",
+    "invoice_value": "Invoice value",
+    "fixed_per_unit": "per unit",
+    "fixed_per_order": "per order",
+}
+COMMISSION_EARNED_ON_LABELS: Final[dict[str, str]] = {
+    "invoice_finalised": "When the invoice is finalised",
+    "payment_received": "When the buyer pays",
+}
+COMMISSION_STATUS_LABELS: Final[dict[str, str]] = {
+    "active": "Active",
+    "suspended": "Suspended",
+    "ended": "Ended",
+}
+COMMISSION_EVENTS: Final[dict[str, str]] = {
+    "commission_agreement.created": "Commission agreement added",
+    "commission_agreement.updated": "Commission agreement changed",
+    "commission_agreement.archived": "Commission agreement archived",
+    "sales_order.agent_set": "Sales representative changed",
+}
+EVENT_LINES.update(COMMISSION_EVENTS)
+SUBJECT_LABELS.update({"commission_agreement": "Commission agreement"})
+# --- #410 application-level external invitations
+OUTBOX_KIND_LABELS.update(
+    {
+        "auth.external_invitation.create": "Invite an outside person",
+        "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
     }
 )
 
