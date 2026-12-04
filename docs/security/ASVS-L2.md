@@ -148,7 +148,7 @@ No server-side sessions or cookies: every request carries a short-lived Clerk JW
 | 10.3.2 | Dependencies from trusted sources, pinned | Met | `uv.lock` (hashes), `uv sync --locked` in CI and the image. |
 | 10.3.x | Known-vulnerable components | Met | `pip-audit` CI job (`make audit`); Trivy image scan in the release workflow. |
 | 10.2.x | No backdoors/time bombs (static analysis) | Met | ruff `S` (flake8-bandit) rules on `app/` with only `S101` ignored globally (`tests/test_security_tooling.py`). |
-| 10.3.1 | Auto-update / integrity of the app | Partial | Images built once per tag and pushed to ECR with immutable tags (release workflow, disabled until AWS exists). Image signing: not yet. |
+| 10.3.1 | Auto-update / integrity of the app | Partial | Images built once per tag and pushed to ECR with immutable tags (release workflow, disabled until AWS exists). Release workflow signs each pushed image by digest with cosign keyless (GitHub OIDC); verify with docs/runbooks/verify-release-image.md. Not exercised until AWS exists. |
 
 ## V11 Business logic
 
@@ -198,7 +198,7 @@ No server-side sessions or cookies: every request carries a short-lived Clerk JW
 | 14.3.3 | Headers don't reveal versions | Met | No `Server` header (`--no-server-header`); health endpoints report dependency status, not component versions. |
 | 14.4.x | Security headers | Met | `X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'none'`, `Referrer-Policy`, COOP/CORP, HSTS in production (`tests/core/test_http_security.py`). |
 | 14.5.3 | CORS allow-list | Met | See 13.2.6. |
-| 14.2.4 | SBOM / container scanning | Partial | Trivy in the release workflow; SBOM generation not yet. |
+| 14.2.4 | SBOM / container scanning | Partial | Trivy in the release workflow; CycloneDX SBOM (Syft) uploaded as a workflow artifact and attached to the image as a cosign attestation. Not exercised until AWS exists. |
 | 14.1.x | Infrastructure as code reviewed | Gap | Terraform skeletons (`deploy/terraform/`) have not been `terraform validate`d (no binary where written); owner to run validate/plan in CI once AWS exists. |
 
 ## Open items for the owner
