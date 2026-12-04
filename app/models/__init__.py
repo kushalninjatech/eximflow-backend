@@ -534,3 +534,9 @@ __all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisati
 from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
 
 __all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]
+
+
+# --- #186 inland trips (ADR 0350)
+from app.models.inland_trip import InlandTrip, InlandTripContainer  # noqa: E402
+
+__all__ += ["InlandTrip", "InlandTripContainer"]

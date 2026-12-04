@@ -6323,3 +6323,20 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #186 inland trips (ADR 0350)
+TRIPS: Final[dict[str, str]] = {
+    "not_found": "Trip not found.",
+    "transition_invalid": "A trip can't go from {current} to {target}.",
+    "container_foreign": "A container on this trip doesn't belong to this shipment.",
+    "transporter_missing": "Name the transporter or pick one from your parties.",
+    "transporter_invalid": "The transporter must be one of your parties with the trucker or"
+    " freight forwarder role.",
+}
+SHIPMENT_EVENTS.update(
+    {
+        "shipment.trip_recorded": "Inland trip recorded",
+        "shipment.trip_updated": "Inland trip updated",
+    }
+)

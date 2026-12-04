@@ -259,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #186 inland trips (ADR 0350)
+from app.api.v1.endpoints import inland_trips  # noqa: E402
+
+api_router.include_router(inland_trips.router)
