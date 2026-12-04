@@ -206,3 +206,40 @@ async def test_dgd_for_a_shipment_without_dg_goods_is_still_no_dg(
     # The declaration screen says the same thing in its own words.
     r = await client.get(f"{URL}/{sid}/dg-declaration", headers=ws.headers())
     assert r.json()["details"]["code"] == "no_dg_lines"
+
+
+async def test_reprint_of_a_final_declaration_audits_from_final(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A final declaration printed again because the product's DG data changed: the audit
+    records final -> final, never draft -> final."""
+    sid, line = await dg_world(client, ws)
+    await complete(client, ws, sid, line)
+    first = await generate(client, ws, "DGD", shipment_id=sid)
+    product = (await get(client, ws, f"{URL}/{sid}/dg-declaration"))["lines"][0]["product_id"]
+    r = await client.put(
+        f"/api/v1/products/{product}/dangerous-goods",
+        json={**NOS, "ems": "F-E, S-D"},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 200, r.text
+    second = await generate(client, ws, "DGD", shipment_id=sid)
+    assert second["id"] != first["id"]
+    assert "F-E, S-D" in await html_of(client, ws, second["id"])
+    assert (await declaration(client, ws, sid))["generated_document_id"] == second["id"]
+
+    audit = await client.get(
+        "/api/v1/audit",
+        params={"subject_type": "shipment", "subject_id": sid},
+        headers=ws.headers(),
+    )
+    assert audit.status_code == 200, audit.text
+    finals = [
+        e["changes"]["status"]
+        for e in audit.json()["items"]
+        if e["summary"].startswith("DG declaration final with")
+    ]
+    assert sorted(finals, key=lambda c: str(c["from"])) == [
+        {"from": "draft", "to": "final"},
+        {"from": "final", "to": "final"},
+    ]

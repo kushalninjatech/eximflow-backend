@@ -1246,11 +1246,18 @@ class SnapshotLoader:
         row = await DgDeclarationRepository(self._r.templates.db).for_shipment(
             shipment.id, lock=True
         )
-        rows = await self._r.shipments.lines.for_shipment(shipment.id)
+        # Pair each printed line with its shipment line by line number (unique per shipment),
+        # never by position: an earlier loader step may reorder or filter `master.lines`.
+        line_ids = {
+            shipment_line.line_no: shipment_line.id
+            for shipment_line in await self._r.shipments.lines.for_shipment(shipment.id)
+        }
         printed = [
-            PrintedLine(row_.id, line.line_no, line.dg.proper_shipping_name)
-            for row_, line in zip(rows, master.lines, strict=True)
-            if line.dg is not None
+            PrintedLine(
+                line_ids[snap_line.line_no], snap_line.line_no, snap_line.dg.proper_shipping_name
+            )
+            for snap_line in master.lines
+            if snap_line.dg is not None and snap_line.line_no in line_ids
         ]
         numbers = {c.id: c.number for c in master.containers if c.id is not None}
         contents = await self._r.shipments.contents.for_containers(list(numbers))

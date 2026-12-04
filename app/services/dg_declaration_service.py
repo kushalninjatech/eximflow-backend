@@ -207,6 +207,7 @@ async def record_generated(
     ):
         return
     now = clock.now()
+    status_before = row.status
     row.status = DgDeclarationStatus.FINAL.value
     row.document_id = document_id
     row.generated_document_id = generated_document_id
@@ -222,7 +223,7 @@ async def record_generated(
         subject_type=SUBJECT,
         subject_id=shipment.id,
         summary=T["audit_finalized"].format(name=doc_number)[:500],
-        changes={"status": {"from": DgDeclarationStatus.DRAFT.value, "to": row.status}},
+        changes={"status": {"from": status_before, "to": row.status}},
     )
     await repos.events.append(
         ctx,
