@@ -349,8 +349,9 @@ class RequirementSync:
         transport = await self._r.requirements.transport_facts(shipment_id)
         certified = await self.certified(shipment_id)
         registered = await self.registered(shipment_id)  # --- #128
+        origin = await origin_certified(self._r, shipment_id)  # --- #317
         return with_vgm_coverage(
-            [*documents, *transport, *certified, *registered],
+            [*documents, *transport, *certified, *registered, *origin],
             await self._r.vgm.coverage(shipment_id),
         )
 
@@ -640,3 +641,26 @@ def provider_party(s: Shipment, provider: Provider) -> uuid.UUID | str | None:
 
 
 # --- end #128
+
+
+# --- #317 origin certificates (ADR 0359)
+async def origin_certified(
+    repos: ShipmentRepositories, shipment_id: uuid.UUID
+) -> list[RequirementFact]:
+    """Issued certificates of origin on the shipment count as approved certificate-of-origin
+    documents (`COO`; a preferential one also `COO_PREF`), with the uploaded certificate as the
+    current document when one is linked."""
+    from app.repositories.origin_certificate import OriginCertificateRepository
+    from app.services.origin_certificate_service import satisfied_codes
+
+    issued = await OriginCertificateRepository(repos.requirements.db).issued_for_shipment(
+        shipment_id
+    )
+    return [
+        RequirementFact(c.issued_document_id, code, DocumentStatus.APPROVED.value, c.updated_at)
+        for c in issued
+        for code in satisfied_codes(c.kind)
+    ]
+
+
+# --- end #317

@@ -656,3 +656,9 @@ __all__ += ["OriginWorksheet"]
 from app.models.case import Case, CaseLink, CaseSettings  # noqa: E402
 
 __all__ += ["Case", "CaseLink", "CaseSettings"]
+
+
+# --- #317 origin certificates
+from app.models.origin_certificate import OriginCertificate, OriginCertificateLine  # noqa: E402
+
+__all__ += ["OriginCertificate", "OriginCertificateLine"]
