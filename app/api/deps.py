@@ -3340,3 +3340,14 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.repositories.deadline_calendar import DeadlineCalendarRepository  # noqa: E402
+from app.services.deadline_calendar_service import DeadlineCalendarService  # noqa: E402
+
+
+def get_deadline_calendar_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> DeadlineCalendarService:
+    return DeadlineCalendarService(DeadlineCalendarRepository(db), access)

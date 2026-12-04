@@ -6323,3 +6323,24 @@ SCRIP_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"scrip": "Scrip"})
 TIMER_KIND_LABELS.update({"scrip.expiry": "a duty-credit scrip reaching its expiry date"})
+
+
+# --- #41 deadlines calendar (CAL-01)
+CALENDAR: Final[dict[str, str]] = {
+    "cutoff_si": "SI cut-off",
+    "cutoff_vgm": "VGM cut-off",
+    "cutoff_dg": "DG cut-off",
+    "cutoff_cy": "CY cut-off",
+    "cutoff_doc": "Doc cut-off",
+    "etd": "ETD",
+    "eta": "ETA",
+    "lc_expiry": "LC expiry",
+    "lc_presentation": "LC last presentation day",
+    "realisation_due": "Realisation due",
+    "payment_due": "Payment due",
+    "licence_expiry": "Licence expiry",
+    "certificate_expiry": "Certificate expiry",
+    "task_due": "Task due",
+    "calendar_range_too_long": "Ask for at most {days} days at a time.",
+    "calendar_range_invalid": "The end of the range must be after its start.",
+}
