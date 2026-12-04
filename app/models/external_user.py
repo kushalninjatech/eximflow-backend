@@ -97,6 +97,10 @@ class ExternalAccessGrant(UUIDPrimaryKeyMixin, TenantMixin, Base):
             "subject_id",
             unique=True,
         ),
+        # Who outside can see a given shipment or purchase order (portal read tickets).
+        Index(
+            "ix_external_access_grants_tenant_subject", "tenant_id", "subject_type", "subject_id"
+        ),
     )
 
     external_user_id: Mapped[uuid.UUID] = mapped_column(

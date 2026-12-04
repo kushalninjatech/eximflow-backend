@@ -20,7 +20,8 @@ MAX_GRANTS = 500
 
 
 class ExternalAccess(StrictModel):
-    """Every record of their company in their role, or exactly the records picked here."""
+    """Every record of their company in their role (`all_for_party`: any ids sent are ignored and
+    none are stored), or exactly the records picked here (`selected`)."""
 
     mode: ExternalAccessMode
     shipment_ids: Annotated[list[uuid.UUID], Field(max_length=MAX_GRANTS)] = Field(

@@ -96,7 +96,8 @@ def ensure_party_role(kind: ExternalUserKind, party: PartyInfo) -> None:
 
 
 def requested_grants(access: ExternalAccess) -> builtins.list[Grant]:
-    """The grant set `access` asks for: none for `all_for_party`, else each id once, in order."""
+    """The grant set `access` asks for: none for `all_for_party` (any ids sent with it are ignored,
+    ADR 0410 §2), else each id once, in order."""
     if access.mode is ExternalAccessMode.ALL_FOR_PARTY:
         return []
     out: builtins.list[Grant] = []
@@ -271,7 +272,9 @@ class ExternalUserService:
         row = await self._writable(external_user_id, expected_version)
         now = clock.now()
         before = _audit_view(row)
-        if row.status == ExternalUserStatus.INVITED.value:
+        # Never signed in (invited, or suspended before signing in): the invitation may still be
+        # open at the provider, so it is withdrawn whatever the status (ADR 0410 §0).
+        if row.auth_subject is None:
             await self._withdraw_invitation(row, now)
         row.status = ExternalUserStatus.SUSPENDED.value
         row.archived_at = now
@@ -340,21 +343,35 @@ class ExternalUserService:
 
     async def _withdraw_invitation(self, row: ExternalUser, now: datetime) -> int:
         """Cancel the latest invitation if it hasn't left yet, else revoke it at the provider
-        through the outbox. Returns how many invitations the person has had."""
+        through the outbox. Returns how many invitations the person has had.
+
+        An invitation the dispatcher is sending right now (`dispatching`) can be neither cancelled
+        nor revoked yet (no provider id), so the write is refused with 409
+        `external_user_invite_sending` and the caller retries once it has been sent (ADR 0410 §0).
+        """
         items = await self._r.lookups.invite_items(row.id)
         if not items:
             return 0
         latest = items[0]
-        if latest.status == OutboxStatus.PENDING.value and await self._r.outbox.cancel(latest.id):
-            return len(items)
-        if latest.status == OutboxStatus.SENT.value and latest.provider_message_id:
-            row.invitation_external_id = latest.provider_message_id
+        status, provider_id = latest.status, latest.provider_message_id
+        if status == OutboxStatus.PENDING.value:
+            if await self._r.outbox.cancel(latest.id):
+                return len(items)
+            # The dispatcher claimed it between our read and the cancel: read it again.
+            status, provider_id = await self._r.lookups.outbox_state(latest.id)
+        if status == OutboxStatus.DISPATCHING.value:
+            raise ConflictError(
+                copy.EXTERNAL_USERS["invite_sending"],
+                details={"code": "external_user_invite_sending"},
+            )
+        if status == OutboxStatus.SENT.value and provider_id:
+            row.invitation_external_id = provider_id
             revokes = await self._r.lookups.revoke_count(row.id)
             await self._r.outbox.enqueue(
                 tenant_id=self._ctx.tenant_id,
                 kind=AuthOutboxKind.EXTERNAL_REVOKE.value,
                 payload={
-                    "external_id": latest.provider_message_id,
+                    "external_id": provider_id,
                     "summary": copy.EXTERNAL_USERS["invite_withdrawn"].format(email=row.email),
                 },
                 idempotency_key=revoke_key(row.id, revokes + 1),

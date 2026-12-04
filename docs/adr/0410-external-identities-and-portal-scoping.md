@@ -39,10 +39,17 @@ creates no membership. #173 uses only those kinds and never `auth.invitation.*`:
   (`INVITATION_EXPIRY_DAYS`, 7 by default) and `invite_expires_at` = now + that lifetime.
   `redirect_url` stays null (Clerk's hosted sign-up) until the portal sign-in ticket gives the
   portal its own address.
-- **Withdraw** (resend, archive while `invited`): the previous invite item is cancelled if still
+- **Withdraw** (resend; archive of anyone who never signed in, i.e. `auth_subject` is null,
+  whether `invited` or suspended before signing in): the previous invite item is cancelled if still
   pending; if it was already sent with a provider id, one `auth.external_invitation.revoke` item
   (`{"external_id", "summary"}`, key `external-user:<id>:revoke:<n>`) withdraws it. A sent item
   without a provider id (the address already had a Clerk user, ADR 0450 §3) has nothing to revoke.
+- **Mid-send**: an invite item the dispatcher is sending (`dispatching`, also when it claims the
+  item between our read and the cancel) can't be cancelled and has no provider id yet to revoke.
+  Archive and resend then answer 409 `external_user_invite_sending` and change nothing; the
+  caller retries once the item has been sent (seconds; at most the dispatch lease if a worker
+  died), and the retry revokes it. Refusing keeps the rule "every invitation we sent is withdrawn"
+  without a hook in the dispatcher.
 - `external_users.invitation_external_id` records the provider's invitation id whenever a write
   sees it on the sent item; the outbox item stays the source of truth.
 
@@ -87,7 +94,10 @@ creates no membership. #173 uses only those kinds and never `auth.invitation.*`:
 - `selected`: exactly the records in `external_access_grants` (`subject_type` `shipment` or
   `purchase_order`, `subject_id`). Each id must be a live record of that party in the role that
   matches the kind, else 422 `access_record_not_found`; PATCH replaces the whole set in one
-  transaction. Switching to `all_for_party` deletes the set.
+  transaction. Switching to `all_for_party` deletes the set, and ids sent with `all_for_party`
+  are ignored (none are stored; the read shows empty lists, so a client sees what was kept).
+- `external_access_grants` is indexed on `(tenant_id, subject_type, subject_id)` for the portal
+  read tickets' "who outside can see this record".
 - What a selected id must be (checked on create and on every access change, live records only):
 
   | kind | `shipment_ids` | `purchase_order_ids` |

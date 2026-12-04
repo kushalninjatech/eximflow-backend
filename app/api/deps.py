@@ -3487,6 +3487,8 @@ def get_external_user_service(
     """Outside people (ADR 0410): invitations use the workspace invitation lifetime and go out as
     application-level invitations through the outbox (ADR 0450)."""
     settings = get_settings()
+    # TODO(#182): pass the portal's sign-in address as `redirect_url` once the portal sign-in
+    # ticket gives the portal one; until then Clerk's hosted sign-up is used (ADR 0410 §0).
     return ExternalUserService(
         ctx,
         ExternalUserRepositories(

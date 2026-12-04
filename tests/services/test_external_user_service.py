@@ -395,3 +395,116 @@ async def test_archive_of_an_invitation_that_failed_withdraws_nothing() -> None:
     assert invited.archived_at is not None
     # Audit and event only: no cancel, no revoke for a failed item.
     assert writes.calls == ["record", "append"]
+
+
+# ---------------------------------------------------------------- withdrawing the invitation
+
+
+class Outbox(Recorder):
+    """Records every call; `cancel` succeeds or not as told (the dispatcher may have claimed it)."""
+
+    def __init__(self, *, cancels: bool) -> None:
+        super().__init__()
+        self.cancels = cancels
+
+    async def cancel(self, item_id: uuid.UUID) -> bool:
+        self.calls.append("cancel")
+        return self.cancels
+
+
+class RacingLookups(FakeLookups):
+    """The item as stored after a failed cancel: the dispatcher got there first."""
+
+    def __init__(self, items: list[OutboxItem], now: tuple[str, str | None]) -> None:
+        super().__init__([], items)
+        self.now = now
+        self.reread = 0
+
+    async def outbox_state(self, item_id: uuid.UUID) -> tuple[str, str | None]:
+        self.reread += 1
+        return self.now
+
+
+def invite_item(status: OutboxStatus, provider_id: str | None = None) -> OutboxItem:
+    return OutboxItem(id=uuid.uuid4(), status=status.value, provider_message_id=provider_id)
+
+
+async def test_archive_withdraws_the_invitation_of_someone_suspended_before_signing_in() -> None:
+    # invite → PATCH status=suspended → DELETE: the invitation is still open at the provider.
+    suspended = row(status=ExternalUserStatus.SUSPENDED.value, auth_subject=None)
+    outbox = Outbox(cancels=True)
+    svc, _ = service(
+        FakeUsers([suspended]),
+        FakeLookups([], [invite_item(OutboxStatus.PENDING)]),
+        outbox=outbox,
+    )
+    await svc.archive(suspended.id, expected_version=3)
+    assert outbox.calls == ["cancel", "record", "append"]
+
+    sent = row(status=ExternalUserStatus.SUSPENDED.value, auth_subject=None)
+    outbox = Outbox(cancels=False)
+    svc, _ = service(
+        FakeUsers([sent]),
+        FakeLookups([], [invite_item(OutboxStatus.SENT, "inv_1")]),
+        outbox=outbox,
+    )
+    await svc.archive(sent.id, expected_version=3)
+    assert outbox.calls == ["enqueue", "record", "append"]
+    assert sent.invitation_external_id == "inv_1"
+
+
+async def test_archive_of_someone_who_signed_in_withdraws_nothing() -> None:
+    for status in (ExternalUserStatus.ACTIVE, ExternalUserStatus.SUSPENDED):
+        signed_in = row(status=status.value, auth_subject="user_2abc")
+        outbox = Outbox(cancels=True)
+        svc, _ = service(
+            FakeUsers([signed_in]),
+            FakeLookups([], [invite_item(OutboxStatus.SENT, "inv_1")]),
+            outbox=outbox,
+        )
+        await svc.archive(signed_in.id, expected_version=3)
+        assert outbox.calls == ["record", "append"]  # the accepted invitation stays as it is
+
+
+async def test_an_invitation_being_sent_refuses_archive_and_resend() -> None:
+    for call in ("archive", "resend"):
+        person = row()
+        outbox = Outbox(cancels=False)
+        svc, _ = service(
+            FakeUsers([person]),
+            FakeLookups([], [invite_item(OutboxStatus.DISPATCHING)]),
+            outbox=outbox,
+        )
+        write = (
+            svc.archive(person.id, expected_version=3)
+            if call == "archive"
+            else svc.resend_invite(person.id, expected_version=3)
+        )
+        with pytest.raises(ConflictError) as exc:
+            await write
+        assert exc.value.details == {"code": "external_user_invite_sending"}
+        # Nothing written: neither cancelled, revoked, re-invited, nor archived.
+        assert outbox.calls == []
+        assert (person.status, person.version, person.archived_at) == ("invited", 3, None)
+
+
+async def test_a_cancel_that_loses_to_the_dispatcher_reads_the_item_again() -> None:
+    # Claimed between our read and the cancel, now mid-send: refused, nothing written.
+    person = row()
+    lookups = RacingLookups([invite_item(OutboxStatus.PENDING)], ("dispatching", None))
+    outbox = Outbox(cancels=False)
+    svc, _ = service(FakeUsers([person]), lookups, outbox=outbox)
+    with pytest.raises(ConflictError) as exc:
+        await svc.archive(person.id, expected_version=3)
+    assert exc.value.details == {"code": "external_user_invite_sending"}
+    assert (outbox.calls, lookups.reread, person.archived_at) == (["cancel"], 1, None)
+
+    # Already sent by the time we look again: revoked with the provider's id.
+    person = row()
+    lookups = RacingLookups([invite_item(OutboxStatus.PENDING)], ("sent", "inv_9"))
+    outbox = Outbox(cancels=False)
+    svc, _ = service(FakeUsers([person]), lookups, outbox=outbox)
+    await svc.archive(person.id, expected_version=3)
+    assert outbox.calls == ["cancel", "enqueue", "record", "append"]
+    assert person.invitation_external_id == "inv_9"
+    assert person.archived_at is not None

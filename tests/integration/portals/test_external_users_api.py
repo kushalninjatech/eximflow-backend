@@ -17,11 +17,14 @@ from app.clients.auth.fake import FakeOrganizationDirectory
 from app.clients.auth.sender import OrganizationActionSender
 from app.clients.messaging.fake import FakeMessagingSender
 from app.clients.ratelimit.fake import MemoryRateLimiter
+from app.core import clock
 from app.core.access_constants import AuthOutboxKind
 from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.external_user import ExternalAccessGrant, ExternalUser
+from app.models.outbox import OutboxItem
+from app.repositories.reliability import OutboxRepository
 from app.services.outbox_dispatcher import OutboxDispatcher
 from tests.integration.conftest import Workspace
 from tests.integration.portals.support import (
@@ -388,6 +391,74 @@ async def test_ac4_suspend_and_reactivate(
     assert (await ok(r))["status"] == "invited"
     r = await client.patch(item, json={"status": "invited"}, headers={**ws.headers(), **match(3)})
     assert r.status_code == 422, r.text
+
+
+async def test_ac4_archive_after_suspend_withdraws_the_invitation(
+    client: httpx.AsyncClient, ws: Workspace, c: Cast
+) -> None:
+    # Suspended before signing in: the invitation is still open, so archive withdraws it.
+    pending = await invite(client, ws, invite_body(c.cha))
+    item = f"{URL}/{pending['id']}"
+    r = await client.patch(item, json={"status": "suspended"}, headers={**ws.headers(), **match(1)})
+    assert (await ok(r))["status"] == "suspended"
+    r = await client.delete(item, headers={**ws.headers(), **match(2)})
+    assert r.status_code == 204, r.text
+    [inv] = await auth_items(ws, pending["id"])
+    assert inv.status == "cancelled"
+
+    # The same once the invitation has left: a revoke item for the provider's id.
+    sent = await invite(client, ws, invite_body(c.cha))
+    fake = FakeOrganizationDirectory()
+    await dispatch(ws, fake)
+    [external_id] = fake.user_invitations
+    item = f"{URL}/{sent['id']}"
+    r = await client.patch(item, json={"status": "suspended"}, headers={**ws.headers(), **match(1)})
+    await ok(r)
+    r = await client.delete(item, headers={**ws.headers(), **match(2)})
+    assert r.status_code == 204, r.text
+    invite_item, revoke_item = await auth_items(ws, sent["id"])
+    assert invite_item.status == "sent"
+    assert revoke_item.kind == AuthOutboxKind.EXTERNAL_REVOKE.value
+    assert revoke_item.payload["external_id"] == external_id
+    await dispatch(ws, fake)
+    assert fake.revoked_user_invitations == [external_id]
+
+
+async def test_ac4_invitation_being_sent_is_refused_then_revoked(
+    client: httpx.AsyncClient, ws: Workspace, c: Cast
+) -> None:
+    person = await invite(client, ws, invite_body(c.cha))
+    pid = person["id"]
+    item = f"{URL}/{pid}"
+    [inv] = await auth_items(ws, pid)
+    # The dispatcher has claimed the invitation and is sending it right now.
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        claimed = await s.get(OutboxItem, inv.id)
+        assert claimed is not None
+        attempt = await OutboxRepository(s).begin_attempt(
+            claimed, lease_until=clock.now() + timedelta(minutes=5)
+        )
+
+    # Neither cancellable nor revocable yet: refused, nothing changes, the caller retries.
+    r = await client.delete(item, headers={**ws.headers(), **match(1)})
+    problem(r, 409, "external_user_invite_sending")
+    r = await client.post(f"{item}/resend-invite", headers={**ws.headers(), **match(1)})
+    problem(r, 409, "external_user_invite_sending")
+    current = await ok(await client.get(item, headers=ws.headers()))
+    assert (current["status"], current["version"], current["archived_at"]) == ("invited", 1, None)
+    assert [i.status for i in await auth_items(ws, pid)] == ["dispatching"]
+
+    # Once it has been sent, the retry revokes it.
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        assert await OutboxRepository(s).mark_sent(
+            inv.id, attempt=attempt, provider_message_id="inv_mid_send", now=clock.now()
+        )
+    r = await client.delete(item, headers={**ws.headers(), **match(1)})
+    assert r.status_code == 204, r.text
+    sent, revoke = await auth_items(ws, pid)
+    assert sent.status == "sent"
+    assert revoke.kind == AuthOutboxKind.EXTERNAL_REVOKE.value
+    assert revoke.payload["external_id"] == "inv_mid_send"
 
 
 # ---------------------------------------------------------------- AC5

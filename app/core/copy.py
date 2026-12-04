@@ -6606,6 +6606,7 @@ EXTERNAL_USERS: Final[dict[str, str]] = {
     "updated": "Updated portal access for {name}",
     "archived": "Removed portal access for {name}",
     "invite_withdrawn": "Withdrew the portal invitation to {email}",
+    "invite_sending": "The portal invitation is being sent right now. Try again in a moment.",
     "someone": "Someone",
 }
 EXTERNAL_USER_KIND_LABELS: Final[dict[str, str]] = {

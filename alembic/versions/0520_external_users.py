@@ -134,11 +134,19 @@ def upgrade() -> None:
         ["external_user_id", "subject_type", "subject_id"],
         unique=True,
     )
+    # "Who outside can see this shipment / purchase order?" (the portal read tickets ask it).
+    op.create_index(
+        "ix_external_access_grants_tenant_subject",
+        GRANTS,
+        ["tenant_id", "subject_type", "subject_id"],
+        unique=False,
+    )
     for stmt in tenant_rls_sql(GRANTS):
         op.execute(stmt)
 
 
 def downgrade() -> None:
+    op.drop_index("ix_external_access_grants_tenant_subject", table_name=GRANTS)
     op.drop_index("ux_external_access_grants_subject", table_name=GRANTS)
     op.drop_index(op.f("ix_external_access_grants_tenant_id"), table_name=GRANTS)
     op.drop_table(GRANTS)

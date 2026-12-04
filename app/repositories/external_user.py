@@ -242,6 +242,14 @@ class ExternalLookups(BaseRepository[Party]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    async def outbox_state(self, item_id: uuid.UUID) -> tuple[str, str | None]:
+        """(status, provider id) of an outbox item as stored now, not as first loaded."""
+        stmt = select(OutboxItem.status, OutboxItem.provider_message_id).where(
+            OutboxItem.id == item_id
+        )
+        status, provider_id = (await self.db.execute(stmt)).one()
+        return str(status), provider_id
+
     async def revoke_count(self, external_user_id: uuid.UUID) -> int:
         stmt = select(func.count()).where(
             OutboxItem.subject_type == SUBJECT,
