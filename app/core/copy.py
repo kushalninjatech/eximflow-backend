@@ -7192,3 +7192,57 @@ PAYMENTS.update(
         "statement_invalid": "This statement file is damaged or not valid: {detail}",
     }
 )
+
+
+# --- #173 external users
+EXTERNAL_USERS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that outside person.",
+    "party_not_found": "Choose a company from your parties.",
+    "exists": "{email} already has portal access in this workspace.",
+    "exists_race": "That address already has portal access in this workspace.",
+    "party_role_mismatch": "{party} isn't marked as a {role}. Add that role to the party first.",
+    "access_record_not_found": (
+        "Some of the chosen records aren't {party}'s, or can't be shared with a {kind}."
+    ),
+    "not_invited": "Only someone who hasn't signed in yet can be sent the invitation again.",
+    "invited": "Invited {name} ({email}) to the portal",
+    "invite_resent": "Sent the portal invitation to {email} again",
+    "updated": "Updated portal access for {name}",
+    "archived": "Removed portal access for {name}",
+    "invite_withdrawn": "Withdrew the portal invitation to {email}",
+    "invite_sending": "The portal invitation is being sent right now. Try again in a moment.",
+    "someone": "Someone",
+}
+EXTERNAL_USER_KIND_LABELS: Final[dict[str, str]] = {
+    "cha": "customs broker",
+    "forwarder": "freight forwarder",
+    "buyer": "buyer",
+    "supplier": "supplier",
+}
+EXTERNAL_USER_ROLE_LABELS: Final[dict[str, str]] = {
+    "customs_broker": "customs broker",
+    "freight_forwarder": "freight forwarder",
+    "customer": "customer",
+    "supplier": "supplier",
+}
+EVENT_LINES.update(
+    {
+        "external_user.invited": "Outside person invited to the portal",
+        "external_user.updated": "Outside person's portal access changed",
+        "external_user.archived": "Outside person's portal access removed",
+    }
+)
+
+
+# --- #259 origin detention alerts (selected by free_time_kind)
+TRACKING_ALERTS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "{ref}: free time at origin ends in {hours} h",
+    "free_days_expired": "{ref}: free time at origin has ended — charges are accruing",
+}
+
+TRACKING_ALERT_DETAILS_ORIGIN: Final[dict[str, str]] = {
+    "free_days_expiring": "Container {container}: free time ends {at} UTC. Gate the laden container"
+    " in at the port before then.",
+    "free_days_expired": "Container {container}: free time ended {at} UTC. Gate the laden"
+    " container in at the port to stop the charges.",
+}

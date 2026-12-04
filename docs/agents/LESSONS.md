@@ -37,6 +37,11 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Country-pack tickets (E07)
 
+### Integration tests pin pack premises too, and only CI runs them all (2026-12-05, #126)
+- **Symptom:** train 3's tail CI failed once: `tests/integration/invoice_tax/test_invoice_tax_api.py::test_ac3_pack_without_treatments[AE-AED-AE]` used AE as "a pack with no tax treatments", and #126 (UAE VAT) adds them. The ticket's own verification paths (tests/packs, tests/integration/packs) never ran this file.
+- **Fix:** `tests.packs.no_pack.pack_without_treatments()` picks the pack from the registry (like #394's `country_without_a_pack()`). It's in the train's test-only head PR (#457), merged forward through the train.
+- **Rule:** before dispatching a pack ticket, grep **all** tests for the country code as a premise: `grep -rn '"<CC>"' tests | grep -v "tests/packs/test_<cc>"`. Fix every example-of-absence ("a pack without X") in the test-only PR, and replace hard-coded countries with registry pickers.
+
 ### Raising ROW_FLOOR automatically (2026-12-04, s5)
 - `uv run python scripts/agents/floor_auto.py <CC> <issue>` reads `tier_of(get_pack(code)).rows` and raises `pack_baseline.ROW_FLOOR[code]`, never lowering it. Run it on each pack ticket branch as an orchestrator commit.
 
@@ -140,6 +145,7 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+<<<<<<< HEAD
 ### "Keep both" in the register duplicates a ticket that reaches a branch twice (2026-12-05, #176)
 - **Symptom:** `tests/scripts/test_verify_report.py::test_entries_are_complete` failed with `US-…: duplicate id` (10 ids). #176's branch started from #183's pre-review commit; stacking then merged #183's final branch and dev (#183 squashed), and the keep-both resolution kept #183's block twice.
 - **Fix:** keep one copy per id, the one identical to dev's (the reviewed, merged version); drop the rest. Check with `grep "^  - id: " docs/reference/verify_register.yaml | sort | uniq -d`.
@@ -150,6 +156,8 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Fix:** one argument combining both values (`registrations=(CBAM_DECLARANT, *REGISTRATIONS)`); for the conflicting block, take one side and re-apply the other ticket's line; keep both ADR sections; then `make verify-report`, because a pack edit after regeneration leaves VERIFY.md stale.
 - **Rule:** after stacking sibling tickets for the same pack, always run `make lint` (it catches the syntax error) and `make verify-report` before tests, and grep the pack call for repeated keywords: `grep -c "^    registrations=" app/packs/<cc>/pack.py`.
 
+=======
+>>>>>>> origin/dev
 ### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
 - **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
 - **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.
