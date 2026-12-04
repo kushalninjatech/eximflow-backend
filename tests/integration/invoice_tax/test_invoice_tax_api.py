@@ -37,6 +37,7 @@ from tests.integration.payments.support import (
     post,
     sales_order,
 )
+from tests.packs.no_pack import pack_without_treatments
 
 # Synthetic, check-digit valid French VAT number (FR + key + SIREN 123456782).
 FR_VAT = "FR11123456782"
@@ -388,8 +389,12 @@ async def test_an_unresolved_entity_falls_back_to_the_default_entity(
 # ---------------------------------------------------------------- AC3: pack states nothing
 
 
+_NO_TREATMENTS = pack_without_treatments()  # a pack that states none, picked from the registry
+
+
 @pytest.mark.parametrize(
-    ("country", "currency", "seller_pack"), [("AE", "AED", "AE"), ("NZ", "NZD", "_global")]
+    ("country", "currency", "seller_pack"),
+    [(*_NO_TREATMENTS, _NO_TREATMENTS[0]), ("NZ", "NZD", "_global")],
 )
 async def test_ac3_pack_without_treatments(
     client: httpx.AsyncClient,
