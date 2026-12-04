@@ -3970,3 +3970,33 @@ def get_origin_certificate_service(
 
 
 # --- end #317
+
+
+# --- #325 legalisation (ADR 0361)
+from app.repositories.legalisation import LegalisationRepository  # noqa: E402
+from app.repositories.shipment import ShipmentRepository  # noqa: E402
+from app.services.legalisation_service import (  # noqa: E402
+    LegalisationRepositories,
+    LegalisationService,
+)
+
+
+def get_legalisation_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> LegalisationService:
+    """Legalisation jobs on a shipment's documents (ADR 0361)."""
+    return LegalisationService(
+        ctx,
+        LegalisationRepositories(
+            jobs=LegalisationRepository(db),
+            shipments=ShipmentRepository(db),
+            rules=PartyDocumentRequirementRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+    )
+
+
+# --- end #325

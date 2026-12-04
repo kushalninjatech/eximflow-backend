@@ -406,3 +406,10 @@ api_router.include_router(residency.router)
 from app.api.v1.endpoints import origin_certificates  # noqa: E402
 
 api_router.include_router(origin_certificates.router)
+
+
+# --- #325 legalisation (ADR 0361)
+from app.api.v1.endpoints import legalisations  # noqa: E402
+
+api_router.include_router(legalisations.router)
+# --- end #325
