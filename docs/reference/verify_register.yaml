@@ -3065,6 +3065,123 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
   # --- end #129
+  # --- #183 US registrations, de minimis, no-VAT and no-proceeds facts
+  # --- end #183
+  # --- #176 US customs schemas: EEI (ITN, $2,500 exemption), entry 3461, entry summary 7501, ISF
+  - id: US-EEI-ITN
+    country: US
+    topic: ITN shape and proof of filing citation (export compliance check, US)
+    assumed: The ITN is X, the date AES accepted the filing (YYYYMMDD) and a 6-digit number, 15 characters; an ITN whose date part isn't a real date is refused; the proof of filing citation is "AES" followed by the ITN.
+    used_in: US EEI declarations (number), the proof of filing fact for the bill of lading or air waybill.
+    why: A wrong shape refuses real ITNs or lets a typo onto the loading document, and the carrier can't load without a valid proof of filing.
+    source: Census Bureau, ITN Trade Term of the Month (https://www.census.gov/newsroom/blogs/global-reach/2012/05/itn-trade-term-of-the-month.html, 30 May 2012); 15 CFR 30.1, 30.7 and Appendix B to part 30 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the ITN is X + the acceptance date"}
+  - id: US-EEI-LOW-VALUE
+    country: US
+    topic: $2,500 low-value EEI exemption (export compliance check, US)
+    assumed: EEI is not required when each Schedule B number on the declaration totals $2,500 or less (one USPPI, one consignee, one conveyance); items of one Schedule B number are summed, domestic and foreign origin together (the stricter reading of 30.37(a)); values are compared as given, before rounding to whole dollars.
+    used_in: US EEI declarations (low-value rule, eei_required fact); an EEI over the limit without an ITN or another exemption is refused.
+    why: Summing too little lets an export leave without required EEI (FTR penalties); summing too much asks for filings that aren't needed.
+    source: 15 CFR 30.37(a), 30.6(a)(11) and (17) (https://www.ecfr.gov/current/title-15/part-30/section-30.37, https://www.ecfr.gov/current/title-15/part-30/section-30.6), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the $2,500 low-value exemption per Schedule B number"}
+  - id: US-EEI-EXEMPTION-LEGENDS
+    country: US
+    topic: NOEEI exemption and exclusion legends (export compliance check, US)
+    assumed: A shipment without an ITN cites one of NOEEI § 30.36, 30.37(a) to (y) (not the reserved (e) and (u)), 30.39, 30.40(a) to (c) or 30.2(d)(1) to (5); any of them except 30.37(a) is accepted for a Schedule B number over $2,500.
+    used_in: US EEI declarations (exemption legend field, exemption_legend fact for the loading document).
+    why: A legend that doesn't exist, or one that doesn't fit the shipment, leaves an export without required EEI.
+    source: Appendix B to 15 CFR part 30, 15 CFR 30.2(d), 30.36, 30.37, 30.39, 30.40 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the NOEEI exemption and exclusion legends"}
+  - id: US-EEI-LICENSED-LINES
+    country: US
+    topic: Licensed lines always need an ITN (export compliance check, US)
+    assumed: A line with any licence code other than C33 (No License Required) needs an ITN whatever its value, and no exemption legend covers it; this is stricter than the EAR for licence exceptions an EEI exemption may cover (15 CFR 758.1(c)), and it overrides the NOEEI § 30.2(d)(5) legend for licensed goods (that legend stands only on lines declared C33).
+    used_in: US EEI declarations (licence rule).
+    why: Exporting licensed goods without EEI is an export control violation; being too strict only asks for a filing that may not be needed.
+    source: 15 CFR 30.2(a)(1)(iv) (https://www.ecfr.gov/current/title-15/part-30/section-30.2), 15 CFR 758.1(b)-(c) (https://www.ecfr.gov/current/title-15/part-758/section-758.1), AESTIR Appendix F (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "a line with a licence code other than C33 always needs an ITN"}
+  - id: US-EEI-LICENCE-CODES
+    country: US
+    topic: AES licence codes and ECCNs (export compliance check, US)
+    assumed: The licence and licence exemption type codes are those of AESTIR Appendix F (December 2024); the codes whose ECCN column says Mandatory, Required or Must be need an ECCN, E01 allows none; an ECCN is a digit, a letter A to E and three digits, or EAR99.
+    used_in: US EEI declaration lines (licence code choices, ECCN required or refused).
+    why: A missing or outdated code refuses a valid line or accepts one AES would reject; a missing ECCN on a licensed line is an EEI error.
+    source: AESTIR Appendix F, License and License Exemption Type Codes, December 2024 (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf); 15 CFR 30.6(b)(6), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the AESTIR Appendix F licence type codes are current"}
+      - {path: app/packs/us/customs.py, text: "the licence codes that need an ECCN"}
+      - {path: app/packs/us/customs.py, text: "an ECCN is a digit, a letter A to E"}
+  - id: US-PORT-CODES
+    country: US
+    topic: Schedule D port codes
+    assumed: The port of export (EEI) and the port of entry (CBP Forms 3461 and 7501) are Schedule D codes of 4 digits, district and port (DDPP); 8000 for mail.
+    used_in: US EEI, entry and entry summary declarations (office field).
+    why: A wrong shape refuses real port codes or lets typos through.
+    source: 15 CFR 30.6(a)(9) (https://www.ecfr.gov/current/title-15/part-30/section-30.6) and CBP Form 7501 instructions Block 6 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "Schedule D port codes are 4 digits"}
+  - id: US-ENTRY-NUMBER
+    country: US
+    topic: Entry number and check digit
+    assumed: The entry number is the 3-character filer code, 7 digits and a check digit (XXX-NNNNNNN-N), the same on CBP Forms 3461 and 7501; the check digit follows CBP Form 7501 Appendix 1, and a mismatch is a warning because CBP lets some filers add a check digit factor; hyphens are optional and the number is matched as XXX-NNNNNNN-N.
+    used_in: US entry (CBP_3461) and entry summary (CBP_7501) declarations.
+    why: A wrong shape or formula refuses real entries or misses typos that link the wrong entry to a shipment.
+    source: CBP Form 7501 instructions (11/26), Block 1 and Appendix 1 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf); 19 CFR 142.3 (https://www.ecfr.gov/current/title-19/part-142/section-142.3); FR Doc. 2026-13276 (https://public-inspection.federalregister.gov/2026-13276.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry number shape (filer code + 7 digits + check digit)"}
+      - {path: app/packs/us/customs.py, text: "the entry number check digit formula"}
+  - id: US-ENTRY-TYPES
+    country: US
+    topic: Entry type codes
+    assumed: The entry type is one of the two-digit codes in CBP Form 7501 Block 2 (01 to 08, 11, 12, 21 to 26, 31, 32, 34, 38, 51, 52, 61 to 63).
+    used_in: US entry and entry summary declarations (entry type field).
+    why: A missing code refuses a valid entry type; a stale one lets an invalid one through.
+    source: CBP Form 7501 instructions (11/26), Block 2 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry type codes of CBP Form 7501 Block 2"}
+  - id: US-IMPORTER-NUMBER-CBP-ASSIGNED
+    country: US
+    topic: CBP-assigned importer number on entries and ISF
+    assumed: On entries and the ISF the importer (and ISF consignee) number is the EIN, optionally with a 2-character suffix, or the CBP-assigned number YYDDPP-NNNNN (all digits); SSNs are not taken.
+    used_in: US entry, entry summary and ISF declarations (importer number, consignee number).
+    why: A foreign importer with a CBP-assigned number of another shape couldn't record its entries; a sole proprietor filing on an SSN can't use the typed field.
+    source: 19 CFR 24.5(b)-(d) (https://www.ecfr.gov/current/title-19/part-24/section-24.5); CBP Form 7501 instructions Blocks 26-27 (https://www.cbp.gov/sites/default/files/2026-11/cbp_form_7501.pdf), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the CBP-assigned importer number is YYDDPP-NNNNN"}
+  - id: US-ENTRY-SUMMARY-DEADLINE
+    country: US
+    topic: Entry summary due date
+    assumed: Unless filed with the entry, the entry summary is due 10 working days after the time of entry, counted on CBP business days (weekdays except the national holidays of 19 CFR 101.6(a)) from the entry date of Block 7, as the US pack calendar counts them.
+    used_in: ENTRY_SUMMARY_DEADLINE of the US customs schemas (due date of CBP Form 7501), approximated by the summary_may_be_late warning (weekdays only) until a core consumer counts it on the US calendar.
+    why: A late entry summary costs liquidated damages up to the bond amount (19 CFR 142.15).
+    source: 19 CFR 142.12(b), 101.1, 101.6(a), 141.68 (https://www.ecfr.gov/current/title-19/part-142/section-142.12, https://www.ecfr.gov/current/title-19/part-101/section-101.6, https://www.ecfr.gov/current/title-19/part-141/section-141.68), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the entry summary is due 10 working days after the entry date"}
+  - id: US-ISF-ELEMENTS
+    country: US
+    topic: ISF data elements
+    assumed: The ISF records the seller, buyer, importer of record number, consignee number, ship-to party, container stuffing location and consolidator, and per line the manufacturer (or supplier), country of origin and HTSUS number (6 to 10 digits); the stuffing location and consolidator may be added later (a warning, not an error).
+    used_in: US ISF declarations.
+    why: A missing element is an ISF violation; requiring the late elements up front would stop the record being saved in time.
+    source: 19 CFR 149.3(a) and 149.2 (https://www.ecfr.gov/current/title-19/part-149/section-149.3), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the ISF data elements of 19 CFR 149.3(a)"}
+  # --- end #176
   # --- #167 ZA money
   # ------------------------------------------------------------------------- South Africa
   - id: ZA-EXPORT-PROCEEDS-PERIOD
