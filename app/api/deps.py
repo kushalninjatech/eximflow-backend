@@ -3857,6 +3857,40 @@ def get_document_set_service(
 # --- end #285
 
 
+# --- #146 FTA origin worksheets (ADR 0287)
+from app.repositories.origin import OriginWorksheetRepository  # noqa: E402
+from app.rules.origin.loader import AgreementCatalog, production_agreements  # noqa: E402
+from app.services.origin_service import (  # noqa: E402
+    OriginRepositories,
+    OriginWorksheetService,
+)
+
+
+def get_origin_agreements() -> AgreementCatalog:
+    """The trade agreements on offer (tests override this with the synthetic agreement)."""
+    return production_agreements()
+
+
+def get_origin_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    agreements: AgreementCatalog = Depends(get_origin_agreements),
+) -> OriginWorksheetService:
+    """Origin worksheets: rules of origin per product and trade agreement."""
+    return OriginWorksheetService(
+        ctx,
+        OriginRepositories(
+            worksheets=OriginWorksheetRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        agreements,
+        permissions=current.permissions,
+    )
+
+
 # --- #74 data-residency notes
 from app.services.residency_service import ResidencyService  # noqa: E402
 

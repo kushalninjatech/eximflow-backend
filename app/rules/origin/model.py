@@ -1,0 +1,209 @@
+"""Rules of origin as data (ADR 0287): trade agreements, their product-specific rules, and what the
+engine takes in and gives back.
+
+An agreement spans its parties, so it is not a country pack: it lives in
+`app/rules/origin/agreements/<code>.yaml` and validates against `Agreement`. Every agreement
+carries `status` / `source_citation` / `verify` like other regulatory data; a `verified` one must
+cite an https source.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Self
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.core.rules_constants import FactStatus
+from app.rules.regions import REGIONS
+
+AgreementCode = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1,31}$")]
+# A product-specific rule names a chapter (2 digits), heading (4) or subheading (6), or a national
+# line below it (up to 10).
+HsPrefix = Annotated[str, StringConstraints(pattern=r"^\d{2,10}$")]
+Percent = Annotated[Decimal, Field(ge=0, le=100, max_digits=7, decimal_places=4)]
+_COUNTRY = re.compile(r"^[A-Z]{2}$")
+
+
+class OriginRule(StrEnum):
+    """The product-specific rule a worksheet is checked against."""
+
+    # Change of tariff heading (4 digits), subheading (6) or chapter (2) for every non-originating
+    # input, with de minimis.
+    CTH = "CTH"
+    CTSH = "CTSH"
+    CC = "CC"
+    # Regional value content of at least `rvc_pct`.
+    RVC = "RVC"
+    # Wholly obtained: no non-originating input at all.
+    WO = "WO"
+    # Either a change of tariff heading or the regional value content.
+    CTH_OR_RVC = "CTH_OR_RVC"
+
+
+RVC_RULES = frozenset({OriginRule.RVC, OriginRule.CTH_OR_RVC})
+
+
+class RvcMethod(StrEnum):
+    """How an agreement measures regional value content."""
+
+    # (price - value of non-originating materials) / price x 100
+    BUILD_DOWN = "build_down"
+    # value of originating materials / price x 100
+    BUILD_UP = "build_up"
+    # Either method: the worksheet passes when one of them reaches the threshold.
+    BOTH = "both"
+
+
+class PriceBasis(StrEnum):
+    """The price the worksheet measures value content against."""
+
+    EXW = "EXW"
+    FOB = "FOB"
+
+
+class OriginStatus(StrEnum):
+    PASS = "pass"  # noqa: S105 - an outcome, not a password
+    FAIL = "fail"
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _upper_list(value: object) -> object:
+    if isinstance(value, list):
+        return [v.strip().upper() if isinstance(v, str) else v for v in value]
+    return value
+
+
+def _countries(codes: list[str]) -> list[str]:
+    bad = [c for c in codes if not (c in REGIONS or _COUNTRY.fullmatch(c))]
+    if bad:
+        raise ValueError(f"{bad} must be ISO 3166-1 alpha-2 codes or regions {sorted(REGIONS)}")
+    return codes
+
+
+def expand(codes: list[str]) -> frozenset[str]:
+    """Countries named directly plus the members of every region named (`EU` -> its states)."""
+    out: set[str] = set()
+    for code in codes:
+        out |= REGIONS.get(code, frozenset({code}))
+    return frozenset(out)
+
+
+class ProductSpecificRule(_Frozen):
+    """One line of the agreement's product-specific rules: the longest matching prefix wins."""
+
+    hs_prefix: HsPrefix
+    rule: OriginRule
+    rvc_pct: Percent | None = None
+
+    @model_validator(mode="after")
+    def _threshold(self) -> Self:
+        if self.rule in RVC_RULES and self.rvc_pct is None:
+            raise ValueError(f"rule {self.rule.value} at {self.hs_prefix} needs rvc_pct")
+        if self.rule not in RVC_RULES and self.rvc_pct is not None:
+            raise ValueError(f"rule {self.rule.value} at {self.hs_prefix} takes no rvc_pct")
+        return self
+
+
+class Agreement(_Frozen):
+    """A trade agreement's rules of origin, as the engine reads them."""
+
+    code: AgreementCode
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    parties: Annotated[list[str], Field(min_length=1, max_length=60)]
+    effective_from: date
+    de_minimis_pct: Percent = Decimal(0)
+    rvc_method: RvcMethod = RvcMethod.BUILD_DOWN
+    cumulation: Annotated[list[str], Field(max_length=60)] = Field(default_factory=list)
+    psr: Annotated[list[ProductSpecificRule], Field(min_length=1, max_length=5000)]
+    status: FactStatus = FactStatus.TO_VERIFY
+    source_citation: Annotated[str, Field(max_length=1000)] | None = None
+    # What still has to be checked, and how, while `status` is `to_verify`.
+    verify: Annotated[str, Field(max_length=2000)] | None = None
+
+    @field_validator("parties", "cumulation", mode="before")
+    @classmethod
+    def _norm(cls, v: object) -> object:
+        return _upper_list(v)
+
+    @field_validator("parties", "cumulation")
+    @classmethod
+    def _known(cls, v: list[str]) -> list[str]:
+        return _countries(v)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        prefixes = [r.hs_prefix for r in self.psr]
+        repeated = sorted({p for p in prefixes if prefixes.count(p) > 1})
+        if repeated:
+            raise ValueError(f"agreement {self.code}: hs_prefix repeated {repeated}")
+        if self.status is FactStatus.VERIFIED and "https://" not in (self.source_citation or ""):
+            raise ValueError(f"agreement {self.code}: a verified agreement cites an https source")
+        return self
+
+    @property
+    def originating_countries(self) -> frozenset[str]:
+        """Inputs from these countries count as originating: the parties and the cumulation."""
+        return expand(self.parties) | expand(self.cumulation)
+
+    def rule_for(self, hs_code: str) -> ProductSpecificRule | None:
+        """The product-specific rule for `hs_code` (digits): the longest matching prefix wins."""
+        found = [r for r in self.psr if hs_code.startswith(r.hs_prefix)]
+        return max(found, key=lambda r: len(r.hs_prefix)) if found else None
+
+
+# ---------------------------------------------------------------- engine input and output
+
+
+class MaterialInput(_Frozen):
+    """One line of the bill of materials, in the worksheet's price currency."""
+
+    hs_code: Annotated[str, StringConstraints(pattern=r"^\d{4,12}$")]
+    # ISO 3166-1 alpha-2; None when unknown (treated as non-originating).
+    origin: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")] | None = None
+    value: Annotated[Decimal, Field(ge=0)]
+
+
+class InputFinding(_Frozen):
+    """What the engine decided about one input (`index` into the worksheet's inputs)."""
+
+    index: int
+    originating: bool
+    # None when the rule doesn't test a tariff shift or the input is originating.
+    shift_ok: bool | None = None
+    # The input fails the tariff shift but de minimis lets it through.
+    de_minimis: bool = False
+    note: str
+
+
+class OriginResult(_Frozen):
+    """The worksheet's outcome: pass or fail, the rule applied, the numbers and why."""
+
+    status: OriginStatus
+    rule: OriginRule
+    hs_prefix: str
+    # Regional value content in %, two decimals rounded down (never shows a pass that isn't);
+    # None when the rule doesn't measure it.
+    rvc_pct: str | None = None
+    rvc_method: RvcMethod | None = None
+    threshold_pct: str | None = None
+    tariff_shift_ok: bool | None = None
+    de_minimis_used: bool = False
+    de_minimis_pct: str
+    non_originating_value: str
+    originating_value: str
+    inputs: list[InputFinding]
+    explanation: str
