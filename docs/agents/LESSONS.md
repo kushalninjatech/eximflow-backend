@@ -67,7 +67,7 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
   - **Mexico:** cite the official URL **and** the Internet Archive copy that was actually read.
   - **US:** use `govinfo.gov` / `federalregister.gov` for the CFR.
   - **EU:** use `op.europa.eu` / `publications.europa.eu` for the Official Journal.
-- **Rule:** `law.cornell.edu` and other mirrors are not official sources (review rejects them). If no official copy is reachable, leave the fact out with `TODO(verify)` and a register entry.
+- **Rule:** `law.cornell.edu` and other mirrors are not official sources (review rejects them). If no official copy is reachable, leave the fact out with a TODO-verify note and a register entry.
 
 ---
 
@@ -99,6 +99,11 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ### macOS bash is 3.2 (2026-12-04, s5)
 - **Symptom:** `declare: -A: invalid option`.
 - **Rule:** no associative arrays or other bash-4 features in scripts. Use Python for anything non-trivial.
+
+### The register check scans docs too (2026-12-04, s5)
+- **Symptom:** `tests/scripts/test_verify_report.py::test_every_todo_verify_in_the_repository_has_an_entry` failed on a docs-only PR.
+- **Cause:** the literal marker (TODO followed by `(verify)`) anywhere in the repo, Markdown included, must have a `verify_register.yaml` entry.
+- **Rule:** in docs, write "TODO-verify note" rather than the literal marker. Always run `tests/scripts` before pushing a docs PR.
 
 ### `uv run` warns about VIRTUAL_ENV in worktrees (known, harmless)
 - `warning: VIRTUAL_ENV=… does not match the project environment path .venv` appears in every worktree. Filter it with `grep -v VIRTUAL_ENV` when you parse output.
