@@ -1,7 +1,7 @@
 """legalisations: legalisation jobs for shipment documents, their documents and ordered steps
 
 Revision ID: 0442
-Revises: 0520
+Revises: 0440
 Create Date: 2026-12-05
 
 Written by hand (ADR 0361).
@@ -24,7 +24,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0442"
-down_revision: str | None = "0520"
+down_revision: str | None = "0440"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
