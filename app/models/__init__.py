@@ -673,3 +673,9 @@ from app.models.legalisation import (  # noqa: E402
 
 __all__ += ["LegalisationJob", "LegalisationJobDocument", "LegalisationStepRow"]
 # --- end #325
+
+
+# --- #284 guarantees
+from app.models.bank_guarantee import BankGuarantee, BankGuaranteeEvent  # noqa: E402
+
+__all__ += ["BankGuarantee", "BankGuaranteeEvent"]
