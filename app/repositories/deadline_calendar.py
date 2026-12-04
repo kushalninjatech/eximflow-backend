@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import (
@@ -26,6 +26,7 @@ from sqlalchemy import (
     null,
     select,
     type_coerce,
+    union,
     union_all,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -37,7 +38,7 @@ from app.core.payment_constants import InvoiceKind, InvoiceStatus, RealisationSt
 from app.core.rules_constants import LC_ENDED_STATUSES
 from app.core.shipment_constants import OPEN_TASK_STATUSES, TERMINAL_STATUSES
 from app.core.subjects import SubjectType
-from app.models.letter_of_credit import LetterOfCredit
+from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
 from app.models.payments import Invoice, RealisationRecord
@@ -88,8 +89,8 @@ class DeadlineRow:
 
 
 def date_bounds(start: datetime, end: datetime) -> tuple[date, date]:
-    """Dates whose midnight (UTC) lies in [start, end): `lo` inclusive, `hi` exclusive."""
-    start, end = start.astimezone(UTC), end.astimezone(UTC)
+    """Calendar days of the caller: dates whose midnight, in the offset the caller sent, lies in
+    [start, end). `lo` inclusive, `hi` exclusive."""
     lo = (
         start.date()
         if start.timetz().replace(tzinfo=None) == time(0)
@@ -290,8 +291,27 @@ class DeadlineCalendarRepository:
             .group_by(TransportDocument.shipment_id)
             .subquery()
         )
+        # An LC's shipments: the one it was created with, the live links made later (LC-06) and
+        # shipments naming it (`Shipment.lc_id`). One event per LC, for the earliest shipped date.
+        pairs = union(
+            select(LetterOfCredit.id.label("lc_id"), LetterOfCredit.shipment_id.label("sid")).where(
+                LetterOfCredit.shipment_id.is_not(None)
+            ),
+            select(LCLink.lc_id, LCLink.shipment_id).where(
+                LCLink.link_type == "shipment",
+                LCLink.archived_at.is_(None),
+                LCLink.shipment_id.is_not(None),
+            ),
+            select(Shipment.lc_id, Shipment.id).where(Shipment.lc_id.is_not(None)),
+        ).subquery()
+        earliest = (
+            select(pairs.c.lc_id, func.min(shipped.c.shipped_on).label("shipped_on"))
+            .join(shipped, shipped.c.shipment_id == pairs.c.sid)
+            .group_by(pairs.c.lc_id)
+            .subquery()
+        )
         last_day = func.least(
-            cast(shipped.c.shipped_on + LetterOfCredit.presentation_days, Date),
+            cast(earliest.c.shipped_on + LetterOfCredit.presentation_days, Date),
             LetterOfCredit.expiry_date,
         )
         stmt = (
@@ -310,10 +330,10 @@ class DeadlineCalendarRepository:
                 )
             )
             .select_from(LetterOfCredit)
-            .join(shipped, shipped.c.shipment_id == LetterOfCredit.shipment_id)
+            .join(earliest, earliest.c.lc_id == LetterOfCredit.id)
             .where(
                 LetterOfCredit.status.notin_([s.value for s in LC_ENDED_STATUSES]),
-                shipped.c.shipped_on.is_not(None),
+                earliest.c.shipped_on.is_not(None),
                 and_(last_day >= lo, last_day < hi),
             )
         )
@@ -393,6 +413,7 @@ class DeadlineCalendarRepository:
             .join(Product, Product.id == ProductCertificate.product_id)
             .where(
                 ProductCertificate.archived_at.is_(None),
+                Product.archived_at.is_(None),
                 ProductCertificate.valid_to >= lo,
                 ProductCertificate.valid_to < hi,
             )
@@ -419,6 +440,7 @@ class DeadlineCalendarRepository:
             .join(Party, Party.id == PartyKycDocument.party_id)
             .where(
                 PartyKycDocument.archived_at.is_(None),
+                Party.archived_at.is_(None),
                 PartyKycDocument.expires_on >= lo,
                 PartyKycDocument.expires_on < hi,
             )

@@ -4,23 +4,23 @@ finance visibility, tenant isolation, statement budget and the OpenAPI contract.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.letter_of_credit import LetterOfCredit
+from app.models.party import Party
 from app.models.party_kyc import PartyKycDocument
 from app.models.payments import Invoice, RealisationRecord
+from app.models.product import Product
 from app.models.quality import ProductCertificate
 from app.models.shipment import Shipment
 from app.models.shipment_execution import TransportDocument
@@ -28,6 +28,7 @@ from tests.integration.conftest import Workspace
 from tests.integration.payments import support as pay
 from tests.integration.rules.helpers import create_lc
 from tests.integration.shipments.conftest import add_booking, make_shipment, task_body
+from tests.integration.test_query_counts import counting
 from tests.rules.samples import MT700_FULL
 
 URL = "/api/v1/calendar"
@@ -383,11 +384,13 @@ async def test_ac2_task_due_with_the_record_reference(
         headers=ws.headers(),
     )
     assert done.status_code == 201
-    await client.post(
-        f"/api/v1/tasks/{done.json()['id']}/transitions",
-        json={"to": "done"},
+    closed = await client.patch(
+        f"/api/v1/tasks/{done.json()['id']}",
+        json={"status": "done"},
         headers={**ws.headers(), "If-Match": f'W/"{done.json()["version"]}"'},
     )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "done"
     items = await fetch(client, ws.headers(), kinds=["task_due"])
     titles = {i["detail"]: i for i in items}
     assert "Send the docs" in titles
@@ -399,15 +402,8 @@ async def test_ac2_task_due_with_the_record_reference(
     assert item["ref"] == s["ref"]
     assert item["all_day"] is False
     assert item["at"].startswith("2031-03-12T14:00:00")
-    assert (
-        "Done already" not in titles or await _task_status(client, ws, done.json()["id"]) == "open"
-    )
+    assert "Done already" not in titles
     assert await fetch(client, ws.headers(), *BEYOND, kinds=["task_due"]) == []
-
-
-async def _task_status(client: httpx.AsyncClient, ws: Workspace, task_id: str) -> str:
-    r = await client.get(f"/api/v1/tasks/{task_id}", headers=ws.headers())
-    return str(r.json()["status"])
 
 
 async def test_licence_expiry_is_accepted_and_empty(
@@ -555,20 +551,6 @@ async def test_ac6_other_workspaces_records_never_appear(
 # ---------------------------------------------------------------- AC7
 
 
-@contextmanager
-def counting(engine: AsyncEngine) -> Iterator[list[str]]:
-    statements: list[str] = []
-
-    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
-        statements.append(statement)
-
-    event.listen(engine.sync_engine, "before_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(engine.sync_engine, "before_cursor_execute", record)
-
-
 async def _populate(client: httpx.AsyncClient, ws: Workspace, n: int) -> None:
     for _ in range(n):
         s, _ = await shipment_with_dates(
@@ -625,3 +607,88 @@ async def test_ac8_openapi_operation(client: httpx.AsyncClient) -> None:
 async def test_calendar_needs_trade_read(client: httpx.AsyncClient) -> None:
     r = await client.get(URL, params={"from": iso(START), "to": iso(END)})
     assert r.status_code == 401
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def test_lc_linked_later_through_the_link_flow_has_a_presentation_day(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    s = await make_shipment(client, ws)
+    lc = await create_lc(client, ws, MT700_FULL.replace("LC-SYN-2026-0042", "LC-LATE-1"))
+    async with tenant_session(ctx(ws), ws.sessions) as db:
+        await db.execute(
+            update(LetterOfCredit)
+            .where(LetterOfCredit.id == uuid.UUID(lc["id"]))
+            .values(shipment_id=None, expiry_date=date(2031, 9, 1), presentation_days=10)
+        )
+        db.add(
+            TransportDocument(
+                tenant_id=ws.tenant_id,
+                shipment_id=uuid.UUID(s["id"]),
+                document_type_code="BL",
+                on_board_date=date(2031, 3, 5),
+                draft_received_at=datetime(2031, 1, 1, tzinfo=UTC),
+            )
+        )
+    r = await client.post(
+        f"/api/v1/letters-of-credit/{lc['id']}/links",
+        json={"subject_type": "shipment", "subject_id": s["id"]},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 201, r.text
+    items = await fetch(client, ws.headers(), kinds=["lc_presentation"])
+    assert [(i["id"], i["at"][:10]) for i in items] == [
+        (f"lc_presentation:{lc['id']}", "2031-03-15")
+    ]
+
+
+async def test_archived_parents_hide_their_certificates(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    product_id = uuid.UUID(await pay.product(client, ws))
+    party_id = uuid.UUID(await pay.customer(client, ws))
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        s.add_all(
+            [
+                ProductCertificate(
+                    tenant_id=ws.tenant_id,
+                    product_id=product_id,
+                    certificate_type="iso",
+                    name="ISO",
+                    valid_to=date(2031, 3, 25),
+                ),
+                PartyKycDocument(
+                    tenant_id=ws.tenant_id,
+                    party_id=party_id,
+                    kind="trade_licence",
+                    title="Licence",
+                    expires_on=date(2031, 3, 27),
+                ),
+            ]
+        )
+    assert len(await fetch(client, ws.headers(), kinds=["certificate_expiry"])) == 2
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(Product).where(Product.id == product_id).values(archived_at=at(1, month=1))
+        )
+        await s.execute(
+            update(Party).where(Party.id == party_id).values(archived_at=at(1, month=1))
+        )
+    assert await fetch(client, ws.headers(), kinds=["certificate_expiry"]) == []
+
+
+@pytest.mark.parametrize("offset_hours", [-5, 5])
+async def test_all_day_dates_follow_the_callers_offset(
+    client: httpx.AsyncClient, ws: Workspace, offset_hours: int
+) -> None:
+    tz = timezone(timedelta(hours=offset_hours))
+    s = await make_shipment(client, ws)
+    await lc_for(client, ws, s["id"], expiry=date(2031, 3, 1), shipped_on=None)
+    other = await make_shipment(client, ws)
+    await lc_for(client, ws, other["id"], expiry=date(2031, 4, 1), shipped_on=None)
+    start = datetime(2031, 3, 1, tzinfo=tz)
+    end = datetime(2031, 4, 1, tzinfo=tz)
+    items = await fetch(client, ws.headers(), start, end, kinds=["lc_expiry"])
+    assert [i["at"][:10] for i in items] == ["2031-03-01"]

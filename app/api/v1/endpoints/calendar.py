@@ -30,7 +30,8 @@ Service = Annotated[DeadlineCalendarService, Depends(get_deadline_calendar_servi
         f"dates, sorted by time then kind. At most {MAX_RANGE_DAYS} days per request "
         "(`calendar_range_too_long`). Payment and realisation deadlines need `finance:read`. "
         "`licence_expiry` is accepted but has no source yet, so it returns no items. `done` is "
-        "always false in v1: finished items are not listed."
+        "always false in v1: finished items are not listed. Each source is cut at 2000 rows "
+        "(soonest first) per request."
     ),
     dependencies=READ,
     openapi_extra=screens("CAL-01"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,12 +39,9 @@ class CalendarEvent(BaseModel):
     time_zone: str | None = Field(
         description="Where the deadline applies: the port of loading's zone for a cut-off."
     )
-    subject_type: str = Field(
-        description=(
-            "shipment, letter_of_credit, invoice, realisation, product, party or task: the "
-            "record to open."
-        )
-    )
+    subject_type: Literal[
+        "shipment", "letter_of_credit", "invoice", "realisation", "product", "party", "task"
+    ] = Field(description="The record to open.")
     subject_id: uuid.UUID
     ref: str = Field(description="The record's human reference or name.")
     detail: str | None = Field(description="Counterparty or line name shown under the label.")

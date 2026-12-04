@@ -37,7 +37,8 @@ class DeadlineSource(Protocol):
 
 
 def _aware(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    """Naive values are UTC; an offset the caller sent is kept (it decides which day is theirs)."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def _zone_or_none(name: str | None) -> str | None:
