@@ -29,9 +29,10 @@ ROW_FLOOR: Final[dict[str, dict[TierRow, Depth]]] = {
     "_global": {TierRow.FISCAL_YEAR_NUMBERING: S, TierRow.RETENTION: S},
     "IN": dict.fromkeys(TierRow, D),
     "AE": {
-        TierRow.TAX_IDS: S, TierRow.DESTINATION: D, TierRow.EXPORT_DECLARATION: S,
+        TierRow.TAX_IDS: S, TierRow.DESTINATION: D, TierRow.EXPORT_DECLARATION: D,
         TierRow.INCENTIVES: S, TierRow.FISCAL_YEAR_NUMBERING: S, TierRow.RESIDENCY: D,
         TierRow.REGISTRATIONS: S, TierRow.RETENTION: D,  # #113
+        TierRow.IMPORT_DECLARATION: D,  # #114
     },
     "EU": {
         TierRow.TAX_IDS: D, TierRow.INVOICE_TAX: S, TierRow.DESTINATION: D,
