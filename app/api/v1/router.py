@@ -259,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #255 commissions: commission agreements with sales representatives (ADR 0411).
+from app.api.v1.endpoints import commission_agreements  # noqa: E402
+
+api_router.include_router(commission_agreements.router)

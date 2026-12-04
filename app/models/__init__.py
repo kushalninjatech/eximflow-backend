@@ -534,3 +534,9 @@ __all__ += ["ReliefAuthorisation", "ReliefAuthorisationItem", "ReliefAuthorisati
 from app.models.scrip import Scrip, ScripIncentiveLink, ScripMovement  # noqa: E402
 
 __all__ += ["Scrip", "ScripIncentiveLink", "ScripMovement"]
+
+
+# --- #255 commissions (ADR 0411)
+from app.models.commission import CommissionAgreement  # noqa: E402
+
+__all__ += ["CommissionAgreement"]

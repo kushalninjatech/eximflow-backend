@@ -3340,3 +3340,28 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #255 commissions (ADR 0411)
+from app.repositories.commission import CommissionAgreementRepository  # noqa: E402
+from app.services.commission_agreement_service import (  # noqa: E402
+    CommissionAgreementService,
+    CommissionRepositories,
+)
+
+
+def get_commission_agreement_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CommissionAgreementService:
+    """Commission agreements (ADR 0411): their terms follow the caller's field policy."""
+    return CommissionAgreementService(
+        ctx,
+        CommissionRepositories(
+            agreements=CommissionAgreementRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        policy=current.policy,
+    )
