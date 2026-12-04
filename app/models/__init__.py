@@ -614,3 +614,9 @@ __all__ += ["ShareLink"]
 from app.models.bank_facility import BankFacility, FacilityDrawdown  # noqa: E402
 
 __all__ += ["BankFacility", "FacilityDrawdown"]
+
+
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq, SupplierRfqQuote  # noqa: E402
+
+__all__ += ["SupplierRfq", "SupplierRfqQuote"]

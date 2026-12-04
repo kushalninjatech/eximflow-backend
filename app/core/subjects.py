@@ -70,6 +70,9 @@ class SubjectType(StrEnum):
     # --- #318 claims: a claim received from a buyer or filed by us (ADR 0378).
     CLAIM = "claim"
 
+    # --- #235 supplier rfqs: a request for quotation sent to suppliers.
+    SUPPLIER_RFQ = "supplier_rfq"
+
 
 @dataclass(frozen=True, slots=True)
 class SubjectSpec:
@@ -141,6 +144,11 @@ SUBJECTS[SubjectType.COMMISSION_AGREEMENT] = SubjectSpec(
 # --- #318 claims (ADR 0378): trade records; received-claim amounts follow the margin rule.
 SUBJECTS[SubjectType.CLAIM] = SubjectSpec(
     SubjectType.CLAIM, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+
+# --- #235 supplier rfqs: trade records.
+SUBJECTS[SubjectType.SUPPLIER_RFQ] = SubjectSpec(
+    SubjectType.SUPPLIER_RFQ, Permission.TRADE_READ, Permission.TRADE_WRITE
 )
 
 # Records a task can be about (a task on a task is not a thing).
