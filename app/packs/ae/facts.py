@@ -7,20 +7,25 @@ from datetime import date
 from decimal import Decimal
 from typing import Final
 
+from app.core.constants import TradeDirection
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
     CUSTOMS_VALUE,
     CustomsValueRule,
+    Deadline,
     Destination,
     DocumentLanguageRule,
     EInvoicePhase,
     EInvoiceScheme,
+    EvidenceRule,
     HolidaySource,
     ImportLevy,
     PackCalendar,
     Residency,
     RetentionRule,
     StartEvent,
+    TaxEffect,
+    TaxTreatment,
     ValueBasis,
     Weekday,
     to_verify,
@@ -357,3 +362,105 @@ CUSTOMS_VALUE_RULES: Final = (
     ),
 )
 # --- end #114
+
+# --- #126 UAE VAT on exports: the zero rate for exported goods and its 90-day evidence. Every
+# fact is to verify until an expert signs it off (TICKET_STANDARD §10); each cites the source URL
+# and the date it was read. The e-invoice scheme (`E_INVOICE`, verified on Ministerial Decisions
+# 243 and 244 of 2025) is unchanged: its implementation dates and AED thresholds match art. 5 of
+# Decision 244 as read on the date above.
+# TODO(verify): Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider
+# appointment for revenue of AED 50 million or more to 30 Oct 2026 (go-live 1 Jan 2027 unchanged)
+# and Ministerial Decision No. 197 of 2026 (in force 1 Oct 2026) amends Decision 243's exclusions
+# and storage; the verified UAE_E_INVOICE phase scope and notes still say 31 Jul 2026 and the
+# 2025 exclusions, so an expert updates that verified row.
+
+VAT_LAW_EXPORT_READ: Final = (
+    f"Federal Decree-Law No. 8 of 2017 (VAT) as amended, arts. 3 (5% standard rate) and 45(1) "
+    f"(zero rate on the export of goods outside the Implementing States), accessed {ACCESSED}"
+)
+VAT_REGULATION_EXPORT_READ: Final = (
+    f"VAT Executive Regulation (Cabinet Decision 52/2017 as amended, art. 30 as amended by Cabinet "
+    f"Decision 100/2024 from 15 Nov 2024), art. 30(1), (3), (4), (7) and (9), accessed {ACCESSED}"
+)
+
+# Art. 30(1)(b): a customs declaration with Commercial Evidence, or a Shipping Certificate with
+# Official Evidence. Commercial Evidence (art. 30(4)(b)) is a sea, air or land carrier's document
+# proving the goods' transfer and departure, including air waybills, sea waybills and land
+# waybills (CMR); a bill of lading is the sea carrier's document of that kind. Official Evidence
+# (art. 30(4)(a)) is customs' export (exit) certificate, recorded on the export declaration (#114).
+EXPORT_EVIDENCE: Final = ("CUSTOMS_DEC", "BL", "SWB", "AWB", "CMR")
+
+TAX_TREATMENTS: Final = (
+    TaxTreatment(
+        code="EXPORT_ZERO_RATED",
+        name="Export of goods (zero-rated)",
+        applies_when=(
+            "Goods physically exported to a place outside the GCC Implementing States, or put "
+            "into a customs suspension regime under the GCC Common Customs Law, within 90 days "
+            "of the date of supply"
+        ),
+        legal_basis="Federal Decree-Law 8/2017 art. 45(1); Executive Regulation art. 30",
+        destinations=(Destination.ABROAD,),
+        effect=TaxEffect.ZERO_RATED,
+        direction=TradeDirection.EXPORT,
+        legend=None,  # no mandated invoice wording found
+        e_invoice="UAE_E_INVOICE",  # from the workspace's phase start (Decision 244/2025 art. 5)
+        evidence=EvidenceRule(
+            documents=EXPORT_EVIDENCE,
+            deadline=Deadline(
+                start=StartEvent.TIME_OF_SUPPLY,
+                days=90,
+                rule=(
+                    "The goods are exported, or put into customs suspension, within 90 days of "
+                    "the date of supply, and the exporter keeps the customs declaration with "
+                    "commercial evidence, or a shipping certificate with official evidence; the "
+                    "FTA may extend the 90 days on a written application (art. 30(7))"
+                ),
+            ),
+            consequence=(
+                "Standard rate (5%) applies: without export within 90 days, or the longer period "
+                "the FTA allowed, VAT is charged as on a supply in the State (art. 30(9))."
+            ),
+            provenance=to_verify(
+                VAT_REGULATION,
+                VAT_REGULATION_EXPORT_READ,
+                what=(
+                    "Tax adviser, United Arab Emirates: confirm the 90 days from the date of "
+                    "supply (art. 30(1)(a)), that a bill of lading counts as commercial evidence "
+                    "beside the air, sea and land waybills art. 30(4)(b) lists, that customs' exit "
+                    "certificate is the official evidence (art. 30(4)(a)), and that a late export "
+                    "is charged at 5% (art. 30(9))."
+                ),
+            ),
+        ),
+        notes=(
+            "Evidence: the customs declaration and commercial evidence (air, sea or land waybill "
+            "or manifest), or a shipping certificate and official evidence (customs' export or "
+            "exit certificate, or the destination authority's entry certificate) (art. 30(1)(b) "
+            "and (4)).",
+            "The evidence identifies the supplier, the consignor, the goods, the value, the "
+            "destination, and the mode of transport and route (art. 30(5)).",
+            "An indirect export (the overseas customer exports) is zero-rated on the same 90 "
+            "days when the customer gives the supplier a copy of the evidence, the goods are "
+            "not used or altered before export and don't leave with a passenger or crew member "
+            "(art. 30(2)).",
+            "Moving goods into, or supplying goods to, a Designated Zone from the State is not "
+            "an export (art. 30(3)).",
+        ),
+        provenance=to_verify(
+            VAT_LAW,
+            VAT_LAW_EXPORT_READ,
+            VAT_REGULATION,
+            VAT_REGULATION_EXPORT_READ,
+            what=(
+                "Tax adviser, United Arab Emirates: confirm exported goods are zero-rated under "
+                "art. 45(1) on the conditions of Executive Regulation art. 30 as amended by "
+                "Cabinet Decision 100/2024, that no invoice legend or registration is required "
+                "for it, and that an in-scope supplier's export invoices need the e-invoice."
+            ),
+        ),
+    ),
+)
+# TODO(verify): no DESIGNATED_ZONE treatment: how supplies into and between Designated Zones are
+# taxed (VAT Decree-Law arts. 50-52, Executive Regulation art. 51) was not read for this ticket.
+# --- end #126

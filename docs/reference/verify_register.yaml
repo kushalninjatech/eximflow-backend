@@ -561,6 +561,68 @@ items:
     anchors:
       - {data: "pack:AE:customs_value:levy:IMPORT_VAT"}
   # --- end #114
+  # --- #126 UAE VAT on exports
+  - id: AE-EXPORT-ZERO-RATE
+    country: AE
+    topic: Zero rate on exported goods
+    assumed: Goods exported outside the GCC Implementing States (or put into customs suspension) are zero-rated under art. 45(1) on the conditions of Executive Regulation art. 30; no invoice legend and no registration beyond VAT is required, and an in-scope supplier's export invoice needs the UAE e-invoice.
+    used_in: Invoice tax treatment for AE export invoices (invoice-tax, ADR 0231).
+    why: A wrong treatment charges 5% on exports or zero-rates a supply that doesn't qualify.
+    source: Federal Decree-Law No. 8 of 2017 arts. 3 and 45(1) (mof.gov.ae consolidation 3.12.25); VAT Executive Regulation art. 30 as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED"}
+  - id: AE-EXPORT-EVIDENCE
+    country: AE
+    topic: Export evidence and its 90 days
+    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps the customs declaration with commercial evidence (air, sea or land waybill or manifest; a bill of lading counted as the sea carrier's document) or a shipping certificate with official evidence (customs' exit certificate); otherwise VAT is charged at 5% (art. 30(9))."
+    used_in: Export evidence deadline and documents on AE export invoices and shipments.
+    why: A wrong deadline or document list lets the zero rate lapse unnoticed, or chases documents the FTA doesn't need.
+    source: VAT Executive Regulation art. 30(1), (4), (7) and (9) as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED:evidence"}
+  - id: AE-DESIGNATED-ZONE-VAT
+    country: AE
+    topic: Supplies into Designated Zones
+    assumed: No Designated Zone treatment is modelled; moving goods into a Designated Zone from the State is not an export (art. 30(3)), and how such supplies are taxed was not read.
+    used_in: Invoice tax treatments for AE workspaces (none for Designated Zones).
+    why: Supplies to free-zone customers are common; without a treatment they get no guidance.
+    source: Federal Decree-Law No. 8 of 2017 arts. 50-52; VAT Executive Regulation art. 51 (not yet read for the pack).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "no DESIGNATED_ZONE treatment"}
+  - id: AE-E-INVOICE-AMENDMENTS
+    country: AE
+    topic: E-invoicing amendments of 2026
+    assumed: "The verified UAE_E_INVOICE row keeps Decisions 243 and 244 of 2025 as published: phase 1 (revenue AED 50 million or more) says the Accredited Service Provider is appointed by 31 Jul 2026; Decision 66/2026 moved that to 30 Oct 2026 (go-live 1 Jan 2027 unchanged) and Decision 197/2026 (from 1 Oct 2026) amends Decision 243's exclusions and storage."
+    used_in: E-invoice scheme shown on the AE country pack; the e-invoice reference an in-scope AE export invoice needs.
+    why: The scheme's scope text and exclusions are out of date, though its implementation dates and thresholds are unchanged.
+    source: Ministerial Decision No. 66 of 2026 amending Decision 244 of 2025 (mof.gov.ae, May 2026); Ministerial Decision No. 197 of 2026 amending Decision 243 of 2025 (mof.gov.ae, Oct 2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider"}
+  - id: AE-MOFA-ATTESTATION
+    country: AE
+    topic: MoFA attestation of import documents
+    assumed: A commercial invoice for goods imported into the UAE valued at AED 10,000 or more is attested by the Ministry of Foreign Affairs through eDAS (AED 150, paid within 14 days of the customs declaration; AED 500 fine per invoice after that), in every emirate; the certificate of origin is attested with it.
+    used_in: Declarations printed on commercial invoices and certificates of origin a UAE company issues on its imports (ADR 0124).
+    why: Unattested import invoices are fined per invoice; a certificate of origin attested when not required costs a fee for nothing.
+    source: Dubai Customs Notice 11/2022 (dubaicustoms.gov.ae, under Cabinet Decision 38/2022 as amended by 94/2022, in force 1 Feb 2023); MoFA eDAS 2.0 service page and FAQs (mofa.gov.ae), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/documents.py, text: "MoFA attestation of import invoices and certificates of origin"}
+  - id: AE-NO-EXCHANGE-CONTROL
+    country: AE
+    topic: No exchange control or proceeds repatriation rule
+    assumed: The UAE has no exchange control and no rule requiring export proceeds to be repatriated or surrendered; profits can be repatriated in full.
+    used_in: AE country pack notes; realisation tracking (none for AE).
+    why: If a rule existed, AE exporters would miss a proceeds deadline the product doesn't track.
+    source: UAE Ministry of Economy, "No Income Tax and Full Profit Transfer" (moet.gov.ae); CBUAE Working Paper No. 4 (open capital account, centralbank.ae), read 2026-12-04. A Central Bank regulation stating it was not found.
+    expert: banker
+    anchors:
+      - {path: app/packs/ae/pack.py, text: "that the UAE has no exchange control and no rule to repatriate"}
+  # --- end #126
 
   # ------------------------------------------------------------------------- others
   - id: BD-STAT-SUFFIX
