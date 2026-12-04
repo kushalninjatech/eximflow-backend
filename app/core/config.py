@@ -454,6 +454,16 @@ class Settings(BaseSettings):
     web_app_url: str = "http://localhost:3000"
     # --- end #214
 
+    # --- #89 ClamAV scanner (ADR 0431): with VIRUS_SCANNER=clamav every upload is streamed to the
+    # ClamAV daemon (clamd) over TCP before it is stored; no answer means the upload is refused.
+    clamav_host: str = "localhost"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_s: float = Field(default=30.0, gt=0)
+    # Largest file sent to clamd. At least every upload limit above (the factory refuses to build
+    # otherwise) and at most clamd's own StreamMaxLength.
+    clamav_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
+    # --- end #89
+
 
 @lru_cache
 def get_settings() -> Settings:
