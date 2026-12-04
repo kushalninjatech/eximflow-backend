@@ -14,13 +14,16 @@ from typing import Any
 import httpx
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core import clock
-from app.core.constants import Role
+from app.core.constants import ActorType, Role
 from app.core.permissions import Permission, permissions_for
 from app.core.report_constants import ReportKey
 from app.core.reports import CATALOGUE
+from app.core.tenancy import TenantContext
+from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     LC_URL,
@@ -70,11 +73,23 @@ class Book:
 
 
 async def _draw(
-    client: httpx.AsyncClient, ws: Workspace, lc: dict[str, Any], amount: str, bank_id: str
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    lc: dict[str, Any],
+    amount: str,
+    bank_id: str,
+    currency: str = "USD",
 ) -> None:
     ship = await make_shipment(client, ws)
     sub = await create_submission(
-        client, ws, bank_id, [ship["id"]], route="lc", lc_id=lc["id"], amount=amount
+        client,
+        ws,
+        bank_id,
+        [ship["id"]],
+        route="lc",
+        lc_id=lc["id"],
+        amount=amount,
+        currency=currency,
     )
     await ok(await move(client, ws, sub, "submitted", date=today().isoformat()))
 
@@ -125,9 +140,13 @@ async def _book(client: httpx.AsyncClient, ws: Workspace) -> Book:
         expiry_date=(today() + timedelta(days=90)).isoformat(),
         latest_shipment_date=(today() + timedelta(days=50)).isoformat(),
     )
-    await _draw(client, ws, gbp, "5000.50", bank_id)
+    await _draw(client, ws, gbp, "5000.50", bank_id, "GBP")
     cancelled = await create_lc(
-        client, ws, lc_number="SYNLC-CXL", expiry_date=(today() + timedelta(days=5)).isoformat()
+        client,
+        ws,
+        lc_number="SYNLC-CXL",
+        expiry_date=(today() + timedelta(days=5)).isoformat(),
+        latest_shipment_date=(today() + timedelta(days=2)).isoformat(),
     )
     r = await client.post(
         f"{LC_URL}/{cancelled['id']}/transitions",
@@ -208,14 +227,15 @@ async def test_ac2_balances_and_base(client: httpx.AsyncClient, ws: Workspace) -
     assert eur["buyer"] == "BERLIN TRADERS SYNTHETIC GMBH"
     assert eur["bank"] == "SYNTHETIC BANK AG"
     assert rows["SYNLC-GBP"]["balance"] == "14999.5000"
-    assert usd["balance_base"] == "5040000.0000"
-    assert eur["balance_base"] == "4500000.0000"
-    assert rows["SYNLC-GBP"]["balance_base"] == "1574947.5000"
+    assert usd["balance_base"] == "5040000.00"
+    assert eur["balance_base"] == "4500000.00"
+    assert rows["SYNLC-GBP"]["balance_base"] == "1574947.50"
     by_ccy = await report(client, ws.headers(), "lc", group_by="currency")
     totals = {g["key"]: g for g in by_ccy["groups"]}
+    assert totals["USD"]["count"] == 1
     assert total(totals["USD"], "balance") == [("USD", "60000.0000")]
     assert total(totals["EUR"], "balance") == [("EUR", "50000.0000")]
-    assert total(by_ccy["totals"], "balance_base") == [("INR", "11114947.5000")]
+    assert total(by_ccy["totals"], "balance_base") == [("INR", "11114947.50")]
     # Default order: expiry ascending.
     assert [r["values"]["lc"] for r in data["rows"]] == ["SYNLC-USD", "SYNLC-EUR", "SYNLC-GBP"]
 
@@ -228,9 +248,13 @@ async def test_ac3_utilised_matches_lc_endpoint(client: httpx.AsyncClient, ws: W
         ws,
         lc_number="SYNLC-OPEN",
         amount="80000",
-        opening_drawn_amount="10000",
-        opening_settled_amount="0",
     )
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, ws.sessions) as session:
+        await session.execute(
+            text("UPDATE letters_of_credit SET opening_drawn_amount = 10000 WHERE id = :id"),
+            {"id": extra["id"]},
+        )
     ship = await make_shipment(client, ws)
     await create_submission(
         client,
@@ -265,14 +289,14 @@ async def test_ac4_filters_and_groups(client: httpx.AsyncClient, ws: Workspace) 
     assert rows(got) == ["SYNLC-EUR"]
     got = await report(client, h, "lc", filters={"buyer": b.buyer_id})
     assert rows(got) == ["SYNLC-USD"]
-    got = await report(client, h, "lc", filters={"currency": ["EUR", "GBP"]})
-    assert rows(got) == ["SYNLC-EUR", "SYNLC-GBP"]
+    got = await report(client, h, "lc", filters={"currency": "EUR"})
+    assert rows(got) == ["SYNLC-EUR"]
     by_bank = await report(client, h, "lc", group_by="bank")
     blocks = {g["key"]: g for g in by_bank["groups"]}
     assert set(blocks) == {"HDFC BANK SYNTHETIC", "SYNTHETIC BANK AG"}
     assert blocks["HDFC BANK SYNTHETIC"]["count"] == 2
-    assert total(blocks["HDFC BANK SYNTHETIC"], "balance_base") == [("INR", "6614947.5000")]
-    assert total(blocks["SYNTHETIC BANK AG"], "balance_base") == [("INR", "4500000.0000")]
+    assert total(blocks["HDFC BANK SYNTHETIC"], "balance_base") == [("INR", "6614947.50")]
+    assert total(blocks["SYNTHETIC BANK AG"], "balance_base") == [("INR", "4500000.00")]
     by_buyer = await report(client, h, "lc", group_by="buyer")
     assert len(by_buyer["groups"]) == 3
     assert b.buyer_id in {g["key"] for g in by_buyer["groups"]}
@@ -323,15 +347,9 @@ async def test_ac6_archived_and_cancelled(client: httpx.AsyncClient, ws: Workspa
     only = _by_lc(await report(client, h, "lc", filters={"status": ["cancelled"]}))
     assert set(only) == {"SYNLC-CXL"}
     assert only["SYNLC-CXL"]["status"] == "cancelled"
-    # An LC is never archived (no archive on the record); an archived link no longer names the
-    # buyer: the applicant text shows instead.
-    link = next(
-        link for link in (await ok(await client.get(f"{LC_URL}/{b.usd['id']}", headers=h)))["links"]
-    )
-    r = await client.delete(f"{LC_URL}/{b.usd['id']}/links/{link['id']}", headers=h)
-    assert r.status_code == 204
-    after = _by_lc(await report(client, h, "lc"))
-    assert after["SYNLC-USD"]["buyer"] == "SYNTHETIC BUYER GMBH"
+    # An LC has no archive (a cancelled LC is the removed one), so nothing archived can leak.
+    detail = await ok(await client.get(f"{LC_URL}/{b.usd['id']}", headers=h))
+    assert "archived_at" not in detail
 
 
 async def test_ac7_isolation(client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace) -> None:

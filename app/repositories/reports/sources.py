@@ -682,6 +682,9 @@ def lc_register(ctx: ReportSqlContext) -> Source:
             ),
             _first_line(lc.issuing_bank).label("bank"),
             lc.currency.label("currency"),
+            # The currency group's key is an expression of its own: grouped by the very column
+            # that splits the money sums, GROUPING SETS would fold the group into the total.
+            func.upper(lc.currency).label("currency_group"),
             lc.amount.label("amount"),
             utilised.label("utilised"),
             balance.label("balance"),

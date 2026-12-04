@@ -761,7 +761,7 @@ LC_REGISTER = Report(
     groups=(
         Group("buyer", "buyer_key", "buyer"),
         Group("bank", "bank", "bank"),
-        Group("currency", "currency", "currency"),
+        Group("currency", "currency_group", "currency"),
         Group("status", "status", "status"),
         Group("expiry_month", "expiry_month", "expiry_month"),
     ),
