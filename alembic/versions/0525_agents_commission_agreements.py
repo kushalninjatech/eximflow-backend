@@ -1,7 +1,7 @@
 """sales representatives and commission agreements
 
 Revision ID: 0525
-Revises: 0468
+Revises: 0496
 Create Date: 2026-12-04
 
 Written by hand (ADR 0411).
@@ -32,7 +32,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0525"
-down_revision: str | None = "0468"
+down_revision: str | None = "0496"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
