@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.record_constants import InteractionDirection, InteractionKind
@@ -16,11 +16,12 @@ from app.db.base import (
     TenantMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
+    VersionMixin,
     enum_check,
 )
 
 
-class Interaction(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+class Interaction(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base):
     __tablename__ = "interactions"
     __table_args__ = (
         enum_check("subject_type", SubjectType),
@@ -31,6 +32,8 @@ class Interaction(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, 
             name="duration_range",
         ),
         Index("ix_interactions_subject", "tenant_id", "subject_type", "subject_id", "occurred_at"),
+        # --- #319 interactions
+        Index("ix_interactions_author", "tenant_id", "created_by", text("occurred_at DESC")),
     )
 
     subject_type: Mapped[str] = mapped_column(String(40))
@@ -47,3 +50,9 @@ class Interaction(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, 
     outcome: Mapped[str | None] = mapped_column(String(500), default=None)
     next_step: Mapped[str | None] = mapped_column(String(500), default=None)
     next_step_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    # --- #319 interactions: archive (soft) and the follow-up task made from `next_step_at`.
+    archived_at: Mapped[datetime | None] = mapped_column(default=None)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tasks.id", ondelete="SET NULL"), default=None
+    )

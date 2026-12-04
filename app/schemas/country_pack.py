@@ -121,6 +121,9 @@ class RealisationInfo(BaseModel):
     default_months: int | None
     certificate: CertificateInfo | None
     notes: list[str]
+    # --- #283 realisation requests: the kinds the pack allows, filled from the pack (ADR 0375).
+    requests: list[RealisationRequestRuleInfo] = Field(default_factory=list)
+    # --- end #283
 
 
 class PurposeInfo(BaseModel):
@@ -416,6 +419,12 @@ class PackFactsRead(BaseModel):
     export_control_regimes: list[ExportControlRegimeRead]  # --- #109 (ADR 0284)
 
 
+# --- #283 realisation requests
+from pydantic import model_validator  # noqa: E402
+
+# --- end #283
+
+
 class CountryPackDetail(PackFactsRead, CountryPackSummary):
     fiscal_year_start_month: int
     tariff: str
@@ -430,6 +439,15 @@ class CountryPackDetail(PackFactsRead, CountryPackSummary):
     notes: list[str]
     sources: list[str]
     tier_rows: list[TierRowRead]  # --- #21 pack tiers
+
+    # --- #283 realisation requests
+    @model_validator(mode="after")
+    def _fill_request_rules(self) -> CountryPackDetail:
+        if self.realisation is not None and not self.realisation.requests:
+            self.realisation.requests = request_rules_info(self.code)
+        return self
+
+    # --- end #283
 
 
 class WorkspacePacksUpdate(StrictModel):
@@ -452,4 +470,87 @@ class ScripTermsInfo(BaseModel):
 
 
 ProgrammeInfo.model_rebuild()
+# CountryPackDetail is rebuilt at the end of the module, once every forward reference
+# (RealisationRequestRuleInfo, #283) exists.
+
+
+# --- #283 realisation requests
+from app.packs.base import RealisationRequestRule, RequestLimit  # noqa: E402
+from app.packs.registry import get_pack  # noqa: E402
+
+
+class RequestLimitInfo(BaseModel):
+    """A limit the regulator publishes for a request kind; advisory (ADR 0375)."""
+
+    key: str
+    label: str
+    measure: str
+    value: str
+    unit: str
+    currency: str | None
+    effective_from: date | None
+    effective_to: date | None
+    sources: list[str]
+    accessed_on: date | None
+    verified: bool
+    verify: str | None
+
+
+class RealisationRequestRuleInfo(BaseModel):
+    """What the pack allows for one kind of realisation request (extension, write-off,
+    reduction): who decides, its limits, the documents and the sources."""
+
+    kind: str
+    authority: str
+    limits: list[RequestLimitInfo]
+    required_documents: list[str]
+    letter_template: str | None
+    notes: list[str]
+    sources: list[str]
+    accessed_on: date | None
+    verified: bool
+    verify: str | None
+
+
+def _limit_info(limit: RequestLimit) -> RequestLimitInfo:
+    return RequestLimitInfo(
+        key=limit.key,
+        label=limit.label,
+        measure=limit.measure.value,
+        value=format(limit.value, "f"),
+        unit=limit.unit,
+        currency=limit.currency,
+        effective_from=limit.effective_from,
+        effective_to=limit.effective_to,
+        sources=list(limit.sources),
+        accessed_on=limit.accessed_on,
+        verified=limit.verified,
+        verify=limit.verify,
+    )
+
+
+def request_rule_info(rule: RealisationRequestRule) -> RealisationRequestRuleInfo:
+    return RealisationRequestRuleInfo(
+        kind=rule.kind.value,
+        authority=rule.authority,
+        limits=[_limit_info(limit) for limit in rule.limits],
+        required_documents=list(rule.required_documents),
+        letter_template=rule.letter_template,
+        notes=list(rule.notes),
+        sources=list(rule.sources),
+        accessed_on=rule.accessed_on,
+        verified=rule.verified,
+        verify=rule.verify,
+    )
+
+
+def request_rules_info(code: str) -> list[RealisationRequestRuleInfo]:
+    """The request rules of the pack's realisation scheme, as `GET /country-packs/{code}` shows
+    them."""
+    scheme = get_pack(code).realisation
+    return [request_rule_info(r) for r in scheme.requests] if scheme is not None else []
+
+
+RealisationInfo.model_rebuild()
 CountryPackDetail.model_rebuild()
+# --- end #283
