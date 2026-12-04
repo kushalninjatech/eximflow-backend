@@ -134,9 +134,10 @@ class Report:
     title_override: str = ""
     # The record whose costs, margins and suppliers the COSTS columns show (ADR 0145).
     cost_resource: SensitiveResource = SensitiveResource.SALES_ORDER
-    # Filters applied when the request leaves them out (#295: the LC register hides cancelled LCs
-    # unless the status filter names them).
+    # --- #295 lc report: filters applied when the request leaves them out (the LC register hides
+    # cancelled LCs unless the status filter names them). Used by `parse_request` only.
     default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # --- end #295
 
     @property
     def title(self) -> str:
@@ -739,32 +740,33 @@ LC_REGISTER = Report(
     screen="RPT-10",
     permissions=_MONEY_READ,
     columns=(
-        _ref("lc", "lc_id", "letter_of_credit"),
-        _text("buyer"),
-        _text("bank"),
-        _money("amount", sensitivity=_AMOUNTS, summable=True),
-        _money("utilised", sensitivity=_AMOUNTS, summable=True),
-        _money("balance", sensitivity=_AMOUNTS, summable=True),
-        _base("balance_base", "balance", sensitivity=_AMOUNTS),
-        Column("latest_shipment", ColumnType.DATE),
-        Column("expiry", ColumnType.DATE),
-        Column("presentation_days", ColumnType.INTEGER),
+        Column("lc", ColumnType.REF, link_column="lc_id", link_type="letter_of_credit", label="LC"),
+        _text("buyer", label="Applicant"),
+        _text("bank", label="Issuing bank"),
+        _money("amount", sensitivity=_AMOUNTS, summable=True, label="Amount"),
+        _money("utilised", sensitivity=_AMOUNTS, summable=True, label="Drawn"),
+        _money("balance", sensitivity=_AMOUNTS, summable=True, label="Balance"),
+        _base("balance_base", "balance", sensitivity=_AMOUNTS, label="Balance (base)"),
+        Column("latest_shipment", ColumnType.DATE, label="Latest shipment"),
+        Column("expiry", ColumnType.DATE, label="Expiry"),
+        Column("presentation_days", ColumnType.INTEGER, label="Presentation days"),
         _enum("status", _LC_STATUS),
         _text("currency"),
     ),
     filters=(
         Filter("status", FilterType.ENUM, options=_LC_STATUS),
-        Filter("expiry", FilterType.DATE_RANGE),
-        Filter("buyer", FilterType.PARTY, column="buyer_id"),
+        Filter("expiry", FilterType.DATE_RANGE, label="Expiry"),
+        Filter("buyer", FilterType.PARTY, column="buyer_id", label="Applicant"),
         Filter("currency", FilterType.CURRENCY),
     ),
     groups=(
-        Group("buyer", "buyer_key", "buyer"),
-        Group("bank", "bank", "bank"),
+        Group("buyer", "buyer_key", "buyer", label="Applicant"),
+        Group("bank", "bank", "bank", label="Issuing bank"),
         Group("currency", "currency_group", "currency"),
         Group("status", "status", "status"),
-        Group("expiry_month", "expiry_month", "expiry_month"),
+        Group("expiry_month", "expiry_month", "expiry_month", label="Expiry month"),
     ),
+    # The contract says "expiry, then lc"; Sort holds one column, so ties fall back to row_id.
     default_sort=Sort("expiry"),
     default_filters={"status": tuple(s for s in _LC_STATUS if s != LCStatus.CANCELLED.value)},
 )
@@ -984,9 +986,11 @@ def parse_request(
 ) -> ReportRequest:
     """`report` must already be resolved for the pack and narrowed to what the caller sees."""
     parsed = parse_filters(report, filters)
+    # --- #295 lc report: a report's default filters fill what the request leaves out
     for key, default in report.default_filters.items():
         if key not in parsed and report.filter(key) is not None:
             parsed[key] = default
+    # --- end #295
     return ReportRequest(
         report=report,
         filters=parsed,

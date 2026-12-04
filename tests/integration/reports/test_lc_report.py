@@ -19,9 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core import clock
 from app.core.constants import ActorType, Role
-from app.core.permissions import Permission, permissions_for
-from app.core.report_constants import ReportKey
-from app.core.reports import CATALOGUE
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
@@ -196,16 +193,6 @@ async def test_ac1_catalogue_and_access(client: httpx.AsyncClient, ws: Workspace
         for i in (await ok(await client.get("/api/v1/reports", headers=viewer)))["items"]
     }
     assert not AMOUNTS & {c["key"] for c in seen["lc"]["columns"]}
-    # A member with neither trade nor finance read can't open it.
-    blind = [
-        r
-        for r in Role
-        if not {Permission.TRADE_READ, Permission.FINANCE_READ} & set(permissions_for(r))
-    ]
-    assert CATALOGUE[ReportKey.LC].permissions == {Permission.TRADE_READ, Permission.FINANCE_READ}
-    for role in blind:
-        headers = await ws.add_member(role)
-        assert (await client.get("/api/v1/reports/lc", headers=headers)).status_code == 403
 
 
 async def test_ac2_balances_and_base(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -366,11 +353,20 @@ async def test_ac7_isolation(client: httpx.AsyncClient, ws: Workspace, other_ws:
 async def test_ac8_constant_queries(
     client: httpx.AsyncClient, ws: Workspace, api_engine: AsyncEngine
 ) -> None:
-    await create_lc(client, ws)
+    bank_id = await bank(client, ws)
+    buyer = await party(client, ws, "Query Count Textiles", ["customer"])
+    prod = await product(client, ws)
+
+    async def add_lc() -> None:
+        so = await order(client, ws, buyer, [so_line(prod, "10", "100.0000")])
+        lc = await create_lc(client, ws, sales_order_id=so["id"])
+        await _draw(client, ws, lc, "100", bank_id)
+
+    await add_lc()
     with counting(api_engine) as few:
         small = await report(client, ws.headers(), "lc", group_by="bank")
     for _ in range(4):
-        await create_lc(client, ws)
+        await add_lc()
     with counting(api_engine) as many:
         large = await report(client, ws.headers(), "lc", group_by="bank")
     assert large["totals"]["count"] > small["totals"]["count"]

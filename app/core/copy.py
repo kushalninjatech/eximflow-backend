@@ -7595,19 +7595,3 @@ REPORT_DESCRIPTIONS.update(
         )
     }
 )
-REPORT_COLUMNS.update(
-    {
-        "lc": "LC",
-        "buyer": "Applicant",
-        "bank": "Issuing bank",
-        "amount": "Amount",
-        "utilised": "Drawn",
-        "balance": "Balance",
-        "balance_base": "Balance (base)",
-        "latest_shipment": "Latest shipment",
-        "expiry": "Expiry",
-        "presentation_days": "Presentation days",
-    }
-)
-REPORT_FILTERS.update({"buyer": "Applicant", "expiry": "Expiry"})
-REPORT_GROUPS.update({"buyer": "Applicant", "bank": "Issuing bank", "expiry_month": "Expiry month"})

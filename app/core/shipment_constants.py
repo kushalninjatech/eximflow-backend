@@ -333,7 +333,6 @@ class ViewPage(StrEnum):
     REPORT_REALISATION_PENDING = "report:realisation-pending"
     REPORT_INCENTIVES_PENDING = "report:incentives-pending"
     REPORT_EXPORT_REGISTER = "report:export-register"
-    REPORT_LC = "report:lc"
     # --- #19 view pages: the web app's list pages (W-01)
     ACTIVITY = "activity"
     BANK_SUBMISSIONS = "bank-submissions"
@@ -367,6 +366,9 @@ class ViewPage(StrEnum):
     TASKS = "tasks"
     VENDOR_BILLS = "vendor-bills"
     VOICE_NOTES = "voice-notes"
+    # --- #295 lc report page
+    REPORT_LC = "report:lc"
+    # --- end #295
 
 
 class ViewLayout(StrEnum):

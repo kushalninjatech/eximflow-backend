@@ -47,3 +47,27 @@ views and exports built from the request. Both import (applicant) and export LCs
 **Why not the engine.** The source cannot see the request's filters, so the default status filter
 lives in the catalogue, the one place that already validates filters; the engine and the service
 are untouched.
+
+**Engine limits (accepted for #295).**
+
+- The `buyer` and `currency` filters are single-valued (the engine's party and currency filters
+  take one value), while the ticket's contract says "multiple". `status` takes several.
+- Grouping by currency would fold the group into the total: GROUPING SETS over the very column
+  that splits the money sums double counts. The LC register therefore groups on a `currency_group`
+  key (`upper(currency)`, an expression of its own) instead of the `currency` column.
+- The existing currency groups (receivables ageing, realisation pending) may have the same double
+  count; they are left alone and become a follow-up ticket.
+- Default sort is `expiry` ascending. The contract says "then lc", but `Sort` holds one column, so
+  ties fall back to `row_id` (UUIDv7, creation order), not the LC number.
+- Request parsing: `Report.default_filters` and its use in `parse_request` are a small change to
+  shared engine code (every report's requests, and dashboard widgets, which store the parsed
+  filters, so a widget on the LC register stores the default status list). It is fenced as #295
+  and covered by `tests/core/test_lc_report_catalogue.py`.
+
+**Applicant.** For import LCs (the workspace is the applicant) the Applicant column shows the
+workspace's own company from the free-text `applicant`, unless a sales order links a customer.
+`lc` (the number) is empty for application drafts that have none yet. Both directions are listed.
+
+**Labels.** Column, filter and group labels are set on the LC report's own objects, not in the
+shared `REPORT_COLUMNS`, `REPORT_FILTERS` and `REPORT_GROUPS` dicts, which are keyed by name for
+all reports (a later sales or margin report with a `buyer` column keeps its own wording).
