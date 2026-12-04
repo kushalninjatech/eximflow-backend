@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import copy
 from app.core.accounting_constants import ConnectionStatus, SyncStatus
 from app.core.exceptions import ConflictError
+from app.core.ids import new_id
 from app.models.accounting import AccountingConnection, AccountingMapping, AccountingSyncItem
 from app.models.tally import TallySettings
 from app.repositories.base import BaseRepository
@@ -110,19 +111,20 @@ class AccountingSyncItemRepository(BaseRepository[AccountingSyncItem]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def ensure(self, values: dict[str, Any]) -> tuple[AccountingSyncItem, bool]:
-        """Insert once per idempotency key; (item, created)."""
+        """Insert once per idempotency key; (item, created). Ids are UUIDv7, so items queued
+        in one transaction (same `created_at`) still sort in the order they were queued."""
         stmt = (
             insert(AccountingSyncItem)
-            .values(id=uuid.uuid4(), **values)
+            .values(id=new_id(), **values)
             .on_conflict_do_nothing(index_elements=["idempotency_key"])
             .returning(AccountingSyncItem.id)
         )
-        new_id = (await self.db.execute(stmt)).scalar_one_or_none()
-        if new_id is None:
+        inserted = (await self.db.execute(stmt)).scalar_one_or_none()
+        if inserted is None:
             existing = await self.by_key(str(values["idempotency_key"]), lock=True)
             assert existing is not None
             return existing, False
-        item = await self.db.get(AccountingSyncItem, new_id)
+        item = await self.db.get(AccountingSyncItem, inserted)
         assert item is not None
         return item, True
 

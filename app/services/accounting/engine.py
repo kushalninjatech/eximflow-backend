@@ -94,8 +94,6 @@ _UNSENT: Final = frozenset(s.value for s in UNSENT_STATUSES)
 # A dependency (the customer's contact, the invoice a note adjusts) not in the books yet.
 DEPENDENCY_RETRY = timedelta(seconds=60)
 CONNECTION_SUBJECT = "accounting_connection"
-# The timer subject for a payment's allocations (a payment is reconciled as a whole).
-PAYMENT_SUBJECT = "payment"
 
 
 class WaitingForError(Exception):
@@ -588,6 +586,17 @@ class AccountingSyncEngine:
                 return allocation.reversal_reason if allocation else None
         return None
 
+    async def _record_ref(self, record_type: str, record_id: uuid.UUID) -> str | None:
+        """The record's human reference for messages (invoice or note number)."""
+        match record_type:
+            case "invoice":
+                invoice = await self._r.sources.invoice(record_id)
+                return invoice.ref if invoice else None
+            case "credit_note" | "debit_note":
+                note = await self._r.sources.note(record_id)
+                return note.ref if note else None
+        return None
+
     async def _build_void(self, item: AccountingSyncItem) -> AccountingDocument:
         creates = await self._r.items.for_record(
             item.provider, item.record_type, item.record_id, action=CREATE
@@ -596,9 +605,10 @@ class AccountingSyncEngine:
         if create is None or create.status in _UNSENT:
             raise NothingToDoError(str(item.id))
         if create.status == SyncStatus.SENDING.value or create.external_id is None:
-            raise WaitingForError(create, b.describe(item.record_type, None))
-        ref = ExternalRef(b.external_kind(item.record_type), create.external_id)
-        return b.void(ref, await self._void_reason(item), key=item.idempotency_key)
+            number = await self._record_ref(item.record_type, item.record_id)
+            raise WaitingForError(create, b.describe(item.record_type, number))
+        target = ExternalRef(b.external_kind(item.record_type), create.external_id)
+        return b.void(target, await self._void_reason(item), key=item.idempotency_key)
 
     async def prepare(self, item: AccountingSyncItem) -> AccountingDocument | None:
         """`build` for the dispatcher: the document, or None when the item can't go now — it
