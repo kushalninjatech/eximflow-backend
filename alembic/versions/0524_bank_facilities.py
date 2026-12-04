@@ -1,7 +1,7 @@
 """bank facilities: limits a bank sanctioned, their drawdowns and repayments
 
 Revision ID: 0524
-Revises: 0499
+Revises: 0436
 Create Date: 2026-12-04
 
 Two new tenant tables (forced RLS): `bank_facilities` (a trade-finance line with a bank
@@ -23,7 +23,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0524"
-down_revision: str | None = "0499"
+down_revision: str | None = "0436"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
