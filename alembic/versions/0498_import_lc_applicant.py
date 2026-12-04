@@ -1,7 +1,7 @@
 """import LCs as applicant: role, purchase order and supplier links, application statuses
 
 Revision ID: 0498
-Revises: 0468
+Revises: 0525
 Create Date: 2026-12-04
 
 ADR 0397 (BM-128). On `letters_of_credit`, a table with rows:
@@ -34,7 +34,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0498"
-down_revision: str | None = "0468"
+down_revision: str | None = "0525"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
