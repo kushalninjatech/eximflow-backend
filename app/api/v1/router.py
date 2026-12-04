@@ -413,3 +413,9 @@ from app.api.v1.endpoints import legalisations  # noqa: E402
 
 api_router.include_router(legalisations.router)
 # --- end #325
+
+
+# --- #284 guarantees
+from app.api.v1.endpoints import bank_guarantees  # noqa: E402
+
+api_router.include_router(bank_guarantees.router)

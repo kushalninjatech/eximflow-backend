@@ -417,6 +417,12 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_legalisation_timers(registry)
     # --- end #325
+
+    # --- #284 guarantees: deadline alerts before expiry and at the claim period's end, then
+    # the guarantee lapses.
+    from app.services.guarantee_timers import register_guarantee_timers
+
+    register_guarantee_timers(registry)
     return registry
 
 

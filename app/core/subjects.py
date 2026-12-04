@@ -76,6 +76,9 @@ class SubjectType(StrEnum):
     # --- #308 cases: a complaint or request from a buyer or supplier.
     CASE = "case"
 
+    # --- #284 guarantees: a bank guarantee or standby LC, issued or received (finance only).
+    BANK_GUARANTEE = "bank_guarantee"
+
 
 @dataclass(frozen=True, slots=True)
 class SubjectSpec:
@@ -157,6 +160,11 @@ SUBJECTS[SubjectType.SUPPLIER_RFQ] = SubjectSpec(
 # --- #308 cases: trade records.
 SUBJECTS[SubjectType.CASE] = SubjectSpec(
     SubjectType.CASE, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+
+# --- #284 guarantees: finance records.
+SUBJECTS[SubjectType.BANK_GUARANTEE] = SubjectSpec(
+    SubjectType.BANK_GUARANTEE, Permission.FINANCE_READ, Permission.FINANCE_WRITE
 )
 
 # Records a task can be about (a task on a task is not a thing).
