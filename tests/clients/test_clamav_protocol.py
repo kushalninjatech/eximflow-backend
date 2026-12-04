@@ -52,9 +52,8 @@ class FakeClamd:
             self.commands.append(command)
             if self.mode == "close":
                 return
-            if command == b"zINSTREAM\0":
-                if await self._read_stream(reader, writer):
-                    return
+            if command == b"zINSTREAM\0" and await self._read_stream(reader, writer):
+                return
             if self.mode == "silent":
                 await asyncio.sleep(3600)
             reply = b"PONG" if command == b"zPING\0" else self.reply

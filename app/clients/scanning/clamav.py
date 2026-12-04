@@ -93,12 +93,10 @@ class ClamAVScanner:
         try:
             writer.write(command)
             if stream is not None:
-                try:
+                # clamd stops reading when the stream breaks a limit and says why in its reply;
+                # read it below (a lost reply still ends in ScannerUnavailableError).
+                with suppress(BrokenPipeError, ConnectionResetError):
                     await self._send_stream(writer, stream)
-                except (BrokenPipeError, ConnectionResetError):
-                    # clamd stops reading when the stream breaks a limit and says why in its
-                    # reply; read it below (a lost reply still ends in ScannerUnavailableError).
-                    pass
             else:
                 await writer.drain()
             raw = await _read_reply(reader)
