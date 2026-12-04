@@ -284,3 +284,9 @@ api_router.include_router(playbooks.router)
 from app.api.v1.endpoints import ai_runs  # noqa: E402
 
 api_router.include_router(ai_runs.router)
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.api.v1.endpoints import calendar  # noqa: E402
+
+api_router.include_router(calendar.router)
