@@ -381,7 +381,8 @@ def test_facts_without_pack_data() -> None:
 
 
 def test_other_eu_declaration_types_stay_generic() -> None:
-    for code in ("EXIT_SUMMARY", "IMPORT_DECLARATION", "ENTRY_SUMMARY", "TRANSIT"):
+    # IMPORT_DECLARATION gets the H1 schema in #197.
+    for code in ("EXIT_SUMMARY", "ENTRY_SUMMARY", "TRANSIT"):
         dtype = declaration_type(EU, code)
         assert dtype is not None
         assert dtype.schema is None
