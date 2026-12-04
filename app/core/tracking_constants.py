@@ -155,6 +155,8 @@ class FreeTimeKind(StrEnum):
     DEMURRAGE = "demurrage"
     # Combined free time at destination from the booking: until the empty container is returned.
     COMBINED = "combined"
+    # --- #259 origin detention: empty picked up at the depot until the laden gate-in at the port.
+    ORIGIN_DETENTION = "origin_detention"
 
 
 # Free-time alerts: this many hours before the free time ends, and when it ends.

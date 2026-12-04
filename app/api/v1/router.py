@@ -362,3 +362,7 @@ api_router.include_router(si_drafts.router)
 from app.api.v1.endpoints import external_users  # noqa: E402
 
 api_router.include_router(external_users.router)
+# --- #74 data-residency notes
+from app.api.v1.endpoints import residency  # noqa: E402
+
+api_router.include_router(residency.router)
