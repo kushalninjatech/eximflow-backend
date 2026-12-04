@@ -345,7 +345,9 @@ def test_ac2_fiscal_year_and_language() -> None:
 
 def test_ac3_no_unsourced_facts() -> None:
     keyed = dict(MX.keyed_facts())
-    assert set(keyed) == {
+    # The identity facts are present; later MX tickets (#148 customs value, #151 tax) add keys of
+    # their own, and the provenance checks below run over every key.
+    assert set(keyed) >= {
         "retention:TAX_RECORDS",
         "retention:CUSTOMS_RECORDS",
         "retention:COMMERCIAL_RECORDS",
