@@ -107,8 +107,11 @@ class LabelOptions(StrictModel):
     )
     package_range: str | None = Field(
         None,
-        max_length=200,
-        description="Only these package numbers, e.g. `1-20` or `1-20,25,30-35`.",
+        description=(
+            "Only these package numbers, e.g. `1-20` or `1-20,25,30-35`; all of them must be on"
+            " the packing list, else `package_range_invalid` (as for text over 200 characters)."
+            " An empty string means all packages."
+        ),
     )
 
 

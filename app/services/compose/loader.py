@@ -437,7 +437,12 @@ class SnapshotLoader:
             raise UnprocessableError(message, details={"code": exc.code}) from exc
         rules = await self._r.shipments.buyer_rules.live_for_party(shipment.customer_id)
         own = [r for r in rules if r.document_type_code == ComposeDocType.LABELS.value]
-        generic = [r for r in rules if r.document_type_code != ComposeDocType.LABELS.value]
+        # The generic fallback prefers the packing list's own rule (the labelling that goes with the
+        # goods) over whatever another document's rule says (an invoice's, a certificate's).
+        generic = sorted(
+            (r for r in rules if r.document_type_code != ComposeDocType.LABELS.value),
+            key=lambda r: r.document_type_code != ComposeDocType.PL.value,
+        )
         labelling = next(
             (r.labelling.strip() for r in (*own, *generic) if r.labelling and r.labelling.strip()),
             None,
@@ -1131,6 +1136,7 @@ class SnapshotLoader:
             marks=row.marks_and_numbers,
             sku=product.sku if product else None,
             dg=dg,
+            customs_description=product.customs_description if product else None,  # --- #324
         )
 
     async def _containers(self, rows: list[Container]) -> list[ContainerSnap]:

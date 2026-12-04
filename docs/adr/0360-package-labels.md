@@ -39,3 +39,10 @@ the party document requirement). People make labels in Word today.
 
 Barcodes and GS1 SSCC, printer integrations, hazard pictograms, translated label wording beyond the
 catalog (`t.labels.*`).
+
+## Review round
+
+- The label's description is the product's customs description when it has one, else the packing list's description.
+- A label never loses text to its box. When the longest label's text would not fit the requested labels per A4 sheet, the sheet steps up to the next larger label size (8 to 6 to 4 to 2 to 1). One label per page (A4 or 100x150mm) has a minimum height, so very long text flows on to the next page instead of being cut off.
+- A `package_range` must name only packages on the packing list (`1-5,40-50` on a 30-package list is `package_range_invalid`), and text over 200 characters gets the same code. An empty string means all packages.
+- The buyer's labelling falls back to the packing list's own rule before any other document's rule.

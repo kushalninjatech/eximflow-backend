@@ -2,11 +2,13 @@
 
 `build_labels` expands the packing list's package ranges (1-20 of line 1, 21-30 of line 2 ...)
 into one label per package, or one per pallet, honouring an optional package range, and refuses
-more than `MAX_LABELS` labels before it expands anything. `paginate` lays labels on sheets.
+more than `MAX_LABELS` labels before it expands anything. `paginate` lays labels on sheets, and
+`fit_per_page` picks the sheet layout the labels' longest text fits in.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from typing import Final
 from app.services.compose.context import LabelSnap, LineSnap, PackageSnap
 
 MAX_LABELS: Final = 2_000
+MAX_RANGE_TEXT: Final = 200
 _MILLI = Decimal("0.001")
 _PART = re.compile(r"^\s*(\d{1,9})\s*(?:-\s*(\d{1,9}))?\s*$")
 
@@ -31,7 +34,10 @@ class LabelsError(ValueError):
 
 def parse_range(text: str) -> list[tuple[int, int]]:
     """ "1-20,25,30-35" as merged, ordered (first, last) intervals. Anything else (empty parts,
-    zero, a descending range, letters) is `package_range_invalid`."""
+    zero, a descending range, letters, more than `MAX_RANGE_TEXT` characters) is
+    `package_range_invalid`."""
+    if len(text) > MAX_RANGE_TEXT:
+        raise LabelsError("package_range_invalid", range=text[:MAX_RANGE_TEXT] + "...")
     intervals: list[tuple[int, int]] = []
     for part in text.split(","):
         match = _PART.match(part)
@@ -107,6 +113,12 @@ def _distinct(values: Sequence[str | None]) -> str | None:
     return "; ".join(seen) if seen else None
 
 
+def _description(row: PackageSnap, line: LineSnap | None) -> str | None:
+    """The product's customs description when it has one, else the packing list's description."""
+    customs = line.customs_description.strip() if line and line.customs_description else ""
+    return customs or row.description
+
+
 def _dg_line(line: LineSnap | None) -> str | None:
     if line is None or line.dg is None:
         return None
@@ -163,7 +175,9 @@ def _label(
         marks=_distinct(
             [_marks(s.row, ln, packing_marks) for s, ln in zip(segments, by_line, strict=True)]
         ),
-        description=_distinct([s.row.description for s in segments]),
+        description=_distinct(
+            [_description(s.row, ln) for s, ln in zip(segments, by_line, strict=True)]
+        ),
         batch=_distinct([s.row.batch for s in segments]),
         net_weight_kg=weight_net,
         gross_weight_kg=weight_gross,
@@ -187,6 +201,10 @@ def build_labels(
     selection = parse_range(package_range) if package_range else None
     segments = _segments(packages, selection)
     if not segments:
+        raise LabelsError("package_range_invalid", range=package_range or "")
+    if selection is not None and sum(b - a + 1 for a, b in selection) != sum(
+        s.count for s in segments
+    ):  # part of the range names packages the packing list doesn't have
         raise LabelsError("package_range_invalid", range=package_range or "")
     total = sum(p.count for p in packages)
     by_no = {line.line_no: line for line in lines}
@@ -237,3 +255,86 @@ def paginate[T](items: Sequence[T], per_page: int) -> list[list[T]]:
     if per_page < 1:
         raise ValueError("per_page must be at least 1")
     return [list(items[i : i + per_page]) for i in range(0, len(items), per_page)]
+
+
+# ------------------------------------------------------------------ sheet layouts
+
+# labels per A4 sheet -> (columns, rows, label width mm, label height mm) inside 8 mm margins
+SHEET_GRIDS: Final[dict[int, tuple[int, int, int, int]]] = {
+    1: (1, 1, 194, 277),
+    2: (1, 2, 194, 138),
+    4: (2, 2, 96, 138),
+    6: (2, 3, 96, 91),
+    8: (2, 4, 96, 68),
+}
+THERMAL_GRID: Final = (1, 1, 92, 138)  # one 100 x 150 mm page per label, 4 mm margins
+
+_PT = 25.4 / 72  # one point in millimetres
+_PADDING_MM = 7.0  # the label's padding and border
+
+
+def _lines(text: str, font_pt: float, inner_mm: float) -> int:
+    """Lines `text` takes at `font_pt` in `inner_mm`: a generous average glyph width (0.65 em, bold
+    included) so the estimate errs towards "too long"."""
+    per_line = max(1, int(inner_mm / (font_pt * _PT * 0.65)))
+    return sum(max(1, math.ceil(len(part) / per_line)) for part in text.split("\n"))
+
+
+def label_height_mm(
+    label: LabelSnap,
+    *,
+    width_mm: float,
+    consignee: str,
+    destination: str,
+    buyer_labelling: str | None,
+) -> float:
+    """About how tall `label`'s text is when printed `width_mm` wide (the template's font sizes)."""
+    inner = width_mm - _PADDING_MM
+
+    def block(text: str, pt: float, extra: float = 0.0) -> float:
+        return _lines(text, pt, inner) * pt * _PT * 1.25 + extra
+
+    head = (
+        f"Pallet {label.pallet_no} Packages {label.packages_text}"
+        if (label.package_no is None)
+        else f"{label.package_no} / {label.package_total}"
+    )
+    total = block(head, 20)
+    if label.marks:
+        total += 7 * _PT * 1.25 + block(label.marks, 9)
+    total += block(f"{consignee} / {destination}", 11, 2)
+    total += block(f"{label.description or ''} Batch {label.batch or ''}", 10, 2)
+    if label.net_weight_kg is not None or label.gross_weight_kg is not None:
+        total += block("N 0000000.000 KG / G 0000000.000 KG", 9, 2)
+    total += sum(block(d, 9, 3) for d in label.dg_lines)
+    if buyer_labelling:
+        total += block(buyer_labelling, 8, 3)
+    return total + _PADDING_MM
+
+
+def fit_per_page(
+    labels: Sequence[LabelSnap],
+    *,
+    requested: int,
+    consignee: str,
+    destination: str,
+    buyer_labelling: str | None,
+) -> int:
+    """The requested labels per A4 sheet, or the next larger label size (fewer per sheet) when the
+    longest label's text would not fit the requested one: a label never loses text to its box.
+    One label per sheet is the last resort; there the label may run on to the next page."""
+    for per_page in sorted((k for k in SHEET_GRIDS if k <= requested), reverse=True):
+        _, _, width, height = SHEET_GRIDS[per_page]
+        if per_page == 1 or all(
+            label_height_mm(
+                label,
+                width_mm=width,
+                consignee=consignee,
+                destination=destination,
+                buyer_labelling=buyer_labelling,
+            )
+            <= height
+            for label in labels
+        ):
+            return per_page
+    return 1

@@ -217,10 +217,10 @@ DEFAULT_SERIES["container_load_plan"] = ("CLP/{fy}/{seq:4}", NumberingReset.FISC
 # --- end #274
 
 
+# --- #235 supplier rfqs: requests for quotation sent to suppliers (`rfq` is customer enquiries).
+DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+
+
 # --- #324 package labels (ADR 0360)
 DEFAULT_SERIES["package_labels"] = ("LBL-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
 # --- end #324
-
-
-# --- #235 supplier rfqs: requests for quotation sent to suppliers (`rfq` is customer enquiries).
-DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)

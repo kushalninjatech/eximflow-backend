@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import re
 import uuid
 from typing import Any
 
 import httpx
+import pypdfium2 as pdfium
+import pytest
 
+from app.clients.pdf.weasyprint import WeasyPrintRenderer, weasyprint_available
 from tests.integration.compose.support import GEN, generate, post, world
 from tests.integration.conftest import Workspace
 
@@ -100,8 +105,8 @@ async def test_ac1_one_label_per_package(client: httpx.AsyncClient, ws: Workspac
     gen = await generate(client, ws, "LABELS", shipment_id=sid)
     assert gen["doc_number"].startswith("LBL-")
     page = await html_of(client, ws, gen)
-    for n in (1, 21, 30):
-        assert f"{n} / 30" in page
+    numbers = re.findall(r'class="no">(\d+ / \d+)<', page)
+    assert numbers == [f"{n} / 30" for n in range(1, 31)]  # exactly 1..30, in order
     assert page.count('class="label"') == 30
     assert "Batch B-2611" in page
     assert "RSC/HAM/1-100" in page  # the line's marks
@@ -147,6 +152,51 @@ async def test_ac3_pagination_and_sizes(client: httpx.AsyncClient, ws: Workspace
     assert "size: 100mm 150mm" in thermal
 
 
+async def test_preview_takes_the_label_options(client: httpx.AsyncClient, ws: Workspace) -> None:
+    _, sid = await labelled_world(client, ws)
+    body = {
+        "type": "LABELS",
+        "shipment_id": sid,
+        "options": {"per": "pallet", "page_size": "100x150mm"},
+    }
+    r = await client.post(f"{GEN}/preview", json=body, headers=ws.headers())
+    assert r.status_code == 200, r.text
+    assert r.text.count('class="label"') == 3
+    assert "size: 100mm 150mm" in r.text
+    other = await client.post(
+        f"{GEN}/preview",
+        json={"type": "PL", "shipment_id": sid, "options": {"per": "pallet"}},
+        headers=ws.headers(),
+    )
+    assert other.status_code == 422, other.text
+    assert other.json()["details"]["code"] == "options_not_supported"
+
+
+async def test_ac3_the_pdf_has_the_pages_and_size(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """The real PDF of the generated labels: 8 A4 pages of 4, then one 100 x 150 mm page each."""
+    if not weasyprint_available():
+        if os.environ.get("EXIMFLOW_REQUIRE_DOCKER") == "1":
+            pytest.fail("WeasyPrint is required here but its libraries can't load")
+        pytest.skip("WeasyPrint needs Pango")
+    _, sid = await labelled_world(client, ws)
+
+    async def pages(options: dict[str, Any]) -> list[tuple[float, float]]:
+        gen = await generate(client, ws, "LABELS", shipment_id=sid, options=options)
+        out = await WeasyPrintRenderer().render(await html_of(client, ws, gen))
+        doc = pdfium.PdfDocument(out.data)
+        try:
+            return [doc[i].get_size() for i in range(len(doc))]
+        finally:
+            doc.close()
+
+    a4 = await pages({"labels_per_page": 4})
+    assert len(a4) == 8
+    assert all(abs(w - 595) < 3 and abs(h - 842) < 3 for w, h in a4)
+    thermal = await pages({"page_size": "100x150mm", "package_range": "1-5"})
+    assert len(thermal) == 5
+    assert all(abs(w - 283.5) < 3 and abs(h - 425.2) < 3 for w, h in thermal)
+
+
 async def test_ac4_buyer_labelling_escaped(client: httpx.AsyncClient, ws: Workspace) -> None:
     w, sid = await labelled_world(client, ws)
     await post(
@@ -181,6 +231,14 @@ async def test_ac5_errors(client: httpx.AsyncClient, ws: Workspace) -> None:
 
     bad = await refuse({"type": "LABELS", "shipment_id": sid, "options": {"package_range": "9-3"}})
     assert bad["details"]["code"] == "package_range_invalid"
+    long_range = await refuse(
+        {"type": "LABELS", "shipment_id": sid, "options": {"package_range": ",".join(["1"] * 101)}}
+    )
+    assert long_range["details"]["code"] == "package_range_invalid"
+    partial = await refuse(
+        {"type": "LABELS", "shipment_id": sid, "options": {"package_range": "1-5,40-50"}}
+    )
+    assert partial["details"]["code"] == "package_range_invalid"
     beyond = await refuse(
         {"type": "LABELS", "shipment_id": sid, "options": {"package_range": "40-50"}}
     )

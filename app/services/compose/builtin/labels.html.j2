@@ -9,18 +9,20 @@
 <style>
 {% if labels and labels.page_size == "100x150mm" %}
 @page { size: 100mm 150mm; margin: 4mm 4mm 7mm 4mm; }
-.label { width: 92mm; height: 138mm; }
 {% else %}
 @page { size: A4; margin: 8mm 8mm 10mm 8mm; }
-{% set h = {1: 277, 2: 138, 3: 91, 4: 68}[labels.rows if labels else 2] %}
-.label { width: {{ 96 if (labels and labels.columns == 2) else 194 }}mm; height: {{ h }}mm; float: left; }
+{% endif %}
+{% if labels %}
+{# A grid label keeps its box (`fit_per_page` chose a grid the text fits); a label alone on its page
+   is a minimum height, so long text flows on to the next page instead of being cut off. #}
+.label { width: {{ labels.label_width }}mm; {{ "min-height" if labels.grows else "height" }}: {{ labels.label_height }}mm; {% if not labels.grows %}float: left; overflow: hidden;{% endif %} }
 {% endif %}
 @page { @bottom-left { content: element(docline); } @bottom-right { content: "{{ t.common.page }} " counter(page) " {{ t.common.page_of }} " counter(pages); font-size: 6pt; } }
 .docline { position: running(docline); font-size: 6pt; color: #555; }
 body { font-family: "DejaVu Sans", "Helvetica", "Arial", sans-serif; font-size: 9pt; color: #111; margin: 0; }
-.sheet { page-break-after: always; overflow: hidden; }
+.sheet { page-break-after: always; {% if labels and not labels.grows %}overflow: hidden;{% endif %} }
 .sheet:last-child { page-break-after: auto; }
-.label { box-sizing: border-box; border: 0.5pt dashed #666; padding: 3mm; overflow: hidden; }
+.label { box-sizing: border-box; border: 0.5pt dashed #666; padding: 3mm; }
 .label .no { font-size: 20pt; font-weight: bold; }
 .label .to { font-size: 11pt; font-weight: bold; margin: 1mm 0; }
 .label .marks, .label .instructions { white-space: pre-line; }

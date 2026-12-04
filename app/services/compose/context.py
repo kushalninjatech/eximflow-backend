@@ -131,6 +131,8 @@ class LineSnap(_Frozen):
     marks: str | None = None
     sku: str | None = None
     dg: DGSnap | None = None
+    # --- #324 the product's customs description (package labels print it over `description`)
+    customs_description: str | None = None
 
 
 class ContainerSnap(_Frozen):
@@ -626,13 +628,13 @@ class MasterSnapshot(_Frozen):
     requirement_statements: list[RequirementStatementSnap] = Field(default_factory=list)
     # --- #274 the container load plan (CLP)
     load_plan: LoadPlanSnap | None = None
-    # --- #324 package labels
-    labels: LabelsSnap | None = None
     # --- #233 si draft: the shipping instructions' own particulars; None on every other document
     # and on an SI nobody edited.
     si: SiParticularsSnap | None = None
     # --- #220 dg declaration: the DGD's own declaration; None on every other document.
     dg_declaration: DgDeclarationSnap | None = None
+    # --- #324 package labels
+    labels: LabelsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -951,7 +953,6 @@ def build_view(
         "advice": _advice_view(m.advice),
         "analysis": _analysis_view(m.analysis, words),
         "load_plan": _load_plan_view(m.load_plan),  # --- #274
-        "labels": labels_view(m.labels),  # --- #324
         "bill": (
             {
                 "tenor": m.bill.tenor,
@@ -1012,6 +1013,7 @@ def build_view(
         ),
         "si": _si_view(m.si, words),  # --- #233
         "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
+        "labels": labels_view(m.labels),  # --- #324
     }
 
 
@@ -1375,9 +1377,6 @@ def _dg_declaration_view(
 
 
 # --- #324 package labels (ADR 0360)
-LABEL_GRIDS: dict[int, tuple[int, int]] = {1: (1, 1), 2: (1, 2), 4: (2, 2), 6: (2, 3), 8: (2, 4)}
-
-
 def _kg_text(value: Decimal | None) -> str:
     """Weights print with one decimal when that is exact (180.0), else as they are (172.505)."""
     if value is None:
@@ -1387,12 +1386,27 @@ def _kg_text(value: Decimal | None) -> str:
 
 
 def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
+    from app.services.compose.labels_sheet import (
+        SHEET_GRIDS,
+        THERMAL_GRID,
+        fit_per_page,
+        paginate,
+    )
+
     if snap is None:
         return None
     single = snap.page_size != "A4"
-    per_page = 1 if single else snap.labels_per_page
-    columns, rows = (1, 1) if single else LABEL_GRIDS.get(per_page, (2, 2))
-    total = len(snap.labels)
+    if single:
+        per_page, (columns, rows, width, height) = 1, THERMAL_GRID
+    else:
+        per_page = fit_per_page(
+            snap.labels,
+            requested=snap.labels_per_page,
+            consignee=snap.consignee,
+            destination=snap.destination,
+            buyer_labelling=snap.buyer_labelling,
+        )
+        columns, rows, width, height = SHEET_GRIDS[per_page]
     items = []
     for label in snap.labels:
         pallet = label.package_no is None
@@ -1414,15 +1428,20 @@ def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
                 "dg": list(label.dg_lines),
             }
         )
-    pages = [items[i : i + per_page] for i in range(0, total, per_page)]
+    pages = paginate(items, per_page)
     return {
-        "count": str(total),
+        "count": str(len(items)),
         "pages": pages,
         "page_count": len(pages),
         "page_size": snap.page_size,
         "labels_per_page": per_page,
         "columns": columns,
         "rows": rows,
+        "label_width": width,
+        "label_height": height,
+        # One label per page may grow past its box (the text flows on to the next page); a label in
+        # a grid keeps its box, and `fit_per_page` has already chosen a grid its text fits.
+        "grows": per_page == 1,
         "consignee": snap.consignee,
         "destination": snap.destination,
         "buyer_labelling": snap.buyer_labelling or "",
