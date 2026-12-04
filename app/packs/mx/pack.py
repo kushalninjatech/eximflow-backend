@@ -21,11 +21,13 @@ from app.packs.base import (
     normalize_tax_id,
 )
 from app.packs.facts import Residency
+from app.packs.mx.customs import MVE, PEDIMENTO_EXPORT, PEDIMENTO_IMPORT
 from app.packs.mx.facts import (
     CALENDAR,
     CCOM,
     CFF,
     CUSTOMS_FILE,
+    CUSTOMS_VALUE_RULES,
     DOCUMENT_LANGUAGES,
     LADUA,
     RETENTION,
@@ -126,10 +128,16 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("PEDIMENTO_EXPORT", "Pedimento de exportación", EXPORT, "VUCEM"),
-        DeclarationType("PEDIMENTO_IMPORT", "Pedimento de importación", IMPORT, "VUCEM"),
-        DeclarationType("MVE", "Manifestación de valor (MVE)", IMPORT, "VUCEM"),
+        # #148: pedimento and MVE schemas (RGCE 2026 Anexo 22, rule 1.5.1).
+        DeclarationType(
+            "PEDIMENTO_EXPORT", "Pedimento de exportación", EXPORT, "VUCEM", PEDIMENTO_EXPORT
+        ),
+        DeclarationType(
+            "PEDIMENTO_IMPORT", "Pedimento de importación", IMPORT, "VUCEM", PEDIMENTO_IMPORT
+        ),
+        DeclarationType("MVE", "Manifestación de valor (MVE)", IMPORT, "VUCEM", MVE),
     ),
+    customs_value=CUSTOMS_VALUE_RULES,  # --- #148
     incentive_programs=(
         IMMEX,
         IncentiveProgram(
