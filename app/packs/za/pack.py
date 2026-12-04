@@ -27,6 +27,8 @@ from app.packs.za.facts import (
     TAA,
     TAX_TREATMENTS,
 )
+from app.packs.za.payments import PARAMETERS, REALISATION
+from app.packs.za.programmes import PROGRAMMES
 from app.packs.za.registrations import REGISTRATIONS
 from app.packs.za.registrations import SOURCES as REGISTRATION_SOURCES
 from app.validators.checksums import luhn_valid
@@ -109,12 +111,8 @@ PACK = CountryPack(
         ),
     ),
     incentive_programs=(
-        IncentiveProgram(
-            "SCHEDULE_4_REBATE", "Schedule 4 rebates", IMPORT, kind=ProgrammeKind.RELIEF
-        ),
-        IncentiveProgram(
-            "SCHEDULE_5_DRAWBACK", "Schedule 5 drawbacks", kind=ProgrammeKind.DRAWBACK
-        ),
+        # #167: the Schedule 4 rebate and Schedule 5 drawback, sourced (same codes as before).
+        *PROGRAMMES,
         IncentiveProgram("SEZ", "Special economic zones", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
     customs_systems=("SARS eFiling (customs)",),
@@ -134,6 +132,8 @@ PACK = CountryPack(
     residency=RESIDENCY,
     registrations=REGISTRATIONS,
     calendar=CALENDAR,
+    realisation=REALISATION,  # #167: exchange control on export proceeds (ADR 0331)
+    parameters=PARAMETERS,  # #167
     # TODO(verify): workspace deletion counts from the issue date, the Tax Administration Act from
     # the submission of the return: 5 years after an ITR14 filed within its 12 months, for a
     # financial year of at most 12 months, is at most 7 years after the record's issue.

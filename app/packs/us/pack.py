@@ -21,10 +21,14 @@ from app.packs.us.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
     CUSTOMS_VALUE_RULES,
+    DE_MINIMIS_PARAMETERS,
+    DOCUMENT_LANGUAGES,
+    NOTES,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.us.registrations import REGISTRATIONS
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -90,11 +94,12 @@ PACK = CountryPack(
             "TIB", "Temporary importation under bond", IMPORT, kind=ProgrammeKind.RELIEF
         ),
     ),
-    parameters=PARAMETERS,
+    parameters=(*PARAMETERS, *DE_MINIMIS_PARAMETERS),
     customs_systems=("CBP ACE", "AESDirect"),
     notes=(
         "Corporations may choose their tax year; calendar year is the default. "
         "The federal government's fiscal year starts 1 October.",
+        *NOTES,
     ),
     sources=(
         "https://www.irs.gov/businesses/small-businesses-self-employed/how-eins-are-assigned-and-valid-ein-prefixes",
@@ -107,4 +112,6 @@ PACK = CountryPack(
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
     residency=RESIDENCY,
+    registrations=REGISTRATIONS,
+    document_languages=DOCUMENT_LANGUAGES,
 )
