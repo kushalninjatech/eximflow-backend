@@ -76,6 +76,9 @@ class SupportEmailSender:
                     "to": self._inbox,
                     "subject": payload.get("subject"),
                     "body_text": payload.get("body_text"),
+                    # The requesting member's own address (from membership data), so the support
+                    # team's reply reaches them.
+                    "reply_to": payload.get("reply_to") or None,
                 }
             )
         except ValidationError as exc:

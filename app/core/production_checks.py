@@ -27,9 +27,9 @@ from app.core.logging import get_logger
 DEPLOYED_ENVS: Final = frozenset({AppEnv.STAGING, AppEnv.PRODUCTION})
 
 AUTH_PROVIDERS: Final = ("clerk", "oidc")
-# `none` sends no notification email (members get in-app notifications only). The E12 tickets add
-# the real adapters (SES) here.
-MAILER_PROVIDERS: Final = ("none",)
+# `none` sends no notification email (members get in-app notifications only); `resend` sends it
+# (ADR 0452).
+MAILER_PROVIDERS: Final = ("none", "resend")
 # Values that select an in-process fake or a single-process stand-in.
 DEV_ONLY_VALUES: Final = frozenset({"fake", "memory"})
 # docker-compose.yml's RustFS credentials and Postgres role passwords.
@@ -90,6 +90,8 @@ def _senders(s: Settings) -> Iterable[ConfigProblem]:
             else f"{s.mailer_provider!r} is not supported (use {' or '.join(MAILER_PROVIDERS)})"
         )
         yield ConfigProblem("MAILER_PROVIDER", what)
+    elif s.mailer_provider == "resend" and s.resend_api_key is None:
+        yield ConfigProblem("RESEND_API_KEY", "required with MAILER_PROVIDER=resend")
 
 
 def _field_encryption(s: Settings) -> Iterable[ConfigProblem]:

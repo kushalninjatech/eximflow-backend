@@ -39,6 +39,7 @@ RULES: list[tuple[str, dict[str, Any], str]] = [
     ("messaging_fake", {"messaging_provider": "fake"}, "MESSAGING_PROVIDER"),
     ("mailer_fake", {"mailer_provider": "fake"}, "MAILER_PROVIDER"),
     ("mailer_unknown", {"mailer_provider": "smtp"}, "MAILER_PROVIDER"),
+    ("mailer_resend_no_key", {"mailer_provider": "resend"}, "RESEND_API_KEY"),
     ("kek_fake", {"field_encryption_provider": "fake"}, "FIELD_ENCRYPTION_PROVIDER"),
     ("kek_local_no_keys", {"field_encryption_keys": None}, "FIELD_ENCRYPTION_KEYS"),
     ("kek_local_blank_keys", {"field_encryption_keys": ""}, "FIELD_ENCRYPTION_KEYS"),
@@ -390,3 +391,7 @@ def test_lifespan_check_still_refuses_without_warnings() -> None:
     with capture_logs() as logs, pytest.raises(ConfigError, match="HSTS"):
         ensure_production_config(valid(hsts=False, ai_default_mode="on"), log_warnings=False)
     assert [e["event"] for e in logs] == ["unsafe_configuration"]
+
+
+def test_resend_with_a_key_is_a_valid_mailer() -> None:
+    assert production_problems(valid(mailer_provider="resend", resend_api_key="re_synthetic")) == []

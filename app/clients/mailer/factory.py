@@ -1,8 +1,7 @@
-"""System mailer factory — `MAILER_PROVIDER=fake|none` (fake: development/test only).
+"""System mailer factory — `MAILER_PROVIDER=resend|fake|none` (fake: development/test only).
 
-TODO(verify): the production transactional mailer (Amazon SES v2 `SendEmail`, per the AWS cell
-deployment, ADR 0069) is not wired yet; until it is, production runs with `none` and members get
-in-app notifications only.
+`resend` sends through Resend (ADR 0452); `none` sends no email and members get in-app
+notifications only.
 """
 
 from __future__ import annotations
@@ -18,6 +17,10 @@ def build_mailer(settings: Settings) -> SystemMailer | None:
     match settings.mailer_provider:
         case "none":
             return None
+        case "resend":
+            from app.clients.mailer.resend import ResendSystemMailer
+
+            return ResendSystemMailer.from_settings(settings)
         case "fake" if settings.allows_fakes:
             from app.clients.mailer.fake import FakeSystemMailer
 
