@@ -3780,3 +3780,13 @@ def get_external_user_service(
         permissions=current.permissions,
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
     )
+
+
+# --- #74 data-residency notes
+from app.services.residency_service import ResidencyService  # noqa: E402
+
+
+def get_residency_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ResidencyService:
+    return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
