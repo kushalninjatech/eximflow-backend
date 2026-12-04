@@ -3544,3 +3544,22 @@ def get_access_request_service(
         _AccessMemberDirectory(db),
         membership_id=current.membership_id,
     )
+
+
+# --- #50 Review a shadow-mode sample
+def get_accuracy_review_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> AccuracyService:
+    """The accuracy service with the audit log, for the route that writes (BM-203)."""
+    return AccuracyService(
+        ctx,
+        ShadowRepositories.for_session(db),
+        features,
+        cost_documents=(
+            None if cost_documents_visible(current.policy) else CostDocumentRepository(db)
+        ),
+        audit=AuditRepository(db),
+    )

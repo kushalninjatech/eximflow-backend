@@ -6,12 +6,14 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from app.core.ai_features import AIMode
 from app.core.shadow import ShadowJob, ShadowRunStatus, Verdict
+
+MAX_REVIEW_NOTE = 2000
 
 # ================================================================ what a job would have done
 
@@ -236,6 +238,21 @@ class ShadowSampleRead(BaseModel):
     status: ShadowRunStatus
     observe_until: datetime
     match: ShadowMatchRead | None = None
+    # A reviewer's note on a compared sample (it never changes the verdict or the numbers).
+    reviewed: bool = False
+    review_note: str | None = None
+    reviewed_at: datetime | None = None
+    reviewed_by: uuid.UUID | None = None
+
+
+class SampleReviewCreate(BaseModel):
+    """`POST /ai/accuracy/samples/{id}/review`."""
+
+    note: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_REVIEW_NOTE),
+        Field(description="Why the sample came out as it did, e.g. the person was right."),
+    ]
 
 
 class ShadowSamplePage(BaseModel):

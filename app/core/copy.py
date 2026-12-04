@@ -6692,3 +6692,15 @@ NOTIFICATION_TEXT["access_request"] = {
     "title": "{requester} asked for access",
     "body": "{what}: {message}",
 }
+
+
+# --- #50 Review a shadow-mode sample
+SHADOW.update(
+    {
+        "sample_reviewed": "Reviewed an AI sample",
+        "sample_not_found": "We couldn't find that sample.",
+        "sample_not_compared": (
+            "This sample hasn't been compared with what your team did yet, so it can't be reviewed."
+        ),
+    }
+)
