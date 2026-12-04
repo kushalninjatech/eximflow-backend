@@ -632,3 +632,9 @@ __all__ += ["ShippingInstructionDraft"]
 from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
 
 __all__ += ["ExternalAccessGrant", "ExternalUser"]
+
+
+# --- #220 dg declaration
+from app.models.dg_declaration import DgDeclaration  # noqa: E402
+
+__all__ += ["DgDeclaration"]
