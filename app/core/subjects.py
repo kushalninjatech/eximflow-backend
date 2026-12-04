@@ -65,6 +65,9 @@ class SubjectType(StrEnum):
     # --- #315 scrips: a duty-credit scrip (ADR 0377): its expiry tasks and notes, finance only.
     SCRIP = "scrip"
 
+    # --- #318 claims: a claim received from a buyer or filed by us (ADR 0378).
+    CLAIM = "claim"
+
 
 @dataclass(frozen=True, slots=True)
 class SubjectSpec:
@@ -127,6 +130,11 @@ SUBJECTS[SubjectType.FX_CONTRACT] = SubjectSpec(
 # --- #315 scrips
 SUBJECTS[SubjectType.SCRIP] = SubjectSpec(
     SubjectType.SCRIP, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
+
+# --- #318 claims (ADR 0378): trade records; received-claim amounts follow the margin rule.
+SUBJECTS[SubjectType.CLAIM] = SubjectSpec(
+    SubjectType.CLAIM, Permission.TRADE_READ, Permission.TRADE_WRITE
 )
 
 # Records a task can be about (a task on a task is not a thing).

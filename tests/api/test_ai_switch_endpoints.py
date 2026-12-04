@@ -175,10 +175,11 @@ def test_path_parameters_follow_resource_names() -> None:
         "{rule_id}",
         "{quote_id}",
         "{record_id}",
-        "{claim_id}",
         "{item_id}",
     ):
         assert not [p for p in paths if old in p], old
     assert f"{API}/letters-of-credit/{{letter_of_credit_id}}" in paths
     assert f"{API}/freight-quotes/{{freight_quote_id}}" in paths
     assert f"{API}/outbox/{{outbox_item_id}}/undo" in paths
+    # #318: `claims` is now a resource of its own, so `{claim_id}` is its resource name again.
+    assert f"{API}/claims/{{claim_id}}" in paths

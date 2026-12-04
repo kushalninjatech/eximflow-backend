@@ -9,12 +9,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.approval_constants import ApprovalStatus
 from app.core.constants import TradeDirection
+from app.core.exceptions import BadRequestError
 from app.core.order_constants import SalesOrderStatus
+from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
     OPEN_INVOICE_STATUSES,
@@ -24,6 +27,7 @@ from app.core.payment_constants import (
 )
 from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel
 from app.models.approval import Approval
+from app.models.dashboard import Dashboard
 from app.models.orders import SalesOrder
 from app.models.party import Party
 from app.models.payments import Invoice, PaymentReceived, RealisationRecord
@@ -269,3 +273,72 @@ class DashboardRepository:
         )
         count, oldest, over = (await self.db.execute(stmt)).one()
         return ApprovalStats(int(count), oldest, int(over))
+
+
+# --- #253 dashboards (saved sets of report widgets)
+class DashboardDefinitionRepository:
+    """Saved dashboards. `user` dashboards are visible to their owner only, `team` ones to every
+    member (the visibility rule of saved views); tenant isolation is RLS."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    @staticmethod
+    def _visible(user_id: uuid.UUID) -> ColumnElement[bool]:
+        return or_(Dashboard.scope == "team", Dashboard.owner_user_id == user_id)
+
+    async def add(self, dashboard: Dashboard) -> Dashboard:
+        self.db.add(dashboard)
+        await self.db.flush()
+        return dashboard
+
+    async def flush(self) -> None:
+        await self.db.flush()
+
+    async def refresh(self, dashboard: Dashboard) -> None:
+        await self.db.refresh(dashboard)
+
+    async def get_visible(
+        self, dashboard_id: uuid.UUID, user_id: uuid.UUID, *, lock: bool = False
+    ) -> Dashboard | None:
+        """A dashboard the user may see, archived or not."""
+        stmt = select(Dashboard).where(Dashboard.id == dashboard_id, self._visible(user_id))
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def live_default(self, *, lock: bool = False) -> Dashboard | None:
+        stmt = select(Dashboard).where(Dashboard.is_default, Dashboard.archived_at.is_(None))
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self,
+        user_id: uuid.UUID,
+        *,
+        scope: str | None,
+        include_archived: bool,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[Dashboard], str | None]:
+        """The user's own and the team's dashboards by `(lower(name), id)`, keyset-paged."""
+        folded = func.lower(Dashboard.name)
+        stmt = select(Dashboard, folded.label("folded")).where(self._visible(user_id))
+        if scope is not None:
+            stmt = stmt.where(Dashboard.scope == scope)
+        if not include_archived:
+            stmt = stmt.where(Dashboard.archived_at.is_(None))
+        if cursor is not None:
+            after = decode_cursor(cursor, arity=2)
+            if not isinstance(after[0], str) or not isinstance(after[1], uuid.UUID):
+                raise BadRequestError("This page link is no longer valid. Reload the list.")
+            stmt = stmt.where(tuple_(folded, Dashboard.id) > tuple_(*after))
+        size = clamp_limit(limit)
+        rows = list(
+            (await self.db.execute(stmt.order_by(folded, Dashboard.id).limit(size + 1))).all()
+        )
+        page = [row[0] for row in rows[:size]]
+        if len(rows) <= size:
+            return page, None
+        return page, encode_cursor((rows[size - 1][1], rows[size - 1][0].id))
