@@ -20,7 +20,6 @@ from app.core import clock
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.packs.ca.facts import CALENDAR, DOCUMENT_LANGUAGES
-from app.packs.ca.registrations import RM_HINT, RT_HINT
 from app.packs.facts import FactStatus, HolidaySource, PackCalendar, Weekday
 from app.packs.registry import get_pack
 from app.services.calendars.business_days import holidays_supported
@@ -35,6 +34,10 @@ from tests.packs.pack_contents import problems
 BN = "123456782"  # Luhn-valid
 BAD_CHECK_BN = "123456789"  # right shape, Luhn check digit wrong
 CA = get_pack("CA")
+# Written out, not imported, so a changed hint fails here.
+RM_HINT = "9-digit BN + RM + 4 digits, e.g. 123456789RM0001"
+RT_HINT = "9-digit BN + RT + 4 digits, e.g. 123456789RT0001"
+CARM_HINT = "the RM account linked in the CARM Client Portal, e.g. 123456789RM0001"
 NOW = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
 
 
@@ -112,7 +115,8 @@ def test_ac1_rm_type_prints_on_trade_documents() -> None:
         RM_HINT,
         True,
     )
-    assert (rm.expires, rm.multiple) == (False, False)
+    # The 4-digit reference number tells accounts of the same type apart (RM0001, RM0002).
+    assert (rm.expires, rm.multiple) == (False, True)
 
 
 def test_bn_tax_id_is_unchanged() -> None:
@@ -130,9 +134,8 @@ def test_ac2_rt_and_carm_registrations() -> None:
     assert rt is not None
     assert carm is not None
     assert (rt.name, rt.hint) == ("GST/HST program account (RT)", RT_HINT)
-    assert carm.name == "CARM client portal registration"
-    assert "RM account" in carm.hint
-    assert "CARM" in carm.hint
+    assert (carm.name, carm.hint) == ("CARM client portal registration", CARM_HINT)
+    assert (rt.multiple, carm.multiple) == (True, False)
     assert all(t.hint.strip() for t in CA.registration_types())
     assert not rt.on_trade_documents
     assert not carm.on_trade_documents
@@ -149,7 +152,12 @@ def test_ac2_rt_and_carm_registrations() -> None:
 
     linked = CA.validate_registration("carm", f"{BN} rm 0001")
     assert (linked.ok, linked.value) == (True, f"{BN}RM0001")
-    assert CA.validate_registration("CARM", f"{BN}RT0001").code is ValidationCode.TAX_ID_FORMAT
+    carm_wrong = CA.validate_registration("CARM", f"{BN}RT0001")
+    assert carm_wrong.code is ValidationCode.TAX_ID_FORMAT
+    assert carm_wrong.errors[0].params == {
+        "name": "CARM client portal registration",
+        "hint": CARM_HINT,
+    }
     assert CA.validate_registration("CARM", "").code is ValidationCode.REQUIRED
 
 
@@ -197,16 +205,16 @@ async def test_ac2_registration_types_route_lists_them(client: httpx.AsyncClient
         assert (body["country"], body["pack"]) == ("CA", "CA")
         types = {t["code"]: t for t in body["types"]}
         assert list(types) == ["RM", "RT", "CARM", "BN", "OTHER"]
-    assert types["RM"] == {
-        "code": "RM",
-        "name": "Import-export program account (RM)",
-        "hint": RM_HINT,
-        "expires": False,
-        "multiple": False,
-        "on_trade_documents": True,
-    }
-    assert types["RT"]["hint"] == RT_HINT
-    assert types["CARM"]["hint"]
+        assert types["RM"] == {
+            "code": "RM",
+            "name": "Import-export program account (RM)",
+            "hint": RM_HINT,
+            "expires": False,
+            "multiple": True,
+            "on_trade_documents": True,
+        }
+        assert (types["RT"]["hint"], types["RT"]["multiple"]) == (RT_HINT, True)
+        assert (types["CARM"]["hint"], types["CARM"]["multiple"]) == (CARM_HINT, False)
 
 
 @pytest.mark.usefixtures("api")
