@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #241 bank facilities
+from app.models.bank_facility import BankFacility, FacilityDrawdown  # noqa: E402
+
+__all__ += ["BankFacility", "FacilityDrawdown"]
