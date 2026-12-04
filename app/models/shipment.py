@@ -187,6 +187,15 @@ class Shipment(
     baseline_eta: Mapped[datetime | None] = mapped_column(default=None)
     tracking_delay_hours: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #199 split merge (ADR 0351): lineage. The shipment this one was split from, and the
+    # shipment this (cancelled) one was merged into.
+    split_from_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    merged_into_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- end #199
 
 
 class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
