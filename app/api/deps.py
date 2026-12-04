@@ -77,7 +77,7 @@ from app.db.session import SessionFactory, SessionMaker, engine, system_session,
 from app.db.vectors import VectorRepository
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
-from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
+from app.repositories.ai_run import AIRunRepositories, AIRunViewRepository, ai_run_repositories
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.archive import DependentsRepository
@@ -264,6 +264,7 @@ from app.services.activity_service import ActivityService
 from app.services.advance_service import AdvanceService
 from app.services.ageing_report_service import AgeingReportService
 from app.services.ai_feature_service import AIFeatureGate, AIFeatureService
+from app.services.ai_run_query_service import AIRunQueryService
 from app.services.ai_run_service import AIRunService
 from app.services.ai_usage_service import AIUsageService
 from app.services.api_key_auth import ApiKeyAuthenticator, KeyRequest, RateSettings, is_api_key
@@ -616,6 +617,16 @@ def get_ai_usage_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> AIUsageService:
     return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
+
+
+def get_ai_run_query_service(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> AIRunQueryService:
+    """AI activity (screen AI-13): runs and their calls; cost only for members who may see it."""
+    return AIRunQueryService(
+        AIRunViewRepository(db),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.APPROVAL),
+    )
 
 
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:

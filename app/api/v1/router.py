@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     advances,
     ai_accuracy,
     ai_features,
+    ai_runs,
     ai_usage,
     api_keys,
     approvals,
@@ -145,6 +146,7 @@ api_router.include_router(automations.router)
 api_router.include_router(ai_features.router)
 api_router.include_router(ai_accuracy.router)
 api_router.include_router(ai_usage.router)
+api_router.include_router(ai_runs.router)
 api_router.include_router(desk_cases.router)
 api_router.include_router(outbox.router)
 api_router.include_router(follow_ups.router)
