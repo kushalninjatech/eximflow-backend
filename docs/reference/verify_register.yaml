@@ -506,6 +506,48 @@ items:
     anchors:
       - {data: "pack:MX:customs_value:levy:IVA"}
   # --- end #148
+  # --- #151 MX tax
+  - id: MX-EXPORT-ZERO-RATE
+    country: MX
+    topic: IVA 0% on exported goods
+    assumed: Goods exported definitively (Ley Aduanera) by a company resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I); the export invoice is a CFDI with the Complemento de Comercio Exterior (key cfdi_comercio_exterior) when the export is definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19), the folio fiscal is stated on the A1 pedimento when the export is a sale (RGCE 2026 rule 3.1.38), and no invoice legend is required (none found).
+    used_in: Export invoice tax treatment (INV-*, invoice-tax epic #7), which requires the CFDI folio fiscal.
+    why: A wrong treatment charges 16% IVA on an export, or an invoice without the complement is refused at customs.
+    source: Ley del IVA art. 29, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, Internet Archive copy of 2026-11-26); RMF 2026 rule 2.7.1.19, DOF 28-12-2025 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf, Internet Archive copy of 2026-11-07; the five 2026 amendments were not read); RGCE 2026 rule 3.1.38 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf, Internet Archive copy of 2026-03-25). All read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
+  - id: MX-CFDI
+    country: MX
+    topic: CFDI 4.0 and its folio fiscal
+    assumed: Every sale, domestic or export, is invoiced with a CFDI 4.0 stamped by SAT or an authorised certification provider (PAC) that validates it, assigns the folio and adds SAT's seal (CFF arts. 29, 29 Bis); exports of goods not sold or given free need a CFDI too; the folio fiscal is the Timbre Fiscal Digital 1.1 UUID, 36 characters in the RFC 4122 form (hex digits in 8-4-4-4-12 groups); the Comercio Exterior complement is version 2.0.
+    used_in: Invoice e-invoice reference (folio fiscal) for Mexican workspaces (INV-*, invoice-tax epic #7); EximFlow records it and never stamps or cancels a CFDI.
+    why: A wrong reference shape refuses real folios or accepts typos, and an invoice is linked to the wrong CFDI.
+    source: CFF arts. 29, 29 Bis and 29-A, last reform DOF 09-04-2026 (https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf, Internet Archive copy of 2026-11-26); RMF 2026 rule 2.7.1.19 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf, Internet Archive copy of 2026-11-07); SAT XSDs TimbreFiscalDigitalv11.xsd (copy of 2026-10-31), cfdv40.xsd (copy of 2026-10-31) and ComercioExterior20.xsd (copy of 2024-09-09) under https://www.sat.gob.mx/sitio_internet/cfd/. All read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:e_invoice:CFDI"}
+  - id: MX-PROSEC
+    country: MX
+    topic: PROSEC sectoral promotion programmes
+    assumed: Authorised producers import their sector's listed goods at the PROSEC preferential general import duty rate when used to make the sector's goods (arts. 4-5); authorisation lasts a year and renews on the annual report (art. 7); the report is due by the last working day of April, the programme is suspended without it and ends if still missing on the last working day of June (art. 8); other uses owe the duty with adjustment and surcharges (art. 10). Read in the Secretaría de Economía's compilation, which carries amendments to 10-07-2003 only; the DOF 23-04-2026 decree amending art. 5 was read, later changes to arts. 3, 4, 7, 8 and 10 were not.
+    used_in: Refund and incentive tracker (PROSEC listed as a relief, no deadlines tracked).
+    why: A changed report date or condition would be shown wrong; the programme carries no claim windows, so no deadline is computed from it.
+    source: Decreto por el que se establecen diversos Programas de Promoción Sectorial, DOF 02-08-2002 (https://www.economia.gob.mx/files/transparencia/D33.pdf, read live 2026-12-04); decree of DOF 23-04-2026 (https://dof.gob.mx/nota_detalle_popup.php?codigo=5785818, Internet Archive copy of 2026-10-01, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:programme:PROSEC"}
+  - id: MX-NO-PROCEEDS-RULE
+    country: MX
+    topic: No export-proceeds repatriation rule
+    assumed: Mexico has no rule that makes exporters repatriate or convert export proceeds; the peso has floated freely, set by the market, since 22 December 1994 (Banco de México). No statute stating the absence was found.
+    used_in: Mexico pack notes (country pack detail, SET-11); no realisation tracking for Mexican workspaces.
+    why: If a repatriation or reporting duty exists, exporters would miss it.
+    source: Banco de México, "Ventas directas de dólares en el mercado" (https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html), read 2026-12-04; Ley Monetaria and Ley del Banco de México not read.
+    expert: banker
+    anchors:
+      - {path: app/packs/mx/pack.py, text: "no rule makes Mexican exporters repatriate or convert export proceeds"}
+  # --- end #151
 
   # ------------------------------------------------------------------------- UAE
   - id: AE-TRN-PREFIX
