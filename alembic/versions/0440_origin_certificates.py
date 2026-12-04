@@ -1,7 +1,7 @@
 """origin certificates: certificates of origin per shipment and their lines
 
 Revision ID: 0440
-Revises: 0520
+Revises: 0537
 Create Date: 2026-12-05
 
 Written by hand (#317, BM-104, ADR 0359).
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0440"
-down_revision: str | None = "0520"
+down_revision: str | None = "0537"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
