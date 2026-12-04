@@ -3124,6 +3124,10 @@ PURSER: Final[dict[str, str]] = {
     "if_approved_memory": "AI uses this fact in drafts and answers, and cites it.",
     "tool_started": "Looking up {label}",
     "earlier_answer": "Earlier answer (based on messages or documents from outside the company)",
+    # --- #51 archive and restore conversations ---
+    "conversation_archived": "This conversation is archived. Restore it to keep asking.",
+    "conversation_archived_summary": "Archived a Purser conversation",
+    "conversation_restored_summary": "Restored a Purser conversation",
 }
 
 PURSER_TOOL_LABELS: Final[dict[str, str]] = {
