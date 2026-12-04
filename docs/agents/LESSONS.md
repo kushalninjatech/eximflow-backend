@@ -73,11 +73,44 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Build tickets (core modules)
 
+### A "must agree" guard over N records has to be transitive (2026-12-04, #199 review)
+- **Symptom:** review blocker: merge compared each source only with the target and skipped currency when either side had none. Target with no valued lines + source USD + source EUR passed, and the merged shipment held two currencies (which `_check_currency` forbids on every line add).
+- **Cause:** a pairwise "target vs each" check with a "None agrees with anything" escape isn't transitive: None matches A and B, but A ≠ B.
+- **Fix:** collect the non-null values across target **and** all sources, report the field when there is more than one. Read the value from the source of truth (line `value_currency`), not from a derived header column (`value_currency` on the shipment only counts lines with an amount).
+- **Rule:** whenever a field may be "unset = compatible", test target-unset with two sources that differ from each other. Also compare free-text fallbacks (e.g. `consignee_text` when `consignee_id` is None), or two different typed values compare as `None == None`.
+
+### Moving rows between parents: find every table that points at them (2026-12-04, #199 review)
+- **Symptom:** split/merge guarded containers and the packing list, but `lot_allocations` (`shipment_id` + `shipment_line_id`) and `export_licence_drawdowns` also point at shipment lines. A part split left a 100 KGM allocation on a 60 KGM line; a merge left records on the cancelled shipment.
+- **Fix:** 409 `line_reserved {shipment_id, line_id, line_no, kinds}` for lines with an active allocation or unreversed drawdown; shipment-level drawdowns on a merge source are a `merge_has_children` kind. Recorded in the ADR. Used existing repositories (`LotAllocationRepository.active_for_target`, `ExportLicenceDrawdownRepository.for_shipment`); no repository edits.
+- **Rule:** before moving, splitting or re-parenting rows, run `grep -rn "ForeignKey(\"<table>.id\"" app/models` and decide for each hit: carry over, refuse, or document. Refusing with a clear 409 is the safe default when the related record holds a quantity. For `shipment_lines` today the hits are container contents, packing-list packages, lot allocations, licence drawdowns and quality inspections.
+
+### A route's x-screens must equal its API_PLAN row, even when the ticket names fewer (2026-12-04, #199)
+- **Symptom:** `tests/scripts/test_api_coverage.py::test_every_mapped_route_carries_the_plans_screens` failed: `POST /shipments/merge: x-screens ['SHP-17'] but the plan maps ['SHP-17', 'SHP-22']`. The ticket said `openapi_extra=screens("SHP-17")`, but split, merge and duplicate share one plan row that maps both screens.
+- **Cause:** the check compares each route's `x-screens` with its whole plan row, not with the ticket.
+- **Fix:** `screens("SHP-17", "SHP-22")`, as the sibling duplicate route already had. Recorded under "Decisions I made". Paths, operationIds and shapes stayed exactly as in the contract.
+- **Rule:** before writing `openapi_extra=screens(...)`, run `grep -n '<path>' docs/product/API_PLAN.md` and use the row's full screen list. Run `tests/scripts` early: it catches this in seconds.
+
+### Prove a lock-order test can fail (2026-12-04, #199)
+- **Symptom:** a "never deadlocks" test (two merges crossing the same shipments, `asyncio.gather`) passed on the first run, so it wasn't clear it tested anything.
+- **Fix:** made `lock_order` return request order for one run: the test failed with `DeadlockDetectedError`. Restored the file from a copy and checked `git diff` was empty.
+- **Rule:** for a concurrency guarantee, cross the requests (A into B and B into A), not just overlap them, and break the guard once locally to see the test fail. Never commit the broken version.
+
 ### A new precondition on an existing flow breaks a test outside the ticket's paths (2026-12-04, #220)
 - **Symptom:** #220 makes `POST /documents/generate {type: DGD}` need a complete DG declaration (409 `dg_declaration_incomplete`). `tests/integration/e2e/test_core_v1_acceptance.py` step 07 generates a DGD straight from product data and expects 201. The e2e file is not in the ticket's verification paths, so the ticket's own commands stay green.
 - **Cause:** the ticket deliberately changes the flow's premise. Scoped runs only cover the ticket's own tests.
 - **Fix:** the builder left the test alone, finished the ticket, and listed the test with the exact setup it now needs under "Premise fixes needed" in the PR.
 - **Rule:** when a ticket adds a guard to an existing flow (a new 409/422 before an action that used to succeed), run `grep -rn '<the flow's key, e.g. "DGD">' tests` and read every hit, e2e included. Report each conflict as a premise fix; don't edit it.
+- **Follow-up (review round):** the reviewer still rated it a blocker, because a note at the bottom of the PR reads as "done". Put a `> **Blocker: needs approval**` line right under `Closes #<n>`, name the failing test id and its error code, and add the e2e reproduction (`ACCEPTANCE_CASES=IN scripts/agents/docker-gate.sh uv run pytest -x tests/integration/e2e/test_core_v1_acceptance.py`). The fix round can't clear it either: the orchestrator approves a test-only premise commit.
+
+### Pair rows from two loaders by key, never by position (2026-12-04, #220 review)
+- **Symptom:** review flagged `zip(rows, master.lines, strict=True)` in a compose loader step: shipment-line rows paired with `LineSnap`s by index.
+- **Cause:** it assumes no earlier loader step (and no later ticket appending to the chain) reorders, merges or filters `master.lines`. If one does, `strict=True` raises a 500, or values land on the wrong line.
+- **Fix:** a dict keyed by the natural key (`{row.line_no: row.id}`, unique per shipment), then look up each snap line.
+- **Rule:** when you join two lists that came from different queries or steps, join on a unique key, not on order. Also avoid `row_`/`row` style shadowing next to it.
+
+### Audit "from" values come from the row, not from an assumption (2026-12-04, #220 review)
+- **Symptom:** a finalise hook audited `status: draft -> final` even when the row was already `final` (a re-print after product data changed).
+- **Rule:** capture `before = row.status` before you change it, and audit `{from: before, to: row.status}`. Add a test for the path where the "from" isn't the obvious one.
 
 ### Extending a built-in compose template without changing other documents' bytes (2026-12-04, #220, #233)
 - **Symptom:** `tests/services/compose/test_rtl_view.py` pins the sha256 of every English built-in rendered on the sample data. A new block in a template changes that hash.
