@@ -1,7 +1,7 @@
 """exports, saved views and view preferences accept the LC register report
 
 Revision ID: 0537
-Revises: 0520
+Revises: 0531
 Create Date: 2026-12-05
 
 Written by hand (ticket #295).
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0537"
-down_revision: str | None = "0520"
+down_revision: str | None = "0531"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
