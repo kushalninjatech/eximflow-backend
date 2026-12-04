@@ -314,6 +314,27 @@ sa:
   insurance_note: "Under the agreed delivery terms the cargo insurance is yours to arrange: please cover this shipment from the date of shipment."
   lc_clause: "As required by the documentary credit:"
 
+clp:
+  heading: "CONTAINER LOAD PLAN"
+  number: "Load plan no."
+  intro: "What goes into which container, from the packing list."
+  container: "Container"
+  size_type: "Size/type"
+  packages: "Packages"
+  gross_kg: "Gross (kg)"
+  volume_cbm: "Volume (CBM)"
+  payload_kg: "Max payload (kg)"
+  payload_pct: "Payload used (%)"
+  capacity_cbm: "Capacity (CBM)"
+  volume_pct: "Volume used (%)"
+  line: "Line"
+  description: "Description"
+  imdg_class: "IMDG class"
+  unassigned: "Packages not in a container"
+  warnings_heading: "Warnings"
+  typical_note: "Capacities are typical figures for the container type; check the carrier's own."
+  no_containers: "No containers on this shipment."
+
 # Wording the data of a bill of exchange and bank covering letter is built from (ADR 0095).
 coa:
   heading: "CERTIFICATE OF ANALYSIS"
@@ -379,6 +400,7 @@ document_types:
   INS: "Insurance certificate"
   BC: "Beneficiary certificate"
   SHIPPING_ADVICE: "Shipment advice"
+  CLP: "Container load plan"
   PHYTO: "Phytosanitary certificate"
   HEALTH: "Health certificate"
   FUMIG: "Fumigation / ISPM 15 treatment certificate"

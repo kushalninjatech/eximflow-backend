@@ -112,6 +112,7 @@ SERIES: dict[ComposeDocType, str] = {
     # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
     ComposeDocType.LC_TERMS: "lc_terms_sheet",
     ComposeDocType.COA: "certificate_of_analysis",
+    ComposeDocType.CLP: "container_load_plan",  # --- #274
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(

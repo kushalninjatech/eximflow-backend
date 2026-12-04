@@ -148,3 +148,20 @@ MAX_ITEMS: Final = 40
 MAX_REPLANS: Final = 2
 # The single-flight lock outlives the longest turn (model timeout plus writes).
 TURN_LOCK_TTL_S: Final = 300
+
+
+# --- #411 desk case read fields (ADR 0451)
+# A read model, not a stored value: no CHECK constraint mirrors it, unlike the value sets above.
+class OpenItemState(StrEnum):
+    """A plan step's state as people see it. Derived at read time, never stored (no CHECK)."""
+
+    DONE = "done"
+    WAITING_FOR_YOU = "waiting_for_you"
+    SCHEDULED = "scheduled"
+    IN_PROGRESS = "in_progress"
+    BLOCKED = "blocked"
+    OPEN = "open"
+
+
+# Finished steps kept on a case (newest first).
+MAX_DONE_ITEMS: Final = 40

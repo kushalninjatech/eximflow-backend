@@ -13,6 +13,8 @@ from app.clients.auth.base import (
     InvitationRequest,
     InvitationResult,
     Principal,
+    UserInvitationRequest,
+    UserInvitationResult,
 )
 from app.core.exceptions import UnauthorizedError
 
@@ -54,6 +56,11 @@ class FakeOrganizationDirectory:
         self.users: dict[str, DirectoryUser] = {}
         self.memberships: dict[tuple[str, str], DirectoryMembership] = {}
         self.lookups: list[tuple[str, ...]] = []
+        # Application-level external invitations (ADR 0450): their own state, never the
+        # organization path's `invitations`, `memberships`, `revoked` or `removed`.
+        self.user_invitations: dict[str, UserInvitationRequest] = {}
+        self.revoked_user_invitations: list[str] = []
+        self._user_seq = 0
 
     def _maybe_fail(self) -> None:
         if self.fail_next is not None:
@@ -91,3 +98,28 @@ class FakeOrganizationDirectory:
         self.lookups.append(("membership", org_external_id, user_subject))
         self._maybe_fail()
         return self.memberships.get((org_external_id, user_subject))
+
+    # ---------------------------------------------------------------- external invitations (ADR 0450)
+
+    async def create_user_invitation(self, request: UserInvitationRequest) -> UserInvitationResult:
+        self._maybe_fail()
+        email = request.email.strip().lower()
+        for user in self.users.values():
+            if user.email.strip().lower() == email:
+                return UserInvitationResult(
+                    external_id=None, status="existing_user", existing_user_subject=user.subject
+                )
+        for external_id, existing in self.user_invitations.items():
+            if (existing.tenant_id, existing.invitation_key) == (
+                request.tenant_id,
+                request.invitation_key,
+            ):  # the same outbox item retried
+                return UserInvitationResult(external_id=external_id, status="pending")
+        self._user_seq += 1
+        external_id = f"inv_fake_{self._user_seq:06d}"
+        self.user_invitations[external_id] = request
+        return UserInvitationResult(external_id=external_id, status="pending")
+
+    async def revoke_user_invitation(self, external_id: str) -> None:
+        self._maybe_fail()
+        self.revoked_user_invitations.append(external_id)

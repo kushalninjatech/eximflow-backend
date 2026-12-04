@@ -136,6 +136,12 @@ def create_app() -> FastAPI:
     install_tally_sync()
     # Outbound webhook deliveries are written with the change that causes them (ADR 0147).
     install_webhooks()
+    # --- #323 accounting sync: items for the connected books, in the event's transaction
+    # (ADR 0395).
+    from app.services.accounting.hooks import install as install_accounting_sync
+
+    install_accounting_sync()
+    # --- end #323
 
     app = FastAPI(
         title="EximFlow API",

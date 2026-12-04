@@ -44,6 +44,8 @@ class SampleFilters:
     action_type: str | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
+    # True: only samples a reviewer noted; False: only the rest (BM-203).
+    reviewed: bool | None = None
 
 
 class ShadowRunRepository(BaseRepository[ShadowRun]):
@@ -125,6 +127,11 @@ class ShadowRunRepository(BaseRepository[ShadowRun]):
             stmt = stmt.where(ShadowRun.created_at < filters.created_to)
         if filters.pending:
             stmt = stmt.where(ShadowRun.status == ShadowRunStatus.PENDING.value)
+        if filters.reviewed is not None:
+            reviewed = select(ShadowMatch.shadow_run_id).where(ShadowMatch.reviewed_at.is_not(None))
+            stmt = stmt.where(
+                ShadowRun.id.in_(reviewed) if filters.reviewed else ShadowRun.id.not_in(reviewed)
+            )
         if filters.verdict is not None or filters.critical_only:
             matched = select(ShadowMatch.shadow_run_id)
             if filters.verdict is not None:
@@ -181,6 +188,10 @@ class ShadowMatchRepository(BaseRepository[ShadowMatch]):
             return {}
         stmt = select(ShadowMatch).where(ShadowMatch.shadow_run_id.in_(ids))
         return {m.shadow_run_id: m for m in (await self.db.execute(stmt)).scalars()}
+
+    async def for_run_for_update(self, run_id: uuid.UUID) -> ShadowMatch | None:
+        stmt = select(ShadowMatch).where(ShadowMatch.shadow_run_id == run_id).with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def totals_by_day(
         self, *, since: datetime, until: datetime
