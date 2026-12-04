@@ -3855,3 +3855,13 @@ def get_document_set_service(
 
 
 # --- end #285
+
+
+# --- #74 data-residency notes
+from app.services.residency_service import ResidencyService  # noqa: E402
+
+
+def get_residency_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ResidencyService:
+    return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
