@@ -1,7 +1,7 @@
 """external users: outside people with record-level access (portal foundation)
 
 Revision ID: 0520
-Revises: 0499
+Revises: 0433
 Create Date: 2026-12-04
 
 ADR 0410. Two new tenant tables, both under forced row-level security:
@@ -23,7 +23,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0520"
-down_revision: str | None = "0499"
+down_revision: str | None = "0433"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
