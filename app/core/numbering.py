@@ -114,6 +114,8 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
 }
 # --- #236 fx contracts: forward contracts booked with a bank (ADR 0373).
 DEFAULT_SERIES["fx_contract"] = ("FWD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- #318 claims: quality, quantity, transit and credit claims (ADR 0378).
+DEFAULT_SERIES["claim"] = ("CLM/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 
 
 # ---------------------------------------------------------------- numbers kept by an import
@@ -203,3 +205,8 @@ def could_issue(
         return year > current_year
     next_value = series.next_value if series.period_label == current_label else 1
     return seq >= next_value
+
+
+# --- #283 realisation requests: extension, write-off and reduction requests (ADR 0375).
+DEFAULT_SERIES["realisation_request"] = ("RRQ/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #283

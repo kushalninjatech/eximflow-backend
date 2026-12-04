@@ -789,6 +789,8 @@ def get_interaction_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     access: SubjectAccess = Depends(get_subject_access),
+    # --- #319 interactions: the follow-up task is made and moved by the task service
+    tasks: TaskService = Depends(get_task_service),
 ) -> InteractionService:
     return InteractionService(
         ctx,
@@ -797,6 +799,8 @@ def get_interaction_service(
         ContactRepository(db),
         AuditRepository(db),
         EventRepository(db),
+        tasks,
+        MemberDirectory(db),
     )
 
 
@@ -3340,6 +3344,185 @@ def get_scrip_service(
             events=EventRepository(db),
         ),
     )
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.repositories.realisation_request import RealisationRequestRepository  # noqa: E402
+from app.services.realisation_request_service import (  # noqa: E402
+    RealisationRequestRepositories,
+    RealisationRequestService,
+)
+
+
+async def get_realisation_request_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> RealisationRequestService:
+    """Extension, write-off and reduction requests: finance data, recorded only. An approved
+    write-off or reduction books credit notes through the invoice-note service (ADR 0102); an
+    approved extension moves realisation deadlines through the realisation service."""
+    repos, lookups, signals = _payment_parts(db, ctx)
+    numbering = await get_numbering_service(db, ctx)
+    receivables = ReceivablesService(
+        ctx,
+        repos,
+        lookups,
+        numbering,
+        amounts_visible=_amounts_visible(current),
+        signals=signals,
+    )
+    return RealisationRequestService(
+        ctx,
+        RealisationRequestRepositories(
+            requests=RealisationRequestRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        numbering,
+        InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals),
+        RealisationService(
+            ctx,
+            repos,
+            lookups,
+            amounts_visible=True,
+            signals=signals,
+            shipping_bills=get_shipping_bills(db, ctx),
+        ),
+    )
+
+
+# --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.repositories.claim import ClaimRepository  # noqa: E402
+from app.services.claim_service import ClaimRepositories, ClaimService  # noqa: E402
+
+
+async def get_claim_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ClaimService:
+    """Claims register (ADR 0378): received-claim amounts follow the margin rule (ADR 0145)."""
+    return ClaimService(
+        ctx,
+        ClaimRepositories(
+            claims=ClaimRepository(db),
+            fx_rates=FxRateRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        permissions=current.permissions,
+        amounts_visible=field_visible(
+            current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
+        ),
+    )
+
+
+# --- #185 playbooks (TSK-03)
+from app.repositories.playbook import PlaybookRepository  # noqa: E402
+from app.services.playbook_service import PlaybookService  # noqa: E402
+
+
+def get_playbook_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PlaybookService:
+    return PlaybookService(
+        ctx,
+        PlaybookRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+# --- #253 dashboards (saved sets of report widgets)
+from app.repositories.dashboard import DashboardDefinitionRepository  # noqa: E402
+from app.services.dashboard_service import DashboardService  # noqa: E402
+
+
+def get_dashboard_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> DashboardService:
+    """Saved dashboards; serves every /dashboards route except the owner dashboard."""
+    return DashboardService(
+        ctx,
+        DashboardDefinitionRepository(db),
+        SavedViewRepository(db),
+        TenantRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+        policy=current.policy,
+    )
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.repositories.ai_run import AIRunViewRepository  # noqa: E402
+from app.services.ai_run_query_service import AIRunQueryService  # noqa: E402
+
+
+def get_ai_run_query_service(
+    db: AsyncSession = DB, current: CurrentUser = Depends(get_current_user)
+) -> AIRunQueryService:
+    """AI activity (screen AI-13): runs and their calls; cost only for members who may see it."""
+    return AIRunQueryService(
+        AIRunViewRepository(db),
+        costs_visible=field_visible(current.policy, FieldClass.COST, SensitiveResource.APPROVAL),
+    )
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.repositories.deadline_calendar import DeadlineCalendarRepository  # noqa: E402
+from app.services.deadline_calendar_service import DeadlineCalendarService  # noqa: E402
+
+
+def get_deadline_calendar_service(
+    db: AsyncSession = DB, access: SubjectAccess = Depends(get_subject_access)
+) -> DeadlineCalendarService:
+    return DeadlineCalendarService(DeadlineCalendarRepository(db), access)
+
+
+# --- #46 compliance calendar (CMP-01)
+from app.repositories.compliance_calendar import ComplianceCalendarRepository  # noqa: E402
+from app.services.compliance_calendar_service import ComplianceCalendarService  # noqa: E402
+
+
+def get_compliance_calendar_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ComplianceCalendarService:
+    """Read-only aggregation; claim and proceeds deadlines need `finance:read`."""
+    return ComplianceCalendarService(
+        ctx,
+        ComplianceCalendarRepository(db),
+        TenantRepository(db),
+        finance_visible=_amounts_visible(current),
+    )
+
+
+# --- #210 duplicate shipment
+from app.services.shipment_duplicate_service import ShipmentDuplicateService  # noqa: E402
+
+
+def get_shipment_duplicate_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> ShipmentDuplicateService:
+    repos = ShipmentRepositories.from_session(db)
+    return ShipmentDuplicateService(ctx, repos, ShipmentCoordinator(ctx, repos, numbering))
 
 
 # --- #36 access requests

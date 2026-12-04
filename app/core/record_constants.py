@@ -131,3 +131,16 @@ class SupportRequestKind(StrEnum):
     ERROR_REPORT = "error_report"
     QUESTION = "question"
     FEEDBACK = "feedback"
+
+
+# --- #185 playbooks
+class PlaybookAnchor(StrEnum):
+    """The shipment date a playbook step counts from (ADR 0390)."""
+
+    BOOKING_CONFIRMED = "booking_confirmed"
+    SI_CUTOFF = "si_cutoff"
+    VGM_CUTOFF = "vgm_cutoff"
+    CY_CUTOFF = "cy_cutoff"
+    ETD = "etd"
+    ETA = "eta"
+    DELIVERED = "delivered"
