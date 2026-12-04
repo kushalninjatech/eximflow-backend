@@ -7582,3 +7582,15 @@ SUBJECT_LABELS.update({"case": "Case"})
 MATCHED_ON_LABELS.update({"subject": "Subject"})
 TIMER_KIND_LABELS.update({"case.overdue": "a case's response target passing"})
 # --- end #308
+
+
+# --- #295 lc report (ADR 0394)
+REPORT_TITLES.update({"lc": "Letters of credit"})
+REPORT_DESCRIPTIONS.update(
+    {
+        "lc": (
+            "Every letter of credit with amount, drawn and balance, latest shipment date, "
+            "expiry and status, so LCs about to expire with money undrawn stand out."
+        )
+    }
+)
