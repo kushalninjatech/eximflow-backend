@@ -30,7 +30,8 @@ OLD_PAGES = [
 
 def test_the_ticket_list_is_exactly_the_new_members() -> None:
     assert len(NEW_PAGES) == 32
-    assert {p.value for p in ViewPage} == set(OLD_PAGES) | set(NEW_PAGES)
+    # Later tickets add pages (a P1 report's `report:<key>`), so this is a lower bound.
+    assert {p.value for p in ViewPage} >= set(OLD_PAGES) | set(NEW_PAGES)
 
 
 async def test_ac1_create_and_list_on_new_page(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -117,4 +118,4 @@ async def test_ac5_team_view_isolated(
 async def test_ac6_openapi_enum(client: httpx.AsyncClient) -> None:
     spec = (await client.get("/openapi.json")).json()
     enum = spec["components"]["schemas"]["ViewPage"]["enum"]
-    assert set(enum) == set(OLD_PAGES) | set(NEW_PAGES)
+    assert set(enum) >= set(OLD_PAGES) | set(NEW_PAGES)
