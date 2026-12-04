@@ -80,12 +80,16 @@ class PurserConversationRepository(BaseRepository[PurserConversation]):
         return (await self.db.execute(stmt)).scalars().first()
 
     async def for_user(
-        self, user_id: uuid.UUID, *, cursor: str | None, limit: int | None
+        self,
+        user_id: uuid.UUID,
+        *,
+        cursor: str | None,
+        limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[PurserConversation], str | None]:
-        stmt = select(PurserConversation).where(
-            PurserConversation.user_id == user_id,
-            PurserConversation.status == ConversationStatus.ACTIVE.value,
-        )
+        stmt = select(PurserConversation).where(PurserConversation.user_id == user_id)
+        if not include_archived:
+            stmt = stmt.where(PurserConversation.status == ConversationStatus.ACTIVE.value)
         return await self.page(
             stmt,
             sort=[PurserConversation.created_at, PurserConversation.id],

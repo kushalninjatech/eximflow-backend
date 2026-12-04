@@ -215,6 +215,16 @@ from app.models.scrip import Scrip  # noqa: E402
 KINDS[SubjectType.SCRIP] = _Kind(
     Scrip, Scrip.id, Scrip.number, Scrip.programme_code, Scrip.archived_at
 )
+# --- #255 commissions (ADR 0411): an agreement is named, it has no reference number.
+from app.models.commission import CommissionAgreement  # noqa: E402
+
+KINDS[SubjectType.COMMISSION_AGREEMENT] = _Kind(
+    CommissionAgreement,
+    CommissionAgreement.id,
+    None,
+    CommissionAgreement.name,
+    CommissionAgreement.archived_at,
+)
 
 
 # --- #318 claims (ADR 0378)

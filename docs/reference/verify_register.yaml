@@ -1790,6 +1790,22 @@ items:
       - {path: docs/adr/0450-*.md, text: "the instance's \"Membership required\" setting"}
   # --- end #410
 
+  # --- #323 accounting sync (ADR 0395)
+  - id: ENG-ACCOUNTING-ADAPTERS
+    country: global
+    topic: Zoho Books, Xero and QuickBooks Online APIs for accounting sync
+    assumed: Each vendor's OAuth 2.0 API covers contacts, invoices, credit notes, payments and voids as ADR 0395 lists; QuickBooks invoice lines need an item; Intuit's invoice void is `POST /v3/company/{realmId}/invoice?operation=void` with the current SyncToken (its 2016 developer blog post no longer resolves).
+    used_in: Pushing invoices, notes, receipts and cancellations to the connected books (accounting sync, E10 adapter tickets).
+    why: A wrong endpoint or a missing void would leave documents in the customer's books that EximFlow cancelled, or fail every push.
+    source: Zoho Books API v3 reference, Xero Accounting API OpenAPI (XeroAPI/Xero-OpenAPI), Intuit QuickBooks Online Accounting API reference — re-read by each adapter ticket.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/factory.py, text: "the Zoho Books, Xero and QuickBooks Online adapters"}
+      - {path: app/core/accounting_constants.py, text: "Providers whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "ticket re-reads them"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
+      - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
+
   # --- #249 CAMT.053 statements
   - id: GLOBAL-CAMT053-PATHS
     country: global
