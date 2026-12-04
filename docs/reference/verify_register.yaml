@@ -393,6 +393,119 @@ items:
     anchors:
       - {data: "pack:MX:document_language:RECORDS"}
   # --- end #143
+  # --- #148 MX customs
+  - id: MX-PEDIMENTO-NUMBER
+    country: MX
+    topic: Pedimento number layout
+    assumed: "A pedimento number is 15 digits: validation year (2), customs office of clearance (2), patent or authorisation (4, zero padded), last digit of the current year (1) and a sequence per office from 000001 (6); printed with two spaces between groups except between the year digit and the sequence, so up to two spaces are accepted at those three places. A sequence of 000000 is refused; a year, office or patent that disagrees with the declaration is a warning."
+    used_in: Pedimento de exportación and de importación forms (CUS-01..CUS-07), duplicate-number checks.
+    why: A wrong layout refuses real pedimentos or lets typos through and links documents to the wrong pedimento.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, encabezado field 1.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the 15-digit pedimento number layout"}
+  - id: MX-ADUANA-SECCION
+    country: MX
+    topic: Customs office-section codes
+    assumed: Office-section codes are 3 digits (office 2 + section 1); only the shape is checked, not the list of appendix 1.
+    used_in: Pedimento office of clearance and entry/exit office; MVE office.
+    why: A real office could be refused if the shape is wrong; an unknown office isn't caught.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 1 and encabezado fields 8 and 31.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "customs office-section codes are 3 digits"}
+  - id: MX-PARTIDA-FIELDS
+    country: MX
+    topic: Partida tariff and valuation fields
+    assumed: Each partida takes the TIGIE fracción (8 digits) and its NICO (2 digits), vinculación 0-2 and the valuation method of appendix 11 (1-6 on imports, 0 on exports only).
+    used_in: Pedimento lines.
+    why: A wrong shape refuses real lines or accepts a fracción without its NICO.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, partidas fields 2-5 and appendix 11.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "partida fracción (8 digits) + NICO (2 digits)"}
+      - {path: app/packs/mx/customs.py, text: "the valuation method codes of Anexo 22 appendix 11"}
+  - id: MX-CLAVES-PEDIMENTO
+    country: MX
+    topic: Claves de pedimento
+    assumed: The 76 claves of Anexo 22 appendix 2 as published on 15-01-2026 are current; any other clave is refused.
+    used_in: Pedimento clave field (filters, the register's scheme column).
+    why: A clave added later would be refused; a removed one still accepted.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 2.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the claves de pedimento of Anexo 22 appendix 2"}
+  - id: MX-REGIMENES
+    country: MX
+    topic: Regímenes aduaneros
+    assumed: The ten regímenes of Anexo 22 appendix 16 (IMD, EXD, ITR, ITE, ETR, ETE, DFI, RFE, TRA, RFS) are current and offered on both export and import pedimentos.
+    used_in: Pedimento régimen field.
+    why: A missing régimen can't be recorded.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 16.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the regímenes of Anexo 22 appendix 16"}
+  - id: MX-PEDIMENTO-EVENTS
+    country: MX
+    topic: Pedimento events
+    assumed: The payment is a date on the pedimento (Anexo 22 field 33); the automated selection mechanism's clearance (desaduanamiento) clears it, the goods' exit marks an export's exit, and a rectification (clave R1, new number) amends it.
+    used_in: Customs declaration events, regulatory track (cleared), export evidence.
+    why: The wrong event clears a shipment before customs has, or misses the exit an export needs.
+    source: Ley Aduanera arts. 43 and 89 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15); RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, fields 1, 8 and 33.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the pedimento events (modulación/desaduanamiento"}
+  - id: MX-MVE
+    country: MX
+    topic: Manifestación de valor (MVE)
+    assumed: The MVE (formato E2) is recorded by its e-document with the importer's RFC, the pedimento number, the COVE (número del acuse de valor), valuation method and vinculación; no shape is checked for the e-document or the COVE, and formato E2's own fields (Anexo 1) were not read.
+    used_in: MVE record (import), the pedimento's e-document field.
+    why: The MVE is required for each import; a missing field means the record can't stand in for the filed format.
+    source: RGCE 2026 rules 1.5.1 and 1.9.16-1.9.18, DOF 27-12-2025 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-25; RGCE Anexo 1 formato E2 not read.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the MVE e-document and COVE shapes"}
+  - id: MX-CUSTOMS-VALUE
+    country: MX
+    topic: Customs value basis
+    assumed: The customs value is the transaction value plus commissions, packing, transport, insurance and related costs to the place of importation (CIF), and the levies are charged IGI, DTA, IVA in that order.
+    used_in: Import costing and landed cost (import-core, ADR 0236).
+    why: A wrong basis under- or over-states every duty and tax on the import.
+    source: Ley Aduanera arts. 56 fr. I, 64, 65 and 80 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value"}
+  - id: MX-IGI
+    country: MX
+    topic: Impuesto General de Importación
+    assumed: The IGI is the TIGIE line's rate on the customs value.
+    used_in: Import levies (import-core).
+    why: The IGI is the base of the DTA and IVA lines that follow.
+    source: Ley Aduanera arts. 64 and 80 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value:levy:IGI"}
+  - id: MX-DTA
+    country: MX
+    topic: Derecho de trámite aduanero
+    assumed: DTA is 8 per thousand (0.8%) of the value for the IGI on definitive imports; the fixed amounts per operation of LFD art. 49 fr. II-VII (IMMEX, temporary, exempt, transits, rectifications) aren't modelled.
+    used_in: Import levies (import-core).
+    why: A temporary or IMMEX import charged 0.8% instead of the fixed amount overstates its cost.
+    source: Ley Federal de Derechos art. 49, last reform DOF 13-11-2026 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LFD.pdf, Internet Archive copy of 2026-12-03), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value:levy:DTA"}
+  - id: MX-IMPORT-IVA
+    country: MX
+    topic: Import IVA
+    assumed: Import IVA is 16% on the value for the IGI plus the IGI and the DTA; other contributions paid on the import (cuotas compensatorias, IEPS, ISAN) also go into its base but aren't listed as levies.
+    used_in: Import levies (import-core).
+    why: A wrong base or rate misstates the IVA paid at import and the credit taken later.
+    source: Ley del IVA arts. 1 and 27 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, Internet Archive copy of 2026-11-26), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:customs_value:levy:IVA"}
+  # --- end #148
 
   # ------------------------------------------------------------------------- UAE
   - id: AE-TRN-PREFIX

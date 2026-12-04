@@ -11,16 +11,21 @@ MX customs (pedimento schemas, levies) and MX tax (IVA, CFDI) add their own cons
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Final
 
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
+    CUSTOMS_VALUE,
     RECORDS,
+    CustomsValueRule,
     DocumentLanguageRule,
     HolidaySource,
+    ImportLevy,
     PackCalendar,
     RetentionRule,
     StartEvent,
+    ValueBasis,
     Weekday,
     to_verify,
 )
@@ -189,3 +194,91 @@ DOCUMENT_LANGUAGES: Final = (
         ),
     ),
 )
+
+# --- #148 MX customs: customs value and import levies (consumer: import-core, ADR 0236). Read
+# 2026-12-04 on the Internet Archive's copies of the official URLs (diputados.gob.mx timed out):
+# Ley Aduanera arts. 56 fr. I, 64, 65 fr. I d) and 80; Ley Federal de Derechos art. 49 (last
+# reform DOF 13-11-2026); Ley del IVA arts. 1 and 27 (last reform DOF 12-11-2021).
+LFD: Final = "https://www.diputados.gob.mx/LeyesBiblio/pdf/LFD.pdf"
+LFD_COPY: Final = (
+    "https://web.archive.org/web/20261203044907/https://www.diputados.gob.mx/LeyesBiblio/pdf/"
+    "LFD.pdf"
+)
+LIVA: Final = "https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf"
+LIVA_COPY: Final = (
+    "https://web.archive.org/web/20261126163402/https://www.diputados.gob.mx/LeyesBiblio/pdf/"
+    "LIVA.pdf"
+)
+
+CUSTOMS_VALUE_RULES: Final = (
+    CustomsValueRule(
+        basis=ValueBasis.CIF,
+        description=(
+            "Valor en aduana: the transaction value (price paid) plus commissions, packing, and "
+            "the transport, insurance and related costs (handling, loading, unloading) until the "
+            "goods arrive at the place of importation, where not already in the price"
+        ),
+        legal_basis="Ley Aduanera art. 64 and art. 65 fr. I (inciso d: to art. 56 fr. I)",
+        levies=(
+            ImportLevy(
+                code="IGI",
+                name="Impuesto General de Importación",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    *sources(LADUA, LADUA_COPY),
+                    what=(
+                        "Customs broker (agente aduanal), Mexico: the IGI is the tariff line's "
+                        "rate (TIGIE) on the customs value (Ley Aduanera arts. 64 and 80)."
+                    ),
+                ),
+            ),
+            ImportLevy(
+                code="DTA",
+                name="Derecho de trámite aduanero",
+                base=(CUSTOMS_VALUE,),
+                rate=Decimal("0.8"),
+                provenance=to_verify(
+                    *sources(LFD, LFD_COPY),
+                    what=(
+                        "Customs broker (agente aduanal), Mexico: the DTA is 8 per thousand of the "
+                        "value for the IGI on definitive imports (LFD art. 49 fr. I), with the "
+                        "fixed amounts of fr. II-VII for IMMEX, temporary, exempt and other "
+                        "operations, and its place in the IVA base."
+                    ),
+                ),
+            ),
+            ImportLevy(
+                code="IVA",
+                name="Impuesto al valor agregado",
+                base=(CUSTOMS_VALUE, "IGI", "DTA"),
+                rate=Decimal("16"),
+                provenance=to_verify(
+                    *sources(LIVA, LIVA_COPY),
+                    what=(
+                        "Tax adviser, Mexico: import IVA is 16% (LIVA art. 1) on the value for "
+                        "the IGI plus the IGI and the other contributions paid on the import, the "
+                        "DTA among them (LIVA art. 27)."
+                    ),
+                ),
+            ),
+        ),
+        notes=(
+            "DTA: 8 per thousand applies to definitive imports and to goods exempt from the IGI; "
+            "IMMEX temporary imports, temporary imports to be returned in the same state, exempt "
+            "operations, transits and rectifications pay a fixed amount per operation instead "
+            "(LFD art. 49 fr. II-VII).",
+            "IVA's base also takes any other contribution paid on the import (cuotas "
+            "compensatorias, IEPS, ISAN), not only the IGI and the DTA (LIVA art. 27).",
+        ),
+        provenance=to_verify(
+            *sources(LADUA, LADUA_COPY, LFD, LFD_COPY, LIVA, LIVA_COPY),
+            what=(
+                "Customs broker (agente aduanal), Mexico: the customs value is the transaction "
+                "value with freight, insurance and related costs to the place of importation "
+                "(Ley Aduanera arts. 64, 65 fr. I d), 56 fr. I), and the levies are charged in "
+                "the order IGI, DTA, IVA."
+            ),
+        ),
+    ),
+)
+# --- end #148
