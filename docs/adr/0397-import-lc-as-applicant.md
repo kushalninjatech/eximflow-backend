@@ -100,8 +100,11 @@ through `ApprovalService.propose` and answers 202 `{approval_id, status: "applic
 
 Beneficiary LCs keep their permissions (`trade:read` / `trade:write`). Applicant LCs are finance
 records: reading one needs `trade:read` and `finance:read`, every write (create, edit, transition,
-scrutiny, amendments) needs `finance:write`. `PATCH` and transitions accept either write
-permission at the route; the service then checks the one the LC's role needs (403). The list
+scrutiny, amendments) needs `finance:write`. `PATCH`, transitions, amendments (add, accept,
+reject) and `PUT …/scrutiny` accept either write permission at the route; the service then checks
+the one the LC's role needs (403). `POST /letters-of-credit` needs `finance:write` when the body
+says `role: "applicant"` and `trade:write` otherwise, decided at the route from the raw body so a
+member without the right one is refused before the body is validated. The list
 leaves applicant LCs out for members without `finance:read`; `?role=applicant` is 403 for them.
 
 ### 7. Reads

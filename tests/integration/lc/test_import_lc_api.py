@@ -250,6 +250,17 @@ async def test_ac3_application_approval_and_issue(client: httpx.AsyncClient, ws:
     assert approval["money"] == {"amount": lc["amount"], "currency": "USD"}
     assert (approval["subject_type"], approval["subject_id"]) == ("letter_of_credit", lc["id"])
     # Finance has no approval limit: only the owner may approve a money action here.
+    r = await client.post(
+        f"{APPROVALS}/{submitted['approval_id']}/approve", json={}, headers=finance
+    )
+    assert r.status_code == 403, r.text
+    other_finance = await ws.add_member(Role.FINANCE)
+    r = await client.post(
+        f"{APPROVALS}/{submitted['approval_id']}/approve", json={}, headers=other_finance
+    )
+    assert r.status_code == 403, r.text
+    refused = ok(await client.get(url, headers=finance))
+    assert (refused["status"], refused["version"]) == ("application_draft", 1)
     assert (await approve(client, ws, submitted["approval_id"])).status_code == 200
     applied = ok(await client.get(url, headers=finance))
     assert (applied["status"], applied["version"]) == ("applied", 2)
@@ -336,7 +347,8 @@ async def test_ac3_changed_application_is_not_applied_and_rejection_keeps_the_dr
 async def test_ac4_shared_machinery(client: httpx.AsyncClient, ws: Workspace) -> None:
     lc = await issued_lc(client, ws)
     url = f"{URL}/{lc['id']}"
-    h = ws.headers()
+    # Finance runs import LCs (finance:write, no trade:write): amendments and scrutiny too.
+    h = await ws.add_member(Role.FINANCE)
     # Amendments: stored pending, applied when accepted.
     r = await client.post(f"{url}/amendments", json={"mt707": MT707_EXTEND}, headers=h)
     amendment = ok(r, 201)
@@ -436,15 +448,39 @@ async def test_ac6_permissions(client: httpx.AsyncClient, ws: Workspace) -> None
         headers=match(finance, export["version"]),
     )
     assert r.status_code == 403
-    assert (await client.post(URL, json=applicant_body, headers=finance)).status_code == 403
+    export_body = {"lc_number": "SYN-ELC-0349", "expiry_date": EXPIRY, "currency": "USD"}
+    assert (await client.post(URL, json=export_body, headers=finance)).status_code == 403
+    assert (await client.post(URL, json={}, headers=finance)).status_code == 403
+    r = await client.put(
+        f"{URL}/{export['id']}/scrutiny",
+        json={"items": [{"clause_key": "32B", "decision": "ok"}]},
+        headers=match(finance, 0),
+    )
+    assert r.status_code == 403
+    # ...and an import LC by hand (role: applicant) is theirs to create.
+    by_hand = ok(await client.post(URL, json=applicant_body, headers=finance), 201)
+    assert (by_hand["role"], by_hand["status"]) == ("applicant", "application_draft")
+    assert by_hand["purchase_order_id"] == po["id"]
     r = await client.post(
         f"{URL}/{lc['id']}/transitions",
         json={"to": "cancelled", "reason": "Not needed"},
         headers=match(finance, 1),
     )
     assert ok(r)["status"] == "cancelled"
-    # Operations still runs export LCs.
+    # Operations (trade:write, no finance:write) can't amend or scrutinise an import LC.
     ops = await ws.add_member(Role.OPERATIONS)
+    issued = await issued_lc(client, ws)
+    r = await client.post(
+        f"{URL}/{issued['id']}/amendments", json={"mt707": MT707_EXTEND}, headers=ops
+    )
+    assert r.status_code == 403
+    r = await client.put(
+        f"{URL}/{issued['id']}/scrutiny",
+        json={"items": [{"clause_key": "32B", "decision": "ok"}]},
+        headers=match(ops, 0),
+    )
+    assert r.status_code == 403
+    # Operations still runs export LCs.
     r = await client.post(
         f"{URL}/{export['id']}/transitions",
         json={"to": "under_review"},

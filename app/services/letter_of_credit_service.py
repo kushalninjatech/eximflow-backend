@@ -1168,6 +1168,7 @@ class LetterOfCreditService:
 
     async def _create_from_body(self, data: LCCreate) -> LCRead:
         """`POST /letters-of-credit` with `role: applicant`: terms by hand or an MT700 copy."""
+        self._ensure_allowed(LCRole.APPLICANT, write=True)  # before the body is parsed
         fields, raw, tags, warnings, _ = (
             self._from_mt700(data.mt700) if data.mt700 is not None else self._from_terms(data)
         )
@@ -1263,7 +1264,7 @@ class LetterOfCreditService:
             documents=lc.documents_required_text,
             conditions=lc.additional_conditions_text,
         )
-        ref = await self._application_ref(lc)
+        ref = await self.application_ref(lc)
         await self._audit.record(
             self._ctx,
             action=AuditAction.CREATE,
@@ -1287,7 +1288,7 @@ class LetterOfCreditService:
         )
         return lc
 
-    async def _application_ref(self, lc: LetterOfCredit) -> str:
+    async def application_ref(self, lc: LetterOfCredit) -> str:
         """How an application is named before it has an LC number: its purchase order."""
         if lc.lc_number:
             return lc.lc_number
@@ -1305,7 +1306,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["application_submitted"].format(
-                ref=await self._application_ref(lc)
+                ref=await self.application_ref(lc)
             ),
         )
         await self._events.append(
@@ -1343,7 +1344,7 @@ class LetterOfCreditService:
             subject_type=SUBJECT,
             subject_id=lc.id,
             summary=copy.LC_LIFECYCLE["application_approved"].format(
-                ref=await self._application_ref(lc)
+                ref=await self.application_ref(lc)
             ),
             changes={
                 "status": {

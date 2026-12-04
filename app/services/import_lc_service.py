@@ -136,8 +136,9 @@ class ImportLCService:
         proposal = ProposalCreate(
             automation=AutomationKey.COLLECTIONS,
             action_type=ActionType.SUBMIT_LC_APPLICATION,
+            # Named as the LC's audit lines name it (its number, else its purchase order).
             summary=copy.LC_LIFECYCLE["application_submitted"].format(
-                ref=lc.lc_number or beneficiary
+                ref=await self._lcs.application_ref(lc)
             )[:300],
             subject_type=SUBJECT,
             subject_id=lc.id,

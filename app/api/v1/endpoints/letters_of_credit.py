@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, 
 from fastapi.responses import JSONResponse
 
 from app.api.deps import (
+    get_current_user,
     get_idempotency_service,
     get_import_lc_service,
     get_lc_member_service,
@@ -20,6 +21,7 @@ from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.rules_constants import LCRole, LCStatus
+from app.schemas.auth import CurrentUser
 from app.schemas.letter_of_credit import (
     LCAmendmentCreate,
     LCAmendmentDecision,
@@ -48,6 +50,23 @@ WRITE = [Depends(require(Permission.TRADE_WRITE))]
 # --- #349 import lc: export LCs need trade:write, import LCs finance:write; the service checks
 # the one the LC's role needs (ADR 0397 §6).
 ROLE_WRITE = [Depends(require_any(Permission.TRADE_WRITE, Permission.FINANCE_WRITE))]
+
+
+async def _require_create(
+    request: Request, current: Annotated[CurrentUser, Depends(get_current_user)]
+) -> None:
+    """`POST /letters-of-credit`: `trade:write`, or `finance:write` when the body says
+    `role: "applicant"` (an import LC). Read from the raw body so a member without either is
+    refused (403) before the body is validated; the service checks the LC's role again."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    applicant = isinstance(body, dict) and body.get("role") == LCRole.APPLICANT.value
+    await require(Permission.FINANCE_WRITE if applicant else Permission.TRADE_WRITE)(current)
+
+
+CREATE_WRITE = [Depends(_require_create)]
 Service = Annotated[LetterOfCreditService, Depends(get_lc_member_service)]
 Imports = Annotated[ImportLCService, Depends(get_import_lc_service)]
 
@@ -56,7 +75,7 @@ Imports = Annotated[ImportLCService, Depends(get_import_lc_service)]
     "",
     response_model=LCRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=WRITE,
+    dependencies=CREATE_WRITE,
     openapi_extra=screens("LC-02"),
 )
 async def create_letter_of_credit(
@@ -132,7 +151,7 @@ async def list_lc_amendments(
     "/{letter_of_credit_id}/amendments",
     response_model=LCAmendmentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def add_lc_amendment(
@@ -144,7 +163,7 @@ async def add_lc_amendment(
 @router.post(
     "/{letter_of_credit_id}/amendments/{amendment_id}/accept",
     response_model=LCAmendmentRead,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def accept_lc_amendment(
@@ -161,7 +180,7 @@ async def accept_lc_amendment(
 @router.post(
     "/{letter_of_credit_id}/amendments/{amendment_id}/reject",
     response_model=LCAmendmentRead,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03d", "LC-05"),
 )
 async def reject_lc_amendment(
@@ -249,7 +268,7 @@ async def get_lc_scrutiny(
 @router.put(
     f"{ITEM}/scrutiny",
     response_model=ScrutinyRead,
-    dependencies=WRITE,
+    dependencies=ROLE_WRITE,
     openapi_extra=screens("LC-03c", "LC-04"),
 )
 async def put_lc_scrutiny(
