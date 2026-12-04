@@ -1,7 +1,7 @@
 """bank guarantees and standby LCs: the instrument, its events, and the new record subject
 
 Revision ID: 0528
-Revises: 0520
+Revises: 0442
 Create Date: 2026-12-05
 
 Written by hand (#284, BM-130).
@@ -32,7 +32,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0528"
-down_revision: str | None = "0520"
+down_revision: str | None = "0442"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
