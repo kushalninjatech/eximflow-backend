@@ -3465,3 +3465,31 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #235 supplier rfqs
+from app.repositories.supplier_rfq import SupplierRfqRepository  # noqa: E402
+from app.services.supplier_rfq_service import (  # noqa: E402
+    SupplierRfqRepositories,
+    SupplierRfqService,
+)
+
+
+async def get_supplier_rfq_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> SupplierRfqService:
+    """Supplier RFQs: sending proposes approvals; awarding can draft a purchase order."""
+    return SupplierRfqService(
+        ctx,
+        SupplierRfqRepositories(
+            rfqs=SupplierRfqRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        approvals,
+        purchase_orders,
+    )

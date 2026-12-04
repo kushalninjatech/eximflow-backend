@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq, SupplierRfqQuote  # noqa: E402
+
+__all__ += ["SupplierRfq", "SupplierRfqQuote"]

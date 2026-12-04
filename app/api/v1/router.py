@@ -278,3 +278,9 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #235 supplier rfqs
+from app.api.v1.endpoints import supplier_rfqs  # noqa: E402
+
+api_router.include_router(supplier_rfqs.router)
