@@ -3729,3 +3729,17 @@ async def get_supplier_rfq_service(
             current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
         ),
     )
+
+
+# --- #233 si draft (ADR 0353)
+from app.repositories.si_draft import SiDraftRepository  # noqa: E402
+from app.services.si_draft_service import SiDraftService  # noqa: E402
+
+
+def get_si_draft_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+) -> SiDraftService:
+    """The shipping instructions draft; its master values come from the compose loader."""
+    return SiDraftService(ctx, SiDraftRepository(db), repos)

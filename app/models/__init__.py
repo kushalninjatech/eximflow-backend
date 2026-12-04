@@ -620,3 +620,9 @@ __all__ += ["BankFacility", "FacilityDrawdown"]
 from app.models.supplier_rfq import SupplierRfq, SupplierRfqQuote  # noqa: E402
 
 __all__ += ["SupplierRfq", "SupplierRfqQuote"]
+
+
+# --- #233 si draft
+from app.models.si_draft import ShippingInstructionDraft  # noqa: E402
+
+__all__ += ["ShippingInstructionDraft"]
