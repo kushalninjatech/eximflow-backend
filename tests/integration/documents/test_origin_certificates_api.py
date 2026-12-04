@@ -76,7 +76,7 @@ async def make_world(client: httpx.AsyncClient, ws: Workspace) -> World:
             "sku": f"SYN-{tag}",
             "name": "Synthetic cotton towels",
             "unit": "PCE",
-            "hs_code": "6302.60",
+            "hs_code": "630260",
             "origin_country": "IN",
         },
     )
@@ -138,15 +138,17 @@ def body(w: World, **overrides: Any) -> dict[str, Any]:
 
 
 def preferential(w: World, **overrides: Any) -> dict[str, Any]:
-    return body(
-        w,
-        kind="preferential",
-        form_code="SYN-PREF",
-        form_name="Synthetic preferential certificate",
-        agreement_code="SYN-FTA",
-        lines=[{"shipment_line_id": line["id"], "origin_criterion": "WO"} for line in w.lines],
-        **overrides,
-    )
+    data: dict[str, Any] = {
+        "kind": "preferential",
+        "form_code": "SYN-PREF",
+        "form_name": "Synthetic preferential certificate",
+        "agreement_code": "SYN-FTA",
+        "lines": [
+            {"shipment_line_id": line["id"], "origin_criterion": "WO"} for line in w.lines
+        ],
+    }
+    data.update(overrides)
+    return body(w, **data)
 
 
 def etag(version: int) -> dict[str, str]:
@@ -239,7 +241,7 @@ async def test_ac1_create_is_audited_with_an_event(
         events = (
             await s.execute(
                 text(
-                    "SELECT type, payload->>'certificate_id' FROM events "
+                    "SELECT type, payload->>'certificate_id' FROM domain_events "
                     "WHERE subject_id = :sid AND type LIKE 'origin_certificate.%'"
                 ),
                 {"sid": w.sid},
