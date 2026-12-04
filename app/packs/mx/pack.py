@@ -20,7 +20,9 @@ from app.packs.base import (
     normalize_tax_id,
 )
 from app.packs.facts import Residency
+from app.packs.mx.facts import CALENDAR, DOCUMENT_LANGUAGES, RECORD_RETENTION, RETENTION
 from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
+from app.packs.mx.registrations import REGISTRATIONS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
 
@@ -77,6 +79,10 @@ PACK = CountryPack(
     code="MX",
     name="Mexico",
     default_currency="MXN",
+    # #143: CFF art. 11, fiscal years are the calendar year (a company starting after 1 January
+    # has an irregular first year ending 31 December); read 2026-12-04 on the archived copy of
+    # https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf (last reform DOF 09-04-2026).
+    # TODO(verify): January as the fiscal-year start for Mexican companies (CFF art. 11).
     fiscal_year_start_month=1,
     tariff=TariffSchedule(name="TIGIE + NICO", import_digits=(10,), export_digits=(10,)),
     tax_ids=(
@@ -118,4 +124,11 @@ PACK = CountryPack(
         "https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf",
     ),
     residency=Residency(suggested_cells=("us-1",)),
+    # --- #143 MX identity
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    retention=RETENTION,
+    record_retention=RECORD_RETENTION,
+    document_languages=DOCUMENT_LANGUAGES,
+    # --- end #143
 )
