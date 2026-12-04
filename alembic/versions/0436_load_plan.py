@@ -117,7 +117,7 @@ def upgrade() -> None:
     for code, payload, volume in CAPACITIES:
         op.execute(
             sa.text(
-                "UPDATE container_types SET max_payload_kg = :payload,"
+                "UPDATE container_types SET max_payload_kg = CAST(:payload AS numeric),"
                 " internal_volume_cbm = CAST(:volume AS numeric) WHERE code = :code"
             ).bindparams(code=code, payload=payload, volume=volume)
         )

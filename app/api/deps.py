@@ -3465,3 +3465,13 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #274 container load plan
+from app.services.load_plan_service import LoadPlanService  # noqa: E402
+
+
+def get_load_plan_service(db: AsyncSession = DB) -> LoadPlanService:
+    return LoadPlanService(
+        ShipmentRepositories.from_session(db), ProductDGRepository(db), ContainerTypeRepository(db)
+    )

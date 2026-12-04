@@ -295,6 +295,39 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 ),
             }
         )
+    elif doc_type is ComposeDocType.CLP:  # --- #274
+        from app.services.compose.context import ContainerLoadSnap, LoadLineSnap, LoadPlanSnap
+
+        master = master.model_copy(
+            update={
+                "load_plan": LoadPlanSnap(
+                    containers=[
+                        ContainerLoadSnap(
+                            number="SYNU1234567",
+                            size_type="22G1",
+                            packages=20,
+                            gross_weight_kg=Decimal("20000.00"),
+                            volume_cbm=Decimal("24.000"),
+                            max_payload_kg=Decimal("28300.00"),
+                            internal_volume_cbm=Decimal("33.200"),
+                            payload_utilisation_pct=Decimal("70.7"),
+                            volume_utilisation_pct=Decimal("72.3"),
+                            lines=[
+                                LoadLineSnap(
+                                    line_no=1,
+                                    description="Synthetic goods",
+                                    packages=20,
+                                    gross_weight_kg=Decimal("20000.00"),
+                                    volume_cbm=Decimal("24.000"),
+                                )
+                            ],
+                        )
+                    ],
+                    unassigned_packages=4,
+                    warnings=["4 packages not in a container"],
+                )
+            }
+        )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

@@ -278,3 +278,9 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #274 container load plan (ADR 0356)
+from app.api.v1.endpoints import load_plan  # noqa: E402
+
+api_router.include_router(load_plan.router)

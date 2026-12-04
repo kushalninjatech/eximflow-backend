@@ -6579,3 +6579,20 @@ EVENT_LINES.update(
         "interaction.archived": RECORD_EVENT_LINES["interaction.archived"],
     }
 )
+
+
+# --- #274 load plan (ADR 0356)
+LOAD_PLAN: Final[dict[str, str]] = {
+    "no_packing_list": "Save the packing list before drafting the container load plan.",
+    "over_payload": "Cargo weighs {gross} kg, over the {limit} kg payload.",
+    "near_payload": "Cargo weighs {gross} kg, within 5% of the {limit} kg payload.",
+    "over_volume": "Cargo takes {volume} m³, over the {limit} m³ the container holds.",
+    "unassigned_one": "1 package not in a container",
+    "unassigned_many": "{count} packages not in a container",
+    "missing_dimensions": "{count} packages have no dimensions or volume, so the volume is not"
+    " computed.",
+    "missing_weight": "{count} packages have no gross weight, so the weight is understated.",
+    "dg_mixed_classes": "Dangerous goods of classes {classes} share this container: check"
+    " segregation.",
+}
+# --- end #274
