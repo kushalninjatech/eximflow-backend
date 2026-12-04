@@ -53,7 +53,12 @@ ANEXO_22_COPY: Final = (
     "NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf"
 )
 # Second amendment of Anexo 22 (fifth advance version of the DOF 22-09-2026 text): appendices 8, 9.
+# Only partly read; the first amendment (DOF 20-05-2026) is known from secondary sources only.
 ANEXO_22_AMENDMENT: Final = (
+    "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anticipadas/"
+    "2da_ModificacionAnexo22_2daRMRGCE_2026_QuintaAnticipada.pdf"
+)
+ANEXO_22_AMENDMENT_COPY: Final = (
     "https://web.archive.org/web/20261112014029/https://www.sat.gob.mx/minisitio/"
     "NormatividadRMFyRGCE/documentos2026/rgce/anticipadas/"
     "2da_ModificacionAnexo22_2daRMRGCE_2026_QuintaAnticipada.pdf"
@@ -87,7 +92,8 @@ _PEDIMENTO_RE: Final = re.compile(PEDIMENTO_NUMBER)
 
 def normalise_pedimento_number(raw: str) -> str | None:
     """The 15 digits of a pedimento number typed with or without its printed spaces; None when it
-    doesn't have the published layout."""
+    doesn't have the published layout. The core doesn't apply it to the stored number (it has no
+    number-normaliser hook yet), so a spaced number is a warning (`pedimento_number_parts`)."""
     text = raw.strip()
     if not _PEDIMENTO_RE.fullmatch(text):
         return None
@@ -346,9 +352,19 @@ def _year_digits(d: DeclarationInput, number: str) -> Iterable[DeclarationIssue]
 
 def pedimento_number_parts(d: DeclarationInput) -> Iterable[DeclarationIssue]:
     """The number's groups agree with the rest of the pedimento (Anexo 22, field 1)."""
-    number = normalise_pedimento_number(d.number) if d.number else None
-    if number is None:
+    raw = d.number
+    number = normalise_pedimento_number(raw) if raw else None
+    if raw is None or number is None:
         return
+    if raw.strip() != number:
+        # The core stores and compares the number as typed (#148 review): a spaced copy of a
+        # stored number isn't caught as a duplicate, and doesn't match an MVE's pedimento.
+        yield warn(
+            "number",
+            "pedimento_spaced",
+            f"Enter the pedimento number as its 15 digits, {number}: it is stored as typed, "
+            "and a copy with spaces isn't recognised as the same pedimento.",
+        )
     if number[9:] == "000000":
         yield error(
             "number",
@@ -446,8 +462,9 @@ _RECTIFICACION: Final = EventKind(
     ref_label="Número del pedimento de rectificación",
     ref_required=True,
 )
-_SALIDA: Final = EventKind(
-    "salida",
+# Code "exited" as in the ticket's contract; the name is the Spanish one.
+_EXITED: Final = EventKind(
+    "exited",
     "Salida de la mercancía del territorio nacional",
     CustomsEffect.EXITED,
     ref_label="Referencia de salida",
@@ -473,7 +490,7 @@ PEDIMENTO_EXPORT: Final = DeclarationSchema(
     value_tolerance=Decimal("1"),
     fields=_header_fields("RFC del exportador"),
     line_fields=_line_fields(METODOS_EXPORTACION),
-    events=(_MODULADO, _SALIDA, _RECTIFICACION),
+    events=(_MODULADO, _EXITED, _RECTIFICACION),
     rules=(pedimento_number_parts, rfc_check_character, tariff_lines),
     facts=_facts,
     notes=_NOTES,
@@ -553,7 +570,7 @@ MVE: Final = DeclarationSchema(
     ),
 )
 
-_ANEXO_22: Final = sources(ANEXO_22, ANEXO_22_COPY, ANEXO_22_AMENDMENT)
+_ANEXO_22: Final = sources(ANEXO_22, ANEXO_22_COPY, ANEXO_22_AMENDMENT, ANEXO_22_AMENDMENT_COPY)
 _EXPERT: Final = "Customs broker (agente aduanal), Mexico: "
 # What each datum rests on (TICKET_STANDARD §10, ADR 0230). The register entries MX-PEDIMENTO-* and
 # MX-MVE-* in docs/reference/verify_register.yaml carry the same items for the expert.
@@ -567,7 +584,10 @@ PROVENANCE: Final[dict[str, Provenance]] = {
     ),
     "claves_pedimento": to_verify(
         *_ANEXO_22,
-        what=f"{_EXPERT}the claves de pedimento of Anexo 22 appendix 2 as amended in 2026.",
+        what=(
+            f"{_EXPERT}the claves de pedimento of Anexo 22 appendix 2 as amended in 2026; the "
+            "2026 amendments were not read in full (the first, DOF 20-05-2026, not at all)."
+        ),
     ),
     "regimenes": to_verify(
         *_ANEXO_22,

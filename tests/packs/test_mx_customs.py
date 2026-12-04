@@ -147,6 +147,17 @@ def test_ac1_pedimento_number_shape(number: str) -> None:
     assert normalise_pedimento_number(number) == NUMBER
 
 
+@pytest.mark.parametrize("number", [PRINTED, "26 47 3001 6000123", "2647 3001 6000123"])
+def test_ac1_a_spaced_number_warns_it_is_stored_as_typed(number: str) -> None:
+    # The core stores and compares the number as typed, so the spaced form is accepted (AC1) but
+    # flagged: it wouldn't be caught as a duplicate of the 15 digits.
+    issues, _, _ = validate_declaration(MX, _type("PEDIMENTO_IMPORT"), _pedimento(number=number))
+    assert [(i.field, i.code, i.severity) for i in issues] == [
+        ("number", "pedimento_spaced", IssueSeverity.WARNING)
+    ]
+    assert NUMBER in issues[0].message
+
+
 @pytest.mark.parametrize(
     "number",
     [
@@ -297,7 +308,7 @@ def test_events_map_to_generic_effects() -> None:
     exp = schema_for(_type("PEDIMENTO_EXPORT"))
     assert [(e.code, e.effect) for e in exp.events] == [
         ("modulado", CustomsEffect.CLEARED),
-        ("salida", CustomsEffect.EXITED),
+        ("exited", CustomsEffect.EXITED),
         ("rectificacion", CustomsEffect.AMENDED),
     ]
     assert [e.code for e in imp.events] == ["modulado", "rectificacion"]
@@ -398,6 +409,22 @@ def test_ac4_levies_sourced() -> None:
         assert "Mexico" in p.verify
     for levy in rule.levies:
         assert expected_sources[levy.code] in levy.provenance.sources
+
+
+def test_ac4_worked_cascade_on_a_definitive_import() -> None:
+    # Synthetic: customs value MXN 185,000.00 and a tariff rate of 10% for the IGI. LFD art. 49
+    # fr. I: DTA 8 per thousand = 1,480.00. LIVA art. 27: IVA 16% of 185,000 + 18,500 + 1,480.
+    rule = MX.customs_value_on(date(2026, 12, 4))
+    assert rule is not None
+    amounts: dict[str, Decimal] = {CUSTOMS_VALUE: Decimal("185000.00")}
+    tariff_rate = Decimal("10")
+    for levy in rule.levies:
+        rate = levy.rate if levy.rate is not None else tariff_rate
+        base = sum((amounts[part] for part in levy.base), Decimal(0))
+        amounts[levy.code] = (base * rate / 100).quantize(Decimal("0.01"))
+    assert amounts["IGI"] == Decimal("18500.00")
+    assert amounts["DTA"] == Decimal("1480.00")
+    assert amounts["IVA"] == Decimal("32796.80")
 
 
 def test_ac4_levies_have_register_entries() -> None:
