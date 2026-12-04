@@ -211,6 +211,7 @@ class PurserService:
         limit: int | None = None,
         include_archived: bool = False,
     ) -> ConversationPage:
+        # Owner-scoped rows are exempt from ensure_can_see_archived: members list their own.
         async with self._scope(human_ctx(user)) as r:
             rows, next_cursor = await r.conversations.for_user(
                 user.user_id, cursor=cursor, limit=limit, include_archived=include_archived
@@ -491,6 +492,8 @@ class PurserService:
     ) -> PurserMessageRead:
         checked = result.checked
         async with self._scope(ctx) as r:
+            # The question was accepted before any archive, so the answer is stored even if the
+            # conversation was archived in flight; status is left as it is.
             conversation = await self._own(r, user, prepared.conversation_id, lock=True)
             earlier = await r.messages.for_conversation(conversation.id, last=1)
             seq = (earlier[-1].seq if earlier else prepared.seq) + 1

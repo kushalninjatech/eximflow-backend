@@ -65,7 +65,9 @@ async def test_ac2_restore_idempotent(client: httpx.AsyncClient, ws: Workspace) 
     again = await client.post(f"{BASE}/{cid}/archive", headers=h)
     assert again.status_code == 200
     assert again.json() == first.json()
-    assert len((await _trail(ws, "purser.conversation_archived"))[0]) == 1
+    audits, events = await _trail(ws, "purser.conversation_archived")
+    assert len(audits) == 1
+    assert len(events) == 1
 
     r = await client.post(f"{BASE}/{cid}/restore", headers=h)
     assert r.status_code == 200
@@ -100,7 +102,8 @@ async def test_ac4_ask_archived_409(
     pr.script(say("Nothing is on hold today."), say("Still nothing."))
     h = ws.headers()
     cid, _ = await ask(client, ws, "Which shipments are on hold?")
-    await client.post(f"{BASE}/{cid}/archive", headers=h)
+    r = await client.post(f"{BASE}/{cid}/archive", headers=h)
+    assert r.status_code == 200
     r = await client.post(f"{BASE}/{cid}/messages", json={"content": "And now?"}, headers=h)
     assert r.status_code == 409
     assert r.json()["details"]["code"] == "conversation_archived"
@@ -108,7 +111,8 @@ async def test_ac4_ask_archived_409(
     assert detail["message_count"] == 2
     assert len(detail["messages"]) == 2
 
-    await client.post(f"{BASE}/{cid}/restore", headers=h)
+    r = await client.post(f"{BASE}/{cid}/restore", headers=h)
+    assert r.status_code == 200
     r = await client.post(f"{BASE}/{cid}/messages", json={"content": "And now?"}, headers=h)
     assert r.status_code == 200, r.text
 

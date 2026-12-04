@@ -3114,9 +3114,6 @@ PURSER: Final[dict[str, str]] = {
     "no_prices": "No prices on record for these products yet. Add a quotation first.",
     "price_missing": "Price needed",
     "conversation_not_found": "Conversation not found.",
-    "conversation_archived": "This conversation is archived. Restore it to keep asking.",
-    "conversation_archived_summary": "Archived a Purser conversation",
-    "conversation_restored_summary": "Restored a Purser conversation",
     "conversation_title": "New conversation",
     "skill_not_active": "That skill has no active version.",
     "trigger": "Asked in Purser: {question}",
@@ -3127,6 +3124,10 @@ PURSER: Final[dict[str, str]] = {
     "if_approved_memory": "AI uses this fact in drafts and answers, and cites it.",
     "tool_started": "Looking up {label}",
     "earlier_answer": "Earlier answer (based on messages or documents from outside the company)",
+    # --- #51 archive and restore conversations ---
+    "conversation_archived": "This conversation is archived. Restore it to keep asking.",
+    "conversation_archived_summary": "Archived a Purser conversation",
+    "conversation_restored_summary": "Restored a Purser conversation",
 }
 
 PURSER_TOOL_LABELS: Final[dict[str, str]] = {

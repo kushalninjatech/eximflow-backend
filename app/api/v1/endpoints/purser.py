@@ -66,6 +66,7 @@ async def list_conversations(
 @router.post(
     "/conversations/{conversation_id}/archive",
     response_model=ConversationRead,
+    openapi_extra=screens("AI-01"),
 )
 async def archive_conversation(
     conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
@@ -76,6 +77,7 @@ async def archive_conversation(
 @router.post(
     "/conversations/{conversation_id}/restore",
     response_model=ConversationRead,
+    openapi_extra=screens("AI-01"),
 )
 async def restore_conversation(
     conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
