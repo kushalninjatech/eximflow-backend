@@ -3,18 +3,22 @@ docs/product/research/global/americas.md (Canada rows)."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Final
 
 from app.core.constants import TradeDirection
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
+    CUSTOMS_VALUE,
     AdvanceFiling,
+    CustomsValueRule,
     DeadlineEvent,
     Destination,
     DocumentLanguageRule,
     FilingDeadline,
     FilingParty,
     HolidaySource,
+    ImportLevy,
     PackCalendar,
     Residency,
     ResidencyRule,
@@ -23,6 +27,7 @@ from app.packs.facts import (
     TaxEffect,
     TaxTreatment,
     TransportMode,
+    ValueBasis,
     Weekday,
     to_verify,
     verified,
@@ -236,3 +241,105 @@ CALENDAR: Final = (
 # needs a subdivision the language rules don't carry yet.
 DOCUMENT_LANGUAGES: Final[tuple[DocumentLanguageRule, ...]] = ()
 # --- end #129
+
+# --- #134 Canadian customs: customs value and import levies
+# Value for duty (Customs Act ss.47-48), GST on imports (Excise Tax Act ss.212, 215) and the CAD's
+# value for tax (D17-1-10 field 91); read 2026-12-04. To verify: none signed off by a broker yet.
+CUSTOMS_ACT_VALUATION: Final = (
+    "https://laws-lois.justice.gc.ca/eng/acts/C-52.6/page-8.html (Customs Act ss.47-48, "
+    "read 2026-12-04)"
+)
+ETA_212: Final = (
+    "https://laws-lois.justice.gc.ca/eng/acts/E-15/section-212.html (Excise Tax Act s.212, "
+    "read 2026-12-04)"
+)
+ETA_215: Final = (
+    "https://laws-lois.justice.gc.ca/eng/acts/E-15/section-215.html (Excise Tax Act s.215, "
+    "read 2026-12-04)"
+)
+D17_1_10: Final = (
+    "https://www.cbsa-asfc.gc.ca/publications/dm-md/d17/d17-1-10-eng.html (Memorandum D17-1-10, "
+    "fields 49, 91 and 93, read 2026-12-04)"
+)
+_BROKER = "Customs broker (Canada): "
+
+CUSTOMS_VALUE_RULES: Final = (
+    CustomsValueRule(
+        basis=ValueBasis.FOB,
+        description=(
+            "Transaction value: the price paid or payable for goods sold for export to Canada, "
+            "less the transport, loading, unloading, handling and insurance costs from the place "
+            "in the country of export from which the goods are shipped directly to Canada"
+        ),
+        legal_basis="Customs Act ss.47-48 (s.48(5)(b) for the transport and insurance costs)",
+        levies=(
+            ImportLevy(
+                code="DUTY",
+                name="Customs duty (Customs Tariff)",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    D17_1_10,
+                    what=_BROKER + "customs duty is the value for duty times the tariff item's "
+                    "rate, or the quantity times a specific rate.",
+                ),
+            ),
+            ImportLevy(
+                code="SIMA",
+                name="Anti-dumping and countervailing duty (SIMA), when assessed",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    ETA_215,
+                    D17_1_10,
+                    what=_BROKER + "duties under the Special Import Measures Act are part of "
+                    "the GST base when they are assessed.",
+                ),
+            ),
+            ImportLevy(
+                code="EXCISE",
+                name="Excise duty (Excise Act, 2001), when the goods are subject to it",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    ETA_215,
+                    D17_1_10,
+                    what=_BROKER + "excise duty on imported goods is part of the GST base; its "
+                    "rate is the goods' own (often per quantity).",
+                ),
+            ),
+            ImportLevy(
+                code="EXCISE_TAX",
+                name="Excise tax (Excise Tax Act), when the goods are subject to it",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    ETA_215,
+                    D17_1_10,
+                    what=_BROKER + "excise tax under the Excise Tax Act is part of the GST base; "
+                    "its rate is the goods' own.",
+                ),
+            ),
+            ImportLevy(
+                code="GST",
+                name="GST on imported goods",
+                base=(CUSTOMS_VALUE, "DUTY", "SIMA", "EXCISE", "EXCISE_TAX"),
+                rate=Decimal("5"),
+                provenance=to_verify(
+                    ETA_212,
+                    ETA_215,
+                    D17_1_10,
+                    what=_BROKER + "GST is 5% of the value for tax: the value for duty plus "
+                    "customs, anti-dumping and excise duties and excise tax.",
+                ),
+            ),
+        ),
+        notes=(
+            "The value for duty is in Canadian dollars (the value times the exchange rate).",
+            "The provincial part of the HST and provincial sales taxes are not modelled.",
+        ),
+        provenance=to_verify(
+            CUSTOMS_ACT_VALUATION,
+            D17_1_10,
+            what=_BROKER + "the value for duty is the transaction value without transport and "
+            "insurance from the place of direct shipment to Canada (FOB basis).",
+        ),
+    ),
+)
+# --- end #134
