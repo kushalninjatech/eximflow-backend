@@ -314,3 +314,9 @@ api_router.include_router(shipment_duplicate.router)
 from app.api.v1.endpoints import access_requests  # noqa: E402
 
 api_router.include_router(access_requests.router)
+
+
+# --- #186 inland trips (ADR 0350)
+from app.api.v1.endpoints import inland_trips  # noqa: E402
+
+api_router.include_router(inland_trips.router)

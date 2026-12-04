@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #186 inland trips (ADR 0350)
+from app.models.inland_trip import InlandTrip, InlandTripContainer  # noqa: E402
+
+__all__ += ["InlandTrip", "InlandTripContainer"]

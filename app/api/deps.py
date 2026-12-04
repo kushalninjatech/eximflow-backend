@@ -3563,3 +3563,18 @@ def get_accuracy_review_service(
         ),
         audit=AuditRepository(db),
     )
+
+
+# --- #186 inland trips (ADR 0350)
+from app.repositories.inland_trip import InlandTripRepository  # noqa: E402
+from app.services.inland_trip_service import InlandTripService  # noqa: E402
+
+
+def get_inland_trip_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> InlandTripService:
+    repos = ShipmentRepositories.from_session(db)
+    return InlandTripService(
+        repos.shipments, InlandTripRepository(db), ShipmentCoordinator(ctx, repos)
+    )

@@ -6704,3 +6704,22 @@ SHADOW.update(
         ),
     }
 )
+
+
+# --- #186 inland trips (ADR 0350)
+TRIPS: Final[dict[str, str]] = {
+    "not_found": "Trip not found.",
+    "transition_invalid": "A trip can't go from {current} to {target}.",
+    "container_foreign": "A container on this trip isn't a live container of this shipment.",
+    "cancel_reason_missing": "Say why the trip is cancelled in the notes.",
+    "times_invalid": "The trip can't arrive before it departed.",
+    "transporter_missing": "Name the transporter or pick one from your parties.",
+    "transporter_invalid": "The transporter must be one of your parties with the trucker or"
+    " freight forwarder role.",
+}
+SHIPMENT_EVENTS.update(
+    {
+        "shipment.trip_recorded": "Inland trip recorded",
+        "shipment.trip_updated": "Inland trip updated",
+    }
+)
