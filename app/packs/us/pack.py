@@ -16,6 +16,7 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.us import customs
 from app.packs.us.drawback import DRAWBACK, PARAMETERS
 from app.packs.us.facts import (
     ADVANCE_FILINGS,
@@ -79,10 +80,26 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EEI", "Electronic Export Information (AESDirect)", EXPORT, "ACE"),
-        DeclarationType("CBP_3461", "Entry / immediate delivery (CBP Form 3461)", IMPORT, "ACE"),
-        DeclarationType("CBP_7501", "Entry summary (CBP Form 7501)", IMPORT, "ACE"),
-        DeclarationType("ISF", "Importer Security Filing (10+2)", IMPORT, "ACE"),
+        DeclarationType(
+            "EEI", "Electronic Export Information (AESDirect)", EXPORT, "ACE", schema=customs.EEI
+        ),
+        DeclarationType(
+            "CBP_3461",
+            "Entry / immediate delivery (CBP Form 3461)",
+            IMPORT,
+            "ACE",
+            schema=customs.ENTRY,
+        ),
+        DeclarationType(
+            "CBP_7501",
+            "Entry summary (CBP Form 7501)",
+            IMPORT,
+            "ACE",
+            schema=customs.ENTRY_SUMMARY,
+        ),
+        DeclarationType(
+            "ISF", "Importer Security Filing (10+2)", IMPORT, "ACE", schema=customs.ISF
+        ),
     ),
     incentive_programs=(
         DRAWBACK,

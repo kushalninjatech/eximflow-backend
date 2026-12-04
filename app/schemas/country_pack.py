@@ -310,6 +310,13 @@ class ImportLevyRead(FactRead):
     # Percentage of the base; None: the tariff line's rate.
     rate: Decimal | None
     recoverable: bool | None
+    # Percent of the customs value added to this levy's base only (never a duty line or landed
+    # cost); None: no uplift.
+    base_uplift: Decimal | None
+    # ISO alpha-2 origins whose goods get no uplift.
+    uplift_exempt_origins: list[str]
+    # "origin": the origin alone exempts; "origin_and_export": origin and export country both.
+    uplift_exempt_when: str
 
 
 class CustomsValueRead(FactRead):

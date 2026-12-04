@@ -8,6 +8,9 @@
 
 | Status | Meaning |
 |---|---|
+| `main` (exists, serves the screen) | 726 |
+| `change` (exists in part, or needs work) | 47 |
+| `new` | 42 |
 | `main` | Every endpoint of the row exists on main |
 | `change` | Exists on main but needs new fields or behaviour (a person's call), or only some of the row's endpoints exist (the script lists the missing ones) |
 | `new` | None of the row's endpoints exists |
@@ -103,6 +106,7 @@ Rules added by this plan:
 | `GET/POST /master-lists/{kind}` · `PATCH/DELETE /master-lists/{kind}/{entry_id}` · `POST /master-lists/{kind}/{entry_id}/restore` | Custom units, package types, ports | SET-10 | P1 | main |
 | `GET /country-packs` · `GET /country-packs/{code}` | Enabled packs and their effective-dated parameters (realisation period, rates) | SET-11 | C6 | main |
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
+| `GET /workspace/residency` · `GET /country-packs/{code}/residency` | Data-residency notes: each entity's country rules and suggested hosting cells next to the workspace cell; a country's notes before sign-up (read-only, ADR 0230) | ONB-02, SET-01 | C6 | main |
 | `GET /billing` · `GET /billing/invoices` | Plan, seats, invoices | SET-16 | C0 | new (billing provider not chosen) |
 | `POST/GET/DELETE /workspace/deletion-request` | Delete the workspace, keeping statutory records (request, read, cancel during the grace period) | SET-17 | P1 | main |
 | `GET/PUT /workspace/security` | Require two-factor sign-in for every member (owners/admins), enforced on every request from the session's claims (403 `two_factor_required`); 2FA enrolment, sessions and SSO (Clerk enterprise connections) stay in the sign-in provider (ADR 0119) | SET-15 | C0 | main |
@@ -232,6 +236,7 @@ Rules added by this plan:
 | `GET /tasks?subject_type=shipment&subject_id=` · `POST /tasks` · `PATCH /tasks/{id}` | Tasks on a shipment: the generic tasks (§1); `/shipments/{id}/tasks` was folded in (ADR 0081), writes still go through the coordinator | SHP-03k | C2 | main |
 | `GET/POST /rule-packs` · `GET/PUT/DELETE /rule-packs/{id}` · `POST …/{id}/publish` · `GET …/{id}/versions` · `GET …/{id}/versions/{version_no}` · `POST /rule-packs/install-starter` · `POST /rule-packs/{id}/restore` · `POST /required-documents/preview` | Rule packs: required documents by product × destination × terms; versions | SET-12, ONB-06 | C2 | main |
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
+| `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change — missing: `POST /shipments/{id}/split`, `POST /shipments/merge` |
 | `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change |
 | `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-03a, SHP-18 | P1 | main |
 | `GET/POST /freight-quotes` · `GET/PUT /freight-quotes/{id}` · `POST …/{id}/confirm` · `POST …/{id}/select` · `POST …/{id}/request-booking` · `POST /freight-quotes/requests` · `POST /freight-quotes/compare` | Freight quotes for a shipment (`?shipment_id=`): request, enter by hand, compare landed cost, select → booking | SHP-19 | P1 | change |
