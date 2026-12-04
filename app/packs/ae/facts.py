@@ -9,15 +9,19 @@ from typing import Final
 
 from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
+    CUSTOMS_VALUE,
+    CustomsValueRule,
     Destination,
     DocumentLanguageRule,
     EInvoicePhase,
     EInvoiceScheme,
     HolidaySource,
+    ImportLevy,
     PackCalendar,
     Residency,
     RetentionRule,
     StartEvent,
+    ValueBasis,
     Weekday,
     to_verify,
     verified,
@@ -234,3 +238,122 @@ CALENDAR: Final = (
 # request.
 DOCUMENT_LANGUAGES: Final[tuple[DocumentLanguageRule, ...]] = ()
 # --- end #113
+
+# --- #114 UAE customs: the customs value and the levies on imports. Every fact is to verify until
+# an expert signs it off (TICKET_STANDARD §10); each cites the source URL and the date it was read.
+
+# Dubai Customs' FAQ: customs duty is 5% of the CIF value (alcohol 50%, cigarettes 100%), and the
+# customs value of goods imported to Dubai is based on CIF.
+DUBAI_CUSTOMS_FAQ: Final = "https://www.dubaicustoms.gov.ae/en/mobile/Pages/faq.aspx"
+DUBAI_CUSTOMS_FAQ_READ: Final = (
+    f"Dubai Customs FAQ (rate of customs duty; customs value based on CIF), accessed {ACCESSED}"
+)
+# GCC Common Customs Law art. 26 (value under the Rules of Implementation), arts. 9-10 (duties of
+# the customs tariff, ad valorem or specific) and the Rules of Implementation, chapter 1 art. 1
+# IV.B.1 (vii)-(viii): transport, loading, unloading, handling and insurance to the port or place
+# of importation are added to the price (Oman Customs copy of the unified law).
+GCC_CUSTOMS_LAW: Final = "https://customs.gov.om/media/tkdjyd2u/law.pdf"
+GCC_CUSTOMS_LAW_READ: Final = (
+    f"GCC Common Customs Law arts. 9, 10 and 26; Rules of Implementation ch. 1 art. 1 IV.B.1 "
+    f"(vii)-(viii), accessed {ACCESSED}"
+)
+# Federal Decree-Law No. 8 of 2017 on VAT as amended (MoF consolidation 3.12.25): art. 3 (5%
+# standard rate on supplies and imports), art. 35 (import value: the customs value including
+# insurance and freight, plus customs duties and excise tax paid on import), art. 48(1) (reverse
+# charge for a taxable person importing for business), art. 49 (unregistered importers pay on
+# import).
+VAT_LAW: Final = (
+    "https://mof.gov.ae/wp-content/uploads/2025/12/"
+    "Federal-Decree-Law-No.-8-of-2017-and-amendments-en-3.12.25.pdf"
+)
+VAT_LAW_READ: Final = (
+    f"Federal Decree-Law No. 8 of 2017 (VAT) as amended, arts. 3, 35, 48 and 49, "
+    f"accessed {ACCESSED}"
+)
+# VAT Executive Regulation art. 48(1): the reverse charge on imports needs the importer's tax
+# registration and its customs registration number; art. 50: otherwise VAT is paid before release.
+VAT_REGULATION: Final = (
+    "https://tax.gov.ae/datafolder/Files/Legislation/2026/"
+    "Law-No-8-of-2017-and-its-amendments--09-2026.pdf"
+)
+VAT_REGULATION_READ: Final = (
+    f"VAT Executive Regulation (Cabinet Decision 52/2017 as amended) arts. 48 and 50, accessed "
+    f"{ACCESSED}"
+)
+
+CUSTOMS_DUTY: Final = "CUSTOMS_DUTY"
+
+CUSTOMS_VALUE_RULES: Final = (
+    CustomsValueRule(
+        basis=ValueBasis.CIF,
+        description=(
+            "Transaction value plus transport, loading, unloading, handling and insurance to the "
+            "port or place of importation (CIF)"
+        ),
+        legal_basis=(
+            "GCC Common Customs Law art. 26 and its Rules of Implementation (value of goods for "
+            "customs purposes); Federal Decree-Law No. 8 of 2017 (VAT) arts. 3 and 35"
+        ),
+        levies=(
+            ImportLevy(
+                code=CUSTOMS_DUTY,
+                name="Customs duty (GCC Common Customs Tariff)",
+                base=(CUSTOMS_VALUE,),
+                rate=Decimal("5"),
+                provenance=to_verify(
+                    DUBAI_CUSTOMS_FAQ,
+                    DUBAI_CUSTOMS_FAQ_READ,
+                    GCC_CUSTOMS_LAW,
+                    GCC_CUSTOMS_LAW_READ,
+                    what=(
+                        "Customs broker, United Arab Emirates: confirm 5% of the CIF value is the "
+                        "general rate of the GCC Common Customs Tariff in every emirate, and which "
+                        "lines differ (exempt, alcohol 50%, tobacco 100%, specific duties)."
+                    ),
+                ),
+            ),
+            ImportLevy(
+                code="IMPORT_VAT",
+                name="VAT on imports",
+                base=(CUSTOMS_VALUE, CUSTOMS_DUTY),
+                rate=Decimal("5"),
+                provenance=to_verify(
+                    VAT_LAW,
+                    VAT_LAW_READ,
+                    VAT_REGULATION,
+                    VAT_REGULATION_READ,
+                    what=(
+                        "Tax adviser, United Arab Emirates: confirm import VAT is 5% of the "
+                        "customs value plus customs duty (and excise tax where due) (arts. 3 and "
+                        "35), reverse-charged on the VAT return by a registered importer that "
+                        "gives the FTA its customs registration number (art. 48; Executive "
+                        "Regulation art. 48(1)) and paid before release otherwise."
+                    ),
+                ),
+            ),
+        ),
+        notes=(
+            "Customs duty: 5% of the CIF value is the general rate; the tariff line's rate "
+            "applies where it differs (exempt goods, alcohol 50%, cigarettes 100%).",
+            "Import VAT is 5% of the customs value plus customs duty and any excise tax paid on "
+            "import (VAT Decree-Law art. 35).",
+            "A VAT-registered importer reverse-charges import VAT on its VAT return when it gives "
+            "the FTA its customs registration number for the import (VAT Decree-Law art. 48(1); "
+            "Executive Regulation art. 48(1)); otherwise the VAT is paid before the goods are "
+            "released (Executive Regulation art. 50).",
+        ),
+        provenance=to_verify(
+            DUBAI_CUSTOMS_FAQ,
+            DUBAI_CUSTOMS_FAQ_READ,
+            GCC_CUSTOMS_LAW,
+            GCC_CUSTOMS_LAW_READ,
+            what=(
+                "Customs broker, United Arab Emirates: confirm the customs value of imports is the "
+                "CIF value (transaction value plus transport, handling and insurance to the place "
+                "of importation) in Dubai and Abu Dhabi, against the UAE text of the GCC Common "
+                "Customs Law's Rules of Implementation."
+            ),
+        ),
+    ),
+)
+# --- end #114
