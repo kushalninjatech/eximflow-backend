@@ -3813,8 +3813,6 @@ def get_dg_declaration_service(
     return DgDeclarationService(ctx, DgDeclarationRepository(db), repos)
 
 
-
-
 # --- #74 data-residency notes
 from app.services.residency_service import ResidencyService  # noqa: E402
 
