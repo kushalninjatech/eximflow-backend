@@ -115,12 +115,18 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
   value) and `IMPORT_VAT` (the state's standard rate, `member_state` set, on value + duty;
   recoverable), per Directive 2006/112/EC arts. 85, 86 and 94(2). Rows are added, not merged into
   the union-wide CIF row: that row has no window, so a second union-wide row would overlap it
-  (ADR 0230 §3), and its content is not this ticket's to change. The union-wide row stays first;
-  `get_pack("FR")` keeps it and France's row, so import-core takes the member state's own row
-  (the one with `member_state` = the pack's) for its levies. A rate is dated from the day it
-  took effect where a national source states it (EE, FI, RO, SK); elsewhere the start is not
-  loaded and the register says so. Northern Ireland (XI) gets no row. Goods with a reduced rate
-  enter their own rate.
+  (ADR 0230 §3), and its content is not this ticket's to change. The union-wide row stays first
+  in the EU pack; a member state's pack (`for_member_state`) lists its own rows first, so
+  `get_pack("FR").customs_value_on(day)` returns France's row with its levies, and the union-wide
+  row (no levies) only for a day France's rows don't cover. A rate is dated from the day it took
+  effect where a national source states it (EE, FI, RO, SK); elsewhere the row starts on
+  1 July 2025, the earliest date the rate was checked (the Taxes in Europe database as at that
+  date, via the EPRS briefing of January 2026, and Your Europe as at 13 July 2026 agree). Earlier
+  rates are not loaded rather than assumed: several states changed their rate within the
+  retention window, so an undated row would give a wrong rate for an older import. Northern
+  Ireland (XI) gets no row. Goods with a reduced rate enter their own rate. Customs duty cites
+  the Union Customs Code (art. 56: duty based on the Common Customs Tariff) and Regulation (EEC)
+  No 2658/87 (CN and TARIC rates).
 - **EUR 3 low-value duty**: Council Regulation (EU) 2026/382 art. 2 replaces the EUR 150 duty
   relief from 1 July 2026 until 1 July 2028 with EUR 3 per item, for consignments up to EUR 150
   imported VAT-exempt under IOSS or as postal consignments; the Commission's guidance applies it
@@ -138,5 +144,8 @@ Each `[PACK-EU]` ticket appends one `###` section here, with its own decisions a
     is Standard, the same for every member state.
   - Every datum is to verify, under `EU-IMPORT-*`, `EU-LOW-VALUE-DUTY` and `EU-CBAM-DECLARANT` in
     the verify register.
-  - `CountryPack.customs_value_on` returns the first row in force (the union-wide one); choosing
-    the member state's own row is import-core's (epic #7), not a core change here.
+  - `CountryPack.customs_value_on` returns the first row in force: in a member state's pack that
+    is the state's own row (ordered in the EU pack's `for_member_state`, no core change); in the
+    EU pack it is the union-wide row.
+  - Imports dated before 1 July 2025 (or before a state's sourced start) get no import VAT row
+    until earlier rates are sourced and added as their own dated rows.

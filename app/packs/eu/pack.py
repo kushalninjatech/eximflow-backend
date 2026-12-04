@@ -122,7 +122,8 @@ PACK = CountryPack(
     tax_treatments=TAX_TREATMENTS,
     e_invoice=E_INVOICE,
     retention=RETENTION,
-    # --- #197: each member state's own row (import VAT) after the union-wide one.
+    # --- #197: each member state's own row (import VAT) after the union-wide one; a member
+    # state's pack puts its own first (`for_member_state`).
     customs_value=(*CUSTOMS_VALUE_RULES, *IMPORT_CUSTOMS_VALUE_RULES),
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
@@ -156,6 +157,9 @@ def for_member_state(iso2: str) -> CountryPack:
         default_currency=NON_EURO_CURRENCIES.get(code, "GBP" if code == "XI" else "EUR"),
         tax_ids=(vat, eori),
         member_state=code,
+        # --- #197: the state's own customs value rows (import levies) before the union-wide one,
+        # so `customs_value_on` returns them; the union-wide row covers dates they don't.
+        customs_value=tuple(sorted(pack.customs_value, key=lambda r: r.member_state is None)),
         calendar=tuple(
             dataclasses.replace(c, holiday_country=country, holiday_subdivision=subdivision)
             if c.holiday_country is None

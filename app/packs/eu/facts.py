@@ -426,7 +426,9 @@ RESIDENCY: Final = Residency(
 # due by reason of importation and incidental expenses up to the first place of destination
 # (arts. 85-86). Each member state gets its own customs value row (`member_state`), so
 # `get_pack("FR")` shows France's rate and not Germany's (ADR 0330, "Import"). The union-wide CIF
-# row above is unchanged and stays first. Read on 2026-12-04; every datum is to verify.
+# row above is unchanged and stays first in the EU pack; a member state's pack lists its own rows
+# first (`for_member_state`), so `customs_value_on` returns them. Read on 2026-12-04; every datum
+# is to verify.
 
 READ_ON_IMPORT: Final = "read 2026-12-04"
 VAT_RATES_EU: Final = (
@@ -450,15 +452,32 @@ LOW_VALUE_ITEMS: Final = (
     "https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-"
     f"value-e-commerce-consignments ({READ_ON_IMPORT})"
 )
-CBAM_REGULATION: Final = (
-    "https://publications.europa.eu/resource/cellar/9e9e9b38-aaf1-11f0-89c6-01aa75ed71a1.0006.03/"
-    "DOC_1 (Regulation (EU) 2025/2083 amending Regulation (EU) 2023/956: art. 2a, art. 5(1), "
-    f"art. 17(7a), Annex VII; {READ_ON_IMPORT})"
+RATES_CHECKED: Final = (
+    "https://www.europarl.europa.eu/RegData/etudes/BRIE/2026/782613/EPRS_BRI(2026)782613_EN.pdf "
+    "(European Parliament, EPRS briefing 'Highs and lows: VAT rate-setting in the European "
+    "Union', January 2026, Table 3: standard rates on 1 July 2025 from the Taxes in Europe "
+    f"database; {READ_ON_IMPORT})"
+)
+UCC_OJ: Final = (
+    "https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/"
+    "DOC_1 (Regulation (EU) No 952/2013, Union Customs Code, OJ L 269, 10.10.2013, art. 56(1)-(2): "
+    f"import duty based on the Common Customs Tariff; arts. 70, 71(1)(e); {READ_ON_IMPORT})"
+)
+CCT_OJ: Final = (
+    "https://publications.europa.eu/resource/cellar/c5a368fa-fd18-4efb-ae18-e4ac4e83055c.0008.05/"
+    "DOC_1 (Council Regulation (EEC) No 2658/87, tariff and statistical nomenclature and Common "
+    "Customs Tariff, OJ L 256, 7.9.1987, art. 1 (Combined Nomenclature), art. 2(b) (TARIC: the "
+    f"rates of customs duty); {READ_ON_IMPORT})"
 )
 
 # The standard rate of each member state, and the date it took effect where a national source
-# states it. Reduced rates apply to some goods (art. 94(2)): the levy's rate is the standard one,
-# and a line with a reduced rate enters its own.
+# states it. Where none does, the row starts on 1 July 2025, the earliest date the rate has been
+# checked: the Taxes in Europe database as at 1 July 2025 (EPRS briefing, Table 3) and Your Europe
+# (last checked 13 July 2026) give the same rate. Earlier rates are not loaded, so an import
+# before that date gets no member-state row; several states changed their rate within the
+# retention window. Reduced rates apply to some goods (art. 94(2)): the levy's rate is the
+# standard one, and a line with a reduced rate enters its own.
+_RATES_CHECKED_FROM: Final = date(2025, 7, 1)
 _NATIONAL: Final[dict[str, str]] = {
     "DE": "https://www.gesetze-im-internet.de/ustg_1980/__12.html (UStG §12(1): 19 Prozent)",
     "EE": (
@@ -539,10 +558,14 @@ _DUTY_CHECK = (
 
 def _import_vat(state: str, rate: str, start: date | None) -> ImportLevy:
     national = (_NATIONAL[state],) if state in _NATIONAL else ()
+    checked = (RATES_CHECKED,) if start is None else ()
     since = (
         f"in force from {start.isoformat()}"
         if start is not None
-        else "the date this rate took effect is not loaded; earlier rates are not modelled"
+        else (
+            f"loaded from {_RATES_CHECKED_FROM.isoformat()}, the earliest date checked; the date "
+            "it took effect and any earlier rate are not loaded"
+        )
     )
     return ImportLevy(
         code="IMPORT_VAT",
@@ -551,10 +574,11 @@ def _import_vat(state: str, rate: str, start: date | None) -> ImportLevy:
         base=(CUSTOMS_VALUE, "CUSTOMS_DUTY"),
         rate=Decimal(rate),
         recoverable=True,
-        effective_from=start,
+        effective_from=start or _RATES_CHECKED_FROM,
         provenance=to_verify(
             VAT_RATES_EU,
             *national,
+            *checked,
             VAT_DIRECTIVE_OJ,
             what=_IMPORT_VAT_CHECK.format(state=state, rate=rate, start=since),
         ),
@@ -573,7 +597,7 @@ def _customs_duty(levy: ImportLevy) -> ImportLevy:
         base=(CUSTOMS_VALUE,),
         recoverable=False,
         effective_from=levy.effective_from,
-        provenance=to_verify(VAT_DIRECTIVE_OJ, VAT_RATES_EU, what=_DUTY_CHECK),
+        provenance=to_verify(UCC_OJ, CCT_OJ, VAT_DIRECTIVE_OJ, what=_DUTY_CHECK),
     )
 
 
@@ -598,6 +622,7 @@ IMPORT_CUSTOMS_VALUE_RULES: Final = tuple(
             "option; the declaration records whether it was used.",
         ),
         provenance=to_verify(
+            UCC_OJ,
             VAT_DIRECTIVE_OJ,
             VAT_RATES_EU,
             what=(
@@ -662,7 +687,14 @@ LOW_VALUE_DUTY: Final = (
 # codes together; not hydrogen or electricity) is exempt. Applications made by 31 March 2026 let
 # the importer keep importing until the decision (art. 17(7a)). The account number has no public
 # shape, so it is free text. IOSS is not a registration here: it is for sellers of low-value
-# consignments to consumers, not for B2B importers.
+# consignments to consumers, not for B2B importers. A `RegistrationType` carries no provenance, so
+# the sources are here and in the register (EU-CBAM-DECLARANT), read 2026-12-04:
+# - Regulation (EU) 2023/956, OJ L 130, 16.5.2023, art. 4 (only an authorised CBAM declarant
+#   imports CBAM goods), art. 5(1) (apply before importing), art. 17 (authorisation):
+#   https://publications.europa.eu/resource/cellar/e5587bf5-f383-11ed-a05c-01aa75ed71a1.0006.03/DOC_1
+# - Regulation (EU) 2025/2083, OJ L 2025/2083, 17.10.2025, art. 2a and Annex VII (50 tonne de
+#   minimis threshold), art. 17(7a):
+#   https://publications.europa.eu/resource/cellar/9e9e9b38-aaf1-11f0-89c6-01aa75ed71a1.0006.03/DOC_1
 # TODO(verify): CBAM authorised declarant status and the 50 tonne threshold.
 CBAM_DECLARANT: Final = RegistrationType(
     "CBAM_DECLARANT",

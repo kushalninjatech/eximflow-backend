@@ -22,6 +22,7 @@ from app.packs.customs import (
     facts_of,
     validate_declaration,
 )
+from app.packs.eu import pack as eu_pack
 from app.packs.eu.customs import IMPORT_PROVENANCE, IMPORT_SCHEMA, READ_ON
 from app.packs.eu.facts import (
     CBAM_DECLARANT,
@@ -30,7 +31,7 @@ from app.packs.eu.facts import (
     IMPORT_VAT_LEVIES,
     LOW_VALUE_DUTY,
 )
-from app.packs.facts import CUSTOMS_VALUE, CustomsValueRule, FactStatus, ImportLevy
+from app.packs.facts import CUSTOMS_VALUE, CustomsValueRule, FactStatus, ImportLevy, PackFact
 from app.packs.registry import EU_MEMBER_STATES, get_pack
 from tests.packs.pack_contents import problems
 
@@ -294,6 +295,37 @@ def test_ac2_changed_rates_are_effective_dated(code: str, rate: str, start: date
     assert _vat(pack, date.fromordinal(start.toordinal() - 1)) == []
 
 
+@pytest.mark.parametrize(("code", "rate"), [("LU", "17"), ("DE", "19"), ("IE", "23"), ("FR", "20")])
+def test_ac2_rates_without_a_sourced_start_begin_on_the_checked_date(code: str, rate: str) -> None:
+    # 1 July 2025 is the earliest date these rates were checked (TEDB via the EPRS briefing);
+    # earlier rates (e.g. LU's 2023 rate) are not loaded, so no member-state row applies then.
+    pack = get_pack(code)
+    (vat,) = _vat(pack)
+    assert (vat.rate, vat.effective_from) == (Decimal(rate), date(2025, 7, 1))
+    assert _vat(pack, date(2025, 6, 30)) == []
+    assert _vat(pack, date(2023, 6, 1)) == []
+    assert any("EPRS_BRI(2026)782613" in s for s in vat.provenance.sources)
+
+
+def test_ac2_customs_value_on_returns_the_member_states_row() -> None:
+    on = date(2026, 12, 4)
+    fr = get_pack("FR").customs_value_on(on)
+    assert fr is not None
+    assert fr.member_state == "FR"
+    assert [(lv.code, lv.rate) for lv in fr.levies] == [
+        ("CUSTOMS_DUTY", None),
+        ("IMPORT_VAT", Decimal(20)),
+    ]
+    # The EU pack keeps the union-wide row first; so does XI, which has no row of its own.
+    assert EU.customs_value_on(on) == CUSTOMS_VALUE_RULES[0]
+    assert get_pack("XI").customs_value_on(on) == CUSTOMS_VALUE_RULES[0]
+    # Before a state's rows start, the union-wide row (no levies) answers, never a wrong rate.
+    assert get_pack("LU").customs_value_on(date(2023, 6, 1)) == CUSTOMS_VALUE_RULES[0]
+    lu = get_pack("LU").customs_value_on(date(2025, 7, 1))
+    assert lu is not None
+    assert [lv.rate for lv in lu.levies if lv.code == "IMPORT_VAT"] == [Decimal(17)]
+
+
 def test_ac2_xi_gets_no_member_state_row() -> None:
     xi = get_pack("XI")
     assert _vat(xi) == []
@@ -396,20 +428,45 @@ def test_ac4_cbam_declarant() -> None:
 # --------------------------------------------------------------------------------- AC5
 
 
+def _pack_before_197(code: str, monkeypatch: pytest.MonkeyPatch) -> CountryPack:
+    """The pack as it was before #197: the EU pack without this ticket's customs value rows,
+    parameters and registration, specialised for `code` the way `get_pack` does it."""
+    imported = {id(r) for r in IMPORT_CUSTOMS_VALUE_RULES}
+    low_value = {p.key for p in LOW_VALUE_DUTY}
+    before = replace(
+        eu_pack.PACK,
+        customs_value=tuple(r for r in eu_pack.PACK.customs_value if id(r) not in imported),
+        parameters=tuple(p for p in eu_pack.PACK.parameters if p.key not in low_value),
+        registrations=tuple(r for r in eu_pack.PACK.registrations if r is not CBAM_DECLARANT),
+    )
+    assert len(before.customs_value) == len(CUSTOMS_VALUE_RULES)
+    if code == "EU":
+        return before
+    monkeypatch.setattr(eu_pack, "PACK", before)
+    return eu_pack.for_member_state.__wrapped__(code)
+
+
+def _keyed(pack: CountryPack) -> dict[str, PackFact]:
+    return dict(pack.keyed_facts())
+
+
 @pytest.mark.parametrize("code", ["EU", "DE", "FR", "IT", "EE", "GR", "XI"])
-def test_ac5_contents_and_verified_unchanged(code: str) -> None:
+def test_ac5_contents_and_verified_unchanged(code: str, monkeypatch: pytest.MonkeyPatch) -> None:
     pack = get_pack(code)
     assert problems(pack) == []
-    # The union-wide customs value row is untouched and still first.
-    assert pack.customs_value[0] == CUSTOMS_VALUE_RULES[0]
-    # Everything this ticket adds is to verify; the pack's verified facts are still there.
-    new = {id(r) for r in IMPORT_CUSTOMS_VALUE_RULES}
-    new |= {id(lv) for r in IMPORT_CUSTOMS_VALUE_RULES for lv in r.levies}
-    for fact in pack.facts():
-        if id(fact) in new:
-            assert fact.status is FactStatus.TO_VERIFY
-    verified = {k for k, f in pack.keyed_facts() if f.status is FactStatus.VERIFIED}
-    assert {"tax_treatment:INTRA_EU_SUPPLY", "advance_filing:ENS"} <= verified
+    now = _keyed(pack)
+    before = _keyed(_pack_before_197(code, monkeypatch))
+    verified = {k: f for k, f in before.items() if f.status is FactStatus.VERIFIED}
+    assert verified  # the comparison below is not vacuous
+    # Every verified fact is still there under the same key with the same content, and every
+    # fact before the change is unchanged; nothing verified was added.
+    assert {k: now.get(k) for k in before} == before
+    assert {k: f for k, f in now.items() if f.status is FactStatus.VERIFIED} == verified
+    # Everything this ticket adds is to verify.
+    added = {k: f for k, f in now.items() if k not in before}
+    assert all(f.status is FactStatus.TO_VERIFY for f in added.values())
+    if code in ("EU", "FR", "DE", "IT", "EE", "GR"):
+        assert added
 
 
 def test_ac5_every_import_datum_is_to_verify_with_dated_sources() -> None:
@@ -424,14 +481,21 @@ def test_ac5_every_import_datum_is_to_verify_with_dated_sources() -> None:
         assert levy.provenance.verify is not None
         assert levy.provenance.verify.startswith(f"Tax adviser ({levy.member_state})")
         assert any("europa.eu/youreurope" in s for s in levy.provenance.sources)
+    for rule in IMPORT_CUSTOMS_VALUE_RULES:
+        duty = rule.levies[0]
+        assert duty.code == "CUSTOMS_DUTY"
+        # The duty's own sources: the Union Customs Code and the Common Customs Tariff.
+        assert any("No 952/2013" in s and "art. 56" in s for s in duty.provenance.sources)
+        assert any("No 2658/87" in s for s in duty.provenance.sources)
+        assert all(s.startswith("https://") for s in duty.provenance.sources)
 
 
 def test_ac5_new_keys_are_stable_and_unique() -> None:
     keys = [k for k, _ in EU.keyed_facts()]
     assert len(keys) == len(set(keys))
     assert {
-        "customs_value:FR",
-        "customs_value:FR:levy:IMPORT_VAT:FR",
+        "customs_value:FR:2025-07-01..",
+        "customs_value:FR:2025-07-01..:levy:IMPORT_VAT:FR:2025-07-01..",
         "customs_value:EE:2025-07-01..:levy:IMPORT_VAT:EE:2025-07-01..",
     } <= set(keys)
 

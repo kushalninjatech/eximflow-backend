@@ -834,38 +834,38 @@ items:
   - id: EU-IMPORT-VAT-RATES
     country: EU
     topic: Import VAT standard rate per member state
-    assumed: "Import VAT is levied at each member state's standard rate (AT 20, BE 21, BG 20, CY 19, CZ 21, DE 19, DK 25, EE 24 from 2025-07-01, ES 21, FI 25.5 from 2024-09-01, FR 20, GR 24, HR 25, HU 27, IE 23, IT 22, LT 21, LU 17, LV 21, MT 18, NL 21, PL 23, PT 23, RO 21 from 2025-08-01, SE 25, SI 22, SK 23 from 2025-01-01) on the customs value plus customs duty (Directive 2006/112/EC arts. 85, 86, 94(2)); goods with a reduced rate enter their own. Where no start date is given the date the rate took effect is not loaded. Northern Ireland (XI) gets no row."
+    assumed: "Import VAT is levied at each member state's standard rate (AT 20, BE 21, BG 20, CY 19, CZ 21, DE 19, DK 25, EE 24 from 2025-07-01, ES 21, FI 25.5 from 2024-09-01, FR 20, GR 24, HR 25, HU 27, IE 23, IT 22, LT 21, LU 17, LV 21, MT 18, NL 21, PL 23, PT 23, RO 21 from 2025-08-01, SE 25, SI 22, SK 23 from 2025-01-01) on the customs value plus customs duty (Directive 2006/112/EC arts. 85, 86, 94(2)); goods with a reduced rate enter their own. Where no national source gives the start, the row starts on 2025-07-01, the earliest date the rate was checked (the Taxes in Europe database as at 1 July 2025, via the EPRS briefing, and Your Europe as at 13 July 2026 give the same rate); the date it took effect and earlier rates are not loaded, so an import before that date gets no member-state row (several states changed their rate within the retention window). Northern Ireland (XI) gets no row."
     used_in: Import levies per member state (get_pack of a member state) and landed cost (import-core, ADR 0236).
     why: A wrong rate misstates import VAT, the landed cost and the VAT to recover.
-    source: Your Europe, VAT rates applied in EU member countries (last checked 13/07/2026, read 2026-12-04); national tax authorities (DE UStG §12, EMTA, AEAT, Vero, BOFiP, Agenzia Entrate, Belastingdienst, podatki.gov.pl, ANAF, Financna sprava); the Taxes in Europe Database (TEDB).
+    source: Your Europe, VAT rates applied in EU member countries (last checked 13/07/2026, read 2026-12-04); national tax authorities (DE UStG §12, EMTA, AEAT, Vero, BOFiP, Agenzia Entrate, Belastingdienst, podatki.gov.pl, ANAF, Financna sprava); European Parliament EPRS briefing EPRS_BRI(2026)782613, Table 3, standard rates on 1 July 2025 from the Taxes in Europe database (https://www.europarl.europa.eu/RegData/etudes/BRIE/2026/782613/EPRS_BRI(2026)782613_EN.pdf, read 2026-12-04).
     expert: tax adviser
     anchors:
-      - {data: "pack:EU:customs_value:AT:levy:IMPORT_VAT:AT"}
-      - {data: "pack:EU:customs_value:BE:levy:IMPORT_VAT:BE"}
-      - {data: "pack:EU:customs_value:BG:levy:IMPORT_VAT:BG"}
-      - {data: "pack:EU:customs_value:CY:levy:IMPORT_VAT:CY"}
-      - {data: "pack:EU:customs_value:CZ:levy:IMPORT_VAT:CZ"}
-      - {data: "pack:EU:customs_value:DE:levy:IMPORT_VAT:DE"}
-      - {data: "pack:EU:customs_value:DK:levy:IMPORT_VAT:DK"}
+      - {data: "pack:EU:customs_value:AT:2025-07-01..:levy:IMPORT_VAT:AT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01..:levy:IMPORT_VAT:BE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01..:levy:IMPORT_VAT:BG:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01..:levy:IMPORT_VAT:CY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01..:levy:IMPORT_VAT:CZ:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01..:levy:IMPORT_VAT:DE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01..:levy:IMPORT_VAT:DK:2025-07-01.."}
       - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:IMPORT_VAT:EE:2025-07-01.."}
-      - {data: "pack:EU:customs_value:ES:levy:IMPORT_VAT:ES"}
+      - {data: "pack:EU:customs_value:ES:2025-07-01..:levy:IMPORT_VAT:ES:2025-07-01.."}
       - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:IMPORT_VAT:FI:2024-09-01.."}
-      - {data: "pack:EU:customs_value:FR:levy:IMPORT_VAT:FR"}
-      - {data: "pack:EU:customs_value:GR:levy:IMPORT_VAT:GR"}
-      - {data: "pack:EU:customs_value:HR:levy:IMPORT_VAT:HR"}
-      - {data: "pack:EU:customs_value:HU:levy:IMPORT_VAT:HU"}
-      - {data: "pack:EU:customs_value:IE:levy:IMPORT_VAT:IE"}
-      - {data: "pack:EU:customs_value:IT:levy:IMPORT_VAT:IT"}
-      - {data: "pack:EU:customs_value:LT:levy:IMPORT_VAT:LT"}
-      - {data: "pack:EU:customs_value:LU:levy:IMPORT_VAT:LU"}
-      - {data: "pack:EU:customs_value:LV:levy:IMPORT_VAT:LV"}
-      - {data: "pack:EU:customs_value:MT:levy:IMPORT_VAT:MT"}
-      - {data: "pack:EU:customs_value:NL:levy:IMPORT_VAT:NL"}
-      - {data: "pack:EU:customs_value:PL:levy:IMPORT_VAT:PL"}
-      - {data: "pack:EU:customs_value:PT:levy:IMPORT_VAT:PT"}
+      - {data: "pack:EU:customs_value:FR:2025-07-01..:levy:IMPORT_VAT:FR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01..:levy:IMPORT_VAT:GR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01..:levy:IMPORT_VAT:HR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01..:levy:IMPORT_VAT:HU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01..:levy:IMPORT_VAT:IE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01..:levy:IMPORT_VAT:IT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01..:levy:IMPORT_VAT:LT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01..:levy:IMPORT_VAT:LU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01..:levy:IMPORT_VAT:LV:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01..:levy:IMPORT_VAT:MT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01..:levy:IMPORT_VAT:NL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01..:levy:IMPORT_VAT:PL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01..:levy:IMPORT_VAT:PT:2025-07-01.."}
       - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:IMPORT_VAT:RO:2025-08-01.."}
-      - {data: "pack:EU:customs_value:SE:levy:IMPORT_VAT:SE"}
-      - {data: "pack:EU:customs_value:SI:levy:IMPORT_VAT:SI"}
+      - {data: "pack:EU:customs_value:SE:2025-07-01..:levy:IMPORT_VAT:SE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01..:levy:IMPORT_VAT:SI:2025-07-01.."}
       - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:IMPORT_VAT:SK:2025-01-01.."}
   - id: EU-IMPORT-DUTY-AND-VALUE
     country: EU
@@ -873,61 +873,61 @@ items:
     assumed: "Each member state's customs value row is CIF with two levies in order: customs duty at the goods' TARIC rate on the customs value, then import VAT on the customs value plus the duty (incidental expenses to the first place of destination are added to the value as entered)."
     used_in: Import levies per member state and landed cost (import-core, ADR 0236).
     why: A wrong base or order misstates import VAT on every import.
-    source: Directive 2006/112/EC arts. 85-86 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04); Regulation (EU) 952/2013 arts. 70-71.
+    source: Regulation (EU) No 952/2013 art. 56(1)-(2) (import duty based on the Common Customs Tariff) and arts. 70-71 (https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04); Council Regulation (EEC) No 2658/87 arts. 1-2 (Combined Nomenclature, TARIC rates of duty) (https://publications.europa.eu/resource/cellar/c5a368fa-fd18-4efb-ae18-e4ac4e83055c.0008.05/DOC_1, read 2026-12-04); Directive 2006/112/EC arts. 85-86 (EU Publications Office copy of OJ L 347, 11.12.2006, read 2026-12-04).
     expert: customs broker
     anchors:
-      - {data: "pack:EU:customs_value:AT"}
-      - {data: "pack:EU:customs_value:AT:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:BE"}
-      - {data: "pack:EU:customs_value:BE:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:BG"}
-      - {data: "pack:EU:customs_value:BG:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:CY"}
-      - {data: "pack:EU:customs_value:CY:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:CZ"}
-      - {data: "pack:EU:customs_value:CZ:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:DE"}
-      - {data: "pack:EU:customs_value:DE:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:DK"}
-      - {data: "pack:EU:customs_value:DK:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:AT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:AT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01.."}
+      - {data: "pack:EU:customs_value:BG:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CY:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01.."}
+      - {data: "pack:EU:customs_value:CZ:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01.."}
+      - {data: "pack:EU:customs_value:DK:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
       - {data: "pack:EU:customs_value:EE:2025-07-01.."}
       - {data: "pack:EU:customs_value:EE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
-      - {data: "pack:EU:customs_value:ES"}
-      - {data: "pack:EU:customs_value:ES:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:ES:2025-07-01.."}
+      - {data: "pack:EU:customs_value:ES:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
       - {data: "pack:EU:customs_value:FI:2024-09-01.."}
       - {data: "pack:EU:customs_value:FI:2024-09-01..:levy:CUSTOMS_DUTY:2024-09-01.."}
-      - {data: "pack:EU:customs_value:FR"}
-      - {data: "pack:EU:customs_value:FR:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:GR"}
-      - {data: "pack:EU:customs_value:GR:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:HR"}
-      - {data: "pack:EU:customs_value:HR:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:HU"}
-      - {data: "pack:EU:customs_value:HU:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:IE"}
-      - {data: "pack:EU:customs_value:IE:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:IT"}
-      - {data: "pack:EU:customs_value:IT:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:LT"}
-      - {data: "pack:EU:customs_value:LT:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:LU"}
-      - {data: "pack:EU:customs_value:LU:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:LV"}
-      - {data: "pack:EU:customs_value:LV:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:MT"}
-      - {data: "pack:EU:customs_value:MT:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:NL"}
-      - {data: "pack:EU:customs_value:NL:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:PL"}
-      - {data: "pack:EU:customs_value:PL:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:PT"}
-      - {data: "pack:EU:customs_value:PT:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:FR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:FR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:GR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HR:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:HU:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:IT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LU:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01.."}
+      - {data: "pack:EU:customs_value:LV:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:MT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:NL:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PL:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01.."}
+      - {data: "pack:EU:customs_value:PT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
       - {data: "pack:EU:customs_value:RO:2025-08-01.."}
       - {data: "pack:EU:customs_value:RO:2025-08-01..:levy:CUSTOMS_DUTY:2025-08-01.."}
-      - {data: "pack:EU:customs_value:SE"}
-      - {data: "pack:EU:customs_value:SE:levy:CUSTOMS_DUTY"}
-      - {data: "pack:EU:customs_value:SI"}
-      - {data: "pack:EU:customs_value:SI:levy:CUSTOMS_DUTY"}
+      - {data: "pack:EU:customs_value:SE:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01.."}
+      - {data: "pack:EU:customs_value:SI:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01.."}
       - {data: "pack:EU:customs_value:SK:2025-01-01.."}
       - {data: "pack:EU:customs_value:SK:2025-01-01..:levy:CUSTOMS_DUTY:2025-01-01.."}
   - id: EU-LOW-VALUE-DUTY
@@ -948,7 +948,7 @@ items:
     assumed: "From 1 January 2026 importers of CBAM goods need the authorised CBAM declarant status unless their CBAM goods stay at or below 50 tonnes net mass per calendar year (Regulation (EU) 2023/956 art. 2a, Annex VII, as amended by Regulation (EU) 2025/2083; hydrogen and electricity are outside the threshold); applications made by 31 March 2026 allow imports until the decision. The CBAM account number is free text. IOSS is not modelled as a registration (it is for sellers of low-value goods to consumers, not B2B importers)."
     used_in: Company registrations (SET-03) for EU importers.
     why: Importing CBAM goods above the threshold without the status means the goods are refused at import and penalties apply.
-    source: Regulation (EU) 2025/2083 amending Regulation (EU) 2023/956 (EU Publications Office copy of OJ L 2025/2083, 17.10.2025, read 2026-12-04); the Commission's CBAM pages.
+    source: Regulation (EU) 2023/956 arts. 4, 5(1) and 17 (EU Publications Office copy of OJ L 130, 16.5.2023, https://publications.europa.eu/resource/cellar/e5587bf5-f383-11ed-a05c-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04); Regulation (EU) 2025/2083 amending it, art. 2a, Annex VII and art. 17(7a) (EU Publications Office copy of OJ L 2025/2083, 17.10.2025, https://publications.europa.eu/resource/cellar/9e9e9b38-aaf1-11f0-89c6-01aa75ed71a1.0006.03/DOC_1, read 2026-12-04).
     expert: customs broker
     anchors:
       - {path: app/packs/eu/facts.py, text: "CBAM authorised declarant status and the 50 tonne threshold"}
