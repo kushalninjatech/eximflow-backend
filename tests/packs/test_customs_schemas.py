@@ -94,13 +94,14 @@ def test_a_valid_shipping_bill_has_no_issues_and_normalises_data() -> None:
 
 
 def test_types_without_a_schema_use_the_generic_one_for_their_direction() -> None:
-    ae = get_pack("AE")
+    # The global pack's types never get a schema (country packs do, ticket by ticket: AE #114).
+    ae = get_pack("_global")
     export = ae.declarations_for(TradeDirection.EXPORT)[0]
     assert schema_for(export) is GENERIC_EXPORT
     assert schema_for(ae.declarations_for(TradeDirection.IMPORT)[0]) is GENERIC_IMPORT
     assert {e.code for e in GENERIC_EXPORT.events} == {"release", "exit", "amendment"}
     assert "exit" not in {e.code for e in GENERIC_IMPORT.events}
-    d = DeclarationInput(direction=TradeDirection.EXPORT, base_currency="AED", data={"x": 1})
+    d = DeclarationInput(direction=TradeDirection.EXPORT, base_currency="USD", data={"x": 1})
     issues, _, _ = validate_declaration(ae, export, d)
     assert [i.code for i in issues] == ["field_unknown"]
 
@@ -221,8 +222,8 @@ def test_shipping_bill_facts_feed_incentives() -> None:
 
 
 def test_generic_types_have_no_facts() -> None:
-    export = get_pack("AE").declarations_for(TradeDirection.EXPORT)[0]
-    d = DeclarationInput(direction=TradeDirection.EXPORT, base_currency="AED")
+    export = get_pack("_global").declarations_for(TradeDirection.EXPORT)[0]
+    d = DeclarationInput(direction=TradeDirection.EXPORT, base_currency="USD")
     assert facts_of(export, d, frozenset()) == {}
 
 
