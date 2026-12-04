@@ -101,7 +101,7 @@ PACK = CountryPack(
         ),
     ),
     parameters=(*PARAMETERS, *LOW_VALUE_DUTY),  # --- #197 the EUR 3 low-value duty
-    registrations=(CBAM_DECLARANT,),  # --- #197
+    registrations=(CBAM_DECLARANT, *REGISTRATIONS),  # --- #197 CBAM declarant; #218 AEO, REX, BTI
     customs_systems=(
         "AES",
         "ICS2",
@@ -133,7 +133,6 @@ PACK = CountryPack(
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
     residency=RESIDENCY,
-    registrations=(*REGISTRATIONS,),  # --- #218 AEO, REX, BTI
 )
 
 
