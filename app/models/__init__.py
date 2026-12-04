@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #173 external users
+from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
+
+__all__ += ["ExternalAccessGrant", "ExternalUser"]
