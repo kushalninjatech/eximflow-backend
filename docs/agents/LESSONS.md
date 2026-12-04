@@ -16,6 +16,12 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Coordination between parallel orchestrator sessions
 
+### Another session's build agents wrote into my docs worktree (2026-12-04, s5 + de)
+- **Symptom:** eximflow-de's #220 and #199 builders, told to read LESSONS.md, appended entries to it in **my** `agents-lessons` worktree (where the file existed, before #446 merged): one local commit and one uncommitted edit.
+- **Cause:** the file existed only in that worktree, and "read and add lessons" was taken as permission to write there.
+- **Fix:** kept the entries, committed them locally, and shipped them in the next lessons PR.
+- **Rule:** build agents put new lessons in their own worktree's `.scratch/PR.md` under "Lessons". The orchestrator moves them into LESSONS.md in a docs PR. Agents never edit files in another worktree.
+
 ### Two sessions fixed the same dev breakage: dev ended up with neither copy (2026-12-04, s5 + f4)
 - **Symptom:** a train merge left the `# --- #40 AI runs API` block twice in `app/core/copy.py` (mypy: 8 `no-redef`). Session s5 opened #435 and session f4 opened #436, and each removed one copy. With both merged, mypy failed with `attr-defined` because the block was gone. #442 restored it.
 - **Cause:** both sessions saw dev red at the same time and neither checked for an open fix.
@@ -30,6 +36,18 @@ This file is append-only and not single-writer: any session or agent may add ent
 ---
 
 ## Country-pack tickets (E07)
+
+### Raising ROW_FLOOR automatically (2026-12-04, s5)
+- `uv run python scripts/agents/floor_auto.py <CC> <issue>` reads `tier_of(get_pack(code)).rows` and raises `pack_baseline.ROW_FLOOR[code]`, never lowering it. Run it on each pack ticket branch as an orchestrator commit.
+
+### EU and member-state tests pinned exact sets too (2026-12-04, #197 #211 #218)
+- **Symptom:** all three EU builders, running in parallel, stopped on six exact-set assertions:
+  - `test_pack_facts.py`: EU retention member states, IT retention codes, IT/FR e-invoice lists
+  - `test_registrations.py`: `codes("DE")`
+  - `test_country_packs_endpoints.py`: EU retention member states
+  - `test_eu_customs.py`: IMPORT_DECLARATION stays generic
+- **Fix:** one test-only branch, `t/packs-premise-eu`, merged into all three siblings, which checks the existing values are present. DE's own rows stay exact, because they test member-state isolation.
+- **Rule:** before dispatching a pack wave, grep that pack's tests for `== {`, `== [` and `codes(` on the lists the wave will extend, and fix those premises first in one test-only branch. That's cheaper than a stop per ticket.
 
 ### Deep-pack tickets stop on tests that pin today's pack contents (2026-12-04, #113 #129 #143 #159 #183 #114 #148)
 - **Symptom:** every builder stopped, correctly, because an existing test failed and the ticket forbids editing tests. Seen so far:
@@ -122,11 +140,17 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
+- **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
+- **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.
+- **Fix:** a per-ticket `approved` arg (e.g. "commits 702c7e80 and b5091e57: tests/packs/test_coverage.py, pack_baseline.py, test_ae.py") that the checker prompt includes.
+- **Rule:** whenever a branch carries orchestrator commits, pass `approved`.
+
 ### Stacking branches of different tickets: the expected conflicts (2026-12-04, s5)
 - `docs/reference/VERIFY.md`: generated. Take either side, then run `make verify-report`.
 - `tests/packs/test_coverage.py` EXPECTED: adjacent rows conflict. Keep "ours", then set each conflicting country's row to the value **computed on that branch** (snippet above). Never hard-code a row for a country whose ticket isn't on that branch yet: that made two intermediate dev commits fail `test_coverage[EU]`.
 - `docs/reference/verify_register.yaml`: two tickets appended blocks at the same spot. Keep both (`ours + theirs`), then check that the file still loads with `yaml.safe_load` and that each country's entry count matches its tickets.
-- `scripts/agents/train_resolve.py` can't do any of these: it stops on non-prefix hunks.
+- `scripts/agents/train_resolve.py` can't do any of these: it stops on non-prefix hunks. Use `uv run python scripts/agents/stack_fix.py <CC …>` instead: it handles all three and falls back to train_resolve for the rest.
 
 ### Build the next wave on the unmerged train tail (2026-12-04, s5)
 - **Problem:** waiting for a train's CI and its sequential merges (~35 min) before building the next ticket for the same country wastes time.
@@ -140,6 +164,10 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### zsh doesn't word-split $var (2026-12-04, s5)
+- **Symptom:** `for r in $refs` passed "a b" as one argument, so git merge failed on a bad ref.
+- **Rule:** in zsh, pass lists as function arguments (`run wt ref1 ref2` with `"$@"`) or use `${=refs}`.
 
 ### A scratch file named after a stdlib module breaks Python (2026-12-04, s5)
 - **Symptom:** `ImportError: cannot import name 'copy' from 'copy' (/…/scratchpad/copy.py)` when running a helper from the scratchpad.
