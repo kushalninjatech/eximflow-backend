@@ -4,15 +4,17 @@ read on, or says what is still to verify."""
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Final
 
 from app.core.constants import TradeDirection
-from app.packs.base import TRADE_RECORD_TYPES
+from app.packs.base import TRADE_RECORD_TYPES, PackParameter
 from app.packs.facts import (
     AdvanceFiling,
     CustomsValueRule,
     DeadlineEvent,
     Destination,
+    DocumentLanguageRule,
     FilingDeadline,
     FilingParty,
     HolidaySource,
@@ -276,3 +278,114 @@ RESIDENCY: Final = Residency(
         ),
     ),
 )
+
+
+# --- #183 US registrations, de minimis, no-VAT and no-proceeds facts, destination requirements
+# Sources read 2026-12-04. Registrations live in `app/packs/us/registrations.py`.
+
+_FR: Final = "https://www.govinfo.gov/content/pkg"
+FR_EO_14324: Final = f"{_FR}/FR-2025-08-05/pdf/2025-14897.pdf"  # 90 FR 37775
+FR_EO_14388: Final = f"{_FR}/FR-2026-02-25/pdf/2026-03829.pdf"  # 91 FR 9433
+FR_DE_MINIMIS_ALL_MODES: Final = f"{_FR}/FR-2026-06-24/html/2026-12670.htm"  # 91 FR 37789
+FR_DE_MINIMIS_POSTAL: Final = f"{_FR}/FR-2026-06-24/html/2026-12669.htm"  # 91 FR 37801
+PUB_L_119_21: Final = f"{_FR}/PLAW-119publ21/html/PLAW-119publ21.htm"
+DE_MINIMIS_SUSPENDED_FROM: Final = date(2025, 8, 29)
+DE_MINIMIS_REPEALED_FROM: Final = date(2027, 7, 1)
+
+DE_MINIMIS_PARAMETERS: Final = (
+    PackParameter(
+        key="section_321_de_minimis_suspended",
+        label="Section 321 de minimis ($800 duty-free entry) is suspended for all modes",
+        value="suspended",
+        sources=(FR_EO_14324, FR_EO_14388, FR_DE_MINIMIS_ALL_MODES, FR_DE_MINIMIS_POSTAL),
+        effective_from=DE_MINIMIS_SUSPENDED_FROM,
+        effective_to=DE_MINIMIS_REPEALED_FROM - timedelta(days=1),
+        applies_to=(
+            "imports by any mode (19 USC 1321(a)(2)(C); 19 CFR 10.151(b) and 145.31(b) since "
+            "24 June 2026); bona fide gifts under 1321(a)(2)(A) are not affected"
+        ),
+        verify=(
+            "Customs broker (US): confirm the suspension has applied without a gap since "
+            "29 August 2025 (E.O. 14324, continued by E.O. 14388, codified by CBP Dec. 26-12 "
+            "in 19 CFR 10.151(b) and 145.31(b) from 24 June 2026) and that no notice has lifted it."
+        ),
+    ),
+    PackParameter(
+        key="section_321_de_minimis_repealed",
+        label="Section 321 de minimis ends by statute",
+        value="repealed",
+        sources=(PUB_L_119_21, FR_DE_MINIMIS_ALL_MODES),
+        effective_from=DE_MINIMIS_REPEALED_FROM,
+        applies_to="imports by any mode (Pub. L. 119-21, section 70531(b))",
+        verify=(
+            "Customs broker (US): CBP's rule (91 FR 37789) says Pub. L. 119-21 terminated the de "
+            "minimis exemption effective 1 July 2027; confirm the enrolled text of section "
+            "70531(b) and whether it covers postal shipments too."
+        ),
+    ),
+)
+
+DOCUMENT_LANGUAGES: Final = (
+    DocumentLanguageRule(
+        document="CI",
+        languages=("en",),
+        rule=(
+            "The commercial invoice and its attachments for an import are in English or carry an "
+            "accurate English translation (19 CFR 141.86(d))."
+        ),
+        translations_allowed=True,
+        provenance=to_verify(
+            "https://www.law.cornell.edu/cfr/text/19/141.86",
+            what=(
+                "Customs broker (US): confirm 19 CFR 141.86(d) is the language rule for import "
+                "invoices and that a translation attached to a foreign-language invoice suffices."
+            ),
+        ),
+    ),
+    DocumentLanguageRule(
+        document="CUSTOMS_DEC",
+        languages=("en",),
+        rule=(
+            "The commodity description on the Electronic Export Information is reported in "
+            "English (15 CFR 30.6(b)(13)); entries are filed in ACE in English."
+        ),
+        translations_allowed=False,
+        provenance=to_verify(
+            "https://www.law.cornell.edu/cfr/text/15/30.6",
+            what=(
+                "Customs broker (US): confirm EEI descriptions must be in English and that import "
+                "entries (CBP Forms 3461 and 7501) are filed in English only."
+            ),
+        ),
+    ),
+)
+
+NO_FEDERAL_VAT_NOTE: Final = (
+    # TODO(verify): no federal VAT or GST on exports or imports; state and local sales taxes are
+    # out of scope. OECD Consumption Tax Trends 2024 and CRS R44342 say so; no statute states it.
+    "There is no federal VAT or GST: exports carry no federal tax to zero-rate and imports pay "
+    "no import VAT. State and local sales and use taxes are not covered here."
+)
+NO_PROCEEDS_REGIME_NOTE: Final = (
+    # TODO(verify): no export-proceeds regime (repatriation, surrender or bank reporting of trade
+    # proceeds); from prior knowledge only, no primary statement found.
+    "There is no export-proceeds regime: export earnings need not be brought back, converted or "
+    "reported to a bank by a deadline. Sanctions (OFAC) and anti-money-laundering rules still "
+    "apply to the payments."
+)
+DESTINATION_NOTES: Final = (
+    # 19 CFR 149.2 and 21 CFR 1.279 (ADVANCE_FILINGS above).
+    "Goods entering the US: an Importer Security Filing is due 24 hours before loading on the "
+    "vessel abroad, and food needs FDA prior notice before arrival (see the advance filings).",
+    # https://www.law.cornell.edu/uscode/text/16/3372 (read 2026-12-04).
+    # TODO(verify): which HTS chapters CBP/APHIS currently enforce the Lacey Act declaration for.
+    "Plants and plant products (Lacey Act, 16 USC 3372(f)): the importer files a declaration on "
+    "import with each plant's genus and species, the value, the quantity and the country of "
+    "harvest.",
+    # https://www.cbp.gov/trade/forced-labor/UFLPA (last modified 14 Sep 2026, read 2026-12-04).
+    "Goods made wholly or in part in Xinjiang, or by an entity on the UFLPA Entity List, are "
+    "presumed made with forced labour and refused entry unless the importer shows otherwise by "
+    "clear and convincing evidence (Uyghur Forced Labor Prevention Act, since 21 June 2022).",
+)
+NOTES: Final = (NO_FEDERAL_VAT_NOTE, NO_PROCEEDS_REGIME_NOTE, *DESTINATION_NOTES)
+# --- end #183

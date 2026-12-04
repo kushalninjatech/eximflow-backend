@@ -1816,6 +1816,91 @@ items:
       - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
       - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
+  # --- #183 US registrations, de minimis, no-VAT and no-proceeds facts
+  - id: US-IMPORTER-NUMBER-SSN-CBP
+    country: US
+    topic: Importer numbers without an EIN
+    assumed: The importer number is the EIN (9 digits, valid IRS prefix) with an optional 2-character branch suffix (no I, O or Z); importer numbers built on an SSN or assigned by CBP are refused (they can be kept as "Other registration").
+    used_in: US company registrations (IMPORTER_NUMBER), ISF and entry parties.
+    why: A sole proprietor without an EIN, or a foreign importer with a CBP-assigned number, can't record its importer number in the typed field.
+    source: 19 CFR 24.5(b)-(d) (https://www.law.cornell.edu/cfr/text/19/24.5, read 2026-12-04; ecfr.gov blocked automated reads) and CBP Form 5106 instructions.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "importer numbers built on an SSN"}
+  - id: US-CUSTOMS-BOND-NUMBER
+    country: US
+    topic: Customs bond number and term
+    assumed: A customs bond is recorded as free text (as issued by the surety); single transaction and continuous bonds both carry an expiry date, a continuous bond running one year from its effective date and each succeeding annual period until terminated.
+    used_in: US company registrations (CUSTOMS_BOND) and their renewal reminders.
+    why: A wrong term gives a renewal reminder on the wrong date, or none before a lapse that stops release of goods.
+    source: 19 CFR 142.4(a), 113.26, 113.27 (law.cornell.edu, read 2026-12-04) and CBP Form 301 (https://www.cbp.gov/sites/default/files/2024-05/cbp_form_301.pdf).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "the bond number's shape"}
+  - id: US-FDA-FACILITY-NUMBER
+    country: US
+    topic: FDA food facility registration number
+    assumed: The FDA food facility registration number is recorded as free text; the registration renews between 1 October and 31 December of each even-numbered year (21 CFR 1.230(b)).
+    used_in: US company registrations (FDA_FACILITY) and their renewal reminders; FDA prior notice.
+    why: Third-party sites describe an 11-digit number but no FDA page states it, so a typo isn't caught.
+    source: 21 CFR 1.225 and 1.230 (https://www.law.cornell.edu/cfr/text/21/1.230, read 2026-12-04); FDA Food Facility Registration user guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "the FDA food facility registration number's shape"}
+  - id: US-DE-MINIMIS
+    country: US
+    topic: Section 321 de minimis suspension and repeal
+    assumed: The $800 de minimis exemption has been suspended for every mode since 29 August 2025 (E.O. 14324, continued by E.O. 14388; 19 CFR 10.151(b) and 145.31(b) from 24 June 2026) until 30 June 2027, and ends by statute on 1 July 2027 (Pub. L. 119-21 section 70531(b), as CBP's rule reports it).
+    used_in: Pack parameters on SET-11 and GET /country-packs/US; import costing for low-value shipments.
+    why: If the suspension lapsed for a period, or the statute differs, duty estimates on low-value imports are wrong.
+    source: 90 FR 37775, 91 FR 9433, 91 FR 37789 (CBP Dec. 26-12), 91 FR 37801 (govinfo.gov, read 2026-12-04); Pub. L. 119-21.
+    expert: customs broker
+    anchors:
+      - {data: "pack:US:parameter:section_321_de_minimis_suspended"}
+      - {data: "pack:US:parameter:section_321_de_minimis_repealed"}
+  - id: US-DOCUMENT-LANGUAGES
+    country: US
+    topic: Invoice and declaration language
+    assumed: Import invoices are in English or carry an accurate English translation (19 CFR 141.86(d)); EEI commodity descriptions are in English (15 CFR 30.6(b)(13)) and entries are filed in English.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: A foreign-language invoice without a translation delays the entry.
+    source: 19 CFR 141.86 and 15 CFR 30.6 (law.cornell.edu, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {data: "pack:US:document_language:CI"}
+      - {data: "pack:US:document_language:CUSTOMS_DEC"}
+  - id: US-NO-FEDERAL-VAT
+    country: US
+    topic: No federal VAT
+    assumed: The US levies no federal VAT or GST, so exports carry no federal tax to zero-rate and imports pay no import VAT; state and local sales and use taxes are out of scope.
+    used_in: US pack notes (SET-11, GET /country-packs/US); invoice tax and import costing.
+    why: Stating "no VAT" wrongly would leave a tax off invoices or landed costs.
+    source: OECD Consumption Tax Trends 2024 (https://www.oecd.org/en/publications/consumption-tax-trends-2024_dcd4dd36-en/full-report/component-5.html) and CRS R44342 (https://www.congress.gov/crs_external_products/R/PDF/R44342/R44342.3.pdf), read 2026-12-04; no statute states an absence.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/us/facts.py, text: "no federal VAT or GST on exports or imports"}
+  - id: US-NO-PROCEEDS-REGIME
+    country: US
+    topic: No export-proceeds regime
+    assumed: The US has no rule requiring export proceeds to be repatriated, surrendered or reported to a bank by a deadline.
+    used_in: US pack notes (SET-11, GET /country-packs/US); realisation tracking stays off for US workspaces.
+    why: If such a rule applied, US exporters would miss a deadline we don't track.
+    source: IMF Annual Report on Exchange Arrangements and Exchange Restrictions (United States); Treasury and Federal Reserve rules. From prior knowledge only.
+    expert: banker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "no export-proceeds regime (repatriation"}
+  - id: US-LACEY-ACT-SCOPE
+    country: US
+    topic: Lacey Act plant declaration scope
+    assumed: The Lacey Act declaration (16 USC 3372(f)) is noted for plants and plant products in general; which HTS chapters CBP and APHIS currently enforce it for is not listed.
+    used_in: US pack destination notes (SET-11, GET /country-packs/US).
+    why: Importers of covered wood, paper or plant goods need the declaration at entry; the phased list decides who.
+    source: 16 USC 3372 (https://www.law.cornell.edu/uscode/text/16/3372, read 2026-12-04); USDA APHIS Lacey Act implementation schedule.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "enforce the Lacey Act declaration for"}
+  # --- end #183
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
