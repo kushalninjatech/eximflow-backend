@@ -145,7 +145,6 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
-<<<<<<< HEAD
 ### "Keep both" in the register duplicates a ticket that reaches a branch twice (2026-12-05, #176)
 - **Symptom:** `tests/scripts/test_verify_report.py::test_entries_are_complete` failed with `US-…: duplicate id` (10 ids). #176's branch started from #183's pre-review commit; stacking then merged #183's final branch and dev (#183 squashed), and the keep-both resolution kept #183's block twice.
 - **Fix:** keep one copy per id, the one identical to dev's (the reviewed, merged version); drop the rest. Check with `grep "^  - id: " docs/reference/verify_register.yaml | sort | uniq -d`.
@@ -156,8 +155,6 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Fix:** one argument combining both values (`registrations=(CBAM_DECLARANT, *REGISTRATIONS)`); for the conflicting block, take one side and re-apply the other ticket's line; keep both ADR sections; then `make verify-report`, because a pack edit after regeneration leaves VERIFY.md stale.
 - **Rule:** after stacking sibling tickets for the same pack, always run `make lint` (it catches the syntax error) and `make verify-report` before tests, and grep the pack call for repeated keywords: `grep -c "^    registrations=" app/packs/<cc>/pack.py`.
 
-=======
->>>>>>> origin/dev
 ### The checker fails on orchestrator-approved test edits (2026-12-04, s5)
 - **Symptom:** verify agents set pass=false and list orchestrator premise fixes and coverage-row commits as scope violations. That triggers an unneeded fix round, and the fix agent has to argue it away.
 - **Cause:** `verifyPrompt` in batch-wave.workflow.js never saw the ticket's `risks` text, which is where the approval was written.
@@ -182,6 +179,11 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### Never `git commit -a` right after a merge that may have conflicted (2026-12-05, s5)
+- **Symptom:** `git merge origin/dev && …; git commit -qam …` committed `<<<<<<<` markers into LESSONS.md and stack_fix.py. The merge had failed (a squash of the branch's own earlier PR), and `-a` staged the conflicted files as resolved.
+- **Fix:** restore the files from the pre-merge commit (a superset of dev's version here) and commit on top; the bad commit was never pushed.
+- **Rule:** after any merge, check `git diff --name-only --diff-filter=U` is empty before committing, and run `grep -rln '^<<<<<<<' .` before every push. For a branch whose earlier commits were squash-merged, take your side for the files that PR owned.
 
 ### zsh doesn't word-split $var (2026-12-04, s5)
 - **Symptom:** `for r in $refs` passed "a b" as one argument, so git merge failed on a bad ref.
