@@ -74,6 +74,7 @@ _NAMES = {
     ComposeDocType.LC_TERMS: "LC terms sheet",
     ComposeDocType.COA: "Certificate of analysis",
     ComposeDocType.CLP: "Container load plan",  # --- #274
+    ComposeDocType.LABELS: "Package labels",  # --- #324
 }
 
 

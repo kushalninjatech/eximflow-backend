@@ -351,6 +351,24 @@ clp:
   typical_note: "Capacities are typical figures for the container type; check the carrier's own."
   no_containers: "No containers on this shipment."
 
+# --- #324 package labels (ADR 0360)
+labels:
+  heading: "PACKAGE LABELS"
+  package: "Package"
+  pallet: "Pallet"
+  packages: "Packages"
+  consignee: "Consignee"
+  destination: "Destination"
+  marks: "Shipping marks"
+  description: "Goods"
+  batch: "Batch"
+  net: "N"
+  gross: "G"
+  kg: "KG"
+  dangerous: "Dangerous goods"
+  instructions: "Labelling instructions"
+# --- end #324
+
 # Wording the data of a bill of exchange and bank covering letter is built from (ADR 0095).
 coa:
   heading: "CERTIFICATE OF ANALYSIS"
@@ -417,6 +435,7 @@ document_types:
   BC: "Beneficiary certificate"
   SHIPPING_ADVICE: "Shipment advice"
   CLP: "Container load plan"
+  LABELS: "Package labels"
   PHYTO: "Phytosanitary certificate"
   HEALTH: "Health certificate"
   FUMIG: "Fumigation / ISPM 15 treatment certificate"

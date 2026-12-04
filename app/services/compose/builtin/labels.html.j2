@@ -1,0 +1,54 @@
+{% import "_macros.html" as m %}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ doc.type }} {{ doc.number }}</title>
+{# Package and pallet labels from the packing list (ADR 0360). Not built on _base.html: a label
+   sheet has no letterhead, and its page size is the label page. #}
+<style>
+{% if labels and labels.page_size == "100x150mm" %}
+@page { size: 100mm 150mm; margin: 4mm 4mm 7mm 4mm; }
+.label { width: 92mm; height: 138mm; }
+{% else %}
+@page { size: A4; margin: 8mm 8mm 10mm 8mm; }
+{% set h = {1: 277, 2: 138, 3: 91, 4: 68}[labels.rows if labels else 2] %}
+.label { width: {{ 96 if (labels and labels.columns == 2) else 194 }}mm; height: {{ h }}mm; float: left; }
+{% endif %}
+@page { @bottom-left { content: element(docline); } @bottom-right { content: "{{ t.common.page }} " counter(page) " {{ t.common.page_of }} " counter(pages); font-size: 6pt; } }
+.docline { position: running(docline); font-size: 6pt; color: #555; }
+body { font-family: "DejaVu Sans", "Helvetica", "Arial", sans-serif; font-size: 9pt; color: #111; margin: 0; }
+.sheet { page-break-after: always; overflow: hidden; }
+.sheet:last-child { page-break-after: auto; }
+.label { box-sizing: border-box; border: 0.5pt dashed #666; padding: 3mm; overflow: hidden; }
+.label .no { font-size: 20pt; font-weight: bold; }
+.label .to { font-size: 11pt; font-weight: bold; margin: 1mm 0; }
+.label .marks, .label .instructions { white-space: pre-line; }
+.label .goods { font-size: 10pt; margin: 1mm 0; }
+.label .weights { font-weight: bold; margin: 1mm 0; }
+.label .dg { border: 1pt solid #000; padding: 1mm; margin-top: 1mm; font-weight: bold; }
+.label .instructions { border-top: 0.4pt solid #999; margin-top: 1mm; padding-top: 1mm; font-size: 8pt; }
+.cap { color: #555; font-size: 7pt; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="docline">{{ m.f("doc.number", doc.number) }} {{ m.f("doc.date", doc.date) }}</div>
+{% if labels %}
+{% for page in labels.pages %}
+<div class="sheet">
+{% for l in page %}
+<div class="label">
+  <div class="no">{% if l.kind == "pallet" %}{{ t.labels.pallet }} {{ l.number }} &middot; {{ t.labels.packages }} {{ l.packages }}{% else %}{{ l.number }}{% endif %}</div>
+  {% if l.marks %}<div class="marks"><span class="cap">{{ t.labels.marks }}</span><br>{{ l.marks }}</div>{% endif %}
+  <div class="to">{{ labels.consignee }}{% if labels.destination %} / {{ labels.destination }}{% endif %}</div>
+  <div class="goods">{{ l.description }}{% if l.batch %} &middot; {{ t.labels.batch }} {{ l.batch }}{% endif %}</div>
+  {% if l.net_kg or l.gross_kg %}<div class="weights">{% if l.net_kg %}{{ t.labels.net }} {{ l.net_kg }} {{ t.labels.kg }}{% endif %}{% if l.net_kg and l.gross_kg %} / {% endif %}{% if l.gross_kg %}{{ t.labels.gross }} {{ l.gross_kg }} {{ t.labels.kg }}{% endif %}</div>{% endif %}
+  {% for d in l.dg %}<div class="dg">{{ d }}</div>{% endfor %}
+  {% if labels.buyer_labelling %}<div class="instructions">{{ labels.buyer_labelling }}</div>{% endif %}
+  </div>
+{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+</body>
+</html>
