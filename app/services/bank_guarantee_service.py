@@ -563,6 +563,7 @@ class BankGuaranteeService:
                 due_at=timer_due_at(on, zone),
                 payload={"threshold": threshold.value, "on": on.isoformat()},
                 dedupe_key=guarantee_timer_key(g.id, threshold.value, on.isoformat()),
+                rearm=True,
             )
 
     async def _event(self, g: BankGuarantee, type_: str, **extra: Any) -> None:
