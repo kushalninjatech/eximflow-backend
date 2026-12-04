@@ -51,6 +51,10 @@ const FIX_SCHEMA = {
 }
 
 const T = args.tickets
+// Per-ticket options besides n/repo/wt/branch/model/review/risks/extra:
+//   prebuilt: "<sha>"  skip the build (code already committed) and run check -> review -> fix
+//   base: "<ref>"      the branch starts from an unmerged train tail; checker and reviewer diff against it
+//   approved: "<text>" orchestrator-approved changes (premise fixes, coverage rows) the checker must not fail on
 
 function cmds(t) {
   if (t.repo === 'eximflow-frontend') {
@@ -64,7 +68,7 @@ function buildPrompt(t) {
   return `You are a senior ${role} engineer on EximFlow. Implement GitHub issue kushalninjatech/${t.repo}#${t.n} exactly as written.
 1. Read the ticket and its comments: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`.
 2. Read docs/AGENT_BRIEF.md (incl. "Lessons from review"), CLAUDE.md and docs/agents/TICKET_STANDARD.md in your worktree. The ticket wins where they differ.
-3. Worktree: ${t.wt}, already on branch ${t.branch} from origin/dev. Work ONLY there (cd into it for every command). Never touch the main checkouts or other worktrees.
+3. Worktree: ${t.wt}, already on branch ${t.branch} from ${t.base || 'origin/dev'}. Work ONLY there (cd into it for every command). Never touch the main checkouts or other worktrees.
 4. Migrations: keep the reserved revision id; down_revision = current head on your branch (\`uv run alembic heads\`). One head on your branch.
 5. Verification: ${cmds(t)}
 6. Commit on your branch in small commits (message ends with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"). Do not push, merge or rebase.
@@ -78,14 +82,14 @@ function verifyPrompt(t, round) {
   return `You are the EximFlow orchestrator's checker. Independently re-run the checks for kushalninjatech/${t.repo}#${t.n} (${round}); do not trust the builder's pasted output.
 Worktree: ${t.wt} (branch ${t.branch}). Read-only: do NOT edit, commit, push or fix anything.
 1. \`gh issue view ${t.n} -R kushalninjatech/${t.repo}\` — note the Owns / append-only lists and the test files named in Verification.
-2. Scope: \`git -C ${t.wt} diff --stat origin/dev...HEAD\` and \`git -C ${t.wt} diff origin/dev...HEAD --name-status -- tests\`. Flag files outside Owns/append-only/generated files, and any EXISTING test file modified or deleted. Confirm the worktree is clean (\`git status --porcelain\` ignoring .scratch).
+2. Scope: \`git -C ${t.wt} diff --stat ${t.base || 'origin/dev'}...HEAD\` and \`git -C ${t.wt} diff ${t.base || 'origin/dev'}...HEAD --name-status -- tests\`. Flag files outside Owns/append-only/generated files, and any EXISTING test file modified or deleted. Confirm the worktree is clean (\`git status --porcelain\` ignoring .scratch).
 3. Run: ${cmds(t)}
-Return pass=true only if every command passed. Keep failures short (command + key error lines).`
+${t.approved ? 'Orchestrator-approved changes (NOT scope violations, do not fail on them): ' + t.approved + '\n' : ''}Return pass=true only if every command passed and there is no scope violation beyond the approved changes. Keep failures short (command + key error lines).`
 }
 
 function reviewPrompt(t) {
   return `You are a senior reviewer. Review one implementation of kushalninjatech/${t.repo}#${t.n}. Read the ticket and comments (\`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`). Standard: docs/agents/TICKET_STANDARD.md §8 and docs/AGENT_BRIEF.md "Lessons from review".
-Code: worktree ${t.wt}; diff \`git -C ${t.wt} diff origin/dev...HEAD\`. Static checks and tests already pass. Read-only (never edit/commit); hermetic tests allowed; Docker tests only via scripts/agents/docker-gate.sh.
+Code: worktree ${t.wt}; diff \`git -C ${t.wt} diff ${t.base || 'origin/dev'}...HEAD\`. Static checks and tests already pass. Read-only (never edit/commit); hermetic tests allowed; Docker tests only via scripts/agents/docker-gate.sh.
 Look for real defects: AC not actually met or not actually tested (tests that assert nothing or copy the implementation), tenant isolation/RLS gaps, missing permission checks, status-before-version order, archived-row guards, money/decimal/currency-minor-unit errors, append-only violations in shared files, migration not reversible or wrong RLS, contract drift from the ticket (route/field/error-code names), user-facing copy containing "agent", invented library APIs. ${t.risks || ''}
 Severity: blocker = wrong behaviour, data/safety/tenant risk or an unproven AC; should-fix = convention/test-quality gap a reviewer would bounce; nit = optional. Be concrete (file:line). Keep the defect list under ~450 words total.`
 }
@@ -96,7 +100,7 @@ function fixPrompt(t, review, verify) {
   review.defects.filter(d => d.severity !== 'nit').forEach(d => items.push(`[${d.severity}] ${d.where}: ${d.what}`))
   const nits = review.defects.filter(d => d.severity === 'nit').map(d => `${d.where}: ${d.what}`)
   return `You are a senior engineer on EximFlow doing the fix round for kushalninjatech/${t.repo}#${t.n}. Another engineer built it; a blind reviewer and a checker found the defects below.
-Worktree: ${t.wt} (branch ${t.branch}); work only there. Read the ticket (\`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`), docs/AGENT_BRIEF.md "Lessons from review", then the diff (\`git diff origin/dev...HEAD\`).
+Worktree: ${t.wt} (branch ${t.branch}); work only there. Read the ticket (\`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`), docs/AGENT_BRIEF.md "Lessons from review", then the diff (\`git diff ${t.base || 'origin/dev'}...HEAD\`).
 Defects to fix (numbered):
 ${items.map((x, i) => `${i + 1}. ${x}`).join('\n')}
 ${nits.length ? 'Nits (fix only if trivial and inside Owns):\n' + nits.map(x => '- ' + x).join('\n') : ''}
@@ -108,7 +112,7 @@ Commit (message ends with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.co
 phase('Build')
 const results = await pipeline(
   T,
-  t => agent(buildPrompt(t), { label: `build:#${t.n}`, phase: 'Build', model: t.model, schema: BUILD_SCHEMA }),
+  t => t.prebuilt ? Promise.resolve({ status: 'done', sha: t.prebuilt, summary: 'prebuilt (resumed at review)' }) : agent(buildPrompt(t), { label: `build:#${t.n}`, phase: 'Build', model: t.model, schema: BUILD_SCHEMA }),
   async (build, t) => {
     if (!build || build.status !== 'done') return { t, build, outcome: 'stopped' }
     const verify = await agent(verifyPrompt(t, 'after build'), { label: `verify:#${t.n}`, phase: 'Verify', model: 'sonnet', effort: 'low', schema: VERIFY_SCHEMA })
