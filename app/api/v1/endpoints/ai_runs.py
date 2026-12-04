@@ -67,14 +67,14 @@ async def list_ai_runs(
 
 
 @router.get(
-    "/runs/{run_id}",
+    "/runs/{ai_run_id}",
     response_model=AIRunDetailRead,
     operation_id="get_ai_run",
     summary="One AI run with its provider calls and linked records",
     openapi_extra=screens("AI-13"),
 )
-async def get_ai_run(run_id: Annotated[uuid.UUID, Path()], service: Service) -> AIRunDetailRead:
-    return await service.get_run(run_id)
+async def get_ai_run(ai_run_id: Annotated[uuid.UUID, Path()], service: Service) -> AIRunDetailRead:
+    return await service.get_run(ai_run_id)
 
 
 @router.get(
