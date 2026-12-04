@@ -7185,6 +7185,15 @@ SI_FIELD_LABELS: Final[dict[str, str]] = {
 EVENT_LINES.update({"shipment.si_updated": "{ref}: shipping instructions changed"})
 
 
+# --- #249 CAMT.053 bank statements
+PAYMENTS.update(
+    {
+        "statement_unsupported": "We can't import this statement: {detail}",
+        "statement_invalid": "This statement file is damaged or not valid: {detail}",
+    }
+)
+
+
 # --- #173 external users
 EXTERNAL_USERS: Final[dict[str, str]] = {
     "not_found": "We couldn't find that outside person.",
