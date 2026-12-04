@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 
 from app.core.constants import TradeDirection
+from app.packs.ae import customs
 from app.packs.ae.facts import (
     CALENDAR,
     CT_LAW,
+    CUSTOMS_VALUE_RULES,
     DOCUMENT_LANGUAGES,
     E_INVOICE,
     RESIDENCY,
@@ -49,7 +51,11 @@ PACK = CountryPack(
     # needs FTA approval (art. 58).
     # TODO(verify): January as the default financial-year start for UAE companies.
     fiscal_year_start_month=1,
-    # TODO(verify): GCC Common Customs Tariff moved to 12-digit codes in 2022; 8 still seen.
+    # The Integrated Customs Tariff (12 digits: 6 HS + 2 GCC + 4 national) is phased in from Aug
+    # 2025 for GCC trade and imports; free-zone declarations other than GCC trade and exports to
+    # the rest of the world keep 8 digits, and 8-digit codes stay accepted until further notice
+    # (Dubai Customs Notices 10/2025 and 02/2026). The schedule takes both lengths in both
+    # directions; the declaration schemas warn on the length a flow doesn't take (`customs.py`).
     tariff=TariffSchedule(name="GCC Common Customs Tariff", import_digits=(8, 12)),
     tax_ids=(
         TaxIdType(
@@ -61,8 +67,20 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EXPORT_DECLARATION", "Export declaration", EXPORT, "Mirsal 2 / ATLP"),
-        DeclarationType("IMPORT_DECLARATION", "Import declaration", IMPORT, "Mirsal 2 / ATLP"),
+        DeclarationType(
+            "EXPORT_DECLARATION",
+            "Export declaration",
+            EXPORT,
+            "Mirsal 2 / ATLP",
+            schema=customs.EXPORT_DECLARATION,
+        ),
+        DeclarationType(
+            "IMPORT_DECLARATION",
+            "Import declaration",
+            IMPORT,
+            "Mirsal 2 / ATLP",
+            schema=customs.IMPORT_DECLARATION,
+        ),
         DeclarationType("TRANSIT_DECLARATION", "Transit declaration", IMPORT),
     ),
     incentive_programs=(
@@ -112,4 +130,7 @@ PACK = CountryPack(
     calendar=CALENDAR,
     document_languages=DOCUMENT_LANGUAGES,
     # --- end #113
+    # --- #114 UAE customs
+    customs_value=CUSTOMS_VALUE_RULES,
+    # --- end #114
 )

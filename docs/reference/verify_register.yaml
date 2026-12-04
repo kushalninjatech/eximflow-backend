@@ -393,6 +393,162 @@ items:
     anchors:
       - {data: "pack:MX:document_language:RECORDS"}
   # --- end #143
+  # --- #148 MX customs
+  - id: MX-PEDIMENTO-NUMBER
+    country: MX
+    topic: Pedimento number layout
+    assumed: "A pedimento number is 15 digits: validation year (2), customs office of clearance (2), patent or authorisation (4, zero padded), last digit of the current year (1) and a sequence per office from 000001 (6); printed with two spaces between groups except between the year digit and the sequence, so up to two spaces are accepted at those three places. A sequence of 000000 is refused; a year, office or patent that disagrees with the declaration is a warning, and so is a number typed with spaces (the core stores the number as typed)."
+    used_in: Pedimento de exportación and de importación forms (CUS-01..CUS-07), duplicate-number checks.
+    why: A wrong layout refuses real pedimentos or lets typos through and links documents to the wrong pedimento.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, encabezado field 1.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the 15-digit pedimento number layout"}
+  - id: MX-ADUANA-SECCION
+    country: MX
+    topic: Customs office-section codes
+    assumed: Office-section codes are 3 digits (office 2 + section 1); only the shape is checked, not the list of appendix 1.
+    used_in: Pedimento office of clearance and entry/exit office; MVE office.
+    why: A real office could be refused if the shape is wrong; an unknown office isn't caught.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 1 and encabezado fields 8 and 31.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "customs office-section codes are 3 digits"}
+  - id: MX-PARTIDA-FIELDS
+    country: MX
+    topic: Partida tariff and valuation fields
+    assumed: Each partida takes the TIGIE fracción (8 digits) and its NICO (2 digits), vinculación 0-2 and the valuation method of appendix 11 (1-6 on imports, 0 on exports only).
+    used_in: Pedimento lines.
+    why: A wrong shape refuses real lines or accepts a fracción without its NICO.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, partidas fields 2-5 and appendix 11.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "partida fracción (8 digits) + NICO (2 digits)"}
+      - {path: app/packs/mx/customs.py, text: "the valuation method codes of Anexo 22 appendix 11"}
+  - id: MX-CLAVES-PEDIMENTO
+    country: MX
+    topic: Claves de pedimento
+    assumed: The 76 claves of Anexo 22 appendix 2 as published on 15-01-2026 are current; any other clave is refused.
+    used_in: Pedimento clave field (filters, the register's scheme column).
+    why: A clave added later would be refused; a removed one still accepted.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 2.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the claves de pedimento of Anexo 22 appendix 2"}
+  - id: MX-REGIMENES
+    country: MX
+    topic: Regímenes aduaneros
+    assumed: The ten regímenes of Anexo 22 appendix 16 (IMD, EXD, ITR, ITE, ETR, ETE, DFI, RFE, TRA, RFS) are current and offered on both export and import pedimentos.
+    used_in: Pedimento régimen field.
+    why: A missing régimen can't be recorded.
+    source: RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, appendix 16.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the regímenes of Anexo 22 appendix 16"}
+  - id: MX-PEDIMENTO-EVENTS
+    country: MX
+    topic: Pedimento events
+    assumed: The payment is a date on the pedimento (Anexo 22 field 33); the automated selection mechanism's clearance (desaduanamiento) clears it, the goods' exit marks an export's exit, and a rectification (clave R1, new number) amends it.
+    used_in: Customs declaration events, regulatory track (cleared), export evidence.
+    why: The wrong event clears a shipment before customs has, or misses the exit an export needs.
+    source: Ley Aduanera arts. 43 and 89 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15); RGCE 2026 Anexo 22, DOF 15-01-2026 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/anexos/Anexo22delasRGCEpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-20 (sat.gob.mx answered 504); the 2026 amendments (DOF 20-05-2026, 22-09-2026) were not read in full, fields 1, 8 and 33.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the pedimento events (modulación/desaduanamiento"}
+  - id: MX-MVE
+    country: MX
+    topic: Manifestación de valor (MVE)
+    assumed: The MVE (formato E2) is recorded by its e-document with the importer's RFC, the pedimento number, the COVE (número del acuse de valor), valuation method and vinculación; no shape is checked for the e-document or the COVE, and formato E2's own fields (Anexo 1) were not read.
+    used_in: MVE record (import), the pedimento's e-document field.
+    why: The MVE is required for each import; a missing field means the record can't stand in for the filed format.
+    source: RGCE 2026 rules 1.5.1 and 1.9.16-1.9.18, DOF 27-12-2025 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf), read 2026-12-04 on the Internet Archive copy of 2026-03-25; RGCE Anexo 1 formato E2 not read.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/mx/customs.py, text: "the MVE e-document and COVE shapes"}
+  - id: MX-CUSTOMS-VALUE
+    country: MX
+    topic: Customs value basis
+    assumed: The customs value is the transaction value plus commissions, packing, transport, insurance and related costs to the place of importation (CIF), and the levies are charged IGI, DTA, IVA in that order.
+    used_in: Import costing and landed cost (import-core, ADR 0236).
+    why: A wrong basis under- or over-states every duty and tax on the import.
+    source: Ley Aduanera arts. 56 fr. I, 64, 65 and 80 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value"}
+  - id: MX-IGI
+    country: MX
+    topic: Impuesto General de Importación
+    assumed: The IGI is the TIGIE line's rate on the customs value.
+    used_in: Import levies (import-core).
+    why: The IGI is the base of the DTA and IVA lines that follow.
+    source: Ley Aduanera arts. 64 and 80 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, Internet Archive copy of 2026-11-15), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value:levy:IGI"}
+  - id: MX-DTA
+    country: MX
+    topic: Derecho de trámite aduanero
+    assumed: DTA is 8 per thousand (0.8%) of the value for the IGI on definitive imports; the fixed amounts per operation of LFD art. 49 fr. II-VII (IMMEX, temporary, exempt, transits, rectifications) aren't modelled.
+    used_in: Import levies (import-core).
+    why: A temporary or IMMEX import charged 0.8% instead of the fixed amount overstates its cost.
+    source: Ley Federal de Derechos art. 49, last reform DOF 13-11-2026 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LFD.pdf, Internet Archive copy of 2026-12-03), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:customs_value:levy:DTA"}
+  - id: MX-IMPORT-IVA
+    country: MX
+    topic: Import IVA
+    assumed: Import IVA is 16% on the value for the IGI plus the IGI and the DTA; other contributions paid on the import (cuotas compensatorias, IEPS, ISAN) also go into its base but aren't listed as levies.
+    used_in: Import levies (import-core).
+    why: A wrong base or rate misstates the IVA paid at import and the credit taken later.
+    source: Ley del IVA arts. 1 and 27 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, Internet Archive copy of 2026-11-26), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:customs_value:levy:IVA"}
+  # --- end #148
+  # --- #151 MX tax
+  - id: MX-EXPORT-ZERO-RATE
+    country: MX
+    topic: IVA 0% on exported goods
+    assumed: Goods exported definitively (Ley Aduanera) by a company resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I); the export invoice is a CFDI with the Complemento de Comercio Exterior (key cfdi_comercio_exterior) when the export is definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19), the folio fiscal is stated on the A1 pedimento when the export is a sale (RGCE 2026 rule 3.1.38), the pedimento (CUSTOMS_DEC) is the evidence of the definitive export with no deadline found for obtaining it, and no invoice legend is required (none found).
+    used_in: Export invoice tax treatment (INV-*, invoice-tax epic #7), which requires the CFDI folio fiscal.
+    why: A wrong treatment charges 16% IVA on an export, or an invoice without the complement is refused at customs.
+    source: Ley del IVA art. 29, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, Internet Archive copy of 2026-11-26); RMF 2026 rule 2.7.1.19, DOF 28-12-2025 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf, Internet Archive copy of 2026-11-07; the five 2026 amendments were not read); RGCE 2026 rule 3.1.38 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf, Internet Archive copy of 2026-03-25). All read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
+  - id: MX-CFDI
+    country: MX
+    topic: CFDI 4.0 and its folio fiscal
+    assumed: Every sale, domestic or export, is invoiced with a CFDI 4.0 stamped by SAT or an authorised certification provider (PAC) that validates it, assigns the folio and adds SAT's seal (CFF arts. 29, 29 Bis); exports of goods not sold or given free need a CFDI too; the folio fiscal is the Timbre Fiscal Digital 1.1 UUID, 36 characters in the RFC 4122 form (hex digits in 8-4-4-4-12 groups); the Comercio Exterior complement is version 2.0.
+    used_in: Invoice e-invoice reference (folio fiscal) for Mexican workspaces (INV-*, invoice-tax epic #7); EximFlow records it and never stamps or cancels a CFDI.
+    why: A wrong reference shape refuses real folios or accepts typos, and an invoice is linked to the wrong CFDI.
+    source: CFF arts. 29, 29 Bis and 29-A, last reform DOF 09-04-2026 (https://www.diputados.gob.mx/LeyesBiblio/pdf/CFF.pdf, Internet Archive copy of 2026-11-26); RMF 2026 rule 2.7.1.19 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf, Internet Archive copy of 2026-11-07); SAT XSDs TimbreFiscalDigitalv11.xsd (copy of 2026-10-31), cfdv40.xsd (copy of 2026-10-31) and ComercioExterior20.xsd (copy of 2024-09-09) under https://www.sat.gob.mx/sitio_internet/cfd/. All read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:e_invoice:CFDI"}
+  - id: MX-PROSEC
+    country: MX
+    topic: PROSEC sectoral promotion programmes
+    assumed: Authorised producers import their sector's listed goods at the PROSEC preferential general import duty rate when used to make the sector's goods (arts. 4-5); authorisation lasts a year and renews on the annual report (art. 7); the report is due by the last working day of April, the programme is suspended without it and ends if still missing on the last working day of June (art. 8); other uses owe the duty with adjustment and surcharges (art. 10). Read in the Secretaría de Economía's compilation, which carries amendments to 10-07-2003 only; the DOF 23-04-2026 decree amending art. 5 was read, later changes to arts. 3, 4, 7, 8 and 10 were not.
+    used_in: Refund and incentive tracker (PROSEC listed as a relief, no deadlines tracked).
+    why: A changed report date or condition would be shown wrong; the programme carries no claim windows, so no deadline is computed from it.
+    source: Decreto por el que se establecen diversos Programas de Promoción Sectorial, DOF 02-08-2002 (https://www.economia.gob.mx/files/transparencia/D33.pdf, read live 2026-12-04); decree of DOF 23-04-2026 (https://dof.gob.mx/nota_detalle_popup.php?codigo=5785818, Internet Archive copy of 2026-10-01, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {data: "pack:MX:programme:PROSEC"}
+  - id: MX-NO-PROCEEDS-RULE
+    country: MX
+    topic: No export-proceeds repatriation rule
+    assumed: Mexico has no rule that makes exporters repatriate or convert export proceeds. None was found, but no source read states the absence either; Banco de México's page says only that the peso has floated freely, set by the market, since 22 December 1994, which is context, not proof. The pack note says "No export-proceeds repatriation rule found (to verify)".
+    used_in: Mexico pack notes (country pack detail, SET-11); no realisation tracking for Mexican workspaces.
+    why: If a repatriation or reporting duty exists, exporters would miss it.
+    source: Banco de México, "Ventas directas de dólares en el mercado" (https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html), read 2026-12-04; Ley Monetaria and Ley del Banco de México not read.
+    expert: banker
+    anchors:
+      - {path: app/packs/mx/pack.py, text: "no rule makes Mexican exporters repatriate or convert export proceeds"}
+  # --- end #151
 
   # ------------------------------------------------------------------------- UAE
   - id: AE-TRN-PREFIX
@@ -408,13 +564,13 @@ items:
   - id: AE-GCC-TARIFF-DIGITS
     country: AE
     topic: GCC tariff digits
-    assumed: Both 8- and 12-digit GCC Common Customs Tariff codes are accepted.
-    used_in: Product classification, customs declarations.
-    why: Declarations may need 12 digits since 2022.
-    source: GCC Unified Customs Tariff 2022 (UAE Federal Authority for Identity, Citizenship, Customs and Port Security).
+    assumed: "Both 8- and 12-digit codes are accepted (#114): the 12-digit Integrated Customs Tariff (6 HS + 2 GCC + 4 national) is phased in from Aug 2025 for GCC trade and imports into the local market; 12-digit codes may not be used on free-zone declarations other than GCC trade, movements between or within free zones, transshipment, transit or local exports to the rest of the world (using them there may be penalised), which keep 8 digits; Dubai Customs accepts 8-digit codes on every declaration until further notice (Customs Notice 02/2026). A declaration marked gcc_trade, or an import not marked free_zone, takes 12 digits (an 8-digit line warns tariff_code_8_digits); any other declaration, including an export not marked gcc_trade, takes 8 digits (a 12-digit line warns tariff_code_12_digits). Neither length is ever an error. Abu Dhabi (ATLP) is assumed to follow the same phases."
+    used_in: Product classification, customs declarations (AE export and import schemas, tariff_code_8_digits and tariff_code_12_digits warnings).
+    why: Refusing 8 digits would block declarations customs accepts (and exports to the rest of the world may not use 12 yet); accepting 8 after the flexibility ends lets wrong codes through.
+    source: "Dubai Customs: phases of implementing the Integrated Customs Tariff (12 digit); compliance with Customs Notice 10/2025; Customs Notice 02/2026 (dubaicustoms.gov.ae), read 2026-12-04. Still to read: Abu Dhabi Customs' own notice and any Dubai notice after 02/2026 that ends the flexibility."
     expert: customs broker
     anchors:
-      - {path: app/packs/ae/pack.py, text: "GCC Common Customs Tariff moved to 12-digit"}
+      - {path: app/packs/ae/customs.py, text: "whether a later Dubai or Abu Dhabi customs notice ends the 8-digit"}
       - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
   # --- #113 UAE identity and record keeping
   - id: AE-CUSTOMS-CLIENT-CODE
@@ -489,6 +645,88 @@ items:
     anchors:
       - {path: app/packs/ae/facts.py, text: "whether UAE tax records or tax invoices must be kept or issued in Arabic"}
   # --- end #113
+  # --- #114 UAE customs
+  - id: AE-DECLARATION-NUMBER
+    country: AE
+    topic: Customs declaration number shape
+    assumed: Export and import declaration numbers (Mirsal 2, ATLP) are kept as issued, with no shape check.
+    used_in: "AE export and import declarations (CUS-04): the declaration number."
+    why: Without a shape a mistyped number is accepted; a wrong shape would refuse real declarations.
+    source: GCC Common Customs Law arts. 19 and 47 (customs.gov.om copy), read 2026-12-04; no published Mirsal 2 or ATLP number format found.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "the shape of a Mirsal 2 / ATLP declaration number"}
+  - id: AE-DECLARATION-CLIENT-CODE
+    country: AE
+    topic: Customs client code on declarations
+    assumed: Every AE export and import declaration carries the clearing emirate's customs client code (required field, kept as issued).
+    used_in: "AE export and import declarations (CUS-04): customs_client_code."
+    why: A declaration without the code can't be traced to the company's registration with that emirate's customs, and the FTA asks for it to reverse-charge import VAT.
+    source: Dubai Customs Customs Policies Booklet, Client Registration for Acquiring Customs Code (dubaicustoms.gov.ae); VAT Executive Regulation art. 48(1)(c) (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "every export and import declaration carries the clearing emirate"}
+  - id: AE-DECLARATION-IMPORTER-TRN
+    country: AE
+    topic: Importer TRN on import declarations
+    assumed: The importer's TRN (15 digits, AE TRN validator) goes on the import declaration when the importer is VAT-registered and is left out otherwise.
+    used_in: "AE import declarations (CUS-04): importer_trn."
+    why: The TRN is how the import VAT is reverse-charged; a missing TRN means VAT is paid before release.
+    source: VAT Executive Regulation arts. 48 and 50 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "the importer's TRN on an import declaration"}
+  - id: AE-EXIT-CERTIFICATE
+    country: AE
+    topic: Exit certificate as the export's exit event
+    assumed: Customs issues an exit (export) certificate with its own number once it has verified the goods left the State; recording it marks the export declaration exited, and it is the official evidence of export for VAT (Executive Regulation art. 30(4)(a)).
+    used_in: "AE export declarations (CUS-04): exit_certificate event; VAT export evidence (AE tax ticket)."
+    why: Without the certificate the export isn't proven for zero-rating; marking exit on another document could overstate the evidence.
+    source: Dubai Customs Services Guide 2025 v9, Submit Refund Claim (exit/entry certificate as proof of export by sea, air or land; dubaicustoms.gov.ae); VAT Executive Regulation art. 30 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "customs' exit certificate, with its number, marks the export"}
+  - id: AE-TARIFF-FLOW-FLAGS
+    country: AE
+    topic: Free-zone and GCC-trade flags for tariff digits
+    assumed: "A declaration is a free-zone one (free_zone) when goods enter, leave, or move between or within free zones; an import from a free zone into the local market is not (it takes 12 digits under phase 2). GCC trade (gcc_trade) means goods going to, or coming from, another GCC state; the user sets both flags, nothing derives them."
+    used_in: "AE export and import declarations (CUS-04): free_zone, gcc_trade; the tariff-digit warnings."
+    why: A wrong flag turns the right tariff length into a warning, and the wrong one into silence.
+    source: Dubai Customs, compliance with Customs Notice 10/2025 and phases of implementing the Integrated Customs Tariff (dubaicustoms.gov.ae), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "which declarations count as free-zone ones for the 8-digit rule"}
+  - id: AE-CUSTOMS-VALUE
+    country: AE
+    topic: Customs value of imports (CIF)
+    assumed: The customs value of imports is the transaction value plus transport, loading, unloading, handling and insurance to the port or place of importation (CIF), in every emirate.
+    used_in: Import declarations and import costing (customs value rule, ADR 0236).
+    why: A wrong basis misstates every duty and import VAT amount.
+    source: GCC Common Customs Law art. 26 and Rules of Implementation ch. 1 art. 1 IV.B.1 (vii)-(viii) (customs.gov.om copy); Dubai Customs FAQ (customs value based on CIF), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:AE:customs_value"}
+  - id: AE-CUSTOMS-DUTY
+    country: AE
+    topic: Customs duty rate
+    assumed: Customs duty is 5% of the CIF value as the general rate of the GCC Common Customs Tariff; a tariff line's own rate applies where it differs (exempt goods, alcohol 50%, cigarettes 100%).
+    used_in: Import costing (customs value levies, ADR 0236).
+    why: Duty estimates on goods with another rate would be wrong.
+    source: Dubai Customs FAQ (rate of customs duty); GCC Common Customs Law arts. 9-10 (customs.gov.om copy), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:AE:customs_value:levy:CUSTOMS_DUTY"}
+  - id: AE-IMPORT-VAT
+    country: AE
+    topic: VAT on imports
+    assumed: Import VAT is 5% of the customs value plus customs duty (and excise tax where due); a registered importer reverse-charges it on the VAT return when it gives the FTA its customs registration number, otherwise it is paid before release.
+    used_in: Import costing (customs value levies, ADR 0236); the AE tax ticket's reverse-charge treatment.
+    why: A wrong base or treatment misstates the cash paid at the border and the VAT return.
+    source: Federal Decree-Law No. 8 of 2017 arts. 3, 35, 48, 49 (mof.gov.ae consolidation 3.12.25); VAT Executive Regulation arts. 48, 50 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:customs_value:levy:IMPORT_VAT"}
+  # --- end #114
 
   # ------------------------------------------------------------------------- others
   - id: BD-STAT-SUFFIX
@@ -2118,6 +2356,110 @@ items:
       - {path: docs/adr/0395-accounting-sync.md, text: "whose invoice lines need an item"}
       - {path: docs/adr/0395-accounting-sync.md, text: "for the adapter tickets"}
 
+  # --- #183 US registrations, de minimis, no-VAT and no-proceeds facts
+  - id: US-IMPORTER-NUMBER-SSN-CBP
+    country: US
+    topic: Importer numbers without an EIN
+    assumed: The importer number is the EIN (9 digits, valid IRS prefix) with an optional 2-character branch suffix (no I, O or Z); importer numbers built on an SSN or assigned by CBP are refused (they can be kept as "Other registration").
+    used_in: US company registrations (IMPORTER_NUMBER), ISF and entry parties.
+    why: A sole proprietor without an EIN, or a foreign importer with a CBP-assigned number, can't record its importer number in the typed field.
+    source: 19 CFR 24.5(b)-(d) (https://www.ecfr.gov/current/title-19/part-24/section-24.5, read 2026-12-04) and CBP Form 5106 instructions.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "importer numbers built on an SSN"}
+  - id: US-CUSTOMS-BOND-NUMBER
+    country: US
+    topic: Customs bond number and term
+    assumed: A customs bond is recorded as free text (as issued by the surety); single transaction and continuous bonds both carry an expiry date, a continuous bond running one year from its effective date and each succeeding annual period until terminated.
+    used_in: US company registrations (CUSTOMS_BOND) and their renewal reminders.
+    why: A wrong term gives a renewal reminder on the wrong date, or none before a lapse that stops release of goods.
+    source: 19 CFR 142.4(a), 113.26, 113.27 (https://www.ecfr.gov/current/title-19/part-142/section-142.4, https://www.ecfr.gov/current/title-19/part-113/section-113.26, https://www.ecfr.gov/current/title-19/part-113/section-113.27, read 2026-12-04) and CBP Form 301 (https://www.cbp.gov/sites/default/files/2024-05/cbp_form_301.pdf).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "the bond number's shape"}
+  - id: US-FDA-FACILITY-NUMBER
+    country: US
+    topic: FDA food facility registration number
+    assumed: The FDA food facility registration number is recorded as free text; the registration renews between 1 October and 31 December of each even-numbered year (21 CFR 1.230(b)).
+    used_in: US company registrations (FDA_FACILITY) and their renewal reminders; FDA prior notice.
+    why: Third-party sites describe an 11-digit number but no FDA page states it, so a typo isn't caught.
+    source: 21 CFR 1.225 and 1.230 (https://www.ecfr.gov/current/title-21/part-1/section-1.225, https://www.ecfr.gov/current/title-21/part-1/section-1.230, read 2026-12-04); FDA Food Facility Registration user guide.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/registrations.py, text: "the FDA food facility registration number's shape"}
+  - id: US-DE-MINIMIS
+    country: US
+    topic: Section 321 de minimis suspension and repeal
+    assumed: The $800 de minimis exemption has been suspended for every mode since 29 August 2025 (E.O. 14324, continued by E.O. 14388; from 24 June 2026 also 19 CFR 10.151(b) for non-postal modes, CBP Dec. 26-12, and 19 CFR 145.31(b) for the international postal network, CBP Dec. 26-13) until 30 June 2027, and ends by statute on 1 July 2027 (Pub. L. 119-21 section 70531(b), as CBP's rule reports it).
+    used_in: Pack parameters on SET-11 and GET /country-packs/US; import costing for low-value shipments.
+    why: If the suspension lapsed for a period, or the statute differs, duty estimates on low-value imports are wrong.
+    source: 90 FR 37775, 91 FR 9433, 91 FR 37789 (CBP Dec. 26-12, amends 19 CFR 10.151(b), effective 24 June 2026), 91 FR 37801 (CBP Dec. 26-13, amends 19 CFR 145.31(b), that amendment effective 24 June 2026) (govinfo.gov, read 2026-12-04); Pub. L. 119-21 (https://www.govinfo.gov/content/pkg/PLAW-119publ21/html/PLAW-119publ21.htm).
+    expert: customs broker
+    anchors:
+      - {data: "pack:US:parameter:section_321_de_minimis_suspended"}
+      - {data: "pack:US:parameter:section_321_de_minimis_repealed"}
+  - id: US-DOCUMENT-LANGUAGES
+    country: US
+    topic: Invoice and declaration language
+    assumed: Import invoices are in English or carry an accurate English translation (19 CFR 141.86(d)); EEI commodity descriptions are in English (15 CFR 30.6(a)(13)); whether import entries (CBP Forms 3461 and 7501) must be filed in English is not sourced and is left to the expert check.
+    used_in: Document languages (doc-languages, ADR 0243).
+    why: A foreign-language invoice without a translation delays the entry.
+    source: 19 CFR 141.86(d) (https://www.ecfr.gov/current/title-19/part-141/section-141.86) and 15 CFR 30.6(a)(13) (https://www.ecfr.gov/current/title-15/part-30/section-30.6), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:US:document_language:CI"}
+      - {data: "pack:US:document_language:CUSTOMS_DEC"}
+  - id: US-NO-FEDERAL-VAT
+    country: US
+    topic: No federal VAT
+    assumed: The US levies no federal VAT or GST, so exports carry no federal tax to zero-rate and imports pay no import VAT; state and local sales and use taxes are out of scope.
+    used_in: US pack notes (SET-11, GET /country-packs/US); invoice tax and import costing.
+    why: Stating "no VAT" wrongly would leave a tax off invoices or landed costs.
+    source: OECD Consumption Tax Trends 2024 (https://www.oecd.org/en/publications/consumption-tax-trends-2024_dcd4dd36-en/full-report/component-5.html) and CRS R44342 (https://www.congress.gov/crs_external_products/R/PDF/R44342/R44342.3.pdf), read 2026-12-04; no statute states an absence.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/us/facts.py, text: "no federal VAT or GST on exports or imports"}
+  - id: US-NO-PROCEEDS-REGIME
+    country: US
+    topic: No export-proceeds regime
+    assumed: The US has no rule requiring export proceeds to be repatriated, surrendered or reported to a bank by a deadline.
+    used_in: US pack notes (SET-11, GET /country-packs/US); realisation tracking stays off for US workspaces.
+    why: If such a rule applied, US exporters would miss a deadline we don't track.
+    source: IMF Annual Report on Exchange Arrangements and Exchange Restrictions, United States country chapter (https://www.imf.org/en/Publications/Annual-Report-on-Exchange-Arrangements-and-Exchange-Restrictions; the country chapters are in the subscription AREAER database, https://www.elibrary-areaer.imf.org, not read); Treasury and Federal Reserve rules. From prior knowledge only.
+    expert: banker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "no export-proceeds regime (repatriation"}
+  - id: US-LACEY-ACT-SCOPE
+    country: US
+    topic: Lacey Act plant declaration scope
+    assumed: The Lacey Act declaration (16 USC 3372(f)) is noted for plants and plant products in general; which HTS chapters CBP and APHIS currently enforce it for is not listed.
+    used_in: US pack destination notes (SET-11, GET /country-packs/US).
+    why: Importers of covered wood, paper or plant goods need the declaration at entry; the phased list decides who.
+    source: 16 USC 3372(f) (https://www.govinfo.gov/content/pkg/USCODE-2024-title16/html/USCODE-2024-title16-chap53-sec3372.htm, 2024 edition, read 2026-12-04); USDA APHIS Lacey Act implementation schedule.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "enforce the Lacey Act declaration for"}
+  - id: US-ISF-FDA-PRIOR-NOTICE-NOTE
+    country: US
+    topic: ISF and FDA prior notice destination note
+    assumed: The destination note sums up the advance filings as an Importer Security Filing due 24 hours before lading on the vessel abroad and FDA prior notice for food before arrival.
+    used_in: US pack destination notes (SET-11, GET /country-packs/US).
+    why: The note shortens two rules; ISF applies to vessel cargo only and FDA prior notice runs 2 to 8 hours before arrival by mode (before dispatch for mail), so a reader could take a shortcut as the rule.
+    source: 19 CFR 149.2(b) (https://www.ecfr.gov/current/title-19/part-149/section-149.2) and 21 CFR 1.279 (https://www.ecfr.gov/current/title-21/part-1/section-1.279), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "the ISF and FDA prior notice summary"}
+  - id: US-UFLPA-PRESUMPTION
+    country: US
+    topic: UFLPA rebuttable presumption at entry
+    assumed: Goods made wholly or in part in Xinjiang, or by an entity on the UFLPA Entity List, are presumed made with forced labour and refused entry unless the importer shows otherwise by clear and convincing evidence; the presumption applies since 21 June 2022.
+    used_in: US pack destination notes (SET-11, GET /country-packs/US).
+    why: An importer sourcing from the region or a listed entity needs supply-chain evidence ready before shipping, or the goods are detained.
+    source: CBP, Uyghur Forced Labor Prevention Act (https://www.cbp.gov/trade/forced-labor/UFLPA, last modified 14 Sep 2026, read 2026-12-04).
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/facts.py, text: "the UFLPA rebuttable presumption at entry"}
+  # --- end #183
   # --- #159 ZA identity
   # ------------------------------------------------------------------------- South Africa
   - id: ZA-CUSTOMS-CLIENT-SHAPE
@@ -2256,6 +2598,244 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
   # --- end #129
+  # --- #167 ZA money
+  # ------------------------------------------------------------------------- South Africa
+  - id: ZA-EXPORT-PROCEEDS-PERIOD
+    country: ZA
+    topic: Export proceeds realisation period (exchange control)
+    assumed: The full foreign currency proceeds of goods exported for sale abroad are received within six months from the date of shipment; EximFlow counts from the invoice date (never later than shipment); the period has no start date because the Manual states none; credit of up to 12 months an authorised dealer allowed is not applied automatically; it is recorded as an extension request (ZA-REALISATION-EXTENSION).
+    used_in: Realisation deadline of South African export invoices (realisation tracker, RLS-*).
+    why: A wrong period shows exporters a proceeds deadline that is too late (a breach of Exchange Control Regulation 6) or too early.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {data: "pack:ZA:period:..:all"}
+      - {path: app/packs/za/payments.py, text: "six months from the date of shipment (B.18(B)(i)(b)); the Manual gives no start"}
+  - id: ZA-REALISATION-EXTENSION
+    country: ZA
+    topic: Credit of up to 12 months, recorded as an extension of the realisation period
+    assumed: An authorised dealer may authorise an exporter to grant a foreign importer credit of up to 12 months when the credit is necessary in the trade or protects or captures an export market; the 12 months count from the date of shipment, so an extension request is checked (advisory) against six months past the six-month deadline; the scheme has no write-off or reduction rule.
+    used_in: Realisation requests (ZA extension rule and its limit `credit_up_to_12_months`, ADR 0375, ADR 0331).
+    why: If the 12 months count from another date, or the dealer's authority must come before shipment, the warning shows on the wrong requests and a deadline moves when it should not.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {path: app/packs/za/payments.py, text: "the 12-month credit an authorised dealer may authorise"}
+  - id: ZA-EXPORT-PROCEEDS-PARAMETERS
+    country: ZA
+    topic: Export credit, sale of proceeds and sale of goods exported
+    assumed: An authorised dealer may allow credit of up to 12 months to a foreign importer; the proceeds are offered for sale to an authorised dealer within 30 days of becoming entitled to them (or kept under the CFC account rules); goods exported for sale abroad are sold within six months from the date of shipment.
+    used_in: South Africa pack parameters (SET-11) and the realisation scheme's notes.
+    why: Wrong limits mislead exporters about their exchange control duties to their authorised dealer.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(a), (b) and (d), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {data: "pack:ZA:parameter:export_credit_max_months"}
+      - {data: "pack:ZA:parameter:export_proceeds_sale_days"}
+      - {data: "pack:ZA:parameter:export_goods_sale_months"}
+      - {path: app/packs/za/payments.py, text: "the 12-month credit, the 30-day sale and the six-month sale"}
+  - id: ZA-SCHEDULE-4-REBATE
+    country: ZA
+    topic: Schedule 4 rebate export periods (rebate items 470.02 and 470.03)
+    assumed: Goods under rebate item 470.03/00.00/01.00 or 02.00 are exported within 12 months from the date of entry, under 470.03/00.00/03.00 within 3 years, and goods under 470.02 within 6 months; the Commissioner may extend in exceptional circumstances on an application made before the period ends; other Schedule 4 items carry no period here.
+    used_in: Refund and relief tracker (INC-01), Schedule 4 rebate claim types and their deadlines.
+    why: A wrong period lets rebated goods stay past the deadline, making the rebated duty payable.
+    source: Customs and Excise Act Schedule 4 Part 3, rebate item 470.00 Notes 3 and 4 (SARS consolidated text dated 2026-11-06); SARS guide CE15 (20 March 2024); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:programme:SCHEDULE_4_REBATE"}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_01:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_02:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_03:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_02:.."}
+      - {path: app/packs/za/programmes.py, text: "the export periods of Schedule 4 Part 3 Note 3"}
+  - id: ZA-SCHEDULE-5-DRAWBACK
+    country: ZA
+    topic: Schedule 5 drawback claim window and process
+    assumed: A drawback application is lodged after export, with proof of export, within six months of the date of export (from SARS guide CE15, which has no binding legal effect); claimants register before exporting and show the drawback item and CPC on the export declaration; item 521.00 claims are submitted within 12 months of the ITAC permit's issue (not computed). The deadline is shown but a late claim is not blocked.
+    used_in: Refund and relief tracker (INC-01), Schedule 5 drawback deadline and blockers.
+    why: If the statutory limit (ss.75(14), 76(4), 76B) differs, the tracker shows the wrong deadline, and SARS rejects time-expired claims without discretion.
+    source: SARS guide CE15 An Overview of Manufacturing Rebate and Drawback Procedures §4 (20 March 2024); SARS SC-DT-C-13 Refunds and Drawbacks External Policy rev 22 (effective 30 June 2025) §2, §2.3.2, §2.6.4-2.6.5; Schedule 5 Notes 1, 5, 7, 8 and Part 1 Notes 6, 8 (SARS consolidated text dated 2026-01-01); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:programme:SCHEDULE_5_DRAWBACK"}
+      - {data: "pack:ZA:window:SCHEDULE_5_DRAWBACK:.."}
+      - {path: app/packs/za/programmes.py, text: "six months from the date of export to lodge a drawback"}
+  # --- end #167
+  # --- #134 Canadian customs
+  - id: CA-CERS-PROOF-OF-REPORT
+    country: CA
+    topic: CERS proof-of-report number shape
+    assumed: "The proof of report takes the three D20-1-1 Appendix D formats: CERS, the exporter's authorization ID (2 letters + 4 digits), the submission date (YYYYMMDD) and a CBSA sequence number of 1 to 11 digits, 15 to 25 characters (e.g. AB123420200320101); G7 EDI, 17 characters (authorization ID, year and month, 5-digit sequence, e.g. RC123420121012345), which the CERS outline takes; and the Summary Reporting Program, SUM + 4 digits (SUM9999) or for monthly CERS reports SUM9999 + the authorization ID + YYYYMM (19 characters). Other shapes are refused; a date (or month) part that isn't one is a warning."
+    used_in: "CA export declarations (CUS-04): the proof-of-report number."
+    why: A wrong shape refuses a real proof of report or lets a typo through, and the carrier is given a wrong number.
+    source: CBSA Memorandum D20-1-1 Appendix D (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html) and the CERS technical guide Appendix A element 0 (https://www.cbsa-asfc.gc.ca/prog/cers-scde/ch25/eccrdcers-deccescde-11-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the proof-of-report number is AA9999 + YYYYMMDD + 1 to 11 digits (CERS, G7 EDI"}
+  - id: CA-CERS-NDR-CODES
+    country: CA
+    topic: No Declaration Required (NDR) codes
+    assumed: "NDR1 to NDR16 are the exemption codes of D20-1-1 Appendix B; NDR1 to NDR8, NDR10 to NDR14 and NDR16 are for non-restricted goods only (Appendix B words each for non-restricted goods; NDR16, \"Other (this includes non-restricted goods used for unique situations)\", is read the stricter way); NDR9 (a visiting force's arms) and NDR15 (emergency exports of non-restricted goods, or National Defence goods reported orally, which may be restricted) stay open to restricted goods because the declaration can't tell NDR15's two parts apart. Restricted goods with a non-restricted code are refused. With an NDR code whose conditions hold, no proof of report is needed."
+    used_in: "CA export declarations (CUS-04): the NDR code field, the not-required outcome and the declaration_required fact."
+    why: A wrong code or condition marks a reportable export as exempt (an unreported export) or asks for a declaration that isn't needed.
+    source: CBSA Memorandum D20-1-1, Exporter reporting (24 October 2024), para. 25 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html); CBSA Exporters' guide to reporting (https://www.cbsa-asfc.gc.ca/services/export/guide-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the NDR codes NDR1 to NDR16 and what each covers"}
+      - {path: app/packs/ca/customs.py, text: "which NDR codes restricted goods can never use"}
+  - id: CA-CERS-US-DESTINATIONS
+    country: CA
+    topic: Exports to the United States
+    assumed: The United States includes Puerto Rico and the US Virgin Islands; non-restricted goods for consumption there need no declaration (NDR1), and restricted goods going there need their permit but no declaration (para. 12), also when a (wrong, non-restricted) NDR code was given; goods transiting the US to a third country are not exempt.
+    used_in: "CA export declarations (CUS-04): the NDR1 check and restricted goods to the US."
+    why: A wrong destination list exempts exports that must be reported, or asks for declarations that aren't needed.
+    source: CBSA Memorandum D20-1-1, definitions and paras. 12, 13 and 23 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "NDR1 and the restricted-goods rule cover US, PR and VI"}
+  - id: CA-CERS-LOW-VALUE
+    country: CA
+    topic: Low-value export exemption (NDR2)
+    assumed: Non-restricted commercial goods valued at less than CAD 2,000 need no declaration, measured on the declaration's value in Canadian dollars (the shipment's total, as para. 23 counts it). Without a value in Canadian dollars (no value, or base and declared currencies both other than CAD) the condition can't be checked, so the export is not marked exempt (declaration required, with a warning asking for the value).
+    used_in: "CA export declarations (CUS-04): the NDR2 check."
+    why: Measuring per line instead of per shipment exempts exports worth CAD 2,000 or more.
+    source: CBSA Memorandum D20-1-1 para. 25, para. 23 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD 2,000 low-value exemption (NDR2)"}
+  - id: CA-CERS-LINES
+    country: CA
+    topic: CERS line data
+    assumed: CERS lines take the 8-digit Canadian Export Classification (dots dropped) and the value FOB place of exit.
+    used_in: "CA export declarations (CUS-04): line fields hs_code and value."
+    why: A wrong digit count refuses real classifications or records codes CERS rejects.
+    source: CBSA Exporters' guide to reporting (https://www.cbsa-asfc.gc.ca/services/export/guide-eng.html) and CERS technical guide Appendix A elements 5.6.1.1 and 5.6.2.3 (https://www.cbsa-asfc.gc.ca/prog/cers-scde/ch25/eccrdcers-deccescde-11-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "CERS lines take the 8-digit Canadian Export Classification"}
+  - id: CA-CERS-EVENTS
+    country: CA
+    topic: Export declaration events
+    assumed: Recording the proof of report clears the export declaration (the carrier needs it before the goods leave Canada); the exit and amendments follow.
+    used_in: "CA export declarations (CUS-04/05) and the regulatory track."
+    why: Clearing on the wrong event moves the shipment's regulatory track too early or too late.
+    source: CBSA Memorandum D20-1-1 para. 47 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "recording the proof of report clears the export declaration"}
+  - id: CA-CAD-TRANSACTION-NUMBER
+    country: CA
+    topic: CAD transaction number
+    assumed: The CAD transaction number is 14 digits (the first five may be a CBSA-issued client number); the same number is used to release and to account for the goods.
+    used_in: "CA Commercial Accounting Declarations (CUS-04): the number and transaction_number."
+    why: A wrong shape refuses real CADs or lets a typo link the wrong release.
+    source: CBSA Memorandum D17-1-10, Coding of Customs Accounting Documents (21 October 2024), field 15 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d17/d17-1-10-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD transaction number is 14 digits"}
+  - id: CA-CAD-FIELDS
+    country: CA
+    topic: CAD importer and classification fields
+    assumed: The CAD names the importer by its BN15 with the RM account (123456789RM1234, required) and its release date; each line takes the 10-digit Customs Tariff classification number (printed 1234.56.78.90).
+    used_in: "CA Commercial Accounting Declarations (CUS-04): importer_rm, release_date and line tariff_code."
+    why: A wrong shape refuses real CADs or records an importer or classification the CBSA rejects.
+    source: CBSA Memorandum D17-1-10 fields 1, 17 and 34 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d17/d17-1-10-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD importer field is the BN15 with the RM account"}
+      - {path: app/packs/ca/customs.py, text: "CAD lines take the 10-digit classification number"}
+  - id: CA-CAD-DEADLINE
+    country: CA
+    topic: CAD accounting deadline
+    assumed: Goods released before accounting are accounted for within five business days after release, counted on the CA calendar from the day after release (release day is day 0); for goods released on a weekend or holiday the first business day after release is counted as day 1 (a Saturday 5 December 2026 release is due Friday 11 December), which may be a business day earlier than the CBSA's if C288 counts it as day 0.
+    used_in: "CA Commercial Accounting Declarations: the CAD_ACCOUNTING_DEADLINE (calendars, ADR 0280). Not yet shown to a workspace: ADVANCE_FILINGS takes only FilingDeadlines (hours before or the end of a day up to a transport event) and no customs consumer reads a pack Deadline yet (core gap for epic #7)."
+    why: A late CAD draws an AMPS penalty (C288); a wrong count shows the wrong due date.
+    source: Accounting for Imported Goods and Payment of Duties Regulations (SOR/86-1062) s.10 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-86-1062/page-2.html) and CBSA AMPS contravention C288 (https://www.cbsa-asfc.gc.ca/trade-commerce/amps/contraventions-infractions/c288-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD is due five business days after release on the CA calendar"}
+  - id: CA-CUSTOMS-VALUE
+    country: CA
+    topic: Value for duty and import levies
+    assumed: The value for duty is the transaction value less transport and insurance from the place of direct shipment to Canada (FOB basis); customs duty, SIMA duties, excise duty and excise tax are on top, and GST is 5% of the value for duty plus those duties and taxes.
+    used_in: Import declarations and landed cost (import-core, ADR 0236).
+    why: A wrong basis or GST base misstates duty and GST on every import.
+    source: Customs Act ss.47-48 (https://laws-lois.justice.gc.ca/eng/acts/C-52.6/page-8.html); Excise Tax Act ss.212 and 215 (https://laws-lois.justice.gc.ca/eng/acts/E-15/section-212.html, https://laws-lois.justice.gc.ca/eng/acts/E-15/section-215.html); CBSA Memorandum D17-1-10 fields 49, 91 and 93; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:customs_value"}
+      - {data: "pack:CA:customs_value:levy:DUTY"}
+      - {data: "pack:CA:customs_value:levy:SIMA"}
+      - {data: "pack:CA:customs_value:levy:EXCISE"}
+      - {data: "pack:CA:customs_value:levy:EXCISE_TAX"}
+      - {data: "pack:CA:customs_value:levy:GST"}
+  # --- end #134
+  # --- #140 Canadian incentives
+  - id: CA-DRAWBACK
+    country: CA
+    topic: Duty drawback claim window, claim types and process
+    assumed: "A drawback claim (Form K32, CARM Client Portal) is filed within four years after the imported goods were released (five for spirits, wine or beer under Customs Tariff s.89(1)(b)); a claim filed later is refused, so the window lapses. The window counts from the release date, recorded as the claim's import date. The goods are exported (or deemed exported) before the claim; equivalent goods of the same class are exported within two years of release; waivers (K32A/K32B) come from every other eligible claimant; interest runs from the 91st day after the claim is received; GST/HST is never drawn back."
+    used_in: "CA incentive claims (INC-01): the DRAWBACK programme, its claim types, steps, records, blocker rules and deadline; SET-11 parameter drawback_interest_from_day."
+    why: A wrong window or anchor shows a deadline after the claim has already lapsed, or blocks a claim that is still in time; until verified the deadline shows marked to verify and the lapse blocker stays off.
+    source: Customs Tariff ss.89, 96-97, 113(3)(c), 119 and 127 (https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-113.html, current to 2026-11-12); Goods Imported and Exported Refund and Drawback Regulations SOR/96-42 ss.4 and 10 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-96-42/FullText.html); CBSA Memoranda D7-4-2 (21 October 2024) paras. 4-17 and 29 (PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/d7/d7-4-2-eng.pdf; the HTML page is a stub linking to it) and D7-4-3 (21 October 2024, PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-3-eng.pdf); Imported Goods Records Regulations s.2; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:programme:DRAWBACK"}
+      - {data: "pack:CA:window:DRAWBACK:.."}
+      - {data: "pack:CA:window:DRAWBACK/SPIRITS_WINE_BEER:.."}
+      - {data: "pack:CA:parameter:drawback_interest_from_day"}
+  - id: CA-DUTIES-RELIEF
+    country: CA
+    topic: Duties Relief Program (duty deferral) export deadlines and process
+    assumed: "Goods imported under a Duties Relief Program licence (Form K90; licence number on the CAD) are exported within four years after release, two years for goods made with equivalent goods of the same class, five years for spirits, wine or beer; past the deadline the deferred duties become payable (the window doesn't lapse a claim). Duties on goods that stop qualifying are paid by CAD adjustment within 90 days; exports to the US or Mexico are reported and their customs duties paid within 60 days; records are kept six years after the relief is granted; no period-closing return is prescribed."
+    used_in: "CA incentive claims and the duty-relief ledger (INC-01): the DUTY_DEFERRAL programme, its claim types, relief terms, steps, records and deadlines; SET-11 parameters duty_relief_cusma_report_days and duty_relief_record_retention."
+    why: A wrong export deadline lets goods stay past the limit and duties fall due unexpectedly, or warns too early.
+    source: Customs Tariff ss.89 and 95 (https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-89.html, https://laws-lois.justice.gc.ca/eng/acts/C-54.011/section-95.html); Duties Relief Regulations SOR/96-44 s.7 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-96-44/FullText.html); CBSA Memoranda D7-4-1 (12 November 2024) paras. 6-27 (PDF, https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-1-eng.pdf; the HTML page still shows the 2015 text) and D7-4-3 para. 29 (https://www.cbsa-asfc.gc.ca/publications/dm-md/pdf/d7-4-3-eng.pdf); Imported Goods Records Regulations s.3.1(d) (https://laws-lois.justice.gc.ca/eng/regulations/SOR-86-1011/FullText.html); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:programme:DUTY_DEFERRAL"}
+      - {data: "pack:CA:window:DUTY_DEFERRAL:.."}
+      - {data: "pack:CA:window:DUTY_DEFERRAL/EQUIVALENT:.."}
+      - {data: "pack:CA:window:DUTY_DEFERRAL/SPIRITS_WINE_BEER:.."}
+      - {data: "pack:CA:parameter:duty_relief_cusma_report_days"}
+      - {data: "pack:CA:parameter:duty_relief_record_retention"}
+  - id: CA-EDC
+    country: CA
+    topic: Export Distribution Centre program conditions
+    assumed: "A GST/HST registrant engaged exclusively in commercial activities may be authorized (Form GST528) to use an EDC certificate if it won't substantially alter property, keeps value added on customers' goods to 10% from non-basic services or 20% in total, and has an export revenue percentage of at least 90%; the authorization ends three years after it takes effect and is deemed revoked after a year under 80%. No claim window applies."
+    used_in: "CA incentive programmes (INC-01): the EDC programme's steps, records and notes; SET-11 parameters edc_export_revenue_min and edc_authorization_years."
+    why: A wrong threshold tells a business it qualifies when it doesn't, and GST/HST must then be self-assessed with interest.
+    source: Excise Tax Act s.273.1 (https://laws-lois.justice.gc.ca/eng/acts/E-15/section-273.1.html, current to 2026-11-12); CRA GST/HST bulletin B-088 (October 2001, https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/b-088/export-distribution-centre-program.html); CRA form GST528 page (https://www.canada.ca/en/revenue-agency/services/forms-publications/forms/gst528.html); read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:CA:programme:EDC"}
+      - {data: "pack:CA:parameter:edc_export_revenue_min"}
+      - {data: "pack:CA:parameter:edc_authorization_years"}
+  - id: CA-NO-PROCEEDS
+    country: CA
+    topic: No export-proceeds or exchange-control regime
+    assumed: Canada has no rule on realising or repatriating export proceeds and no exchange controls, so the CA pack has no realisation scheme (realisation is None) and says so in its notes.
+    used_in: "CA pack notes; proceeds tracking (none for CA: no realisation deadline or certificate)."
+    why: If a reporting or repatriation duty exists, Canadian exporters get no deadline for it.
+    source: "No Canadian primary source states it; secondary: US International Trade Administration, Canada Country Commercial Guide, Trade Financing, Foreign Exchange Controls (https://www.trade.gov/country-commercial-guides/canada-trade-financing, published 2026-04-30), read 2026-12-04: Canada does not restrict the movement of funds into or out of the country or the buying or selling of foreign currency."
+    expert: banker
+    anchors:
+      - {path: app/packs/ca/pack.py, text: "Canada has no export-proceeds or exchange-control regime"}
+  # --- end #140
+
+  # --- #249 CAMT.053 statements
+  - id: GLOBAL-CAMT053-PATHS
+    country: global
+    topic: ISO 20022 camt.053 element paths per message version
+    assumed: Entries, amounts, booking status (`Sts` text in .02, `Sts/Cd` later), value date, references and payer name (`Dbtr/Nm`, `Dbtr/Pty/Nm` from .08) sit at the paths in the statement parser docstring for versions .02 to .13; a batched entry's per-transaction amount is `TxDtls/Amt` or `AmtDtls/TxAmt/Amt`.
+    used_in: Bank statement import (camt.053 parser), receipts created from credits.
+    why: A wrong path silently drops a payer name, a reference or a whole line from a real bank file, so receipts fail to match.
+    source: ISO 20022 message definitions, camt.053.001 Bank-to-Customer Statement (iso20022.org); the catalogue refused our fetch on 2026-12-04.
+    expert: banker
+    anchors:
+      - {path: app/services/payments/statements.py, text: "paths are not re-checked against the catalogue"}
+  # --- end #249
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

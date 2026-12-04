@@ -21,17 +21,22 @@ from app.packs.base import (
     normalize_tax_id,
 )
 from app.packs.facts import Residency
+from app.packs.mx.customs import MVE, PEDIMENTO_EXPORT, PEDIMENTO_IMPORT
 from app.packs.mx.facts import (
     CALENDAR,
     CCOM,
     CFF,
     CUSTOMS_FILE,
+    CUSTOMS_VALUE_RULES,
     DOCUMENT_LANGUAGES,
+    E_INVOICE,
     LADUA,
     RETENTION,
+    TAX_TREATMENTS,
     TRADE_RECORDS,
 )
 from app.packs.mx.immex import IMMEX, IVA_IEPS_CERT, PARAMETERS
+from app.packs.mx.programmes import PROSEC
 from app.packs.mx.registrations import REGISTRATIONS
 from app.validators.codes import ValidationCode
 from app.validators.result import Result, failed, passed
@@ -126,15 +131,19 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("PEDIMENTO_EXPORT", "Pedimento de exportación", EXPORT, "VUCEM"),
-        DeclarationType("PEDIMENTO_IMPORT", "Pedimento de importación", IMPORT, "VUCEM"),
-        DeclarationType("MVE", "Manifestación de valor (MVE)", IMPORT, "VUCEM"),
+        # #148: pedimento and MVE schemas (RGCE 2026 Anexo 22, rule 1.5.1).
+        DeclarationType(
+            "PEDIMENTO_EXPORT", "Pedimento de exportación", EXPORT, "VUCEM", PEDIMENTO_EXPORT
+        ),
+        DeclarationType(
+            "PEDIMENTO_IMPORT", "Pedimento de importación", IMPORT, "VUCEM", PEDIMENTO_IMPORT
+        ),
+        DeclarationType("MVE", "Manifestación de valor (MVE)", IMPORT, "VUCEM", MVE),
     ),
+    customs_value=CUSTOMS_VALUE_RULES,  # --- #148
     incentive_programs=(
         IMMEX,
-        IncentiveProgram(
-            "PROSEC", "PROSEC sectoral promotion programmes", IMPORT, kind=ProgrammeKind.RELIEF
-        ),
+        PROSEC,  # --- #151: sourced, to verify (programmes.py)
         IncentiveProgram("DRAWBACK", "Draw back (duty refund)", kind=ProgrammeKind.DRAWBACK),
         IVA_IEPS_CERT,
         IncentiveProgram(
@@ -147,6 +156,13 @@ PACK = CountryPack(
         "Fiscal year is the calendar year (Código Fiscal de la Federación).",
         "Importers must be in the Padrón de Importadores.",
         "Amended Ley Aduanera in force from 1 Jan 2026 tightens IMMEX controls.",
+        # --- #151: no source read states a duty to repatriate or convert export proceeds, and none
+        # states that there is none. Banco de México's "Ventas directas de dólares en el mercado"
+        # (https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html, read
+        # 2026-12-04) says only that the peso has floated freely since 22 December 1994; it is
+        # context, not proof of the absence.
+        # TODO(verify): no rule makes Mexican exporters repatriate or convert export proceeds.
+        "No export-proceeds repatriation rule found (to verify).",
     ),
     sources=(
         "https://www.solucionfactible.com/sfic/capitulos/timbrado/rfc-digito-verificador_en.jsp",
@@ -161,4 +177,8 @@ PACK = CountryPack(
     record_retention=_RECORD_RETENTION,
     document_languages=DOCUMENT_LANGUAGES,
     # --- end #143
+    # --- #151 MX tax
+    tax_treatments=TAX_TREATMENTS,
+    e_invoice=E_INVOICE,
+    # --- end #151
 )
