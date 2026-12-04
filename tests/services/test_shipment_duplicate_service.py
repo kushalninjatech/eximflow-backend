@@ -17,6 +17,7 @@ from app.schemas.shipment_duplicate import ShipmentDuplicateRequest
 from app.services.shipment_duplicate_service import (
     LINE_FIELDS,
     PARTY_FIELDS,
+    PARTY_TEXT_FIELDS,
     ROUTE_FIELDS,
     create_values,
     line_values,
@@ -24,7 +25,7 @@ from app.services.shipment_duplicate_service import (
 
 
 def source() -> Any:
-    ids = {name: uuid.uuid4() for name in ("customer_id", *PARTY_FIELDS)}
+    ids = {name: uuid.uuid4() for name in ("customer_id", *PARTY_FIELDS[:5])}
     return SimpleNamespace(
         trade_direction="export",
         trade_flow="direct",
@@ -71,12 +72,29 @@ def test_without_parties_only_the_customer_stays() -> None:
 def test_without_route_only_required_terms_stay() -> None:
     values = create_values(source(), ShipmentDuplicateRequest(copy_route=False))
     assert not set(ROUTE_FIELDS) & set(values)
-    assert {"destination_country", "incoterm", "mode", "payment_method"} <= set(values)
+    assert {"destination_country", "incoterm", "payment_method"} <= set(values)
+    assert "mode" not in values
     create = ShipmentCreate(**values)
     assert create.incoterm is IncotermCode.CIF
     assert create.mode is TransportMode.SEA
     assert create.payment_method is PaymentMethod.LC_SIGHT
     assert create.pol is None
+
+
+def test_flag_combinations_split_parties_and_route() -> None:
+    parties = {*PARTY_FIELDS, *PARTY_TEXT_FIELDS}
+    for copy_parties in (True, False):
+        for copy_route in (True, False):
+            values = create_values(
+                source(),
+                ShipmentDuplicateRequest(copy_parties=copy_parties, copy_route=copy_route),
+            )
+            assert (parties <= set(values)) is copy_parties
+            assert not (parties & set(values)) or copy_parties
+            assert (set(ROUTE_FIELDS) <= set(values)) is copy_route
+            assert not (set(ROUTE_FIELDS) & set(values)) or copy_route
+            assert ("insurance_responsibility" in values) is copy_parties
+            assert ("mode" in values) is copy_route
 
 
 def test_etd_date_becomes_midnight_utc() -> None:

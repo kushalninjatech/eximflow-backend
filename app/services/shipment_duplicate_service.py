@@ -32,12 +32,21 @@ from app.services.shipments.proposals import LineAdded
 
 SUBJECT = "shipment"
 
-# Optional parties (the customer is required on every shipment, see `route_values`).
-PARTY_FIELDS = ("shipper_id", "consignee_id", "notify_party_id", "forwarder_id", "cha_id")
+# Optional parties and insurance responsibility (the customer is required on every shipment).
+PARTY_FIELDS = (
+    "shipper_id",
+    "consignee_id",
+    "notify_party_id",
+    "forwarder_id",
+    "cha_id",
+    "insurance_responsibility",
+)
+PARTY_RECORD_FIELDS = PARTY_FIELDS[:5]
 # Text the person typed for a party that isn't a record: nothing to archive, so copied as is.
 PARTY_TEXT_FIELDS = ("consignee_text", "notify_text")
 # Route and terms that are optional on a shipment.
 ROUTE_FIELDS = (
+    "mode",
     "origin_country",
     "place_of_receipt",
     "pol",
@@ -45,13 +54,11 @@ ROUTE_FIELDS = (
     "place_of_delivery",
     "incoterm_place",
     "freight_terms",
-    "insurance_responsibility",
 )
 # Always carried: a shipment can't exist without them.
 REQUIRED_FIELDS = (
     "trade_direction",
     "customer_id",
-    "mode",
     "destination_country",
     "incoterm",
     "payment_method",
@@ -87,7 +94,9 @@ def create_values(source: Shipment, flags: ShipmentDuplicateRequest) -> dict[str
     values: dict[str, Any] = {name: getattr(source, name) for name in REQUIRED_FIELDS}
     values.update({name: getattr(source, name) for name in TERMS_FIELDS})
     if flags.copy_parties:
-        values.update({name: getattr(source, name) for name in PARTY_FIELDS + PARTY_TEXT_FIELDS})
+        values.update(
+            {name: _enum_value(getattr(source, name)) for name in PARTY_FIELDS + PARTY_TEXT_FIELDS}
+        )
     if flags.copy_route:
         values.update({name: _enum_value(getattr(source, name)) for name in ROUTE_FIELDS})
         values["trade_flow"] = source.trade_flow
@@ -132,7 +141,7 @@ class ShipmentDuplicateService:
                 copy.SHIPMENT["duplicate_customer_archived"],
                 details={"code": "customer_archived", "party_id": str(source.customer_id)},
             )
-        for name in PARTY_FIELDS:
+        for name in PARTY_RECORD_FIELDS:
             party_id = values.get(name)
             if party_id is not None and await self._r.parties.get_live(party_id) is None:
                 values[name] = None
@@ -143,15 +152,16 @@ class ShipmentDuplicateService:
             raise UnprocessableError(
                 _first_error(exc), details={"code": "shipment_invalid"}
             ) from exc
-        created = await self._coordinator.create(create)
+        cargo_lines: list[ShipmentLineCreate] = []
         if data.copy_lines:
             for line in await self._r.lines.for_shipment(source.id):
                 cargo, dropped = await self._cargo(line)
                 if dropped is not None:
                     skipped.append(dropped)
-                created = (
-                    await self._coordinator.apply(created.id, LineAdded(line=cargo))
-                ).shipment
+                cargo_lines.append(cargo)
+        created = await self._coordinator.create(create)
+        for cargo in cargo_lines:
+            created = (await self._coordinator.apply(created.id, LineAdded(line=cargo))).shipment
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
