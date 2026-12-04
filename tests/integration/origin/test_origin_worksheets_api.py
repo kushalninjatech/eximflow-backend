@@ -215,6 +215,24 @@ async def test_create_computes_and_stores_the_result(
     assert stored.inputs[0]["currency"] == "USD"
 
 
+async def test_national_hs_digits_of_a_non_party_schedule_are_dropped(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    body = {
+        "sku": f"MEOH-{uuid.uuid4().hex[:6]}",
+        "name": "Methanol (synthetic)",
+        "category": "chemicals",
+        "unit": "KGM",
+        "hs_code": "29051100",
+        "hs_country": "US",
+    }
+    product = ok(await client.post(f"{API}/products", json=body, headers=ws.headers()), 201)
+    product_id = str(product["id"])
+    sheet = ok(await create(client, ws, product_id), 201)
+    # US national digits mean nothing under SYNTH-FTA (IN, EU): only the HS6 is used.
+    assert sheet["hs_code"] == "290511"
+
+
 async def test_create_takes_the_hs_code_given(client: httpx.AsyncClient, ws: Workspace) -> None:
     sheet = await made(client, ws, methanol(hs_code="2905.12"))
     assert sheet["hs_code"] == "290512"
@@ -274,6 +292,29 @@ async def test_update_without_changes_keeps_the_version(
     same = ok(await patch(client, ws, sheet, {"price_basis": "FOB"}))
     assert same["version"] == 1
     assert [e.action for e in await audit(ws, sheet["id"])] == ["create"]
+
+
+@pytest.mark.parametrize("body", [{}, {"price_basis": "FOB"}])
+async def test_update_without_changes_keeps_a_confirmed_worksheet_locked(
+    client: httpx.AsyncClient, ws: Workspace, body: dict[str, Any]
+) -> None:
+    sheet = await made(client, ws)
+    done = ok(await confirm(client, ws, sheet))
+    same = ok(await patch(client, ws, done, body))
+    assert (same["id"], same["version"], same["revision_no"]) == (sheet["id"], 2, 1)
+    assert same["locked"] is True
+    assert same["confirmed_at"] == done["confirmed_at"]
+    stored = await row(ws, sheet["id"])
+    assert stored.archived_at is None
+    assert [e.action for e in await audit(ws, sheet["id"])] == ["create", "approve"]
+    everything = ok(
+        await client.get(
+            f"{API}/products/{sheet['product_id']}/origin-worksheets",
+            params={"include_archived": "true"},
+            headers=ws.headers(),
+        )
+    )
+    assert [item["id"] for item in everything["items"]] == [sheet["id"]]
 
 
 async def test_valid_to_can_be_set_and_cleared(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -337,6 +378,36 @@ async def test_confirm_rechecks_against_the_agreement_as_it_is_now(
     assert r.status_code == 409
     assert error_code(r) == "origin_worksheet_not_passing"
     assert (await row(ws, sheet["id"])).confirmed_at is None
+
+
+async def test_confirm_audits_a_result_that_changed_while_passing(
+    app: FastAPI, client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sheet = await made(client, ws)
+    synthetic = SYNTHETIC.get("SYNTH-FTA")
+    assert synthetic is not None
+    # Still passing, but on a different rule: the evidence confirmed is not what was stored.
+    looser = Agreement.model_validate(
+        {
+            **synthetic.model_dump(),
+            "psr": [{"hs_prefix": "2905", "rule": "RVC", "rvc_pct": "30"}],
+        }
+    )
+    app.dependency_overrides[get_origin_agreements] = lambda: AgreementCatalog([looser])
+    done = ok(await confirm(client, ws, sheet))
+    assert done["result"] != sheet["result"]
+    approve = (await audit(ws, sheet["id"]))[-1]
+    assert approve.action == "approve"
+    assert approve.changes["result"] == {"from": sheet["result"], "to": done["result"]}
+
+
+async def test_confirm_without_a_result_change_audits_only_the_confirmation(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sheet = await made(client, ws)
+    ok(await confirm(client, ws, sheet))
+    approve = (await audit(ws, sheet["id"]))[-1]
+    assert set(approve.changes) == {"confirmed_at"}
 
 
 async def test_editing_a_confirmed_worksheet_creates_a_new_revision(
@@ -433,6 +504,17 @@ async def test_an_input_in_another_currency_is_422(
     assert r.json()["details"]["index"] == 1
 
 
+async def test_refusals_count_inputs_from_one_for_people(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    product_id = await make_product(client, ws)
+    body = methanol()
+    body["inputs"][0]["currency"] = "EUR"
+    r = await create(client, ws, product_id, body, code=422)
+    assert r.json()["details"]["index"] == 0
+    assert "Convert input 1 first." in r.json()["detail"]
+
+
 async def test_changing_the_price_currency_alone_is_422(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
@@ -484,7 +566,9 @@ async def test_product_without_hs_code_needs_one_on_the_worksheet(
 
 async def test_float_amounts_are_refused(client: httpx.AsyncClient, ws: Workspace) -> None:
     product_id = await make_product(client, ws)
-    await create(client, ws, product_id, methanol(price_amount=100000.5), code=422)
+    r = await create(client, ws, product_id, methanol(price_amount=100000.5), code=422)
+    errors = r.json()["errors"]
+    assert [e["loc"][-1] for e in errors] == ["price_amount"]
 
 
 async def test_supplier_and_evidence_must_be_records_of_this_workspace(

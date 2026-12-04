@@ -7464,13 +7464,13 @@ ORIGIN: Final[dict[str, str]] = {
         "This product has no HS code. Add one to the product or enter it on the worksheet."
     ),
     "origin_input_currency_mismatch": (
-        "Every input must be in the price currency ({currency}). Convert input {index} first."
+        "Every input must be in the price currency ({currency}). Convert input {number} first."
     ),
     "origin_currency_invalid": "{currency} isn't a currency we can use for prices.",
     "origin_amount_precision": "{currency} amounts can't have that many decimal places.",
     "origin_validity_order": "The validity can't end before it starts.",
-    "origin_supplier_not_found": "We couldn't find the supplier given for input {index}.",
-    "origin_evidence_not_found": "We couldn't find the evidence document given for input {index}.",
+    "origin_supplier_not_found": "We couldn't find the supplier given for input {number}.",
+    "origin_evidence_not_found": "We couldn't find the evidence document given for input {number}.",
     "origin_worksheet_not_passing": (
         "Only a worksheet that passes can be confirmed. Fix the inputs or the rule first."
     ),

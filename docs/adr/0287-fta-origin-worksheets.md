@@ -52,7 +52,8 @@ obtained, with de minimis). Today this lives in spreadsheets. The result must be
      `app/core/copy.py`.
 3. **Storage** (migration 0358): `origin_worksheets`, tenant data under forced RLS, versioned and
    archivable: `product_id`, `agreement_code`, `hs_code` (digits, at least 6; defaults to the
-   product's), `price_basis` (`EXW`/`FOB`), `price_amount` NUMERIC(18,4) + `price_currency`,
+   product's, cut to HS6 unless the product's `hs_country` is a party of the agreement, since
+   national digits belong to that country's tariff schedule), `price_basis` (`EXW`/`FOB`), `price_amount` NUMERIC(18,4) + `price_currency`,
    `inputs` JSONB (`description`, `hs_code`, `origin`, `value` as an exact decimal string,
    `currency`, `supplier_party_id?`, `evidence_document_id?`), `result` JSONB + `result_status`,
    `valid_from` (default: today in the workspace's zone) / `valid_to`, `confirmed_at` +
@@ -61,7 +62,7 @@ obtained, with de minimis). Today this lives in spreadsheets. The result must be
    aren't either.
 4. **Every create and update recomputes** the result and stores it. Inputs must be in the price
    currency (v1 does no FX: the person converts; 422 `origin_input_currency_mismatch` with the
-   input's `index`). An unknown agreement is 422 `origin_agreement_unknown`. Other refusals: a
+   input's 0-based `index` in `details`; the message counts from 1). An unknown agreement is 422 `origin_agreement_unknown`. Other refusals: a
    validity starting before the agreement's `effective_from` (`origin_agreement_not_in_force`),
    `valid_to` before `valid_from`, amounts finer than the currency's minor unit, an invalid
    currency, a supplier or evidence document that isn't a live record of the workspace, a product
@@ -69,8 +70,9 @@ obtained, with de minimis). Today this lives in spreadsheets. The result must be
 5. **Confirm locks.** `POST /origin-worksheets/{id}/confirm` (`trade:write`, `If-Match`) recomputes
    against the agreement as it is now and confirms only a pass (409
    `origin_worksheet_not_passing`; 409 `origin_worksheet_confirmed` when already confirmed; both
-   answered before the version is compared). Editing a confirmed worksheet doesn't change it: the
-   edit **archives** it and **creates the next revision** (`supersedes_id`, `revision_no + 1`,
+   answered before the version is compared). If the recomputed result differs from the stored
+   one, the audit entry records both. Editing a confirmed worksheet doesn't change it: an edit
+   that changes nothing returns it as it is; any other edit **archives** it and **creates the next revision** (`supersedes_id`, `revision_no + 1`,
    unconfirmed), answered with the new worksheet. An archived worksheet can't be edited or
    confirmed (409 `subject_archived`) but stays readable by id; lists hide archived revisions
    unless an admin asks (`include_archived`).

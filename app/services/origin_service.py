@@ -48,6 +48,7 @@ from app.rules.origin.model import (
     OriginResult,
     OriginStatus,
     PriceBasis,
+    expand,
 )
 from app.schemas.origin import (
     OriginAgreementRead,
@@ -82,6 +83,9 @@ _AUDITED = (
 def _unprocessable(error: str, **params: Any) -> UnprocessableError:
     details: dict[str, Any] = {"code": error}
     details.update({k: v for k, v in params.items() if k in ("index", "agreement_code")})
+    if "index" in params:
+        # People count inputs from 1; `details.index` stays 0-based for clients.
+        params = {**params, "number": params["index"] + 1}
     return UnprocessableError(copy.ORIGIN[error].format(**params), details=details)
 
 
@@ -98,6 +102,20 @@ def _digits(raw: str | None) -> str | None:
         return None
     digits = re.sub(r"[\s.\-]", "", raw)
     return digits if _HS.fullmatch(digits) else None
+
+
+def _product_hs(product: Product, agreement: Agreement | None) -> str | None:
+    """The product's HS code for the rule lookup.
+
+    Digits after the sixth belong to `hs_country`'s national tariff schedule. They are kept only
+    when that country is a party of the agreement; otherwise only the international HS6 is used.
+    """
+    digits = _digits(product.hs_code)
+    if digits is None or agreement is None:
+        return digits
+    if product.hs_country and product.hs_country.upper() in expand(agreement.parties):
+        return digits
+    return digits[:6]
 
 
 def _amount(value: Decimal) -> str:
@@ -295,7 +313,7 @@ class OriginWorksheetService:
         self, product_id: uuid.UUID, data: OriginWorksheetCreate
     ) -> OriginWorksheetRead:
         product = await self._product(product_id, live=True)
-        hs_code = data.hs_code or _digits(product.hs_code)
+        hs_code = data.hs_code or _product_hs(product, self._agreements.get(data.agreement_code))
         if hs_code is None:
             raise _unprocessable("origin_hs_code_required")
         draft = _Draft(
@@ -322,14 +340,15 @@ class OriginWorksheetService:
         before = _Draft.of(row)
         draft = self._apply(before, data)
         result = await self._compute(draft)
-        if row.confirmed_at is not None:
-            return await self._supersede(row, draft, result)
         changes = changes_between(
             before.snapshot(row.result_status), draft.snapshot(result.status.value)
         )
         stored = result.model_dump(mode="json")
         if not changes and stored == row.result:
+            # Nothing changed: a confirmed worksheet stays confirmed and locked.
             return await self._fresh(row)
+        if row.confirmed_at is not None:
+            return await self._supersede(row, draft, result)
         self._fill(row, draft, result)
         self._touch(row)
         await self._r.worksheets.flush()
@@ -361,18 +380,25 @@ class OriginWorksheetService:
         if result.status is not OriginStatus.PASS:
             # The agreement's data changed since the last check: nothing is confirmed.
             raise _conflict("origin_worksheet_not_passing")
+        previous = row.result
         self._fill(row, draft, result)
         row.confirmed_at = clock.now()
         row.decided_by = self._ctx.actor_id
         self._touch(row)
         await self._r.worksheets.flush()
+        confirm_changes: dict[str, Any] = {
+            "confirmed_at": {"from": None, "to": row.confirmed_at.isoformat()}
+        }
+        if row.result != previous:
+            # Recomputed against today's agreement data: the evidence changed while passing.
+            confirm_changes["result"] = {"from": previous, "to": row.result}
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.APPROVE,
             subject_type=SUBJECT,
             subject_id=row.id,
             summary=copy.ORIGIN["audit_confirmed"].format(agreement=row.agreement_code)[:500],
-            changes={"confirmed_at": {"from": None, "to": row.confirmed_at.isoformat()}},
+            changes=confirm_changes,
         )
         await self._event(row, "origin_worksheet.confirmed")
         return await self._fresh(row)
