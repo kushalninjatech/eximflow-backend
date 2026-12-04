@@ -7,7 +7,6 @@ import re
 
 import pytest
 
-from app.core import share_tokens
 from app.core.share_tokens import SHARE_TOKEN_PREFIX, generate, hash_token, hint, matches, parse
 
 FORMAT = re.compile(r"^shl_[a-z2-7]{16}\.[A-Za-z0-9_-]{43}$")
@@ -64,7 +63,7 @@ def test_matches_uses_a_constant_time_comparison(monkeypatch: pytest.MonkeyPatch
         calls.append((a, b))
         return a == b
 
-    monkeypatch.setattr(share_tokens.hmac, "compare_digest", spy)
+    monkeypatch.setattr("app.core.share_tokens.hmac.compare_digest", spy)
     new = generate()
     assert matches(new.token, new.secret_hash)
     assert calls == [(new.secret_hash, new.secret_hash)]

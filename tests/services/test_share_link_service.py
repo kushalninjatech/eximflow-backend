@@ -158,7 +158,7 @@ def frozen() -> Any:
 
 
 async def problem_code(exc: pytest.ExceptionInfo[Any]) -> str:
-    return str(exc.value.details["code"])
+    return str((exc.value.details or {})["code"])
 
 
 # ---------------------------------------------------------------- create
@@ -228,7 +228,7 @@ async def test_document_set_documents_must_be_on_the_shipment() -> None:
             body(r, subject_type="document_set", document_ids=[str(mine), str(other)])
         )
     assert await problem_code(exc) == "documents_not_on_shipment"
-    assert exc.value.details["document_ids"] == [str(other)]
+    assert (exc.value.details or {})["document_ids"] == [str(other)]
 
 
 async def test_document_set_keeps_its_documents_once_each() -> None:
@@ -268,7 +268,7 @@ async def test_archived_or_cancelled_shipment_is_not_shareable(
     with pytest.raises(ConflictError) as exc:
         await r.service.create(body(r))
     assert await problem_code(exc) == "shipment_not_shareable"
-    assert exc.value.details["state"] == state
+    assert (exc.value.details or {})["state"] == state
     assert not r.links.rows
 
 
@@ -327,7 +327,7 @@ async def test_replay_refuses_to_show_the_token_again() -> None:
     with pytest.raises(ConflictError) as exc:
         await r.service.replay(link_id)
     assert await problem_code(exc) == "share_token_shown_once"
-    assert exc.value.details["share_link_id"] == str(link_id)
+    assert (exc.value.details or {})["share_link_id"] == str(link_id)
 
 
 # ---------------------------------------------------------------- reads and status
