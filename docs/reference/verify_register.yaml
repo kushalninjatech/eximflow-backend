@@ -2441,6 +2441,70 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
   # --- end #129
+  # --- #167 ZA money
+  # ------------------------------------------------------------------------- South Africa
+  - id: ZA-EXPORT-PROCEEDS-PERIOD
+    country: ZA
+    topic: Export proceeds realisation period (exchange control)
+    assumed: The full foreign currency proceeds of goods exported for sale abroad are received within six months from the date of shipment; EximFlow counts from the invoice date (never later than shipment); the period has no start date because the Manual states none; credit of up to 12 months an authorised dealer allowed is not applied automatically; it is recorded as an extension request (ZA-REALISATION-EXTENSION).
+    used_in: Realisation deadline of South African export invoices (realisation tracker, RLS-*).
+    why: A wrong period shows exporters a proceeds deadline that is too late (a breach of Exchange Control Regulation 6) or too early.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {data: "pack:ZA:period:..:all"}
+      - {path: app/packs/za/payments.py, text: "six months from the date of shipment (B.18(B)(i)(b)); the Manual gives no start"}
+  - id: ZA-REALISATION-EXTENSION
+    country: ZA
+    topic: Credit of up to 12 months, recorded as an extension of the realisation period
+    assumed: An authorised dealer may authorise an exporter to grant a foreign importer credit of up to 12 months when the credit is necessary in the trade or protects or captures an export market; the 12 months count from the date of shipment, so an extension request is checked (advisory) against six months past the six-month deadline; the scheme has no write-off or reduction rule.
+    used_in: Realisation requests (ZA extension rule and its limit `credit_up_to_12_months`, ADR 0375, ADR 0331).
+    why: If the 12 months count from another date, or the dealer's authority must come before shipment, the warning shows on the wrong requests and a deadline moves when it should not.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(b), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {path: app/packs/za/payments.py, text: "the 12-month credit an authorised dealer may authorise"}
+  - id: ZA-EXPORT-PROCEEDS-PARAMETERS
+    country: ZA
+    topic: Export credit, sale of proceeds and sale of goods exported
+    assumed: An authorised dealer may allow credit of up to 12 months to a foreign importer; the proceeds are offered for sale to an authorised dealer within 30 days of becoming entitled to them (or kept under the CFC account rules); goods exported for sale abroad are sold within six months from the date of shipment.
+    used_in: South Africa pack parameters (SET-11) and the realisation scheme's notes.
+    why: Wrong limits mislead exporters about their exchange control duties to their authorised dealer.
+    source: SARB Currency and Exchanges Manual for Authorised Dealers (version 2026-10-08) section B.18(B)(i)(a), (b) and (d), resbank.co.za, read 2026-12-04.
+    expert: banker
+    anchors:
+      - {data: "pack:ZA:parameter:export_credit_max_months"}
+      - {data: "pack:ZA:parameter:export_proceeds_sale_days"}
+      - {data: "pack:ZA:parameter:export_goods_sale_months"}
+      - {path: app/packs/za/payments.py, text: "the 12-month credit, the 30-day sale and the six-month sale"}
+  - id: ZA-SCHEDULE-4-REBATE
+    country: ZA
+    topic: Schedule 4 rebate export periods (rebate items 470.02 and 470.03)
+    assumed: Goods under rebate item 470.03/00.00/01.00 or 02.00 are exported within 12 months from the date of entry, under 470.03/00.00/03.00 within 3 years, and goods under 470.02 within 6 months; the Commissioner may extend in exceptional circumstances on an application made before the period ends; other Schedule 4 items carry no period here.
+    used_in: Refund and relief tracker (INC-01), Schedule 4 rebate claim types and their deadlines.
+    why: A wrong period lets rebated goods stay past the deadline, making the rebated duty payable.
+    source: Customs and Excise Act Schedule 4 Part 3, rebate item 470.00 Notes 3 and 4 (SARS consolidated text dated 2026-11-06); SARS guide CE15 (20 March 2024); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:programme:SCHEDULE_4_REBATE"}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_01:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_02:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_03_03:.."}
+      - {data: "pack:ZA:window:SCHEDULE_4_REBATE/ITEM_470_02:.."}
+      - {path: app/packs/za/programmes.py, text: "the export periods of Schedule 4 Part 3 Note 3"}
+  - id: ZA-SCHEDULE-5-DRAWBACK
+    country: ZA
+    topic: Schedule 5 drawback claim window and process
+    assumed: A drawback application is lodged after export, with proof of export, within six months of the date of export (from SARS guide CE15, which has no binding legal effect); claimants register before exporting and show the drawback item and CPC on the export declaration; item 521.00 claims are submitted within 12 months of the ITAC permit's issue (not computed). The deadline is shown but a late claim is not blocked.
+    used_in: Refund and relief tracker (INC-01), Schedule 5 drawback deadline and blockers.
+    why: If the statutory limit (ss.75(14), 76(4), 76B) differs, the tracker shows the wrong deadline, and SARS rejects time-expired claims without discretion.
+    source: SARS guide CE15 An Overview of Manufacturing Rebate and Drawback Procedures §4 (20 March 2024); SARS SC-DT-C-13 Refunds and Drawbacks External Policy rev 22 (effective 30 June 2025) §2, §2.3.2, §2.6.4-2.6.5; Schedule 5 Notes 1, 5, 7, 8 and Part 1 Notes 6, 8 (SARS consolidated text dated 2026-01-01); read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:programme:SCHEDULE_5_DRAWBACK"}
+      - {data: "pack:ZA:window:SCHEDULE_5_DRAWBACK:.."}
+      - {path: app/packs/za/programmes.py, text: "six months from the date of export to lodge a drawback"}
+  # --- end #167
   # --- #134 Canadian customs
   - id: CA-CERS-PROOF-OF-REPORT
     country: CA
