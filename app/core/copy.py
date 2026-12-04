@@ -6580,6 +6580,16 @@ EVENT_LINES.update(
     }
 )
 
+
+# --- #410 application-level external invitations
+OUTBOX_KIND_LABELS.update(
+    {
+        "auth.external_invitation.create": "Invite an outside person",
+        "auth.external_invitation.revoke": "Withdraw an outside person's invitation",
+    }
+)
+
+
 # --- #249 CAMT.053 bank statements
 PAYMENTS.update(
     {
