@@ -387,3 +387,10 @@ api_router.include_router(document_sets.router)
 from app.api.v1.endpoints import origin  # noqa: E402
 
 api_router.include_router(origin.router)
+
+
+# --- #308 cases
+from app.api.v1.endpoints import cases  # noqa: E402
+
+api_router.include_router(cases.router)
+api_router.include_router(cases.settings_router)

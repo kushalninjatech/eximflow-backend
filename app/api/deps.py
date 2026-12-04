@@ -3889,3 +3889,40 @@ def get_origin_service(
         agreements,
         permissions=current.permissions,
     )
+
+
+# --- #308 cases
+from app.repositories.case import CaseRepository, CaseSettingsRepository  # noqa: E402
+from app.services.case_service import (  # noqa: E402
+    CaseRepositories,
+    CaseService,
+    CaseSettingsService,
+)
+
+
+async def get_case_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CaseService:
+    """Cases: buyer and supplier complaints and requests tracked to resolution."""
+    return CaseService(
+        ctx,
+        CaseRepositories(
+            cases=CaseRepository(db),
+            settings=CaseSettingsRepository(db),
+            timers=TimerRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        await get_numbering_service(db, ctx),
+        permissions=current.permissions,
+    )
+
+
+def get_case_settings_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CaseSettingsService:
+    return CaseSettingsService(
+        ctx, CaseSettingsRepository(db), AuditRepository(db), EventRepository(db)
+    )

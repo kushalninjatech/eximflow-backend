@@ -224,3 +224,7 @@ DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YE
 # --- #324 package labels (ADR 0360)
 DEFAULT_SERIES["package_labels"] = ("LBL-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
 # --- end #324
+
+
+# --- #308 cases: complaints and requests from buyers and suppliers (CASE-26-0001).
+DEFAULT_SERIES["case"] = ("CASE-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)

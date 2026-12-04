@@ -375,6 +375,8 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
+| `GET/POST /cases` · `GET/PATCH /cases/{id}` · `POST /cases/{id}/links` · `DELETE /cases/{id}/links/{link_id}` · `POST /cases/{id}/transitions` · `GET/PUT /settings/cases` | Cases: buyer and supplier complaints and requests with owner, priority and response target; resolving needs a note; response targets per priority (`settings:manage`) | CAS-01, CAS-02 | P1 | main |
+| `POST /inbox/threads/{id}/case` | Open a case from a conversation (one case per conversation; the party comes from the conversation) | INB-01, CAS-01, CAS-02 | P1 | main |
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |
 | `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |

@@ -406,6 +406,11 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.facility_timers import register_facility_timers
 
     register_facility_timers(registry)
+
+    # --- #308 cases: the owner's alert when a case passes its response target.
+    from app.services.case_timers import register_case_timers
+
+    register_case_timers(registry)
     return registry
 
 
