@@ -397,3 +397,26 @@ def kinds_for(permissions: frozenset[Permission] | set[Permission]) -> frozenset
 
 def note(kind: ImportKind, field: ImportField) -> str:
     return copy.IMPORT_FIELD_NOTES[kind.value].get(field.value, "")
+
+
+# --- #316 leads: rows are leads exported from a marketplace; each becomes an enquiry.
+LEADS = KindSpec(
+    kind=ImportKind.LEADS,
+    identity=F.LEAD_REFERENCE,
+    ai_mapping=False,
+    row_one_of=(frozenset({F.EMAIL, F.PHONE}),),
+    permission=Permission.TRADE_WRITE,
+    fields=(
+        FieldSpec(F.LEAD_SOURCE, ""),
+        FieldSpec(F.LEAD_REFERENCE, "EXAMPLE-LEAD-1"),
+        FieldSpec(F.CONTACT_NAME, "Omar Synthetic"),
+        FieldSpec(F.LEGAL_NAME, "Synthetic Foods LLC"),
+        FieldSpec(F.EMAIL, "omar@synthfoods.example.com"),
+        FieldSpec(F.PHONE, "+971 4 000 0000"),
+        FieldSpec(F.COUNTRY, "AE"),
+        FieldSpec(F.NAME, "Cumin seeds"),
+        FieldSpec(F.QUANTITY, "2 FCL monthly"),
+        FieldSpec(F.MESSAGE, "Need 2 FCL cumin seeds monthly"),
+    ),
+)
+SPECS[ImportKind.LEADS] = LEADS

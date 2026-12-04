@@ -2312,6 +2312,7 @@ def _opening_kit(
         fx_rates=PaymentService(ctx, repos, lookups, realisation, signals),
         realisations=realisation,
         lcs=get_letter_of_credit_service(db, ctx),
+        leads=lambda: lead_enquiries(db, ctx),  # --- #316 leads
     )
 
 
@@ -3938,6 +3939,39 @@ def get_residency_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> ResidencyService:
     return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
+
+
+# --- #316 leads
+from app.repositories.lead_source import LeadSourceRepository  # noqa: E402
+from app.services.lead_intake_service import LeadEnquiries, LeadIntakeService  # noqa: E402
+from app.services.lead_source_service import LeadSourceService  # noqa: E402
+
+
+def get_lead_source_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> LeadSourceService:
+    return LeadSourceService(
+        ctx,
+        LeadSourceRepository(db),
+        MemberDirectory(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_lead_intake_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> LeadIntakeService:
+    """The public intake: it opens its own system and tenant sessions (webhook pattern)."""
+    return LeadIntakeService(sessions)
+
+
+async def lead_enquiries(db: AsyncSession, ctx: TenantContext) -> LeadEnquiries:
+    """Enquiries made from leads, on the request's session (the `leads` import kind)."""
+    return await LeadEnquiries.on(ctx, db)
 
 
 # --- #294 returns (ADR 0413)

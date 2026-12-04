@@ -634,6 +634,12 @@ from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: 
 __all__ += ["ExternalAccessGrant", "ExternalUser"]
 
 
+# --- #316 leads
+from app.models.lead_source import LeadSource  # noqa: E402
+
+__all__ += ["LeadSource"]
+
+
 # --- #294 returns
 from app.models.trade_return import TradeReturn, TradeReturnLine  # noqa: E402
 

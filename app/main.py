@@ -156,7 +156,11 @@ def create_app() -> FastAPI:
     app.add_middleware(
         StrictContentTypeMiddleware,
         multipart_paths=upload_paths(settings),
-        exempt_paths=[re.compile(rf"{re.escape(settings.api_v1_prefix)}/webhooks/.+")],
+        exempt_paths=[
+            re.compile(rf"{re.escape(settings.api_v1_prefix)}/webhooks/.+"),
+            # --- #316 leads: website forms post form-encoded; the route parses JSON or forms.
+            re.compile(rf"{re.escape(settings.api_v1_prefix)}/lead-intake/[^/]+"),
+        ],
     )
     app.add_middleware(
         BodySizeLimitMiddleware,

@@ -56,6 +56,9 @@ class RequirementSource(StrEnum):
     PHONE = "phone"
     PORTAL = "portal"
     MANUAL = "manual"
+    # --- #316 leads: a website form or a B2B marketplace (which one: `lead_source_id`).
+    WEBSITE = "website"
+    MARKETPLACE = "marketplace"
 
 
 class IncotermCode(StrEnum):
@@ -215,6 +218,60 @@ SUPPLIER_RFQ_LOCKED: frozenset[SupplierRfqStatus] = frozenset(
 SUPPLIER_RFQ_SERIES = "supplier_rfq"
 SUPPLIER_RFQ_SUBJECT = "supplier_rfq"
 SUPPLIER_RFQ_MAX_SUPPLIERS = 20
+
+
+# --- #316 leads
+class LeadSourceKind(StrEnum):
+    """Where a lead source's leads come from (a website form, a B2B marketplace, anything else
+    that can post a webhook, such as a mail-forwarding automation)."""
+
+    WEBSITE = "website"
+    MARKETPLACE = "marketplace"
+    OTHER = "other"
+
+
+class LeadAuthMode(StrEnum):
+    """How the public intake URL authenticates a delivery: an HMAC-SHA256 of the raw body with
+    the source's secret, or the long random token in the path alone (weaker)."""
+
+    HMAC = "hmac"
+    TOKEN = "token"  # noqa: S105 - a mode name, not a credential
+
+
+class LeadField(StrEnum):
+    """The fields of a lead block. A source's `field_map` maps each to the sender's key."""
+
+    CONTACT_NAME = "contact_name"
+    COMPANY = "company"
+    EMAIL = "email"
+    PHONE = "phone"
+    COUNTRY = "country"
+    MESSAGE = "message"
+    PRODUCT = "product"
+    QUANTITY = "quantity"
+    SOURCE_REF = "source_ref"
+
+
+class LeadFieldMapPreset(StrEnum):
+    GENERIC = "generic"
+    INDIAMART = "indiamart"
+
+
+class LeadIntakeStatus(StrEnum):
+    ACCEPTED = "accepted"
+    DUPLICATE = "duplicate"
+
+
+# A lead with the same email and product text within this many days is a duplicate.
+LEAD_DUPLICATE_WINDOW_DAYS = 14
+LEAD_MAX_BODY_BYTES = 64 * 1024
+# Per source: 60 a minute, at most 10 in any 10 seconds.
+LEAD_RATE_PER_MINUTE = 60
+LEAD_RATE_BURST = 10
+LEAD_RATE_BURST_WINDOW_S = 10
+LEAD_SIGNATURE_HEADER = "X-EximFlow-Signature"
+LEAD_URL_KEY_PREFIX = "lsk_"
+LEAD_SUBJECT = "lead_source"
 
 
 # --- #294 returns

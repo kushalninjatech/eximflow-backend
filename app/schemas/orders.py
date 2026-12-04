@@ -54,6 +54,7 @@ from app.schemas.common import (
 )
 from app.schemas.company import PaymentTermSnapshot
 from app.schemas.credit import CreditHoldRead
+from app.schemas.lead_source import LeadBlock  # --- #316 leads
 from app.schemas.sales import GeneratedDocumentRef, MarginApprovalRead, QuotationResponseRead
 from app.validators.iso import validate_currency
 
@@ -247,6 +248,18 @@ class RequirementRead(_ReadModel):
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    # --- #316 leads: the source and what the lead said (untrusted: "not verified"); how many
+    # times the same lead arrived again. `lead_source_name` is the name when the lead arrived.
+    lead_source_id: uuid.UUID | None = None
+    lead_source_name: str | None = None
+    lead: LeadBlock | None = None
+    lead_duplicates: int = 0
+
+    @model_validator(mode="after")
+    def _lead_source_name(self) -> RequirementRead:
+        if self.lead_source_name is None and self.lead is not None:
+            self.lead_source_name = self.lead.source_name
+        return self
 
 
 # ---------------------------------------------------------------- shared priced documents

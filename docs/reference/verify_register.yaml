@@ -1768,6 +1768,16 @@ items:
       - {path: app/clients/channels/composio.py, text: "that a list is accepted"}
       - {path: scripts/composio_smoke.py, text: "argument shapes"}
       - {path: docs/adr/0040-*.md, text: "Composio's attachment arguments"}
+  - id: ENG-INDIAMART-PUSH-ACK
+    country: global
+    topic: IndiaMART Lead Manager push acknowledgement
+    assumed: IndiaMART's CRM Push API accepts our 202 answer to a pushed lead as delivered (its help page names HTTP 200), and posts the inner body (CODE, STATUS, RESPONSE) to the URL.
+    used_in: Lead sources with the IndiaMART preset (POST /lead-intake/{token}).
+    why: If 202 counts as a failure, IndiaMART retries each lead (de-duplicated, but noisy) and deactivates the push after 48 hours.
+    source: A live IndiaMART Lead Manager account (Push API test button) or IndiaMART support.
+    expert: engineer
+    anchors:
+      - {path: app/services/lead_intake_service.py, text: "IndiaMART treats a push as delivered on HTTP 200"}
       - {path: docs/adr/0096-*.md, text: "Gmail `attachment` argument"}
       - {path: docs/adr/0096-*.md, text: "the `components` shape"}
       - {path: docs/adr/0108-*.md, text: "with a live account"}
