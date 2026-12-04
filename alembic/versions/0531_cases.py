@@ -1,13 +1,13 @@
 """cases: buyer and supplier complaints and requests tracked to resolution
 
 Revision ID: 0531
-Revises: 0433
+Revises: 0520
 Create Date: 2026-12-04
 
 Written by hand.
 
-`down_revision` is "0433", not the "0075" the ticket reserved: that was the head when the ticket was
-written; this branch chains onto the head it was cut from (one head per branch, ADR 0006).
+`down_revision` is "0520" (external users), not the "0075" the ticket reserved: that was the head
+when the ticket was written; this chains onto the head of dev (one head, ADR 0006).
 
 - New tenant tables (forced RLS): `cases` (entity-scoped, ADR 0130: the `set_entity_id` trigger
   fills the entity), `case_links` (the records a case is about) and `case_settings` (response
@@ -32,7 +32,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0531"
-down_revision: str | None = "0433"
+down_revision: str | None = "0520"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -198,12 +198,21 @@ class CaseRepository(BaseRepository[Case]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def for_thread(self, thread_id: uuid.UUID) -> Case | None:
-        stmt = select(Case).where(Case.message_thread_id == thread_id).limit(1)
+        # One case per thread across the whole workspace (uq_cases_message_thread), so the check
+        # must not be narrowed by the member's entity scope (ADR 0130).
+        stmt = (
+            select(Case)
+            .where(Case.message_thread_id == thread_id)
+            .limit(1)
+            .execution_options(entity_scope=False)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def timezone(self, tenant_id: uuid.UUID) -> str:
-        stmt = select(Tenant.timezone).where(Tenant.id == tenant_id)
-        return str((await self.db.execute(stmt)).scalar_one_or_none() or "UTC")
+    async def locale(self, tenant_id: uuid.UUID) -> tuple[str, str]:
+        """The workspace's (time zone, country)."""
+        stmt = select(Tenant.timezone, Tenant.country).where(Tenant.id == tenant_id)
+        row = (await self.db.execute(stmt)).one_or_none()
+        return (str(row[0] or "UTC"), str(row[1] or "")) if row else ("UTC", "")
 
 
 class CaseSettingsRepository(BaseRepository[CaseSettings]):

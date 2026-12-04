@@ -75,6 +75,91 @@ def _rls(url: str) -> dict[str, tuple[bool, bool, bool]]:
     return {str(r[0]): (bool(r[1]), bool(r[2]), bool(r[3])) for r in rows}
 
 
+_FILLERS = {
+    "uuid": "gen_random_uuid()",
+    "text": "'x'",
+    "character varying": "'x'",
+    "timestamp with time zone": "now()",
+    "timestamp without time zone": "now()",
+    "integer": "1",
+    "bigint": "1",
+    "smallint": "1",
+    "boolean": "false",
+    "jsonb": "'{}'::jsonb",
+    "json": "'{}'::json",
+    "ARRAY": "'{}'",
+    "date": "current_date",
+}
+
+
+async def _insert_row(dsn: str, table: str, tenant: uuid.UUID, given: dict[str, str]) -> None:
+    """One row with every required column filled (its foreign keys are dropped first)."""
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text(f"SET LOCAL app.tenant_id = '{tenant}'"))
+            # The scratch database is thrown away: drop the foreign keys so the row stands alone.
+            fks = (
+                await conn.execute(
+                    text(
+                        "SELECT conname FROM pg_constraint"
+                        " WHERE conrelid = CAST(:t AS regclass) AND contype = 'f'"
+                    ),
+                    {"t": table},
+                )
+            ).scalars()
+            for name in list(fks):
+                await conn.execute(text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
+            cols = (
+                await conn.execute(
+                    text(
+                        "SELECT column_name, data_type FROM information_schema.columns"
+                        " WHERE table_schema = 'public' AND table_name = :t"
+                        " AND is_nullable = 'NO' AND column_default IS NULL"
+                        " AND is_generated = 'NEVER'"
+                    ),
+                    {"t": table},
+                )
+            ).all()
+            values = {c: _FILLERS[str(d)] for c, d in cols}
+            values.update(given)
+            values["tenant_id"] = f"'{tenant}'"
+            await conn.execute(
+                text(
+                    f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(values.values())})"
+                )
+            )
+    finally:
+        await engine.dispose()
+
+
+def _seed_case_rows(url: str) -> None:
+    """Rows about a case in the tables the downgrade clears before it re-adds the CHECKs."""
+    tenant = uuid.uuid4()
+    asyncio.run(_insert_row(url, "comments", tenant, {"subject_type": "'case'"}))
+    asyncio.run(
+        _insert_row(
+            url,
+            "tasks",
+            tenant,
+            {
+                "record_type": "'case'",
+                "assignee_type": "'human'",
+                "status": "'open'",
+                "source": "'manual'",
+            },
+        )
+    )
+    asyncio.run(
+        _insert_row(
+            url,
+            "timers",
+            tenant,
+            {"kind": "'case.overdue'", "status": "'pending'", "subject_type": "'case'"},
+        )
+    )
+
+
 def test_migration_0531_round_trip(empty_db: Config) -> None:
     dsn = empty_db.attributes["dsn"]
     assert isinstance(dsn, SecretStr)
@@ -108,6 +193,7 @@ def test_migration_0531_round_trip(empty_db: Config) -> None:
     )
     assert ("trg_cases_entity",) in [tuple(r) for r in triggers]
 
+    _seed_case_rows(url)
     command.downgrade(empty_db, PARENT)
     for table in SUBJECT_TABLES:
         assert _values(url, table) == before[table], table

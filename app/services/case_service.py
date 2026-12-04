@@ -16,7 +16,7 @@ import builtins
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -57,6 +57,7 @@ from app.schemas.case import (
     CaseUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.calendars.business_days import CountryCalendar, calendar_for
 from app.services.case_timers import is_overdue, sync_overdue_timer
 from app.services.numbering_service import NumberingService
 from app.services.record_support import ensure_can_see_archived
@@ -94,22 +95,28 @@ def compute_due_at(
     *,
     tz: str = "UTC",
     working_days: Collection[int] | None = None,
+    calendar: CountryCalendar | None = None,
 ) -> datetime:
     """`start` plus `hours` of response time, in UTC.
 
-    `working_days` are weekday numbers (Monday is 0) in the workspace's time zone `tz`; time that
-    falls on any other local day doesn't count. Without them (no business-day calendar exists yet,
-    E06 adds one with holidays) every day counts and this is `start + hours`.
+    Time that falls on a non-working local day (in the workspace's time zone `tz`) doesn't count.
+    `calendar` is the workspace country's business-day calendar (pack weekend and public
+    holidays, ADR 0280); without it, `working_days` are weekday numbers (Monday is 0). With
+    neither, every day counts and this is `start + hours`.
     """
-    if not working_days:
+    if calendar is None and not working_days:
         return start.astimezone(UTC) + timedelta(hours=hours)
     zone = _zone(tz)
-    days = set(working_days)
+    days = set(working_days or ())
+
+    def working(day: date) -> bool:
+        return calendar.is_business_day(day) if calendar is not None else day.weekday() in days
+
     remaining = timedelta(hours=hours)
     local = start.astimezone(zone)
     while True:
         next_midnight = datetime.combine(local.date() + timedelta(days=1), time(0), tzinfo=zone)
-        if local.weekday() not in days:
+        if not working(local.date()):
             local = next_midnight
             continue
         available = next_midnight.astimezone(UTC) - local.astimezone(UTC)
@@ -196,8 +203,9 @@ class CaseService:
         return hours_for(priority, row.response_hours if row else {})
 
     async def _due(self, priority: str, start: datetime) -> datetime:
-        tz = await self._r.cases.timezone(self._ctx.tenant_id)
-        return compute_due_at(start, await self._hours(priority), tz=tz)
+        tz, country = await self._r.cases.locale(self._ctx.tenant_id)
+        calendar = calendar_for(country, start.astimezone(_zone(tz)).date())
+        return compute_due_at(start, await self._hours(priority), tz=tz, calendar=calendar)
 
     async def _check_link(self, subject_type: str, subject_id: uuid.UUID) -> None:
         if subject_type not in CASE_LINK_TYPES or not await self._r.cases.subject_exists(
@@ -602,7 +610,13 @@ class CaseSettingsService:
         )
 
     async def get(self) -> CaseSettingsRead:
-        row = await self._settings.ensure(self._ctx.tenant_id, dict(DEFAULT_CASE_RESPONSE_HOURS))
+        """Defaults until a manager saves targets; reading never writes."""
+        row = await self._settings.current()
+        if row is None:
+            return CaseSettingsRead(
+                response_hours={CasePriority(p): h for p, h in DEFAULT_CASE_RESPONSE_HOURS.items()},
+                version=1,
+            )
         return self._read(row)
 
     async def update(

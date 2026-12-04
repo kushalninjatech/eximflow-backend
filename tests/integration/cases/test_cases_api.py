@@ -17,6 +17,7 @@ from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
+from app.models.case import CaseSettings
 from app.models.message import MessageThread
 from app.models.notification import Notification
 from app.models.outbox import Timer
@@ -146,7 +147,7 @@ async def test_ac1_response_targets_are_a_workspace_setting(
             headers=if_match(ws.headers(), made["version"]),
         )
     )
-    assert changed["due_at"] == "2026-12-06T10:00:00Z"
+    assert changed["due_at"] == "2026-12-08T10:00:00Z"  # five working days: the weekend is skipped
     assert [(t.status) for t in await timers_of(ws, made["id"])].count("pending") == 1
     # Only people who manage settings may change targets; bad hours are refused.
     ops = await ws.add_member(Role.OPERATIONS)
@@ -156,6 +157,63 @@ async def test_ac1_response_targets_are_a_workspace_setting(
     assert (await client.get(SETTINGS, headers=ops)).status_code == 200
     bad = await client.put(SETTINGS, json={"response_hours": {"low": 0}}, headers=ws.headers())
     assert bad.status_code == 422
+
+
+async def test_ac1_response_time_counts_working_hours_only(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Weekends and the country's public holidays do not count (ADR 0280); the workspace is in
+    India, where 25 December is a holiday."""
+    party_id = await customer(client, ws)
+    friday = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+    with clock.frozen_at(friday):
+        made = await make_case(client, ws, party_id, priority="high")
+    # 14 hours are left on Friday; the other 10 fall on Monday.
+    assert made["due_at"] == "2026-12-07T10:00:00Z"
+    before_holiday = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
+    with clock.frozen_at(before_holiday):
+        made = await make_case(client, ws, party_id, priority="high")
+    # Friday is a public holiday, then the weekend.
+    assert made["due_at"] == "2026-12-28T10:00:00Z"
+
+
+async def test_reading_settings_writes_nothing(client: httpx.AsyncClient, ws: Workspace) -> None:
+    got = ok(await client.get(SETTINGS, headers=ws.headers()))
+    assert got["response_hours"] == {"urgent": 4, "high": 24, "normal": 48, "low": 120}
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        assert (await s.execute(select(CaseSettings))).first() is None
+    # The version a read hands out is the one the first save expects.
+    saved = await client.put(
+        SETTINGS,
+        json={"response_hours": {"urgent": 3}},
+        headers=if_match(ws.headers(), got["version"]),
+    )
+    assert ok(saved)["response_hours"]["urgent"] == 3
+
+
+async def test_ac2_thread_case_is_found_across_entities(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A thread's existing case is a conflict even when the caller's entity scope hides it."""
+    from tests.integration.masters.support import dubai_entity, member_headers
+
+    dxb = await dubai_entity(client, ws)
+    party_id = await customer(client, ws)
+    thread_id = await thread_for(ws, party_id)
+    url = f"{API}/inbox/threads/{thread_id}/case"
+    body = {"category": "documents", "priority": "high"}
+    ok(await client.post(url, json=body, headers=ws.headers()), 201)  # in the home entity
+    limited, membership = await member_headers(client, ws, Role.OPERATIONS)
+    ok(
+        await client.put(
+            f"{API}/workspace/members/{membership}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    again = await client.post(url, json=body, headers={**limited, "X-Entity-Id": dxb["id"]})
+    assert again.status_code == 409
+    assert again.json()["details"]["code"] == "thread_already_has_case"
 
 
 # ---------------------------------------------------------------- AC2

@@ -108,3 +108,13 @@ def test_registries_know_the_new_kinds() -> None:
     assert render(template, 1, datetime(2026, 12, 4, tzinfo=UTC).date(), 4) == "CASE-26-0001"
     for status in CaseStatus:
         assert copy.CASE_STATUS_LABELS[status.value]
+
+
+def test_calendar_skips_weekends_and_holidays() -> None:
+    from datetime import date
+
+    from app.services.calendars.business_days import calendar_for
+
+    india = calendar_for("IN", date(2026, 12, 4))
+    assert compute_due_at(at(4, 10), 24, calendar=india) == at(7, 10)  # Friday into Monday
+    assert compute_due_at(at(24, 10), 24, calendar=india) == at(28, 10)  # 25 Dec is a holiday

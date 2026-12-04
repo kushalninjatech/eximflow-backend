@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import copy
 from app.core.config import get_settings
@@ -121,7 +122,12 @@ async def handle_case_overdue(ctx: TenantContext, uow: UnitOfWork, job: TimerJob
     if not (in_app or email):
         return
     text = copy.NOTIFICATION_TEXT[kind.value]
-    due = case.due_at.strftime("%d %b %Y %H:%M UTC")
+    tz_name, _country = await uow.repo(CaseRepository).locale(ctx.tenant_id)
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    due = case.due_at.astimezone(zone).strftime("%d %b %Y %H:%M %Z")
     title = text["title"].format(
         record=case.ref,
         what=copy.CASES["overdue_what"].format(subject=case.subject),
