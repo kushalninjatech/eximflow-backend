@@ -32,7 +32,6 @@ from app.api.v1.endpoints import (
     document_templates,
     documents,
     entities,
-    exceptions,
     exports,
     extraction,
     files,
@@ -129,7 +128,6 @@ api_router.include_router(extraction.router)
 api_router.include_router(shipments.router)
 api_router.include_router(shipment_documents.router)
 api_router.include_router(tracking.router)
-api_router.include_router(exceptions.router)
 api_router.include_router(freight_quotes.router)
 api_router.include_router(views.router)
 api_router.include_router(orders.router)
@@ -261,3 +259,9 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #45 exceptions across shipments
+from app.api.v1.endpoints import exceptions  # noqa: E402
+
+api_router.include_router(exceptions.router)

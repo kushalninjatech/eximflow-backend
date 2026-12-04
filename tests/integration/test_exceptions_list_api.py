@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core import clock
 from app.core.ai_features import AIFeature
 from app.core.constants import Role
+from app.db.session import tenant_session
+from app.models.shipment import Shipment
 from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace
+from tests.integration.messages.support import system
+from tests.integration.platform_access.support import create_role, member_with_role
 from tests.integration.test_query_counts import counting
 from tests.integration.tracking.api_support import URL, booked_shipment
 
@@ -93,8 +99,29 @@ async def test_ac3_tenant_and_permission(
     assert other_ids == [theirs["id"]]
 
     viewer = await ws.add_member(Role.VIEWER)
-    assert (await client.get(LIST, headers=viewer)).status_code == 403
+    assert (await client.get(LIST, headers=viewer)).status_code == 403  # cost access denied
+    role = await create_role(client, ws, {"name": "Settings only", "permissions": ["tenant:read"]})
+    nobody = await member_with_role(client, ws, role)
+    assert (await client.get(LIST, headers=nobody)).status_code == 403  # no trade:read
     assert (await client.get(LIST)).status_code == 401
+
+
+async def test_archived_shipment_exceptions_hidden(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    kept, kept_plan = await _plan(client, ws)
+    gone, _ = await _plan(client, ws)
+    async with tenant_session(system(ws), ws.sessions) as s:
+        row = await s.get(Shipment, uuid.UUID(gone["id"]))
+        assert row is not None
+        row.archived_at = clock.now()
+
+    ids = [i["id"] for i in (await client.get(LIST, headers=ws.headers())).json()["items"]]
+    assert ids == [kept_plan["id"]]
+    one = await client.get(LIST, params={"shipment_id": gone["id"]}, headers=ws.headers())
+    assert one.status_code == 200, one.text
+    assert one.json()["items"] == []
+    assert kept["id"]
 
 
 async def test_ac4_query_count(
