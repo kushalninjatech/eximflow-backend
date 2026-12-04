@@ -11,20 +11,36 @@ from app.packs.base import (
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
+    RecordRetention,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
     check_tax_id,
 )
 from app.packs.za.facts import (
+    CALENDAR,
+    CUSTOMS_RECORDS,
     RESIDENCY,
     RETENTION,
+    SARS_RECORDS,
+    TAA,
+    TAX_RECORD_TYPES,
     TAX_TREATMENTS,
 )
+from app.packs.za.registrations import REGISTRATIONS
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+# SARS FAQ: an ITR14 is submitted within 12 months after the company's financial year end
+# (accessed 2026-12-04).
+ITR14_DUE = "https://www.sars.gov.za/faq/faq-when-must-the-itr14-return-be-submitted-to-sars"
+# SARS Interpretation Note 90 (issue 3, 24 June 2025) §4.1, "financial year" and "year of
+# assessment" of a company (accessed 2026-12-04).
+FISCAL_YEAR_NOTE = (
+    "https://www.sars.gov.za/legal-intr-in-90-yoa-company-accounts-accepted-to-date-other-than-"
+    "last-day-of-companys-financial-year"
+)
 VAT_RE = re.compile(r"4\d{9}")
 INCOME_TAX_RE = re.compile(r"[01239]\d{9}")
 
@@ -59,6 +75,9 @@ PACK = CountryPack(
     code="ZA",
     name="South Africa",
     default_currency="ZAR",
+    # TODO(verify): the default fiscal year starts in March: a company's year of assessment is its
+    # financial year, which ends on the last day of February unless the Commissioner approves
+    # another date (Income Tax Act s.1(1); `FISCAL_YEAR_NOTE`).
     fiscal_year_start_month=3,
     # TODO(verify): tariff lines carry a check digit ("CD" column) after the 8 digits; its
     # algorithm is not implemented, so 9-digit codes are accepted on shape only.
@@ -101,7 +120,6 @@ PACK = CountryPack(
     notes=(
         "Companies choose their financial year; a February year-end (March start) is common. "
         "The government's year starts 1 April.",
-        # TODO(verify): customs client number format (not validated yet).
         "Importers and exporters register for a customs client number.",
     ),
     sources=(
@@ -111,4 +129,21 @@ PACK = CountryPack(
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
     residency=RESIDENCY,
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    # TODO(verify): workspace deletion counts from the issue date, the Tax Administration Act from
+    # the submission of the return: 5 years after an ITR14 filed within its 12 months, for a
+    # financial year of at most 12 months, is at most 7 years after the record's issue.
+    record_retention=RecordRetention(
+        years=7,
+        document_types=frozenset(TAX_RECORD_TYPES),
+        basis=(
+            "Tax records are kept 5 years from the date the return for the tax period was "
+            "submitted (Tax Administration Act s.29(3)(a)), customs records 5 years from "
+            "importation or exportation (Customs and Excise Act s.101); counted from the issue "
+            "date, 7 years covers a company's income tax return filed within 12 months after a "
+            "financial year of up to 12 months."
+        ),
+        sources=(TAA, SARS_RECORDS, CUSTOMS_RECORDS, ITR14_DUE),
+    ),
 )
