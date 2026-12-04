@@ -30,6 +30,16 @@ from tests.integration.reports.support import (
 
 pytestmark = pytest.mark.asyncio
 
+P0_REPORTS = (
+    ReportKey.ORDER_BOOK,
+    ReportKey.SHIPMENT_REGISTER,
+    ReportKey.PENDING_DOCUMENTS,
+    ReportKey.RECEIVABLES_AGEING,
+    ReportKey.REALISATION_PENDING,
+    ReportKey.INCENTIVES_PENDING,
+    ReportKey.EXPORT_REGISTER,
+)
+
 
 @pytest.fixture(autouse=True)
 def frozen() -> Iterator[None]:
@@ -68,7 +78,9 @@ async def test_every_report_sees_only_its_workspace(
 ) -> None:
     other = await make_workspace()  # also Indian: every report exists there
     await _trade(client, ws)
-    for key in ReportKey:
+    # The seven P0 reports, which `_trade` gives rows; each P1 report ticket brings its own
+    # isolation test with the records its report reads (an LC, a margin, ...).
+    for key in P0_REPORTS:
         mine = await report(client, ws.headers(), key.value)
         assert mine["rows"], key
         theirs = await report(client, other.headers(), key.value)
