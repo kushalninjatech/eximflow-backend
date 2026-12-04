@@ -93,6 +93,8 @@ def test_never_automatic_set_is_exactly_the_brief() -> None:
         # What the AI learned is used only after a person confirms it (§11.2, ADR 0058).
         "confirm_memory",
         "adopt_rule",
+        # Submitting an LC application commits the credit line (ADR 0397, #349).
+        "submit_lc_application",
     }
 
 
