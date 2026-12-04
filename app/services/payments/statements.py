@@ -33,6 +33,7 @@ TODO(verify): paths are not re-checked against the catalogue (register entry GLO
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import re
@@ -196,6 +197,8 @@ def detect_format(text: str) -> StatementFormat:
 
 
 def parse_statement(data: bytes, *, default_currency: str | None = None) -> ParsedStatement:
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return parse_camt053(data)  # UTF-16 is only meaningful for XML here
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -415,6 +418,7 @@ class _Tx:
     customer_ref: str | None
     bank_ref: str | None
     description: str | None
+    debit: bool = False
 
 
 def _camt_tx(tx: Element) -> _Tx:
@@ -429,6 +433,7 @@ def _camt_tx(tx: Element) -> _Tx:
         payer=_txt(tx, "RltdPties", "Dbtr", "Nm") or _txt(tx, "RltdPties", "Dbtr", "Pty", "Nm"),
         customer_ref=e2e if e2e and e2e.upper() != _NOT_PROVIDED else structured,
         bank_ref=_txt(tx, "Refs", "AcctSvcrRef"),
+        debit=(_txt(tx, "CdtDbtInd") or "").upper() == "DBIT",
         description=_clean(" ".join([*texts, *([structured] if structured else []), *_extra(tx)])),
     )
 
@@ -469,7 +474,10 @@ def _camt_root(data: bytes) -> Element:
 
 def parse_camt053(data: bytes) -> ParsedStatement:
     """ISO 20022 camt.053: booked credits become lines, debits are counted. Several `Stmt`
-    blocks are all read; a batched entry gives one line per transaction when each has an amount.
+    blocks are all read; a batched entry gives one line per transaction when each has an amount
+    in the entry's currency, none is a debit and they sum to the booked amount. For CAMT,
+    `StatementIssue.line_no` (and `StatementLine.line_no`) is the entry's position across all
+    `Stmt` blocks, not a line in the file; split lines of one entry share it.
     """
     root = _camt_root(data)
     statements = _kids(_at(root, "BkToCstmrStmt"), "Stmt")
@@ -513,15 +521,32 @@ def parse_camt053(data: bytes) -> ParsedStatement:
     )
 
 
+def _camt_parts_add_up(entry: Element, txs: list[_Tx], stmt_ccy: str | None) -> bool:
+    """True when every part has an amount in the entry's currency, none is a debit, and the
+    parts sum to the booked amount. Anything else stays one line for the whole entry."""
+    booked = _camt_amount(_at(entry, "Amt"), stmt_ccy)
+    if isinstance(booked, str):
+        return False
+    total = Decimal(0)
+    for tx in txs:
+        if tx.debit:
+            return False
+        part = _camt_amount(tx.amount, stmt_ccy)
+        if isinstance(part, str) or part[1] != booked[1]:
+            return False
+        total += part[0]
+    return total == booked[0]
+
+
 def _camt_entry_lines(
     entry: Element, no: int, stmt_ccy: str | None
 ) -> tuple[list[StatementLine], list[StatementIssue]]:
     value_date = _camt_date(entry)
     if value_date is None:
         return [], [StatementIssue(no, "bad_date", "Missing or unreadable value date.")]
-    txs = [_camt_tx(t) for t in _kids(_at(entry, "NtryDtls"), "TxDtls")]
+    txs = [_camt_tx(t) for d in _kids(entry, "NtryDtls") for t in _kids(d, "TxDtls")]
     entry_ref = _txt(entry, "AcctSvcrRef")
-    split = len(txs) > 1 and all(t.amount is not None for t in txs)
+    split = len(txs) > 1 and _camt_parts_add_up(entry, txs, stmt_ccy)
     parts: list[_Tx]
     if split:
         parts = txs

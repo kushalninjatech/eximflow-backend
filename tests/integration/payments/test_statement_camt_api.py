@@ -100,7 +100,7 @@ async def test_ac6_camt052_is_unsupported(client: httpx.AsyncClient, ws: Workspa
     r = await post(client, ws, "camt052.xml")
     data = body(r, 422)
     assert data["details"]["code"] == "statement_unsupported"
-    assert "camt.052.001.02" in data["detail"] or "camt.052.001.02" in str(data)
+    assert "camt.052.001.02" in data["detail"]
 
 
 async def test_ac6_entity_declaration_is_invalid(client: httpx.AsyncClient, ws: Workspace) -> None:

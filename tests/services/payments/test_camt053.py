@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -302,3 +303,44 @@ def test_detect_format_xml_and_bom() -> None:
     assert detect_format('<?xml version="1.0"?><Document/>') is StatementFormat.CAMT053
     parsed = parse_statement(b"\xef\xbb\xbf" + fixture("camt053_v02.xml"))
     assert len(parsed.lines) == 3
+
+
+def _amt_tx(amount: str, ccy: str = "EUR", ind: str = "") -> str:
+    return (
+        f'<TxDtls>{ind}<AmtDtls><TxAmt><Amt Ccy="{ccy}">{amount}</Amt></TxAmt></AmtDtls></TxDtls>'
+    )
+
+
+def test_split_parts_in_another_currency_stay_one_line() -> None:
+    tx = f"<NtryDtls>{_amt_tx('60.00', 'USD')}{_amt_tx('55.00', 'USD')}</NtryDtls>"
+    (line,) = parse_camt053(wrap(entry("100.00", details=tx))).lines
+    assert (line.amount, line.currency) == (Decimal("100.00"), "EUR")
+
+
+def test_split_parts_not_summing_to_the_entry_stay_one_line() -> None:
+    tx = f"<NtryDtls>{_amt_tx('60.00')}{_amt_tx('55.00')}</NtryDtls>"
+    (line,) = parse_camt053(wrap(entry("100.00", details=tx))).lines
+    assert line.amount == Decimal("100.00")
+
+
+def test_split_with_a_debit_part_stays_one_line() -> None:
+    tx = (
+        "<NtryDtls>"
+        f"{_amt_tx('10.00', ind='<CdtDbtInd>CRDT</CdtDbtInd>')}"
+        f"{_amt_tx('5.00', ind='<CdtDbtInd>DBIT</CdtDbtInd>')}"
+        "</NtryDtls>"
+    )
+    (line,) = parse_camt053(wrap(entry("5.00", details=tx))).lines
+    assert line.amount == Decimal("5.00")
+
+
+def test_several_ntrydtls_blocks_are_all_read() -> None:
+    tx = f"<NtryDtls>{_amt_tx('10.00')}</NtryDtls><NtryDtls>{_amt_tx('20.00')}</NtryDtls>"
+    parsed = parse_camt053(wrap(entry("30.00", details=tx)))
+    assert [ln.amount for ln in parsed.lines] == [Decimal("10.00"), Decimal("20.00")]
+
+
+def test_utf16_xml_is_read_as_camt() -> None:
+    raw = wrap(entry("10.00")).decode()
+    parsed = parse_statement(codecs.BOM_UTF16_LE + raw.encode("utf-16-le"))
+    assert [ln.amount for ln in parsed.lines] == [Decimal("10.00")]
