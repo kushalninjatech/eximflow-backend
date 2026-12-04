@@ -1,7 +1,7 @@
 """shipment lineage: where a shipment was split from and what it was merged into
 
 Revision ID: 0431
-Revises: 0433
+Revises: 0520
 Create Date: 2026-12-04
 
 ADR 0351. Splitting a shipment creates a new one that points back at its source
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0431"
-down_revision: str | None = "0433"
+down_revision: str | None = "0520"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
