@@ -328,6 +328,32 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 )
             }
         )
+    elif doc_type is ComposeDocType.LABELS:  # --- #324
+        from app.services.compose.context import LabelSnap, LabelsSnap
+
+        master = master.model_copy(
+            update={
+                "labels": LabelsSnap(
+                    labels=[
+                        LabelSnap(
+                            package_no=n,
+                            package_total=2,
+                            package_count=1,
+                            packages_text=str(n),
+                            marks="SYN/HAM/1-2",
+                            description="Synthetic goods",
+                            batch="B-SAMPLE-01",
+                            net_weight_kg=Decimal("180.0"),
+                            gross_weight_kg=Decimal("200.0"),
+                        )
+                        for n in (1, 2)
+                    ],
+                    consignee="Synthetic Buyer Ltd",
+                    destination="Port B",
+                    buyer_labelling="Keep dry",
+                )
+            }
+        )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

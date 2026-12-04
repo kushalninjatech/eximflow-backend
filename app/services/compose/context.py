@@ -131,6 +131,8 @@ class LineSnap(_Frozen):
     marks: str | None = None
     sku: str | None = None
     dg: DGSnap | None = None
+    # --- #324 the product's customs description (package labels print it over `description`)
+    customs_description: str | None = None
 
 
 class ContainerSnap(_Frozen):
@@ -464,6 +466,37 @@ class LoadPlanSnap(_Frozen):
 # --- end #274
 
 
+# --- #324 package labels (ADR 0360): what the LABELS document prints
+class LabelSnap(_Frozen):
+    """One label: one package ("21 / 30") or one pallet with the packages it holds."""
+
+    package_no: int | None = None  # None on a pallet label
+    package_total: int
+    pallet_no: str | None = None
+    packages_text: str = ""  # a pallet's packages ("1-5, 9"); the package number otherwise
+    package_count: int = 1
+    marks: str | None = None
+    description: str | None = None
+    batch: str | None = None
+    net_weight_kg: Decimal | None = None  # per package; a pallet label's is the pallet's sum
+    gross_weight_kg: Decimal | None = None
+    dg_lines: list[str] = Field(default_factory=list)
+
+
+class LabelsSnap(_Frozen):
+    labels: list[LabelSnap] = Field(default_factory=list)
+    per: str = "package"
+    labels_per_page: int = 4
+    page_size: str = "A4"
+    consignee: str = ""
+    destination: str = ""
+    # The buyer's own labelling instructions (party document requirements), printed on every label.
+    buyer_labelling: str | None = None
+
+
+# --- end #324
+
+
 # --- #233 si draft (ADR 0353)
 class SiParticularsSnap(_Frozen):
     """What a person corrected on the shipping instructions that has no other place in the
@@ -600,6 +633,8 @@ class MasterSnapshot(_Frozen):
     si: SiParticularsSnap | None = None
     # --- #220 dg declaration: the DGD's own declaration; None on every other document.
     dg_declaration: DgDeclarationSnap | None = None
+    # --- #324 package labels
+    labels: LabelsSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -978,6 +1013,7 @@ def build_view(
         ),
         "si": _si_view(m.si, words),  # --- #233
         "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
+        "labels": labels_view(m.labels),  # --- #324
     }
 
 
@@ -1338,3 +1374,78 @@ def _dg_declaration_view(
 
 
 # --- end #220
+
+
+# --- #324 package labels (ADR 0360)
+def _kg_text(value: Decimal | None) -> str:
+    """Weights print with one decimal when that is exact (180.0), else as they are (172.505)."""
+    if value is None:
+        return ""
+    one = value.quantize(Decimal("0.1"))
+    return f"{one:.1f}" if one == value else fmt.plain(value)
+
+
+def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
+    from app.services.compose.labels_sheet import (
+        SHEET_GRIDS,
+        THERMAL_GRID,
+        fit_per_page,
+        paginate,
+    )
+
+    if snap is None:
+        return None
+    single = snap.page_size != "A4"
+    if single:
+        per_page, (columns, rows, width, height) = 1, THERMAL_GRID
+    else:
+        per_page = fit_per_page(
+            snap.labels,
+            requested=snap.labels_per_page,
+            consignee=snap.consignee,
+            destination=snap.destination,
+            buyer_labelling=snap.buyer_labelling,
+        )
+        columns, rows, width, height = SHEET_GRIDS[per_page]
+    items = []
+    for label in snap.labels:
+        pallet = label.package_no is None
+        items.append(
+            {
+                "kind": "pallet" if pallet else "package",
+                "number": (
+                    label.pallet_no or ""
+                    if pallet
+                    else f"{label.package_no} / {label.package_total}"
+                ),
+                "packages": label.packages_text,
+                "package_count": str(label.package_count),
+                "marks": label.marks or "",
+                "description": label.description or "",
+                "batch": label.batch or "",
+                "net_kg": _kg_text(label.net_weight_kg),
+                "gross_kg": _kg_text(label.gross_weight_kg),
+                "dg": list(label.dg_lines),
+            }
+        )
+    pages = paginate(items, per_page)
+    return {
+        "count": str(len(items)),
+        "pages": pages,
+        "page_count": len(pages),
+        "page_size": snap.page_size,
+        "labels_per_page": per_page,
+        "columns": columns,
+        "rows": rows,
+        "label_width": width,
+        "label_height": height,
+        # One label per page may grow past its box (the text flows on to the next page); a label in
+        # a grid keeps its box, and `fit_per_page` has already chosen a grid its text fits.
+        "grows": per_page == 1,
+        "consignee": snap.consignee,
+        "destination": snap.destination,
+        "buyer_labelling": snap.buyer_labelling or "",
+    }
+
+
+# --- end #324

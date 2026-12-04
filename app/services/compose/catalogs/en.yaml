@@ -424,3 +424,23 @@ document_types:
   INSP: "Inspection certificate"
   DGD: "Dangerous goods declaration"
   PI: "Proforma invoice"
+  # --- #324
+  LABELS: "Package labels"
+
+# --- #324 package labels (ADR 0360)
+labels:
+  heading: "PACKAGE LABELS"
+  package: "Package"
+  pallet: "Pallet"
+  packages: "Packages"
+  consignee: "Consignee"
+  destination: "Destination"
+  marks: "Shipping marks"
+  description: "Goods"
+  batch: "Batch"
+  net: "N"
+  gross: "G"
+  kg: "KG"
+  dangerous: "Dangerous goods"
+  instructions: "Labelling instructions"
+# --- end #324

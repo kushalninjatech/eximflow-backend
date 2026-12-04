@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -94,6 +94,30 @@ class DocumentTemplatePage(Page[DocumentTemplateRead]):
 # ---------------------------------------------------------------- generation
 
 
+# --- #324 labels (ADR 0360): options of a LABELS generation; every other type refuses them.
+class LabelOptions(StrictModel):
+    per: Literal["package", "pallet"] = Field(
+        "package", description="One label per package, or one per pallet (`pallet_no`)."
+    )
+    labels_per_page: Literal[1, 2, 4, 6, 8] = Field(
+        4, description="Labels on an A4 sheet; ignored for `100x150mm` (one label per page)."
+    )
+    page_size: Literal["A4", "100x150mm"] = Field(
+        "A4", description="A sheet of labels, or one 100 x 150 mm page per label (thermal)."
+    )
+    package_range: str | None = Field(
+        None,
+        description=(
+            "Only these package numbers, e.g. `1-20` or `1-20,25,30-35`; all of them must be on"
+            " the packing list, else `package_range_invalid` (as for text over 200 characters)."
+            " An empty string means all packages."
+        ),
+    )
+
+
+# --- end #324
+
+
 class GenerateRequest(StrictModel):
     type: ComposeDocType
     shipment_id: uuid.UUID | None = None
@@ -113,6 +137,8 @@ class GenerateRequest(StrictModel):
     # built-in with that language's labels. Default: the buyer's language when the workspace has
     # a template or labels for it, else the workspace's, else English.
     language: Locale | None = None
+    # --- #324 labels: only valid for type LABELS (422 options_not_supported otherwise).
+    options: LabelOptions | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> Self:
