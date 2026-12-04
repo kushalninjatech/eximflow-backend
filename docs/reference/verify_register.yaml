@@ -2761,6 +2761,28 @@ items:
     anchors:
       - {path: app/services/payments/statements.py, text: "paths are not re-checked against the catalogue"}
   # --- end #249
+  # --- #220 dg declaration (ADR 0352)
+  - id: GLOBAL-IMDG-NOS-TECHNICAL-NAME
+    country: global
+    topic: Technical names of n.o.s. entries on the DG declaration
+    assumed: A proper shipping name containing "N.O.S." needs the technical name of the goods next to it on the dangerous goods declaration (IMDG Code 3.1.2.8); the DGD is refused until every n.o.s. line has one.
+    used_in: DG declaration completeness (SHP-20) and the DGD, which prints the technical name in brackets after the proper shipping name.
+    why: A missing technical name gets the declaration rejected by the carrier; a wrong paragraph undermines the explanation a DG specialist will check.
+    source: IMO, IMDG Code (current amendment), 3.1.2.8 and 5.4.1.4.3.
+    expert: customs broker
+    anchors:
+      - {path: app/services/dg_declaration_service.py, text: "IMDG Code 3.1.2.8 (technical names"}
+  - id: GLOBAL-IMDG-PACKING-CERTIFICATE-WORDING
+    country: global
+    topic: Container/vehicle packing certificate wording on the DGD
+    assumed: The DGD prints the container/vehicle packing certificate statement of the IMDG Code's multimodal dangerous goods form ("I hereby declare that the goods described above have been packed/loaded into the container/vehicle identified above in accordance with the applicable provisions.") with the name of the person responsible for packing.
+    used_in: The DGD generated from a shipment's DG declaration (container packing certificate block).
+    why: The certificate is a legal statement by the packer; wording that differs from the Code's form can be refused by the carrier or the port.
+    source: IMO, IMDG Code (current amendment), 5.4.2 and the multimodal dangerous goods form in 5.4.5.
+    expert: customs broker
+    anchors:
+      - {path: app/services/compose/catalogs/en.yaml, text: "wording of the container/vehicle packing certificate"}
+  # --- end #220
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

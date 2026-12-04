@@ -133,6 +133,8 @@ class Loaded:
     # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
     # (None: the shipment had no draft yet).
     si_draft_version: int | None = None
+    # --- #220 dg declaration: the version of the DG declaration a DGD was loaded with.
+    dg_declaration_version: int | None = None
 
 
 class SnapshotLoader:
@@ -325,7 +327,8 @@ class SnapshotLoader:
         loaded = await self.company_extras(doc_type, loaded)
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
-        return await self.si_draft(doc_type, loaded)  # --- #233
+        loaded = await self.si_draft(doc_type, loaded)  # --- #233
+        return await self.dg_declaration(doc_type, loaded)  # --- #220
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -1223,6 +1226,51 @@ class SnapshotLoader:
         return replace(loaded, master=master, si_draft_version=draft.version)
 
     # --- end #233
+
+    # --- #220 dg declaration (ADR 0352)
+    async def dg_declaration(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A DGD prints the shipment's DG declaration over the products' DG data, and only a
+        complete one: else 409 `dg_declaration_incomplete {missing}`. The row stays locked until
+        the drafting commits, so the declaration marked final is the one printed."""
+        if doc_type is not ComposeDocType.DGD or loaded.shipment is None:
+            return loaded
+        from app.repositories.dg_declaration import DgDeclarationRepository
+        from app.services.dg_declaration_service import (
+            PrintedLine,
+            declaration_snapshot,
+            incomplete,
+        )
+
+        shipment = loaded.shipment
+        master = loaded.master
+        row = await DgDeclarationRepository(self._r.templates.db).for_shipment(
+            shipment.id, lock=True
+        )
+        rows = await self._r.shipments.lines.for_shipment(shipment.id)
+        printed = [
+            PrintedLine(row_.id, line.line_no, line.dg.proper_shipping_name)
+            for row_, line in zip(rows, master.lines, strict=True)
+            if line.dg is not None
+        ]
+        numbers = {c.id: c.number for c in master.containers if c.id is not None}
+        contents = await self._r.shipments.contents.for_containers(list(numbers))
+        holding: dict[uuid.UUID, list[str]] = {}
+        for content in contents:
+            number = numbers.get(content.container_id)
+            held = holding.setdefault(content.shipment_line_id, [])
+            if number and number not in held:
+                held.append(number)
+        snap, missing = declaration_snapshot(row, printed, holding)
+        if missing:
+            raise incomplete(missing)
+        assert row is not None  # a missing row lacks every required field
+        return replace(
+            loaded,
+            master=master.model_copy(update={"dg_declaration": snap}),
+            dg_declaration_version=row.version,
+        )
+
+    # --- end #220
 
 
 def _plain(value: Decimal) -> str:

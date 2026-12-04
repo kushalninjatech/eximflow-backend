@@ -325,6 +325,8 @@ class ComposeService:
             if existing is not None:
                 # --- #233 si draft
                 await _record_si_drafted(self._r, self._ctx, loaded, document.id, existing)
+                # --- #220 dg declaration
+                await _record_dgd_generated(self._r, self._ctx, loaded, document.id, existing)
                 return await self._read(existing)
 
         await self._supersede(document.lineage_id, keep=document.id)
@@ -361,6 +363,8 @@ class ComposeService:
         )
         # --- #233 si draft
         await _record_si_drafted(self._r, self._ctx, loaded, document.id, gen)
+        # --- #220 dg declaration
+        await _record_dgd_generated(self._r, self._ctx, loaded, document.id, gen)
         await self._check(gen, ctx, printed)
         await self._propose(gen)
         await self._r.audit.record(
@@ -975,3 +979,30 @@ async def _record_si_drafted(
 
 
 # --- end #233
+
+
+# --- #220 dg declaration (ADR 0352)
+async def _record_dgd_generated(
+    repos: ComposeRepositories,
+    ctx: TenantContext,
+    loaded: Loaded,
+    document_id: uuid.UUID,
+    gen: GeneratedDocument,
+) -> None:
+    """A DGD generated from a complete declaration makes the declaration final."""
+    if gen.document_type_code != ComposeDocType.DGD.value or loaded.shipment is None:
+        return
+    from app.services.dg_declaration_service import record_generated
+
+    await record_generated(
+        repos,
+        ctx,
+        shipment=loaded.shipment,
+        version=loaded.dg_declaration_version,
+        document_id=document_id,
+        generated_document_id=gen.id,
+        doc_number=gen.doc_number,
+    )
+
+
+# --- end #220

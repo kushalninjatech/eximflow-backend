@@ -369,3 +369,9 @@ from app.api.v1.endpoints import shipment_split  # noqa: E402
 
 api_router.include_router(shipment_split.router)
 # --- end #199
+
+
+# --- #220 dg declaration (ADR 0352)
+from app.api.v1.endpoints import dg_declarations  # noqa: E402
+
+api_router.include_router(dg_declarations.router)

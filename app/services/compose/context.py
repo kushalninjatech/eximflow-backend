@@ -486,6 +486,35 @@ class SiParticularsSnap(_Frozen):
 # --- end #233
 
 
+# --- #220 dg declaration (ADR 0352): what a person added to the products' DG data
+class DgDeclarationLineSnap(_Frozen):
+    """One DG line's declaration details, by the shipment line's number."""
+
+    line_no: int
+    technical_name: str | None = None
+    limited_quantity: bool = False
+    net_quantity: Decimal | None = None
+    net_quantity_unit: str | None = None
+    containers: list[str] = Field(default_factory=list)
+
+
+class DgDeclarationSnap(_Frozen):
+    """The declaration a DGD prints: the 24-hour emergency contact, the signatory, the place of
+    signing, the container packing certificate's signatory and the per-line details."""
+
+    emergency_contact_name: str | None = None
+    emergency_contact_phone: str | None = None
+    signatory_name: str | None = None
+    signatory_position: str | None = None
+    place_of_signing: str | None = None
+    packing_certificate_name: str | None = None
+    additional_information: str | None = None
+    lines: list[DgDeclarationLineSnap] = Field(default_factory=list)
+
+
+# --- end #220
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -569,6 +598,8 @@ class MasterSnapshot(_Frozen):
     # --- #233 si draft: the shipping instructions' own particulars; None on every other document
     # and on an SI nobody edited.
     si: SiParticularsSnap | None = None
+    # --- #220 dg declaration: the DGD's own declaration; None on every other document.
+    dg_declaration: DgDeclarationSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -946,6 +977,7 @@ def build_view(
             else None
         ),
         "si": _si_view(m.si, words),  # --- #233
+        "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
     }
 
 
@@ -1267,3 +1299,42 @@ def _load_plan_view(plan: LoadPlanSnap | None) -> dict[str, Any] | None:
 
 
 # --- end #274
+
+
+# --- #220 dg declaration (ADR 0352)
+def _dg_declaration_view(
+    d: DgDeclarationSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """The declaration's header and its line details keyed by line number (as text), every
+    value pre-formatted; empty when not set."""
+    if d is None:
+        return None
+    return {
+        "emergency_contact_name": d.emergency_contact_name or "",
+        "emergency_contact_phone": d.emergency_contact_phone or "",
+        "signatory_name": d.signatory_name or "",
+        "signatory_position": d.signatory_position or "",
+        "place_of_signing": d.place_of_signing or "",
+        "packing_certificate_name": d.packing_certificate_name or "",
+        "additional_information": [
+            line.strip() for line in (d.additional_information or "").splitlines() if line.strip()
+        ],
+        "lines": {
+            str(line.line_no): {
+                "technical_name": line.technical_name or "",
+                "limited_quantity": str(
+                    words["common"]["answer_yes" if line.limited_quantity else "answer_no"]
+                ),
+                "net_quantity": (
+                    f"{fmt.plain(line.net_quantity)} {line.net_quantity_unit or ''}".strip()
+                    if line.net_quantity is not None
+                    else ""
+                ),
+                "containers": ", ".join(line.containers),
+            }
+            for line in d.lines
+        },
+    }
+
+
+# --- end #220
