@@ -2181,6 +2181,114 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "Quebec's Charter of the French Language s.57"}
   # --- end #129
+  # --- #134 Canadian customs
+  - id: CA-CERS-PROOF-OF-REPORT
+    country: CA
+    topic: CERS proof-of-report number shape
+    assumed: The proof of report is the exporter's authorization ID (2 letters + 4 digits), the submission date (YYYYMMDD) and a CBSA sequence number of 1 to 11 digits, 15 to 25 characters (e.g. AB123420200320101); other shapes are refused, a date part that isn't a date is a warning.
+    used_in: "CA export declarations (CUS-04): the proof-of-report number."
+    why: A wrong shape refuses a real proof of report or lets a typo through, and the carrier is given a wrong number.
+    source: CBSA Memorandum D20-1-1 Appendix D (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html) and the CERS technical guide Appendix A element 0 (https://www.cbsa-asfc.gc.ca/prog/cers-scde/ch25/eccrdcers-deccescde-11-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CERS proof-of-report number is AA9999 + YYYYMMDD"}
+  - id: CA-CERS-NDR-CODES
+    country: CA
+    topic: No Declaration Required (NDR) codes
+    assumed: NDR1 to NDR16 are the exemption codes of D20-1-1 Appendix B; NDR1, NDR2, NDR3, NDR4, NDR7, NDR8, NDR10, NDR12, NDR13 and NDR14 are for non-restricted goods only; with an NDR code whose conditions hold, no proof of report is needed.
+    used_in: "CA export declarations (CUS-04): the NDR code field, the not-required outcome and the declaration_required fact."
+    why: A wrong code or condition marks a reportable export as exempt (an unreported export) or asks for a declaration that isn't needed.
+    source: CBSA Memorandum D20-1-1, Exporter reporting (24 October 2024), para. 25 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html); CBSA Exporters' guide to reporting (https://www.cbsa-asfc.gc.ca/services/export/guide-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the NDR codes NDR1 to NDR16 and what each covers"}
+  - id: CA-CERS-US-DESTINATIONS
+    country: CA
+    topic: Exports to the United States
+    assumed: The United States includes Puerto Rico and the US Virgin Islands; non-restricted goods for consumption there need no declaration (NDR1), and restricted goods going there need their permit but no declaration (para. 12); goods transiting the US to a third country are not exempt.
+    used_in: "CA export declarations (CUS-04): the NDR1 check and restricted goods to the US."
+    why: A wrong destination list exempts exports that must be reported, or asks for declarations that aren't needed.
+    source: CBSA Memorandum D20-1-1, definitions and paras. 12, 13 and 23 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "NDR1 and the restricted-goods rule cover US, PR and VI"}
+  - id: CA-CERS-LOW-VALUE
+    country: CA
+    topic: Low-value export exemption (NDR2)
+    assumed: Non-restricted commercial goods valued at less than CAD 2,000 need no declaration, measured on the declaration's value in Canadian dollars (the shipment's total, as para. 23 counts it).
+    used_in: "CA export declarations (CUS-04): the NDR2 check."
+    why: Measuring per line instead of per shipment exempts exports worth CAD 2,000 or more.
+    source: CBSA Memorandum D20-1-1 para. 25, para. 23 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD 2,000 low-value exemption (NDR2)"}
+  - id: CA-CERS-LINES
+    country: CA
+    topic: CERS line data
+    assumed: CERS lines take the 8-digit Canadian Export Classification (dots dropped) and the value FOB place of exit.
+    used_in: "CA export declarations (CUS-04): line fields hs_code and value."
+    why: A wrong digit count refuses real classifications or records codes CERS rejects.
+    source: CBSA Exporters' guide to reporting (https://www.cbsa-asfc.gc.ca/services/export/guide-eng.html) and CERS technical guide Appendix A elements 5.6.1.1 and 5.6.2.3 (https://www.cbsa-asfc.gc.ca/prog/cers-scde/ch25/eccrdcers-deccescde-11-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "CERS lines take the 8-digit Canadian Export Classification"}
+  - id: CA-CERS-EVENTS
+    country: CA
+    topic: Export declaration events
+    assumed: Recording the proof of report clears the export declaration (the carrier needs it before the goods leave Canada); the exit and amendments follow.
+    used_in: "CA export declarations (CUS-04/05) and the regulatory track."
+    why: Clearing on the wrong event moves the shipment's regulatory track too early or too late.
+    source: CBSA Memorandum D20-1-1 para. 47 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "recording the proof of report clears the export declaration"}
+  - id: CA-CAD-TRANSACTION-NUMBER
+    country: CA
+    topic: CAD transaction number
+    assumed: The CAD transaction number is 14 digits (the first five may be a CBSA-issued client number); the same number is used to release and to account for the goods.
+    used_in: "CA Commercial Accounting Declarations (CUS-04): the number and transaction_number."
+    why: A wrong shape refuses real CADs or lets a typo link the wrong release.
+    source: CBSA Memorandum D17-1-10, Coding of Customs Accounting Documents (21 October 2024), field 15 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d17/d17-1-10-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD transaction number is 14 digits"}
+  - id: CA-CAD-FIELDS
+    country: CA
+    topic: CAD importer and classification fields
+    assumed: The CAD names the importer by its BN15 with the RM account (123456789RM1234, required) and its release date; each line takes the 10-digit Customs Tariff classification number (printed 1234.56.78.90).
+    used_in: "CA Commercial Accounting Declarations (CUS-04): importer_rm, release_date and line tariff_code."
+    why: A wrong shape refuses real CADs or records an importer or classification the CBSA rejects.
+    source: CBSA Memorandum D17-1-10 fields 1, 17 and 34 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d17/d17-1-10-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD importer field is the BN15 with the RM account"}
+      - {path: app/packs/ca/customs.py, text: "CAD lines take the 10-digit classification number"}
+  - id: CA-CAD-DEADLINE
+    country: CA
+    topic: CAD accounting deadline
+    assumed: Goods released before accounting are accounted for within five business days after release, counted on the CA calendar from the day after release (release day is day 0); for goods released on a weekend or holiday the same count is used, which may be a business day earlier than the CBSA's.
+    used_in: "CA Commercial Accounting Declarations: the CAD_ACCOUNTING_DEADLINE (calendars, ADR 0280)."
+    why: A late CAD draws an AMPS penalty (C288); a wrong count shows the wrong due date.
+    source: Accounting for Imported Goods and Payment of Duties Regulations (SOR/86-1062) s.10 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-86-1062/page-2.html) and CBSA AMPS contravention C288 (https://www.cbsa-asfc.gc.ca/trade-commerce/amps/contraventions-infractions/c288-eng.html), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ca/customs.py, text: "the CAD is due five business days after release on the CA calendar"}
+  - id: CA-CUSTOMS-VALUE
+    country: CA
+    topic: Value for duty and import levies
+    assumed: The value for duty is the transaction value less transport and insurance from the place of direct shipment to Canada (FOB basis); customs duty, SIMA duties, excise duty and excise tax are on top, and GST is 5% of the value for duty plus those duties and taxes.
+    used_in: Import declarations and landed cost (import-core, ADR 0236).
+    why: A wrong basis or GST base misstates duty and GST on every import.
+    source: Customs Act ss.47-48 (https://laws-lois.justice.gc.ca/eng/acts/C-52.6/page-8.html); Excise Tax Act ss.212 and 215 (https://laws-lois.justice.gc.ca/eng/acts/E-15/section-212.html, https://laws-lois.justice.gc.ca/eng/acts/E-15/section-215.html); CBSA Memorandum D17-1-10 fields 49, 91 and 93; read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:CA:customs_value"}
+      - {data: "pack:CA:customs_value:levy:DUTY"}
+      - {data: "pack:CA:customs_value:levy:SIMA"}
+      - {data: "pack:CA:customs_value:levy:EXCISE"}
+      - {data: "pack:CA:customs_value:levy:EXCISE_TAX"}
+      - {data: "pack:CA:customs_value:levy:GST"}
+  # --- end #134
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
