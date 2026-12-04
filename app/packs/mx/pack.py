@@ -156,12 +156,13 @@ PACK = CountryPack(
         "Fiscal year is the calendar year (Código Fiscal de la Federación).",
         "Importers must be in the Padrón de Importadores.",
         "Amended Ley Aduanera in force from 1 Jan 2026 tightens IMMEX controls.",
-        # --- #151: Banco de México, "Ventas directas de dólares en el mercado" (read 2026-12-04
-        # on https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html): the peso
-        # floats freely, set by the market, since 22 December 1994.
+        # --- #151: no source read states a duty to repatriate or convert export proceeds, and none
+        # states that there is none. Banco de México's "Ventas directas de dólares en el mercado"
+        # (https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html, read
+        # 2026-12-04) says only that the peso has floated freely since 22 December 1994; it is
+        # context, not proof of the absence.
         # TODO(verify): no rule makes Mexican exporters repatriate or convert export proceeds.
-        "No export-proceeds repatriation rule: the peso has floated freely since 22 December 1994 "
-        "(Banco de México).",
+        "No export-proceeds repatriation rule found (to verify).",
     ),
     sources=(
         "https://www.solucionfactible.com/sfic/capitulos/timbrado/rfc-digito-verificador_en.jsp",

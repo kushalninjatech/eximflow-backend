@@ -24,6 +24,7 @@ from app.packs.facts import (
     Destination,
     DocumentLanguageRule,
     EInvoiceScheme,
+    EvidenceRule,
     HolidaySource,
     ImportLevy,
     PackCalendar,
@@ -306,45 +307,46 @@ CUSTOMS_VALUE_RULES: Final = (
 # - Timbre Fiscal Digital 1.1 XSD: the folio fiscal is the 36-character UUID (RFC 4122), pattern
 #   [a-f0-9A-F]{8}-[a-f0-9A-F]{4}-[a-f0-9A-F]{4}-[a-f0-9A-F]{4}-[a-f0-9A-F]{12};
 # - CFDI 4.0 and Comercio Exterior 2.0 XSDs: the current versions.
-RMF_2026: Final = (
+_RMF_2026: Final = (
     "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/"
     "RMF_2026-DOF-28122025.pdf"
 )
-RMF_2026_COPY: Final = (
+_RMF_2026_COPY: Final = (
     "https://web.archive.org/web/20261107050623/https://www.sat.gob.mx/minisitio/"
     "NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf"
 )
-RGCE_2026: Final = (
+_RGCE_2026: Final = (
     "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/"
     "ReglasGeneralesComercioExteriorpara2026.pdf"
 )
-RGCE_2026_COPY: Final = (
+_RGCE_2026_COPY: Final = (
     "https://web.archive.org/web/20260325022337/https://www.sat.gob.mx/minisitio/"
     "NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf"
 )
-TFD_XSD: Final = (
+_TFD_XSD: Final = (
     "https://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd"
 )
-TFD_XSD_COPY: Final = (
+_TFD_XSD_COPY: Final = (
     "https://web.archive.org/web/20261031191630/https://www.sat.gob.mx/sitio_internet/cfd/"
     "TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd"
 )
-CFDI40_XSD: Final = "https://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd"
-CFDI40_XSD_COPY: Final = (
+_CFDI40_XSD: Final = "https://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd"
+_CFDI40_XSD_COPY: Final = (
     "https://web.archive.org/web/20261031202629/http://www.sat.gob.mx/sitio_internet/cfd/4/"
     "cfdv40.xsd"
 )
-CCE20_XSD: Final = (
+_CCE20_XSD: Final = (
     "https://www.sat.gob.mx/sitio_internet/cfd/ComercioExterior20/ComercioExterior20.xsd"
 )
-CCE20_XSD_COPY: Final = (
+_CCE20_XSD_COPY: Final = (
     "https://web.archive.org/web/20240909053805/http://www.sat.gob.mx/sitio_internet/cfd/"
     "ComercioExterior20/ComercioExterior20.xsd"
 )
-# The folio fiscal (Timbre Fiscal Digital 1.1, attribute UUID), anchored so `match` and
-# `fullmatch` agree.
-CFDI_UUID: Final = r"^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
-CFDI_COMERCIO_EXTERIOR: Final = "cfdi_comercio_exterior"
+# The folio fiscal (Timbre Fiscal Digital 1.1, attribute UUID). `^...$` keeps the string usable by
+# other regex engines (the API serves it); in Python `$` also matches before a trailing newline, so
+# check a value with `fullmatch`.
+_CFDI_UUID: Final = r"^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
+_CFDI_COMERCIO_EXTERIOR: Final = "cfdi_comercio_exterior"
 
 E_INVOICE: Final = (
     EInvoiceScheme(
@@ -353,7 +355,7 @@ E_INVOICE: Final = (
         issued_through="Authorised certification provider (PAC) stamping for SAT",
         destinations=(Destination.ABROAD, Destination.DOMESTIC),
         reference_label="Folio fiscal (UUID)",
-        reference_pattern=re.compile(CFDI_UUID),
+        reference_pattern=re.compile(_CFDI_UUID),
         notes=(
             "Before it is issued, SAT or an authorised certification provider (PAC) validates "
             "the CFDI, assigns its folio fiscal and adds SAT's digital seal (CFF arts. 29 fr. IV "
@@ -369,14 +371,14 @@ E_INVOICE: Final = (
             *sources(
                 CFF,
                 CFF_COPY,
-                RMF_2026,
-                RMF_2026_COPY,
-                TFD_XSD,
-                TFD_XSD_COPY,
-                CFDI40_XSD,
-                CFDI40_XSD_COPY,
-                CCE20_XSD,
-                CCE20_XSD_COPY,
+                _RMF_2026,
+                _RMF_2026_COPY,
+                _TFD_XSD,
+                _TFD_XSD_COPY,
+                _CFDI40_XSD,
+                _CFDI40_XSD_COPY,
+                _CCE20_XSD,
+                _CCE20_XSD_COPY,
             ),
             what=(
                 "Tax adviser, Mexico: confirm that every sale, domestic or export, is invoiced "
@@ -401,15 +403,30 @@ TAX_TREATMENTS: Final = (
         effect=TaxEffect.ZERO_RATED,
         direction=TradeDirection.EXPORT,
         e_invoice="CFDI",
-        invoice_fields=(CFDI_COMERCIO_EXTERIOR,),
+        invoice_fields=(_CFDI_COMERCIO_EXTERIOR,),
         notes=(
             "The export CFDI carries the Complemento de Comercio Exterior when the export is "
             "definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19).",
             "When the A1 export is a sale, the CFDI is sent with the pedimento and its folio "
             "fiscal is stated on it (RGCE 2026 rule 3.1.38).",
         ),
+        # The pedimento proves the definitive export LIVA art. 29 fr. I zero-rates, and carries the
+        # CFDI's folio fiscal (RGCE 2026 rule 3.1.38). No source read gives a deadline for it.
+        evidence=EvidenceRule(
+            documents=("CUSTOMS_DEC",),
+            deadline=None,
+            provenance=to_verify(
+                *sources(LIVA, LIVA_COPY, _RGCE_2026, _RGCE_2026_COPY),
+                what=(
+                    "Tax adviser, Mexico: confirm that the export pedimento (clave A1), stating "
+                    "the CFDI's folio fiscal, is the proof of the definitive export that LIVA "
+                    "art. 29 fr. I taxes at 0% (RGCE 2026 rule 3.1.38), and whether any deadline "
+                    "applies to obtaining it."
+                ),
+            ),
+        ),
         provenance=to_verify(
-            *sources(LIVA, LIVA_COPY, RMF_2026, RMF_2026_COPY, RGCE_2026, RGCE_2026_COPY),
+            *sources(LIVA, LIVA_COPY, _RMF_2026, _RMF_2026_COPY, _RGCE_2026, _RGCE_2026_COPY),
             what=(
                 "Tax adviser, Mexico: confirm that goods exported definitively by a company "
                 "resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I), that the export "

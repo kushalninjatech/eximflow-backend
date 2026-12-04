@@ -43,8 +43,8 @@ PROSEC: Final = IncentiveProgram(
     ),
     verified=False,
     verify=(
-        "Customs broker (agente aduanal), Mexico: confirm the Decreto PROSEC's preferential import "
-        "rate for authorised producers (arts. 4-5, as amended up to DOF 23-04-2026), the yearly "
+        "Customs broker, Mexico: confirm the Decreto PROSEC's preferential import rate for "
+        "authorised producers (arts. 4-5, as amended up to DOF 23-04-2026), the yearly "
         "validity renewed on the annual report (art. 7), the report due by the last working day "
         "of April with suspension and cancellation by the last working day of June (art. 8), and "
         "the duty owed on other uses (art. 10), against the current consolidated decree."

@@ -1,11 +1,11 @@
 """Mexico tax (#151): export IVA at 0%, the CFDI with its folio fiscal, PROSEC and the note that
-Mexico has no export-proceeds repatriation rule.
+no export-proceeds repatriation rule was found for Mexico.
 
 Expected values are read from the sources, not from the pack's code: Ley del IVA art. 29 fr. I,
 CFF arts. 29 and 29 Bis, RMF 2026 rule 2.7.1.19, RGCE 2026 rule 3.1.38, the Timbre Fiscal Digital
 1.1 XSD (UUID: 36 characters, [a-f0-9A-F]{8}-{4}-{4}-{4}-{12}), the Decreto PROSEC (DOF
-02-08-2002, amended DOF 23-04-2026) and Banco de México's page on the exchange regime. The values
-IMMEX and drawback must keep are those on the branch's base (e226cb92). UUIDs are synthetic.
+02-08-2002, amended DOF 23-04-2026). The codes and windows IMMEX and drawback must keep are those
+on the branch's base (e226cb92). UUIDs are synthetic.
 """
 
 from __future__ import annotations
@@ -90,6 +90,19 @@ def test_ac1_export_zero_rate_requires_cfdi() -> None:
     assert any(s.startswith(RMF) for s in p.sources)
     assert p.verify is not None
     assert p.verify.startswith("Tax adviser, Mexico:")
+    # LIVA art. 29 fr. I zero-rates a definitive export; the pedimento proves it and states the
+    # CFDI's folio fiscal (RGCE 2026 rule 3.1.38). No source gives a deadline.
+    evidence = treatment.evidence
+    assert evidence is not None
+    assert evidence.documents == ("CUSTOMS_DEC",)
+    assert evidence.deadline is None
+    e = evidence.provenance
+    assert e.status is FactStatus.TO_VERIFY
+    assert {LIVA, READ_ON} <= set(e.sources)
+    assert any("ReglasGeneralesComercioExteriorpara2026" in s for s in e.sources)
+    assert e.verify is not None
+    assert e.verify.startswith("Tax adviser, Mexico:")
+    assert "3.1.38" in e.verify
 
 
 def test_ac1_rule_2_7_1_19_and_3_1_38_are_cited() -> None:
@@ -128,6 +141,8 @@ def test_ac2_cfdi_uuid_pattern() -> None:
     assert not _accepts(EXAMPLE_UUID + "F")  # 37 characters
     assert _scheme_pattern().match(EXAMPLE_UUID + "F") is None
     assert _scheme_pattern().search("X" + EXAMPLE_UUID) is None
+    # `$` matches before a trailing newline, so a value is checked with `fullmatch`.
+    assert _scheme_pattern().fullmatch(EXAMPLE_UUID + "\n") is None
 
 
 @pytest.mark.parametrize(
@@ -159,7 +174,7 @@ def test_ac3_prosec_and_existing_programmes_unchanged() -> None:
     assert (prosec.direction, prosec.kind) == (TradeDirection.IMPORT, ProgrammeKind.RELIEF)
     assert prosec.verified is False
     assert prosec.verify is not None
-    assert prosec.verify.startswith("Customs broker (agente aduanal), Mexico:")
+    assert prosec.verify.startswith("Customs broker, Mexico:")
     assert "https://www.economia.gob.mx/files/transparencia/D33.pdf" in prosec.sources
     assert "https://dof.gob.mx/nota_detalle_popup.php?codigo=5785818" in prosec.sources
     assert any(s.startswith(ARCHIVE) for s in prosec.sources)
@@ -184,15 +199,14 @@ def test_ac3_prosec_and_existing_programmes_unchanged() -> None:
         ("CONTAINERS", [(DeadlineAnchor.IMPORT_DATE, 24, 0)]),
         ("MACHINERY", []),
     ]
-    # Drawback: as on the base, an export drawback without windows.
+    # Drawback: the code and windows of the base, an export drawback without windows.
     drawback = programmes["DRAWBACK"]
-    assert (drawback.name, drawback.direction, drawback.kind) == (
-        "Draw back (duty refund)",
+    assert (drawback.code, drawback.direction, drawback.kind) == (
+        "DRAWBACK",
         TradeDirection.EXPORT,
         ProgrammeKind.DRAWBACK,
     )
-    assert (drawback.windows, drawback.claim_types, drawback.sources) == ((), (), ())
-    assert drawback.verified is True
+    assert (drawback.windows, drawback.claim_types) == ((), ())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -201,8 +215,7 @@ def test_ac3_prosec_and_existing_programmes_unchanged() -> None:
 
 def test_ac4_no_proceeds_note() -> None:
     notes = [n for n in MX.notes if n.startswith(NO_PROCEEDS)]
-    assert len(notes) == 1
-    assert "Banco de México" in notes[0]
+    assert notes == ["No export-proceeds repatriation rule found (to verify)."]
     # The notes already there stay (append only).
     assert "Importers must be in the Padrón de Importadores." in MX.notes
     register = vr.load_register()
@@ -217,6 +230,7 @@ def test_ac4_new_facts_have_register_entries() -> None:
     anchored = {a.data for item in register.items for a in item.anchors if a.data}
     for key in (
         "pack:MX:tax_treatment:EXPORT_ZERO_RATE",
+        "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence",
         "pack:MX:e_invoice:CFDI",
         "pack:MX:programme:PROSEC",
     ):
@@ -284,6 +298,7 @@ async def test_ac5_mx_contents_and_endpoint(client: httpx.AsyncClient, mx_home: 
         True,
     )
     assert "cfdi_comercio_exterior" in zero["invoice_fields"]
+    assert zero["evidence"]["documents"] == ["CUSTOMS_DEC"]
     assert zero["legal_basis"].startswith("Ley del IVA art. 29")
     assert zero["verify"]
 

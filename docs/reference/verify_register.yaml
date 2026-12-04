@@ -510,13 +510,14 @@ items:
   - id: MX-EXPORT-ZERO-RATE
     country: MX
     topic: IVA 0% on exported goods
-    assumed: Goods exported definitively (Ley Aduanera) by a company resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I); the export invoice is a CFDI with the Complemento de Comercio Exterior (key cfdi_comercio_exterior) when the export is definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19), the folio fiscal is stated on the A1 pedimento when the export is a sale (RGCE 2026 rule 3.1.38), and no invoice legend is required (none found).
+    assumed: Goods exported definitively (Ley Aduanera) by a company resident in Mexico are taxed at 0% IVA (LIVA art. 29 fr. I); the export invoice is a CFDI with the Complemento de Comercio Exterior (key cfdi_comercio_exterior) when the export is definitive with pedimento clave A1 (RMF 2026 rule 2.7.1.19), the folio fiscal is stated on the A1 pedimento when the export is a sale (RGCE 2026 rule 3.1.38), the pedimento (CUSTOMS_DEC) is the evidence of the definitive export with no deadline found for obtaining it, and no invoice legend is required (none found).
     used_in: Export invoice tax treatment (INV-*, invoice-tax epic #7), which requires the CFDI folio fiscal.
     why: A wrong treatment charges 16% IVA on an export, or an invoice without the complement is refused at customs.
     source: Ley del IVA art. 29, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, Internet Archive copy of 2026-11-26); RMF 2026 rule 2.7.1.19, DOF 28-12-2025 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf, Internet Archive copy of 2026-11-07; the five 2026 amendments were not read); RGCE 2026 rule 3.1.38 (https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rgce/rgce/ReglasGeneralesComercioExteriorpara2026.pdf, Internet Archive copy of 2026-03-25). All read 2026-12-04.
     expert: tax adviser
     anchors:
       - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
   - id: MX-CFDI
     country: MX
     topic: CFDI 4.0 and its folio fiscal
@@ -540,7 +541,7 @@ items:
   - id: MX-NO-PROCEEDS-RULE
     country: MX
     topic: No export-proceeds repatriation rule
-    assumed: Mexico has no rule that makes exporters repatriate or convert export proceeds; the peso has floated freely, set by the market, since 22 December 1994 (Banco de México). No statute stating the absence was found.
+    assumed: Mexico has no rule that makes exporters repatriate or convert export proceeds. None was found, but no source read states the absence either; Banco de México's page says only that the peso has floated freely, set by the market, since 22 December 1994, which is context, not proof. The pack note says "No export-proceeds repatriation rule found (to verify)".
     used_in: Mexico pack notes (country pack detail, SET-11); no realisation tracking for Mexican workspaces.
     why: If a repatriation or reporting duty exists, exporters would miss it.
     source: Banco de México, "Ventas directas de dólares en el mercado" (https://www.banxico.org.mx/mercados/venta-dolares-tipo-cambio-ban.html), read 2026-12-04; Ley Monetaria and Ley del Banco de México not read.
