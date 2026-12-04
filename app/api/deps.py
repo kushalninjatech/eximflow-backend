@@ -3743,3 +3743,13 @@ def get_si_draft_service(
 ) -> SiDraftService:
     """The shipping instructions draft; its master values come from the compose loader."""
     return SiDraftService(ctx, SiDraftRepository(db), repos)
+
+
+# --- #74 data-residency notes
+from app.services.residency_service import ResidencyService  # noqa: E402
+
+
+def get_residency_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ResidencyService:
+    return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))
