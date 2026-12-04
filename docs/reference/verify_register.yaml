@@ -408,13 +408,13 @@ items:
   - id: AE-GCC-TARIFF-DIGITS
     country: AE
     topic: GCC tariff digits
-    assumed: Both 8- and 12-digit GCC Common Customs Tariff codes are accepted.
-    used_in: Product classification, customs declarations.
-    why: Declarations may need 12 digits since 2022.
-    source: GCC Unified Customs Tariff 2022 (UAE Federal Authority for Identity, Citizenship, Customs and Port Security).
+    assumed: "Both 8- and 12-digit codes are accepted (#114): the 12-digit Integrated Customs Tariff (6 HS + 2 GCC + 4 national) is phased in from Aug 2025, Dubai Customs accepts 8-digit codes on every declaration until further notice (Customs Notice 02/2026), and free-zone declarations keep 8 digits permanently; an 8-digit line on a declaration not flagged free zone is a warning, never an error. Abu Dhabi (ATLP) is assumed to follow the same phases."
+    used_in: Product classification, customs declarations (AE export and import schemas, tariff_code_8_digits warning).
+    why: Refusing 8 digits would block declarations customs accepts (and exports to the rest of the world may not use 12 yet); accepting 8 after the flexibility ends lets wrong codes through.
+    source: "Dubai Customs: phases of implementing the Integrated Customs Tariff (12 digit); compliance with Customs Notice 10/2025; Customs Notice 02/2026 (dubaicustoms.gov.ae), read 2026-12-04. Still to read: Abu Dhabi Customs' own notice and any Dubai notice after 02/2026 that ends the flexibility."
     expert: customs broker
     anchors:
-      - {path: app/packs/ae/pack.py, text: "GCC Common Customs Tariff moved to 12-digit"}
+      - {path: app/packs/ae/customs.py, text: "whether a later Dubai or Abu Dhabi customs notice ends the 8-digit"}
       - {path: docs/adr/0012-*.md, text: "(AE 8/12, EG 8/10, ZA 8/9)"}
   # --- #113 UAE identity and record keeping
   - id: AE-CUSTOMS-CLIENT-CODE
@@ -489,6 +489,78 @@ items:
     anchors:
       - {path: app/packs/ae/facts.py, text: "whether UAE tax records or tax invoices must be kept or issued in Arabic"}
   # --- end #113
+  # --- #114 UAE customs
+  - id: AE-DECLARATION-NUMBER
+    country: AE
+    topic: Customs declaration number shape
+    assumed: Export and import declaration numbers (Mirsal 2, ATLP) are kept as issued, with no shape check.
+    used_in: "AE export and import declarations (CUS-04): the declaration number."
+    why: Without a shape a mistyped number is accepted; a wrong shape would refuse real declarations.
+    source: GCC Common Customs Law arts. 19 and 47 (customs.gov.om copy), read 2026-12-04; no published Mirsal 2 or ATLP number format found.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "the shape of a Mirsal 2 / ATLP declaration number"}
+  - id: AE-DECLARATION-CLIENT-CODE
+    country: AE
+    topic: Customs client code on declarations
+    assumed: Every AE export and import declaration carries the clearing emirate's customs client code (required field, kept as issued).
+    used_in: "AE export and import declarations (CUS-04): customs_client_code."
+    why: A declaration without the code can't be traced to the company's registration with that emirate's customs, and the FTA asks for it to reverse-charge import VAT.
+    source: Dubai Customs Customs Policies Booklet, Client Registration for Acquiring Customs Code (dubaicustoms.gov.ae); VAT Executive Regulation art. 48(1)(c) (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "every export and import declaration carries the clearing emirate"}
+  - id: AE-DECLARATION-IMPORTER-TRN
+    country: AE
+    topic: Importer TRN on import declarations
+    assumed: The importer's TRN (15 digits, AE TRN validator) goes on the import declaration when the importer is VAT-registered and is left out otherwise.
+    used_in: "AE import declarations (CUS-04): importer_trn."
+    why: The TRN is how the import VAT is reverse-charged; a missing TRN means VAT is paid before release.
+    source: VAT Executive Regulation arts. 48 and 50 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "the importer's TRN on an import declaration"}
+  - id: AE-EXIT-CERTIFICATE
+    country: AE
+    topic: Exit certificate as the export's exit event
+    assumed: Customs issues an exit (export) certificate with its own number once it has verified the goods left the State; recording it marks the export declaration exited, and it is the official evidence of export for VAT (Executive Regulation art. 30(4)(a)).
+    used_in: "AE export declarations (CUS-04): exit_certificate event; VAT export evidence (AE tax ticket)."
+    why: Without the certificate the export isn't proven for zero-rating; marking exit on another document could overstate the evidence.
+    source: Government of Dubai Media Office, Dubai Customs and DP World automate exit/entry certificates (mediaoffice.ae, 17 Jul 2021); VAT Executive Regulation art. 30 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ae/customs.py, text: "customs' exit certificate, with its number, marks the export"}
+  - id: AE-CUSTOMS-VALUE
+    country: AE
+    topic: Customs value of imports (CIF)
+    assumed: The customs value of imports is the transaction value plus transport, loading, unloading, handling and insurance to the port or place of importation (CIF), in every emirate.
+    used_in: Import declarations and import costing (customs value rule, ADR 0236).
+    why: A wrong basis misstates every duty and import VAT amount.
+    source: GCC Common Customs Law art. 26 and Rules of Implementation ch. 1 art. 1 IV.B.1 (vii)-(viii) (customs.gov.om copy); Dubai Customs FAQ (customs value based on CIF), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:AE:customs_value"}
+  - id: AE-CUSTOMS-DUTY
+    country: AE
+    topic: Customs duty rate
+    assumed: Customs duty is 5% of the CIF value as the general rate of the GCC Common Customs Tariff; a tariff line's own rate applies where it differs (exempt goods, alcohol 50%, cigarettes 100%).
+    used_in: Import costing (customs value levies, ADR 0236).
+    why: Duty estimates on goods with another rate would be wrong.
+    source: Dubai Customs FAQ (rate of customs duty); GCC Common Customs Law arts. 9-10 (customs.gov.om copy), read 2026-12-04.
+    expert: customs broker
+    anchors:
+      - {data: "pack:AE:customs_value:levy:CUSTOMS_DUTY"}
+  - id: AE-IMPORT-VAT
+    country: AE
+    topic: VAT on imports
+    assumed: Import VAT is 5% of the customs value plus customs duty (and excise tax where due); a registered importer reverse-charges it on the VAT return when it gives the FTA its customs registration number, otherwise it is paid before release.
+    used_in: Import costing (customs value levies, ADR 0236); the AE tax ticket's reverse-charge treatment.
+    why: A wrong base or treatment misstates the cash paid at the border and the VAT return.
+    source: Federal Decree-Law No. 8 of 2017 arts. 3, 35, 48, 49 (mof.gov.ae consolidation 3.12.25); VAT Executive Regulation arts. 48, 50 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AE:customs_value:levy:IMPORT_VAT"}
+  # --- end #114
 
   # ------------------------------------------------------------------------- others
   - id: BD-STAT-SUFFIX
