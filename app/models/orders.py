@@ -233,6 +233,13 @@ class Requirement(EntityScopedMixin, _Header, Base):
     currency: Mapped[str | None] = mapped_column(String(3), default=None)
     # {field: {status, confidence, evidence[]}}: placeholders the AI analysis fills (M8 graph).
     analysis: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # --- #316 leads: the lead source it came from, what the lead said (untrusted, shown as "not
+    # verified"; never matched to a party) and how many times the same lead arrived again.
+    lead_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lead_sources.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    lead: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    lead_duplicates: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
 
 class RequirementLine(_Line, Base):

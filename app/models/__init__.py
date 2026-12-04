@@ -632,3 +632,9 @@ __all__ += ["ShippingInstructionDraft"]
 from app.models.external_user import ExternalAccessGrant, ExternalUser  # noqa: E402
 
 __all__ += ["ExternalAccessGrant", "ExternalUser"]
+
+
+# --- #316 leads
+from app.models.lead_source import LeadSource  # noqa: E402
+
+__all__ += ["LeadSource"]

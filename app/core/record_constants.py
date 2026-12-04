@@ -32,6 +32,8 @@ class NotificationKind(StrEnum):
     INTEGRATION_FAILED = "integration_failed"
     # --- #36 access requests: a member asked owners and admins for access to a page (ST-03).
     ACCESS_REQUEST = "access_request"
+    # --- #316 leads: a lead from a website form or marketplace became an enquiry (in-app).
+    LEAD_RECEIVED = "lead_received"
 
 
 class NotificationChannel(StrEnum):
