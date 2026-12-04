@@ -2185,27 +2185,28 @@ items:
   - id: CA-CERS-PROOF-OF-REPORT
     country: CA
     topic: CERS proof-of-report number shape
-    assumed: The proof of report is the exporter's authorization ID (2 letters + 4 digits), the submission date (YYYYMMDD) and a CBSA sequence number of 1 to 11 digits, 15 to 25 characters (e.g. AB123420200320101); other shapes are refused, a date part that isn't a date is a warning.
+    assumed: "The proof of report takes the three D20-1-1 Appendix D formats: CERS, the exporter's authorization ID (2 letters + 4 digits), the submission date (YYYYMMDD) and a CBSA sequence number of 1 to 11 digits, 15 to 25 characters (e.g. AB123420200320101); G7 EDI, 17 characters (authorization ID, year and month, 5-digit sequence, e.g. RC123420121012345), which the CERS outline takes; and the Summary Reporting Program, SUM + 4 digits (SUM9999) or for monthly CERS reports SUM9999 + the authorization ID + YYYYMM (19 characters). Other shapes are refused; a date (or month) part that isn't one is a warning."
     used_in: "CA export declarations (CUS-04): the proof-of-report number."
     why: A wrong shape refuses a real proof of report or lets a typo through, and the carrier is given a wrong number.
     source: CBSA Memorandum D20-1-1 Appendix D (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html) and the CERS technical guide Appendix A element 0 (https://www.cbsa-asfc.gc.ca/prog/cers-scde/ch25/eccrdcers-deccescde-11-eng.html), read 2026-12-04.
     expert: customs broker
     anchors:
-      - {path: app/packs/ca/customs.py, text: "the CERS proof-of-report number is AA9999 + YYYYMMDD"}
+      - {path: app/packs/ca/customs.py, text: "the proof-of-report number is AA9999 + YYYYMMDD + 1 to 11 digits (CERS, G7 EDI"}
   - id: CA-CERS-NDR-CODES
     country: CA
     topic: No Declaration Required (NDR) codes
-    assumed: NDR1 to NDR16 are the exemption codes of D20-1-1 Appendix B; NDR1, NDR2, NDR3, NDR4, NDR7, NDR8, NDR10, NDR12, NDR13 and NDR14 are for non-restricted goods only; with an NDR code whose conditions hold, no proof of report is needed.
+    assumed: "NDR1 to NDR16 are the exemption codes of D20-1-1 Appendix B; NDR1 to NDR8, NDR10 to NDR14 and NDR16 are for non-restricted goods only (Appendix B words each for non-restricted goods; NDR16, \"Other (this includes non-restricted goods used for unique situations)\", is read the stricter way); NDR9 (a visiting force's arms) and NDR15 (emergency exports of non-restricted goods, or National Defence goods reported orally, which may be restricted) stay open to restricted goods because the declaration can't tell NDR15's two parts apart. Restricted goods with a non-restricted code are refused. With an NDR code whose conditions hold, no proof of report is needed."
     used_in: "CA export declarations (CUS-04): the NDR code field, the not-required outcome and the declaration_required fact."
     why: A wrong code or condition marks a reportable export as exempt (an unreported export) or asks for a declaration that isn't needed.
     source: CBSA Memorandum D20-1-1, Exporter reporting (24 October 2024), para. 25 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html); CBSA Exporters' guide to reporting (https://www.cbsa-asfc.gc.ca/services/export/guide-eng.html), read 2026-12-04.
     expert: customs broker
     anchors:
       - {path: app/packs/ca/customs.py, text: "the NDR codes NDR1 to NDR16 and what each covers"}
+      - {path: app/packs/ca/customs.py, text: "which NDR codes restricted goods can never use"}
   - id: CA-CERS-US-DESTINATIONS
     country: CA
     topic: Exports to the United States
-    assumed: The United States includes Puerto Rico and the US Virgin Islands; non-restricted goods for consumption there need no declaration (NDR1), and restricted goods going there need their permit but no declaration (para. 12); goods transiting the US to a third country are not exempt.
+    assumed: The United States includes Puerto Rico and the US Virgin Islands; non-restricted goods for consumption there need no declaration (NDR1), and restricted goods going there need their permit but no declaration (para. 12), also when a (wrong, non-restricted) NDR code was given; goods transiting the US to a third country are not exempt.
     used_in: "CA export declarations (CUS-04): the NDR1 check and restricted goods to the US."
     why: A wrong destination list exempts exports that must be reported, or asks for declarations that aren't needed.
     source: CBSA Memorandum D20-1-1, definitions and paras. 12, 13 and 23 (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
@@ -2215,7 +2216,7 @@ items:
   - id: CA-CERS-LOW-VALUE
     country: CA
     topic: Low-value export exemption (NDR2)
-    assumed: Non-restricted commercial goods valued at less than CAD 2,000 need no declaration, measured on the declaration's value in Canadian dollars (the shipment's total, as para. 23 counts it).
+    assumed: Non-restricted commercial goods valued at less than CAD 2,000 need no declaration, measured on the declaration's value in Canadian dollars (the shipment's total, as para. 23 counts it). Without a value in Canadian dollars (no value, or base and declared currencies both other than CAD) the condition can't be checked, so the export is not marked exempt (declaration required, with a warning asking for the value).
     used_in: "CA export declarations (CUS-04): the NDR2 check."
     why: Measuring per line instead of per shipment exempts exports worth CAD 2,000 or more.
     source: CBSA Memorandum D20-1-1 para. 25, para. 23 and Appendix B (https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html), read 2026-12-04.
@@ -2266,8 +2267,8 @@ items:
   - id: CA-CAD-DEADLINE
     country: CA
     topic: CAD accounting deadline
-    assumed: Goods released before accounting are accounted for within five business days after release, counted on the CA calendar from the day after release (release day is day 0); for goods released on a weekend or holiday the same count is used, which may be a business day earlier than the CBSA's.
-    used_in: "CA Commercial Accounting Declarations: the CAD_ACCOUNTING_DEADLINE (calendars, ADR 0280)."
+    assumed: Goods released before accounting are accounted for within five business days after release, counted on the CA calendar from the day after release (release day is day 0); for goods released on a weekend or holiday the first business day after release is counted as day 1 (a Saturday 5 December 2026 release is due Friday 11 December), which may be a business day earlier than the CBSA's if C288 counts it as day 0.
+    used_in: "CA Commercial Accounting Declarations: the CAD_ACCOUNTING_DEADLINE (calendars, ADR 0280). Not yet shown to a workspace: ADVANCE_FILINGS takes only FilingDeadlines (hours before or the end of a day up to a transport event) and no customs consumer reads a pack Deadline yet (core gap for epic #7)."
     why: A late CAD draws an AMPS penalty (C288); a wrong count shows the wrong due date.
     source: Accounting for Imported Goods and Payment of Duties Regulations (SOR/86-1062) s.10 (https://laws-lois.justice.gc.ca/eng/regulations/SOR-86-1062/page-2.html) and CBSA AMPS contravention C288 (https://www.cbsa-asfc.gc.ca/trade-commerce/amps/contraventions-infractions/c288-eng.html), read 2026-12-04.
     expert: customs broker

@@ -79,15 +79,21 @@ AMPS_C288: Final = (
 # ---------------------------------------------------------------------------------------------
 # Export declaration (CERS)
 
-# Proof of report (CERS Appendix A element 0; D20-1-1 Appendix D): the exporter's authorization
-# ID (AA9999), the submission date (YYYYMMDD) and a sequence number of 1 to 11 digits the CBSA
-# assigns, 15 to 25 characters, e.g. AB123420200320101. A G7-EDI number (17 characters: the
-# authorization ID, year and month, 5-digit sequence) has the same outline.
-# TODO(verify): the CERS proof-of-report number is AA9999 + YYYYMMDD + 1 to 11 digits.
-PROOF_OF_REPORT: Final = r"[A-Z]{2}\d{4}\d{8}\d{1,11}"
+# Proof of report (CERS Appendix A element 0; D20-1-1 Appendix D lists three formats):
+# - CERS: the exporter's authorization ID (AA9999), the submission date (YYYYMMDD) and a sequence
+#   number of 1 to 11 digits the CBSA assigns, 15 to 25 characters, e.g. AB123420200320101;
+# - G7 EDI: 17 characters, the authorization ID, year and month and a 5-digit sequence
+#   (RC123420121012345), which the CERS outline already takes;
+# - Summary Reporting Program: the SRP ID SUM9999 (paper or general use, the same for every
+#   shipment), or for monthly CERS reports the SRP ID, the submitter's authorization ID and the
+#   year and month, 19 characters (SUM9999AA9999YYYYMM).
+# TODO(verify): the proof-of-report number is AA9999 + YYYYMMDD + 1 to 11 digits (CERS, G7 EDI
+# within it), SUM9999 or SUM9999 + AA9999 + YYYYMM (Summary Reporting Program).
+PROOF_OF_REPORT: Final = r"[A-Z]{2}\d{4}\d{8}\d{1,11}|SUM\d{4}(?:[A-Z]{2}\d{4}\d{6})?"
 PROOF_OF_REPORT_HINT: Final = (
     "authorization ID (2 letters + 4 digits), the submission date (YYYYMMDD) and the CBSA's "
-    "sequence number (1 to 11 digits), e.g. AB123420200320101"
+    "sequence number (1 to 11 digits), e.g. AB123420200320101; or a Summary Reporting Program "
+    "ID (SUM + 4 digits), followed for a monthly report by the authorization ID and YYYYMM"
 )
 
 # D20-1-1 Appendix B: the No Declaration Required codes an exporter gives the carrier instead of
@@ -98,23 +104,33 @@ NDR_CODES: Final[dict[str, str]] = {
     "NDR2": "NDR2: non-restricted commercial goods valued under CAD 2,000",
     "NDR3": "NDR3: non-restricted personal and household effects (not an emigrant's)",
     "NDR4": "NDR4: non-restricted goods exported temporarily under an A.T.A. Carnet",
-    "NDR5": "NDR5: goods temporarily imported (E29B or A.T.A. Carnet), now exported",
-    "NDR6": "NDR6: reusable containers, skids, drums, pallets and straps of a carrier",
+    "NDR5": "NDR5: non-restricted goods temporarily imported (E29B or A.T.A. Carnet), now exported",
+    "NDR6": "NDR6: non-restricted reusable containers, skids, drums, pallets and straps of a "
+    "carrier",
     "NDR7": "NDR7: non-restricted goods of diplomatic or mission personnel",
     "NDR8": "NDR8: non-restricted personal gifts and donations",
     "NDR9": "NDR9: property of a visiting force of a designated foreign country",
     "NDR10": "NDR10: non-restricted goods exported for repair, returning to Canada",
-    "NDR11": "NDR11: goods temporarily imported for repair or processing, under CAD 2,000",
+    "NDR11": "NDR11: non-restricted goods temporarily imported for warranty repair, or for "
+    "other work under CAD 2,000",
     "NDR12": "NDR12: non-restricted ship's stores for a Canadian carrier",
     "NDR13": "NDR13: non-restricted foreign goods removed for export from a bonded warehouse",
     "NDR14": "NDR14: non-restricted goods returning to Canada within 12 months",
-    "NDR15": "NDR15: emergency exports, or National Defence goods reported orally",
-    "NDR16": "NDR16: other situations the CBSA authorised in advance",
+    "NDR15": "NDR15: non-restricted emergency exports, or National Defence goods reported orally",
+    "NDR16": "NDR16: other situations (non-restricted goods) the CBSA authorised in advance",
 }
-# The codes Appendix B gives only for non-restricted goods: restricted goods can't use them.
+# The codes Appendix B words for non-restricted goods only: restricted goods can't use them.
+# NDR16 reads "Other (this includes non-restricted goods used for unique situations)" and is
+# taken as non-restricted only (the stricter reading). Left open to restricted goods: NDR9 (a
+# visiting force's arms and military stores) and NDR15, whose emergency part is non-restricted
+# but whose National Defence part may be restricted, which the declaration can't tell apart.
+# TODO(verify): which NDR codes restricted goods can never use.
 NON_RESTRICTED_NDR: Final = frozenset(
-    {"NDR1", "NDR2", "NDR3", "NDR4", "NDR7", "NDR8", "NDR10", "NDR12", "NDR13", "NDR14"}
-)
+    {
+        "NDR1", "NDR2", "NDR3", "NDR4", "NDR5", "NDR6", "NDR7", "NDR8", "NDR10", "NDR11",
+        "NDR12", "NDR13", "NDR14", "NDR16",
+    }
+)  # fmt: skip
 # D20-1-1 definitions: "United States" includes Puerto Rico and the US Virgin Islands.
 # TODO(verify): NDR1 and the restricted-goods rule cover US, PR and VI destinations.
 UNITED_STATES: Final = frozenset({"US", "PR", "VI"})
@@ -146,7 +162,13 @@ CLASSIFICATION_NUMBER: Final = r"\d{10}"
 # SOR/86-1062 s.10: goods released before accounting are accounted for within five business days
 # after their release. AMPS C288: the day of release is day 0 and the count starts the next
 # business day; for goods released on a Saturday, Sunday or holiday it starts on the first
-# business day after release. Counted on the pack calendar (app/services/calendars `due_date`).
+# business day after release. Counted on the pack calendar (app/services/calendars `due_date`);
+# for a weekend or holiday release the first business day is counted as day 1 (C288 doesn't say
+# whether it is day 0 or day 1), which may be a business day earlier than the CBSA's count.
+# Nothing in the core reads this deadline yet: ADVANCE_FILINGS takes only `FilingDeadline`s
+# (hours before, or the end of a day up to, a transport event) and no customs consumer counts a
+# pack `Deadline` forward from release, so a CA workspace isn't shown the due date until epic #7
+# adds one (reported on #134).
 # TODO(verify): the CAD is due five business days after release on the CA calendar, release on a
 # weekend or holiday included.
 CAD_ACCOUNTING_DEADLINE: Final = Deadline(
@@ -310,8 +332,12 @@ def _ndr_problems(d: DeclarationInput, code: str) -> list[DeclarationIssue]:
             error(
                 "data.ndr_code",
                 "ndr_restricted_goods",
-                f"{code} covers only non-restricted goods: report restricted goods in CERS and "
-                "record the proof-of-report number.",
+                f"{code} covers only non-restricted goods: restricted goods to the United States "
+                "need no export declaration, only their export permit, so remove the code and "
+                "record the permit."
+                if _restricted_to_us(d)
+                else f"{code} covers only non-restricted goods: report restricted goods in CERS "
+                "with their export permit and record the proof-of-report number.",
             )
         )
     if code == "NDR1":
@@ -349,6 +375,11 @@ def _ndr_problems(d: DeclarationInput, code: str) -> list[DeclarationIssue]:
     return found
 
 
+def _ndr_unproven(d: DeclarationInput, code: str) -> bool:
+    """NDR2 without a value in Canadian dollars: its CAD 2,000 condition can't be checked."""
+    return code == "NDR2" and _value_in_cad(d) is None
+
+
 def _restricted_to_us(d: DeclarationInput) -> bool:
     """D20-1-1 para. 12: restricted goods to the United States need their permit, no export
     declaration."""
@@ -356,12 +387,15 @@ def _restricted_to_us(d: DeclarationInput) -> bool:
 
 
 def declaration_required(d: DeclarationInput) -> bool:
-    """False when the export needs no declaration: its NDR code's conditions hold, or restricted
-    goods go to the United States (D20-1-1 para. 12)."""
+    """False when the export needs no declaration: restricted goods go to the United States
+    (D20-1-1 para. 12, whatever NDR code was given), or its NDR code's conditions hold and can
+    be checked (NDR2 without a value in Canadian dollars still needs the declaration)."""
+    if _restricted_to_us(d):
+        return False
     code = d.data.get("ndr_code")
     if isinstance(code, str):
-        return bool(_ndr_problems(d, code))
-    return not _restricted_to_us(d)
+        return bool(_ndr_problems(d, code)) or _ndr_unproven(d, code)
+    return True
 
 
 def ndr_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
@@ -374,12 +408,14 @@ def ndr_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         if found:
             yield from found
             return
-        if code == "NDR2" and _value_in_cad(d) is None:
+        unproven = _ndr_unproven(d, code)
+        if unproven:
             yield warn(
                 "value",
                 "ndr_value_unknown",
                 f"NDR2 needs a value under CAD {LOW_VALUE_LIMIT:,}: give the value in Canadian "
-                "dollars so it can be checked.",
+                "dollars so it can be checked. Until then the export counts as needing a "
+                "declaration and its proof-of-report number.",
             )
         if d.number is not None:
             yield warn(
@@ -388,7 +424,7 @@ def ndr_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
                 f"This export has a proof-of-report number and the exemption {code}; keep only "
                 "the one the carrier was given.",
             )
-        else:
+        elif not unproven:
             yield warn(
                 "data.ndr_code",
                 "declaration_not_required",
@@ -424,18 +460,34 @@ def export_permit_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         )
 
 
+def _is_date(digits: str) -> bool:
+    """YYYYMMDD, or YYYYMM (day 1), is a real date."""
+    try:
+        date.fromisoformat(f"{digits[0:4]}-{digits[4:6]}-{digits[6:8] or '01'}")
+    except ValueError:
+        return False
+    return True
+
+
+def _has_report_date(number: str) -> bool:
+    """CERS: YYYYMMDD after the authorization ID; G7 EDI (17 characters): YYYYMM there; Summary
+    Reporting: none for SUM9999, YYYYMM after the authorization ID for a monthly report."""
+    if number.startswith("SUM"):
+        return len(number) == 7 or _is_date(number[13:19])
+    return _is_date(number[6:14]) or (len(number) == 17 and _is_date(number[6:12]))
+
+
 def proof_of_report_date_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
-    """The proof of report carries its submission date after the authorization ID."""
+    """The proof of report carries its submission date (or month) after the authorization ID."""
     if d.number is None or not re.fullmatch(PROOF_OF_REPORT, d.number):
         return
-    try:
-        date.fromisoformat(f"{d.number[6:10]}-{d.number[10:12]}-{d.number[12:14]}")
-    except ValueError:
+    if not _has_report_date(d.number):
         yield warn(
             "number",
             "proof_of_report_date",
-            "The proof-of-report number has no submission date (YYYYMMDD) after the "
-            "authorization ID; check it against the CERS confirmation.",
+            "The proof-of-report number has no submission date (YYYYMMDD, or YYYYMM for G7 EDI "
+            "and monthly summary reports) after the authorization ID; check it against the CBSA "
+            "confirmation.",
         )
 
 
@@ -556,6 +608,15 @@ def transaction_number_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
 
 
 def cad_lines_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    """A warning, not an error, when there are no lines: an error would refuse saving a CAD
+    draft before its lines are known."""
+    if not d.lines:
+        yield warn(
+            "lines",
+            "cad_lines_required",
+            "A CAD accounts for the goods line by line: add each line with its 10-digit "
+            "classification number before it is accepted.",
+        )
     for ln in d.lines:
         prefix = f"lines.{ln.line_no}.data"
         code = ln.data.get("tariff_code")
@@ -616,7 +677,8 @@ CAD: Final = DeclarationSchema(
     fields=CAD_FIELDS,
     line_fields=CAD_LINE_FIELDS,
     # Accounting completes the CAD's life: `accounted` takes the core's EXITED effect (status
-    # completed); the core has no effect of its own for "accounted" (ADR 0098 effects).
+    # completed); the core has no effect of its own for "accounted" (ADR 0098 effects), a core
+    # gap reported for epic #7 (EXITED reads as "goods exited" on an import track).
     events=(
         EventKind("released", "Released by the CBSA", CustomsEffect.CLEARED, "Release reference"),
         EventKind(

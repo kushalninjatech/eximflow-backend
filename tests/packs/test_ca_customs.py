@@ -192,6 +192,56 @@ def test_ndr_refused_for_restricted_goods() -> None:
     assert _codes(errors) == {"ndr_restricted_goods"}
 
 
+@pytest.mark.parametrize(
+    "code",
+    ["NDR1", "NDR2", "NDR3", "NDR4", "NDR5", "NDR6", "NDR7", "NDR8", "NDR10", "NDR11", "NDR12",
+     "NDR13", "NDR14", "NDR16"],
+)  # fmt: skip
+def test_non_restricted_ndr_codes_refused_for_restricted_goods_abroad(code: str) -> None:
+    """D20-1-1 Appendix B words these codes for non-restricted goods only: restricted goods to
+    Japan are reported in CERS with their permit."""
+    d = _with_data(
+        _export(), restricted=True, export_permit="EP-12345", destination_country="JP",
+        ndr_code=code,
+    )  # fmt: skip
+    errors, _ = _run(EXPORT, d)
+    assert [(e.field, e.code) for e in errors if e.code == "ndr_restricted_goods"] == [
+        ("data.ndr_code", "ndr_restricted_goods")
+    ]
+    assert "proof-of-report number" in next(
+        e.message for e in errors if e.code == "ndr_restricted_goods"
+    )
+    assert declaration_required(d) is True
+    assert facts_of(EXPORT, d, frozenset())["declaration_required"] is True
+
+
+@pytest.mark.parametrize("code", ["NDR9", "NDR15"])
+def test_ndr_codes_open_to_restricted_goods(code: str) -> None:
+    """NDR9 (a visiting force's arms) and NDR15 (its National Defence part) may cover restricted
+    goods."""
+    d = _with_data(
+        _export(), restricted=True, export_permit="EP-12345", destination_country="JP",
+        ndr_code=code,
+    )  # fmt: skip
+    errors, warnings = _run(EXPORT, d)
+    assert errors == []
+    assert _codes(warnings) == {"declaration_not_required"}
+    assert declaration_required(d) is False
+
+
+def test_restricted_goods_to_us_with_an_ndr_code_point_to_the_permit() -> None:
+    """Para. 12: restricted goods to the US need their permit, not a declaration; a non-restricted
+    NDR code is still the wrong code, and the message says so without asking for CERS."""
+    d = _with_data(_export(), restricted=True, export_permit="EP-12345", ndr_code="NDR1")
+    errors, _ = _run(EXPORT, d)
+    assert _codes(errors) == {"ndr_restricted_goods"}
+    assert "export permit" in errors[0].message
+    assert "CERS" not in errors[0].message
+    assert "proof-of-report" not in errors[0].message
+    assert declaration_required(d) is False
+    assert facts_of(EXPORT, d, frozenset())["declaration_required"] is False
+
+
 def test_restricted_goods_to_us_need_their_permit_not_a_declaration() -> None:
     d = _with_data(_export(), ndr_code=None, restricted=True)
     errors, warnings = _run(EXPORT, d)
@@ -235,14 +285,36 @@ def test_ndr2_low_value_threshold(
     assert declaration_required(d) is bool(expected)
 
 
-def test_ndr2_without_a_cad_value_asks_for_it() -> None:
+@pytest.mark.parametrize(
+    ("value", "currency", "base_value", "base_currency"),
+    [
+        (None, None, None, "CAD"),  # no value at all
+        (Decimal("1000.00"), "USD", Decimal("1000.00"), "USD"),  # no Canadian-dollar value
+    ],
+)
+def test_ndr2_without_a_cad_value_asks_for_it(
+    value: Decimal | None, currency: str | None, base_value: Decimal | None, base_currency: str
+) -> None:
+    """The CAD 2,000 condition can't be checked: the export isn't marked exempt."""
     d = _with_data(
-        replace(_export(), value=None, base_value=None, exchange_rate=None, lines=()),
+        replace(
+            _export(),
+            value=value,
+            currency=currency,
+            base_value=base_value,
+            base_currency=base_currency,
+            exchange_rate=None if value is None else Decimal("1"),
+            lines=(),
+        ),
         ndr_code="NDR2",
     )
     errors, warnings = _run(EXPORT, d)
     assert errors == []
-    assert _codes(warnings) == {"ndr_value_unknown", "declaration_not_required"}
+    assert _codes(warnings) == {"ndr_value_unknown"}
+    assert declaration_required(d) is True
+    facts = facts_of(EXPORT, d, frozenset())
+    assert facts["declaration_required"] is True
+    assert facts["ndr_code"] is None
 
 
 def test_ndr_with_a_proof_of_report_warns() -> None:
@@ -268,6 +340,10 @@ def test_ndr_codes_are_the_sixteen_of_appendix_b() -> None:
         "AB123420200320101",
         "AB12342020032012345678901",  # 11-digit sequence: 25 characters
         POR,
+        "RC123420121012345",  # G7 EDI: authorization ID, year and month, 5-digit sequence
+        "RC123420121099999",  # G7 EDI: the sequence isn't a day
+        "SUM1234",  # Summary Reporting Program ID
+        "SUM1234AB1234202612",  # SRP monthly CERS report: SRP ID, authorization ID, YYYYMM
     ],
 )
 def test_ac2_proof_of_report_shape(number: str) -> None:
@@ -287,6 +363,10 @@ def test_ac2_proof_of_report_shape(number: str) -> None:
         "A12345202003201",  # authorization ID is 2 letters + 4 digits
         "ab123420200320101",  # lower case
         "26DE123456789012A3",  # an EU MRN
+        "SUM123",  # SRP ID is SUM + 4 digits
+        "SUM1234AB123420261",  # monthly SRP report: YYYYMM cut short
+        "SUM1234AB12342026121",  # 20 characters
+        "SUM12342026AB123412",  # parts out of order
     ],
 )
 def test_ac2_proof_of_report_shape_refused(number: str) -> None:
@@ -306,8 +386,16 @@ def test_proof_of_report_with_no_date_warns() -> None:
     assert _codes(_run(EXPORT, d)[1]) == {"proof_of_report_date"}
 
 
+def test_summary_report_with_no_month_warns() -> None:
+    d = _with_data(
+        replace(_export(), number="SUM1234AB1234202613", declaration_date=date(2026, 12, 4)),
+        ndr_code=None,
+    )
+    assert _codes(_run(EXPORT, d)[1]) == {"proof_of_report_date"}
+
+
 def test_proof_of_report_pattern_constant() -> None:
-    assert PROOF_OF_REPORT == r"[A-Z]{2}\d{4}\d{8}\d{1,11}"
+    assert PROOF_OF_REPORT == r"[A-Z]{2}\d{4}\d{8}\d{1,11}|SUM\d{4}(?:[A-Z]{2}\d{4}\d{6})?"
     assert schema_for(EXPORT).number_label == "Proof of report number"
 
 
@@ -406,6 +494,12 @@ def test_cad_transaction_number() -> None:
     assert schema_for(CAD).number_label == "Transaction number"
 
 
+def test_cad_without_lines_warns() -> None:
+    errors, warnings = _run(CAD, _cad(lines=()))
+    assert errors == []
+    assert [(w.field, w.code) for w in warnings] == [("lines", "cad_lines_required")]
+
+
 def test_cad_warnings() -> None:
     line = LineInput(
         1, "Laptops", "8471300000", data={"tariff_code": "8471490000", "duty_rate": "150"}
@@ -458,6 +552,9 @@ def test_declaration_types_keep_their_codes() -> None:
         (date(2026, 12, 24), date(2027, 1, 4)),  # Christmas Day and New Year's Day shift it
         (date(2026, 6, 30), date(2026, 7, 8)),  # Canada Day
         (date(2026, 12, 7), date(2026, 12, 14)),
+        # Saturday: the first business day (Mon 7) counts as day 1. AMPS C288 doesn't say whether
+        # it is day 0 (due Mon 14); CA-CAD-DEADLINE keeps this earlier count to_verify.
+        (date(2026, 12, 5), date(2026, 12, 11)),
     ],
 )
 def test_ac4_cad_five_business_days(released: date, due: date) -> None:
