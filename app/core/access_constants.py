@@ -29,6 +29,9 @@ class AuthOutboxKind(StrEnum):
     INVITE = "auth.invitation.create"
     REVOKE = "auth.invitation.revoke"
     REMOVE_MEMBER = "auth.membership.remove"
+    # --- #410 application-level external invitations (ADR 0450)
+    EXTERNAL_INVITE = "auth.external_invitation.create"
+    EXTERNAL_REVOKE = "auth.external_invitation.revoke"
 
 
 class BankAccountKind(StrEnum):
