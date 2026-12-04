@@ -301,3 +301,46 @@ class DutySource(StrEnum):
 
     PACK = "pack"
     ENTERED = "entered"
+
+
+# --- #173 external users
+class ExternalUserKind(StrEnum):
+    """`external_users.kind`: what an outside person is to the workspace (ADR 0410 §1). Each kind
+    needs its party to carry one role (`EXTERNAL_KIND_PARTY_ROLE`)."""
+
+    CHA = "cha"
+    FORWARDER = "forwarder"
+    BUYER = "buyer"
+    SUPPLIER = "supplier"
+
+
+class ExternalUserStatus(StrEnum):
+    """`external_users.status`: `invited` until the first portal sign-in, then `active`;
+    `suspended` by a member (or by archiving)."""
+
+    INVITED = "invited"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+
+
+class ExternalAccessMode(StrEnum):
+    """`external_users.access_mode`: every record of their party in their role, or exactly the
+    records granted in `external_access_grants` (ADR 0410 §2)."""
+
+    ALL_FOR_PARTY = "all_for_party"
+    SELECTED = "selected"
+
+
+class ExternalGrantSubject(StrEnum):
+    """`external_access_grants.subject_type`: the records an outside person can be granted."""
+
+    SHIPMENT = "shipment"
+    PURCHASE_ORDER = "purchase_order"
+
+
+EXTERNAL_KIND_PARTY_ROLE: dict[ExternalUserKind, PartyRole] = {
+    ExternalUserKind.CHA: PartyRole.CUSTOMS_BROKER,
+    ExternalUserKind.FORWARDER: PartyRole.FREIGHT_FORWARDER,
+    ExternalUserKind.BUYER: PartyRole.CUSTOMER,
+    ExternalUserKind.SUPPLIER: PartyRole.SUPPLIER,
+}
