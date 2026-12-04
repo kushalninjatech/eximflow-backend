@@ -318,7 +318,9 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
 
 
 def test_default_registry_handles_cutoff_reminders() -> None:
-    assert default_registry().kinds() == {
+    # Every one of these kinds is registered; later tickets register more (their own tests
+    # check theirs), so this is a lower bound, not the exact set.
+    assert default_registry().kinds() >= {
         "shipment.cutoff_reminder",
         "approval.expire",
         "quotation.expire",
