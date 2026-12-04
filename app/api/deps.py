@@ -3926,3 +3926,13 @@ def get_case_settings_service(
     return CaseSettingsService(
         ctx, CaseSettingsRepository(db), AuditRepository(db), EventRepository(db)
     )
+
+
+# --- #74 data-residency notes
+from app.services.residency_service import ResidencyService  # noqa: E402
+
+
+def get_residency_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> ResidencyService:
+    return ResidencyService(ctx, TenantRepository(db), LegalEntityRepository(db))

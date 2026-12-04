@@ -12,7 +12,6 @@
 | India | 31 |
 | Mexico | 25 |
 | Canada | 21 |
-| European Union | 17 |
 | United Arab Emirates | 17 |
 | South Africa | 14 |
 | United States | 12 |
