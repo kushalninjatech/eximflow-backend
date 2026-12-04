@@ -275,7 +275,7 @@ Rules added by this plan:
 | `POST /bank-submissions/{id}/discrepancies` · `PATCH …/{did}` | Bank discrepancies and resolution | BNK-03 | C4 | main |
 | `POST /bank-submissions/{id}/acceptance {date, maturity, ref}` | Acceptance and maturity | BNK-04 | C4 | main |
 | `/bank-facilities` CRUD · `POST /bank-facilities/{id}/drawdowns` · `POST /bank-facilities/{id}/drawdowns/{drawdown_id}/repay` | Packing credit, PCFC, discounting | BNK-05 | P2 | main |
-| `GET/POST /bank-guarantees` · `GET/PATCH /bank-guarantees/{id}` · `POST /bank-guarantees/{id}/events` · `POST /bank-guarantees/{id}/transitions` | Bank guarantees and standby LCs: issued and received, expiry and claim alerts, reductions, claims, release | BNK-06, BNK-07 | P2 | new |
+| `GET/POST /bank-guarantees` · `GET/PATCH /bank-guarantees/{id}` · `POST /bank-guarantees/{id}/events` · `POST /bank-guarantees/{id}/transitions` | Bank guarantees and standby LCs: issued and received, expiry and claim alerts, reductions, claims, release | BNK-06, BNK-07 | P2 | main |
 
 ## 10. Documents and templates (I, U)
 
