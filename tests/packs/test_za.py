@@ -23,6 +23,7 @@ from app.packs.facts import (
 from app.packs.registry import PACKS, get_pack, record_retention
 from app.packs.za import PACK
 from app.packs.za.registrations import CUSTOMS_CLIENT, GENERAL_CLIENT_NUMBER
+from app.packs.za.registrations import SOURCES as REGISTRATION_SOURCES
 from app.services.calendars.business_days import calendar_for
 from app.services.country_pack_service import tier_of
 from app.validators.codes import ValidationCode
@@ -108,6 +109,14 @@ def test_ac1_registrations_row_is_deep() -> None:
     row = next(r for r in tier_of(PACK).rows if r.row is TierRow.REGISTRATIONS)
     assert row.depth is Depth.DEEP
     assert "CUSTOMS_CLIENT" in row.basis
+
+
+def test_ac1_customs_client_sources_are_published() -> None:
+    # The SARS pages behind the client number's shape reach the pack's published sources.
+    for url in REGISTRATION_SOURCES:
+        assert url.startswith("https://www.sars.gov.za/"), url
+        assert url in PACK.sources
+    assert len(set(PACK.sources)) == len(PACK.sources)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -207,11 +216,17 @@ def test_ac3_retention_longest() -> None:
     assert rule.years >= longest
     assert "s.29(3)(a)" in rule.basis
     assert "s.101" in rule.basis
-    assert rule.document_types == TRADE_RECORD_TYPES
+    # Deletion keeps every type a ZA retention row keeps: the trade records plus the customs
+    # rows' packing lists and orders.
+    assert rule.document_types >= TRADE_RECORD_TYPES
+    assert rule.document_types == {t for r in PACK.retention for t in r.document_types}
+    assert {"PL", "PO"} <= rule.document_types
     assert all(s.startswith("https://") for s in rule.sources)
     issued = date(2026, 3, 1)
     assert rule.retain_until("CI", issued) == date(2033, 3, 1)
-    assert rule.retain_until("PL", issued) is None  # not a trade record type
+    assert rule.retain_until("PL", issued) == date(2033, 3, 1)
+    assert rule.retain_until("PO", issued) == date(2033, 3, 1)
+    assert rule.retain_until("QUOTATION", issued) is None  # no ZA row keeps it
 
 
 # ---------------------------------------------------------------------------------------------

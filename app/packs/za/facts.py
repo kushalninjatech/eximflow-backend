@@ -67,6 +67,10 @@ CUSTOMS_IMPORT_RECORD_TYPES: Final = (
 )  # fmt: skip
 # For exported goods: export bills of entry, invoices, transport documents.
 CUSTOMS_EXPORT_RECORD_TYPES: Final = ("CUSTOMS_DEC", "CI", "BL", "SWB", "AWB", "CMR")
+# Every record type a ZA retention row keeps: workspace deletion keeps them all.
+RETAINED_RECORD_TYPES: Final = frozenset(
+    (*TAX_RECORD_TYPES, *CUSTOMS_IMPORT_RECORD_TYPES, *CUSTOMS_EXPORT_RECORD_TYPES, *EXPORT_PROOF)
+)
 # --- end #159
 
 TAX_TREATMENTS: Final = (

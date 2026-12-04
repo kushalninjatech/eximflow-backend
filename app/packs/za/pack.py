@@ -21,13 +21,14 @@ from app.packs.za.facts import (
     CALENDAR,
     CUSTOMS_RECORDS,
     RESIDENCY,
+    RETAINED_RECORD_TYPES,
     RETENTION,
     SARS_RECORDS,
     TAA,
-    TAX_RECORD_TYPES,
     TAX_TREATMENTS,
 )
 from app.packs.za.registrations import REGISTRATIONS
+from app.packs.za.registrations import SOURCES as REGISTRATION_SOURCES
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
@@ -125,6 +126,8 @@ PACK = CountryPack(
     sources=(
         "https://www.sars.gov.za/wp-content/uploads/Docs/3rdParty/SARS_External-BRS-Insurance-Payments-INS_v1.0.3.pdf",
         "https://www.sars.gov.za/legal-lprim-ce-sch1p1chpt1-to-99-schedule-no-1-part-1-chapters-1-to-99",
+        *REGISTRATION_SOURCES,  # #159: the customs client number's shape
+        FISCAL_YEAR_NOTE,  # #159: the default fiscal year
     ),
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
@@ -136,7 +139,8 @@ PACK = CountryPack(
     # financial year of at most 12 months, is at most 7 years after the record's issue.
     record_retention=RecordRetention(
         years=7,
-        document_types=frozenset(TAX_RECORD_TYPES),
+        # The tax records plus the customs and export-proof rows' types (packing lists, orders).
+        document_types=RETAINED_RECORD_TYPES,
         basis=(
             "Tax records are kept 5 years from the date the return for the tax period was "
             "submitted (Tax Administration Act s.29(3)(a)), customs records 5 years from "
