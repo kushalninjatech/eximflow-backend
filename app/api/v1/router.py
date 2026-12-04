@@ -259,3 +259,58 @@ api_router.include_router(licences.router)
 from app.api.v1.endpoints import scrips  # noqa: E402
 
 api_router.include_router(scrips.router)
+
+
+# --- #283 realisation requests (ADR 0375)
+from app.api.v1.endpoints import realisation_requests  # noqa: E402
+
+api_router.include_router(realisation_requests.router)
+# --- end #283
+
+
+# --- #318 claims (ADR 0378)
+from app.api.v1.endpoints import claims  # noqa: E402
+
+api_router.include_router(claims.router)
+
+
+# --- #185 playbooks (ADR 0390)
+from app.api.v1.endpoints import playbooks  # noqa: E402
+
+api_router.include_router(playbooks.router)
+
+
+# --- #40 AI runs API (screen AI-13)
+from app.api.v1.endpoints import ai_runs  # noqa: E402
+
+api_router.include_router(ai_runs.router)
+
+
+# --- #41 deadlines calendar (CAL-01)
+from app.api.v1.endpoints import calendar  # noqa: E402
+
+api_router.include_router(calendar.router)
+
+
+# --- #45 exceptions across shipments
+from app.api.v1.endpoints import exceptions  # noqa: E402
+
+api_router.include_router(exceptions.router)
+
+
+# --- #46 compliance calendar (CMP-01).
+from app.api.v1.endpoints import compliance  # noqa: E402
+
+api_router.include_router(compliance.router)
+
+
+# --- #210 duplicate shipment
+from app.api.v1.endpoints import shipment_duplicate  # noqa: E402
+
+api_router.include_router(shipment_duplicate.router)
+
+
+# --- #36 access requests
+from app.api.v1.endpoints import access_requests  # noqa: E402
+
+api_router.include_router(access_requests.router)

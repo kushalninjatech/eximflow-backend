@@ -18,6 +18,7 @@ from app.core.tracking_constants import (
     WORKER_SUBSCRIPTION_STATUSES,
     SubscriptionStatus,
 )
+from app.models.shipment import Shipment
 from app.models.tracking import (
     ShipmentException,
     TrackingEvent,
@@ -219,6 +220,40 @@ class ShipmentExceptionRepository(BaseRepository[ShipmentException]):
             .order_by(ShipmentException.created_at.desc(), ShipmentException.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def page_all(
+        self,
+        *,
+        status: str | None,
+        shipment_id: uuid.UUID | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[ShipmentException], str | None, dict[uuid.UUID, str]]:
+        """Exceptions of live shipments, newest first, with each shipment's ref (two queries
+        however long the page)."""
+        stmt = select(ShipmentException).join(
+            Shipment, Shipment.id == ShipmentException.shipment_id
+        )
+        stmt = stmt.where(Shipment.archived_at.is_(None))
+        if status is not None:
+            stmt = stmt.where(ShipmentException.status == status)
+        if shipment_id is not None:
+            stmt = stmt.where(ShipmentException.shipment_id == shipment_id)
+        rows, next_cursor = await self.page(
+            stmt,
+            sort=[ShipmentException.created_at, ShipmentException.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+        ids = {r.shipment_id for r in rows}
+        refs: dict[uuid.UUID, str] = {}
+        if ids:
+            found = await self.db.execute(
+                select(Shipment.id, Shipment.ref).where(Shipment.id.in_(ids))
+            )
+            refs = {sid: ref for sid, ref in found.all()}
+        return rows, next_cursor, refs
 
     async def get_for_shipment(
         self, shipment_id: uuid.UUID, exception_id: uuid.UUID, *, lock: bool = False
