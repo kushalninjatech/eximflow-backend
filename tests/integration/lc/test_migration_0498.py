@@ -243,9 +243,7 @@ def test_ac7_isolation_and_migration(db: tuple[Config, str]) -> None:
     assert not {"role", "purchase_order_id", "beneficiary_party_id"} & set(cols)
     assert cols["lc_number"][0] is False
     assert statuses(su) == OLD_STATUSES
-    assert never_lists_have_the_action(su) == (False, False, False, False), (
-        checks(su, "approvals")["ck_approvals_auto_only_when_allowed"]
-    )
+    assert never_lists_have_the_action(su) == (False, False, False, False)
     assert scalar(su, "SELECT count(*) FROM letters_of_credit WHERE id = :i", i=existing) == 1
 
     command.upgrade(cfg, "head")
