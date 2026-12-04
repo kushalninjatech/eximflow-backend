@@ -563,3 +563,9 @@ __all__ += ["Playbook"]
 from app.models.dashboard import Dashboard  # noqa: E402
 
 __all__ += ["Dashboard"]
+
+
+# --- #214 share links
+from app.models.share_link import ShareLink  # noqa: E402
+
+__all__ += ["ShareLink"]

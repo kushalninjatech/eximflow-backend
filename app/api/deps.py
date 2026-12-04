@@ -3465,3 +3465,25 @@ def get_dashboard_service(
         permissions=current.permissions,
         policy=current.policy,
     )
+
+
+# --- #214 share links
+from app.repositories.share_link import ShareLinkRepository  # noqa: E402
+from app.services.share_link_service import ShareLinkService  # noqa: E402
+
+
+def get_share_link_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ShareLinkService:
+    """Share links (ADR 0391): the workspace side; the public page is #222."""
+    return ShareLinkService(
+        ctx,
+        ShareLinkRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        permissions=current.permissions,
+        policy=current.policy,
+        web_app_url=get_settings().web_app_url,
+    )

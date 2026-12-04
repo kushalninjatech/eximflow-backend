@@ -278,3 +278,9 @@ api_router.include_router(claims.router)
 from app.api.v1.endpoints import playbooks  # noqa: E402
 
 api_router.include_router(playbooks.router)
+
+
+# --- #214 share links (ADR 0391)
+from app.api.v1.endpoints import share_links  # noqa: E402
+
+api_router.include_router(share_links.router)
