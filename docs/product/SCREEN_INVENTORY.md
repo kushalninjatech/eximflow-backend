@@ -122,6 +122,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | PRD-03f | Certificates and SDS | Tab | /products/[id]/certificates | Halal, GMP, REACH, safety data sheets with expiry | P1 | New |
 | PRD-03g | Suppliers | Tab | /products/[id]/suppliers | Approved suppliers, last price, lead time, MOQ | P1 | New |
 | PRD-03h | Price history | Tab | /products/[id]/prices | Past quotations and orders by buyer | C1 | New |
+| PRD-14 | Export control | Tab | /products/[id]/export-control | Classification per control-list regime of the workspace's packs (code or not listed, e.g. EAR99), list version, method, evidence, review date | P1 | New |
 | PRD-04 | Packing configuration | Dialog | — | Add or edit a packing configuration | C1 | New |
 | PRD-05 | HS code picker | Dialog | — | Search the tariff by code or words; national digits per pack | C1 | New |
 | PRD-06 | Specification parameter | Dialog | — | Add or edit a spec line | P1 | New |
@@ -323,6 +324,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | LIC-01 | Licences | Page | /licences | Advance Authorisation and EPCG with obligation due dates | P1 | New |
 | LIC-02 | Licence record | Page | /licences/[id] | Import entitlement vs used; export obligation vs fulfilled; EO due; EODC status | P1 | New |
 | LIC-03 | Link to licence | Dialog | — | Link shipping bill or bill of entry lines to a licence | P1 | New |
+| ECL-01 | Export licences | Page | /export-licences | Licences by regime with holder, kind, validity, value and quantity balances, status; search; new | P1 | New |
+| ECL-02 | Export licence | Page | /export-licences/[id] | Caps and balances, permitted countries, end users and items, licence document, drawdowns by shipment, end-user statements | P1 | New |
 | CMP-01 | Compliance calendar | Page | /compliance | LUT renewal, IEC update, RCMC, certificate and licence expiry, EO due | P1 | New |
 
 ## N — Messages and inbox
