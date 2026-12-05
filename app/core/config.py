@@ -237,6 +237,14 @@ class Settings(BaseSettings):
     dcsa_tnt_base_url: str | None = None
     dcsa_tnt_api_key: SecretStr | None = None
     dcsa_tnt_webhook_secret: SecretStr | None = None
+    # --- #321 shipsgo
+    # ShipsGo container tracking (ADR 0415): `X-Shipsgo-User-Token` API token, and the Secret Key
+    # of the dashboard webhook (HMAC-SHA256 of the body). Without the secret webhooks are refused
+    # and polling carries the subscription.
+    shipsgo_api_key: SecretStr | None = None
+    shipsgo_webhook_secret: SecretStr | None = None
+    shipsgo_base_url: str = "https://api.shipsgo.com/v2"
+    # --- end #321 shipsgo
     # Polling is the fallback: a subscription is polled when it has had no webhook for this long.
     tracking_poll_interval_s: int = 6 * 3600
     tracking_poll_scan_s: float = 300.0

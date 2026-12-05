@@ -1,0 +1,16 @@
+{
+  "event": {
+    "id": "00000000-0000-4000-8000-0000000d0002",
+    "name": "OCEAN.SHIPMENTS.SHIPMENT_DELETED",
+    "triggered_by": {
+      "name": "Synthetic User",
+      "email": "synthetic@example.test"
+    }
+  },
+  "shipment": {
+    "id": 1001,
+    "reference": "11111111-2222-4333-8444-555555555555",
+    "booking_number": null,
+    "container_number": "CSQU3054383"
+  }
+}

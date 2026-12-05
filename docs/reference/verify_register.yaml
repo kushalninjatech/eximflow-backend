@@ -3717,6 +3717,21 @@ items:
       - {path: app/packs/eu/pl_evidence.py, text: "Polish quarterly filers (art. 99 ust. 2 and 3)"}
   # --- end #515
 
+  # --- #321 shipsgo
+  - id: ENG-SHIPSGO
+    country: global
+    topic: ShipsGo ocean tracking API details
+    assumed: A bill of lading is registered as a booking number, and a booking number without a carrier code is accepted (ShipsGo detects the carrier). Free time and vessel positions are not offered.
+    used_in: Container tracking with TRACKING_PROVIDER=shipsgo (ADR 0415).
+    why: A bill-of-lading or carrier-less subscription could be refused (422) and never track; the owner activates the provider only after a live check.
+    source: ShipsGo API v2 reference (https://api.shipsgo.com/docs/v2/) and a live account.
+    expert: engineer
+    anchors:
+      - {path: app/clients/tracking/shipsgo.py, text: "Unverified details are marked"}
+      - {path: app/clients/tracking/shipsgo.py, text: "detects it when"}
+      - {path: app/clients/tracking/shipsgo.py, text: "ShipsGo has no bill-of-lading field"}
+  # --- end #321 shipsgo
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}

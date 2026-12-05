@@ -134,6 +134,14 @@ def _adapters(s: Settings) -> Iterable[ConfigProblem]:
         yield ConfigProblem("SCREENING_LISTS", f"{FAKE_SCREENING_LIST!r} is development/test only")
 
 
+# --- #321 shipsgo
+def _tracking_keys(s: Settings) -> Iterable[ConfigProblem]:
+    """`TRACKING_PROVIDER=shipsgo` needs its API token (the factory would register nothing)."""
+    if s.tracking_provider == "shipsgo" and s.shipsgo_api_key is None:
+        yield ConfigProblem("SHIPSGO_API_KEY", "required with TRACKING_PROVIDER=shipsgo")
+
+
+# --- end #321 shipsgo
 def _local_credentials(s: Settings) -> Iterable[ConfigProblem]:
     for setting, key in (("S3_ACCESS_KEY", s.s3_access_key), ("S3_SECRET_KEY", s.s3_secret_key)):
         if key is not None and key.get_secret_value() == LOCAL_S3_KEY:
@@ -175,6 +183,7 @@ _RULES: Final[tuple[Callable[[Settings], Iterable[ConfigProblem]], ...]] = (
     _adapters,
     _local_credentials,
     _http,
+    _tracking_keys,  # #321
 )
 
 
