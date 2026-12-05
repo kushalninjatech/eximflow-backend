@@ -1,0 +1,8 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+blocked: "لا يزال مستخدمًا في أعمال مفتوحة. أنهِها أو ألغِها أولًا."
+not_archived: "هذا السجل غير مؤرشف."
+admins_only: "لا يرى السجلات المؤرشفة إلا مسؤولو مساحة العمل."
+sku_taken: "منتج آخر يستخدم رمز SKU هذا. غيّر أحدهما أولًا."
+code_taken: "حزمة قواعد أخرى تستخدم هذا الرمز. غيّر إحداهما أولًا."
+template_taken: "يوجد قالب آخر بالنوع والصيغة واللغة نفسها."

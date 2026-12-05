@@ -1,0 +1,15 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+task_assigned: {title: "{actor} vous a attribué une tâche"}
+task_reminder: {title: "Rappel : {title}"}
+mention: {title: "{actor} vous a mentionné"}
+approval_waiting: {title: "Approbation en attente : {summary}"}
+cutoff_near: {title: "{record} : {cutoff} dans {hours} heures"}
+payment_overdue: {title: "La facture {record} est en retard de paiement"}
+shipment_alert: {title: "{record} : {alert}"}
+export_ready: {title: "Votre export est prêt", body: "{resource} : {rows} lignes"}
+ai_allowance: {title: "{meter} : {state}", body: "{used} sur {included} {unit} · {next}"}
+integration_failed: {title: "{integration} ne fonctionne plus"}
+expiry_reminder: {title: "{record} : {what} {when}"}
+access_request: {title: "{requester} a demandé un accès", body: "{what} : {message}"}
+lead_received: {title: "Nouveau prospect venant de {source}"}

@@ -1,0 +1,6 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+en: "Anglais"
+ar: "Arabe"
+es: "Espagnol"
+fr: "Français"

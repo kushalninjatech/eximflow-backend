@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+untitled: "سجل بلا عنوان"
+no_access: "ليست لديك صلاحية الوصول إلى هذا النوع من السجلات."
+subject_not_found: "لم نعثر على هذا السجل."
+subject_archived: "هذا السجل مؤرشف. استعِده أولًا."
+subject_pair: "حدّد نوع السجل ومعرّفه معًا."
