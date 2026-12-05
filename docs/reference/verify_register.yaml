@@ -1883,7 +1883,7 @@ items:
   - id: ENG-DCSA
     country: global
     topic: DCSA track-and-trace details
-    assumed: Polling, subscription and callback details follow the DCSA T&T 2.2.0 OpenAPI (checked 2026-12-06, #320). Open - which key a carrier signs callbacks with (decoded secret bytes or the Base64 text; both are accepted), which authentication each real carrier uses (per-carrier settings), and whether carriers have moved to T&T v3, whose spec is not public.
+    assumed: "Polling, subscription and callback details follow the DCSA T&T 2.2.0 OpenAPI (checked 2026-12-06, #320). Open - which key a carrier signs callbacks with (decoded secret bytes or the Base64 text; both are accepted), which authentication each real carrier uses (per-carrier settings), and whether carriers have moved to T&T v3, whose spec is not public. Callbacks do not name the carrier, so any configured carrier secret verifies any callback."
     used_in: Carrier tracking through DCSA APIs.
     why: Carriers differ; polling or subscriptions could fail.
     source: DCSA Track & Trace specification (SwaggerHub dcsaorg/DCSA_TNT, reference.dcsa.org) and each carrier's portal.

@@ -21,6 +21,7 @@ from pydantic import SecretStr
 
 from app.clients.tracking.base import (
     SubscriptionRef,
+    TrackingError,
     TrackingRejectedError,
     TrackingRequest,
     WebhookRejectedError,
@@ -262,3 +263,65 @@ async def test_unsubscribe_deletes_our_subscription_by_its_callback_and_referenc
         ("GET", "/dcsa/tnt/v2/event-subscriptions"),
         ("DELETE", "/dcsa/tnt/v2/event-subscriptions/sub-mine"),
     ]
+
+
+async def test_a_next_page_url_on_another_host_is_not_followed() -> None:
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, json=[], headers={"Next-Page": "https://evil.test/events?c=1"})
+
+    with pytest.raises(TrackingError):
+        await dcsa(handler).fetch(
+            SubscriptionRef(ref_type=TrackingRefType.CONTAINER, ref_value="C1")
+        )
+    assert hosts == ["carrier.test"]
+
+
+async def test_a_cursor_after_a_url_page_keeps_the_reference_filter() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(
+                200, json=[], headers={"Next-Page": "https://carrier.test/dcsa/tnt/v2/events?p=2"}
+            )
+        if len(seen) == 2:
+            return httpx.Response(200, json=[], headers={"Next-Page": "cur3"})
+        return httpx.Response(200, json=[])
+
+    await dcsa(handler).fetch(SubscriptionRef(ref_type=TrackingRefType.CONTAINER, ref_value="C1"))
+    assert seen[2].url.params["cursor"] == "cur3"
+    assert seen[2].url.params["equipmentReference"] == "C1"
+
+
+async def test_unsubscribe_follows_cursor_and_url_pages() -> None:
+    mine = {
+        "subscriptionID": "sub-mine",
+        "callbackUrl": "https://app.test/webhooks/tracking/dcsa",
+        "equipmentReference": "C1",
+    }
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url)))
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        if len(seen) == 1:
+            return httpx.Response(200, json=[], headers={"Next-Page": "cur2"})
+        if len(seen) == 2:
+            assert request.url.params["cursor"] == "cur2"
+            return httpx.Response(
+                200,
+                json=[],
+                headers={"Next-Page": "https://carrier.test/dcsa/tnt/v2/event-subscriptions?p=3"},
+            )
+        return httpx.Response(200, json=[mine])
+
+    await dcsa(handler, carriers={"MAEU": push_carrier()}).unsubscribe(
+        SubscriptionRef(ref_type=TrackingRefType.CONTAINER, ref_value="C1", carrier_scac="MAEU")
+    )
+    assert seen[2][1] == "https://carrier.test/dcsa/tnt/v2/event-subscriptions?p=3"
+    assert seen[-1][0] == "DELETE"

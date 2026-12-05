@@ -34,9 +34,11 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import JsonValue, SecretStr
@@ -63,6 +65,8 @@ from app.core.tracking_constants import (
     TrackingProviderName,
     TrackingRefType,
 )
+
+log = logging.getLogger(__name__)
 
 SIGNATURE_HEADER = "notification-signature"
 
@@ -269,6 +273,29 @@ class DcsaTrackTraceProvider:
         if response.status_code >= 400:
             raise TrackingError(f"dcsa endpoint answered {response.status_code}")
 
+    def _next_page(
+        self,
+        scac: str | None,
+        response: httpx.Response,
+        path: str,
+        base: dict[str, str | int],
+    ) -> tuple[str, dict[str, str | int] | None] | None:
+        """The request for the page after `response`, or None on the last page.
+
+        `Next-Page` is a cursor value (as in the spec's example) or, at some carriers, a URL. A URL
+        is followed only on the carrier's own origin, because our credentials go with it.
+        """
+        more = (response.headers.get("Next-Page") or "").strip()
+        if not more:
+            return None
+        if more.startswith(("http://", "https://")):
+            _, cfg = self._carrier(scac)
+            want, got = urlsplit(cfg.base_url), urlsplit(more)
+            if (got.scheme, got.netloc) != (want.scheme, want.netloc):
+                raise TrackingError("dcsa Next-Page points to another host; not followed")
+            return more, None
+        return path, {**base, "cursor": more}
+
     async def subscribe(self, request: TrackingRequest) -> SubscriptionAck:
         ack = SubscriptionAck(
             external_id=f"{request.ref_type.value}:{request.ref_value}",
@@ -294,11 +321,14 @@ class DcsaTrackTraceProvider:
         return ack
 
     async def fetch(self, ref: SubscriptionRef) -> TrackingSnapshot:
-        param = QUERY_PARAMS[ref.ref_type]
-        params: dict[str, str | int] | None = {param: ref.ref_value, "limit": PAGE_LIMIT}
+        base: dict[str, str | int] = {
+            QUERY_PARAMS[ref.ref_type]: ref.ref_value,
+            "limit": PAGE_LIMIT,
+        }
         url = "/events"
+        params: dict[str, str | int] | None = base
         items: list[object] = []
-        for _ in range(MAX_PAGES):
+        for page_no in range(MAX_PAGES):
             response = await self._send(ref.carrier_scac, "GET", url, params=params)
             self._check(response)
             try:
@@ -307,14 +337,12 @@ class DcsaTrackTraceProvider:
                 raise TrackingError("dcsa endpoint returned no JSON") from exc
             if isinstance(page, list):
                 items.extend(page)
-            # `Next-Page` is a cursor value (as in the spec's example) or, at some carriers, a URL.
-            more = (response.headers.get("Next-Page") or "").strip()
-            if not more:
+            nxt = self._next_page(ref.carrier_scac, response, "/events", base)
+            if nxt is None:
                 break
-            if more.startswith(("http://", "https://")):
-                url, params = more, None
-            else:
-                url, params = "/events", {**(params or {}), "cursor": more}
+            url, params = nxt
+            if page_no == MAX_PAGES - 1:
+                log.warning("dcsa events truncated at %d pages", MAX_PAGES)
         return TrackingSnapshot(status=SubscriptionStatus.ACTIVE, events=events_from(items))
 
     async def unsubscribe(self, ref: SubscriptionRef) -> None:
@@ -324,11 +352,11 @@ class DcsaTrackTraceProvider:
         # The subscription id isn't kept (our external id is the reference), so find ours by its
         # callback URL and reference filter, then delete it.
         param = QUERY_PARAMS[ref.ref_type]
-        params: dict[str, str | int] = {"limit": PAGE_LIMIT}
+        base: dict[str, str | int] = {"limit": PAGE_LIMIT}
+        url = "/event-subscriptions"
+        params: dict[str, str | int] | None = base
         for _ in range(MAX_PAGES):
-            response = await self._send(
-                ref.carrier_scac, "GET", "/event-subscriptions", params=params
-            )
+            response = await self._send(ref.carrier_scac, "GET", url, params=params)
             self._check(response)
             try:
                 page = response.json()
@@ -347,10 +375,10 @@ class DcsaTrackTraceProvider:
                     )
                     if gone.status_code != 404:
                         self._check(gone)
-            more = (response.headers.get("Next-Page") or "").strip()
-            if not more:
+            nxt = self._next_page(ref.carrier_scac, response, "/event-subscriptions", base)
+            if nxt is None:
                 break
-            params = {**params, "cursor": more}
+            url, params = nxt
 
     def _secrets(self) -> list[str]:
         configs = [self._default, *self._carriers.values()]
@@ -365,7 +393,8 @@ class DcsaTrackTraceProvider:
         if not sent.startswith("sha256="):
             raise WebhookRejectedError("missing signature header")
         given = sent.removeprefix("sha256=").lower().encode()
-        # The callback doesn't name the carrier, so any configured secret may have signed it. The
+        # The callback doesn't name the carrier, so any configured secret may have signed it (so
+        # carrier A's secret could vouch for events on carrier B's references; see the register). The
         # key is the secret's bytes, or its Base64 text (see the module docstring).
         for secret in secrets:
             raw = secret.encode("utf-8")
