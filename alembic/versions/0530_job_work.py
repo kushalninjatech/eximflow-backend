@@ -1,7 +1,7 @@
 """job work and subcontracting: orders, issues, receipts, consumptions and linked bills
 
 Revision ID: 0530
-Revises: 0582
+Revises: 0538
 Create Date: 2026-12-05
 
 Written by hand (#301, BM-74, ADR 0414).
@@ -37,7 +37,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0530"
-down_revision: str | None = "0582"
+down_revision: str | None = "0538"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -16,11 +16,12 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Final
 
 from app.core import copy
 from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
+from app.core.constants import ProductCategory
 from app.core.exceptions import ValidationFailedError
 from app.core.permissions import Permission
 from app.core.report_constants import (
@@ -31,6 +32,8 @@ from app.core.report_constants import (
     RealisationProgress,
     ReportKey,
     ReportRequirement,
+    SalesCompare,
+    SalesDimension,
     Sensitivity,
 )
 from app.core.rules_constants import LCStatus
@@ -87,6 +90,9 @@ class Filter:
     # A parameter of the report (the FX rate source) rather than a condition on rows.
     parameter: bool = False
     label: str = ""
+    # --- #299 sales report: a parameter enum that takes several values (a parameter takes one).
+    multiple: bool = False
+    # --- end #299
 
     @property
     def target(self) -> str:
@@ -138,6 +144,11 @@ class Report:
     # cancelled LCs unless the status filter names them). Used by `parse_request` only.
     default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # --- end #295
+    # --- #299 sales report: the group-by picks what one row is. The service turns it into the
+    # `dimension` parameter filter (the source aggregates by it, `ReportSqlContext.params`), so
+    # the engine pages flat rows and an export keeps the choice with its filters.
+    group_as_parameter: bool = False
+    # --- end #299
 
     @property
     def title(self) -> str:
@@ -773,6 +784,159 @@ LC_REGISTER = Report(
 
 # --- end #295
 
+# --- #299 sales report (ADR 0394)
+
+_COMPARE: Final = dict(copy.SALES_REPORT_COMPARE)
+_CATEGORIES: Final = {c.value: copy.PRODUCT_CATEGORY_LABELS[c.value] for c in ProductCategory}
+SALES_GROUP_TITLES: Final[dict[str, str]] = {
+    SalesDimension.PRODUCT: "Product",
+    SalesDimension.CATEGORY: "Category",
+    SalesDimension.COUNTRY: "Buyer country",
+    SalesDimension.BUYER: "Buyer",
+    SalesDimension.SALESPERSON: "Salesperson",
+    SalesDimension.MONTH: "Month",
+    SalesDimension.QUARTER: "Quarter",
+}
+
+
+def _sales_base(key: str, label: str) -> Column:
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.AMOUNTS,
+        base_currency=True,
+        summable=True,
+        strict_total=True,
+        exact_column=f"{key}_exact",
+        label=label,
+    )
+
+
+SALES = Report(
+    key=ReportKey.SALES,
+    screen="RPT-11",
+    permissions=_MONEY_READ,
+    columns=(
+        Column("dimension", ColumnType.TEXT, label="Name"),
+        Column("orders", ColumnType.INTEGER, label="Orders"),
+        # The latest confirmation (local date) in the period.
+        Column("last_order", ColumnType.DATE, label="Last order"),
+        Column(
+            "quantity", ColumnType.QUANTITY, unit_column="unit", summable=True, label="Quantity"
+        ),
+        Column("unit", ColumnType.TEXT, sortable=False, label="Unit"),
+        _sales_base("value_base", "Value (base)"),
+        _sales_base("previous_base", "Previous period"),
+        Column("change", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Change"),
+        Column("share", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Share"),
+    ),
+    filters=(
+        # The period of the rows (a parameter: `last_order` falls inside it).
+        Filter(
+            "period", FilterType.DATE_RANGE, column="last_order", parameter=True, label="Period"
+        ),
+        Filter("compare", FilterType.ENUM, options=_COMPARE, parameter=True, label="Compare with"),
+        Filter("country", FilterType.COUNTRY, parameter=True, label="Buyer country"),
+        Filter(
+            "category",
+            FilterType.ENUM,
+            options=_CATEGORIES,
+            parameter=True,
+            multiple=True,
+            label="Product category",
+        ),
+        Filter("salesperson", FilterType.USER, parameter=True, label="Salesperson"),
+        # What one row is: set from `group_by` by the service (`group_as_parameter`).
+        Filter(
+            "dimension",
+            FilterType.ENUM,
+            options={str(d): t for d, t in SALES_GROUP_TITLES.items()},
+            parameter=True,
+            label="Show by",
+        ),
+    ),
+    groups=tuple(
+        Group(d.value, "dimension_key", "dimension", label=SALES_GROUP_TITLES[d])
+        for d in SalesDimension
+    ),
+    default_sort=Sort("value_base", descending=True),
+    group_as_parameter=True,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SalesWindows:
+    """The period the sales report shows and the one it compares with (both inclusive)."""
+
+    start: date
+    end: date
+    compare: SalesCompare
+    previous_start: date | None = None
+    previous_end: date | None = None
+
+
+def quarter_start(on: date) -> date:
+    return date(on.year, 3 * ((on.month - 1) // 3) + 1, 1)
+
+
+def year_earlier(on: date) -> date:
+    """The same date a year earlier; 29 February becomes the 28th (as Postgres' `- 1 year`)."""
+    try:
+        return on.replace(year=on.year - 1)
+    except ValueError:
+        return date(on.year - 1, 2, 28)
+
+
+def sales_windows(
+    today: date, period: DateRange | None, compare: SalesCompare = SalesCompare.PREVIOUS_PERIOD
+) -> SalesWindows:
+    """The current window (default: this quarter to date) and the previous one: as many days
+    just before (`previous_period`), the same dates a year earlier (`previous_year`), or none.
+    A period without an end runs to today (or its start, when that is later); without a start
+    it begins on the first day of its end's quarter."""
+    end = period.end if period is not None and period.end is not None else None
+    start = period.start if period is not None and period.start is not None else None
+    if end is None:
+        end = max(today, start) if start is not None else today
+    if start is None:
+        start = quarter_start(end)
+    match compare:
+        case SalesCompare.PREVIOUS_PERIOD:
+            days = (end - start).days + 1
+            prev_end = start - timedelta(days=1)
+            return SalesWindows(start, end, compare, prev_end - timedelta(days=days - 1), prev_end)
+        case SalesCompare.PREVIOUS_YEAR:
+            return SalesWindows(start, end, compare, year_earlier(start), year_earlier(end))
+        case SalesCompare.NONE:
+            return SalesWindows(start, end, compare)
+
+
+def sales_month_shift(w: SalesWindows) -> int | None:
+    """How many whole months to move a previous-window date so that month and quarter rows show
+    it beside the matching month of the current window, or None when months can't line up:
+    - `previous_year`: 12, unless the windows overlap (a period longer than a year), where one
+      line would belong to two months;
+    - `previous_period`: the months between the two starts when both fall on the 1st of a month
+      (a whole month or quarter against the one before), otherwise None: day-shifted windows
+      cut months unevenly (31 August + 92 days is 1 December);
+    - `none`: None."""
+    if w.previous_start is None or w.previous_end is None:
+        return None
+    match w.compare:
+        case SalesCompare.PREVIOUS_YEAR:
+            return 12 if w.previous_end < w.start else None
+        case SalesCompare.PREVIOUS_PERIOD:
+            if w.start.day != 1 or w.previous_start.day != 1:
+                return None
+            return (w.start.year - w.previous_start.year) * 12 + (
+                w.start.month - w.previous_start.month
+            )
+        case SalesCompare.NONE:
+            return None
+
+
+# --- end #299
+
 
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
@@ -787,6 +951,9 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         # --- #295 lc report
         LC_REGISTER,
         # --- end #295
+        # --- #299 sales report
+        SALES,
+        # --- end #299
     )
 }
 
@@ -869,8 +1036,8 @@ def _one(spec: Filter, raw: object) -> FilterValue:
         case FilterType.ENUM:
             values = raw if isinstance(raw, list) else [raw]
             options = spec.options or {}
-            # A parameter (the FX rate source) takes one value.
-            most = 1 if spec.parameter else _MAX_OPTIONS
+            # A parameter (the FX rate source) takes one value, unless it says `multiple`.
+            most = 1 if spec.parameter and not spec.multiple else _MAX_OPTIONS
             if not values or len(values) > most:
                 raise _invalid(key, copy.REPORTS["filter_option"].format(filter=spec.title))
             for v in values:
