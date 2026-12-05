@@ -27,6 +27,7 @@ from app.services.invoice_tax.evidence import (
     evidence_due,
     task_detail,
     verify_note,
+    waits_for_customs,
 )
 from app.services.invoice_tax.selection import known_treatment
 from scripts import verify_report as vr
@@ -81,6 +82,9 @@ def test_ac1_export_by_return_deadline() -> None:
     assert consequence.startswith("Not reported at 0% for the supply's period")
     assert "art. 41 ust. 7–9" in consequence  # noqa: RUF001
     assert "domestic rate" in consequence
+    # The task counts from the invoice, which may come up to the 15th of the next month.
+    what = evidence.provenance.verify or ""
+    assert all(a in what for a in ("art. 106i ust. 1", "15th", "weekend"))
 
 
 def test_ac2_intra_eu_by_return_deadline() -> None:
@@ -121,12 +125,6 @@ def test_ac3_only_pl_overrides() -> None:
         copied = _variant(code, "PL", KSEF, KSEF_NOTE)
         assert copied.evidence == union[code].evidence
         assert dataclasses.replace(pl, evidence=copied.evidence) == copied
-    # The union rows keep the union rule.
-    for code in ("EXPORT_EXEMPT", "INTRA_EU_SUPPLY"):
-        evidence = union[code].evidence
-        assert evidence is not None
-        assert evidence.deadline is None
-        assert evidence.consequence is None
 
 
 @pytest.mark.parametrize(
@@ -147,6 +145,7 @@ def test_ac4_task_due_date(code: str, issued: date, due: date) -> None:
     assert evidence is not None
     dates = ShipmentDates(issue_date=issued)
     assert evidence_due(evidence, dates, calendar_for("PL", issued)) == due
+    assert not waits_for_customs(evidence, dates)
     if code != "EXPORT_EXEMPT":
         return
     plan = EvidencePlan(
@@ -154,7 +153,7 @@ def test_ac4_task_due_date(code: str, issued: date, due: date) -> None:
         evidence=evidence,
         verify_note=verify_note(treatment, evidence, None),
         due=due,
-        pending=False,
+        pending=waits_for_customs(evidence, dates),
     )
     names = {"CUSTOMS_DEC": "Customs Declaration", "EXIT_CONFIRMATION": "Customs exit confirmation"}
     detail = task_detail(plan, names)

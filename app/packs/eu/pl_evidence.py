@@ -39,6 +39,12 @@ MONTHLY_RETURN: Final = (
 # the quarter, so their proof is due later than the monthly filer's date these rules encode; the
 # pack can't tell the two apart, so the task's due date is a monthly filer's.
 
+# TODO(verify): Poland's export deadline counts from the supply (tax point, art. 19a ust. 1), but
+# the invoice task counts a time of supply from the invoice's issue date, and an export invoice may
+# be issued up to the 15th of the month after the supply (art. 106i ust. 1): a supply on 20 Dec
+# invoiced on 10 Jan is due 25 Jan, not the task's 25 Feb. Nor is a 25th that falls on a weekend
+# or holiday moved to the next working day (Ordynacja podatkowa art. 12 § 5); that errs early.
+
 # Art. 42 ust. 3: the carrier's (forwarder's) transport document, each with the cargo
 # specification (packing list); pkt 2 and 4 are repealed.
 CARRIER_DOCUMENTS: Final = ("CMR", "BL", "SWB", "AWB")
@@ -78,6 +84,10 @@ PL_EXPORT_EVIDENCE: Final = EvidenceRule(
             "document confirming the export procedure (ust. 8), mapped to CUSTOMS_DEC. Confirm "
             "the deadline counts from the supply (tax point) and is a monthly filer's (the 25th "
             "of the next month, art. 99 ust. 1); quarterly filers (art. 99 ust. 2) are later. "
+            "The task counts from the invoice's issue date, which may be up to the 15th of the "
+            "month after the supply (art. 106i ust. 1), so a late invoice makes the real "
+            "deadline earlier than the task's; and a 25th on a weekend or holiday is not moved "
+            "to the next working day (Ordynacja podatkowa art. 12 § 5), so the task is then early. "
             "The consequence is EximFlow's wording of ust. 7 and 9."
         ),
     ),
