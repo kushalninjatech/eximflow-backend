@@ -5,6 +5,7 @@ is ever committed."""
 from __future__ import annotations
 
 import datetime as dt
+import io
 import re
 
 import pytest
@@ -13,6 +14,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
+from pyhanko.pdf_utils import generic
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 
 from app.clients.signing.base import (
     CertificateUnreadableError,
@@ -107,6 +110,19 @@ def tamper(signed: bytes) -> bytes:
     the header's binary comment line."""
     i = signed.index(b"ReportLab")
     return signed[:i] + b"X" + signed[i + 1 :]
+
+
+def swap_page_content(signed: bytes) -> bytes:
+    """Append an incremental update after the signature that replaces the first page's content
+    stream. The signed byte range stays untouched: only difference analysis can catch it."""
+    writer = IncrementalPdfFileWriter(io.BytesIO(signed), strict=False)
+    page = writer.root["/Pages"]["/Kids"][0].get_object()
+    forged = generic.StreamObject(stream_data=b"BT /F1 24 Tf 72 720 Td (Total: 1 USD) Tj ET")
+    page["/Contents"] = writer.add_object(forged)
+    writer.update_container(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
 
 
 # ---------------------------------------------------------------- open_pkcs12
@@ -205,6 +221,20 @@ async def test_local_verify_unsigned_and_tampered() -> None:
     assert "modified_after_signing" in sig.problems
 
 
+async def test_local_verify_content_changed_after_signing() -> None:
+    _, signed, _ = await _signed()
+    forged = swap_page_content(signed)
+    assert forged.startswith(signed)
+    [sig] = await LocalPdfSigner().verify_pdf(forged)
+    # The signed bytes are intact, but what was appended changes the page: not valid.
+    assert sig.intact is True
+    assert sig.valid is False
+    assert sig.covers_whole_document is False
+    assert "illegal_modifications" in sig.problems
+    [clean] = await LocalPdfSigner().verify_pdf(signed)
+    assert "illegal_modifications" not in clean.problems
+
+
 async def test_local_refuses_what_is_not_a_pdf() -> None:
     material = open_pkcs12(make_pkcs12()[0], PASSWORD).material
     with pytest.raises(PdfUnreadableError):
@@ -223,6 +253,9 @@ async def test_local_signs_a_signed_pdf_again() -> None:
     )
     first, second = await LocalPdfSigner().verify_pdf(twice)
     assert first.intact
+    # A further signature is an allowed change: the first signature stays valid.
+    assert first.valid
+    assert "illegal_modifications" not in first.problems
     assert not first.covers_whole_document
     assert second.valid
     assert second.covers_whole_document

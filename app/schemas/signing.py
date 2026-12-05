@@ -40,12 +40,13 @@ class SigningCertificateRead(BaseModel):
 class SignatureInfo(BaseModel):
     """One signature in a document's current file, checked offline.
 
-    `valid`: the signed bytes are unchanged, the signature is cryptographically sound and the
-    certificate was within its validity period at the signing time. No trust list is consulted
-    and revocation is not checked (`revocation_checked: false`); `problems` says what was found
-    or left unchecked (`modified_after_signing`, `signature_invalid`, `not_whole_document`,
-    `certificate_not_valid_at_signing_time`, `chain_not_verified`, `revocation_not_checked`,
-    `signature_unreadable`)."""
+    `valid`: the signed bytes are unchanged, the signature is cryptographically sound, the
+    certificate was within its validity period at the signing time, and nothing appended after
+    the signature changes the document beyond further signatures or form filling. No trust list
+    is consulted and revocation is not checked (`revocation_checked: false`); `problems` says
+    what was found or left unchecked (`modified_after_signing`, `signature_invalid`,
+    `not_whole_document`, `illegal_modifications`, `certificate_not_valid_at_signing_time`,
+    `chain_not_verified`, `revocation_not_checked`, `signature_unreadable`)."""
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -34,7 +34,13 @@ from app.schemas.auth import CurrentUser
 from app.schemas.signing import SignRequest
 from app.services.document_service import RENDER_TASK, object_key
 from app.services.signing_service import SigningRepositories, SigningService
-from tests.clients.signing.test_local_signer import PASSWORD, key_der, make_pkcs12, tamper
+from tests.clients.signing.test_local_signer import (
+    PASSWORD,
+    key_der,
+    make_pkcs12,
+    swap_page_content,
+    tamper,
+)
 from tests.synthetic_documents import pdf
 
 # ---------------------------------------------------------------- in-memory stand-ins
@@ -43,8 +49,13 @@ from tests.synthetic_documents import pdf
 @dataclass
 class Certificates:
     rows: list[SigningCertificate] = field(default_factory=list)
+    calls: list[str] = field(default_factory=list)
+
+    async def lock_key(self, key: str) -> None:
+        self.calls.append(f"lock {key}")
 
     async def active_for(self, signatory_id: uuid.UUID, *, lock: bool = False) -> Any:
+        self.calls.append("active_for")
         return next(
             (r for r in self.rows if r.signatory_id == signatory_id and r.archived_at is None),
             None,
@@ -89,6 +100,22 @@ class Documents:
 
 
 @dataclass
+class SignedVersions:
+    """Rendered pages and fields per document id (stand-ins for the copied rows)."""
+
+    pages: dict[uuid.UUID, list[str]] = field(default_factory=dict)
+    fields: dict[uuid.UUID, list[str]] = field(default_factory=dict)
+
+    async def carry_over(self, source: Document, target: Document) -> int:
+        pages = self.pages.get(source.id, [])
+        if not pages:
+            return 0
+        self.pages[target.id] = list(pages)
+        self.fields[target.id] = list(self.fields.get(source.id, []))
+        return len(pages)
+
+
+@dataclass
 class Tenants:
     tenant: Any
 
@@ -112,6 +139,7 @@ class World:
     service: SigningService
     certificates: Certificates
     documents: Documents
+    signed_versions: SignedVersions
     audit: Log
     events: Log
     storage: FakeStorage
@@ -148,6 +176,7 @@ def world() -> World:
         {"id": str(uuid.uuid4()), "name": "No Member", "designation": "Manager"},
     ]
     certificates, documents, audit, events = Certificates(), Documents(), Log(), Log()
+    signed_versions = SignedVersions()
     storage, queue = FakeStorage(), FakeTaskQueue()
     repos = SigningRepositories(
         certificates=certificates,  # type: ignore[arg-type]
@@ -156,13 +185,14 @@ def world() -> World:
         audit=audit,  # type: ignore[arg-type]
         events=events,  # type: ignore[arg-type]
         costs=None,  # type: ignore[arg-type]
+        signed_versions=signed_versions,  # type: ignore[arg-type]
     )
     service = SigningService(
         ctx, repos, storage=storage, queue=queue, signer=LocalPdfSigner, costs_visible=True
     )
     return World(
-        service, certificates, documents, audit, events, storage, queue, ctx, signatory_id,
-        member_id,
+        service, certificates, documents, signed_versions, audit, events, storage, queue, ctx,
+        signatory_id, member_id,
     )  # fmt: skip
 
 
@@ -272,6 +302,18 @@ async def test_unknown_signatory_and_missing_certificate(world: World) -> None:
     assert missing.value.details == {"code": "no_certificate"}
     with pytest.raises(NotFoundError):
         await world.service.remove(world.signatory_id)
+
+
+async def test_certificate_writes_lock_the_signatory_first(world: World) -> None:
+    """A first upload has no row to lock: the signatory's advisory lock is taken before the
+    active certificate is read, so concurrent uploads queue instead of colliding on the
+    one-active-per-signatory index."""
+    key = f"lock {world.ctx.tenant_id}:signing:{world.signatory_id}"
+    await upload(world)
+    assert world.certificates.calls == [key, "active_for"]
+    world.certificates.calls.clear()
+    await world.service.remove(world.signatory_id)
+    assert world.certificates.calls == [key, "active_for"]
 
 
 async def test_remove_archives(world: World) -> None:
@@ -388,3 +430,52 @@ async def test_signatures_report_tampering(world: World) -> None:
     [sig] = await world.service.signatures(bad.id)
     assert sig.intact is False
     assert sig.valid is False
+
+
+async def test_signatures_report_content_changed_after_signing(world: World) -> None:
+    await upload(world)
+    doc = await stored_doc(world, pdf(), locked=True)
+    plan = await world.service.authorise(
+        doc.id, SignRequest(signatory_id=world.signatory_id), user(world.ctx, Role.OWNER)
+    )
+    signed, _ = await world.service.sign_finalised(doc.id, plan)
+    data = await world.storage.get(world.ctx, object_key(signed.sha256))
+    forged = await stored_doc(world, swap_page_content(data), locked=True)
+    [sig] = await world.service.signatures(forged.id)
+    assert sig.intact is True
+    assert sig.valid is False
+    assert "illegal_modifications" in sig.problems
+
+
+async def test_signed_version_takes_over_pages_and_fields(world: World) -> None:
+    """A rendered finalised version hands its pages and fields to the signed version: nothing
+    is rendered or read again (no render task, so no second AI reading)."""
+    await upload(world)
+    doc = await stored_doc(world, pdf(), locked=True)
+    doc.page_count, doc.has_text_layer = 1, True
+    world.signed_versions.pages[doc.id] = ["page 1"]
+    world.signed_versions.fields[doc.id] = ["invoice.number"]
+    plan = await world.service.authorise(
+        doc.id, SignRequest(signatory_id=world.signatory_id), user(world.ctx, Role.OWNER)
+    )
+    signed, created = await world.service.sign_finalised(doc.id, plan)
+    assert created
+    assert world.signed_versions.pages[signed.id] == ["page 1"]
+    assert world.signed_versions.fields[signed.id] == ["invoice.number"]
+    assert signed.render_status == "ready"
+    assert signed.page_count == 1
+    assert signed.has_text_layer is True
+    assert world.queue.enqueued == []
+
+
+async def test_unrendered_finalised_version_is_rendered_after_signing(world: World) -> None:
+    await upload(world)
+    doc = await stored_doc(world, pdf(), locked=True)
+    doc.render_status = "pending"
+    plan = await world.service.authorise(
+        doc.id, SignRequest(signatory_id=world.signatory_id), user(world.ctx, Role.OWNER)
+    )
+    signed, _ = await world.service.sign_finalised(doc.id, plan)
+    assert signed.render_status == "pending"
+    assert [t.task for t in world.queue.enqueued] == [RENDER_TASK]
+    assert world.queue.enqueued[0].payload == {"document_id": str(signed.id)}

@@ -20,6 +20,7 @@ from sqlalchemy import select, text
 
 from app.api.deps import get_pdf
 from app.clients.pdf.base import RenderedFile
+from app.clients.queue.fake import FakeTaskQueue
 from app.clients.signing.factory import build_pdf_signer
 from app.clients.signing.local import LocalPdfSigner
 from app.clients.storage.fake import FakeStorage
@@ -29,9 +30,16 @@ from app.core.exceptions import ConfigError
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
+from app.models.document import Document, DocumentField, DocumentPage, FieldEvidence
 from app.models.signing_certificate import SigningCertificate
-from app.services.document_service import object_key
-from tests.clients.signing.test_local_signer import PASSWORD, key_der, make_pkcs12, tamper
+from app.services.document_service import RENDER_TASK, object_key
+from tests.clients.signing.test_local_signer import (
+    PASSWORD,
+    key_der,
+    make_pkcs12,
+    swap_page_content,
+    tamper,
+)
 from tests.integration.compose.support import generate, world
 from tests.integration.conftest import Workspace
 from tests.synthetic_documents import pdf
@@ -306,6 +314,65 @@ async def test_ac2_generated_document_signed_and_revised(
     assert rev.json()["document"]["signed"] is False
 
 
+async def test_ac2_signed_received_document_keeps_pages_and_fields(
+    client: httpx.AsyncClient, ws: Workspace, queue: FakeTaskQueue
+) -> None:
+    """Signing a rendered, read received document: the signed version takes over its pages,
+    fields and evidence, and is neither rendered nor read again (ADR 0362)."""
+    signatory, _ = await signatories(client, ws)
+    await upload_cert(client, ws, signatory, make_pkcs12()[0])
+    doc_id = await received_pdf(client, ws)
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, ws.sessions) as s:
+        doc = await s.get(Document, uuid.UUID(doc_id))
+        assert doc is not None
+        doc.render_status, doc.page_count, doc.has_text_layer = "ready", 1, True
+        words = [{"t": "INV-1", "x0": 0.1, "y0": 0.1, "x1": 0.2, "y1": 0.12, "l": 0}]
+        page = DocumentPage(
+            tenant_id=ws.tenant_id, document_id=doc.id, page_number=1, image_key="pages/1.png",
+            width_px=100, height_px=140, has_text_layer=True, words=words,
+        )  # fmt: skip
+        field = DocumentField(
+            tenant_id=ws.tenant_id, document_id=doc.id, field_key="invoice.number",
+            value_text="INV-1", status="needs_review",
+        )  # fmt: skip
+        s.add_all([page, field])
+        await s.flush()
+        proof = FieldEvidence(
+            tenant_id=ws.tenant_id, document_field_id=field.id, page_number=1, quote="INV-1",
+            source="text", boxes=[],
+        )  # fmt: skip
+        s.add(proof)
+    queue.enqueued.clear()
+
+    r = await finalize(client, doc_id, ws.headers(), signatory)
+    assert r.status_code == 200, r.text
+    signed = r.json()["document"]
+    assert signed["signed"] is True
+    assert signed["render_status"] == "ready"
+    assert signed["page_count"] == 1
+    # Nothing is rendered again, so no second AI reading is queued for the signed version.
+    assert [t for t in queue.enqueued if t.task == RENDER_TASK] == []
+
+    new_id = uuid.UUID(signed["id"])
+    [new_page] = await rows(ws, select(DocumentPage).where(DocumentPage.document_id == new_id))
+    assert (new_page.image_key, new_page.words) == ("pages/1.png", words)
+    [new_field] = await rows(ws, select(DocumentField).where(DocumentField.document_id == new_id))
+    assert (new_field.field_key, new_field.value_text) == ("invoice.number", "INV-1")
+    [copied] = await rows(
+        ws, select(FieldEvidence).where(FieldEvidence.document_field_id == new_field.id)
+    )
+    assert copied.quote == "INV-1"
+    # The finalised version keeps its own rows.
+    old = await rows(
+        ws, select(DocumentField).where(DocumentField.document_id == uuid.UUID(doc_id))
+    )
+    assert len(old) == 1
+    fields = await client.get(f"{DOCS}/{signed['id']}/fields", headers=ws.headers())
+    assert fields.status_code == 200, fields.text
+    assert "INV-1" in fields.text
+
+
 # ---------------------------------------------------------------- AC3
 
 
@@ -411,6 +478,13 @@ async def test_ac4_verify_and_tamper(
     assert bad["intact"] is False
     assert bad["valid"] is False
     assert "modified_after_signing" in bad["problems"]
+    # Content swapped in an update appended after the signature: the signed bytes are intact,
+    # but the signature no longer vouches for what the file shows.
+    forged = await received_pdf(client, ws, swap_page_content(data))
+    [swapped] = (await client.get(f"{DOCS}/{forged}/signatures", headers=ws.headers())).json()
+    assert swapped["intact"] is True
+    assert swapped["valid"] is False
+    assert "illegal_modifications" in swapped["problems"]
     # trade:read is enough to read signatures.
     viewer = await ws.add_member(Role.VIEWER)
     assert (

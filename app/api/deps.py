@@ -4308,7 +4308,10 @@ def get_push_service(
 # --- #331 signing (ADR 0362)
 from app.clients.signing.base import PdfSigner  # noqa: E402
 from app.clients.signing.factory import get_pdf_signer  # noqa: E402
-from app.repositories.signing_certificate import SigningCertificateRepository  # noqa: E402
+from app.repositories.signing_certificate import (  # noqa: E402
+    SignedVersionRepository,
+    SigningCertificateRepository,
+)
 from app.services.signing_service import SigningRepositories, SigningService  # noqa: E402
 
 
@@ -4335,6 +4338,7 @@ def get_signing_service(
             audit=AuditRepository(db),
             events=EventRepository(db),
             costs=CostDocumentRepository(db),
+            signed_versions=SignedVersionRepository(db),
         ),
         storage=storage,
         queue=queue,

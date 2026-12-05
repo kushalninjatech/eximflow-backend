@@ -9,7 +9,9 @@ Verification runs offline: no trust list is configured and nothing is fetched, s
 trust and revocation are reported as not checked (`revocation_checked: false`, problem
 `chain_not_verified`). What is judged here: the signed bytes are unchanged (`intact`), the
 signature is cryptographically sound, how much of the file it covers, and whether the signer's
-certificate was within its validity period at the claimed signing time.
+certificate was within its validity period at the claimed signing time, and pyHanko's
+difference analysis of any incremental update appended after the signature (only further
+signatures and form filling keep a signature valid; problem `illegal_modifications` otherwise).
 """
 
 from __future__ import annotations
@@ -162,6 +164,10 @@ class LocalPdfSigner:
         whole = status.coverage == SignatureCoverageLevel.ENTIRE_FILE
         signing_cert = _x509(status.signing_cert)
         in_period = _within_validity(signing_cert, signed_at)
+        # pyHanko's difference analysis of what was appended after the signed revision: another
+        # signature or form filling is allowed; anything else (a page's content swapped, objects
+        # rewritten) is not, even though the signed byte range itself is untouched.
+        allowed_changes = status.docmdp_ok is not False
         problems: list[str] = []
         if not status.intact:
             problems.append("modified_after_signing")
@@ -169,6 +175,8 @@ class LocalPdfSigner:
             problems.append("signature_invalid")
         if not whole:
             problems.append("not_whole_document")
+        if not allowed_changes:
+            problems.append("illegal_modifications")
         if not in_period:
             problems.append("certificate_not_valid_at_signing_time")
         if not status.trusted:
@@ -178,7 +186,7 @@ class LocalPdfSigner:
             field_name=name,
             signer_name=signer_name,
             signed_at=signed_at,
-            valid=bool(status.intact and status.valid and in_period),
+            valid=bool(status.intact and status.valid and in_period and allowed_changes),
             intact=bool(status.intact),
             covers_whole_document=whole,
             certificate_subject=_subject(signing_cert),

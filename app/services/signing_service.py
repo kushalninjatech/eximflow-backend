@@ -52,7 +52,10 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.document import DocumentRepository
 from app.repositories.identity import TenantRepository
-from app.repositories.signing_certificate import SigningCertificateRepository
+from app.repositories.signing_certificate import (
+    SignedVersionRepository,
+    SigningCertificateRepository,
+)
 from app.schemas.auth import CurrentUser
 from app.schemas.document import DocumentRead
 from app.schemas.signing import SignatureInfo, SigningCertificateRead, SignRequest
@@ -74,6 +77,7 @@ class SigningRepositories:
     audit: AuditRepository
     events: EventRepository
     costs: CostDocumentRepository
+    signed_versions: SignedVersionRepository
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,7 @@ class SigningService:
             raise _invalid(str(exc)) from None
         details = opened.details
         self._check_usable(details)
+        await self._lock_signatory(signatory)
         previous = await self._r.certificates.active_for(signatory.id, lock=True)
         now = clock.now()
         if previous is not None:
@@ -207,6 +212,7 @@ class SigningService:
         """Archive the signatory's certificate (records are archived, never deleted). Its
         ciphertext stays sealed; nothing signs with it again."""
         signatory = await self._signatory(signatory_id)
+        await self._lock_signatory(signatory)
         row = await self._r.certificates.active_for(signatory.id, lock=True)
         if row is None:
             raise self._no_certificate(signatory)
@@ -333,6 +339,7 @@ class SigningService:
                 updated_by=actor,
             )
         )
+        carried = await self._carry_over(doc, new)
         await documents.refresh(new)
         signed_fields = {
             "signatory_id": str(plan.signatory.id),
@@ -361,10 +368,32 @@ class SigningService:
                 "shipment_id": str(new.shipment_id) if new.shipment_id else None,
             },
         )
-        await self._queue.enqueue(
-            RENDER_TASK, self._ctx, {"document_id": str(new.id)}, queue=TaskQueueName.INGEST
-        )
+        if not carried:
+            # Not rendered yet: rendered like any new version. A received file is then read once
+            # on this version (it was never read on the finalised one).
+            await self._queue.enqueue(
+                RENDER_TASK, self._ctx, {"document_id": str(new.id)}, queue=TaskQueueName.INGEST
+            )
         return DocumentRead.model_validate(new), True
+
+    async def _carry_over(self, doc: Document, new: Document) -> bool:
+        """The signed version shows exactly what the finalised one does (the signature is
+        invisible, appended as an incremental update), so it takes over the finalised version's
+        rendered pages, fields and evidence instead of being rendered and read again: no second
+        paid AI reading of a locked document, and checks keep their values (ADR 0362). False
+        when there is nothing rendered to take over."""
+        if doc.render_status != RenderStatus.READY.value:
+            return False
+        pages = await self._r.signed_versions.carry_over(doc, new)
+        if pages == 0:
+            return False
+        new.render_status = RenderStatus.READY.value
+        new.render_error = None
+        new.page_count = doc.page_count or pages
+        new.has_text_layer = doc.has_text_layer
+        new.rendered_at = clock.now()
+        await self._r.documents.flush()
+        return True
 
     async def _sign(self, row: SigningCertificate, pdf: bytes, plan: SigningPlan) -> bytes:
         try:
@@ -414,6 +443,10 @@ class SigningService:
 
     def _signer(self) -> PdfSigner:
         return self._signer_factory()
+
+    async def _lock_signatory(self, signatory: Signatory) -> None:
+        """Certificate writes for one signatory, one at a time (first uploads included)."""
+        await self._r.certificates.lock_key(f"{self._ctx.tenant_id}:signing:{signatory.id}")
 
     async def _signatory(self, signatory_id: uuid.UUID) -> Signatory:
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
