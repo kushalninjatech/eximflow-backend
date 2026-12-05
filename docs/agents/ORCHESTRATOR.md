@@ -215,3 +215,11 @@ Ran in parallel with s4/f4 (trains 5–7) and s5/b5 (country packs). Queue: E08 
   - #122: confirm ECR's OCI referrers support at the first real release.
   - #308: the `return` link type now has a target (#294) and can be enabled.
   - Duplicated markers already on dev before this session: `# --- #410` in copy.py and `# --- #233` in compose/context.py (CI green; check whether both are intended).
+
+## 7d. Invoice tax, export controls and acceptance stream (session s6 = eximflow-77, from 2026-12-05 07:12 IST)
+
+*In progress; this section is replaced at the session's clean stop.*
+
+- **Tickets owned:** #60 #66 #69 #115 #166 (wave 1), #116 (wave 2), acceptance #256 AE, #275 CA, #276 MX, #278 ZA, #287 US, #289 EU (IT + PL). #280 was closed as a duplicate of #287 (epic #8 indexes #287).
+- **Reserved ids:** migrations **0582–0584** (0582 = #116 `export_control_decisions`, replacing the ticket's stale 0356); ADRs **0453–0455**. ADR 0452 is taken by open PR #481. 0530 (#301) and 0538 (#299) stay with those tickets.
+- **Harness path:** the per-country cases live in `tests/integration/e2e/acceptance/cases/<cc>.py`, not `tests/integration/e2e/cases/` (corrected on every acceptance ticket). Step 10c is a strict xfail (`CiChecks.gap`) until #60 and #69 both land; the orchestrator removes that default in `acceptance/case.py` on the train that lands the second one.
