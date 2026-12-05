@@ -71,3 +71,121 @@ workspace's own company from the free-text `applicant`, unless a sales order lin
 **Labels.** Column, filter and group labels are set on the LC report's own objects, not in the
 shared `REPORT_COLUMNS`, `REPORT_FILTERS` and `REPORT_GROUPS` dicts, which are keyed by name for
 all reports (a later sales or margin report with a `buyer` column keeps its own wording).
+
+## Sales analysis (`sales`, #299)
+
+Confirmed sales for a period by one dimension: product, category, buyer country, buyer,
+salesperson, month or quarter. Each row has the number of orders, the quantity, the value in the
+base currency, the value of the period compared with, the change and the row's share of the
+period. Read permission is `trade:read` or `finance:read` (`_MONEY_READ`). Value, previous, change
+and share are `Sensitivity.AMOUNTS`, so a trade-only reader sees names, orders, the last order
+date and quantities. All countries (no pack requirement).
+
+**What counts as a sale.** A sales order counts when it is live (not archived), its status is
+confirmed, partially shipped, shipped or closed (a cancelled order is out), and its `confirmed_at`,
+read as a local date in the workspace's time zone (`local_date`), falls in the window. A line
+counts for its quantity less `cancelled_qty`. A line cancelled in full is out, and a part
+cancellation prorates the line total. The value is the line's `line_total` (net of the line's own
+discount) in the order currency. Header charges, freight, insurance and the header discount are
+not spread over lines. An amended order is read on its current lines, which the amendment rewrote
+(SO-04); its versions are history.
+
+**Base value at the confirmation date.** Other reports convert at today's report rate. This report
+converts each line at the rate of its own confirmation date: the ADR 0103 rule
+(`payments.ageing.report_rate`) applied at that date, as a LATERAL subquery in the one statement.
+The rule takes the latest live rate dated on or before the date and at most 31 days old, direct or
+the inverse of the opposite pair. On the same date the preferred source wins
+(reference, bank, manual), then a direct rate, then the newest record. Repositories can't import
+services, so the source preference and the age limit are copied in `sources.py`. A hermetic test
+pins them to the service constants. A line without a rate has no base value, and a row's value is
+then blank rather than partial. So are every row's share and the total (`strict_total`). Hidden
+currencies are not named in a missing-rates note, because the per-currency columns that note reads
+do not exist in an aggregate.
+
+**Periods.** `period` (date range, both ends inclusive) defaults to the current quarter to date.
+Without a start it begins on the first day of its end's quarter. Without an end it runs to today,
+or to its start when that is later. `compare` takes one value:
+- `previous_period` (default) is as many days just before;
+- `previous_year` is the same dates a year earlier (29 February becomes the 28th, as Postgres'
+  `- 1 year`);
+- `none` leaves `previous_base` and `change` null.
+
+The maths is `sales_windows` in `app/core/reports.py`, pure and unit-tested. The defaults are
+applied by the source, so they don't show in the response's `filters`. Month and quarter rows
+line the previous window up with the current one: a previous-period line is shifted by the
+distance between the two starts (a previous-year line by a year), so "2026-11" shows November and
+the matching month before it.
+
+**Change, share, quantity.**
+- `change = (value - previous) / previous × 100`, rounded to 2 places. It is null when previous
+  is 0 or blank.
+- `share = value / total of every row × 100` (a window sum), rounded to 2 places. It is null when
+  the total is 0 or any row's value is blank.
+- Both are computed from the exact sums. Rows round value and previous once to the base
+  currency's minor unit, and totals add the exact helpers (`value_base_exact`,
+  `previous_base_exact`) and round once.
+- Quantities in different units are never added. A row's `quantity` (with its `unit`) is shown
+  when every current line in it has the same unit, whatever the dimension. Otherwise it is null,
+  so a product sold in KGM and TNE shows none. Totals add quantities per unit, as everywhere.
+  `unit` is a visible column (hard rule 8: a quantity carries its unit), one more than the
+  ticket's contract.
+- A row whose current window is empty (sold only before) shows with 0 orders, value 0 and change
+  -100%.
+
+**Rows are aggregates: the group-by is a parameter.** The engine pages per-record rows and groups
+them. Here one row is one dimension value, so the source aggregates by itself and the engine pages
+the aggregated rows (row id = md5 of dimension and key, as a uuid). `Report.group_as_parameter`
+marks this. `ReportService.prepare` turns the request's `group_by` into the `dimension` parameter
+filter: the sent group, else a `dimension` filter, else the first group (product). It clears the
+engine grouping, and copies every parameter filter into `ReportSqlContext.params`, which the
+source reads. The engine is unchanged.
+- The response's `group_by` names the dimension, its `groups` is empty, and totals cover every
+  row.
+- Because the dimension is a filter, a page link from another dimension is refused (the cursor's
+  fingerprint covers filters), and an export job keeps the choice in its `filters`, so its file
+  has the same flat rows as the screen.
+- The catalogue still lists the seven group-by options (key `dimension_key`, label `dimension`).
+- Filters on the rows (`country`, `category`, `salesperson`) are parameters too, applied to the
+  order lines before aggregation.
+
+**Engine limits (accepted for #299).**
+- `country`, `category` and `salesperson` take one value each. A parameter enum takes one value,
+  and the engine's country and user filters take one. The front end's catalogue says "multiple".
+- `period` names the `last_order` column (the latest local confirmation date in the window, a
+  visible date column) because every date-range filter of the catalogue targets a date column.
+  The source applies it as a parameter.
+- Sorting by a column sorts the aggregated rows (`-value_base` by default). For a trade-only
+  reader the default falls back to `dimension`.
+
+**Dimensions.**
+- `product`: the line's product, labelled by its name.
+- `category`: the product's category, labelled from `PRODUCT_CATEGORY_LABELS`.
+- `country`: the buyer's country, labelled with its name from `countries`.
+- `buyer`: the buyer's legal name.
+- `salesperson`: the order's `salesperson_user_id` (below), labelled with the user's full name;
+  orders with none are one "Unassigned" row.
+- `month` (`YYYY-MM`) and `quarter` (`YYYY-Qn`): the local confirmation date.
+
+**The salesperson (owner decision, 2026-12-05).** The salesperson is a member of the workspace
+assigned to the buyer and copied onto each order, where it can be changed. It is not the order's
+`created_by`: an admin often types orders for others, and no ERP reports by "created by". It is not
+the commission representative `agent_id` (ADR 0411), who is an outside party with a commission
+report of its own later. This follows Odoo, ERPNext, Business Central and SAP B1. They keep the
+salesperson on the customer and copy it, editable, onto the order; Odoo uses the current user when
+the customer has none. External agents are always a separate field (ERPNext Sales Partner, NetSuite
+Partner). It also matches the product docs: `domain-lifecycle-and-entities.md` keeps the in-house
+sales executive apart from the overseas agent and gives each party an account manager.
+- `parties.salesperson_user_id` (migration 0538) is set on party create or update (`trade:write`).
+  It must be an active member of the workspace (422 `salesperson_not_member`).
+- `sales_orders.salesperson_user_id` (migration 0538) is set on create. A sent value (checked, or
+  null for none) wins. Otherwise the order takes the buyer's salesperson while they are still an
+  active member, else the creating member when their role is `sales`, else nothing. Opening-balance
+  imports follow the same rule.
+- The order's salesperson is changed by `PATCH` while the order is open (the order's usual rule),
+  and the change is audited.
+- Party and sales-order reads carry `salesperson_user_id` and `salesperson_name`. The name is
+  looked up among the workspace's active members in one query per page, and is null for a former
+  member.
+- Existing parties and orders are not backfilled. Their orders are "Unassigned".
+- Orders created by accepting a quotation (`QuotationService.accept`, outside #299) don't apply the
+  default yet. They need the same rule there in a follow-up.

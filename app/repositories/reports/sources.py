@@ -59,9 +59,6 @@ from app.core.report_constants import (
     SalesDimension,
 )
 from app.core.reports import (
-    SALES_GROUP_COLUMN,
-    SALES_GROUP_LABEL,
-    SALES_GROUP_TITLES,
     DateRange,
     SalesWindows,
     sales_windows,
@@ -837,13 +834,15 @@ def _sales_params(
         else SalesCompare.PREVIOUS_PERIOD
     )
     windows = sales_windows(ctx.today, period if isinstance(period, DateRange) else None, mode)
-    group = p.get("group")
-    dimension = SalesDimension(group) if isinstance(group, str) else SalesDimension.PRODUCT
+    group = p.get("dimension")
+    dimension = (
+        SalesDimension(group[0]) if isinstance(group, tuple) and group else SalesDimension.PRODUCT
+    )
     return dimension, windows, dict(p)
 
 
 def sales(ctx: ReportSqlContext) -> Source:
-    """One row per value of the chosen dimension (`ctx.params["group"]`): confirmed sales in the
+    """One row per value of the chosen dimension (`ctx.params["dimension"]`): confirmed sales in the
     period and in the period compared with, aggregated here (distinct orders, quantity in one
     unit, base value at each confirmation date's rate, change and share by window sums)."""
     dimension, w, params = _sales_params(ctx)
@@ -899,6 +898,7 @@ def sales(ctx: ReportSqlContext) -> Source:
             so.id.label("order_id"),
             key.label("dim_key"),
             label.label("dim_label"),
+            on.label("on"),
             in_cur.label("is_current"),
             in_prev.label("is_previous"),
             net.label("qty"),
@@ -943,8 +943,7 @@ def sales(ctx: ReportSqlContext) -> Source:
             ).label("row_id"),
             lines.c.dim_key.label("dimension_key"),
             (func.coalesce(dim_label, literal(empty)) if empty else dim_label).label("dimension"),
-            literal(dimension.value).label(SALES_GROUP_COLUMN),
-            literal(SALES_GROUP_TITLES[dimension]).label(SALES_GROUP_LABEL),
+            func.max(lines.c.on).filter(cur).label("last_order"),
             func.count(distinct(lines.c.order_id)).filter(cur).label("orders"),
             case((one_unit, func.sum(lines.c.qty).filter(cur)), else_=null()).label("quantity"),
             case((one_unit, func.min(lines.c.unit).filter(cur)), else_=null()).label("unit"),

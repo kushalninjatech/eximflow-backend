@@ -141,8 +141,9 @@ class Report:
     # cancelled LCs unless the status filter names them). Used by `parse_request` only.
     default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # --- end #295
-    # --- #299 sales report: the group-by picks what one row is (the source aggregates by it,
-    # `ReportSqlContext.params["group"]`); the engine's grouping is one block per request.
+    # --- #299 sales report: the group-by picks what one row is. The service turns it into the
+    # `dimension` parameter filter (the source aggregates by it, `ReportSqlContext.params`), so
+    # the engine pages flat rows and an export keeps the choice with its filters.
     group_as_parameter: bool = False
     # --- end #299
 
@@ -784,10 +785,6 @@ LC_REGISTER = Report(
 
 _COMPARE: Final = dict(copy.SALES_REPORT_COMPARE)
 _CATEGORIES: Final = {c.value: copy.PRODUCT_CATEGORY_LABELS[c.value] for c in ProductCategory}
-# The engine groups by this constant column (one block per request); the dimension itself is a
-# parameter of the source (`Report.group_as_parameter`).
-SALES_GROUP_COLUMN: Final = "dimension_group"
-SALES_GROUP_LABEL: Final = "dimension_group_label"
 SALES_GROUP_TITLES: Final[dict[str, str]] = {
     SalesDimension.PRODUCT: "Product",
     SalesDimension.CATEGORY: "Category",
@@ -819,6 +816,8 @@ SALES = Report(
     columns=(
         Column("dimension", ColumnType.TEXT, label="Name"),
         Column("orders", ColumnType.INTEGER, label="Orders"),
+        # The latest confirmation (local date) in the period.
+        Column("last_order", ColumnType.DATE, label="Last order"),
         Column(
             "quantity", ColumnType.QUANTITY, unit_column="unit", summable=True, label="Quantity"
         ),
@@ -829,7 +828,10 @@ SALES = Report(
         Column("share", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Share"),
     ),
     filters=(
-        Filter("period", FilterType.DATE_RANGE, parameter=True, label="Period"),
+        # The period of the rows (a parameter: `last_order` falls inside it).
+        Filter(
+            "period", FilterType.DATE_RANGE, column="last_order", parameter=True, label="Period"
+        ),
         Filter("compare", FilterType.ENUM, options=_COMPARE, parameter=True, label="Compare with"),
         Filter("country", FilterType.COUNTRY, parameter=True, label="Buyer country"),
         Filter(
@@ -840,13 +842,20 @@ SALES = Report(
             label="Product category",
         ),
         Filter("salesperson", FilterType.USER, parameter=True, label="Salesperson"),
+        # What one row is: set from `group_by` by the service (`group_as_parameter`).
+        Filter(
+            "dimension",
+            FilterType.ENUM,
+            options={str(d): t for d, t in SALES_GROUP_TITLES.items()},
+            parameter=True,
+            label="Show by",
+        ),
     ),
     groups=tuple(
-        Group(d.value, SALES_GROUP_COLUMN, SALES_GROUP_LABEL, label=SALES_GROUP_TITLES[d])
+        Group(d.value, "dimension_key", "dimension", label=SALES_GROUP_TITLES[d])
         for d in SalesDimension
     ),
     default_sort=Sort("value_base", descending=True),
-    default_filters={"compare": (SalesCompare.PREVIOUS_PERIOD.value,)},
     group_as_parameter=True,
 )
 
