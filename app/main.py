@@ -90,6 +90,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
         # A Tally bridge result may carry every ledger and stock item name of a company.
         BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
+        # --- #56 an LC read from a PDF or scan: 10 MB file (`lc_read_service.MAX_BYTES`)
+        BodyLimit.of(rf"{p}/ai/read-swift", 10 * 2**20 + extra),
     ]
 
 
@@ -107,6 +109,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "workspace/letterhead",
         "me/signature",
         "shipments/[^/]+/customs-job/checklists",
+        # --- #56 an LC read from a PDF or scan
+        "ai/read-swift",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
