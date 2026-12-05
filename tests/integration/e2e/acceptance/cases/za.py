@@ -16,19 +16,19 @@ import uuid
 from app.core import clock
 from tests.access_support import AD_CODE, IEC
 from tests.integration.e2e.acceptance.case import (
-    Certificate,
     CiChecks,
     Costing,
     CustomsEvent,
     Declaration,
     Filing,
+    OpenBookStage,
     OpenBuyer,
     PackCase,
     PackFacts,
     Proceeds,
     ReceivedDocument,
+    RecordedStage,
     Registration,
-    UploadFile,
 )
 
 VAT = "4000000002"  # 400000000 + Luhn digit 2
@@ -41,12 +41,6 @@ OFFICE = "DBN"  # Durban, the SARS district office where the goods are released
 def mrn() -> str:
     """A movement reference number: office of entry, date (CCYYMMDD), a 7-digit number."""
     return f"{OFFICE}{clock.now():%Y%m%d}{uuid.uuid4().int % 10**7:07d}"
-
-
-def no_certificate(c: Certificate) -> UploadFile:
-    """South African exchange control has no realisation certificate: the authorised dealer
-    reports to FinSurv (B.18(D)) and a person records its reference on the realisation."""
-    raise NotImplementedError("the ZA pack has no realisation certificate to import")
 
 
 ZA_CASE = PackCase(
@@ -101,14 +95,15 @@ ZA_CASE = PackCase(
         ReceivedDocument("REACH_CONF", "REACH CONFORMITY DECLARATION"),
     ),
     advance_filings=(Filing("ENS", "Entry summary declaration: filed by the carrier in ICS2"),),
-    # The ZA pack tracks export proceeds (SARB B.18, ADR 0331): received, then sold to the
-    # authorised dealer or kept in a CFC account. It has no remittance messages and no
-    # certificate file.
+    # The ZA pack tracks export proceeds (SARB B.18, ADR 0331): the payment match records
+    # "Export proceeds received", then finance records the sale to the authorised dealer (or
+    # the CFC credit) with the dealer's reference. There is no remittance message and no
+    # realisation certificate (the dealer reports to FinSurv), so step 11 asserts both
+    # endpoints refuse.
     realisation=True,
     proceeds=Proceeds(
-        remittance={},
-        allocation={},
-        certificate=no_certificate,
+        open_book=OpenBookStage("Export proceeds received", "proceeds_received"),
+        recorded_stages=(RecordedStage("proceeds_sold_or_cfc", "SYN-AD-ZA"),),
         certified_stage="proceeds_sold_or_cfc",
     ),
     incentives=(),
