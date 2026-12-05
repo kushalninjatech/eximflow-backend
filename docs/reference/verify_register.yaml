@@ -3588,16 +3588,6 @@ items:
     expert: tax adviser
     anchors:
       - {path: app/packs/eg/facts.py, text: "ETA UUID is the e-invoice reference"}
-  - id: VN-E-INVOICE-DECREE-254
-    country: VN
-    topic: The e-commercial invoice under Decree 254/2026 and its reference
-    assumed: "No label: no per-invoice government identifier was found for the e-commercial invoice. Proposed: unlink EXPORT_ZERO_RATED.e_invoice (or have #192 restate the scheme). The row is stale: it cites Decree 123/2020 as amended by Decree 70/2025, and Decree 254/2026 art. 43(2)(a) and (c) repealed both from 1 Jul 2026. Under Decree 254/2026, art. 8(3) defines the e-commercial invoice for exporters who meet the condition of sending commercial-invoice data electronically to the tax authority; otherwise they choose an e-VAT or e-sales invoice. Art. 6(3)(c) lets exporters use an e-commercial, e-VAT or e-sales invoice, issued at the time in art. 9(1). Art. 12 has the tax authority give a code only to invoices with a tax-authority code. Still to verify: whether an e-commercial invoice ever carries a tax-authority code, and the issue deadline under art. 9(1) (the row says next working day after customs clearance)."
-    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
-    why: The row cites repealed decrees and links exports to a scheme with no reference to record, so an export invoice may ask for a reference that doesn't exist.
-    source: "Decree 254/2026/ND-CP of 30 Jun 2026, the government portal's signed PDF (https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf), a scan read page by page: art. 6(3)(c) p. 11, art. 8(3) p. 15, art. 12 p. 23, art. 43 p. 46; listing (https://vanban.chinhphu.vn/?pageid=27160&docid=218689). PDF read 2026-12-05; listing read 2026-12-05 by the ticket's spec pass (it answered 504 on this ticket's re-read)."
-    expert: tax adviser
-    anchors:
-      - {path: app/packs/vn/facts.py, text: "Decree 254/2026 repealed Decrees 123/2020 and 70/2025"}
   - id: IN-IRN-PATTERN
     country: IN
     topic: The shape of the IRN
