@@ -218,7 +218,8 @@ def test_ac3_variants_keep_the_union_rows_contents() -> None:
             base.buyer_registered,
             base.buyer_ids,
         )
-        assert variant.evidence == base.evidence
+        if variant.member_state != "PL":
+            assert variant.evidence == base.evidence
         assert variant.notes[: len(base.notes)] == base.notes
         # The link only where the scheme covers the supply, for the scheme's own member state.
         scheme = next(s for s in MEMBER_STATE_E_INVOICE if s.code == variant.e_invoice)

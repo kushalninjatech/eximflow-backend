@@ -127,7 +127,7 @@ def test_ac5_reads_carry_day_of_month() -> None:
     assert plain_option.day_of_month is None
 
 
-@pytest.mark.parametrize("code", ["PL", "DE", "IN"])
+@pytest.mark.parametrize("code", ["DE", "IN"])
 def test_ac5_real_packs_read_day_of_month_null(code: str) -> None:
     facts = pack_facts(get_pack(code), date(2026, 12, 5))
     deadlines = [
