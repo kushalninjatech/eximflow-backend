@@ -4,6 +4,10 @@ deadlines at risk, shipments at risk, approvals waiting and a ranked list of ale
 Every figure is per currency first, then in the base currency at one listed rate per currency as of
 today (ADR 0103 rule); a figure whose currencies lack a rate has no base value. Dates are the
 tenant's. A fixed number of queries, whatever the size of the workspace.
+
+A member limited to some legal entities (ADR 0130 §3) sees figures, lists and alerts from those
+entities only (the repositories filter every entity-scoped read). Approvals waiting carry no
+entity, so they are a workspace-wide figure: left out for such a member (#101).
 """
 
 from __future__ import annotations
@@ -27,7 +31,12 @@ from app.core.shipment_constants import RiskLevel
 from app.core.tenancy import TenantContext
 from app.models.shipment import Shipment
 from app.models.tenant import Tenant
-from app.repositories.dashboard import DashboardRepository, ProceedsInvoice, ProceedsRecord
+from app.repositories.dashboard import (
+    ApprovalStats,
+    DashboardRepository,
+    ProceedsInvoice,
+    ProceedsRecord,
+)
 from app.repositories.payments import AgeingRow, PaymentLookups, PaymentRepositories
 from app.schemas.dashboard import (
     Alert,
@@ -113,7 +122,15 @@ class OwnerDashboardService:
         closed_count, _ = await self._r.advances.on_closed_orders()
         risk_counts = await self._repo.risk_counts()
         at_risk = await self._repo.at_risk(limit=TOP)
-        approvals = await self._repo.approvals(now)
+        # --- #101 entity scope: approvals belong to no entity; a restricted member gets none, also
+        # those whose subject is a record of their own entity. A deliberate limit until approvals
+        # can be told apart by their subject's entity (follow-up noted on #101).
+        approvals = (
+            await self._repo.approvals(now)
+            if self._ctx.entity_scope is None
+            else ApprovalStats(count=0, oldest_at=None, over_a_day=0)
+        )
+        # --- end #101
         proceeds, proceeds_applies = await self._proceeds(tenant, today)
 
         overdue_rows = [r for r in ageing if r.bucket != AgeingBucket.CURRENT.value]

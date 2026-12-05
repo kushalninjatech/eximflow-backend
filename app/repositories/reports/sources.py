@@ -5,6 +5,11 @@ reference columns link to, and the helper columns filters and groups use.
 Every source runs in the request's tenant transaction (RLS), reads only live records and computes
 derived values in SQL (exact NUMERIC), so the engine can filter, sort, page and total them without
 a query per row. Per-row subqueries are LATERAL joins evaluated inside the one statement.
+
+For a member limited to some legal entities (ADR 0130 §3) every entity-scoped table a source
+reads, in its FROM, its joins and its LATERAL subqueries, carries `entity_id IN (...)`
+(`context.in_scope`): rows and totals then come only from those entities' records. Inner joins
+and subqueries filter in WHERE; outer joins in ON. Unrestricted readers get the same SQL as before.
 """
 
 from __future__ import annotations
@@ -95,12 +100,14 @@ from app.repositories.reports.context import (
     base_exact,
     days_between,
     deadline_months,
+    in_scope,
     local_date,
     local_month,
     money_round,
     month_of,
     rate_date_of,
     rate_of,
+    scoped_on,
     to_base,
 )
 from app.validators.units import UNITS
@@ -183,7 +190,10 @@ def order_book(ctx: ReportSqlContext) -> Source:
         .join(s, s.id == sl.shipment_id)
         .outerjoin(src, src.c.code == func.upper(sl.quantity_unit))
         .outerjoin(dst, dst.c.code == func.upper(ln.unit))
-        .where(sl.sales_order_line_id == ln.id, *_live_shipment(s))
+        # A restricted member's shipped quantity counts only their entities' shipments (#101: every
+        # figure from in-scope rows): a shipment booked under another entity against this order
+        # line leaves the line's balance larger for them than for an unrestricted reader.
+        .where(sl.sales_order_line_id == ln.id, *_live_shipment(s), *in_scope(ctx, s))
         .lateral("moved")
     )
     balance = ln.quantity - ln.cancelled_qty - moved.c.shipped
@@ -243,6 +253,7 @@ def order_book(ctx: ReportSqlContext) -> Source:
             so.status.in_(_OPEN_ORDERS),
             so.archived_at.is_(None),
             balance > 0,
+            *in_scope(ctx, so),
         )
     )
 
@@ -330,11 +341,11 @@ def shipment_register(ctx: ReportSqlContext) -> Source:
         .outerjoin(fwd, fwd.id == forwarder_id)
         .outerjoin(carrier, carrier.id == b.carrier_id)
         .outerjoin(cha, cha.id == s.cha_id)
-        .outerjoin(SalesOrder, SalesOrder.id == s.sales_order_id)
+        .outerjoin(SalesOrder, scoped_on(ctx, SalesOrder.id == s.sales_order_id, SalesOrder))
         .outerjoin(owner, owner.id == s.owner_user_id)
         .join(bls, true())
         .join(containers, true())
-        .where(s.archived_at.is_(None))
+        .where(s.archived_at.is_(None), *in_scope(ctx, s))
     )
 
 
@@ -380,6 +391,7 @@ def pending_documents(ctx: ReportSqlContext) -> Source:
             r.status.in_(_PENDING_DOCS),
             s.archived_at.is_(None),
             s.status.in_([v.value for v in ACTIVE_STATUSES]),
+            *in_scope(ctx, s),
         )
     )
 
@@ -428,15 +440,15 @@ def receivables_ageing(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
-        .where(i.status.in_([v.value for v in OPEN_INVOICE_STATUSES]))
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
+        .where(i.status.in_([v.value for v in OPEN_INVOICE_STATUSES]), *in_scope(ctx, i))
     )
 
 
 # ---------------------------------------------------------------- realisation (RPT-07, RPT-09)
 
 
-def _declaration(s_id: Any) -> Any:
+def _declaration(ctx: ReportSqlContext, s_id: Any) -> Any:
     """The shipment's first live export declaration (shipping bill in India)."""
     d = aliased(CustomsDeclaration, name="d")
     return (
@@ -456,6 +468,7 @@ def _declaration(s_id: Any) -> Any:
             d.shipment_id == s_id,
             d.trade_direction == TradeDirection.EXPORT.value,
             d.status.in_(_LIVE_DECLARATION),
+            *in_scope(ctx, d),
         )
         .order_by(d.declaration_date, d.created_at, d.id)
         .limit(1)
@@ -506,7 +519,7 @@ def realisation_pending(ctx: ReportSqlContext) -> Source:
     i = Invoice
     cust = aliased(Party, name="cust")
     s = aliased(Shipment, name="s")
-    decl = _declaration(i.shipment_id)
+    decl = _declaration(ctx, i.shipment_id)
     rlz = _realised(i)
     deadline = add_months(i.issue_date, deadline_months(ctx, i.issue_date, i.currency))
     # A fully credited invoice with nothing realised has nothing to realise.
@@ -539,10 +552,10 @@ def realisation_pending(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
         .outerjoin(decl, true())
         .join(rlz, true())
-        .where(*_export_invoices(i), pending)
+        .where(*_export_invoices(i), pending, *in_scope(ctx, i))
     )
 
 
@@ -583,7 +596,7 @@ def incentives_pending(ctx: ReportSqlContext) -> Source:
         .join(s, s.id == c.shipment_id)
         .join(cust, cust.id == s.customer_id)
         .outerjoin(broker, broker.id == c.broker_party_id)
-        .where(c.status.in_(_OPEN_CLAIMS))
+        .where(c.status.in_(_OPEN_CLAIMS), *in_scope(ctx, c, s))
     )
 
 
@@ -594,7 +607,7 @@ def export_register(ctx: ReportSqlContext) -> Source:
     i = Invoice
     cust = aliased(Party, name="cust")
     s = aliased(Shipment, name="s")
-    decl = _declaration(i.shipment_id)
+    decl = _declaration(ctx, i.shipment_id)
     rlz = _realised(i)
     bls = _bl_numbers(s)
     line, prod = aliased(ShipmentLine, name="hl"), aliased(Product, name="hp")
@@ -643,11 +656,11 @@ def export_register(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
         .outerjoin(decl, true())
         .outerjoin(bls, true())
         .join(rlz, true())
-        .where(*_export_invoices(i))
+        .where(*_export_invoices(i), *in_scope(ctx, i))
     )
 
 
@@ -660,7 +673,7 @@ def _first_line(text: Any) -> ColumnElement[Any]:
     return func.nullif(func.btrim(func.split_part(trimmed, "\n", 1), " \r\t"), "")
 
 
-def _lc_utilised(lc: Any) -> Any:
+def _lc_utilised(ctx: ReportSqlContext, lc: Any) -> Any:
     """Drawn against the LC as `GET /letters-of-credit/{id}/utilisation` computes it
     (`LCTradeRepository.totals` plus the opening drawn amount): bank submissions in a drawn
     status, whatever else they cover."""
@@ -668,7 +681,7 @@ def _lc_utilised(lc: Any) -> Any:
     drawn = [s.value for s in DRAWN_STATUSES]
     return (
         select(func.coalesce(func.sum(sub.amount).filter(sub.status.in_(drawn)), 0).label("drawn"))
-        .where(sub.lc_id == lc.id)
+        .where(sub.lc_id == lc.id, *in_scope(ctx, sub))
         .lateral("drw")
     )
 
@@ -678,7 +691,7 @@ def lc_register(ctx: ReportSqlContext) -> Source:
     so = aliased(SalesOrder, name="lso")
     cust = aliased(Party, name="lcust")
     link = aliased(LCLink, name="llink")
-    drw = _lc_utilised(lc)
+    drw = _lc_utilised(ctx, lc)
     linked_order = (
         select(link.sales_order_id)
         .where(
@@ -721,8 +734,9 @@ def lc_register(ctx: ReportSqlContext) -> Source:
         )
         .select_from(lc)
         .join(drw, true())
-        .outerjoin(so, so.id == func.coalesce(lc.sales_order_id, linked_order))
+        .outerjoin(so, scoped_on(ctx, so.id == func.coalesce(lc.sales_order_id, linked_order), so))
         .outerjoin(cust, cust.id == so.customer_id)
+        .where(*in_scope(ctx, lc))
     )
 
 
@@ -888,6 +902,7 @@ def sales(ctx: ReportSqlContext) -> Source:
         so.status.in_(_SOLD),
         net > 0,
         or_(in_cur, in_prev),
+        *in_scope(ctx, so),
     ]
     if isinstance(params.get("country"), str):
         conds.append(buyer.country == params["country"])

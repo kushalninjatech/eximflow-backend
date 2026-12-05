@@ -458,6 +458,13 @@ api_router.include_router(job_work.router)
 # --- end #301
 
 
+# --- #56 read an LC from a PDF or scan
+from app.api.v1.endpoints import ai_read_swift  # noqa: E402
+
+api_router.include_router(ai_read_swift.router)
+# --- end #56
+
+
 # --- #98 web push (ADR 0432)
 from app.api.v1.endpoints import push  # noqa: E402
 
@@ -470,3 +477,10 @@ from app.api.v1.endpoints import signing  # noqa: E402
 
 api_router.include_router(signing.router)
 # --- end #331
+
+
+# --- #61 invitation preview (ACC-03)
+from app.api.v1.endpoints import invitation_preview  # noqa: E402
+
+api_router.include_router(invitation_preview.router)
+# --- end #61

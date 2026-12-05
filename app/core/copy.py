@@ -8302,6 +8302,21 @@ SCAN_FINDING_LABELS.update(
 # --- end #496
 
 
+# --- #56 read an LC from a PDF or scan
+LC_READ: Final[dict[str, str]] = {
+    "no_text": (
+        "We couldn't find any text in this file. Upload a clearer copy, or paste the SWIFT text."
+    ),
+    "unreadable": (
+        "We couldn't read SWIFT fields from this file. Upload a clearer copy, or paste the SWIFT "
+        "text."
+    ),
+    "unsure_message_type": "message type (the document looks like {found})",
+}
+AI_RUN_TASK_SUMMARIES["lc_swift_read"] = "Read a letter of credit from a document"
+# --- end #56
+
+
 # --- #98 web push notifications (ADR 0432)
 # Lock screens are public: a push says only that something is waiting, never an amount, a party
 # or a document number. The app shows the details after unlock. One text per notification kind.
