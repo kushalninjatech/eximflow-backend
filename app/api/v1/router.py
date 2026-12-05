@@ -434,3 +434,11 @@ api_router.include_router(legalisations.router)
 from app.api.v1.endpoints import bank_guarantees  # noqa: E402
 
 api_router.include_router(bank_guarantees.router)
+
+
+# --- #115 export-control API (ADR 0284)
+from app.api.v1.endpoints import export_controls  # noqa: E402
+
+api_router.include_router(export_controls.products_router)
+api_router.include_router(export_controls.router)
+# --- end #115

@@ -17,9 +17,11 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.za import customs as za_customs
 from app.packs.za.facts import (
     CALENDAR,
     CUSTOMS_RECORDS,
+    CUSTOMS_VALUE_RULES,
     RESIDENCY,
     RETAINED_RECORD_TYPES,
     RETENTION,
@@ -103,11 +105,20 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
+        # #166: SARS goods declaration schemas (fields, rules, events).
         DeclarationType(
-            "EXPORT_DECLARATION", "Customs declaration, export (SAD500)", EXPORT, "SARS customs"
+            "EXPORT_DECLARATION",
+            "Customs declaration, export (SAD500)",
+            EXPORT,
+            "SARS customs",
+            schema=za_customs.EXPORT_DECLARATION,
         ),
         DeclarationType(
-            "IMPORT_DECLARATION", "Customs declaration, import (SAD500)", IMPORT, "SARS customs"
+            "IMPORT_DECLARATION",
+            "Customs declaration, import (SAD500)",
+            IMPORT,
+            "SARS customs",
+            schema=za_customs.IMPORT_DECLARATION,
         ),
     ),
     incentive_programs=(
@@ -134,6 +145,7 @@ PACK = CountryPack(
     calendar=CALENDAR,
     realisation=REALISATION,  # #167: exchange control on export proceeds (ADR 0331)
     parameters=PARAMETERS,  # #167
+    customs_value=CUSTOMS_VALUE_RULES,  # #166: FOB; import VAT on the added tax value
     # TODO(verify): workspace deletion counts from the issue date, the Tax Administration Act from
     # the submission of the return: 5 years after an ITR14 filed within its 12 months, for a
     # financial year of at most 12 months, is at most 7 years after the record's issue.
