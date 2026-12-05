@@ -24,3 +24,10 @@ class LicenceKind(StrEnum):
     INDIVIDUAL = "individual"  # one exporter, named items, destinations and end users
     GLOBAL = "global"  # one exporter, many shipments or destinations over its validity
     GENERAL = "general"  # published for everyone who meets its terms (UK OGEL, India's GAET)
+
+
+class DrawdownSource(StrEnum):
+    """Who wrote a licence drawdown."""
+
+    CLEARANCE = "clearance"  # the customs clearance / exit hook (#116)
+    MANUAL = "manual"  # anything else: recorded by a person or imported
