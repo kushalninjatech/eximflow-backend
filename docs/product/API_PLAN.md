@@ -272,6 +272,7 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `GET /letters-of-credit` · `GET /letters-of-credit/{id}` | Register and record | LC-01, LC-03 | C4 | main |
 | `POST /letters-of-credit` | Create by hand (MT700-shaped fields) or from MT700 text | LC-02 | C4 | main |
+| `POST /ai/read-swift` | Read an LC (MT700) or amendment (MT707) from a PDF or scan into SWIFT text to review; nothing is saved (Document reading) | LC-02, LC-05 | C4 | main |
 | `POST /letters-of-credit/from-purchase-order/{id}` | Import LC application (we are the applicant) drafted from an import purchase order (ADR 0397) | LC-02 | C4 | main |
 | `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
