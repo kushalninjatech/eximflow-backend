@@ -68,6 +68,7 @@ from app.schemas.messaging import (
     OutboundMessageRead,
 )
 from app.services.approval_service import ApprovalService
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from app.services.message_template_service import MessageTemplateService
 from app.services.messaging import merge
 from app.services.subject_access import SubjectAccess
@@ -188,6 +189,9 @@ class MessageService:
                 contacts[0], rendered, with_file=bool(data.document_ids)
             )
         attachments = await self._attachments(data.document_ids)
+        # An invoice in scope of e-invoicing leaves only with its reference (#496, ADR 0453):
+        # checked before the approval and the outbox item exist.
+        await EInvoiceSendGate(self._documents.db).require_documents([d.id for d in attachments])
         if channel is MessageChannel.WHATSAPP and attachments:
             self._check_whatsapp_file(attachments[0], body)
         record = subject.label
