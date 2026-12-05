@@ -25,10 +25,35 @@ from app.packs.facts import (
 )
 
 IN_30: Final = "https://www.sars.gov.za/lapd-intr-in-2012-30-documentary-proof-movable-goods-consignment-address-export-country/"
-IN_31: Final = "https://www.sars.gov.za/legal-intr-in-31-documentary-proof-required-for-the-zero-rating-of-goods-or-services/"
 # Official proof (customs declaration and acquittal) and commercial proof (zero-rated tax invoice,
 # contract or order, transport document for the mode, proof of payment).
 EXPORT_PROOF: Final = ("CUSTOMS_DEC", "CI", "PO", "BL", "SWB", "AWB", "CMR", "PAYMENT_ADVICE")
+# --- #524 the verified proof-of-export rule, re-read on the primary texts (owner decision on #499)
+EVIDENCE_READ: Final = "2026-12-05"
+IN_30_PDF: Final = (
+    "https://www.sars.gov.za/wp-content/uploads/Legal/Notes/"
+    "LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf"
+)
+IN_30_PDF_READ: Final = (
+    "SARS Interpretation Note 30 (Issue 3, 5 May 2014) Preamble, paras 5.1, 6.3 and 7(a)-(d), "
+    f"read {EVIDENCE_READ}"
+)
+IN_31_PDF: Final = (
+    "https://www.sars.gov.za/wp-content/uploads/Legal/Notes/"
+    "Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf"
+)
+IN_31_PDF_READ: Final = (
+    "SARS Interpretation Note 31 (Issue 5, 17 July 2026) glossary (sea and airfreight transport "
+    f"documents), read {EVIDENCE_READ}"
+)
+# IN 30 para 6.3: per mode, ALL of the zero-rated tax invoice, the order or contract, the customs
+# documentation and proof of payment ...
+EXPORT_PROOF_ALL: Final = ("CUSTOMS_DEC", "CI", "PO", "PAYMENT_ADVICE")
+# ... and the one transport document of the mode used: sea, the sea freight transport document (IN 31
+# glossary: "includes - a bill of lading; a waybill etc."); air, the airfreight transport document
+# ("includes an air waybill"); road, a road manifest or the cartage contractor's document (CMR).
+EXPORT_PROOF_TRANSPORT: Final = ("BL", "SWB", "AWB", "CMR")
+# --- end #524
 
 # --- #159 ZA identity: sources, each read on the access date
 ACCESSED: Final = "2026-12-04"
@@ -83,22 +108,32 @@ TAX_TREATMENTS: Final = (
         destinations=(Destination.ABROAD,),
         effect=TaxEffect.ZERO_RATED,
         evidence=EvidenceRule(
-            documents=EXPORT_PROOF,
+            documents=EXPORT_PROOF_ALL,
+            any_of=tuple((code,) for code in EXPORT_PROOF_TRANSPORT),
             deadline=Deadline(
                 start=StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT,
-                days=90,
+                days=180,
                 rule=(
-                    "Goods exported within 90 days of the earlier of the invoice or payment, with "
-                    "the documentary proof obtained within 90 days"
+                    "Goods exported within 90 days of the earlier of the invoice or payment "
+                    "(IN 30 para 5.1), and the documentary proof obtained within a further 90 days "
+                    "from that export deadline (para 7(a)); proof of payment may come later under a "
+                    "written contract allowing longer payment terms (para 7(d))"
                 ),
             ),
             consequence=(
                 "Without the proof, output tax is accounted for; it can be reclaimed within "
                 "5 years once the proof is obtained."
             ),
-            provenance=verified(IN_30, IN_31),
+            provenance=verified(IN_30_PDF, IN_30_PDF_READ, IN_31_PDF, IN_31_PDF_READ),
         ),
-        provenance=verified(IN_30, IN_31),
+        notes=(
+            "Road exports are proved by the road manifest or the cartage contractor's document "
+            "with the proof of delivery, rail exports by the rail consignment note (IN 30 para "
+            "6.3); of these only the CMR has a document code here.",
+            "The customs documentation is the export and the acquittal documentation under the "
+            "Customs and Excise Act (IN 30 Preamble).",
+        ),
+        provenance=verified(IN_30_PDF, IN_30_PDF_READ, IN_31_PDF, IN_31_PDF_READ),
     ),
 )
 
@@ -425,38 +460,3 @@ CUSTOMS_VALUE_RULES: Final = (
     ),
 )
 # --- end #166
-
-# --- #521 proof-of-export findings (verify notes)
-# Two findings on the verified EXPORT_ZERO_RATED evidence rule, for the owner's decision on #499.
-# The rule itself is left as it is. Sources, read 2026-12-05: SARS Interpretation Note 30 (Issue 3,
-# 5 May 2014), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/
-# LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf ;
-# SARS Interpretation Note 31 (Issue 5, 17 July 2026), https://www.sars.gov.za/wp-content/uploads/
-# Legal/Notes/Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf
-#
-# (a) TODO(verify): the ZA export proof needs one transport document for the mode, not all four.
-#     IN 30 para 6.3 asks, per mode, for the zero-rated tax invoice, the recipient's order or
-#     contract, proof the vendor paid the transport costs, the customs documentation and proof of
-#     payment, plus the transport document for that mode: sea, the sea freight transport document
-#     (IN 31 glossary: "includes - a bill of lading; a waybill etc."); air, the airfreight transport
-#     document ("includes an air waybill"); road, the proof of delivery plus either the document
-#     showing the cartage contractor took possession or the road manifest; rail, the rail
-#     consignment note, or the consignment note and wagon label, or the container terminal or
-#     freight transit order. EXPORT_PROOF lists BL, SWB, AWB and CMR as "all of", so the task never
-#     closes. Proposed grouping under #511's any_of:
-#     documents=("CUSTOMS_DEC", "CI", "PO", "PAYMENT_ADVICE"),
-#     any_of=(("BL",), ("SWB",), ("AWB",), ("CMR",)).
-#     Proof of payment can come later (para 7(d)): not needed within the window under a written
-#     contract for payment after more than 90 days and up to 6 months; up to 12 months with the
-#     approval of a dealer authorised by the SARB; longer with the SARB's approval. The road and
-#     rail routes name manifests and consignment notes, of which only CMR has a document code.
-#     Proof that the vendor paid the transport costs is not in EXPORT_PROOF; whether a freight
-#     invoice (FREIGHT_INV) with its payment is that proof is for the expert.
-# (b) TODO(verify): the ZA export proof window is 90 days after the 90-day export deadline.
-#     IN 30 para 5.1 is the export window: "within 90 days from the earlier of the time an invoice
-#     is issued ... or the time any payment of consideration is received". Para 7(a) then gives
-#     "a period of 90 days calculated from the date the movable goods are required to be
-#     exported" to obtain the documents, so the proof is due days=180 from
-#     EARLIER_OF_INVOICE_OR_PAYMENT, not the 90 the rule counts. Late documents: output tax is due
-#     (para 7(b)) and can be adjusted back within five years (para 7(c)).
-# --- end #521

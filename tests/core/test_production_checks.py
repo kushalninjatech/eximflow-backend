@@ -39,6 +39,8 @@ RULES: list[tuple[str, dict[str, Any], str]] = [
     ("messaging_fake", {"messaging_provider": "fake"}, "MESSAGING_PROVIDER"),
     ("mailer_fake", {"mailer_provider": "fake"}, "MAILER_PROVIDER"),
     ("mailer_unknown", {"mailer_provider": "smtp"}, "MAILER_PROVIDER"),
+    ("ses_no_region", {"mailer_provider": "ses", "mailer_ses_region": None}, "MAILER_SES_REGION"),
+    ("ses_blank_region", {"mailer_provider": "ses", "mailer_ses_region": " "}, "MAILER_SES_REGION"),
     ("kek_fake", {"field_encryption_provider": "fake"}, "FIELD_ENCRYPTION_PROVIDER"),
     ("kek_local_no_keys", {"field_encryption_keys": None}, "FIELD_ENCRYPTION_KEYS"),
     ("kek_local_blank_keys", {"field_encryption_keys": ""}, "FIELD_ENCRYPTION_KEYS"),
@@ -246,6 +248,11 @@ def test_ac5_valid_production_config_passes(app_env: AppEnv) -> None:
     settings = valid(app_env)
     assert production_problems(settings) == []
     ensure_production_config(settings)
+
+
+def test_ses_with_a_region_passes() -> None:
+    settings = valid(mailer_provider="ses", mailer_ses_region="eu-west-1")
+    assert production_problems(settings) == []
 
 
 def test_ac5_oidc_needs_no_webhook_secret() -> None:

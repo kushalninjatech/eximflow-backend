@@ -1,7 +1,7 @@
 """web push subscriptions
 
 Revision ID: 0560
-Revises: 0585
+Revises: 0587
 Create Date: 2026-12-06
 
 Written by hand (#98, ADR 0432).
@@ -26,7 +26,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0560"
-down_revision: str | None = "0585"
+down_revision: str | None = "0587"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

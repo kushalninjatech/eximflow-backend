@@ -60,7 +60,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "boto3-stubs[s3]>=1.44.15",
+    "boto3-stubs[s3,sesv2]>=1.44.15",
     "hypothesis==6.170.27",
     "import-linter>=2.17",
     "locust==2.47.0",

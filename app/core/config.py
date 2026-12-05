@@ -7,7 +7,15 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import AppEnv
@@ -229,6 +237,14 @@ class Settings(BaseSettings):
     dcsa_tnt_base_url: str | None = None
     dcsa_tnt_api_key: SecretStr | None = None
     dcsa_tnt_webhook_secret: SecretStr | None = None
+    # --- #321 shipsgo
+    # ShipsGo container tracking (ADR 0415): `X-Shipsgo-User-Token` API token, and the Secret Key
+    # of the dashboard webhook (HMAC-SHA256 of the body). Without the secret webhooks are refused
+    # and polling carries the subscription.
+    shipsgo_api_key: SecretStr | None = None
+    shipsgo_webhook_secret: SecretStr | None = None
+    shipsgo_base_url: str = "https://api.shipsgo.com/v2"
+    # --- end #321 shipsgo
     # Polling is the fallback: a subscription is polled when it has had no webhook for this long.
     tracking_poll_interval_s: int = 6 * 3600
     tracking_poll_scan_s: float = 300.0
@@ -279,9 +295,12 @@ class Settings(BaseSettings):
     rate_limiter: str = "redis"
 
     # Record framework (ADRs 0074-0076). Notification emails to members go through the outbox to
-    # the system mailer: fake (development/test only) or none (no notification email).
+    # the system mailer: fake (development/test only), ses or none (no notification email).
     mailer_provider: str = "fake"
     mailer_from_address: str = "notifications@eximflow.online"
+    # Amazon SES v2 (MAILER_PROVIDER=ses): region is required then; configuration set is optional.
+    mailer_ses_region: str | None = None
+    mailer_ses_configuration_set: str | None = None
     # --- #55 support requests
     # Where "Contact support" mail goes (outbox kind `support.email`), and how many requests one
     # member may send per hour.
@@ -482,6 +501,51 @@ class Settings(BaseSettings):
         )
 
     # --- end #98
+    # --- #320 tracking: DCSA Track & Trace endpoints per carrier (JSON in DCSA_TNT_CARRIERS, keyed
+    # by the carrier's SCAC). The single DCSA_TNT_BASE_URL above stays the fallback.
+    dcsa_tnt_carriers: dict[str, DcsaCarrierSettings] = Field(default_factory=dict)
+    # --- end #320
+
+
+class DcsaCarrierSettings(BaseModel):
+    """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
+
+    The standard defines no authentication (its OpenAPI has no security scheme), so each carrier
+    states its own: an API key in a named header, or OAuth2 client credentials. Credentials come
+    from the environment or secrets store, never the database.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # Includes the major version path, e.g. https://carrier.example/dcsa/tnt/v2 (the spec's paths
+    # are /v2/events and /v2/event-subscriptions).
+    base_url: str
+    auth: Literal["none", "api_key", "oauth2_client_credentials"] = "api_key"
+    api_key_header: str = "API-Key"
+    api_key: SecretStr | None = None
+    token_url: str | None = None
+    client_id: str | None = None
+    client_secret: SecretStr | None = None
+    scope: str | None = None
+    # "basic": client id and secret in an Authorization header (RFC 6749 2.3.1); "body": in the form.
+    token_client_auth: Literal["basic", "body"] = "basic"  # noqa: S105 - a mode name
+    # Push: our public webhook URL and the secret shared with the carrier. Without a callback URL
+    # the carrier is polled only.
+    callback_url: str | None = None
+    webhook_secret: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _credentials_match_auth(self) -> DcsaCarrierSettings:
+        if self.auth == "api_key" and self.api_key is None:
+            raise ValueError("auth=api_key needs api_key")
+        if self.auth == "oauth2_client_credentials" and not (
+            self.token_url and self.client_id and self.client_secret
+        ):
+            raise ValueError("oauth2_client_credentials needs token_url, client_id, client_secret")
+        return self
+
+
+Settings.model_rebuild()
 
 
 @lru_cache
