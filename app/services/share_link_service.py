@@ -56,6 +56,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.share_link import ShareLinkRepository
 from app.schemas.pagination import Page
 from app.schemas.share_links import ShareLinkCreate, ShareLinkCreated, ShareLinkRead
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 
 SUBJECT = "share_link"
 log = get_logger("share_links")
@@ -190,6 +191,14 @@ class ShareLinkService:
                         "document_ids": [str(d) for d in missing],
                     },
                 )
+
+        # An invoice in scope of e-invoicing is shared only with its reference (#496, ADR 0453):
+        # after every check above, before the token exists.
+        gate = EInvoiceSendGate(self._links.db)
+        if document_ids:
+            await gate.require_documents(document_ids)
+        else:
+            await gate.require_shipment(shipment.id)
 
         token = generate()
         link = await self._links.add(
