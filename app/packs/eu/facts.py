@@ -4,6 +4,7 @@ is still to verify. Facts with a `member_state` apply only there (`CountryPack.n
 
 from __future__ import annotations
 
+import itertools
 from datetime import date
 from decimal import Decimal
 from typing import Final
@@ -47,6 +48,31 @@ ACCOUNTING_VOUCHERS: Final = ("CI", "FREIGHT_INV", "PAYMENT_ADVICE")
 # The research's suggested wording (europe.md §1 row 5a), printed with its en dash.
 EXPORT_LEGEND: Final = "VAT exempt – export, Article 146(1)(a) Directive 2006/112/EC"  # noqa: RUF001
 INTRA_EU_LEGEND: Final = "VAT exempt – intra-Community supply, Article 138(1) Directive 2006/112/EC"  # noqa: RUF001
+# Proof of export and of intra-Community dispatch (#514), all read 2026-12-05.
+VAT_DIRECTIVE_READ: Final = f"{VAT_DIRECTIVE} (art. 131, art. 146(1)(a); read 2026-12-05)"
+VAT_DIRECTIVE_INTRA_READ: Final = f"{VAT_DIRECTIVE} (art. 131, art. 138; read 2026-12-05)"
+UCC_IA: Final = (
+    "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX:02015R2447-20260701 "
+    "(Implementing Regulation (EU) 2015/2447 art. 334(1), art. 335, consolidated 01.07.2026; "
+    "read 2026-12-05)"
+)
+REG_2018_1912: Final = (
+    "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32018R1912 "
+    "(Implementing Regulation (EU) 2018/1912 inserting art. 45a into Regulation 282/2011; "
+    "read 2026-12-05)"
+)
+# Art. 45a(3)(a): documents relating to the dispatch or transport ("such as a signed CMR document
+# or note, a bill of lading, an airfreight invoice or an invoice from the carrier").
+TRANSPORT_EVIDENCE: Final = ("CMR", "BL", "SWB", "AWB", "FREIGHT_INV")
+# Art. 45a(3)(b)(i): an insurance policy for the transport, or bank documents proving its payment.
+# (b)(ii) and (b)(iii) (a public authority's or a warehouse keeper's confirmation) have no type.
+OTHER_EVIDENCE: Final = ("INS", "PAYMENT_ADVICE")
+# Art. 45a(1): two items of (a), or one of (a) with one of (b)(i); every pair of two different
+# (a) codes, then every (a, b) pair.
+INTRA_EU_EVIDENCE_SETS: Final = (
+    *itertools.combinations(TRANSPORT_EVIDENCE, 2),
+    *itertools.product(TRANSPORT_EVIDENCE, OTHER_EVIDENCE),
+)
 OWN_WORDING: Final = (
     "The legend is EximFlow's wording: art. 226(11) asks for a reference to the exempting "
     "provision, worded as the supplier chooses."
@@ -67,14 +93,24 @@ TAX_TREATMENTS: Final = (
         effect=TaxEffect.ZERO_RATED,
         legend=EXPORT_LEGEND,
         legend_required=True,
+        # No union deadline: art. 131 leaves the conditions of the exemption to member states.
         evidence=EvidenceRule(
-            documents=("CUSTOMS_DEC",),
+            documents=("CUSTOMS_DEC", "EXIT_CONFIRMATION"),
+            deadline=None,
+            consequence=None,
             provenance=to_verify(
-                "https://taxation-customs.ec.europa.eu/online-services/online-services-and-databases-customs/automated-export-system-aes_en",
+                VAT_DIRECTIVE_READ,
+                UCC_IA,
                 what=(
-                    "AES sends an exit message to the office of export; using it as VAT export "
-                    "evidence is a national rule (e.g. DE Ausgangsvermerk) to confirm per member "
-                    "state."
+                    "The export declaration and customs' certification of exit: \"The customs "
+                    "office of export shall certify the exit of the goods to the declarant or the "
+                    'exporter" (Reg. 2015/2447 art. 334(1)). No union deadline: art. 131 leaves '
+                    "the conditions to member states, so what each one accepts as VAT proof, and "
+                    "by when, is national. Where exit is not confirmed 90 days after release, "
+                    "customs may enquire (art. 335(1)) and accept other proof (art. 335(4)(a)-(g): "
+                    "signed delivery note, proof of payment, invoice, delivery note, a document "
+                    "from the operator who took the goods out, a document processed by customs, "
+                    "supply records); the certification then still comes from customs."
                 ),
             ),
         ),
@@ -103,6 +139,34 @@ TAX_TREATMENTS: Final = (
         notes=(
             "The buyer's VAT number also goes on the recapitulative statement.",
             OWN_WORDING,
+        ),
+        # Art. 45a presumption of Regulation 282/2011, as alternatives only; no union deadline
+        # (art. 131). Its own fact: the treatment's fields and provenance are unchanged.
+        evidence=EvidenceRule(
+            documents=(),
+            any_of=INTRA_EU_EVIDENCE_SETS,
+            deadline=None,
+            consequence=None,
+            provenance=to_verify(
+                REG_2018_1912,
+                VAT_DIRECTIVE_INTRA_READ,
+                what=(
+                    "Art. 45a of Regulation 282/2011 (applies from 1 Jan 2020, Reg. 2018/1912 "
+                    "art. 2): two non-contradictory items of category (a) (a signed CMR, a bill "
+                    "of lading, an airfreight invoice or the carrier's invoice; SWB and AWB are "
+                    "read as 'such as' examples), or one item of (a) with one of (b): an "
+                    "insurance policy for the transport or bank documents proving its payment "
+                    "((b)(i)); (b)(ii) a public authority's (e.g. a notary's) confirmation of "
+                    "arrival and (b)(iii) a warehouse keeper's receipt in the destination member "
+                    "state also count but have no document type. Not checked by the data: the "
+                    "items must be issued by two different parties independent of each other, of "
+                    "the vendor and of the acquirer; when the acquirer transports, the vendor "
+                    "also needs the acquirer's written statement, furnished by the tenth day of "
+                    "the month following the supply (art. 45a(1)(b)(i)); the tax authority may "
+                    "rebut the presumption (art. 45a(2)). No union deadline: art. 131 leaves the "
+                    "conditions to member states."
+                ),
+            ),
         ),
         provenance=verified(INVOICING, VAT_DIRECTIVE),
     ),

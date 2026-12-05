@@ -913,10 +913,10 @@ items:
   - id: EU-EXPORT-EVIDENCE
     country: EU
     topic: Proof of export for the VAT exemption
-    assumed: The AES exit confirmation proves the export for VAT; what each member state accepts is national.
+    assumed: "the export declaration and customs' certification of exit (Reg. 2015/2447 art. 334(1)); no union deadline (art. 131); what each member state accepts is national"
     used_in: Invoice tax treatments, legends and evidence tasks (invoice-tax, ADR 0231).
     why: Without evidence the member state accepts, the supply is taxed.
-    source: Each member state's VAT rules on proof of export.
+    source: "Directive 2006/112/EC art. 131 and art. 146(1)(a), consolidated text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02006L0112-20250101); Implementing Regulation (EU) 2015/2447 art. 334(1) and art. 335, consolidated 01.07.2026 (https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX:02015R2447-20260701). Both read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:evidence"}
@@ -3580,6 +3580,20 @@ items:
     anchors:
       - {path: app/packs/ae/facts.py, text: "route 2 closes on customs' exit certificate alone"}
   # --- end #516
+  # --- #514 [PACK-EU] Proof of export: exit certification, art. 45a intra-EU evidence
+  - id: EU-INTRA-EVIDENCE
+    country: EU
+    topic: Proof of dispatch for the intra-Community supply exemption
+    assumed: "Art. 45a of Regulation 282/2011 presumes dispatch when the vendor holds two non-contradictory transport documents (a signed CMR, a bill of lading, an airfreight invoice or the carrier's invoice; sea waybill and air waybill read as 'such as' examples), or one of them with an insurance policy for the transport or bank documents proving its payment. Not in the data: a public authority's (e.g. a notary's) arrival confirmation or a warehouse keeper's receipt also count ((b)(ii), (b)(iii)); the items come from two different parties independent of each other, of the vendor and of the acquirer; when the acquirer transports, the vendor also needs the acquirer's written statement by the tenth day of the month following the supply (art. 45a(1)(b)(i)); the tax authority may rebut the presumption (art. 45a(2)). No union deadline (Directive art. 131); member states may accept other proof. Italy and Poland take the union rule as it is."
+    used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0231).
+    why: Without proof of dispatch the member state accepts, the intra-Community supply is taxed as domestic.
+    source: "Implementing Regulation (EU) 2018/1912 art. 1 (inserting art. 45a into Regulation 282/2011) and art. 2 (applies from 1 January 2020), OJ text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32018R1912); Directive 2006/112/EC art. 131 and art. 138, consolidated text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02006L0112-20250101). Both read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:evidence"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:IT:evidence"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL:evidence"}
+  # --- end #514
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
