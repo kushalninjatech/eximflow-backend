@@ -41,7 +41,6 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Table,
-    and_,
     cast,
     func,
     literal,
@@ -235,10 +234,13 @@ async def rewrap_table(
     table = scan.table
     pk = list(table.primary_key.columns)
     keep = {c: c for c in table.c if c.onupdate is not None and c not in scan.columns}
+    # RLS already limits the session to this tenant; the explicit filter keeps a table with a
+    # missing or wrong policy from being processed (and locked) across tenants.
+    own = table.c.tenant_id == ctx.tenant_id
     condition = or_(*(m for c in scan.columns if (m := _matches(c)) is not None))
     last: tuple[Any, ...] | None = None
     while True:
-        stmt = select(*pk, *scan.columns).where(condition).order_by(*pk).limit(batch)
+        stmt = select(*pk, *scan.columns).where(own, condition).order_by(*pk).limit(batch)
         if last is not None:
             after = (literal(v, c.type) for c, v in zip(pk, last, strict=True))
             stmt = stmt.where(tuple_(*pk) > tuple_(*after))
@@ -259,7 +261,7 @@ async def rewrap_table(
                 if changes:
                     await s.execute(
                         update(table)
-                        .where(and_(*(c == v for c, v in zip(pk, key, strict=True))))
+                        .where(own, *(c == v for c, v in zip(pk, key, strict=True)))
                         .values({**changes, **keep})
                     )
         if len(rows) < batch:

@@ -13,8 +13,13 @@ decrypting after the active key changes. The stored form replaces every ``:`` wi
 can't be confused.
 
 Unwrapped data keys are cached in this process only (LRU, 1024 entries, 15 minutes from the KMS
-call), so a KMS round trip happens once per data key; a key disabled in KMS stops decrypting here
-within the TTL. Data keys are never logged.
+call), so a KMS round trip happens once per data key. Data keys are never logged.
+
+Revocation is not bounded by that TTL. `EnvelopeCipher` (`app/db/field_encryption.py`) keeps its
+own LRU of unwrapped data keys in front of this adapter, with no TTL, and its current data key keeps
+encrypting new values with no KMS call (up to 2^20 values). A key disabled or a grant revoked in KMS
+therefore takes effect in a running process only when it restarts or the cipher evicts that data
+key: revoking access means restarting the cell's processes (ADR 0430, Consequences).
 
 API checked 2026-12-06 against https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html,
 https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html,
@@ -212,4 +217,6 @@ class AwsKmsKeyEncryptionKeys(KeyEncryptionKeys):
             code=code,
             key_error=code in KEY_ERRORS,
         )
-        return KeyUnavailableError(f"KMS {operation} with {key} failed: {code}")
+        # The key ARN (it holds the AWS account id) stays in the log line above; the message can
+        # reach error bodies via `FieldDecryptionError(str(exc))`.
+        return KeyUnavailableError(f"KMS {operation} failed: {code}")

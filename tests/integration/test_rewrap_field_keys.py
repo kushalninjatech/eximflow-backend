@@ -26,7 +26,7 @@ from sqlalchemy import select, text
 
 from app.clients.kms import aws_kms
 from app.clients.kms.aws_kms import CLIENT_CONFIG, AwsKmsKeyEncryptionKeys, kid_for_arn
-from app.clients.kms.base import KeyEncryptionKeys
+from app.clients.kms.base import KeyEncryptionKeys, KeyUnavailableError
 from app.clients.kms.local import LocalKeyEncryptionKeys
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
@@ -380,3 +380,20 @@ def test_the_script_needs_kms_on_one_side() -> None:
         rewrap_field_keys.build_rewrapper(settings, "aws_kms", "aws_kms")
     assert aws_kms.is_kms_kid(kid_for_arn(ARN))
     assert not aws_kms.is_kms_kid("p1")
+
+
+def test_ac3_kms_refuses_an_unwrap_under_a_different_aad(kms: InMemoryKms) -> None:
+    """AC3's aad branch against a KMS that checks the encryption context: the data key was wrapped
+    under one context, so `Decrypt` under another is refused and the adapter fails closed."""
+    dek = os.urandom(32)
+    kid, wrapped = kms_keks(kms).wrap(dek, aad=b"eximflow:dek:v1")
+    keks = kms_keks(kms)  # a fresh process: nothing cached
+    with pytest.raises(KeyUnavailableError, match="InvalidCiphertextException") as refused:
+        keks.unwrap(kid, wrapped, aad=b"eximflow:dek:v2")
+    assert kms.calls["Decrypt"] == 1  # KMS itself refused it, not the adapter
+    # The message can reach error bodies: no key ARN (it holds the AWS account id).
+    assert ARN.split(":")[4] not in str(refused.value)
+    assert "arn" not in str(refused.value)
+    # The same wrapped key under its own context still unwraps.
+    assert keks.unwrap(kid, wrapped, aad=b"eximflow:dek:v1") == dek
+    assert kms.calls["Decrypt"] == 2
