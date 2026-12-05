@@ -28,7 +28,6 @@ from app.core import copy
 from app.core.ai_usage import Meter, usage_key
 from app.core.evidence import WordBox
 from app.core.exceptions import (
-    BadRequestError,
     FileRejectedError,
     PayloadTooLargeError,
     UnprocessableError,
@@ -140,10 +139,32 @@ _TAG_AT_LINE_START = re.compile(r"^\s*:\d{2}[A-Z]?:", re.MULTILINE)
 _AMOUNT = re.compile(r"^[A-Z]{3}\d[\d,.]*$")
 _TOLERANCE = re.compile(r"^\d{1,2}\s*/\s*\d{1,2}$")
 _SPACE = re.compile(r"\s+")
+_NON_DIGIT = re.compile(r"\D")
+# A quote shorter than this ("5", "EUR") is on almost any page and proves nothing.
+MIN_QUOTE_CHARS = 6
+# Tags whose digits (and, for amounts, currency) must be visible in their quote.
+_DIGIT_TAGS = ("30", "31C", "31D", "31E", "44C", "32B", "33B", "34B", "39A")
+_AMOUNT_TAGS = ("32B", "33B", "34B")
 
 
 def _norm(text: str) -> str:
     return _SPACE.sub(" ", text).strip()
+
+
+def _value_in_quote(tag: str, value: str, quote: str) -> bool:
+    """True when a date, amount or tolerance value is what its quote prints (AC6).
+
+    The value's digits must be in the quote's digits, and an amount's currency in the quote, so a
+    value the document does not show cannot ride on an unrelated quote.
+    """
+    if tag not in _DIGIT_TAGS:
+        return True
+    digits = _NON_DIGIT.sub("", value)
+    if not digits:
+        return True  # nothing to compare; `_problem` sends a non-number to `unsure`
+    if digits not in _NON_DIGIT.sub("", quote):
+        return False
+    return tag not in _AMOUNT_TAGS or value.strip()[:3].upper() in quote.upper()
 
 
 def _order_key(kind: SwiftKind) -> Callable[[str], tuple[int, str]]:
@@ -207,7 +228,7 @@ class LcReadService:
 
     async def read(self, kind: SwiftKind, filename: str | None, data: bytes) -> SwiftReadingRead:
         mime = await self._accept(filename, data)
-        pages = await self._page_texts(data, mime)
+        pages, rendered = await self._page_texts(data, mime)
         if not pages:
             raise UnprocessableError(copy.LC_READ["no_text"], details={"code": "lc_read_no_text"})
         text = "\n\n".join(f"=== page {n} ===\n{body}" for n, body in sorted(pages.items()))
@@ -225,24 +246,27 @@ class LcReadService:
         reading = self._assemble(
             kind, result.output.message_type, result.output.tags, pages, result.run.id
         )
-        if reading is None:
-            raise UnprocessableError(
-                copy.LC_READ["unreadable"], details={"code": "lc_read_unreadable"}
-            )
+        # The pages were read by the model either way: meter them before a refusal.
         await self._meter.record(
             Meter.DOCUMENT_PAGES_READ,
-            len(pages),
+            rendered,
             usage_key(Meter.DOCUMENT_PAGES_READ, "lc_read", result.run.id),
             feature="document_reading",
             ai_run_ids=[result.run.id],
         )
+        if reading is None:
+            raise UnprocessableError(
+                copy.LC_READ["unreadable"], details={"code": "lc_read_unreadable"}
+            )
         return reading
 
     # ---------------------------------------------------------------- file
 
     async def _accept(self, filename: str | None, data: bytes) -> str:
         if not data:
-            raise BadRequestError(copy.DOCUMENTS["empty_file"])
+            raise UnprocessableError(
+                copy.DOCUMENTS["empty_file"], details={"code": "lc_read_unreadable"}
+            )
         if len(data) > MAX_BYTES:
             raise PayloadTooLargeError(
                 copy.DOCUMENTS["too_large"].format(limit_mb=MAX_BYTES // 2**20),
@@ -258,11 +282,14 @@ class LcReadService:
             raise FileRejectedError(copy.DOCUMENTS["rejected"])
         return mime
 
-    async def _page_texts(self, data: bytes, mime: str) -> dict[int, str]:
-        """Page number -> its printed lines; pages with no text at all are left out."""
+    async def _page_texts(self, data: bytes, mime: str) -> tuple[dict[int, str], int]:
+        """Page number -> its printed lines (pages with no text at all are left out), and the
+        number of pages rendered."""
         pages: dict[int, str] = {}
+        rendered = 0
         try:
             async for page in self._renderer.render_pages(data, mime, LIMITS):
+                rendered += 1
                 words = list(page.words)
                 if not words and self._ocr is not None:
                     try:
@@ -276,7 +303,7 @@ class LcReadService:
                     pages[page.number] = "\n".join(_lines(words))
         except RenderError as exc:
             raise UnprocessableError(str(exc), details={"code": "lc_read_unreadable"}) from exc
-        return pages
+        return pages, rendered
 
     # ---------------------------------------------------------------- tags -> text
 
@@ -291,17 +318,25 @@ class LcReadService:
         norm_pages = {n: _norm(body) for n, body in pages.items()}
         kept: dict[str, SwiftTag] = {}
         unsure: set[str] = set()
+        dropped = False
         for t in tags:
             body = norm_pages.get(t.page)
-            if t.tag in kept or (body is None or _norm(t.quote) not in body):
+            quote = _norm(t.quote)
+            if t.tag in kept or body is None or len(quote) < MIN_QUOTE_CHARS or quote not in body:
                 # A repeated tag keeps its first reading; a tag whose quote is not verbatim on its
-                # page is dropped and left to a person.
+                # page (or too short to prove anything) is dropped and left to a person.
                 unsure.add(t.tag)
+                dropped = True
                 continue
             value = t.value.replace("\r\n", "\n").replace("\r", "\n").strip()
             value = re.sub(rf"^:?{t.tag}:", "", value).strip()
-            if not value or _TAG_AT_LINE_START.search(value):
+            if (
+                not value
+                or _TAG_AT_LINE_START.search(value)
+                or not _value_in_quote(t.tag, value, quote)
+            ):
                 unsure.add(t.tag)
+                dropped = True
                 continue
             kept[t.tag] = t.model_copy(update={"value": value})
             if t.confidence < MIN_CONFIDENCE or _problem(t.tag, value):
@@ -326,7 +361,8 @@ class LcReadService:
         return SwiftReadingRead(
             text=text,
             message_type="MT700" if kind is SwiftKind.MT700 else "MT707",
-            confidence=min(kept[tag].confidence for tag in ordered),
+            # The lowest confidence of every tag returned; a tag dropped counts as 0.
+            confidence=0.0 if dropped else min(t.confidence for t in tags),
             unsure=notes,
             evidence=[
                 SwiftEvidence(tag=tag, page=kept[tag].page, quote=kept[tag].quote)

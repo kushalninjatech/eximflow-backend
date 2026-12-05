@@ -35,6 +35,7 @@ from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
+from app.services.lc_read_service import MAX_BYTES as LC_READ_MAX_BYTES
 from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
 from app.services.tally.hooks import install as install_tally_sync
@@ -90,8 +91,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/webhooks/.+", settings.webhook_max_bytes),
         # A Tally bridge result may carry every ledger and stock item name of a company.
         BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
-        # --- #56 an LC read from a PDF or scan: 10 MB file (`lc_read_service.MAX_BYTES`)
-        BodyLimit.of(rf"{p}/ai/read-swift", 10 * 2**20 + extra),
+        # --- #56 an LC read from a PDF or scan: 10 MB file
+        BodyLimit.of(rf"{p}/ai/read-swift", LC_READ_MAX_BYTES + extra),
     ]
 
 

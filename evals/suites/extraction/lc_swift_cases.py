@@ -2,8 +2,8 @@
 
 Each case has the lines of the printed LC, the tags a correct reader returns (value as SWIFT text,
 the quote as printed, its page) and the typed fields the MT700 parser must give for the assembled
-text. The normal test run scripts the fake provider from these; `uv run pytest evals -m eval` can
-point real models at the same PDFs. All names and numbers are invented.
+text. The normal test run scripts the fake provider from these. They are not yet wired into the
+extraction eval runner, so no live-model run uses them. All names and numbers are invented.
 """
 
 from __future__ import annotations
