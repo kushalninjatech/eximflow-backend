@@ -1,8 +1,10 @@
 """E-invoice reference labels and patterns per scheme (#498).
 
-Italy's SDI row (to verify) is edited in place; the verified AE, EG and VN rows are not: their
+Italy's SDI row (to verify) is edited in place; the verified AE and EG rows are not: their
 proposed labels and patterns are verify notes plus register entries for the expert. India's IRN
 proposals were applied to its verified row on an owner decision (#526, test_in_irn_reference.py).
+VN's row was restated on Decree 254/2026 and unlinked from its export treatment by #525
+(tests/packs/test_vn_einvoice.py).
 """
 
 from __future__ import annotations
@@ -45,15 +47,6 @@ ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
         (
             "https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/",
             "https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/",
-        ),
-    ),
-    "VN-E-INVOICE-DECREE-254": (
-        "app/packs/vn/facts.py",
-        "Decree 254/2026 repealed Decrees 123/2020 and 70/2025",
-        (
-            "https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/"
-            "254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf",
-            "https://vanban.chinhphu.vn/?pageid=27160&docid=218689",
         ),
     ),
 }
@@ -108,7 +101,6 @@ def test_ac2_verified_rows_stay_verified() -> None:
     for country, code in (
         ("AE", "UAE_E_INVOICE"),
         ("EG", "ETA_E_INVOICE"),
-        ("VN", "E_COMMERCIAL_INVOICE"),
         ("IN", "IRN"),
     ):
         pack = get_pack(country)
