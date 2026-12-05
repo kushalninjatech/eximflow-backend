@@ -225,6 +225,10 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     locked_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Why this version was made (`POST /documents/{id}/revise`).
     revision_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #331 signing (ADR 0362): this version's file carries a digital signature made when it
+    # was finalised; the unsigned finalised file stays as the version before it.
+    signed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # --- end #331
 
 
 class DocumentPage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
