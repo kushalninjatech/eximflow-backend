@@ -3,6 +3,9 @@
 `aws_kms` (ADR 0430) needs FIELD_ENCRYPTION_KMS_KEY_ID; when FIELD_ENCRYPTION_KEYS is also set,
 that keyring keeps unwrapping values written before the move to KMS (it never wraps), until
 `scripts/rewrap_field_keys.py --from local --to aws_kms --apply` has re-wrapped them.
+
+TODO(verify): run an `aws_kms` adapter round trip (Encrypt, Decrypt, a disabled key) against the
+first cell's real KMS key and task role (ADR 0069); so far it has only met a stubbed KMS (ADR 0430).
 """
 
 from __future__ import annotations
