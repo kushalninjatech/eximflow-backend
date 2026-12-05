@@ -1840,6 +1840,8 @@ async def get_sales_order_service(
         confirm_guards=(
             BuyerPoGate(BuyerPoRepository(db), BuyerPoDifferenceRepository(db)),
             SanctionsConfirmGuard(screening),
+            # --- #116 every line's export controls are settled (ADR 0284)
+            _export_control_confirm_guard(db, ctx),
         ),
         credit=credit_service(db, ctx, current),
         policy=current.policy,
@@ -2714,6 +2716,7 @@ def get_customs_declaration_service(
         shipment_facts=TrackSignals(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
+        export_control=_export_control_checks(db, ctx),  # --- #116 checks at filing
     )
 
 
@@ -4161,3 +4164,51 @@ def get_export_licence_service(
 
 
 # --- end #115
+
+
+# --- #116 export-control checks (ADR 0284)
+from app.repositories.export_control_decisions import (  # noqa: E402
+    ExportControlDecisionRepository,
+    ExportControlLookups,
+)
+from app.services.export_controls.confirm_guard import ExportControlConfirmGuard  # noqa: E402
+from app.services.export_controls.decision_service import (  # noqa: E402
+    ExportControlDecisionService,
+    ExportControlRepositories,
+)
+
+
+def _export_control_checks(
+    db: AsyncSession, ctx: TenantContext, permissions: frozenset[Permission] = frozenset()
+) -> ExportControlDecisionService:
+    return ExportControlDecisionService(
+        ctx,
+        ExportControlRepositories(
+            decisions=ExportControlDecisionRepository(db),
+            lookups=ExportControlLookups(db),
+            classifications=ExportControlClassificationRepository(db),
+            fx_rates=FxRateRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=permissions,
+    )
+
+
+def _export_control_confirm_guard(
+    db: AsyncSession, ctx: TenantContext
+) -> ExportControlConfirmGuard:
+    return ExportControlConfirmGuard(_export_control_checks(db, ctx))
+
+
+def get_export_control_decision_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExportControlDecisionService:
+    """A sales order's export-control decisions and where its lines stand (SO-02i)."""
+    return _export_control_checks(db, ctx, current.permissions)
+
+
+# --- end #116

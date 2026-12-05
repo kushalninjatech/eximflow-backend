@@ -614,6 +614,25 @@ class InvoiceTaxSnap(_Frozen):
 # --- end #66
 
 
+# --- #116 export-control legend
+class ExportControlLineSnap(_Frozen):
+    line_no: int
+    regime: str
+    code: str
+
+
+class ExportControlSnap(_Frozen):
+    """What a CI or PI prints for its controlled lines (ADR 0284): the legend of the regime's
+    export-control treatment (the US Destination Control Statement) and each controlled line's
+    code as classified."""
+
+    legend: str | None = None
+    lines: list[ExportControlLineSnap] = Field(default_factory=list)
+
+
+# --- end #116
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -706,6 +725,9 @@ class MasterSnapshot(_Frozen):
     # --- #66 invoice legends: the CI's or PI's invoice's tax legend and e-invoice reference; None
     # on other documents, without an invoice, and in data saved before it (old declarations).
     invoice_tax: InvoiceTaxSnap | None = None
+    # --- #116 export-control legend: the controlled lines' legend and codes on a CI or PI; None
+    # on other documents, without a regime that has a legend, and in data saved before it.
+    export_control: ExportControlSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -917,6 +939,7 @@ def build_view(
             "font_faces": [dict(face) for face in _font_faces()] if doc_lang == "ar" else [],
             "statements": requirement_statements(ctx),  # --- #128
             "tax": tax_view(m.invoice_tax),  # --- #66
+            "export_control": export_control_view(m.export_control),  # --- #116
         },
         "letterhead": {
             "lines": list(m.letterhead_lines),
@@ -1640,3 +1663,20 @@ def invoice_tax_snap(
 
 
 # --- end #66
+
+
+# --- #116 export-control legend (ADR 0284)
+def export_control_view(snap: ExportControlSnap | None) -> dict[str, Any] | None:
+    """`doc.export_control`: the legend and each controlled line's code; None when nothing is
+    controlled (the template then prints nothing, byte for byte)."""
+    if snap is None or (snap.legend is None and not snap.lines):
+        return None
+    return {
+        "legend": snap.legend,
+        "lines": [
+            {"line_no": ln.line_no, "regime": ln.regime, "code": ln.code} for ln in snap.lines
+        ],
+    }
+
+
+# --- end #116

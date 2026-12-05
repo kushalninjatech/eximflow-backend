@@ -167,6 +167,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SO-07 | Create purchase orders | Dialog | — | Split lines by supplier, set costs and dates | C1 | New |
 | SO-08 | Credit check | Panel | — | Exposure vs limit when confirming an order | P1 | New |
 | SO-02h | Buyer PO | Tab | /sales/orders/[id]/buyer-po | The buyer's PO as captured (typed, or read by AI with the quote and box of every value), its differences from the quotation by severity, a decision on each (accept, or ask the buyer to amend), revisions; confirming waits for every decision | P1 | New |
+| SO-02i | Export control | Tab | /sales/orders/[id]/export-control | Each line under each export-control regime of the seller's pack: classification, status (ok, needs classification, needs decision, licence insufficient, catch-all flagged), the decision (no licence needed with the reason, or the covering licence; catch-all answers for unlisted items, owner override of a "yes"); confirming and filing the export declaration wait for every line | P1 | New |
 | SMP-01 | Samples | Page | /sales/samples | Samples by status, buyer and enquiry; courier and tracking number; feedback due | P1 | New |
 | SMP-02 | Sample record | Page | /sales/samples/[id] | Lines, dispatch, feedback, cost (roles that see costs), enquiry and quotation links, files, notes, history; actions: prepare, dispatch, record feedback, convert to quotation, cancel | P1 | New |
 | SMP-03 | Request a sample | Dialog | — | Buyer, enquiry, products and quantities, required by, ship-to address, cost | P1 | New |
