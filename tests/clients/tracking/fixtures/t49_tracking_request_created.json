@@ -1,0 +1,27 @@
+{
+ "data": {
+  "id": "ba4cb904-827f-4038-8e31-1e92b3356218",
+  "type": "tracking_request",
+  "attributes": {
+   "request_number": "SYNBL000023",
+   "request_type": "bill_of_lading",
+   "scac": "MSCU",
+   "ref_numbers": [],
+   "created_at": "2020-04-04T16:13:35-07:00",
+   "updated_at": "2020-04-04T17:13:35-07:00",
+   "status": "pending",
+   "failed_reason": null
+  },
+  "relationships": {
+   "tracked_object": {
+    "data": null
+   },
+   "customer": {
+    "data": null
+   }
+  },
+  "links": {
+   "self": "/v2/tracking_requests/ba4cb904-827f-4038-8e31-1e92b3356218"
+  }
+ }
+}

@@ -1872,33 +1872,26 @@ items:
   - id: ENG-TERMINAL49
     country: global
     topic: Terminal49 API details
-    assumed: Event ids, content type, duplicate-request answers, include names, cancel endpoint and webhook signature header are as coded.
+    assumed: Checked against the OpenAPI 0.2.0 and guides on 2026-12-06 (#320); only whether a new estimated_event id is issued per ETA change is open (we key estimates by id and time, which is safe either way). ADR 0055 still lists the duplicate-request answer, now documented as a failed request with reason duplicate.
     used_in: Container tracking (ADR 0055).
     why: Tracking could duplicate or miss events.
-    source: Terminal49 API docs and a live account.
+    source: Terminal49 API reference and webhook guides; a live account to watch an ETA change.
     expert: engineer
     anchors:
-      - {path: app/clients/tracking/terminal49.py, text: "Unverified details are marked"}
       - {path: app/clients/tracking/terminal49.py, text: "estimated_event id"}
-      - {path: app/clients/tracking/terminal49.py, text: "application/vnd.api+json"}
-      - {path: app/clients/tracking/terminal49.py, text: "second request for a number already tracked"}
-      - {path: app/clients/tracking/terminal49.py, text: "accepted `include` names"}
-      - {path: app/clients/tracking/terminal49.py, text: "cancel a tracking request"}
-      - {path: docs/adr/0055-*.md, text: "Notification-Signature"}
       - {path: docs/adr/0055-*.md, text: "duplicate tracking request"}
   - id: ENG-DCSA
     country: global
     topic: DCSA track-and-trace details
-    assumed: Polling parameter names, event subscriptions and carrier authentication are as coded.
+    assumed: "Polling, subscription and callback details follow the DCSA T&T 2.2.0 OpenAPI (checked 2026-12-06, #320). Open - which key a carrier signs callbacks with (decoded secret bytes or the Base64 text; both are accepted), which authentication each real carrier uses (per-carrier settings), and whether carriers have moved to T&T v3, whose spec is not public. Callbacks do not name the carrier, so any configured carrier secret verifies any callback."
     used_in: Carrier tracking through DCSA APIs.
     why: Carriers differ; polling or subscriptions could fail.
-    source: DCSA Track & Trace 2.2 specification and each carrier's portal.
+    source: DCSA Track & Trace specification (SwaggerHub dcsaorg/DCSA_TNT, reference.dcsa.org) and each carrier's portal.
     expert: engineer
     anchors:
       - {path: docs/plans/AI-agentic.md, text: "DCSA Booking and Track & Trace adapters"}
-      - {path: app/clients/tracking/dcsa.py, text: "polling query parameter names"}
-      - {path: app/clients/tracking/dcsa.py, text: "POST /event-subscriptions"}
-      - {path: app/clients/tracking/dcsa.py, text: "carriers differ"}
+      - {path: app/clients/tracking/dcsa.py, text: "which key the carrier signs with"}
+      - {path: docs/adr/0055-*.md, text: "Notification-Signature"}
   - id: ENG-KMS
     country: global
     topic: AWS KMS adapter for field encryption
@@ -1915,14 +1908,12 @@ items:
   - id: ENG-MAILER
     country: global
     topic: Production mailer
-    assumed: A transactional mailer (Amazon SES v2) will be wired per cell; MAILER_PROVIDER=none until then.
+    assumed: The SES v2 adapter is built (MAILER_PROVIDER=ses); it needs a verified sending domain and production access per cell, else MAILER_PROVIDER=none.
     used_in: Member notifications and export links (ADR 0076).
-    why: Notification emails aren't sent in production until wired.
+    why: Notification emails aren't sent from a cell until its SES domain and region are set up.
     source: Amazon SES v2 SendEmail API.
     expert: engineer
     anchors:
-      - {path: app/clients/mailer/factory.py, text: "the production transactional mailer"}
-      - {path: .env.example, text: "a production transactional mailer"}
       - {path: docs/adr/0076-*.md, text: "the production mailer"}
   - id: ENG-MULTIPART-UPLOAD
     country: global
@@ -3725,6 +3716,33 @@ items:
     anchors:
       - {path: app/packs/eu/pl_evidence.py, text: "Polish quarterly filers (art. 99 ust. 2 and 3)"}
   # --- end #515
+
+  # --- #98 web push (ADR 0432)
+  - id: ENG-WEB-PUSH-LIVE
+    country: global
+    topic: Web push against the real push services (FCM, Mozilla autopush, Apple) with our VAPID keys
+    assumed: pywebpush 2.5.0 signs with VAPID and encrypts with aes128gcm so every browser's push service accepts it (tested against a local key pair and a stubbed HTTP call only); 404 and 410 mean the subscription is gone.
+    used_in: Browser push notifications for approvals, cut-offs, overdue payments and mentions (`notification.push`).
+    why: A rejected key or a changed status code would silently stop every push, or keep sending to dead devices.
+    source: RFC 8030, RFC 8291, RFC 8292; a test push from a staging deployment to Chrome, Firefox and Safari with the production VAPID key pair.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0432-*.md, text: "behaviour against a real push service"}
+  # --- end #98
+  # --- #321 shipsgo
+  - id: ENG-SHIPSGO
+    country: global
+    topic: ShipsGo ocean tracking API details
+    assumed: A bill of lading is registered as a booking number, and a booking number without a carrier code is accepted (ShipsGo detects the carrier). Free time and vessel positions are not offered.
+    used_in: Container tracking with TRACKING_PROVIDER=shipsgo (ADR 0415).
+    why: A bill-of-lading or carrier-less subscription could be refused (422) and never track; the owner activates the provider only after a live check.
+    source: ShipsGo API v2 reference (https://api.shipsgo.com/docs/v2/) and a live account.
+    expert: engineer
+    anchors:
+      - {path: app/clients/tracking/shipsgo.py, text: "Unverified details are marked"}
+      - {path: app/clients/tracking/shipsgo.py, text: "detects it when"}
+      - {path: app/clients/tracking/shipsgo.py, text: "ShipsGo has no bill-of-lading field"}
+  # --- end #321 shipsgo
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
