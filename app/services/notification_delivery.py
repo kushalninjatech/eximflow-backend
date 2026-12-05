@@ -76,3 +76,34 @@ def _may_read(member: Member, record_type: str) -> bool:
     except ValueError:
         return True  # approvals and exports: not a record kind (decided when produced)
     return spec.inherits_access or spec.read in member.permissions
+
+
+# --- #98 web push (ADR 0432)
+MEMBER_DEVICE_MOVED = "push_device_moved"
+
+
+async def push_recipient_problem(
+    notifications: NotificationRepository,
+    members: MemberDirectory,
+    *,
+    user_id: uuid.UUID,
+    notification_id: uuid.UUID,
+) -> str | None:
+    """None when a push about this notification may go to a device registered by `user_id` now;
+    otherwise the reason. The device must still belong to the notification's recipient (a browser
+    another member signed in on is theirs now), who must still be an active member allowed to
+    read the record it is about."""
+    row = await notifications.get(notification_id)
+    if row is None:
+        return MEMBER_INACTIVE
+    if row.recipient_id != user_id:
+        return MEMBER_DEVICE_MOVED
+    member = (await members.by_ids([user_id])).get(user_id)
+    if member is None:
+        return MEMBER_INACTIVE
+    if row.subject_type is not None and not _may_read(member, row.subject_type):
+        return MEMBER_NO_ACCESS
+    return None
+
+
+# --- end #98

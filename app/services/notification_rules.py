@@ -37,6 +37,7 @@ from app.repositories.activity import EventRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.event_hooks import HookScope
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
+from app.repositories.push_subscription import PushSubscriptionRepository
 from app.repositories.records import (
     CommentRepository,
     Member,
@@ -46,7 +47,8 @@ from app.repositories.records import (
 from app.repositories.reliability import OutboxRepository
 from app.repositories.subjects import SubjectRepository
 from app.services.comment_service import excerpt
-from app.services.notification_prefs import channels_for
+from app.services.notification_prefs import channels_for, push_enabled
+from app.services.push_service import enqueue_pushes
 
 HOOK_NAME = "notifications"
 
@@ -531,6 +533,14 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
     outbox = scope.repo(OutboxRepository)
     events = scope.repo(EventRepository)
     email_on = get_settings().mailer_provider != "none"
+    # --- #98 web push: devices of the recipients, only when push is configured (ADR 0432).
+    push_on = get_settings().web_push_enabled
+    devices = (
+        await scope.repo(PushSubscriptionRepository).active_for_users(list(wanted))
+        if push_on
+        else {}
+    )
+    # --- end #98
     actor = members.get(event.actor_id) if event.actor_id else None
     created = 0
     costly = await _cost_bearing(scope, drafts)
@@ -546,7 +556,10 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
                 continue
             in_app, email = channels_for(prefs.get(recipient), draft.kind)
             email = email and email_on
-            if not (in_app or email):
+            subscriptions = (
+                devices.get(recipient, []) if push_enabled(prefs.get(recipient), draft.kind) else []
+            )
+            if not (in_app or email or subscriptions):
                 continue
             row = await notifications.add_once(
                 Notification(
@@ -567,6 +580,14 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
             if row is None:
                 continue
             created += 1
+            await enqueue_pushes(
+                outbox,
+                tenant_id=ctx.tenant_id,
+                kind=draft.kind,
+                notification_id=row.id,
+                subscriptions=subscriptions,
+                now=row.created_at,
+            )
             if email:
                 await outbox.enqueue(
                     tenant_id=ctx.tenant_id,
