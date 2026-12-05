@@ -4,12 +4,20 @@ sales orders, shipments, invoices and payments. All data is synthetic."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
+from sqlalchemy import delete, select
 
+from app.core.constants import ActorType
+from app.core.tenancy import TenantContext
+from app.db.session import tenant_session
+from app.models.company import CompanyRegistration
+from app.repositories.entity import LegalEntityRepository
 from tests.integration.conftest import Workspace
 
 API = "/api/v1"
@@ -141,13 +149,68 @@ async def shipment(
     return await post(client, f"{API}/shipments", body, ws.headers())
 
 
+# An Indian seller issues a commercial invoice under its pack's default treatment, export under
+# LUT, only while it holds a live LUT (#60). The helpers that issue invoices file one first.
+PREMISE_LUT = "AD2703260000001"  # synthetic ARN; no test files this number itself
+
+
+async def live_lut(ws: Workspace) -> uuid.UUID | None:
+    """File a live LUT (no start, valid to 2099) on the default entity of an Indian workspace
+    unless that entity already holds a LUT. It goes straight into the table, so it schedules no
+    reminder, writes no audit or event and isn't printed on documents. The id when one was filed
+    here; None for another country or when a LUT is already on file."""
+    context = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(context, ws.sessions) as s:
+        entity = await LegalEntityRepository(s).default()
+        if entity.country.strip().upper() != "IN":
+            return None
+        held = select(CompanyRegistration.id).where(
+            CompanyRegistration.entity_id == entity.id,
+            CompanyRegistration.type_code == "LUT",
+            CompanyRegistration.archived_at.is_(None),
+        )
+        if (await s.execute(held.limit(1))).first() is not None:
+            return None
+        lut = CompanyRegistration(
+            tenant_id=ws.tenant_id,
+            entity_id=entity.id,
+            country="IN",
+            type_code="LUT",
+            number=PREMISE_LUT,
+            valid_to=date(2099, 3, 31),
+            print_on_documents=False,
+        )
+        s.add(lut)
+        await s.flush()
+        return lut.id
+
+
+@asynccontextmanager
+async def lut_while_issuing(ws: Workspace) -> AsyncIterator[None]:
+    """A live LUT only for the block, for a test that files its own LUT afterwards."""
+    filed = await live_lut(ws)
+    try:
+        yield
+    finally:
+        if filed is not None:
+            context = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+            async with tenant_session(context, ws.sessions) as s:
+                await s.execute(delete(CompanyRegistration).where(CompanyRegistration.id == filed))
+
+
 async def invoice(
     client: httpx.AsyncClient,
     ws: Workspace,
     so_id: str,
     headers: dict[str, str] | None = None,
+    *,
+    lut: bool = True,
     **kw: Any,
 ) -> dict[str, Any]:
+    """POST /invoices (issued unless `draft=True`). With `lut` (the default) an Indian seller
+    holds a live LUT first, also for a draft the test may finalise itself."""
+    if lut:
+        await live_lut(ws)
     return await post(client, INVOICES, {"sales_order_id": so_id, **kw}, headers or ws.headers())
 
 

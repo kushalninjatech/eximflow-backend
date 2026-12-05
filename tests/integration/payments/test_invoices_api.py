@@ -21,11 +21,18 @@ from tests.integration.payments.support import (
     PAYMENTS,
     customer,
     invoice,
+    live_lut,
     ok,
     receivable,
     sales_order,
     shipment,
 )
+
+
+@pytest.fixture
+async def lut(ws: Workspace) -> None:
+    """A live LUT for a test that issues an invoice without the payments helpers (#60)."""
+    await live_lut(ws)
 
 
 @pytest.fixture(autouse=True)
@@ -153,6 +160,7 @@ async def test_invoice_validation(client: httpx.AsyncClient, ws: Workspace) -> N
         assert r.status_code == code, (body, r.text)
 
 
+@pytest.mark.usefixtures("lut")
 async def test_idempotent_invoice_create(client: httpx.AsyncClient, ws: Workspace) -> None:
     cust = await customer(client, ws)
     so = await sales_order(client, ws, cust)

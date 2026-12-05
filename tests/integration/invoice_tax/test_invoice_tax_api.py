@@ -86,7 +86,8 @@ async def _invoice(
 
 
 async def _draft(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> dict[str, Any]:
-    return await _invoice(client, ws, draft=True, **kw)
+    # No LUT with a draft (test_ac1_default_without_a_live_lut); `finalize` files one.
+    return await _invoice(client, ws, draft=True, lut=False, **kw)
 
 
 async def _live_lut(client: httpx.AsyncClient, ws: Workspace) -> None:

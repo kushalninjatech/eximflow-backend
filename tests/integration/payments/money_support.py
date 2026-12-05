@@ -14,7 +14,7 @@ from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
-from tests.integration.payments.support import API, INVOICES, PAYMENTS, if_match, ok
+from tests.integration.payments.support import API, INVOICES, PAYMENTS, if_match, live_lut, ok
 
 IRMS = f"{API}/irms"
 EBRCS = f"{API}/ebrcs"
@@ -48,6 +48,7 @@ async def finalize(
     body: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    await live_lut(ws)  # an Indian seller issues under a live LUT (#60)
     r = await client.post(
         f"{INVOICES}/{invoice['id']}/finalize",
         json=body or {},
