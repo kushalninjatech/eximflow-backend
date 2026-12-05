@@ -1,6 +1,6 @@
 # EximFlow screen inventory
 
-*1 Dec 2026. Lists every screen, tab, dialog, drawer, wizard step and print layout in the core product, plus the AI screens that already exist. Read it with [SCOPE_OF_WORK.md](SCOPE_OF_WORK.md) and [CORE_PRODUCT_CHECKLIST.md](CORE_PRODUCT_CHECKLIST.md).*
+*Updated 6 Dec 2026. Lists every screen, tab, dialog, drawer, wizard step and print layout in the core product, plus the AI screens that already exist. Read it with [SCOPE_OF_WORK.md](SCOPE_OF_WORK.md) and [CORE_PRODUCT_CHECKLIST.md](CORE_PRODUCT_CHECKLIST.md).*
 
 **Columns**
 - **Type:**
@@ -18,7 +18,7 @@
   - P1 = soon after core.
   - P2 = later.
   - AI = an AI screen, switched on once its manual twin exists.
-- **Today:** the build state, measured from the frontend repo (`dev`) by `scripts/screen_inventory_status.py`.
+- **Today:** the build state, measured by `scripts/screen_inventory_status.py` from the frontend checkout on branch `feat/showcase-sign-in` at commit `e7d607f` (6 Dec 2026), not from `dev`. Built-real, Built-mock and Partial are judged from the screen's own section of its files and its main API module (helper modules such as pickers do not count).
   - Built-real = the screen exists and its main data is real.
   - Built-mock = the screen exists and its main data is still a mock (`// MOCK: <METHOD path> not in openapi.json`).
   - Partial = the screen exists and some sections are mock.
@@ -31,22 +31,22 @@ How to refresh: `uv run python scripts/screen_inventory_status.py --fe <frontend
 
 <!-- screen-counts:start -->
 
-**358 screens.** By state: Built-real 64, Built-mock 39, Partial 229, New 26.
+**358 screens.** By state: Built-real 106, Built-mock 117, Partial 109, New 26.
 
 | Phase | Built-real | Built-mock | Partial | New | All |
 |---|---|---|---|---|---|
-| C0 | 18 | 1 | 35 | 3 | 57 |
-| C1 | 4 | 0 | 46 | 0 | 50 |
-| C2 | 12 | 0 | 32 | 0 | 44 |
-| C3 | 10 | 0 | 13 | 0 | 23 |
-| C4 | 4 | 0 | 18 | 0 | 22 |
-| C5 | 0 | 1 | 12 | 0 | 13 |
-| C6 | 1 | 4 | 3 | 0 | 8 |
-| C7 | 2 | 2 | 8 | 0 | 12 |
-| P1 | 12 | 16 | 44 | 22 | 94 |
-| P2 | 0 | 6 | 4 | 0 | 10 |
-| AI | 1 | 9 | 14 | 1 | 25 |
-| All | 64 | 39 | 229 | 26 | 358 |
+| C0 | 24 | 8 | 22 | 3 | 57 |
+| C1 | 16 | 17 | 17 | 0 | 50 |
+| C2 | 14 | 5 | 25 | 0 | 44 |
+| C3 | 15 | 1 | 7 | 0 | 23 |
+| C4 | 5 | 16 | 1 | 0 | 22 |
+| C5 | 8 | 3 | 2 | 0 | 13 |
+| C6 | 1 | 6 | 1 | 0 | 8 |
+| C7 | 2 | 10 | 0 | 0 | 12 |
+| P1 | 17 | 33 | 22 | 22 | 94 |
+| P2 | 1 | 7 | 2 | 0 | 10 |
+| AI | 3 | 11 | 10 | 1 | 25 |
+| All | 106 | 117 | 109 | 26 | 358 |
 
 <!-- screen-counts:end -->
 
@@ -72,24 +72,24 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SH-07 | Profile and preferences | Page | /settings/profile | Name, phone, signature image, language, time zone, notification preferences | C0 | Built-real | — |
 | SH-08 | Find on page | Drawer | Cmd/Ctrl+F | Find within long records | C0 | New | E14 |
 | SH-09 | Keyboard shortcuts | Dialog | ? | List of shortcuts | P1 | Built-real | — |
-| ST-01 | Not found | State | /404 | Record or page missing, link back | C0 | Partial | E14 |
+| ST-01 | Not found | State | /404 | Record or page missing, link back | C0 | Built-real | — |
 | ST-02 | Error | State | — | Something failed, retry, report | C0 | Partial | E14 |
 | ST-03 | No access | State | — | Role doesn't allow this; who to ask | C0 | Partial | E14 |
-| ST-04 | Workspace suspended | State | — | Billing or admin hold message | C0 | Partial | E14 |
+| ST-04 | Workspace suspended | State | — | Billing or admin hold message | C0 | Built-real | — |
 | ST-05 | Offline / reconnecting | State | — | Banner while the connection is lost | P1 | Built-real | — |
 
 ## B — Onboarding
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| ONB-01 | Company details | Step | /onboarding | Legal name, address, logo, IEC/GSTIN (validated by pack), base currency, fiscal year | C0 | Partial | E02 |
-| ONB-02 | Bank account | Step | /onboarding | Main receiving bank account (SWIFT, account, AD code) for PI and invoices | C0 | Partial | E02 |
-| ONB-03 | Team | Step | /onboarding | Invite colleagues with roles | C0 | Partial | E02 |
-| ONB-04 | Import data | Step | /onboarding | Upload parties and products (opens the import wizard, IMX-02) | C0 | Partial | E02 |
-| ONB-05 | Connect email and WhatsApp | Step | /onboarding | Optional; can be skipped | C3 | Partial | E02 |
-| ONB-06 | Trade lanes | Step | /onboarding | Main products × destinations, which install starter rule packs | C2 | Partial | E02 |
-| ONB-07 | Ready | Step | /onboarding | Summary and the getting-started checklist | C0 | Partial | E02 |
-| ONB-08 | Getting-started checklist | Panel | / | First quote, first shipment, first document, invite team; dismissible | P1 | Partial | E02 |
+| ONB-01 | Company details | Step | /onboarding | Legal name, address, logo, IEC/GSTIN (validated by pack), base currency, fiscal year | C0 | Built-mock | E02 |
+| ONB-02 | Bank account | Step | /onboarding | Main receiving bank account (SWIFT, account, AD code) for PI and invoices | C0 | Built-mock | E02 |
+| ONB-03 | Team | Step | /onboarding | Invite colleagues with roles | C0 | Built-mock | E02 |
+| ONB-04 | Import data | Step | /onboarding | Upload parties and products (opens the import wizard, IMX-02) | C0 | Built-mock | E02 |
+| ONB-05 | Connect email and WhatsApp | Step | /onboarding | Optional; can be skipped | C3 | Built-mock | E02 |
+| ONB-06 | Trade lanes | Step | /onboarding | Main products × destinations, which install starter rule packs | C2 | Built-mock | E02 |
+| ONB-07 | Ready | Step | /onboarding | Summary and the getting-started checklist | C0 | Built-mock | E02 |
+| ONB-08 | Getting-started checklist | Panel | / | First quote, first shipment, first document, invite team; dismissible | P1 | Built-mock | E02 |
 
 ## C — Home and work
 
@@ -146,7 +146,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | PRD-03c | Units and packing | Tab | /products/[id]/packing | Units with conversions; packing configurations (type, net/tare/gross, dimensions, per pallet, per container) | C1 | Partial | E02 |
 | PRD-03d | Dangerous goods | Tab | /products/[id]/dg | UN no., proper shipping name, class, packing group, flash point, EmS, marine pollutant | C1 | Partial | E02 |
 | PRD-03e | Specifications | Tab | /products/[id]/specs | Parameters with method, unit and limits; used to generate a CoA | P1 | Partial | E02 |
-| PRD-03f | Certificates and SDS | Tab | /products/[id]/certificates | Halal, GMP, REACH, safety data sheets with expiry | P1 | Partial | E02 |
+| PRD-03f | Certificates and SDS | Tab | /products/[id]/certificates | Halal, GMP, REACH, safety data sheets with expiry | P1 | Built-real | — |
 | PRD-03g | Suppliers | Tab | /products/[id]/suppliers | Approved suppliers, last price, lead time, MOQ | P1 | Partial | E02 |
 | PRD-03h | Price history | Tab | /products/[id]/prices | Past quotations and orders by buyer | C1 | Partial | E02 |
 | PRD-14 | Export control | Tab | /products/[id]/export-control | Classification per control-list regime of the workspace's packs (code or not listed, e.g. EAR99), list version, method, evidence, review date | P1 | New | E06 |
@@ -154,45 +154,45 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | PRD-05 | HS code picker | Dialog | — | Search the tariff by code or words; national digits per pack | C1 | Partial | E02 |
 | PRD-06 | Specification parameter | Dialog | — | Add or edit a spec line | P1 | Partial | E02 |
 | PRL-01 | Price lists | Page | /price-lists | Lists with currency, Incoterm basis, validity, status | C1 | Built-real | — |
-| PRL-02 | Price list editor | Page | /price-lists/[id] | Header, lines grid (product, packing, MOQ, price, quantity breaks), buyers and countries it applies to | C1 | Partial | E02 |
-| PRL-03 | Bulk price change | Dialog | — | Change all or filtered lines by % or amount, preview | C1 | Partial | E02 |
-| PRL-04 | Clone price list | Dialog | — | New name, currency, validity | C1 | Partial | E02 |
+| PRL-02 | Price list editor | Page | /price-lists/[id] | Header, lines grid (product, packing, MOQ, price, quantity breaks), buyers and countries it applies to | C1 | Built-real | — |
+| PRL-03 | Bulk price change | Dialog | — | Change all or filtered lines by % or amount, preview | C1 | Built-real | — |
+| PRL-04 | Clone price list | Dialog | — | New name, currency, validity | C1 | Built-real | — |
 
 ## F — Sales
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| SAL-01 | Sales pipeline | Page | /sales | Board and list of enquiries, quotations and orders by stage; value per stage; replaces today's Orders board | C1 | Partial | E02 |
-| ENQ-01 | Enquiries | Page | /sales/enquiries | List by status, owner, source; new; import | C1 | Partial | E02 |
-| ENQ-02 | New enquiry | Dialog | — | Buyer (or new prospect), source, agent, lines (product or free text, qty, target price), destination, Incoterm, required by | C1 | Partial | E02 |
-| ENQ-03 | Enquiry record | Page | /sales/enquiries/[id] | Lines, follow-ups, linked quotations, messages, history; actions: quote, mark lost | C1 | Partial | E02 |
-| ENQ-04 | Mark lost | Dialog | — | Reason and note | C1 | Partial | E02 |
-| ENQ-05 | Log follow-up | Dialog | — | Call, email or meeting note with next date | C1 | Partial | E02 |
-| ENQ-06 | AI analysis | Panel | /sales/enquiries/[id] | Requirement read by AI with confidence; fills the quotation | AI | Partial | E05 |
-| QUO-01 | Quotations | Page | /sales/quotations | List by status, buyer, validity; expiring soon | C1 | Partial | E02 |
-| QUO-02 | Quotation editor | Page | /sales/quotations/[id] | Header (buyer, currency, Incoterm + place, payment terms, validity), lines (product picker, packing, qty, price, HS), freight and insurance, terms, totals, margin indicator | C1 | Partial | E02 |
-| QUO-03 | Cost sheet | Tab | /sales/quotations/[id]/costing | Cost elements by basis, FX rate, incentives, Incoterm ladder EXW → FOB → CFR/CIF → DAP/DDP, reverse calculation from target price | C1 | Partial | E02 |
-| QUO-04 | Quotation preview | Focus | /sales/quotations/[id]/preview | PDF on letterhead; download | C1 | Partial | E02 |
-| QUO-05 | Revise quotation | Dialog | — | Reason; creates v2 and keeps v1 read-only | C1 | Partial | E02 |
-| QUO-06 | Version compare | Drawer | — | Side-by-side diff of two versions | P1 | Partial | E02 |
-| QUO-07 | Request margin approval | Dialog | — | Sent to an approver when margin is below the floor | C1 | Partial | E02 |
-| QUO-08 | Record buyer response | Dialog | — | Accepted, rejected or counter-offer per line | C1 | Partial | E02 |
-| QUO-09 | Convert to sales order | Dialog | — | Confirm lines, buyer PO number, attach PO | C1 | Partial | E02 |
-| SO-01 | Sales orders | Page | /sales/orders | List and board by status; shipped vs balance per order | C1 | Partial | E02 |
-| SO-02 | Sales order record | Page | /sales/orders/[id] | Header with status and actions (amend, issue PI, create shipment, create POs, cancel, short-close) | C1 | Partial | E02 |
-| SO-02a | Overview and terms | Tab | /sales/orders/[id] | Buyer PO, consignee, notify, Incoterm, payment terms (advance %, LC), tolerance, inspection, marking | C1 | Partial | E02 |
-| SO-02b | Lines and schedule | Tab | /sales/orders/[id]/lines | Lines with ordered, shipped and balance; delivery schedule for partial shipments | C1 | Partial | E02 |
-| SO-02c | Documents required | Tab | /sales/orders/[id]/documents | Checklist from rule packs, buyer profile and LC | C2 | Partial | E02 |
-| SO-02d | Purchasing | Tab | /sales/orders/[id]/purchasing | Linked supplier POs and their status | C1 | Partial | E02 |
-| SO-02e | Shipments | Tab | /sales/orders/[id]/shipments | Linked shipments and quantities | C2 | Partial | E02 |
-| SO-02f | Payments | Tab | /sales/orders/[id]/payments | Advances, LC link, invoices | C5 | Partial | E02 |
-| SO-02g | History | Tab | /sales/orders/[id]/history | Amendments and audit trail | C1 | Partial | E02 |
-| SO-03 | Attach buyer PO | Dialog | — | Upload, PO number and date | C1 | Partial | E02 |
-| SO-04 | Amend order | Dialog | — | Change fields with reason; new version | C1 | Partial | E02 |
-| SO-05 | Cancel or short-close | Dialog | — | Lines and quantities, reason | C1 | Partial | E02 |
-| SO-06 | Create shipment from order | Dialog | — | Pick lines and quantities, or combine with other orders for the same buyer | C2 | Partial | E02 |
-| SO-07 | Create purchase orders | Dialog | — | Split lines by supplier, set costs and dates | C1 | Partial | E02 |
-| SO-08 | Credit check | Panel | — | Exposure vs limit when confirming an order | P1 | Partial | E02 |
+| SAL-01 | Sales pipeline | Page | /sales | Board and list of enquiries, quotations and orders by stage; value per stage; replaces today's Orders board | C1 | Built-mock | E02 |
+| ENQ-01 | Enquiries | Page | /sales/enquiries | List by status, owner, source; new; import | C1 | Built-mock | E02 |
+| ENQ-02 | New enquiry | Dialog | — | Buyer (or new prospect), source, agent, lines (product or free text, qty, target price), destination, Incoterm, required by | C1 | Built-real | — |
+| ENQ-03 | Enquiry record | Page | /sales/enquiries/[id] | Lines, follow-ups, linked quotations, messages, history; actions: quote, mark lost | C1 | Built-real | — |
+| ENQ-04 | Mark lost | Dialog | — | Reason and note | C1 | Built-mock | E02 |
+| ENQ-05 | Log follow-up | Dialog | — | Call, email or meeting note with next date | C1 | Built-real | — |
+| ENQ-06 | AI analysis | Panel | /sales/enquiries/[id] | Requirement read by AI with confidence; fills the quotation | AI | Built-real | — |
+| QUO-01 | Quotations | Page | /sales/quotations | List by status, buyer, validity; expiring soon | C1 | Built-mock | E02 |
+| QUO-02 | Quotation editor | Page | /sales/quotations/[id] | Header (buyer, currency, Incoterm + place, payment terms, validity), lines (product picker, packing, qty, price, HS), freight and insurance, terms, totals, margin indicator | C1 | Built-real | — |
+| QUO-03 | Cost sheet | Tab | /sales/quotations/[id]/costing | Cost elements by basis, FX rate, incentives, Incoterm ladder EXW → FOB → CFR/CIF → DAP/DDP, reverse calculation from target price | C1 | Built-real | — |
+| QUO-04 | Quotation preview | Focus | /sales/quotations/[id]/preview | PDF on letterhead; download | C1 | Built-mock | E02 |
+| QUO-05 | Revise quotation | Dialog | — | Reason; creates v2 and keeps v1 read-only | C1 | Built-real | — |
+| QUO-06 | Version compare | Drawer | — | Side-by-side diff of two versions | P1 | Built-real | — |
+| QUO-07 | Request margin approval | Dialog | — | Sent to an approver when margin is below the floor | C1 | Built-real | — |
+| QUO-08 | Record buyer response | Dialog | — | Accepted, rejected or counter-offer per line | C1 | Built-real | — |
+| QUO-09 | Convert to sales order | Dialog | — | Confirm lines, buyer PO number, attach PO | C1 | Built-real | — |
+| SO-01 | Sales orders | Page | /sales/orders | List and board by status; shipped vs balance per order | C1 | Built-mock | E02 |
+| SO-02 | Sales order record | Page | /sales/orders/[id] | Header with status and actions (amend, issue PI, create shipment, create POs, cancel, short-close) | C1 | Built-mock | E02 |
+| SO-02a | Overview and terms | Tab | /sales/orders/[id] | Buyer PO, consignee, notify, Incoterm, payment terms (advance %, LC), tolerance, inspection, marking | C1 | Built-mock | E02 |
+| SO-02b | Lines and schedule | Tab | /sales/orders/[id]/lines | Lines with ordered, shipped and balance; delivery schedule for partial shipments | C1 | Built-mock | E02 |
+| SO-02c | Documents required | Tab | /sales/orders/[id]/documents | Checklist from rule packs, buyer profile and LC | C2 | Built-mock | E02 |
+| SO-02d | Purchasing | Tab | /sales/orders/[id]/purchasing | Linked supplier POs and their status | C1 | Built-mock | E02 |
+| SO-02e | Shipments | Tab | /sales/orders/[id]/shipments | Linked shipments and quantities | C2 | Built-mock | E02 |
+| SO-02f | Payments | Tab | /sales/orders/[id]/payments | Advances, LC link, invoices | C5 | Built-mock | E02 |
+| SO-02g | History | Tab | /sales/orders/[id]/history | Amendments and audit trail | C1 | Built-mock | E02 |
+| SO-03 | Attach buyer PO | Dialog | — | Upload, PO number and date | C1 | Built-mock | E02 |
+| SO-04 | Amend order | Dialog | — | Change fields with reason; new version | C1 | Built-mock | E02 |
+| SO-05 | Cancel or short-close | Dialog | — | Lines and quantities, reason | C1 | Built-mock | E02 |
+| SO-06 | Create shipment from order | Dialog | — | Pick lines and quantities, or combine with other orders for the same buyer | C2 | Built-mock | E02 |
+| SO-07 | Create purchase orders | Dialog | — | Split lines by supplier, set costs and dates | C1 | Built-mock | E02 |
+| SO-08 | Credit check | Panel | — | Exposure vs limit when confirming an order | P1 | Built-mock | E02 |
 | SO-02h | Buyer PO | Tab | /sales/orders/[id]/buyer-po | The buyer's PO as captured (typed, or read by AI with the quote and box of every value), its differences from the quotation by severity, a decision on each (accept, or ask the buyer to amend), revisions; confirming waits for every decision | P1 | New | E10 |
 | SO-02i | Export control | Tab | /sales/orders/[id]/export-control | Each line under each export-control regime of the seller's pack: classification, status (ok, needs classification, needs decision, licence insufficient, catch-all flagged), the decision (no licence needed with the reason, or the covering licence; catch-all answers for unlisted items, owner override of a "yes"); confirming and filing the export declaration wait for every line | P1 | New | E06 |
 | SMP-01 | Samples | Page | /sales/samples | Samples by status, buyer and enquiry; courier and tracking number; feedback due | P1 | New | E10 |
@@ -200,8 +200,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SMP-03 | Request a sample | Dialog | — | Buyer, enquiry, products and quantities, required by, ship-to address, cost | P1 | New | E10 |
 | SMP-04 | Dispatch sample | Dialog | — | Courier, tracking number, date, courier cost, when to ask for feedback | P1 | New | E10 |
 | SMP-05 | Record sample feedback | Dialog | — | Approved or rejected, notes, date received | P1 | New | E10 |
-| PI-01 | Proforma editor | Page | /sales/orders/[id]/proforma | Generated from the order; bank details, advance %, beneficiary details for LC; draft or final | C1 | Partial | E02 |
-| PI-02 | Proforma preview | Focus | — | PDF; download; send | C1 | Partial | E02 |
+| PI-01 | Proforma editor | Page | /sales/orders/[id]/proforma | Generated from the order; bank details, advance %, beneficiary details for LC; draft or final | C1 | Built-mock | E02 |
+| PI-02 | Proforma preview | Focus | — | PDF; download; send | C1 | Built-mock | E02 |
 
 ## G — Purchasing and stock
 
@@ -213,11 +213,11 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | PO-04 | Record acknowledgement | Dialog | — | Supplier confirmed date, cargo-ready date | C1 | Partial | E02 |
 | PO-05 | Record advance to supplier | Dialog | — | Amount, date, reference | P1 | Partial | E02 |
 | GRN-01 | Goods receipt | Dialog | — | Received, accepted and rejected qty; lot/batch; warehouse | P1 | Partial | E02 |
-| STK-01 | Stock | Page | /stock | Stock by product and lot, expiry, reserved vs free | P1 | Partial | E02 |
-| STK-02 | Lot record | Page | /stock/lots/[id] | Movements, allocations, QC status, CoA | P1 | Partial | E02 |
-| STK-03 | Allocate stock | Dialog | — | Reserve lots to a sales order or shipment | P1 | Partial | E02 |
-| QC-01 | Inspection record | Dialog | — | Agency, date, lots, result, report upload | P1 | Partial | E02 |
-| QC-02 | Certificate of analysis | Focus | — | Spec vs results per batch; generates the CoA PDF | P1 | Partial | E02 |
+| STK-01 | Stock | Page | /stock | Stock by product and lot, expiry, reserved vs free | P1 | Built-mock | E02 |
+| STK-02 | Lot record | Page | /stock/lots/[id] | Movements, allocations, QC status, CoA | P1 | Built-mock | E02 |
+| STK-03 | Allocate stock | Dialog | — | Reserve lots to a sales order or shipment | P1 | Built-mock | E02 |
+| QC-01 | Inspection record | Dialog | — | Agency, date, lots, result, report upload | P1 | Built-mock | E02 |
+| QC-02 | Certificate of analysis | Focus | — | Spec vs results per batch; generates the CoA PDF | P1 | Built-mock | E02 |
 | RFQ-01 | Supplier RFQ and comparison | Page | /purchasing/rfqs | Send RFQ, enter quotes, compare, select | P2 | Partial | E11 |
 | JW-01 | Job work | Page | /purchasing/job-work | Orders by status and job worker; material still at each job worker | P1 | New | E10 |
 | JW-02 | Job work record | Page | /purchasing/job-work/[id] | Job worker, process, expected output, charge; material sent (lot, challan, due back); receipts of output, scrap and returned material; material balance with loss %; linked bills | P1 | New | E10 |
@@ -232,8 +232,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SHP-03a | Plan | Tab | /shipments/[id] | Cut-off clocks, next steps, risk reasons, required documents progress | C2 | Partial | E02 |
 | SHP-03b | Parties and terms | Tab | /shipments/[id]/parties | Shipper, consignee, notify, forwarder, CHA, Incoterm, freight terms, insurance responsibility; editable | C2 | Partial | E02 |
 | SHP-03c | Cargo | Tab | /shipments/[id]/cargo | Lines with product, qty, packages, weights, value, HS; totals | C2 | Partial | E02 |
-| SHP-03d | Booking | Tab | /shipments/[id]/booking | Carrier, booking no., vessel/voyage, ETD/ETA, cut-offs, roll-over history | C2 | Partial | E02 |
-| SHP-03e | Containers and packing | Tab | /shipments/[id]/containers | Containers with seals and VGM; packages allocated; packing-list summary | C2 | Partial | E02 |
+| SHP-03d | Booking | Tab | /shipments/[id]/booking | Carrier, booking no., vessel/voyage, ETD/ETA, cut-offs, roll-over history | C2 | Built-real | — |
+| SHP-03e | Containers and packing | Tab | /shipments/[id]/containers | Containers with seals and VGM; packages allocated; packing-list summary | C2 | Built-real | — |
 | SHP-03f | Documents | Tab | /shipments/[id]/documents | Required checklist (owner, due, status), generated and received documents, generate and upload | C2 | Partial | E02 |
 | SHP-03g | Customs | Tab | /shipments/[id]/customs | CHA job, checklist versions, shipping bill, LEO, EGM | C4 | Partial | E02 |
 | SHP-03h | Tracking | Tab | /shipments/[id]/tracking | Milestones (planned/actual), ETA revisions, transhipment | C2 | Partial | E02 |
@@ -251,15 +251,15 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | SHP-10 | Allocate cargo to containers | Dialog | — | Assign lines or package ranges per container | C2 | Built-real | — |
 | SHP-11 | Packing list builder | Focus | /shipments/[id]/packing-list | Package ranges, net/gross/CBM per package, marks, batches, pallets; totals with override; draft or final | C2 | Built-real | — |
 | SHP-12 | VGM | Dialog | — | Method 1 (weighbridge) or method 2 calculator; signatory; creates the VGM declaration | C2 | Built-real | — |
-| SHP-13 | Shipping instructions | Focus | /shipments/[id]/si | Pre-filled shipper, consignee, notify, cargo, marks, containers, BL type and originals, LC wording; editable; send to forwarder | C2 | Partial | E02 |
+| SHP-13 | Shipping instructions | Focus | /shipments/[id]/si | Pre-filled shipper, consignee, notify, cargo, marks, containers, BL type and originals, LC wording; editable; send to forwarder | C2 | Built-mock | E02 |
 | SHP-14 | Transport document | Dialog | — | BL/AWB: draft received, approved, issued; number, on-board date, originals, telex release | C2 | Built-real | — |
 | SHP-15 | Milestone | Dialog | — | Add milestone or revised ETA with time and remark | C2 | Partial | E02 |
 | SHP-16 | Change status | Dialog | — | Move a status track; shows unmet requirements; hold or cancel needs a reason | C2 | Partial | E02 |
 | SHP-17 | Split or merge | Dialog | — | Split lines into a new shipment or merge two | P1 | Partial | E02 |
 | SHP-18 | Inland trip | Dialog | — | Transporter, vehicle, LR no., e-way bill no. | P1 | Partial | E02 |
 | SHP-19 | Freight quotes | Tab | /shipments/[id]/freight | Request quotes from forwarders, enter replies, compare landed cost, transit time and free days, select | P1 | Partial | E02 |
-| SHP-20 | DG declaration | Focus | — | From product DG data, packages and container | P1 | Partial | E02 |
-| SHP-21 | Share link | Dialog | — | Read-only link to a shipment or document set with expiry | P1 | Partial | E02 |
+| SHP-20 | DG declaration | Focus | — | From product DG data, packages and container | P1 | Built-real | — |
+| SHP-21 | Share link | Dialog | — | Read-only link to a shipment or document set with expiry | P1 | Built-mock | E02 |
 | SHP-22 | Duplicate shipment | Dialog | — | Copy parties, route and lines into a new shipment | P1 | Partial | E02 |
 | SHP-23 | Import shipment | Page | /shipments/[id] | The same file with import tabs: supplier documents, bill of entry, landed cost | P1 | Partial | E06 |
 | SHP-24 | Landed cost | Tab | /shipments/[id]/landed-cost | Import shipment: freight, insurance, duty, taxes and handling allocated to each line; landed cost per unit and per currency | P1 | New | E06 |
@@ -294,48 +294,48 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | CUS-01 | Shipping bills | Page | /customs | Register of shipping bills with LEO, EGM and scheme status | C4 | Built-real | — |
 | CUS-02 | CHA job | Panel | /shipments/[id]/customs | Documents sent to CHA, checklist versions and decision, CHA charges | C4 | Built-real | — |
 | CUS-03 | Review CHA checklist | Dialog | — | Upload the checklist, compare with invoice data, approve or return with corrections | C4 | Built-real | — |
-| CUS-04 | Shipping bill | Dialog | — | SB no., date, port, type, FOB in FC and INR, rate, LUT/IGST, line scheme flags (RoDTEP, drawback, licence) | C4 | Partial | E02 |
+| CUS-04 | Shipping bill | Dialog | — | SB no., date, port, type, FOB in FC and INR, rate, LUT/IGST, line scheme flags (RoDTEP, drawback, licence) | C4 | Built-real | — |
 | CUS-05 | LEO and EGM | Dialog | — | LEO date; EGM number and date | C4 | Built-real | — |
-| CUS-06 | Export declaration (other countries) | Dialog | — | Country-pack fields: EEI/ITN (US), MRN and exit (EU), declaration no. (UAE), pedimento (MX) | P2 | Partial | E11 |
-| CUS-07 | Bill of entry | Dialog | — | Import declaration with duty breakdown, exemptions, licence debits, out-of-charge date | P1 | Partial | E06 |
+| CUS-06 | Export declaration (other countries) | Dialog | — | Country-pack fields: EEI/ITN (US), MRN and exit (EU), declaration no. (UAE), pedimento (MX) | P2 | Built-real | — |
+| CUS-07 | Bill of entry | Dialog | — | Import declaration with duty breakdown, exemptions, licence debits, out-of-charge date | P1 | Built-real | — |
 
 ## K — Letters of credit and bank
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| LC-01 | Letters of credit | Page | /letters-of-credit | Register with amount, utilised, balance, latest shipment date, expiry, days left | C4 | Partial | E02 |
-| LC-02 | New letter of credit | Dialog | — | Paste MT700 to pre-fill, or enter by hand | C4 | Partial | E02 |
-| LC-03 | LC record | Page | /letters-of-credit/[id] | Header with countdowns (latest shipment, expiry, presentation) and actions | C4 | Partial | E02 |
-| LC-03a | Terms | Tab | /letters-of-credit/[id] | MT700 fields grouped: parties, amount and tolerance, dates, shipment, goods description, charges; editable | C4 | Partial | E02 |
-| LC-03b | Required documents | Tab | /letters-of-credit/[id]/documents | Documents and wording per clause; pushed into shipment checklists | C4 | Partial | E02 |
-| LC-03c | Scrutiny | Tab | /letters-of-credit/[id]/scrutiny | Clause-by-clause OK / amend / accept risk with comments | C4 | Partial | E02 |
-| LC-03d | Amendments | Tab | /letters-of-credit/[id]/amendments | Requested and received amendments, accept or reject each | C4 | Partial | E02 |
-| LC-03e | Utilisation | Tab | /letters-of-credit/[id]/utilisation | Linked orders and shipments, drawings, balance | C4 | Partial | E02 |
-| LC-03f | Presentations | Tab | /letters-of-credit/[id]/presentations | Bank submissions under this LC | C4 | Partial | E02 |
-| LC-04 | Request amendment | Dialog | — | Choose clauses and wording; opens the composer to the buyer | C4 | Partial | E02 |
-| LC-05 | Record amendment | Dialog | — | Amendment no., changed fields, accept or reject | C4 | Partial | E02 |
-| LC-06 | Link LC | Dialog | — | Link to sales orders and shipments | C4 | Partial | E02 |
+| LC-01 | Letters of credit | Page | /letters-of-credit | Register with amount, utilised, balance, latest shipment date, expiry, days left | C4 | Built-mock | E02 |
+| LC-02 | New letter of credit | Dialog | — | Paste MT700 to pre-fill, or enter by hand | C4 | Built-mock | E02 |
+| LC-03 | LC record | Page | /letters-of-credit/[id] | Header with countdowns (latest shipment, expiry, presentation) and actions | C4 | Built-mock | E02 |
+| LC-03a | Terms | Tab | /letters-of-credit/[id] | MT700 fields grouped: parties, amount and tolerance, dates, shipment, goods description, charges; editable | C4 | Built-mock | E02 |
+| LC-03b | Required documents | Tab | /letters-of-credit/[id]/documents | Documents and wording per clause; pushed into shipment checklists | C4 | Built-mock | E02 |
+| LC-03c | Scrutiny | Tab | /letters-of-credit/[id]/scrutiny | Clause-by-clause OK / amend / accept risk with comments | C4 | Built-mock | E02 |
+| LC-03d | Amendments | Tab | /letters-of-credit/[id]/amendments | Requested and received amendments, accept or reject each | C4 | Built-mock | E02 |
+| LC-03e | Utilisation | Tab | /letters-of-credit/[id]/utilisation | Linked orders and shipments, drawings, balance | C4 | Built-mock | E02 |
+| LC-03f | Presentations | Tab | /letters-of-credit/[id]/presentations | Bank submissions under this LC | C4 | Built-mock | E02 |
+| LC-04 | Request amendment | Dialog | — | Choose clauses and wording; opens the composer to the buyer | C4 | Built-mock | E02 |
+| LC-05 | Record amendment | Dialog | — | Amendment no., changed fields, accept or reject | C4 | Built-mock | E02 |
+| LC-06 | Link LC | Dialog | — | Link to sales orders and shipments | C4 | Built-mock | E02 |
 | LC-07 | LC terms sheet | Page | /sales/orders/[id]/lc-terms | Before the LC is opened: amount and tolerance, dates and expiry place, shipment terms, ports, documents and conditions we can comply with, each with its source; edit, generate, mark sent, revise; deviations of the received LC are flagged in scrutiny (LC-03c) | P1 | New | E08 |
-| BNK-01 | Bank submissions | Page | /bank-submissions | Bills under LC, D/P, D/A and direct; FBN; submitted, accepted, maturity, overdue | C4 | Partial | E02 |
-| BNK-02 | New bank submission | Dialog | — | Route, bank, shipments, documents, amount, tenor; generates the covering letter | C4 | Partial | E02 |
-| BNK-03 | Discrepancy | Dialog | — | Record a bank discrepancy and its resolution (corrected, waiver sought, waived, refused) | C4 | Partial | E02 |
-| BNK-04 | Acceptance and maturity | Dialog | — | Acceptance date, maturity date, bank reference | C4 | Partial | E02 |
-| BNK-05 | Bank facilities | Page | /settings/bank-facilities | Packing credit, PCFC, bill discounting limits and drawdowns | P2 | Partial | E11 |
+| BNK-01 | Bank submissions | Page | /bank-submissions | Bills under LC, D/P, D/A and direct; FBN; submitted, accepted, maturity, overdue | C4 | Built-mock | E02 |
+| BNK-02 | New bank submission | Dialog | — | Route, bank, shipments, documents, amount, tenor; generates the covering letter | C4 | Built-mock | E02 |
+| BNK-03 | Discrepancy | Dialog | — | Record a bank discrepancy and its resolution (corrected, waiver sought, waived, refused) | C4 | Built-mock | E02 |
+| BNK-04 | Acceptance and maturity | Dialog | — | Acceptance date, maturity date, bank reference | C4 | Built-mock | E02 |
+| BNK-05 | Bank facilities | Page | /settings/bank-facilities | Packing credit, PCFC, bill discounting limits and drawdowns | P2 | Built-mock | E11 |
 
 ## L — Money
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| PAY-01 | Payments overview | Page | /payments | Receivables summary, ageing, due this week, recent receipts, realisation and incentives pending | C5 | Partial | E02 |
-| INV-01 | Invoices | Page | /payments/invoices | Commercial invoices with status, due date, outstanding; list, board, ageing buckets | C5 | Partial | E02 |
-| INV-02 | Invoice record | Page | /payments/invoices/[id] | Generated from the shipment; lines, tax fields from the country pack, due date; receipts allocated; credit notes; PDF | C5 | Partial | E02 |
-| INV-03 | Credit or debit note | Dialog | — | Against an invoice; reason, amount, tax effect | C5 | Partial | E02 |
-| RCP-01 | Receipts | Page | /payments/receipts | Money received with allocation status | C5 | Partial | E02 |
-| RCP-02 | Record receipt | Dialog | — | Date, bank, remitter, amount in FC, foreign bank charges, rate, base amount, IRM/FIRA ref | C5 | Partial | E02 |
-| RCP-03 | Allocate receipt | Dialog | — | Split across invoices and advances; short-payment reasons | C5 | Partial | E02 |
+| PAY-01 | Payments overview | Page | /payments | Receivables summary, ageing, due this week, recent receipts, realisation and incentives pending | C5 | Built-mock | E02 |
+| INV-01 | Invoices | Page | /payments/invoices | Commercial invoices with status, due date, outstanding; list, board, ageing buckets | C5 | Built-real | — |
+| INV-02 | Invoice record | Page | /payments/invoices/[id] | Generated from the shipment; lines, tax fields from the country pack, due date; receipts allocated; credit notes; PDF | C5 | Built-real | — |
+| INV-03 | Credit or debit note | Dialog | — | Against an invoice; reason, amount, tax effect | C5 | Built-real | — |
+| RCP-01 | Receipts | Page | /payments/receipts | Money received with allocation status | C5 | Built-real | — |
+| RCP-02 | Record receipt | Dialog | — | Date, bank, remitter, amount in FC, foreign bank charges, rate, base amount, IRM/FIRA ref | C5 | Built-real | — |
+| RCP-03 | Allocate receipt | Dialog | — | Split across invoices and advances; short-payment reasons | C5 | Built-real | — |
 | AGE-01 | Receivables ageing | Tab | /payments/ageing | Buckets by buyer in FC and base; secured vs unsecured | C5 | Built-mock | E02 |
-| REM-01 | Reminders | Tab | /payments/reminders | Due and overdue invoices; write a reminder from a template; history | C5 | Partial | E02 |
-| FX-01 | Exchange rates | Page | /settings/fx-rates | Rates by date and type (customs, bank, accounting); add or import | C5 | Partial | E02 |
+| REM-01 | Reminders | Tab | /payments/reminders | Due and overdue invoices; write a reminder from a template; history | C5 | Built-real | — |
+| FX-01 | Exchange rates | Page | /settings/fx-rates | Rates by date and type (customs, bank, accounting); add or import | C5 | Built-real | — |
 | FX-02 | Forward contracts | Page | /payments/forwards | Register; book, utilise, roll over, cancel; gain or loss | P1 | Built-mock | E02 |
 | CST-01 | Costs and vendor bills | Page | /payments/costs | Forwarder, CHA, transport, inspection and bank bills; allocate to shipments; payable status | P1 | Built-mock | E02 |
 | CST-02 | Vendor bill | Dialog | — | Vendor, bill no., charge lines, tax, allocation | P1 | Built-mock | E02 |
@@ -346,8 +346,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
 | RLS-01 | Realisation | Page | /payments/realisation | Per shipping bill: due date from pack rules, realised, outstanding, status | C6 | Built-mock | E02 |
-| RLS-02 | Inward remittances (IRM) | Tab | /payments/realisation/irm | IRMs with amounts and mapping status | C6 | Partial | E02 |
-| RLS-03 | Map IRM to shipping bill | Dialog | — | Allocate IRM amounts to shipping bills and invoices | C6 | Partial | E02 |
+| RLS-02 | Inward remittances (IRM) | Tab | /payments/realisation/irm | IRMs with amounts and mapping status | C6 | Built-mock | E02 |
+| RLS-03 | Map IRM to shipping bill | Dialog | — | Allocate IRM amounts to shipping bills and invoices | C6 | Built-mock | E02 |
 | RLS-04 | Record e-BRC | Dialog | — | Enter e-BRC numbers or upload the DGFT e-BRC file | C6 | Built-mock | E02 |
 | RLS-05 | Extension or write-off request | Dialog | — | Type, shipping bills, reason; generates the letter to the bank | P1 | Built-mock | E02 |
 | INC-01 | Incentives | Page | /payments/incentives | RoDTEP, drawback and IGST refund per shipping bill: entitled, claimed, scroll, credited, errors | C6 | Built-mock | E02 |
@@ -364,34 +364,34 @@ Shared patterns (section W) appear once; every list and record page uses them.
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| MSG-01 | Composer | Drawer | — | Email or WhatsApp from any record; recipients from contacts; template; attachments from the record; send now or later | C3 | Partial | E02 |
-| MSG-02 | Message templates | Page | /settings/message-templates | Templates per purpose (quote cover, SI to forwarder, shipment advice, reminder) with merge fields | C3 | Partial | E02 |
-| INB-01 | Inbox | Page | /inbox | Threads by channel; filter unlinked, mine, waiting | C3 | Partial | E02 |
-| INB-02 | Thread | Panel | /inbox?thread= | Messages, attachments (save to record), linked records | C3 | Partial | E02 |
+| MSG-01 | Composer | Drawer | — | Email or WhatsApp from any record; recipients from contacts; template; attachments from the record; send now or later | C3 | Built-real | — |
+| MSG-02 | Message templates | Page | /settings/message-templates | Templates per purpose (quote cover, SI to forwarder, shipment advice, reminder) with merge fields | C3 | Built-real | — |
+| INB-01 | Inbox | Page | /inbox | Threads by channel; filter unlinked, mine, waiting | C3 | Built-real | — |
+| INB-02 | Thread | Panel | /inbox?thread= | Messages, attachments (save to record), linked records | C3 | Built-real | — |
 | INB-03 | Link thread | Dialog | — | Link to a shipment, order or party | C3 | Built-real | — |
 | INB-04 | Reply | Drawer | — | Write the reply by hand (the composer) | C3 | Built-real | — |
-| INB-05 | Log call or meeting | Dialog | — | Party, summary, follow-up date | P1 | Partial | E02 |
-| INB-06 | AI summary and suggestions | Panel | /inbox | AI summary, extracted facts, suggested actions | AI | Partial | E05 |
+| INB-05 | Log call or meeting | Dialog | — | Party, summary, follow-up date | P1 | Built-real | — |
+| INB-06 | AI summary and suggestions | Panel | /inbox | AI summary, extracted facts, suggested actions | AI | Built-real | — |
 
 ## O — Reports
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
 | RPT-01 | Reports | Page | /reports | Catalogue of reports and saved views | C7 | Built-mock | E02 |
-| RPT-02 | Report viewer | Page | /reports/[key] | Filters, group-by, table and chart, export XLSX/PDF, save view | C7 | Partial | E02 |
-| RPT-03 | Order book | Page | /reports/order-book | Open orders with ordered, shipped and balance; delay | C7 | Partial | E02 |
-| RPT-04 | Shipment register | Page | /reports/shipments | Shipments with dates, status tracks and exceptions | C7 | Partial | E02 |
-| RPT-05 | Pending documents | Page | /reports/pending-documents | Required documents by shipment, owner and deadline | C7 | Partial | E02 |
-| RPT-06 | Receivables ageing | Page | /reports/ageing | Buckets by buyer in FC and base | C7 | Partial | E02 |
-| RPT-07 | Realisation pending | Page | /reports/realisation | Open shipping bills by due date | C7 | Partial | E02 |
-| RPT-08 | Incentives pending | Page | /reports/incentives | Claims by status and amount | C7 | Partial | E02 |
-| RPT-09 | Export register | Page | /reports/export-register | Invoice, SB, port, buyer, HS, FOB FC/INR, BL, realisation, e-BRC | C7 | Partial | E02 |
-| RPT-10 | LC register | Page | /reports/lc | LCs with balance and deadlines | P1 | Partial | E02 |
-| RPT-11 | Sales analysis | Page | /reports/sales | By product, country, buyer, salesperson, period | P1 | Partial | E02 |
-| RPT-12 | Margin by shipment | Page | /reports/margin | Costed vs actual | P1 | Partial | E02 |
-| RPT-13 | Freight and logistics cost | Page | /reports/freight | By lane, carrier, forwarder | P1 | Partial | E02 |
-| RPT-14 | Licence obligations | Page | /reports/licences | EO required vs fulfilled | P1 | Partial | E02 |
-| RPT-15 | Schedule report | Dialog | — | Email a report on a schedule | P1 | Partial | E02 |
+| RPT-02 | Report viewer | Page | /reports/[key] | Filters, group-by, table and chart, export XLSX/PDF, save view | C7 | Built-mock | E02 |
+| RPT-03 | Order book | Page | /reports/order-book | Open orders with ordered, shipped and balance; delay | C7 | Built-mock | E02 |
+| RPT-04 | Shipment register | Page | /reports/shipments | Shipments with dates, status tracks and exceptions | C7 | Built-mock | E02 |
+| RPT-05 | Pending documents | Page | /reports/pending-documents | Required documents by shipment, owner and deadline | C7 | Built-mock | E02 |
+| RPT-06 | Receivables ageing | Page | /reports/ageing | Buckets by buyer in FC and base | C7 | Built-mock | E02 |
+| RPT-07 | Realisation pending | Page | /reports/realisation | Open shipping bills by due date | C7 | Built-mock | E02 |
+| RPT-08 | Incentives pending | Page | /reports/incentives | Claims by status and amount | C7 | Built-mock | E02 |
+| RPT-09 | Export register | Page | /reports/export-register | Invoice, SB, port, buyer, HS, FOB FC/INR, BL, realisation, e-BRC | C7 | Built-mock | E02 |
+| RPT-10 | LC register | Page | /reports/lc | LCs with balance and deadlines | P1 | Built-mock | E02 |
+| RPT-11 | Sales analysis | Page | /reports/sales | By product, country, buyer, salesperson, period | P1 | Built-mock | E02 |
+| RPT-12 | Margin by shipment | Page | /reports/margin | Costed vs actual | P1 | Built-mock | E02 |
+| RPT-13 | Freight and logistics cost | Page | /reports/freight | By lane, carrier, forwarder | P1 | Built-mock | E02 |
+| RPT-14 | Licence obligations | Page | /reports/licences | EO required vs fulfilled | P1 | Built-mock | E02 |
+| RPT-15 | Schedule report | Dialog | — | Email a report on a schedule | P1 | Built-mock | E02 |
 
 ## P — Data in and out
 
@@ -408,23 +408,23 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
 | SET-01 | Settings home | Page | /settings | Index of all settings sections | C0 | Partial | E02 |
-| SET-02 | Company | Page | /settings/company | Legal name, trade name, address, logo, signatories, base currency, fiscal year, time zone | C0 | Partial | E02 |
+| SET-02 | Company | Page | /settings/company | Legal name, trade name, address, logo, signatories, base currency, fiscal year, time zone | C0 | Built-real | — |
 | SET-03 | Registrations | Page | /settings/registrations | IEC, GSTIN, AD codes, LUT, RCMC, AEO and other pack IDs with expiry | C0 | Built-real | — |
 | SET-04 | Bank accounts | Page | /settings/bank-accounts | Company accounts (current, EEFC), AD code; which prints on PI and invoices | C0 | Built-real | — |
-| SET-05 | Branches and locations | Page | /settings/locations | Offices, factories, warehouses; GSTIN per state | P1 | Partial | E02 |
-| SET-06 | Users | Page | /settings/users | Invite, deactivate, remove, change role and approval limit | C0 | Partial | E02 |
+| SET-05 | Branches and locations | Page | /settings/locations | Offices, factories, warehouses; GSTIN per state | P1 | Built-mock | E02 |
+| SET-06 | Users | Page | /settings/users | Invite, deactivate, remove, change role and approval limit | C0 | Built-real | — |
 | SET-06b | Outside people | Page | /settings/outside-people | Portal accounts for outside parties (buyers, suppliers, CHAs); partner upload review before anything is accepted | P2 | Built-mock | E11 |
 | SET-07 | Roles and permissions | Page | /settings/roles | Default roles view (C0); custom roles and field-level hiding (P1) | C0 / P1 | Partial | E02 |
-| SET-08 | Approval limits | Page | /settings/approval-limits | Limits by role and user; margin floor; payment thresholds | C0 | Partial | E02 |
+| SET-08 | Approval limits | Page | /settings/approval-limits | Limits by role and user; margin floor; payment thresholds | C0 | Built-real | — |
 | SET-09 | Numbering | Page | /settings/numbering | Series per document type with fiscal-year reset; preview | C0 | Built-real | — |
-| SET-10 | Master lists | Page | /settings/lists | Payment terms, units, package types, custom ports | P1 | Partial | E02 |
+| SET-10 | Master lists | Page | /settings/lists | Payment terms, units, package types, custom ports | P1 | Built-mock | E02 |
 | SET-11 | Country packs | Page | /settings/country-packs | Enabled packs and their parameters with effective dates (realisation period, rates) | C6 | Built-real | — |
 | SET-12 | Rule packs | Page | /rule-packs | Document requirement rules by product × destination × terms; versions; publish | C2 | Built-real | — |
-| SET-13 | Integrations | Page | /integrations | Email, WhatsApp, Tally and others: connect, health, disconnect | C3 | Partial | E02 |
+| SET-13 | Integrations | Page | /integrations | Email, WhatsApp, Tally and others: connect, health, disconnect | C3 | Built-real | — |
 | SET-14 | Audit log | Page | /settings/audit | Every change with who, when, what; filter; export | C0 | Built-real | — |
-| SET-15 | Security | Page | /settings/security | Two-factor, sessions, allowed sign-in methods | C0 | Partial | E12 |
+| SET-15 | Security | Page | /settings/security | Two-factor, sessions, allowed sign-in methods | C0 | Built-mock | E12 |
 | SET-16 | Billing and plan | Page | /settings/billing | Plan, seats, invoices | C0 | Built-mock | E13 |
-| SET-17 | Delete workspace | Dialog | — | Typed confirmation; retention rules for statutory documents | P1 | Partial | E12 |
+| SET-17 | Delete workspace | Dialog | — | Typed confirmation; retention rules for statutory documents | P1 | Built-mock | E12 |
 | SET-18 | Legal entities | Page | /settings/entities | Entities of the group across countries: profile, country pack, base currency, registrations, bank accounts, numbering, members per entity; inter-company trades and the group summary | P1 | New | E06 |
 | SET-19 | API keys | Page | /settings/api-keys | Workspace API keys: create (shown once), scopes per resource and read/write, member, expiry, IP allow-list, rate limit; rotate with overlap, revoke; last used and the request log | P1 | New | E12 |
 | SET-20 | Webhooks | Page | /settings/webhooks | Subscriptions (URL, events, role), signing secret (shown once, rotate), delivery log with attempts, redeliver, send a test event, enable after an automatic disable | P1 | New | E12 |
@@ -465,8 +465,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | AI-07 | Learned facts | Panel | /automations | Facts awaiting confirmation | AI | Partial | E05 |
 | AI-08 | Rule suggestions | Panel | /rule-packs | AI-suggested rules to accept, edit or reject | AI | Built-real | — |
 | AI-09 | "Draft with AI" buttons | Panel | (record editors) | On quotation, PI, documents and composer: fills the same form a person would | AI | New | E05 |
-| AI-10 | Next steps | Panel | (shipment, invoice, enquiry) | The record's open items from its desk: deadlines, who it waits on, what AI does next; pause, resume, look now | AI | Partial | E05 |
-| AI-11 | Desk case | Page | /desk-cases/:id | One desk on one record: open items, turns, the candidates, what was chosen and why | AI | Partial | E05 |
+| AI-10 | Next steps | Panel | (shipment, invoice, enquiry) | The record's open items from its desk: deadlines, who it waits on, what AI does next; pause, resume, look now | AI | Built-mock | E05 |
+| AI-11 | Desk case | Page | /desk-cases/:id | One desk on one record: open items, turns, the candidates, what was chosen and why | AI | Built-mock | E05 |
 | AI-12 | Accuracy dashboard | Page | /automations/accuracy | Per AI job measured in the background: runs, compared with what the team did, match rate with its range, critical errors, examples; each feature's mode | AI | Partial | E05 |
 | AI-13 | AI activity | Page | /ai/activity, /ai/activity/:runId | What the AI did across the workspace and on any record: job, outcome, model, prompt version, tokens, cost (for members who may see it), timings and provider calls; the activity feed on a record | AI | Partial | E05 |
 | AI-14 | AI usage and allowances | Page | /settings/ai-usage | This month's AI usage per meter against the plan's allowance, overage, which AI is paused, what happens at 100% (pause or continue), CSV export (ADR 0214) | AI | Built-mock | E05 |
@@ -507,13 +507,13 @@ Shared patterns (section W) appear once; every list and record page uses them.
 
 | ID | Screen | Type | Route | Contents and actions | Phase | Today | Epic |
 |---|---|---|---|---|---|---|---|
-| W-01 | List page | Page | — | Search, filters, sort, columns, saved views, list/board, bulk select, export, new | C0 | Partial | E14 |
+| W-01 | List page | Page | — | Search, filters, sort, columns, saved views, list/board, bulk select, export, new | C0 | Built-mock | E14 |
 | W-02 | Record page | Page | — | Header (number, status, owner, actions), tabs, side facts, history | C0 | Built-real | — |
 | W-03 | Record form | Dialog | — | Grouped fields, inline validation, save draft | C0 | Built-real | — |
 | W-04 | Archive or cancel | Dialog | — | Reason; shows linked records that stay | C0 | Built-real | — |
 | W-05 | Changed by someone else | Dialog | — | Shown on a save conflict (412); reload or compare | C0 | Partial | E14 |
 | W-06 | History | Drawer | — | Field-level audit trail of one record | C0 | Partial | E14 |
-| W-07 | Files | Drawer | — | Attach, preview, download, label | C0 | Partial | E14 |
+| W-07 | Files | Drawer | — | Attach, preview, download, label | C0 | Built-real | — |
 | W-08 | Comments | Panel | — | Notes with @mentions | P1 | Built-real | — |
 | W-09 | Pickers | Dialog | — | Party, contact, product, port (UN/LOCODE), country, currency, HS, Incoterm, user | C0 | New | E14 |
 | W-10 | Money and quantity inputs | Panel | — | Amount + currency + rate; quantity + unit | C0 | New | E14 |

@@ -183,3 +183,72 @@ def test_the_committed_inventory_is_internally_consistent() -> None:
     assert len({r.id for r in rows}) == len(rows)
     ids = {r.id for r in rows}
     assert {"SET-18", "SET-19", "SET-20", "AI-10", "AI-14"} <= ids  # kept ids
+
+
+def test_helper_module_does_not_decide_the_state(tmp_path: Path) -> None:
+    root = tmp_path / "fe2"
+    _write(
+        root,
+        "lib/api/claims/http.ts",
+        "// MOCK: GET /claims not in openapi.json\nexport const h = 1;\n",
+    )
+    _write(root, "lib/api/parties/http.ts", "export const h = { get: () => api.get('/p') };\n")
+    _write(
+        root,
+        "components/claims/screen.tsx",
+        '// CLM-01 Claims\nimport { useClaims } from "@/lib/api/claims";\nimport { useParties } from "@/lib/api/parties";\n'
+        "export const a = () => { useClaims(); useClaims(); useParties(); };\n",
+    )
+    screens = sis.scan(root)
+    assert screens["CLM-01"].state == "Built-mock"  # parties is only a picker
+
+
+def test_markers_belong_to_the_ids_own_section(tmp_path: Path) -> None:
+    root = tmp_path / "fe3"
+    _write(root, "lib/api/x/http.ts", "export const h = 1;\n")
+    _write(
+        root,
+        "components/shell/states.tsx",
+        "/** ST-01 not found */\nexport const a = 1;\n"
+        "/** ST-02 error */\n// MOCK: POST /support not in openapi.json\nexport const b = 1;\n"
+        "/** ST-03 no access */\nexport const c = 1;\n",
+    )
+    screens = sis.scan(root)
+    assert screens["ST-01"].markers == 0
+    assert screens["ST-02"].markers == 1
+    assert screens["ST-03"].markers == 0
+    assert screens["ST-01"].state == "Built-real"
+    assert screens["ST-02"].state == "Partial"
+
+
+def test_relative_fe_path_gives_relative_file_names(
+    fe: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(fe.parent)
+    screens = sis.scan(Path(fe.name))
+    assert screens["SO-01"].files == {"components/orders/screen.tsx"}
+
+
+def test_row_for_a_screen_the_frontend_lacks_must_be_new(fe: Path, tmp_path: Path) -> None:
+    rows = [*GOOD, "| XX-01 | Ghost | Page | /g | x | C1 | Built-real | — |"]
+    errors = sis.check(_inventory(tmp_path, rows), sis.scan(fe))
+    assert any("XX-01" in e and "no screen file" in e for e in errors)
+    rows = [*GOOD, "| XX-02 | Ghost | Page | /g | x | C1 | Partial | E02 |"]
+    assert any("XX-02" in e for e in sis.check(_inventory(tmp_path, rows), sis.scan(fe)))
+    # no frontend scan (the offline consistency test) does not apply the rule
+    assert not any("no screen file" in e for e in sis.check(_inventory(tmp_path, rows), {}))
+
+
+def test_wrong_fe_path_fails_instead_of_passing_empty(
+    tmp_path: Path, fe: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inv = _inventory(tmp_path, GOOD)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert sis.main(["--fe", str(empty), "--check", str(inv)]) == 1
+    assert sis.main(["--fe", str(tmp_path / "nope"), "--check", str(inv)]) == 1
+    no_api = tmp_path / "noapi"
+    _write(no_api, "components/a.tsx", "// SO-01 x\n")
+    assert sis.main(["--fe", str(no_api), "--check", str(inv)]) == 1
+    assert "lib/api" in capsys.readouterr().err
+    assert sis.main(["--fe", str(fe), "--check", str(inv)]) == 0

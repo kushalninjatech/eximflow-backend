@@ -12,18 +12,24 @@ token (`QT-26-114`, `CHM-IPA-99`) are references, not screens.
 
 The suggested state comes from the `// MOCK: <METHOD path> not in openapi.json` markers (frontend lessons):
 - the screen's files are the files that declare the id plus the sibling files they import with `./x`;
-- the API modules they import (`@/lib/api/<module>`) are `real` (no marker), `mixed` (a typed client for the
-  published endpoints and markers for the rest) or `mock` (every call is a marker, or there is no http adapter);
-- `Built-real`: no marker in the screen's files and none in its modules;
-- `Built-mock`: markers, API modules, and none of them `real` or `mixed`;
-- `Partial`: anything between (markers in a screen with no API module of its own, such as a small mocked action, are Partial);
+- in a file that holds several screens (`/** ST-02 ...` then `/** ST-03 ...`), only the lines from the id's own
+  comment to the next screen's comment count for that id; a file with one screen counts whole;
+- the API modules the screen's text imports (`@/lib/api/<module>`) are `real` (no marker), `mixed` (a typed client for
+  the published endpoints and markers for the rest) or `mock` (every call is a marker, or there is no http adapter);
+- the screen's main module is the one whose imported names it uses most (helper modules such as a party picker
+  or `reference` rank lower and do not decide the state; a tie, or no use found, keeps all of them);
+- `Built-real`: no marker in the screen's own section and a main module that is `real`;
+- `Built-mock`: the main modules are all `mock`;
+- `Partial`: anything between (a `mixed` main module, a marker next to a real module, or markers in a screen with
+  no API module of its own, such as a small mocked action);
 - an id with no file in the frontend is `New`.
 The suggestion is a starting point; the inventory's value is a person's and `--check` only fails when it
-contradicts the frontend in a way that cannot be right (a built screen marked `New`, a missing screen not `New`).
+contradicts the frontend in a way that cannot be right (a built screen marked `New`, a screen the frontend
+lacks marked `Built-real` or `Partial`).
 
 `--check` (CI-able) fails when: a frontend id is missing from the inventory (AC1); a row's Today is not one of the
 four values, or a row that is not `Built-real` has no Epic (AC2); an id appears twice (AC3); the counts block
-differs from the table (AC4).
+differs from the table (AC4); the frontend path has no `app/` or `components/` source files or no `lib/api`.
 """
 
 from __future__ import annotations
@@ -95,15 +101,26 @@ class Screen:
     files: set[str] = field(default_factory=set)
     markers: int = 0
     modules: dict[str, str] = field(default_factory=dict)
+    usage: dict[str, int] = field(default_factory=dict)
     nav_only: bool = False
 
     @property
+    def main_modules(self) -> dict[str, str]:
+        """The module(s) the screen uses most; helper modules (pickers, reference data) rank lower."""
+        top = max(self.usage.values(), default=0)
+        if top == 0:
+            return self.modules
+        return {m: k for m, k in self.modules.items() if self.usage.get(m, 0) == top}
+
+    @property
     def state(self) -> str:
-        kinds = set(self.modules.values())
-        if self.markers == 0 and "mock" not in kinds and "mixed" not in kinds:
-            return "Built-real"
-        if kinds and not (kinds & {"real", "mixed"}):
+        kinds = set(self.main_modules.values())
+        if not kinds:
+            return "Partial" if self.markers else "Built-real"
+        if kinds == {"mock"}:
             return "Built-mock"
+        if kinds == {"real"} and self.markers == 0:
+            return "Built-real"
         return "Partial"
 
 
@@ -146,6 +163,41 @@ def scan_modules(fe: Path) -> dict[str, Module]:
     return modules
 
 
+NAMED_IMPORT_RE = re.compile(
+    r"""import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*["']@/lib/api/([\w-]+)[^"']*["']"""
+)
+IMPORT_STMT_RE = re.compile(r"^\s*import\b.*?(?:;|$)", re.S | re.M)
+
+
+def _imported_names(text: str) -> dict[str, set[str]]:
+    """API module -> the local names imported from it (`a as b` gives `b`)."""
+    out: dict[str, set[str]] = {}
+    for names, mod in NAMED_IMPORT_RE.findall(text):
+        for raw in names.split(","):
+            part = raw.strip().removeprefix("type ").strip()
+            if part:
+                out.setdefault(mod, set()).add(part.split(" as ")[-1].strip())
+    return out
+
+
+def _sections(text: str) -> dict[str, str]:
+    """id -> the part of a multi-screen file that is that id's (an id in a one-screen file gets the whole file)."""
+    lines = text.splitlines()
+    starts: list[tuple[int, frozenset[str]]] = []
+    for n, line in enumerate(lines):
+        lead = COMMENT_LEAD_RE.match(line) or DIVIDER_RE.match(line)
+        if lead:
+            starts.append((n, frozenset(ID_RE.findall(line))))
+    if len({ids for _, ids in starts}) < 2:
+        return {}
+    out: dict[str, list[str]] = {}
+    for i, (n, ids) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else len(lines)
+        for sid in ids:
+            out.setdefault(sid, []).extend(lines[n:end])
+    return {sid: "\n".join(v) for sid, v in out.items()}
+
+
 def _ids_in(text: str) -> tuple[set[str], set[str]]:
     """(ids the file declares, ids it only lists in a navigation `screens: [...]`)."""
     found: set[str] = set()
@@ -163,6 +215,7 @@ def _ids_in(text: str) -> tuple[set[str], set[str]]:
 
 
 def scan(fe: Path) -> dict[str, Screen]:
+    fe = fe.resolve()
     modules = scan_modules(fe)
     texts: dict[Path, str] = {}
     nav_only: dict[str, Screen] = {}
@@ -205,10 +258,7 @@ def scan(fe: Path) -> dict[str, Screen]:
     for sid in sorted(set(listed) - set(declared)):
         screens_only = Screen(
             sid,
-            files={
-                str(f.relative_to(fe.resolve()) if fe.resolve() in f.parents else f)
-                for f in listed[sid]
-            },
+            files={str(f.relative_to(fe)) for f in listed[sid]},
         )
         screens_only.nav_only = True
         nav_only[sid] = screens_only
@@ -224,20 +274,27 @@ def scan(fe: Path) -> dict[str, Screen]:
                         if cand in texts or cand.is_file():
                             group.add(cand)
                             break
+        segments: list[
+            tuple[str, str]
+        ] = []  # (the text that counts for this id, the file's imports)
         for f in sorted(group):
             body = texts.get(f)
             if body is None:
                 body = f.read_text(encoding="utf-8", errors="replace")
-            s.files.add(
-                str(f.relative_to(fe.resolve()))
-                if f.is_absolute() and fe.resolve() in f.parents
-                else str(f)
-            )
-            s.markers += _marker_count(body)
+            s.files.add(str(f.relative_to(fe)))
+            mine = _sections(body).get(sid, body) if f in files and sid not in aliased else body
+            segments.append((mine, body))
+        for mine, body in segments:
+            s.markers += _marker_count(mine)
             for imp in IMPORT_RE.findall(body):
                 mod = API_MODULE_RE.match(imp)
                 if mod and mod.group(1) in modules and mod.group(1) not in SHARED_MODULES:
                     s.modules[mod.group(1)] = modules[mod.group(1)].kind
+            code = IMPORT_STMT_RE.sub("", mine)
+            for mod_name, names in _imported_names(body).items():
+                if mod_name in s.modules:
+                    hits = sum(len(re.findall(r"\b" + re.escape(n) + r"\b", code)) for n in names)
+                    s.usage[mod_name] = s.usage.get(mod_name, 0) + hits
         screens[sid] = s
     screens.update(nav_only)
     return dict(sorted(screens.items()))
@@ -321,6 +378,10 @@ def check(inventory: Path, screens: dict[str, Screen]) -> list[str]:
             errors.append(
                 f"AC2 line {r.line}: {r.id} is Built-real and should have no Epic, has {r.epic!r}"
             )
+        if screens and r.id not in screens and r.today != "New":
+            errors.append(
+                f"line {r.line}: {r.id} is {r.today} but has no screen file in the frontend (a screen the frontend lacks is New)"
+            )
         if r.id in screens and r.today == "New":
             errors.append(
                 f"line {r.line}: {r.id} is built in the frontend ({sorted(screens[r.id].files)[0]}) but marked New"
@@ -333,6 +394,19 @@ def check(inventory: Path, screens: dict[str, Screen]) -> list[str]:
             "AC4 the counts block does not match the table; run with --counts <file> --write"
         )
     return errors
+
+
+def frontend_problem(fe: Path) -> str | None:
+    """Why `fe` cannot be a frontend checkout (so a wrong path never reads as `none missing`)."""
+    if not fe.is_dir():
+        return f"--fe {fe} is not a directory"
+    if not _source_files(fe.resolve()):
+        return (
+            f"--fe {fe} has no .ts/.tsx source under app/ or components/; is it the frontend repo?"
+        )
+    if not (fe / "lib" / "api").is_dir():
+        return f"--fe {fe} has no lib/api; is it the frontend repo?"
+    return None
 
 
 def report(screens: dict[str, Screen]) -> str:
@@ -392,6 +466,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.fe:
         ap.error("--fe is required")
+    problem = frontend_problem(args.fe)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
     screens = scan(args.fe)
     if args.check:
         errors = check(args.check, screens)
