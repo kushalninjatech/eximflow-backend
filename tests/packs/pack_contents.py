@@ -35,7 +35,7 @@ from app.packs.facts import (
 from app.packs.registry import EU_MEMBER_STATES
 from app.validators.iso import validate_currency
 
-# Document type codes seeded by migrations 0013, 0024, 0051 and 0054; the integration test
+# Document type codes seeded by migrations 0013, 0024, 0051, 0054 and 0585; the integration test
 # `test_pack_document_types_exist` checks the database holds every code a pack names.
 KNOWN_DOCUMENT_TYPES = frozenset(
     {
@@ -44,6 +44,7 @@ KNOWN_DOCUMENT_TYPES = frozenset(
         "NWPD", "NONRAD", "DGD", "MSDS", "COA", "INSP", "INS", "LC", "LC_AMD", "DRAFT", "BC",
         "PAYMENT_ADVICE", "ECTN", "CUSTOMS_DEC", "LC_COVER", "QUOTATION", "SUPPLIER_PO",
         "CUSTOMS_CHECKLIST",
+        "EXIT_CONFIRMATION",
     }
 )  # fmt: skip
 AGENT_WORD = re.compile(r"\bagents?\b", re.IGNORECASE)
