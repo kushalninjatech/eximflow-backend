@@ -3515,6 +3515,68 @@ items:
     anchors:
       - {path: app/services/compose/catalogs/en.yaml, text: "wording of the container/vehicle packing certificate"}
   # --- end #220
+  # --- #166 ZA customs
+  - id: ZA-CUSTOMS-VALUE
+    country: ZA
+    topic: Customs value of imports (FOB)
+    assumed: The customs value of imports is the transaction value at the FOB point, the port or place of export in the country of exportation (Customs and Excise Act ss.65-67); transport and insurance from there to South Africa are left out. Import VAT is computed on that value.
+    used_in: South African import declarations (CUS-07) and import costing (customs value rule, ADR 0236).
+    why: A wrong basis misstates every duty and import VAT amount.
+    source: SARS SC-CR-A-03 Valuation of Imports external policy rev 5 (effective 11 December 2025), identifying the FOB point; SARS guide CE-G06 (31 August 2022) §5.1; read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:customs_value"}
+  - id: ZA-CUSTOMS-DUTY
+    country: ZA
+    topic: Customs duty rate and the other duties in the added tax value
+    assumed: Customs duty is charged at the tariff line's rate in Schedule 1 Part 1 (general or trade agreement column) on the FOB customs value, so the pack states no rate; other duties levied on the goods (Schedule 1 Parts 2 and 3) also belong in the added tax value but are not computed.
+    used_in: Import costing (customs value levies, ADR 0236); the ATV of import VAT.
+    why: A missing duty understates the ATV and the import VAT.
+    source: Customs and Excise Act Schedule 1 Part 1 (SARS consolidation dated 2026-11-13); SARS SC-CR-A-03 rev 5; read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {data: "pack:ZA:customs_value:levy:CUSTOMS_DUTY"}
+  - id: ZA-IMPORT-VAT
+    country: ZA
+    topic: VAT on imports on the added tax value
+    assumed: Import VAT is 15% of the added tax value, the customs value plus 10% of it plus the non-rebated duties (VAT Act s.13(2)(a)); goods originating in Botswana, Lesotho, Namibia or Eswatini and imported from one of them get no 10% uplift (s.13(2)(b)); goods from elsewhere imported through those countries do. Whether the importer can deduct it as input tax is not stated (recoverable unknown).
+    used_in: Import costing (customs value levies, `base_uplift`, ADR 0236); import declaration notes (CUS-07).
+    why: A wrong uplift or rate misstates the VAT paid at the border and the input tax claimed.
+    source: SARS guide CE-G06 Value-Added Tax levied on the importation of goods into South Africa (31 August 2022) §§3, 5.1; SARS FAQ How is VAT calculated on imported goods; SARS Value-Added Tax page (standard rate currently 15%, the 2025 increase reversed); read 2026-12-05. The VAT Act text itself was not read (no consolidated copy found on sars.gov.za).
+    expert: tax adviser
+    anchors:
+      - {data: "pack:ZA:customs_value:levy:IMPORT_VAT"}
+  - id: ZA-TARIFF-HEADING-FIELD
+    country: ZA
+    topic: Tariff heading with check digit on a declaration line
+    assumed: A declaration line's tariff heading is the 8-digit Schedule 1 subheading plus its check digit (SAD box 33A, N 9); any check digit is accepted because SARS publishes no algorithm (see ZA-TARIFF-CHECK-DIGIT); when the line also has a tariff code, both name the same subheading.
+    used_in: South African export and import declarations (CUS-04, CUS-07), line field `tariff_heading`.
+    why: A wrong check digit is not caught, and SARS rejects the declaration.
+    source: SARS SC-CF-55-A01 Completion of Goods Declarations rev 6 (effective 14 August 2026) §4.5; Schedule 1 Part 1 CD column (SARS consolidation dated 2026-11-13); SARS FAQ How can I calculate customs code check digit (no algorithm published); read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/customs.py, text: "the tariff heading's check digit is checked on shape only"}
+  - id: ZA-DECLARATION-PORT-OF-ENTRY
+    country: ZA
+    topic: Port of entry on an import declaration
+    assumed: The port of entry of an import is the office of entry in SAD box 29, a 3-character SARS office code like the port of exit (SC-CF-55-A01 §1.13 describes the field for transit and exports).
+    used_in: South African import declarations (CUS-07), field `port_of_entry`.
+    why: A wrong shape refuses a real port code or lets a typo through.
+    source: SARS SC-CF-55-A01 Completion of Goods Declarations rev 6 (effective 14 August 2026) §§1.2, 1.13; read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/customs.py, text: "the port of entry of an import is the office of entry"}
+  - id: ZA-DECLARATION-EXIT
+    country: ZA
+    topic: When an export declaration counts as exited
+    assumed: An export has exited when the outbound manifest acquits it (sea, air) or the truck exits a land port (CUSRES 41 Entry Exit); the person records it with the manifest or exit reference (optional). Release is CUSRES 1 with the CN1 customs notification, and its reference is required.
+    used_in: South African export declarations (CUS-04) events `released` and `exited`; the export proof of EXPORT_ZERO_RATED.
+    why: Marking an export exited too early shows zero-rating proof that SARS would not accept.
+    source: SARS SC-CF-55 Goods Declaration external policy rev 14 (effective 14 August 2026); SC-CF-55-A09 Customs Status Response Messages rev 4 (effective 30 March 2026) statuses 1, 27, 41; read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/za/customs.py, text: "an export has exited when the outbound manifest acquits it"}
+  # --- end #166
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

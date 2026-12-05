@@ -288,3 +288,143 @@ RESIDENCY: Final = Residency(
     ),
     # --- end #159
 )
+
+# --- #166 ZA customs: customs value and import levies
+from decimal import Decimal  # noqa: E402
+
+from app.packs.facts import (  # noqa: E402
+    CUSTOMS_VALUE,
+    CustomsValueRule,
+    ImportLevy,
+    ValueBasis,
+)
+
+CUSTOMS_ACCESSED: Final = "2026-12-05"
+# SARS SC-CR-A-03 Valuation of Imports, external policy, revision 5 (effective 11 December 2025):
+# "South Africa uses the FOB price as the basis for valuation", the FOB point being the port or
+# place of export in the country of exportation (Customs and Excise Act ss.65-67).
+VALUATION_POLICY: Final = (
+    "https://www.sars.gov.za/wp-content/uploads/Ops/Policies/"
+    "SC-CR-A-03-Valuation-of-Imports-External-Policy.pdf"
+)
+VALUATION_POLICY_READ: Final = (
+    "SARS SC-CR-A-03 Valuation of Imports external policy rev 5 (effective 11 December 2025), "
+    f"identifying the FOB point for valuation, accessed {CUSTOMS_ACCESSED}"
+)
+# SARS guide CE-G06 (31 August 2022) §5.1: ATV = (customs value + 10 %) + non-rebated duties,
+# VAT = ATV x 15 %; no uplift for goods originating in and imported from BELN (s.13(2)(b)).
+IMPORT_VAT_GUIDE: Final = (
+    "https://www.sars.gov.za/wp-content/uploads/Ops/Guides/"
+    "Legal-CE-G06-Value-added-tax-levied-on-the-importation-of-goods-into-South-Africa.pdf"
+)
+IMPORT_VAT_GUIDE_READ: Final = (
+    "SARS guide CE-G06 Value-Added Tax levied on the importation of goods into South Africa "
+    f"(31 August 2022) §§3, 5.1, accessed {CUSTOMS_ACCESSED}"
+)
+IMPORT_VAT_FAQ: Final = "https://www.sars.gov.za/faq/faq-how-is-vat-calculated-on-imported-goods/"
+IMPORT_VAT_FAQ_READ: Final = (
+    f"SARS FAQ How is VAT calculated on imported goods (ATV and the BLNS rule), accessed "
+    f"{CUSTOMS_ACCESSED}"
+)
+# The standard rate is "currently 15%"; the increase to 15.5 % announced for 1 May 2025 was
+# reversed.
+VAT_RATE: Final = "https://www.sars.gov.za/types-of-tax/value-added-tax/"
+VAT_RATE_READ: Final = (
+    f"SARS Value-Added Tax page (standard rate currently 15%; the 2025 increase reversed), "
+    f"accessed {CUSTOMS_ACCESSED}"
+)
+# Customs and Excise Act Schedule 1 Part 1 as consolidated by SARS (dated 2026-11-13): the rates
+# of customs duty per tariff line (general and trade agreement columns).
+SCHEDULE_1: Final = (
+    "https://www.sars.gov.za/legal-lprim-ce-sch1p1chpt1-to-99-schedule-no-1-part-1-chapters-1-to-99"
+)
+SCHEDULE_1_READ: Final = (
+    f"Customs and Excise Act Schedule 1 Part 1 (SARS consolidation dated 2026-11-13), accessed "
+    f"{CUSTOMS_ACCESSED}"
+)
+CUSTOMS_DUTY: Final = "CUSTOMS_DUTY"
+# Botswana, Lesotho, Namibia and Eswatini (BELN): VAT Act s.13(2)(b).
+BELN: Final = ("BW", "LS", "NA", "SZ")
+
+CUSTOMS_VALUE_RULES: Final = (
+    CustomsValueRule(
+        basis=ValueBasis.FOB,
+        description=(
+            "Transaction value at the FOB point: the price paid or payable with the costs of "
+            "bringing the goods on board at the port or place of export in the country of "
+            "exportation; transport and insurance from there to South Africa are left out"
+        ),
+        legal_basis=(
+            "Customs and Excise Act 91 of 1964 ss.65-67 (value for customs duty purposes); "
+            "Value-Added Tax Act 89 of 1991 ss.7(1)(b) and 13(2) (VAT on importation)"
+        ),
+        levies=(
+            ImportLevy(
+                code=CUSTOMS_DUTY,
+                name="Customs duty (Schedule 1 Part 1)",
+                base=(CUSTOMS_VALUE,),
+                provenance=to_verify(
+                    SCHEDULE_1,
+                    SCHEDULE_1_READ,
+                    VALUATION_POLICY,
+                    VALUATION_POLICY_READ,
+                    what=(
+                        "Customs broker, South Africa: confirm customs duty is charged at the "
+                        "tariff line's rate in Schedule 1 Part 1 (the general column or a trade "
+                        "agreement column) on the FOB customs value of ss.65-67, and which other "
+                        "duties (Schedule 1 Parts 2 and 3: excise, ad valorem, anti-dumping) are "
+                        "also part of the added tax value."
+                    ),
+                ),
+            ),
+            ImportLevy(
+                code="IMPORT_VAT",
+                name="VAT on imports",
+                base=(CUSTOMS_VALUE, CUSTOMS_DUTY),
+                rate=Decimal(15),
+                base_uplift=Decimal(10),
+                uplift_exempt_origins=BELN,
+                uplift_exempt_when="origin_and_export",
+                provenance=to_verify(
+                    IMPORT_VAT_GUIDE,
+                    IMPORT_VAT_GUIDE_READ,
+                    IMPORT_VAT_FAQ,
+                    IMPORT_VAT_FAQ_READ,
+                    VAT_RATE,
+                    VAT_RATE_READ,
+                    what=(
+                        "Tax adviser, South Africa: confirm on the current VAT Act that import "
+                        "VAT is 15% of the added tax value, the customs value plus 10% of it plus "
+                        "the non-rebated duties levied (s.13(2)(a)), and that the 10% is left out "
+                        "only for goods originating in Botswana, Lesotho, Namibia or Eswatini and "
+                        "imported from one of them (s.13(2)(b))."
+                    ),
+                ),
+            ),
+        ),
+        notes=(
+            "Import VAT is charged on the added tax value (ATV): the customs value, plus 10% of "
+            "it, plus the duties levied on the goods. The 10% is not paid to SARS: it stands in "
+            "for transport and insurance.",
+            "Goods originating in Botswana, Lesotho, Namibia or Eswatini and imported from one of "
+            "them get no 10% uplift; goods from elsewhere imported through those countries do.",
+            "Only customs duty is computed into the ATV here: other duties levied on the goods "
+            "(excise, ad valorem, anti-dumping) also belong in it; check them with your customs "
+            "broker.",
+            "A VAT vendor deducts import VAT as input tax in the period the goods are released, "
+            "holding the release message, the bill of entry and the payment receipt.",
+        ),
+        provenance=to_verify(
+            VALUATION_POLICY,
+            VALUATION_POLICY_READ,
+            IMPORT_VAT_GUIDE,
+            IMPORT_VAT_GUIDE_READ,
+            what=(
+                "Customs broker, South Africa: confirm the customs value of imports is the FOB "
+                "transaction value at the port or place of export in the country of exportation "
+                "(ss.65-67 and SC-CR-A-03), and that the ATV of VAT Act s.13(2) is computed on it."
+            ),
+        ),
+    ),
+)
+# --- end #166
