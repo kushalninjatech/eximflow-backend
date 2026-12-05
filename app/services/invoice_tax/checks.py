@@ -31,7 +31,7 @@ from typing import Final
 from app.core import copy
 from app.core.constants import TradeDirection
 from app.core.exceptions import UnprocessableError
-from app.core.payment_constants import InvoiceKind
+from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.models.company import CompanyRegistration
@@ -222,6 +222,38 @@ def e_invoice_reference_problem(
         "scheme": code,
         **_fact(treatment),
     }
+
+
+def send_reference_problem(
+    *,
+    kind: str,
+    status: str,
+    snapshot: Mapping[str, object] | None,
+    recorded_scheme: str | None,
+    reference: str | None,
+) -> Problem | None:
+    """`{"kind": "e_invoice_reference_missing", "scheme", "label"}` when this issued commercial
+    invoice's snapshot requires a reference and none of that scheme is recorded, else None.
+
+    The snapshot (`invoices.tax_treatment`) is the fact, not the live scope: a scope answer
+    changed after issue doesn't change an issued invoice (#496, ADR 0453). A proforma, a draft,
+    a cancelled invoice and a pre-#60 invoice with no snapshot are never gated."""
+    if kind != InvoiceKind.COMMERCIAL.value:
+        return None
+    if status in (InvoiceStatus.DRAFT.value, InvoiceStatus.CANCELLED.value):
+        return None
+    if snapshot is None:
+        return None
+    e_invoice = snapshot.get("e_invoice")
+    if not isinstance(e_invoice, Mapping) or e_invoice.get("required") is not True:
+        return None
+    code = str(e_invoice.get("scheme") or "").strip()
+    if not code:
+        return None
+    if (reference or "").strip() and _upper(recorded_scheme) == _upper(code):
+        return None
+    label = str(e_invoice.get("label") or "").strip() or code
+    return {"kind": ProblemKind.E_INVOICE_REFERENCE_MISSING.value, "scheme": code, "label": label}
 
 
 def snapshot(
