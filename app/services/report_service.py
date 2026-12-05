@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, tzinfo
 from decimal import Decimal
 from typing import Any
@@ -437,6 +437,15 @@ class ReportService:
         vis = self.visibility(report)
         shown = visible(resolve(report, terms), vis)
         request = parse_request(shown, filters, group_by, sort)
+        # --- #299 sales report: a group-by that is a parameter always has a value (the first)
+        if shown.group_as_parameter and request.group is None and shown.groups:
+            request = replace(request, group=shown.groups[0])
+        params: dict[str, object] = {
+            k: v for k, v in request.filters.items() if (f := shown.filter(k)) and f.parameter
+        }
+        if shown.group_as_parameter and request.group is not None:
+            params["group"] = request.group.key
+        # --- end #299
         today = tenant_today(tenant)
         base = self._base(tenant)
         rates: dict[str, ReportRate] = {}
@@ -452,6 +461,7 @@ class ReportService:
             rates={c: BaseRate(r.rate, r.rate_date) for c, r in rates.items()},
             periods=periods,
             default_months=default_months,
+            params=params,  # --- #299 sales report
         )
         return PreparedReport(
             request=request,

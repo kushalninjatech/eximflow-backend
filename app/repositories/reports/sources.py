@@ -9,15 +9,18 @@ a query per row. Per-row subqueries are LATERAL joins evaluated inside the one s
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, Final
 
 from sqlalchemy import (
+    Date,
     Integer,
     Numeric,
     Select,
     String,
+    Uuid,
     and_,
     case,
     cast,
@@ -37,16 +40,32 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core import copy
 from app.core.bank_constants import DRAWN_STATUSES, LCLinkType
 from app.core.constants import TradeDirection
 from app.core.customs_constants import DeclarationStatus
+from app.core.order_constants import SalesOrderStatus
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
     OPEN_INVOICE_STATUSES,
+    FxRateSource,
     InvoiceKind,
     RealisationStatus,
 )
-from app.core.report_constants import RealisationProgress, ReportKey
+from app.core.report_constants import (
+    RealisationProgress,
+    ReportKey,
+    SalesCompare,
+    SalesDimension,
+)
+from app.core.reports import (
+    SALES_GROUP_COLUMN,
+    SALES_GROUP_LABEL,
+    SALES_GROUP_TITLES,
+    DateRange,
+    SalesWindows,
+    sales_windows,
+)
 from app.core.shipment_constants import (
     ACTIVE_STATUSES,
     OpsState,
@@ -58,9 +77,15 @@ from app.models.customs import CustomsDeclaration
 from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.party import Party
-from app.models.payments import IncentiveClaim, Invoice, RealisationCertificate, RealisationRecord
+from app.models.payments import (
+    FxRateRecord,
+    IncentiveClaim,
+    Invoice,
+    RealisationCertificate,
+    RealisationRecord,
+)
 from app.models.product import Product
-from app.models.reference import Currency
+from app.models.reference import Country, Currency
 from app.models.shipment import Booking, Container, Shipment, ShipmentLine
 from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
@@ -706,6 +731,247 @@ def lc_register(ctx: ReportSqlContext) -> Source:
 # --- end #295
 
 
+# --- #299 sales report (ADR 0394)
+
+# The ADR 0103 report rate rule (`payments.ageing.report_rate`), applied at each order's
+# confirmation date. Mirrored here because repositories don't import services; a test checks
+# both equal `SOURCE_PREFERENCE` and `REPORT_RATE_MAX_AGE_DAYS`.
+SALES_RATE_PREFERENCE: Final[tuple[str, ...]] = (
+    FxRateSource.REFERENCE.value,
+    FxRateSource.BANK.value,
+    FxRateSource.MANUAL.value,
+)
+SALES_RATE_MAX_AGE_DAYS: Final = 31
+# Orders that were confirmed and stay sold (a cancelled order is not a sale).
+_SOLD: Final = (
+    SalesOrderStatus.CONFIRMED.value,
+    SalesOrderStatus.PARTIALLY_SHIPPED.value,
+    SalesOrderStatus.SHIPPED.value,
+    SalesOrderStatus.CLOSED.value,
+)
+_PERCENT_SCALE: Final = 2
+
+
+def _sales_rate(ctx: ReportSqlContext, currency: Any, on: Any) -> Any:
+    """1 `currency` in the base currency on the date `on`: the latest live rate dated on or
+    before it and at most `SALES_RATE_MAX_AGE_DAYS` old, direct or the inverse of the opposite
+    pair; on the same date the preferred source wins, then a direct rate, then the newest."""
+    fx = aliased(FxRateRecord, name="sfx")
+    direct = and_(fx.base == currency, fx.quote == ctx.base_currency)
+    inverse = and_(fx.base == ctx.base_currency, fx.quote == currency)
+    rank = case(
+        *((fx.source == src, literal(i)) for i, src in enumerate(SALES_RATE_PREFERENCE)),
+        else_=literal(len(SALES_RATE_PREFERENCE)),
+    )
+    return (
+        select(
+            case(
+                (direct, cast(fx.rate, Numeric)),
+                else_=func.round(literal(Decimal(1), Numeric) / fx.rate, 8),
+            ).label("rate")
+        )
+        .where(
+            fx.archived_at.is_(None),
+            fx.rate > 0,
+            fx.rate_date <= on,
+            fx.rate_date >= on - SALES_RATE_MAX_AGE_DAYS,
+            or_(direct, inverse),
+        )
+        .order_by(fx.rate_date.desc(), rank, case((direct, 0), else_=1), fx.id.desc())
+        .limit(1)
+        .lateral("srate")
+    )
+
+
+def _sales_dimension(
+    dimension: SalesDimension,
+    *,
+    product: Any,
+    buyer: Any,
+    country: Any,
+    person: Any,
+    so: Any,
+    aligned: Any,
+) -> tuple[ColumnElement[Any], ColumnElement[Any]]:
+    """The row key of one order line for `dimension`, and its label."""
+    match dimension:
+        case SalesDimension.PRODUCT:
+            return cast(product.id, String), product.name
+        case SalesDimension.CATEGORY:
+            labels = [(product.category == k, literal(v)) for k, v in _SALES_CATEGORIES.items()]
+            return product.category, case(*labels, else_=product.category)
+        case SalesDimension.COUNTRY:
+            return buyer.country, func.coalesce(country.name, buyer.country)
+        case SalesDimension.BUYER:
+            return cast(buyer.id, String), _name(buyer)
+        case SalesDimension.SALESPERSON:
+            return cast(so.salesperson_user_id, String), person.full_name
+        case SalesDimension.MONTH:
+            month = month_of(aligned)
+            return month, month
+        case SalesDimension.QUARTER:
+            quarter = cast(
+                func.to_char(aligned, "YYYY") + literal("-Q") + func.to_char(aligned, "Q"),
+                String,
+            )
+            return quarter, quarter
+
+
+_SALES_CATEGORIES: Final = dict(copy.PRODUCT_CATEGORY_LABELS)
+_SALES_EMPTY: Final = {
+    SalesDimension.SALESPERSON: copy.SALES_REPORT["unassigned"],
+    SalesDimension.COUNTRY: copy.SALES_REPORT["no_country"],
+    SalesDimension.CATEGORY: copy.SALES_REPORT["no_category"],
+}
+
+
+def _sales_params(
+    ctx: ReportSqlContext,
+) -> tuple[SalesDimension, SalesWindows, dict[str, object]]:
+    p = ctx.params
+    period = p.get("period")
+    compare = p.get("compare")
+    mode = (
+        SalesCompare(compare[0])
+        if isinstance(compare, tuple) and compare
+        else SalesCompare.PREVIOUS_PERIOD
+    )
+    windows = sales_windows(ctx.today, period if isinstance(period, DateRange) else None, mode)
+    group = p.get("group")
+    dimension = SalesDimension(group) if isinstance(group, str) else SalesDimension.PRODUCT
+    return dimension, windows, dict(p)
+
+
+def sales(ctx: ReportSqlContext) -> Source:
+    """One row per value of the chosen dimension (`ctx.params["group"]`): confirmed sales in the
+    period and in the period compared with, aggregated here (distinct orders, quantity in one
+    unit, base value at each confirmation date's rate, change and share by window sums)."""
+    dimension, w, params = _sales_params(ctx)
+    so, ln = SalesOrder, SalesOrderLine
+    buyer = aliased(Party, name="sbuyer")
+    country = aliased(Country, name="scountry")
+    person = aliased(User, name="sperson")
+    product = aliased(Product, name="sproduct")
+    on = local_date(ctx, so.confirmed_at)
+    in_cur = and_(on >= w.start, on <= w.end)
+    in_prev: ColumnElement[bool] = false()
+    aligned: Any = on
+    if w.previous_start is not None and w.previous_end is not None:
+        in_prev = and_(on >= w.previous_start, on <= w.previous_end)
+        # Month and quarter rows of the previous window line up with the current one's.
+        shift = (
+            func.make_interval(1)
+            if w.compare is SalesCompare.PREVIOUS_YEAR
+            else func.make_interval(0, 0, 0, (w.start - w.previous_start).days)
+        )
+        aligned = case((in_prev, cast(on + shift, Date)), else_=on)
+    net = ln.quantity - ln.cancelled_qty
+    # The line's value net of its own discount, for what is still ordered (cancelled quantity
+    # out); unrounded: rows and totals round once.
+    exact = case((ln.quantity > 0, cast(ln.line_total, Numeric) * net / ln.quantity), else_=null())
+    rate = _sales_rate(ctx, so.currency, on)
+    exact_base = case((so.currency == ctx.base_currency, exact), else_=exact * rate.c.rate)
+    key, label = _sales_dimension(
+        dimension,
+        product=product,
+        buyer=buyer,
+        country=country,
+        person=person,
+        so=so,
+        aligned=aligned,
+    )
+    conds: list[ColumnElement[bool]] = [
+        so.archived_at.is_(None),
+        so.confirmed_at.is_not(None),
+        so.status.in_(_SOLD),
+        net > 0,
+        or_(in_cur, in_prev),
+    ]
+    if isinstance(params.get("country"), str):
+        conds.append(buyer.country == params["country"])
+    category = params.get("category")
+    if isinstance(category, tuple) and category:
+        conds.append(product.category.in_(category))
+    if isinstance(params.get("salesperson"), uuid.UUID):
+        conds.append(so.salesperson_user_id == params["salesperson"])
+    lines = (
+        select(
+            so.id.label("order_id"),
+            key.label("dim_key"),
+            label.label("dim_label"),
+            in_cur.label("is_current"),
+            in_prev.label("is_previous"),
+            net.label("qty"),
+            ln.unit.label("unit"),
+            exact_base.label("exact"),
+        )
+        .select_from(ln)
+        .join(so, so.id == ln.sales_order_id)
+        .join(buyer, buyer.id == so.customer_id)
+        .join(product, product.id == ln.product_id)
+        .outerjoin(country, country.iso2 == buyer.country)
+        .outerjoin(person, person.id == so.salesperson_user_id)
+        .join(rate, true(), isouter=True)
+        .where(*conds)
+        .subquery("slines")
+    )
+    cur, prev = lines.c.is_current, lines.c.is_previous
+
+    def total_of(flag: Any) -> ColumnElement[Any]:
+        """The exact sum over the flagged lines; NULL when one of them has no rate."""
+        missing = func.count().filter(and_(flag, lines.c.exact.is_(None)))
+        return case(
+            (missing > 0, cast(null(), Numeric)),
+            else_=func.coalesce(func.sum(lines.c.exact).filter(flag), 0),
+        )
+
+    value_exact = total_of(cur)
+    prev_exact: ColumnElement[Any] = (
+        total_of(prev) if w.previous_start is not None else cast(null(), Numeric)
+    )
+    units = func.count(distinct(lines.c.unit)).filter(cur)
+    one_unit = units == 1
+    grand = func.sum(value_exact).over()
+    complete = func.count().over() == func.count(value_exact).over()
+    empty = _SALES_EMPTY.get(dimension)
+    dim_label = func.min(lines.c.dim_label)
+    return (
+        select(
+            cast(
+                func.md5(literal(dimension.value + ":") + func.coalesce(lines.c.dim_key, "")),
+                Uuid,
+            ).label("row_id"),
+            lines.c.dim_key.label("dimension_key"),
+            (func.coalesce(dim_label, literal(empty)) if empty else dim_label).label("dimension"),
+            literal(dimension.value).label(SALES_GROUP_COLUMN),
+            literal(SALES_GROUP_TITLES[dimension]).label(SALES_GROUP_LABEL),
+            func.count(distinct(lines.c.order_id)).filter(cur).label("orders"),
+            case((one_unit, func.sum(lines.c.qty).filter(cur)), else_=null()).label("quantity"),
+            case((one_unit, func.min(lines.c.unit).filter(cur)), else_=null()).label("unit"),
+            money_round(value_exact, ctx.base_digits).label("value_base"),
+            value_exact.label("value_base_exact"),
+            money_round(prev_exact, ctx.base_digits).label("previous_base"),
+            prev_exact.label("previous_base_exact"),
+            case(
+                (
+                    prev_exact > 0,
+                    func.round((value_exact - prev_exact) * 100 / prev_exact, _PERCENT_SCALE),
+                ),
+                else_=null(),
+            ).label("change"),
+            case(
+                (and_(complete, grand > 0), func.round(value_exact * 100 / grand, _PERCENT_SCALE)),
+                else_=null(),
+            ).label("share"),
+        )
+        .select_from(lines)
+        .group_by(lines.c.dim_key)
+    )
+
+
+# --- end #299
+
+
 SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.ORDER_BOOK: order_book,
     ReportKey.SHIPMENT_REGISTER: shipment_register,
@@ -717,4 +983,7 @@ SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     # --- #295 lc report
     ReportKey.LC: lc_register,
     # --- end #295
+    # --- #299 sales report
+    ReportKey.SALES: sales,
+    # --- end #299
 }

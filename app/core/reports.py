@@ -16,11 +16,12 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Final
 
 from app.core import copy
 from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
+from app.core.constants import ProductCategory
 from app.core.exceptions import ValidationFailedError
 from app.core.permissions import Permission
 from app.core.report_constants import (
@@ -31,6 +32,8 @@ from app.core.report_constants import (
     RealisationProgress,
     ReportKey,
     ReportRequirement,
+    SalesCompare,
+    SalesDimension,
     Sensitivity,
 )
 from app.core.rules_constants import LCStatus
@@ -138,6 +141,10 @@ class Report:
     # cancelled LCs unless the status filter names them). Used by `parse_request` only.
     default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # --- end #295
+    # --- #299 sales report: the group-by picks what one row is (the source aggregates by it,
+    # `ReportSqlContext.params["group"]`); the engine's grouping is one block per request.
+    group_as_parameter: bool = False
+    # --- end #299
 
     @property
     def title(self) -> str:
@@ -773,6 +780,126 @@ LC_REGISTER = Report(
 
 # --- end #295
 
+# --- #299 sales report (ADR 0394)
+
+_COMPARE: Final = dict(copy.SALES_REPORT_COMPARE)
+_CATEGORIES: Final = {c.value: copy.PRODUCT_CATEGORY_LABELS[c.value] for c in ProductCategory}
+# The engine groups by this constant column (one block per request); the dimension itself is a
+# parameter of the source (`Report.group_as_parameter`).
+SALES_GROUP_COLUMN: Final = "dimension_group"
+SALES_GROUP_LABEL: Final = "dimension_group_label"
+SALES_GROUP_TITLES: Final[dict[str, str]] = {
+    SalesDimension.PRODUCT: "Product",
+    SalesDimension.CATEGORY: "Category",
+    SalesDimension.COUNTRY: "Buyer country",
+    SalesDimension.BUYER: "Buyer",
+    SalesDimension.SALESPERSON: "Salesperson",
+    SalesDimension.MONTH: "Month",
+    SalesDimension.QUARTER: "Quarter",
+}
+
+
+def _sales_base(key: str, label: str) -> Column:
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.AMOUNTS,
+        base_currency=True,
+        summable=True,
+        strict_total=True,
+        exact_column=f"{key}_exact",
+        label=label,
+    )
+
+
+SALES = Report(
+    key=ReportKey.SALES,
+    screen="RPT-11",
+    permissions=_MONEY_READ,
+    columns=(
+        Column("dimension", ColumnType.TEXT, label="Name"),
+        Column("orders", ColumnType.INTEGER, label="Orders"),
+        Column(
+            "quantity", ColumnType.QUANTITY, unit_column="unit", summable=True, label="Quantity"
+        ),
+        Column("unit", ColumnType.TEXT, sortable=False, label="Unit"),
+        _sales_base("value_base", "Value (base)"),
+        _sales_base("previous_base", "Previous period"),
+        Column("change", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Change"),
+        Column("share", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Share"),
+    ),
+    filters=(
+        Filter("period", FilterType.DATE_RANGE, parameter=True, label="Period"),
+        Filter("compare", FilterType.ENUM, options=_COMPARE, parameter=True, label="Compare with"),
+        Filter("country", FilterType.COUNTRY, parameter=True, label="Buyer country"),
+        Filter(
+            "category",
+            FilterType.ENUM,
+            options=_CATEGORIES,
+            parameter=True,
+            label="Product category",
+        ),
+        Filter("salesperson", FilterType.USER, parameter=True, label="Salesperson"),
+    ),
+    groups=tuple(
+        Group(d.value, SALES_GROUP_COLUMN, SALES_GROUP_LABEL, label=SALES_GROUP_TITLES[d])
+        for d in SalesDimension
+    ),
+    default_sort=Sort("value_base", descending=True),
+    default_filters={"compare": (SalesCompare.PREVIOUS_PERIOD.value,)},
+    group_as_parameter=True,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SalesWindows:
+    """The period the sales report shows and the one it compares with (both inclusive)."""
+
+    start: date
+    end: date
+    compare: SalesCompare
+    previous_start: date | None = None
+    previous_end: date | None = None
+
+
+def quarter_start(on: date) -> date:
+    return date(on.year, 3 * ((on.month - 1) // 3) + 1, 1)
+
+
+def year_earlier(on: date) -> date:
+    """The same date a year earlier; 29 February becomes the 28th (as Postgres' `- 1 year`)."""
+    try:
+        return on.replace(year=on.year - 1)
+    except ValueError:
+        return date(on.year - 1, 2, 28)
+
+
+def sales_windows(
+    today: date, period: DateRange | None, compare: SalesCompare = SalesCompare.PREVIOUS_PERIOD
+) -> SalesWindows:
+    """The current window (default: this quarter to date) and the previous one: as many days
+    just before (`previous_period`), the same dates a year earlier (`previous_year`), or none.
+    A period without an end runs to today (or its start, when that is later); without a start
+    it begins on the first day of its end's quarter."""
+    end = period.end if period is not None and period.end is not None else None
+    start = period.start if period is not None and period.start is not None else None
+    if end is None:
+        end = max(today, start) if start is not None else today
+    if start is None:
+        start = quarter_start(end)
+    match compare:
+        case SalesCompare.PREVIOUS_PERIOD:
+            days = (end - start).days + 1
+            prev_end = start - timedelta(days=1)
+            return SalesWindows(start, end, compare, prev_end - timedelta(days=days - 1), prev_end)
+        case SalesCompare.PREVIOUS_YEAR:
+            return SalesWindows(start, end, compare, year_earlier(start), year_earlier(end))
+        case SalesCompare.NONE:
+            return SalesWindows(start, end, compare)
+
+
+# --- end #299
+
 
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
@@ -787,6 +914,9 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         # --- #295 lc report
         LC_REGISTER,
         # --- end #295
+        # --- #299 sales report
+        SALES,
+        # --- end #299
     )
 }
 
