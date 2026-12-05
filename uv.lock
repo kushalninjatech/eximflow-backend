@@ -313,6 +313,9 @@ wheels = [
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
+sesv2 = [
+    { name = "mypy-boto3-sesv2" },
+]
 
 [[package]]
 name = "botocore"
@@ -1005,7 +1008,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["s3"] },
+    { name = "boto3-stubs", extra = ["s3", "sesv2"] },
     { name = "hypothesis" },
     { name = "import-linter" },
     { name = "locust" },
@@ -1072,7 +1075,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.15" },
+    { name = "boto3-stubs", extras = ["s3", "sesv2"], specifier = ">=1.44.15" },
     { name = "hypothesis", specifier = "==6.170.27" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "locust", specifier = "==2.47.0" },
@@ -2663,6 +2666,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/0f/31/1ffd325ba0d513e269e1ee297535f5b3277630d68f61946f219a5533d345/mypy_boto3_s3-1.44.14.tar.gz", hash = "sha256:5ab738d5a81ac77c26282fdfff91e3dd4ef7e4dd28dc741538643946f2486b3d", size = 80611, upload-time = "2026-11-30T01:02:56.256Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fd/13/a879c6adc6fc468f3244df90c49100669ca80eadd9e33fc6dbab62fa5472/mypy_boto3_s3-1.44.14-py3-none-any.whl", hash = "sha256:4c801070710d0f6dceaf92e62f0dd4cff5da7e97217fafdaad115e1785923d5a", size = 88128, upload-time = "2026-11-30T01:02:54.346Z" },
+]
+
+[[package]]
+name = "mypy-boto3-sesv2"
+version = "1.44.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/50/a3eebec0c4be5d8d6e87b79fa76796a5741538454e70ac6beea1e40cac1c/mypy_boto3_sesv2-1.44.6.tar.gz", hash = "sha256:f9314d1c80866006155fe7384810800d6d974f7bcf3427059ea028fb96214bb3", size = 50082, upload-time = "2026-11-19T00:43:00.055Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/4b/9743cc6691ef9bb149ee1b63e5518844b197d4d394f6c0cfd0243b49e45a/mypy_boto3_sesv2-1.44.6-py3-none-any.whl", hash = "sha256:c382293e8e04c3ceb731becfe70632fd3ddeadeca288957768a1096ac333a220", size = 56081, upload-time = "2026-11-19T00:42:56.967Z" },
 ]
 
 [[package]]
