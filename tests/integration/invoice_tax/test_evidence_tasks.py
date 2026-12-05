@@ -7,6 +7,7 @@ All data is synthetic."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import uuid
 from collections.abc import Callable
@@ -25,6 +26,8 @@ from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.db.session import tenant_session
 from app.models.audit import DomainEvent
+from app.models.payments import Invoice
+from app.models.task import Task
 from app.packs.base import CountryPack
 from app.packs.facts import (
     DayCount,
@@ -39,9 +42,11 @@ from app.packs.facts import (
 )
 from app.packs.registry import get_pack
 from app.repositories import event_hooks
-from app.services.calendars.business_days import calendar_for
-from app.services.invoice_tax.evidence import EvidenceTaskService, dedupe_key
+from app.repositories.activity import EventRepository
+from app.services.invoice_tax import evidence as ev
+from app.services.invoice_tax.evidence import EvidencePlan, EvidenceTaskService, dedupe_key
 from tests.integration.conftest import Workspace
+from tests.integration.money.support import receipt_as_advance
 from tests.integration.payments.money_support import ctx, finalize, rows
 from tests.integration.payments.support import (
     API,
@@ -280,10 +285,9 @@ async def test_ac2_working_days_use_the_seller_calendar(
     friday = date(2026, 12, 11)
     inv, _ = await issued(client, ws, issue_date=friday.isoformat())
     task = await one_task(client, ws, inv["id"])
-    expected = calendar_for("IN", friday).add_business_days(friday, 10)
-    assert task["due_at"].startswith(expected.isoformat())
-    # Two weekends at least lie inside: the working-day count lands later than 10 calendar days.
-    assert expected > friday + timedelta(days=10)
+    # Mon 14 to Thu 24 Dec are 9 working days (two weekends skipped); Fri 25 Dec is Christmas,
+    # a holiday in India, and the 26-27 Dec weekend follows: the 10th working day is Mon 28 Dec.
+    assert task["due_at"].startswith("2026-12-28")
 
 
 # ---------------------------------------------------------------- AC3
@@ -501,3 +505,232 @@ async def test_ac7_visible_on_the_invoice_and_calendar_isolated_by_tenant(
     b_inv, _ = await issued(client, other_ws, buyer_country="US", issue_date=ISSUE.isoformat())
     assert len(await evidence_tasks(client, other_ws, b_inv["id"])) == 1
     assert len(await evidence_tasks(client, ws, inv["id"])) == 1
+
+
+# ---------------------------------------------------------------- review round
+
+
+async def set_document_status(ws: Workspace, document_id: str, status: str) -> None:
+    """What a check (compose, the document editor) does to a document it finds faults in."""
+    await rows(
+        ws,
+        "UPDATE documents SET status = :status WHERE id = :id RETURNING id",
+        status=status,
+        id=document_id,
+    )
+
+
+async def put_requirement(ws: Workspace, shipment_id: str, code: str, status: str) -> None:
+    """The shipment's required-document row for this type, in this state (a reference recorded,
+    a transport document recorded without a file: on file with no document row)."""
+    await rows(
+        ws,
+        "INSERT INTO shipment_doc_requirements (id, tenant_id, shipment_id, document_type_code, "
+        "name, provider, needed_by_stage, level, reasons, notes, sources, depends_on, "
+        "rules_source, is_required, status, computed_at) VALUES "
+        "(gen_random_uuid(), :tenant, :shipment, :code, :code, 'us', 'docs', 'mandatory', "
+        "'[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'manual', true, :status, now()) "
+        "ON CONFLICT (tenant_id, shipment_id, document_type_code) "
+        "DO UPDATE SET status = EXCLUDED.status, waived_reason = NULL RETURNING id",
+        tenant=str(ws.tenant_id),
+        shipment=shipment_id,
+        code=code,
+        status=status,
+    )
+
+
+async def test_ac4_a_document_flagged_with_a_discrepancy_leaves_the_task_open(
+    client: httpx.AsyncClient, ws: Workspace, use: Use
+) -> None:
+    use(evidence_rule())
+    draft, ship = await issued(client, ws, with_shipment=True, draft=True)
+    assert ship is not None
+    await upload(client, ws, ship["id"], "EXPORT_DECL")
+    bl = await upload(client, ws, ship["id"], "BL")
+    await set_document_status(ws, bl["id"], "discrepancy")
+    inv = await finalize(client, ws, draft)
+    assert (await one_task(client, ws, inv["id"]))["status"] == "open"
+    # Approving the corrected bill of lading puts it on file: the task closes.
+    ok(
+        await client.post(
+            f"{API}/documents/{bl['id']}/review",
+            json={"decision": "approve"},
+            headers=ws.headers(),
+        )
+    )
+    assert (await one_task(client, ws, inv["id"]))["status"] == "done"
+
+
+async def test_ac4_requirements_on_file_close_the_task_without_a_document(
+    client: httpx.AsyncClient, ws: Workspace, use: Use
+) -> None:
+    use(evidence_rule())
+    # Still in review on the checklist: the task stays open.
+    draft, ship = await issued(client, ws, with_shipment=True, draft=True)
+    assert ship is not None
+    await put_requirement(ws, ship["id"], "EXPORT_DECL", "received")
+    await put_requirement(ws, ship["id"], "BL", "in_review")
+    inv = await finalize(client, ws, draft)
+    assert (await one_task(client, ws, inv["id"]))["status"] == "open"
+    # Received and approved rows, and not one document on the shipment: closed at issue.
+    draft2, ship2 = await issued(client, ws, with_shipment=True, draft=True)
+    assert ship2 is not None
+    await put_requirement(ws, ship2["id"], "EXPORT_DECL", "received")
+    await put_requirement(ws, ship2["id"], "BL", "approved")
+    inv2 = await finalize(client, ws, draft2)
+    task = await one_task(client, ws, inv2["id"])
+    assert task["status"] == "done"
+    documents = await rows(ws, "SELECT id FROM documents WHERE shipment_id = :id", id=ship2["id"])
+    assert documents == []
+
+
+async def test_ac5_two_sessions_issuing_at_once_keep_one_task_and_both_writes(
+    client: httpx.AsyncClient, ws: Workspace, use: Use, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two transactions append `invoice.issued` for the same invoice at once. Both find no task;
+    the second insert waits on the first's unique dedupe key and fails when it commits. The hook
+    savepoint undoes only that insert: the second transaction's own event row still commits."""
+    use(None)
+    inv, _ = await issued(client, ws, issue_date=ISSUE.isoformat())
+    assert await task_rows(ws, inv["id"]) == 0
+    use(evidence_rule())
+    invoice_id = uuid.UUID(inv["id"])
+    # Only this hook, so no other subscriber's lock decides who waits.
+    monkeypatch.setattr(event_hooks, "_hooks", {ev.HOOK_ISSUED: event_hooks._hooks[ev.HOOK_ISSUED]})
+    failed: list[dict[str, Any]] = []
+
+    class Log:
+        def exception(self, event: str, **kw: Any) -> None:
+            failed.append({"event": event, **kw})
+
+    monkeypatch.setattr(event_hooks, "log", Log())
+    creating: list[uuid.UUID] = []
+    first_created, second_creates = asyncio.Event(), asyncio.Event()
+    real_create = EvidenceTaskService._create
+
+    async def create(self: EvidenceTaskService, invoice: Invoice, plan: EvidencePlan) -> Task:
+        creating.append(invoice.id)
+        if len(creating) == 2:
+            second_creates.set()
+        task = await real_create(self, invoice, plan)
+        first_created.set()
+        return task
+
+    monkeypatch.setattr(EvidenceTaskService, "_create", create)
+
+    async def issue(marker: str, hold: asyncio.Event | None) -> uuid.UUID:
+        async with tenant_session(ctx(ws), ws.sessions) as s:
+            event = await EventRepository(s).append(
+                ctx(ws),
+                type="invoice.issued",
+                subject_type="invoice",
+                subject_id=invoice_id,
+                payload={"replay": marker},
+            )
+            if hold is not None:
+                # Commit only once the other transaction is inserting the same task.
+                await asyncio.wait_for(hold.wait(), timeout=20)
+                await asyncio.sleep(0.3)
+            return event.id
+
+    first = asyncio.create_task(issue("a", second_creates))
+    await asyncio.wait_for(first_created.wait(), timeout=20)  # inserted, not committed
+    second = asyncio.create_task(issue("b", None))
+    a_id, b_id = await asyncio.wait_for(asyncio.gather(first, second), timeout=60)
+
+    assert creating == [invoice_id, invoice_id]  # both found no task and tried to insert it
+    assert await task_rows(ws, inv["id"]) == 1
+    assert [f["hook"] for f in failed] == [ev.HOOK_ISSUED]  # the loser's insert, undone
+    # Both triggering writes committed, the loser's too.
+    found = await rows(
+        ws, "SELECT id FROM domain_events WHERE id IN (:a, :b)", a=str(a_id), b=str(b_id)
+    )
+    assert len(found) == 2
+    [task] = await evidence_tasks(client, ws, inv["id"])
+    created = await rows(
+        ws,
+        "SELECT id FROM domain_events WHERE subject_id = :id AND type = 'task.created'",
+        id=task["id"],
+    )
+    assert len(created) == 1
+
+
+async def test_ac4_two_triggers_at_once_close_the_task_once(
+    client: httpx.AsyncClient, ws: Workspace, use: Use, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two document triggers on the shipment at once both read the task open. The first locks
+    and closes it; the second waits on the row lock, reads it again closed, and writes nothing."""
+    use(evidence_rule())
+    inv, ship = await issued(client, ws, with_shipment=True)
+    assert ship is not None
+    with monkeypatch.context() as m:
+        # The documents arrive without the hook (as if both uploads committed together).
+        m.delitem(event_hooks._hooks, ev.HOOK_DOCUMENTS)
+        for code in NEEDED:
+            await upload(client, ws, ship["id"], code)
+    opened = await one_task(client, ws, inv["id"])
+    assert opened["status"] == "open"
+
+    locking: list[uuid.UUID] = []
+    first_closed, second_locks = asyncio.Event(), asyncio.Event()
+    real_locked = EvidenceTaskService._locked
+    real_close = EvidenceTaskService._close_if_complete
+
+    async def locked(self: EvidenceTaskService, task: Task) -> Task:
+        locking.append(task.id)
+        if len(locking) == 2:
+            second_locks.set()  # it read the task open, and now waits for the lock
+        return await real_locked(self, task)
+
+    async def close(self: EvidenceTaskService, task: Task, invoice: Invoice, plan: Any) -> None:
+        await real_close(self, task, invoice, plan)
+        first_closed.set()
+
+    monkeypatch.setattr(EvidenceTaskService, "_locked", locked)
+    monkeypatch.setattr(EvidenceTaskService, "_close_if_complete", close)
+    shipment_id = uuid.UUID(ship["id"])
+
+    async def refresh(hold: asyncio.Event | None) -> None:
+        async with tenant_session(ctx(ws), ws.sessions) as s:
+            await EvidenceTaskService.on(ctx(ws), s).on_shipment(shipment_id)
+            if hold is not None:
+                await asyncio.wait_for(hold.wait(), timeout=20)
+                await asyncio.sleep(0.3)
+
+    first = asyncio.create_task(refresh(second_locks))
+    await asyncio.wait_for(first_closed.wait(), timeout=20)  # closed, not committed
+    second = asyncio.create_task(refresh(None))
+    await asyncio.wait_for(asyncio.gather(first, second), timeout=60)
+
+    assert len(locking) == 2
+    task = await one_task(client, ws, inv["id"])
+    assert task["status"] == "done"
+    assert task["version"] == opened["version"] + 1
+    closes = await rows(
+        ws,
+        "SELECT summary FROM audit_log WHERE subject_id = :id AND summary LIKE 'Closed%'",
+        id=task["id"],
+    )
+    assert len(closes) == 1
+    updates = await rows(
+        ws,
+        "SELECT id FROM domain_events WHERE subject_id = :id AND type = 'task.updated'",
+        id=task["id"],
+    )
+    assert len(updates) == 1
+
+
+async def test_ac1_an_advance_before_the_invoice_starts_the_period(
+    client: httpx.AsyncClient, ws: Workspace, use: Use
+) -> None:
+    """A ZA-style rule (90 days from the earlier of invoice or payment): an advance held for the
+    order before the invoice starts the period, and the task says so."""
+    use(evidence_rule(StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT, months=None, days=90))
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    await receipt_as_advance(client, ws, so["id"], "1000.00", value_date="2026-11-20")
+    inv = await invoice(client, ws, so["id"], issue_date=ISSUE.isoformat())
+    task = await one_task(client, ws, inv["id"])
+    assert task["due_at"].startswith("2027-02-18")  # 20 Nov 2026 + 90 days, not 10 Dec + 90
+    assert "Counted from 20 Nov 2026, the earlier of the invoice date" in task["detail"]
+    assert "A payment received before that date starts the period earlier" in task["detail"]

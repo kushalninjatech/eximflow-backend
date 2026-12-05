@@ -153,6 +153,19 @@ def test_other_starts_give_no_date(start: StartEvent) -> None:
     assert start_on(start, ALL_DATES) is None
 
 
+def test_earlier_of_invoice_or_payment_counts_from_an_advance_received_first() -> None:
+    start = StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT
+    advance = date(2026, 11, 20)
+    assert start_on(start, ShipmentDates(issue_date=ISSUE, paid_on=advance)) == advance
+    # A payment after the invoice changes nothing.
+    assert start_on(start, ShipmentDates(issue_date=ISSUE, paid_on=date(2026, 12, 30))) == ISSUE
+    za_style = rule(start, months=None, days=90)
+    assert evidence_due(za_style, ShipmentDates(issue_date=ISSUE, paid_on=advance), CALENDAR) == (
+        date(2027, 2, 18)
+    )
+    assert shipment_dates(ISSUE, [], [], paid_on=advance).paid_on == advance
+
+
 # ---------------------------------------------------------------- due dates
 
 
@@ -240,6 +253,28 @@ def test_detail_says_why_there_is_no_due_date() -> None:
     assert "No due date" not in task_detail(plan(rule(deadline=False)), {})
 
 
+def test_detail_says_an_earlier_payment_moves_the_deadline() -> None:
+    za_style = rule(StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT, months=None, days=90)
+    advance = date(2026, 11, 20)
+    detail = task_detail(
+        EvidencePlan(
+            treatment=treatment(za_style),
+            evidence=za_style,
+            verify_note=None,
+            due=date(2027, 2, 18),
+            pending=False,
+            starts=advance,
+        ),
+        {},
+    )
+    assert "Counted from 20 Nov 2026, the earlier of the invoice date and the first advance" in (
+        detail
+    )
+    assert "A payment received before that date starts the period earlier" in detail
+    # Other starts say nothing about payments.
+    assert "Counted from" not in task_detail(plan(rule(), due=ISSUE), {})
+
+
 def test_ac6_detail_carries_the_verify_note() -> None:
     detail = task_detail(plan(rule(), due=ISSUE, note="Check the period"), {})
     assert detail.endswith("Deadline to verify: Check the period")
@@ -300,6 +335,21 @@ def test_on_file_reads_documents_and_requirements() -> None:
         ],
     )
     assert held == {"BL", "CI", "CUSTOMS_DEC", "VGM"}
+
+
+def test_a_discrepancy_document_is_not_on_file() -> None:
+    # A bill of lading flagged with a discrepancy proves nothing yet, even while its requirement
+    # row still says received; a second copy in hand of the same type does count.
+    assert on_file([_doc("BL", "discrepancy")], []) == frozenset()
+    assert on_file([_doc("BL", "discrepancy")], [_req("BL", RequiredDocStatus.RECEIVED)]) == (
+        frozenset()
+    )
+    assert on_file([_doc("BL", "discrepancy"), _doc("BL", "approved")], []) == {"BL"}
+    # Every status a document in hand can have counts; the others don't.
+    for status in ("draft", "in_review", "approved", "issued", "submitted", "accepted"):
+        assert on_file([_doc("BL", status)], []) == {"BL"}, status
+    for status in ("not_started", "requested", "rejected", "not_required", "discrepancy"):
+        assert on_file([_doc("BL", status)], []) == frozenset(), status
 
 
 def test_all_on_file() -> None:
@@ -365,3 +415,10 @@ def test_install_registers_one_hook_per_trigger() -> None:
     assert "invoice.issued" in ev.ISSUED_EVENTS
     assert "customs_declaration.event_recorded" in ev.EXPORT_EVENTS
     assert {"document.uploaded", "document.approved", "document.updated"} <= ev.DOCUMENT_EVENTS
+    assert {"document.drafted", "document.revised"} <= ev.DOCUMENT_EVENTS
+    assert ev.HOOK_SHIPMENT in names
+    assert {
+        "shipment.reference_recorded",
+        "shipment.transport_document_recorded",
+        "shipment.transport_document_issued",
+    } <= ev.SHIPMENT_EVENTS

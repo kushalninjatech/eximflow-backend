@@ -29,6 +29,7 @@ from app.core.customs_constants import DeclarationStatus
 from app.core.diff import changes_between
 from app.core.document_constants import DocumentStatus
 from app.core.execution_constants import TransportDocumentStatus
+from app.core.money_constants import AdvanceStatus
 from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.record_constants import TaskPriority
 from app.core.rules_constants import FactStatus
@@ -54,6 +55,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.customs import CustomsDeclarationRepository
 from app.repositories.document import DocumentRepository, DocumentTypeRepository
 from app.repositories.event_hooks import HookScope
+from app.repositories.money import AdvanceRepository
 from app.repositories.payments import InvoiceFilters, InvoiceRepository
 from app.repositories.shipment import ShipmentRepository, TaskRepository
 from app.repositories.shipment_execution import TransportDocumentRepository
@@ -69,15 +71,11 @@ EVIDENCE_SUBJECT: Final = "tax_evidence"
 INVOICE: Final = SubjectType.INVOICE.value
 TASK: Final = SubjectType.TASK.value
 
-# Periods counted from the invoice itself. A time of supply is taken as the issue date, and so
-# is "the earlier of invoice or payment" (an advance received before the invoice is not read).
+# Periods counted from the invoice itself. A time of supply is taken as the issue date. "The
+# earlier of invoice or payment" counts from the first advance recorded for the invoice's order
+# when that came first (`start_on`), and the task says an earlier payment moves the deadline.
 _FROM_INVOICE: Final = frozenset(
-    {
-        StartEvent.ISSUE,
-        StartEvent.INVOICE_DATE,
-        StartEvent.TIME_OF_SUPPLY,
-        StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT,
-    }
+    {StartEvent.ISSUE, StartEvent.INVOICE_DATE, StartEvent.TIME_OF_SUPPLY}
 )
 # Periods counted from a date customs records on the shipment: the task waits for it.
 _FROM_CUSTOMS: Final = frozenset(
@@ -85,13 +83,17 @@ _FROM_CUSTOMS: Final = frozenset(
 )
 # A requirement row in one of these states has its document on the shipment.
 _REQUIREMENT_ON_FILE: Final = frozenset({RequiredDocStatus.RECEIVED, RequiredDocStatus.APPROVED})
-# A current document in one of these states is not (yet, or any more) on file.
-_DOCUMENT_NOT_ON_FILE: Final = frozenset(
+# A current document in one of these states is in hand: drafted, received (in review) or further.
+# Not yet (not started, requested), refused (rejected), not needed, or flagged with a discrepancy
+# does not count: a bill of lading that disagrees with the invoice proves nothing yet.
+_DOCUMENT_ON_FILE: Final = frozenset(
     {
-        DocumentStatus.NOT_STARTED,
-        DocumentStatus.REQUESTED,
-        DocumentStatus.REJECTED,
-        DocumentStatus.NOT_REQUIRED,
+        DocumentStatus.DRAFT,
+        DocumentStatus.IN_REVIEW,
+        DocumentStatus.APPROVED,
+        DocumentStatus.ISSUED,
+        DocumentStatus.SUBMITTED,
+        DocumentStatus.ACCEPTED,
     }
 )
 _TRANSPORT_ISSUED: Final = frozenset(
@@ -120,6 +122,7 @@ class ShipmentDates:
     bl_date: date | None = None  # the transport document's on-board (else issue) date
     cleared_on: date | None = None
     declared_on: date | None = None
+    paid_on: date | None = None  # the first advance recorded for the invoice's order
 
     @property
     def export_date(self) -> date | None:
@@ -132,6 +135,8 @@ def start_on(start: StartEvent, dates: ShipmentDates) -> date | None:
     start isn't one an invoice task can count from)."""
     if start in _FROM_INVOICE:
         return dates.issue_date
+    if start is StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT:
+        return min(dates.issue_date, dates.paid_on) if dates.paid_on else dates.issue_date
     if start is StartEvent.EXPORT:
         return dates.export_date
     if start is StartEvent.CUSTOMS_CLEARANCE:
@@ -176,6 +181,7 @@ class EvidencePlan:
     verify_note: str | None  # the treatment's or rule's "to verify" note, when one is
     due: date | None
     pending: bool  # waiting for the export date
+    starts: date | None = None  # the day the period counts from, when known
 
 
 def verify_note(
@@ -185,7 +191,7 @@ def verify_note(
     evidence rule is still to verify; None when both are verified."""
     treatment_status = snapshot_status or treatment.status.value
     if evidence.status is FactStatus.TO_VERIFY:
-        return evidence.provenance.verify
+        return evidence.provenance.verify or copy.EVIDENCE_TASKS["verify_unknown"]
     if treatment_status == FactStatus.TO_VERIFY.value:
         return treatment.provenance.verify or copy.EVIDENCE_TASKS["verify_unknown"]
     return None
@@ -201,8 +207,9 @@ def _sentence(text: str) -> str:
 
 
 def task_detail(plan: EvidencePlan, names: dict[str, str]) -> str:
-    """Needed documents (name and code), the consequence, the to-verify note, and why there is
-    no due date when there isn't one."""
+    """Needed documents (name and code), the consequence, the day an "earlier of invoice or
+    payment" period counts from, the to-verify note, and why there is no due date when there
+    isn't one."""
     t = copy.EVIDENCE_TASKS
     documents = ", ".join(
         t["document"].format(name=names.get(code, code), code=code)
@@ -213,9 +220,15 @@ def task_detail(plan: EvidencePlan, names: dict[str, str]) -> str:
     parts = [t["needed"].format(documents=documents)]
     if plan.evidence.consequence:
         parts.append(t["consequence"].format(consequence=_sentence(plan.evidence.consequence)))
+    deadline = plan.evidence.deadline
+    if (
+        deadline is not None
+        and deadline.start is StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT
+        and plan.starts is not None
+    ):
+        parts.append(t["earlier_payment"].format(date=plan.starts.strftime("%d %b %Y")))
     if plan.verify_note:
         parts.append(t["to_verify"].format(note=plan.verify_note))
-    deadline = plan.evidence.deadline
     if plan.due is None and deadline is not None:
         key = "pending" if plan.pending else "no_start"
         parts.append(t[key].format(rule=deadline.rule.rstrip(".")))
@@ -225,19 +238,21 @@ def task_detail(plan: EvidencePlan, names: dict[str, str]) -> str:
 def on_file(
     documents: Iterable[DocumentFact], requirements: Iterable[ShipmentDocRequirement]
 ) -> frozenset[str]:
-    """Document type codes the shipment holds: a requirement received or approved, or a current
-    document of that type that isn't only requested or rejected."""
+    """Document type codes the shipment holds: a current document of that type in hand (drafted,
+    received or further), or a requirement row received or approved (a reference recorded, a
+    transport document recorded without a file). A type whose current documents are only flagged
+    with a discrepancy is not held, even when its requirement row has not caught up yet."""
+    docs = list(documents)
+    in_hand = {d.document_type_code for d in docs if DocumentStatus(d.status) in _DOCUMENT_ON_FILE}
+    flagged = {
+        d.document_type_code for d in docs if DocumentStatus(d.status) is DocumentStatus.DISCREPANCY
+    }
     held = {
         r.document_type_code
         for r in requirements
         if RequiredDocStatus(r.status) in _REQUIREMENT_ON_FILE
     }
-    held |= {
-        d.document_type_code
-        for d in documents
-        if DocumentStatus(d.status) not in _DOCUMENT_NOT_ON_FILE
-    }
-    return frozenset(held)
+    return frozenset((held - flagged) | in_hand)
 
 
 def all_on_file(required: Sequence[str], held: frozenset[str]) -> bool:
@@ -248,6 +263,8 @@ def shipment_dates(
     issue_date: date,
     declarations: Iterable[CustomsDeclaration],
     transport: Iterable[TransportDocument],
+    *,
+    paid_on: date | None = None,
 ) -> ShipmentDates:
     """The earliest export dates of the shipment's live export declarations and issued
     transport documents."""
@@ -268,6 +285,7 @@ def shipment_dates(
         bl_date=min((d for d in bl_dates if d is not None), default=None),
         cleared_on=min((d.cleared_on for d in live if d.cleared_on), default=None),
         declared_on=min((d.declaration_date for d in live if d.declaration_date), default=None),
+        paid_on=paid_on,
     )
 
 
@@ -284,6 +302,7 @@ class EvidenceRepositories:
     requirements: ShipmentDocRequirementRepository
     documents: DocumentRepository
     document_types: DocumentTypeRepository
+    advances: AdvanceRepository
     audit: AuditRepository
     events: EventRepository
     db: DbSession
@@ -299,6 +318,7 @@ class EvidenceRepositories:
             requirements=ShipmentDocRequirementRepository(db),
             documents=DocumentRepository(db),
             document_types=DocumentTypeRepository(db),
+            advances=AdvanceRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
             db=db,
@@ -382,7 +402,7 @@ class EvidenceTaskService:
         if treatment is None or treatment.evidence is None:
             return None
         evidence = treatment.evidence
-        dates = await self._dates(invoice)
+        dates = await self._dates(invoice, evidence)
         calendar = _calendar(seller.country, evidence, dates)
         status = snapshot.get("status")
         return EvidencePlan(
@@ -393,6 +413,7 @@ class EvidenceTaskService:
             ),
             due=evidence_due(evidence, dates, calendar),
             pending=waits_for_customs(evidence, dates),
+            starts=start_on(evidence.deadline.start, dates) if evidence.deadline else None,
         )
 
     async def ensure(self, invoice: Invoice) -> Task | None:
@@ -402,12 +423,26 @@ class EvidenceTaskService:
             return None
         task = await self._r.tasks.get_by_dedupe_key(dedupe_key(invoice.id))
         if task is None:
+            # A concurrent first write loses on the unique dedupe key; the hooks run in a
+            # savepoint, so only the task is undone, never the write that triggered it.
             task = await self._create(invoice, plan)
-        elif self._open(task) and task.due_at is None and plan.due is not None:
+        else:
+            task = await self._locked(task)
+        if self._open(task) and task.due_at is None and plan.due is not None:
             await self._set_due(task, invoice, plan)
         if self._open(task):
             await self._close_if_complete(task, invoice, plan)
         return task
+
+    async def _locked(self, task: Task) -> Task:
+        """The task row locked for this write and read again: two triggers at once (two documents
+        uploaded together) or a person's edit see each other's result instead of both closing
+        it, or the system overwriting a cancel."""
+        locked = await self._r.tasks.get_for_update(task.id) or task
+        # FOR UPDATE waits for the other writer; the identity map would still hold the values
+        # read before, so load the committed row.
+        await self._r.tasks.refresh(locked)
+        return locked
 
     @staticmethod
     def _open(task: Task) -> bool:
@@ -520,13 +555,31 @@ class EvidenceTaskService:
 
     # ---------------------------------------------------------------- reads
 
-    async def _dates(self, invoice: Invoice) -> ShipmentDates:
+    async def _dates(self, invoice: Invoice, evidence: EvidenceRule) -> ShipmentDates:
+        deadline = evidence.deadline
+        paid_on = (
+            await self._first_advance(invoice)
+            if deadline is not None and deadline.start is StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT
+            else None
+        )
         if invoice.shipment_id is None:
-            return ShipmentDates(issue_date=invoice.issue_date)
+            return ShipmentDates(issue_date=invoice.issue_date, paid_on=paid_on)
         return shipment_dates(
             invoice.issue_date,
             await self._r.declarations.for_shipment(invoice.shipment_id),
             await self._r.transport.for_shipment(invoice.shipment_id),
+            paid_on=paid_on,
+        )
+
+    async def _first_advance(self, invoice: Invoice) -> date | None:
+        """The value date of the first advance held for the invoice's order (a payment before
+        the invoice). Released advances went back to the receipt and don't count."""
+        if invoice.sales_order_id is None:
+            return None
+        advances = await self._r.advances.for_order(invoice.sales_order_id)
+        return min(
+            (a.received_on for a in advances if a.status != AdvanceStatus.RELEASED.value),
+            default=None,
         )
 
     async def _names(self, codes: Iterable[str]) -> dict[str, str]:
@@ -555,6 +608,7 @@ def _calendar(country: str, evidence: EvidenceRule, dates: ShipmentDates) -> Cou
 HOOK_ISSUED: Final = "invoice_tax.evidence.issued"
 HOOK_EXPORT: Final = "invoice_tax.evidence.export"
 HOOK_DOCUMENTS: Final = "invoice_tax.evidence.documents"
+HOOK_SHIPMENT: Final = "invoice_tax.evidence.shipment"
 ISSUED_EVENTS: Final = frozenset({"invoice.issued"})
 EXPORT_EVENTS: Final = frozenset(
     {"customs_declaration.event_recorded", "customs_declaration.updated"}
@@ -568,6 +622,21 @@ DOCUMENT_EVENTS: Final = frozenset(
         "document.finalized",
         "document.issued",
         "document.updated",
+        "document.drafted",
+        "document.revised",
+    }
+)
+# Shipment events (subject: the shipment) that can give the export date (a bill of lading's
+# on-board date) or put a requirement on file without a document (a reference, a transport
+# document recorded without a file).
+SHIPMENT_EVENTS: Final = frozenset(
+    {
+        "shipment.reference_recorded",
+        "shipment.transport_document_recorded",
+        "shipment.transport_document_updated",
+        "shipment.transport_document_draft_approved",
+        "shipment.transport_document_issued",
+        "shipment.transport_document_released",
     }
 )
 
@@ -591,8 +660,14 @@ async def _on_document(scope: HookScope, ctx: TenantContext, event: DomainEvent)
         await _service(scope, ctx).on_document(event.subject_id)
 
 
+async def _on_shipment(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> None:
+    if event.subject_id is not None and event.subject_type == SubjectType.SHIPMENT.value:
+        await _service(scope, ctx).on_shipment(event.subject_id)
+
+
 def install() -> None:
     """Called at app and worker start-up (idempotent): one registration per trigger."""
     event_hooks.register(HOOK_ISSUED, ISSUED_EVENTS, _on_issued)
     event_hooks.register(HOOK_EXPORT, EXPORT_EVENTS, _on_export)
     event_hooks.register(HOOK_DOCUMENTS, DOCUMENT_EVENTS, _on_document)
+    event_hooks.register(HOOK_SHIPMENT, SHIPMENT_EVENTS, _on_shipment)
